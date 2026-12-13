@@ -42,6 +42,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import agent_turns, episode_ids, episode_staging, markdown_parser
 from api.services.auth import cicada_home
 
@@ -180,7 +181,7 @@ def _from_episode(memory_path: Path, harness: str, session: str) -> tuple[str | 
 
     try:
         with transcript_capture._lock:  # noqa: SLF001 - the capture module's own lookup, under its own lock
-            found = transcript_capture._find_session_episode(memory_path / "episodes", harness, session)
+            found = transcript_capture._find_session_episode(private_store.folder(memory_path), harness, session)
         if found is None:
             return None, None
         stamps = agent_turns.stamps(markdown_parser.parse(found).frontmatter)
@@ -340,7 +341,7 @@ def _prior_body(memory_path: Path, path: Path, sha: str) -> tuple[str | None, bo
 
     if not (memory_path / ".git").exists():
         return None, False
-    rel = f"episodes/{path.name}"
+    rel = private_store.rel(path.stem)
     try:
         head = episode_revision._split(episode_revision._blobs(memory_path, [f"HEAD:{rel}"])[0])  # noqa: SLF001
         if head is not None and head[0].get("content_sha") != sha:
@@ -356,7 +357,7 @@ def _prior_body(memory_path: Path, path: Path, sha: str) -> tuple[str | None, bo
 
 
 def _holders(memory_path: Path, edit: Edit) -> list[episode_staging.IndexEntry]:
-    index, _ = episode_staging.scan(memory_path / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(memory_path))
     return sorted((e for e in index.values()
                    if e.fm.get("folder_id") == edit.folder_id and e.fm.get("relpath") == edit.relpath
                    and e.fm.get("content_sha") == edit.sha and not e.fm.get("source_deleted_at")),
@@ -421,7 +422,7 @@ def attach(memory_path: Path, edit: Edit) -> Outcome:
         if any(all(c.get(k) == item.get(k) for k in ("harness", "session", "at", "content_hash")) for c in held):
             out.episodes.append(entry.id)       # a repeated post: the episode has it already
         elif episode_staging.add_contribution(entry.path, item, content_sha=edit.sha):
-            out.paths.append(f"episodes/{entry.path.name}")
+            out.paths.append(private_store.rel(entry.path.stem))
             out.episodes.append(entry.id)
     if not out.episodes:
         out.reason = "no_change"

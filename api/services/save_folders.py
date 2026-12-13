@@ -52,6 +52,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from api.services import private_store
 from api.services import bank_index, episode_ids, episode_scrub, episode_staging, history_index, saved_why
 from api.services.saved_why import SavedWhyError
 
@@ -318,7 +319,7 @@ def _sweep(memory_path: Path, origin: str, name: str, table: dict, now: str, *, 
             out.no_longer_readable += 1
         if write and changed:
             episode_staging.amend_frontmatter(f.path, lambda cur: reconcile_fm(cur, table, now)[0])
-            out.paths.append(f"episodes/{f.path.name}")
+            out.paths.append(private_store.rel(f.path.stem))
     return out
 
 
@@ -408,8 +409,8 @@ def file_save(memory_path: Path, episode_id: str, origin: str, *, add=(), remove
     save readable in the same step (:func:`reconcile_fm`). ``{changed, folders, reason, path}``; ``path`` is the
     memory-relative file to commit, only when it changed. A missing episode changes nothing."""
     memory_path = Path(memory_path)
-    path = memory_path / "episodes" / f"{episode_id}.md"
-    if not episode_id or "/" in episode_id or not path.is_file():
+    path = private_store.path(memory_path, episode_id)
+    if not episode_id or "/" in episode_id or not private_store.exists(path):
         return {"changed": False, "folders": [], "reason": None, "path": None}
     add, remove = clean_names(add), clean_names(remove)
     now = now or episode_ids.utc_now_seconds()
@@ -439,7 +440,7 @@ def file_save(memory_path: Path, episode_id: str, origin: str, *, add=(), remove
     changed = episode_staging.amend_frontmatter(path, edit)
     fm = seen.get("fm") or {}
     return {"changed": changed, "folders": [n for o, n in folders_of(fm) if o == origin],
-            "reason": reason_state(memory_path, fm), "path": f"episodes/{episode_id}.md" if changed else None}
+            "reason": reason_state(memory_path, fm), "path": private_store.rel(episode_id) if changed else None}
 
 
 # ---- listing a site's folders ----------------------------------------------------------------------------------------

@@ -193,10 +193,10 @@ def unlink(p, *, missing_ok: bool = False) -> None:
         Path(p).unlink(missing_ok=missing_ok)
 
 
-def read_text(p) -> str:
+def read_text(p, *, errors: str | None = None) -> str:
     _checked_path(p)
     with _door():
-        return Path(p).read_text(encoding="utf-8")
+        return Path(p).read_text(encoding="utf-8", errors=errors)
 
 
 def read_bytes(p) -> bytes:

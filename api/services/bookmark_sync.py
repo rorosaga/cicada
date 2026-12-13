@@ -45,6 +45,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import bookmark_forget, bookmark_seen, episode_ids, markdown_parser, media_ingestor, saved_at
 from api.services.media_ingestor import RawItem
 
@@ -669,9 +670,9 @@ def _revive(memory_path: Path, resaved: list[dict[str, Any]]) -> list[str]:
                 markdown_parser.write(path, parsed.frontmatter, parsed.body)
                 written.append(f"entities/{entity_id}.md")
         episode_id = str(item.get("episode_id") or "")
-        ep = memory_path / "episodes" / f"{episode_id}.md"
-        if episode_id and ep.is_file() and bookmark_forget.clear_removed(ep):
-            written.append(f"episodes/{episode_id}.md")
+        ep = private_store.path(memory_path, episode_id)
+        if episode_id and private_store.exists(ep) and bookmark_forget.clear_removed(ep):
+            written.append(private_store.rel(episode_id))
     return written
 
 
@@ -711,12 +712,12 @@ def _settle_unsaved(memory_path: Path) -> list[str]:
         if history_index.unsaved_at(fm) and history_index.save_state(fm) not in ("waiting", "pile"):
             continue   # already says so
         if site_saves.mark_left(held.path, max(at for _, at in marks)):
-            paths.append(f"episodes/{held.path.name}")
+            paths.append(private_store.rel(held.path.stem))
     for held in bank_index.files(memory_path, "episodes"):
         fm = held.frontmatter or {}
         if history_index.unsaved_at(fm) and is_bookmark(fm) and in_a_browser(fm):
             if site_saves.clear_left(held.path):
-                paths.append(f"episodes/{held.path.name}")
+                paths.append(private_store.rel(held.path.stem))
     if paths:
         bank_index.invalidate(memory_path)
     return paths

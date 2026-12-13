@@ -38,6 +38,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import oslock
 from api.services import bank_index, evidence, history_index
 
@@ -139,7 +140,7 @@ def _links_of(f) -> list[tuple[list[str], int, int]]:
     if _skip(fm):
         return []
     try:
-        raw = f.path.read_text(encoding="utf-8", errors="replace")
+        raw = private_store.read_text(f.path, errors="replace")
     except OSError:
         return []
     if "http" not in raw:
@@ -270,7 +271,7 @@ def _apply(memory_path: Path, stem: str, chosen: list[Said], at: str) -> str | N
     """Keep the spans on the save's episode, and mark it named by the person's words (Track M) when it was not."""
     from api.services import episode_staging
 
-    path = Path(memory_path) / "episodes" / f"{stem}.md"
+    path = private_store.path(memory_path, stem)
     want = [r.record() for r in chosen]
 
     def edit(fm: dict) -> bool:
@@ -286,7 +287,7 @@ def _apply(memory_path: Path, stem: str, chosen: list[Said], at: str) -> str | N
         return changed
 
     try:
-        return f"episodes/{stem}.md" if episode_staging.amend_frontmatter(path, edit) else None
+        return private_store.rel(stem) if episode_staging.amend_frontmatter(path, edit) else None
     except Exception:  # noqa: BLE001 — a missing or malformed file is joined by nobody
         return None
 
@@ -361,7 +362,7 @@ def join(memory_path: Path, *, at: str, backfill: bool = False, skip: frozenset[
     try:
         since = None if backfill else since_for(memory_path, at)
         for stem, _fm, chosen in pairs(memory_path, since=since):
-            if f"episodes/{stem}.md" in skip:
+            if private_store.rel(stem) in skip:
                 continue
             written = _apply(memory_path, stem, chosen, at)
             if written:
