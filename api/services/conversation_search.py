@@ -57,6 +57,23 @@ WINDOW_MAX_TURNS = 50
 WINDOW_DEFAULT_TURNS = 10
 
 SPEAKERS = ("person", "agent", "other")
+#: Words that plainly mean one of :data:`SPEAKERS`, as chat formats and people say them.
+_SPEAKER_WORDS = {"user": "person", "owner": "person", "human": "person", "me": "person",
+                  "assistant": "agent", "ai": "agent", "model": "agent"}
+#: Said with a search whose ``speaker`` was none of those (most often somebody's name).
+SPEAKER_NOT_USED = ("`speaker` takes only person, agent or other, so it was not used: these turns are from everyone, "
+                    "and each one says who spoke.")
+
+
+def speaker_filter(value) -> tuple[str | None, str | None]:
+    """The speaker kind a caller's ``speaker`` means, and the note to show when it means none. A search is never
+    refused for this filter: an engine that wrote a name, or a chat role, lost the whole search and the question its
+    first look (G274: 164 of 414 uses in Ask's loop, on the public benchmarks)."""
+    word = str(value if value is not None else "").strip().lower()
+    if not word:
+        return None, None
+    kind = word if word in SPEAKERS else _SPEAKER_WORDS.get(word)
+    return kind, None if kind else SPEAKER_NOT_USED
 
 
 @dataclass

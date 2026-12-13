@@ -93,7 +93,8 @@ SCHEMAS: dict[str, dict] = {
 _TOOL_LINES = {
     "cicada_search_conversations": "cicada_search_conversations {query, since?, until?, speaker?, limit?}: search the "
                                    "stored conversations turn by turn; ranked turns (episode id, turn, date, speaker, "
-                                   f"excerpt), {SEARCH_LIMIT} unless limit says otherwise.",
+                                   f"excerpt), {SEARCH_LIMIT} unless limit says otherwise. speaker is person (whose "
+                                   "memory this is), agent (an AI) or other (anyone else), never a name.",
     "cicada_sources": "cicada_sources {entity_id, from_turn?, to_turn?}: an episode id (ep_...) gives that "
                       "conversation, from_turn/to_turn a window of its turns; a page id gives the conversations behind "
                       "the page.",
@@ -269,7 +270,8 @@ def _compact_hits(reply, shown: set[tuple[str, int]]) -> str | None:
         shown.add(key)
         tag = "" if one_source else f" [{hit.get('source')}]"
         fresh.append(f"{key[0]}#{key[1]} {hit.get('date') or 'undated'}{tag} {said_by}: {text}")
-    head = f"{len(hits)} turn(s), best first; a line is conversation#turn, the day it was said, who spoke"
+    note = reply.data.get("note")
+    head = (f"{note}\n" if note else "") + f"{len(hits)} turn(s), best first; a line is conversation#turn, the day it was said, who spoke"
     head += f", all from {next(iter(sources))}.\n" if one_source else ".\n"
     out = head + "\n".join(fresh)
     if again:
