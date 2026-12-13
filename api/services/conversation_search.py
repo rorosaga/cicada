@@ -47,9 +47,6 @@ REMOTE_MAX_LIMIT = 20
 #: filter the pool is wider, since most of what the legs find may fall outside it.
 POOL = 80
 FILTERED_POOL = 300
-#: How deep the tail looks for a conversation not yet shown, in multiples of ``limit`` (a hit far down the fused
-#: list does not jump ahead of a near one).
-TAIL_REACH = 3
 #: One hit's text: about this many characters around where the query's words are.
 SNIPPET_CHARS = 200
 #: A window: at most this many turns per read, and this many when only one end is given.
@@ -274,7 +271,7 @@ def _day(value) -> date | None:
 def search(memory_path: Path, query: str, *, since: str | None = None, until: str | None = None,
            source: str | None = None, speaker: str | None = None, limit: int = DEFAULT_LIMIT) -> list[Hit]:
     """The turns that best match ``query``, best first, at most ``limit``: the two legs rank-fused by turn, then the
-    filters, then the tail (other conversations first in the second half, :data:`TAIL_REACH`). ``since``/``until``:
+    filters, in fused order to the end (#1366's tail is gone, G274 2026-12-12). ``since``/``until``:
     inclusive days (the day the turn was said, locally, ruling 34). ``source``: the episode's source, harness or
     origin, exactly (case ignored). ``speaker``: ``person``, ``agent`` or ``other``. Raises ``ValueError`` for a
     malformed day; never for an index that is missing."""
@@ -315,9 +312,8 @@ def search(memory_path: Path, query: str, *, since: str | None = None, until: st
         return out
 
     # A query word's weight is its rarity among the turns the legs found (IDF over that pool): inside a passage, the
-    # turn holding the one rare word ("pergola") beats the turn holding two common ones ("garden project"). Alone it
-    # moves little; with the tail below it decides which further turn of an already-shown conversation keeps a place
-    # (LoCoMo-200, turn reached in the 25: 158 with it, 153 without; Neon, 2026-12-09).
+    # turn holding the one rare word ("pergola") beats the turn holding two common ones ("garden project"). It decides
+    # which turn of a long conversation ranks first (Neon, 2026-12-09; measured with #1366's tail, kept without it).
     for leg in legs:
         for ep, start, end in leg:
             covered_of(ep, start, end)
@@ -372,25 +368,8 @@ def search(memory_path: Path, query: str, *, since: str | None = None, until: st
             continue   # ruling 98: a masked turn is only the mark, never a hit
         eligible.append((ep, t, fm, text, body))
 
-    # The tail goes to other conversations (G257, Neon 2026-12-09): the first half of the hits stays in fused order, so
-    # the best conversation keeps its turns; the second half shows first one turn of each conversation not yet shown,
-    # taken from the first TAIL_REACH x limit candidates, then the rest in order. One long chat no longer fills the 25
-    # (LoCoMo-200, every answer conversation among the 25: 150 -> 181 of 199; LongMemEval-S: 82 -> 85 of 86).
-    ordered = eligible[:limit]
-    if limit > 3 and len(eligible) > limit:
-        head = eligible[:limit // 2]
-        shown = {item[0] for item in head}
-        fresh, rest = [], []
-        for i, item in enumerate(eligible[len(head):], start=len(head)):
-            if item[0] not in shown and i < TAIL_REACH * limit:
-                shown.add(item[0])
-                fresh.append(item)
-            else:
-                rest.append(item)
-        ordered = (head + fresh + rest)[:limit]
-
     hits: list[Hit] = []
-    for ep, t, fm, _text, body in ordered:
+    for ep, t, fm, _text, body in eligible[:limit]:
         at = ask_sources._first_match(body, wanted)  # noqa: SLF001 - the one matcher
         snippet = ask_sources._clip(body, at, SNIPPET_CHARS)  # noqa: SLF001 - the one clipper
         hits.append(Hit(id=ep, turn=t.n, date=t.day, source=source_of(fm), speaker=t.speaker, text=snippet,

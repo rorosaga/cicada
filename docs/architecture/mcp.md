@@ -100,11 +100,11 @@ about 200 characters around the match. Two legs, rank-fused as recall fuses them
 the query's subject words, any of them may match, the rarer weigh more) and the vector index's episode chunks (each
 located exactly in its stored body); a passage or chunk spanning several turns yields the turns holding the most
 query-word weight first (a word weighs by its rarity among the turns the legs found, IDF), so one long conversation
-gives several hits. **The tail goes to other conversations** (Neon, 2026-12-09): the first half of the hits stays in
-fused order; the second half shows first one turn of each conversation not yet shown, from the first three times
-`limit` candidates (`TAIL_REACH`), then the rest. On LoCoMo-200 every answer conversation reaches the 25 for 181 of
-199 questions (150 before), on LongMemEval-S 85 of 86 (82); the top 10 is unchanged, and Ask's answers are unchanged
-within noise (a reach change, not an Ask gain). `limit` defaults to 10, at most 50 (20 on a remote connection); a
+gives several hits. **The hits stay in fused order to the end.** #1366's
+tail (the second half going first to conversations not yet shown) came out on 2026-12-12 (G274): on Ask's own
+searches it showed every marked turn on fewer LongMemEval-S questions (8 lost, 1 gained), LoCoMo was even, and over
+3 rounds of both sets without it right answers were +0.1 per 100 (95% [-1.5, +1.8]) for 5% fewer tokens per right
+answer. `limit` defaults to 10, at most 50 (20 on a remote connection); a
 filter widens the pool each leg reads (80 → 300). Lines are `- <id> · turn <n> · <date> · <source> ·
 <speaker>: <text>`, fenced as stored words; the same hits ride `data.hits` for the command line
 (`cicada conversation search`). No model, no write, the query never logged, no SQL exposed.
