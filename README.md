@@ -199,14 +199,14 @@ any provider LiteLLM supports. A local model runs only if you choose one. Schedu
 
 Early results from our own runs of two public benchmarks, set against other memory systems. The other systems ran behind
 the benchmark's own agent loop. Cicada ran as shipped, with its own. The model name and the judge were the same. Cicada
-is shown as a range and an average: the app's own version, 8 runs of LoCoMo and 7 of LongMemEval_S from 9 to 11 December
-2026. The other memory systems were measured once, on 9 December 2026. The harness is in
+is shown as a range and an average: the app's own version, 13 runs of LoCoMo and 10 of LongMemEval_S from 9 to 12 December
+2026, every complete one stored as of 14 December. The other memory systems were measured once, on 9 December 2026. The harness is in
 [`benchmarks/public`](benchmarks/public), and the home page of the site draws the same numbers.
 
-| | Cicada (`cicada_ask`, as shipped), runs on 9 to 11 Dec | Other memory systems, measured once on 9 Dec |
+| | Cicada (`cicada_ask`, as shipped), runs on 9 to 12 Dec | Other memory systems, measured once on 9 Dec |
 |---|---|---|
-| **LoCoMo**: 200 questions about 5 long conversations, banks slept | 173 to 184 right (87 to 92%), average 177.6 | 177, 171 and 169 |
-| **LongMemEval_S**: 100 questions, nothing slept | 78 to 86 right, average 82 | 86 and 83 |
+| **LoCoMo**: 200 questions about 5 long conversations, banks slept | 173 to 184 right (87 to 92%), average 177.1 | 177, 171 and 169 |
+| **LongMemEval_S**: 100 questions, nothing slept | 78 to 88 right, average 82.5 | 86 and 83 |
 
 The same Cicada code swung by up to 11 questions on LoCoMo between runs on different days, so a single run says less
 than the range does. We make no claim of being ahead on either benchmark. On LongMemEval_S Cicada's average is below
