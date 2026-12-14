@@ -235,6 +235,21 @@ def test_a_draft_this_commit_left_in_an_earlier_failed_run_is_replaced(env):
     assert release["id"] != 7 and release["draft"] is False
 
 
+def test_a_release_with_its_own_notes_uses_them_with_a_link_to_every_change(env, tmp_path):
+    """docs/releases/X.Y.Z.md, written for people who never used Cicada, replaces GitHub's list of merged PRs."""
+    notes_dir = tmp_path / "releases"
+    notes_dir.mkdir()
+    (notes_dir / "0.4.0.md").write_text("## What Cicada is\n\nPlain words.\n", encoding="utf-8")
+    done = _publish(env, CICADA_RELEASE_NOTES_DIR=str(notes_dir))
+    assert done.returncode == 0, done.stderr
+    [release] = _releases(env)
+    body = release["body"]
+    assert body.index("Apple silicon") < body.index("Plain words."), "the header first"
+    assert "example change" not in body
+    assert body.rstrip().endswith(f"**Every change since v0.3.0:** https://github.com/{REPO}/compare/v0.3.0...v0.4.0")
+    assert "notes" not in _kinds(env) and not _state(env).get("notes_requests")
+
+
 def test_the_first_release_has_no_previous_tag_for_its_notes(env):
     _git(env["checkout"], "push", "-q", "origin", ":refs/tags/v0.3.0")
     assert _publish(env).returncode == 0

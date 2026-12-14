@@ -29,6 +29,15 @@ CI, the release PR check and `make release` all ask it — and any disagreement 
    the next minor (`0.4.0`) for features, the next patch (`0.3.1`) for fixes. Merge that PR into `dev` as usual. If
    `dev` already says the version you want (the first release: `VERSION` is 0.3.0 and nothing is tagged), there is
    nothing to bump — skip to step 3.
+   **Write the notes** in `docs/releases/x.y.z.md` and merge them into `dev` too: plain words for someone who has never
+   used Cicada. `publish.sh` puts them under the fixed header, with a link to every change since the last tag; a
+   release without the file gets GitHub's list of merged PRs instead.
+   **Check what a downloader gets:** after a green, notarized dry run of the new version (below), push any commit to
+   `ci/first-launch` (`git push -f origin HEAD:ci/first-launch`). `release-first-launch.yml` takes the two newest
+   dry-run builds of different versions, and on a clean runner checks Gatekeeper on the quarantined download
+   (`spctl`: Notarized Developer ID of `CICADA_TEAM_ID`; `stapler validate`), opens the new one and waits for its
+   `/healthz`, and runs the updater's own code from the older build to the newer (`UpdateRealBuildTests`): it must
+   stage the build of its own team and refuse the same build signed by nobody. It publishes nothing.
 3. **Open the release PR: `make release-pr`.** It opens `dev` → `main` titled `Release vX.Y.Z`, refusing a version
    that is already released (and pointing at the PR when one is already open). The **Release PR** check
    (`.github/workflows/release-check.yml`) fails the PR unless its head is this repo's `dev`, every version stamp
