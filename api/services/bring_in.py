@@ -47,7 +47,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import osproc
+from api.services import osproc, private_store
 
 PLAN_VERSION = 1
 PLAN_FILE = "plan.json"
@@ -162,7 +162,7 @@ def _episodes(memory_path: Path) -> list[_Episode]:
     from api.services import markdown_parser
 
     out = []
-    for path in sorted((memory_path / "episodes").glob("ep_*.md")):
+    for path in sorted(private_store.paths(private_store.folder(memory_path), "ep_*.md")):
         try:
             parsed = markdown_parser.parse(path)
         except Exception:  # noqa: BLE001 - an unreadable file is listed, never guessed

@@ -43,6 +43,7 @@ from api.models.schemas import (
 from api.routers import conversations as conv
 from api.services import (bank_registry, claude_artifacts, demo_guard, episode_staging, import_choices, intake_jobs, media_ingestor,
                           notion_export, saved_exports)
+from api.services import private_store
 
 router = APIRouter()
 
@@ -397,7 +398,7 @@ def plan(episodes: list[dict], memory_path: Path) -> StagePlan:
     The one thing layered on top is the Gemini ``legacy_hashes`` check (R-IA9):
     an episode the pre-Track-I parser staged is unchanged, and ``import_bytes``
     leaves it out of the write for the same reason."""
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     _, known = episode_staging.scan(episodes_dir)
     out = StagePlan()
     rest: list[dict] = []
@@ -514,9 +515,9 @@ def import_bytes(content: bytes, filename: str, settings: Settings, *, bank: str
             def after(staged, _projects=parsed.claude_projects, _target=target):
                 provider_projects.after_import(_target, _projects, staged)
         return ImportResult(name, active, parsed, 0, 0, len(staging.skip), date_from, date_to,
-                            pending=(pending, target / "episodes"), extras_only=extras_only, after=after)
+                            pending=(pending, private_store.folder(target)), extras_only=extras_only, after=after)
     # `episode_staging.stage` holds its own process-wide lock (G114 ids).
-    staged = conv._stage_export(todo, target / "episodes")
+    staged = conv._stage_export(todo, private_store.folder(target))
     created, updated, skipped = staged.as_tuple()
     if parsed.claude_projects:
         # Ruling 45 addendum: each project the person made in Claude makes or matches its page, after its knowledge

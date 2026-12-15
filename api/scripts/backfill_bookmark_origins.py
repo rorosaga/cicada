@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from api.services import private_store
 
 
 def _infer_origin(fm: dict) -> str:
@@ -87,7 +88,7 @@ def plan_backfill(memory_path: Path) -> dict:
     from api.services import markdown_parser
 
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     entities_dir = memory_path / "entities"
 
     # Pass 1: media entities missing `origin` -- these carry the richest
@@ -120,7 +121,7 @@ def plan_backfill(memory_path: Path) -> dict:
     # episode's own sparser frontmatter.
     episode_plans: list[dict] = []
     if episodes_dir.exists():
-        for filepath in sorted(episodes_dir.glob("*.md")):
+        for filepath in sorted(private_store.paths(episodes_dir, "*.md")):
             try:
                 parsed = markdown_parser.parse(filepath)
             except Exception:

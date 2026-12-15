@@ -39,6 +39,7 @@ from pathlib import Path
 from api.services import (decay_policy, demo_guard, demo_showcase, entity_body, episode_ids, episode_scrub,
                           episode_staging, fact_sources, git_service, markdown_parser, owner_identity)
 from api.services.agentic_write import write_claim
+from api.services import private_store
 
 # --- Entity roster (~60 total + the owner page `ensure_owner_entity` adds) --
 #
@@ -357,7 +358,7 @@ def _write_episodes(bank_dir: Path, day: date) -> list[dict]:
     inventing their own — the same "cite what was actually written" shape a
     live bank's Sleep cycle produces.
     """
-    episodes_dir = bank_dir / "episodes"
+    episodes_dir = private_store.folder(bank_dir)
     today = day
     n = len(_ALL_ENTITIES)
     records: list[dict] = []
@@ -622,7 +623,7 @@ def _edit_page(bank_dir: Path, entity_id: str, change) -> None:
 def _write_late_episode(bank_dir: Path, today: date) -> dict:
     """The one conversation the demo's last run reads (already consolidated, so the Waiting queue is as it was): the
     run's fed page names it, and a fact on that page cites its words."""
-    episodes_dir = bank_dir / "episodes"
+    episodes_dir = private_store.folder(bank_dir)
     ep_id = episode_ids.next_episode_id(episodes_dir, str(today))
     sentence = "Cleared the review queue for Alpha Project today; most of open source maintenance is keeping that queue short."
     fm = {"id": ep_id, "timestamp": f"{today}T09:30:00+00:00", "processed": True, "processed_by": "sleep",
@@ -660,12 +661,12 @@ def _write_retired(bank_dir: Path, today: date) -> None:
                                                                     f"review queue short.", 1)))
     _set_sources(bank_dir, fed, [late["id"]], extend=True)
     (bank_dir / f"entities/{removed}.md").unlink()
-    batch_paths = [f"entities/{removed}.md", f"entities/{fed}.md", f"episodes/{late['id']}.md"]
+    batch_paths = [f"entities/{removed}.md", f"entities/{fed}.md", private_store.rel(late['id'])]
     _run_commit(bank_dir, git_service.build_commit_message(
         f"Sleep cycle {today}",
         [f"entities/{removed}.md: removed (source: n/a, trigger: sleep/dedup)",
          f"entities/{fed}.md: updated (source: {late['id']}, trigger: sleep/extraction)",
-         f"episodes/{late['id']}.md: created (source: n/a, trigger: sleep/extraction)"],
+         f"{private_store.rel(late['id'])}: created (source: n/a, trigger: sleep/extraction)"],
         authors=["claude-sonnet-5"], engine="claude-cli"), batch_paths)
 
 
@@ -710,7 +711,7 @@ def _commit_history(bank_dir: Path, day: date, sources: dict[str, list[str]] | N
     # Episode paths are re-derived from disk rather than threaded through as
     # a parameter — this function only needs paths to commit, not the record
     # dicts `_write_claims_with_evidence` needed for their sentence text.
-    all_episode_paths = sorted(p.relative_to(bank_dir).as_posix() for p in (bank_dir / "episodes").glob("*.md"))
+    all_episode_paths = sorted(p.relative_to(bank_dir).as_posix() for p in private_store.paths(private_store.folder(bank_dir), "*.md"))
     first_half_episodes = all_episode_paths[:20]
     second_half_episodes = all_episode_paths[20:]
 
@@ -914,7 +915,7 @@ def _write_scenario(bank_dir: Path, today: date) -> dict:
     is PJ-3's). Returns ``{"episodes": {key: id}, "paths": [...]}``."""
     from api.services import media_ingestor
 
-    ents, eps = bank_dir / "entities", bank_dir / "episodes"
+    ents, eps = bank_dir / "entities", private_store.folder(bank_dir)
     paths: list[str] = []
     for eid, etype, name, created, last, summary in _SCENARIO_PAGES:
         cls = decay_policy.default_class_for(etype)       # media → evergreen (G66), the rest active
@@ -959,7 +960,7 @@ def _write_scenario(bank_dir: Path, today: date) -> dict:
         episode_ids.stamp_received(fm, now=fm["timestamp"])   # ruling 39: a synthetic capture, received as it happened
         markdown_parser.write(eps / f"{ep_id}.md", fm, body)
         ids[key] = ep_id
-        paths.append(f"episodes/{ep_id}.md")
+        paths.append(private_store.rel(ep_id))
 
     for key, subject, predicate, obj, kind, text, quote in _SCENARIO_CLAIMS:
         ep = ids[key]

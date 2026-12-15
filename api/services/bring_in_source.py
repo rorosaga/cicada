@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from loguru import logger
+from api.services import private_store
 
 KIND = "bring_in"
 #: Registry key on B's own bank once it was brought in: ``{into, mergeId, sha, at}``.
@@ -64,7 +65,7 @@ def source_path(memory_path: Path) -> Path:
         path = Path(bank_registry.bank_dir(root, name))
         if rec.get(BROUGHT_IN_KEY) or demo_guard.is_demo(path) or not (path / ".git").exists():
             continue
-        if any((path / "episodes").glob("*.md")):
+        if any(private_store.paths(private_store.folder(path), "*.md")):
             return path
     raise SourceRefused("no_memory", "That computer has no memory of its own to bring in.")
 
@@ -80,7 +81,7 @@ def offer(memory_path: Path) -> dict:
         return {"conversations": 0}
     if demo_guard.is_demo(path):
         return {"conversations": 0}
-    return {"conversations": sum(1 for _ in (path / "episodes").glob("ep_*.md"))}
+    return {"conversations": sum(1 for _ in private_store.paths(private_store.folder(path), "ep_*.md"))}
 
 
 def _mark() -> dict | None:
