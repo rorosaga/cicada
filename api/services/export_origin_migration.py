@@ -25,7 +25,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import git_service, markdown_parser
+from api.services import git_service, markdown_parser, private_store
 
 #: The chat importer's own ``source`` values -> the export they came from.
 IMPORTER_ORIGINS = {
@@ -42,7 +42,7 @@ TRIGGER = "maintenance/export_origin_backfill"
 def backfill_export_origins(memory_path) -> int:
     """Stamp one bank. Returns how many episodes were rewritten."""
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     if not episodes_dir.exists():
         return 0
     marker = memory_path / _MARKER
@@ -70,7 +70,7 @@ def backfill_export_origins(memory_path) -> int:
 
 def _rewrite(episodes_dir: Path) -> list[Path]:
     written: list[Path] = []
-    for path in sorted(episodes_dir.glob("*.md")):
+    for path in sorted(private_store.paths(episodes_dir, "*.md")):
         try:
             parsed = markdown_parser.parse(path)
         except Exception:
@@ -91,7 +91,7 @@ def _commit(memory_path: Path, written: list[Path]) -> None:
     rel = [p.relative_to(memory_path).as_posix() for p in written]
     message = git_service.build_commit_message(
         f"Backfill export origins {date.today().isoformat()}",
-        [f"episodes/: {len(rel)} chat-export episode(s) stamped with their origin (trigger: {TRIGGER})"],
+        [f"{private_store.REL_PREFIX}: {len(rel)} chat-export episode(s) stamped with their origin (trigger: {TRIGGER})"],
         authors=["cicada"],
     )
     git_service.commit_paths_sync(memory_path, message, rel)  # F2-back R-B1

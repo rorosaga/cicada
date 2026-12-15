@@ -51,7 +51,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import osproc
+from api.services import osproc, private_store
 from api.services.bring_in import EPISODE_MAP_FILE, PLAN_FILE, BringInRefused, _write_private, root
 
 JOURNAL_FILE = "journal.json"
@@ -402,9 +402,9 @@ def _episode_files(a: Path, bank_id: str) -> dict[str, str]:
 
     found: dict[str, str] = {}
     prefix = f"{bank_id}/"
-    for path in (a / "episodes").glob("ep_*.md"):
+    for path in private_store.paths(private_store.folder(a), "ep_*.md"):
         try:
-            head = path.read_text(encoding="utf-8", errors="replace")[:4096]
+            head = private_store.read_text(path, errors="replace")[:4096]
         except OSError:
             continue
         if f"merged_from: {prefix}" not in head and f"merged_update: {prefix}" not in head:
@@ -419,7 +419,7 @@ def _episode_files(a: Path, bank_id: str) -> dict[str, str]:
 def _step_episodes(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: dict) -> dict:
     from api.services import (delete_tombstone, episode_ids, episode_scrub, episode_staging, markdown_parser)
 
-    episodes = a / "episodes"
+    episodes = private_store.folder(a)
     episodes.mkdir(exist_ok=True)
     done = _episode_files(a, bank_id)
     tomb = delete_tombstone.index(a)
@@ -439,7 +439,7 @@ def _step_episodes(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j:
             if cls == "unreadable" or (cls == "deleted_there" and row.get("still_here")):
                 ep_map[bid] = row.get("a")
                 continue
-            parsed = markdown_parser.parse(b / "episodes" / f"{bid}.md")
+            parsed = markdown_parser.parse(private_store.path(b, bid))
             fm_b = dict(parsed.frontmatter or {})
             body = parsed.body or ""
             if cls != "deleted_there":
@@ -453,7 +453,7 @@ def _step_episodes(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j:
             if cls == "continues":
                 ep_map[bid] = row["a"]
                 if key in done:
-                    updated.append(f"episodes/{row['a']}.md")   # a re-run: committed with the rest if it was not
+                    updated.append(private_store.rel(row['a']))   # a re-run: committed with the rest if it was not
                     continue
                 path = episodes / f"{row['a']}.md"
                 cur = markdown_parser.parse(path)
@@ -462,11 +462,11 @@ def _step_episodes(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j:
                 fm.update({"processed": False, "merged_update": key})
                 fm.pop("content_hash", None)
                 markdown_parser.write(path, fm, body)
-                updated.append(f"episodes/{row['a']}.md")
+                updated.append(private_store.rel(row['a']))
                 continue
             if key in done:
                 ep_map[bid] = done[key]
-                created.append(f"episodes/{done[key]}.md")
+                created.append(private_store.rel(done[key]))
                 continue
             keep = {k: v for k, v in fm_b.items() if k not in _DROPPED}
             if body != (parsed.body or ""):
@@ -480,7 +480,7 @@ def _step_episodes(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j:
             new_id = episode_ids.create_episode(episodes, fm, body)
             top[row["day"]] = max(top[row["day"]], int(new_id.rsplit("_", 1)[1]))
             ep_map[bid] = new_id
-            created.append(f"episodes/{new_id}.md")
+            created.append(private_store.rel(new_id))
     _invalidate(a)
     if scrubbed:
         episode_scrub.record("bring_in", scrubbed, bank=a.name)
@@ -884,7 +884,7 @@ def _changed_since(a: Path, j: dict, commits: list[str]) -> list[str]:
         rels = list(dict.fromkeys(rel for _, files in rows for rel in files))
         at_end = _blobs_at(a, last, rels)
         return sorted(rel for rel in rels if bring_in_choices.blocks(
-            rel, (a / rel).read_bytes() if (a / rel).is_file() else None, at_end[rel]))
+            rel, private_store.read_bytes(a / rel) if (a / rel).is_file() else None, at_end[rel]))
     seen: set[str] = set()
     changed: list[str] = []
     for sha in commits:
@@ -894,7 +894,7 @@ def _changed_since(a: Path, j: dict, commits: list[str]) -> list[str]:
             seen.add(rel)
             at_end = inbox_tend._git_bytes(a, f"{last}:{rel}")   # noqa: SLF001
             p = a / rel
-            now = p.read_bytes() if p.is_file() else None
+            now = private_store.read_bytes(p) if p.is_file() else None
             if bring_in_choices.blocks(rel, now, at_end):
                 changed.append(rel)
     return sorted(changed)
@@ -910,7 +910,7 @@ def _reverse(a: Path, sha: str, merge_id: str) -> str | None:
         before = inbox_tend._git_bytes(a, f"{sha}^:{rel}")   # noqa: SLF001
         after = inbox_tend._git_bytes(a, f"{sha}:{rel}")   # noqa: SLF001
         p = a / rel
-        now = p.read_bytes() if p.is_file() else None
+        now = private_store.read_bytes(p) if p.is_file() else None
         if now == before:
             continue
         if now != after and not bring_in_choices.blocks(rel, now, after):
@@ -925,7 +925,7 @@ def _reverse(a: Path, sha: str, merge_id: str) -> str | None:
     for rel, data in writes:
         p = a / rel
         if data is None:
-            p.unlink(missing_ok=True)
+            private_store.unlink(p, missing_ok=True)
         else:
             inbox_tend._write_bytes(p, data)   # noqa: SLF001
     _invalidate(a)
@@ -1003,7 +1003,7 @@ def _reverse_all(a: Path, j: dict, named: list[tuple[str, str]]) -> bool:
     after = {rel: blob for sha in {mine[rel] for rel in touched}
              for rel, blob in _blobs_at(a, sha, sorted(r for r in touched if mine[r] == sha)).items()}
     for rel in sorted(touched):
-        now[rel] = (a / rel).read_bytes() if (a / rel).is_file() else None
+        now[rel] = private_store.read_bytes(a / rel) if (a / rel).is_file() else None
         if bring_in_choices.blocks(rel, now[rel], after[rel]) or not bring_in_choices.is_choice(rel):
             return False
         try:
@@ -1017,12 +1017,10 @@ def _reverse_all(a: Path, j: dict, named: list[tuple[str, str]]) -> bool:
         for rel, data in writes:
             p = a / rel
             if data is None:
-                p.unlink(missing_ok=True)
+                private_store.unlink(p, missing_ok=True)
             else:
                 p.parent.mkdir(parents=True, exist_ok=True)
-                tmp = p.with_name(p.name + ".bring-in-undo")
-                tmp.write_bytes(data)
-                os.replace(tmp, p)
+                private_store.replace(private_store.stage(p, data), p)
         if any(rel.startswith("design/") for rel in touched):
             from api.services import design_refs
 
@@ -1102,11 +1100,11 @@ def _sweep_uncommitted(a: Path, j: dict) -> None:
         status, rel = rec[:2], rec[3:]
         p = a / rel
         try:
-            head = p.read_text(encoding="utf-8", errors="replace")[:4096] if p.is_file() else ""
+            head = private_store.read_text(p, errors="replace")[:4096] if p.is_file() else ""
         except OSError:
             continue
         if status == "??" and (f"merged_from: {prefix}" in head):
-            p.unlink(missing_ok=True)
+            private_store.unlink(p, missing_ok=True)
         elif status.strip() == "M" and f"merged_update: {prefix}" in head:
             git_service.run_git_write_sync(a, "checkout", "HEAD", "--", rel)
     _invalidate(a)

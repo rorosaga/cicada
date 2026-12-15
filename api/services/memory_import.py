@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from api.services import episode_staging, id_utils, markdown_parser
+from api.services import episode_staging, id_utils, markdown_parser, private_store
 
 SOURCE = "memory_import"
 ORIGIN = "ai-memory"
@@ -295,7 +295,7 @@ def item_key(text: str) -> str:
 def _standing(memory_path: Path) -> list[episode_staging.IndexEntry]:
     """The imports that stand (an undone one is tombstoned and no longer counts), from the stager's one cached read
     of the episodes' frontmatter (`episode_staging.scan`), newest id first."""
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     if not episodes_dir.is_dir():
         return []
     index, _ = episode_staging.scan(episodes_dir)
@@ -414,7 +414,7 @@ def add(memory_path: Path, p: Provider, parsed: Parsed, *, now: datetime | None 
     d, keys = draft(p, parsed, now=now, include_inferred=include_inferred)
     if d is None:
         return Added(None, 0, tally)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     result = episode_staging.stage([d], episodes_dir)
     episode_id = next(iter(result.touched.values()), None) if result.touched else None
@@ -440,7 +440,7 @@ def undo(memory_path: Path, episode_id: str) -> str | None:
     """Take an import back: its episode is tombstoned through the stager. Unread, Sleep never reads it; read, what it
     taught stays, marked as from a removed source (ruling 75). Returns ``"unread"``/``"read"``, or ``None`` when the
     id is not a standing import."""
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     path = episodes_dir / f"{episode_id}.md"
     if not re.fullmatch(r"ep_[0-9A-Za-z_-]+", episode_id or "") or not path.is_file():
         return None
