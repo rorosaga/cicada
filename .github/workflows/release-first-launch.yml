@@ -96,7 +96,9 @@ jobs:
           cat "$RUNNER_TEMP/health.json"; echo
           got="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$RUNNER_TEMP/health.json")"
           [ "$got" = "$SHIP_VERSION" ] || { echo "✗ /healthz reports $got, the build is $SHIP_VERSION"; exit 1; }
-          launchctl print "gui/$(id -u)/com.cicada.backend" | grep -E 'state|program' | head -3
+          # A first launch runs the backend as the app's own child; the background service comes later.
+          launchctl print "gui/$(id -u)/com.cicada.backend" 2>/dev/null | grep -E 'state|program' | head -3 \
+            || echo "no background service yet: the backend runs as the app's child"
           mkdir -p "$RUNNER_TEMP/evidence"
           screencapture -x "$RUNNER_TEMP/evidence/first-launch.png" || true
           pkill -x CicadaApp || true
