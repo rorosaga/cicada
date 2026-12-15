@@ -5473,6 +5473,10 @@ class SourceSaveRequest(CamelModel):
     # one act and one queued item): the record `POST /sources/saved-why` writes, by the same writer. When it carries
     # words, `note` is not written (it is what a server from before this field keeps). Additive: an older client sends none.
     why: Optional["SaveWhy"] = None
+    # When a paired phone made the save (aware ISO), for a link sent with no reason: its outbox may hold it for days. A
+    # time that is naive, in the future or before the phone was paired is ignored (the arrival time stands); a reason's
+    # own `why.at` wins. Additive: an older Mac ignores it, an older client sends none.
+    at: Optional[str] = None
 
 
 class SaveWhy(CamelModel):
