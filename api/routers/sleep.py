@@ -75,6 +75,7 @@ from api.services import (
     sleep_scheduler,
     sync_service,
 )
+from api.services import private_store
 from api.services import sleep_queue as sleep_queue_service
 from api.services import write_admission
 from api.routers.capture import refuse_capture_into_demo as _refuse_in_demo
@@ -873,7 +874,7 @@ async def forget_waiting_preview(episode_id: str, settings: Settings = Depends(g
     """Ruling 98: what Delete's second choice would also remove for this conversation — counts only, nothing written."""
     from api.services import episode_forget
 
-    if "/" in episode_id or not (settings.memory_path / "episodes" / f"{episode_id}.md").is_file():
+    if "/" in episode_id or not private_store.exists(private_store.path(settings.memory_path, episode_id)):
         raise HTTPException(404, "No such conversation.")
 
     def read() -> dict:
@@ -892,7 +893,7 @@ async def delete_waiting_episode(episode_id: str, forget: bool = False,
     Counts only."""
     from api.services import episode_delete
 
-    if "/" in episode_id or not (settings.memory_path / "episodes" / f"{episode_id}.md").is_file():
+    if "/" in episode_id or not private_store.exists(private_store.path(settings.memory_path, episode_id)):
         raise HTTPException(404, "No such conversation.")
     def work() -> dict:
         from api.services import recently_deleted

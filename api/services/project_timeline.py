@@ -44,6 +44,7 @@ from api.services import (
     project_ownership,
     project_sections, project_state, search_index, session_stats, turn_authorship, when,
 )
+from api.services import private_store
 from api.services.claim_reconciler import is_human
 from api.services.claims import (
     HAPPENED, MILESTONE, Claim, Evidence, is_event, is_persons_words, is_record, is_value_predicate, parse_claims,
@@ -271,7 +272,7 @@ _EPOCH_LOCK = threading.Lock()
 
 
 def _episode_epoch(memory_path: Path, tz_name: str) -> _EpisodeEpoch:
-    key = (tz_name, bank_index.dir_fingerprint(Path(memory_path) / "episodes"))
+    key = (tz_name, bank_index.dir_fingerprint(private_store.folder(Path(memory_path))))
     with _EPOCH_LOCK:
         epoch = _EPOCHS.get(str(memory_path))
         if epoch is None or epoch.key != key or len(epoch.held) > _EPOCH_HELD_MAX:
@@ -1883,7 +1884,7 @@ def _list_inputs(memory_path: Path, tz_name: str | None) -> tuple:
     mp = Path(memory_path)
     return (tz_name or "UTC", PROJECT_SHAPE, owner_token(mp),
             bank_index.dir_fingerprint(mp / "entities"), bank_index.ledger_fingerprint(mp / "entities"),
-            bank_index.dir_fingerprint(mp / "episodes"), graph_builder.inbox_stamp(mp),
+            bank_index.dir_fingerprint(private_store.folder(mp)), graph_builder.inbox_stamp(mp),
             inbox_inputs.file_stamp(mp / "project_groupings.yaml"),
             *(inbox_inputs.file_stamp(mp / f"{search_index.DB_FILE}{suffix}") for suffix in ("", "-wal")))
 

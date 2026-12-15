@@ -56,6 +56,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import harness_agent as ha
+from api.services import private_store
 from api.services import harness_browse as hb
 from api.services import harness_files as hf
 
@@ -523,7 +524,7 @@ def copies_for(memory_path: Path, kind: str, fm: dict) -> dict[str, str]:
     for eid in episode_ids_for(memory_path, kind, fm):
         if len(out) >= MAX_COPIES or total >= MAX_COPIES_CHARS:
             break
-        path = Path(memory_path) / "episodes" / f"{eid}.md"
+        path = private_store.path(Path(memory_path), eid)
         try:
             parsed = markdown_parser.parse(path)
         except Exception:  # noqa: BLE001
@@ -925,7 +926,7 @@ def _found_episode(memory_path: Path, brief: Brief, evidence: list[ha.Evidence],
     # after the key-shaped drop in `harness_files`, so a secret a quote still carries never reaches the bank.
     body, scrubbed = episode_scrub.scrub("\n".join(lines))
     episode_scrub.record("mcp", scrubbed)
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     fm = {"id": episode_ids.next_episode_id(episodes_dir, _date.today().isoformat()), "timestamp": episode_ids.utc_now_iso(),
           "source": "web-check", "origin": "harness-agent", "title": f"Looked into: {brief.name}"[:120], "processed": True,
@@ -966,7 +967,7 @@ async def settle(memory_path: Path, settings, brief: Brief, fm: dict, verdict: V
             ok = await inbox_tend.apply(memory_path, settings, d, engine=engine)
         finally:
             if not ok:
-                (Path(memory_path) / "episodes" / f"{episode}.md").unlink(missing_ok=True)
+                private_store.unlink(private_store.path(Path(memory_path), episode), missing_ok=True)
         return ok
 
     return await write_admission.run_admitted(memory_path, work, refuse=_SleepHolds)

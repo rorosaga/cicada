@@ -42,6 +42,7 @@ from api.models.schemas import (ConversationTie, HappeningCreate, InfluenceCreat
 from api.services import (bank_index, episode_scrub, sync_ticker, git_service, handshake, markdown_parser, owner_identity,
                           progress, project_timeline, search_index, state_dictionary, sync_service, telemetry,
                           turn_authorship, when, write_admission)
+from api.services import private_store
 from api.services.claim_reconciler import is_human
 from api.services.claims import HAPPENED, MILESTONE, Claim, MalformedClaimsBlockError, is_event, parse_claims
 from api.services.id_utils import resolve_entity_file
@@ -366,10 +367,10 @@ async def log_happening(project_id: str, body: HappeningCreate, settings: Settin
         if result.get("action") in ("error", "not_found"):
             # The note was written for this claim only: take it back so a
             # refused write leaves nothing behind.
-            (Path(mp) / "episodes" / f"{ep}.md").unlink(missing_ok=True)
+            private_store.unlink(private_store.path(Path(mp), ep), missing_ok=True)
             bank_index.invalidate()
             _raise_for(result)
-        await _commit(mp, [*result["paths"], f"episodes/{ep}.md"], today)
+        await _commit(mp, [*result["paths"], private_store.rel(ep)], today)
     return ProjectWriteResponse(action=result["action"], claim_id=result["claim_id"], day=result["day"],
                                 date_basis=result["date_basis"], episode_id=ep,
                                 claims=await run_in_threadpool(_models, mp, result["entity_id"], [result["claim_id"]]))
@@ -654,10 +655,10 @@ async def add_influence(project_id: str, body: InfluenceCreate, settings: Settin
                 observer=_observer(mp, settings), author="user", evidence=cited, today=now.date())
         except project_influences.InfluenceError as exc:
             if ep:
-                (Path(mp) / "episodes" / f"{ep}.md").unlink(missing_ok=True)
+                private_store.unlink(private_store.path(Path(mp), ep), missing_ok=True)
                 bank_index.invalidate()
             raise _refuse(exc)
-        await _commit_as(mp, f"Project influence {stem}", [*result["paths"], *([f"episodes/{ep}.md"] if ep else [])])
+        await _commit_as(mp, f"Project influence {stem}", [*result["paths"], *([private_store.rel(ep)] if ep else [])])
     return ProjectOwnershipResponse(id=stem, action="added", mine=True, claim_id=result.get("claim_id"),
                                     page=result.get("page"), episode_id=ep)
 

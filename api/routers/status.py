@@ -20,11 +20,11 @@ from api.models.schemas import (
     StatusSleep,
 )
 from api.services import (
+    folder_list,
     bank_index,
     bank_registry,
     embedding_health,
     env_overrides,
-    folder_list,
     git_service,
     inbox_service,
     sleep_catch_up,
@@ -35,6 +35,7 @@ from api.services import (
     sync_ticker,
     telemetry,
 )
+from api.services import private_store
 from api.services.sleep_cycle import get_sleep_state
 
 router = APIRouter()
@@ -73,7 +74,7 @@ def _health(version: str, settings: Settings, full: bool = True) -> HealthRespon
         status="ok",
         version=version,
         entity_count=_count_md(memory_path / "entities"),
-        episode_count=_count_md(memory_path / "episodes"),
+        episode_count=_count_md(private_store.folder(memory_path)),
         embedding_mode=settings.resolved_embedding_mode,
         memory_path=str(memory_path),
         memory_root=str(settings.memory_root),
@@ -119,7 +120,8 @@ def _count_md(directory: Path) -> int:
         hit = _counts.get(key)
         if hit is not None and hit[0] == stamp:
             return hit[1]
-        count = len(folder_list.listed(key, (".md",)))
+        with private_store.raw("a count of names for /healthz, which also answers on a memory it can not read"):
+            count = len(folder_list.listed(key, (".md",)))
     except OSError:
         return 0
     if time.time_ns() - at.st_mtime_ns > _SETTLED_NS:
@@ -267,7 +269,7 @@ _EPISODE_COUNTS: dict[str, tuple[str, tuple[int, str | None]]] = {}
 def _episode_counts(memory_path: Path) -> tuple[int, str | None]:
     from api.services import history_index
 
-    stamp = bank_index.dir_fingerprint(Path(memory_path) / "episodes")
+    stamp = bank_index.dir_fingerprint(private_store.folder(Path(memory_path)))
     hit = _EPISODE_COUNTS.get(str(memory_path))
     if hit is not None and hit[0] == stamp:
         return hit[1]
