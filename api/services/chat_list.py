@@ -26,7 +26,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from api.services import bank_index, chat_marks, chat_shelf, episode_copy, episode_delete, window_join
+from api.services import bank_index, chat_marks, chat_shelf, episode_copy, episode_delete, window_join, private_store
 from api.services import sensitive_titles
 
 EXPORT_SOURCES = {"chatgpt": "chatgpt", "claude": "claude"}
@@ -127,7 +127,7 @@ def _build(entries) -> dict:
 
 
 def index(memory_path: Path) -> dict:
-    if not (Path(memory_path) / "episodes").exists():
+    if not private_store.exists(private_store.folder(Path(memory_path))):
         return {"chats": {}, "sent": {}}
     return bank_index.derived(Path(memory_path), "episodes", "chat_list", _build)
 
@@ -159,7 +159,7 @@ def _preview(path: Path, fm: dict) -> str | None:
             return _PREVIEWS[key]
     line = None
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = private_store.read_text(path, errors="replace")
         if _is_people_episode(fm):
             line = _last_line(text)
         else:

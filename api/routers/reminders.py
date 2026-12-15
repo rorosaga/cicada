@@ -24,7 +24,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.models.schemas import CamelModel
-from api.services import agent_name, git_service, handshake, reminders, sync_service, write_admission
+from api.services import agent_name, git_service, handshake, reminders, sync_service, write_admission, private_store
 from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter()
@@ -153,7 +153,7 @@ def _listing(memory_path) -> ReminderListResponse:
             if chats is None:
                 from api.services import chat_list
 
-                chats = chat_list.index(memory_path) if (memory_path / "episodes").exists() else {}
+                chats = chat_list.index(memory_path) if private_store.exists(private_store.folder(memory_path)) else {}
             held = reminders.held_back(memory_path, r, chats)
         out.append(_model(r, held))
     quiet = [NoticedModel(project=n["project"], project_name=n["projectName"], what=n["what"], day=n["day"])

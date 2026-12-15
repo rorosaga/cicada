@@ -41,7 +41,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from api.services import episode_ids, episode_staging, evidence, mail_importance, markdown_parser
+from api.services import episode_ids, episode_staging, evidence, mail_importance, markdown_parser, private_store
 from api.services.episode_staging import EpisodeDraft, Turn
 from api.services.id_utils import sanitize_id
 
@@ -360,7 +360,7 @@ def plan(memory_path: Path, payload: dict, *, persist: bool = True) -> Plan:
         _learn(memory_path, correspondents, created,
                {a for m in messages if m.kind == "sent" for a in m.to + m.cc} - mine, persist=persist)
         with episode_staging.STAGE_LOCK:
-            index, _ = episode_staging.scan(memory_path / "episodes")
+            index, _ = episode_staging.scan(private_store.folder(memory_path))
             stored = _stored_threads(index)
             result.threads = _group(messages, stored)
     for sid, thread in result.threads.items():
@@ -467,7 +467,7 @@ def stage(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict:
             counts["empty"] += 1
             continue
         new_by_thread.setdefault(m.thread, []).append(m)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)
         for sid, fresh in new_by_thread.items():
@@ -531,5 +531,5 @@ def _draft(sid: str, entry, fresh: list[Parsed], group: list[Parsed]) -> Episode
 
 
 def live_count(memory_path: Path) -> int:
-    index, _ = episode_staging.scan(Path(memory_path) / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(Path(memory_path)))
     return len(_stored_threads(index))

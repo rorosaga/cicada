@@ -68,6 +68,7 @@ from api.services import (agent_detectors, contact_identity, episode_ids, episod
 from api.services.agent_detectors import Actor, ConversationMeta
 from api.services.episode_staging import EpisodeDraft, Turn
 from api.services.id_utils import sanitize_id
+from api.services import private_store
 
 CHANNEL_ID = "imessage"
 ORIGIN = "imessage"
@@ -877,7 +878,7 @@ def ingest(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict
         lo = _instant(episode_staging.normalise_timestamp(follow_start) or follow_start)
         incoming = [m for m in incoming if _instant(m.ts) >= lo]
     targets = {r.target for r in reactions}
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)
         mine = _conversation_entries(index, cid)
@@ -928,7 +929,7 @@ def reattribute(memory_path: Path, cid: str, *, bank: str | None = None) -> dict
     memory_path = Path(memory_path)
     settings = load_settings(memory_path)
     entry = settings["conversations"].get(cid) or {}
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)
         mine = _conversation_entries(index, cid)
@@ -1007,7 +1008,7 @@ def waiting(memory_path: Path) -> list[dict]:
 
 
 def live_count(memory_path: Path) -> int:
-    index, _ = episode_staging.scan(Path(memory_path) / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(Path(memory_path)))
     return sum(1 for sid, e in index.items() if sid.startswith(SOURCE_PREFIX) and not e.fm.get("source_deleted_at"))
 
 

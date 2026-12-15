@@ -26,7 +26,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import meeting_transcripts as mt
+from api.services import meeting_transcripts as mt, private_store
 
 #: The most transcript the call reads: people are named early, and a two-hour call should not cost two reads.
 MAX_CHARS = 60_000
@@ -245,7 +245,7 @@ def _record(memory_path: Path, source_id: str, label: str, row: dict) -> None:
 def _episode(memory_path: Path, episode_id: str) -> tuple[Path, dict, str] | None:
     from api.services import markdown_parser
 
-    path = Path(memory_path) / "episodes" / f"{episode_id}.md"
+    path = private_store.path(Path(memory_path), episode_id)
     if not path.is_file():
         return None
     parsed = markdown_parser.parse(path)
@@ -399,7 +399,7 @@ def answer(memory_path: Path, item: dict, name: str, *, owner: str | None = None
             fm["meeting"] = meeting
 
         if episode_staging.relabel_in_place(found[0], marker, mt.marker(name), update=named_in_record):
-            lines.append(f"episodes/{episode_id}.md: updated")
+            lines.append(f"{private_store.rel(episode_id)}: updated")
     return lines
 
 

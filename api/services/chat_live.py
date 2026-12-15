@@ -50,6 +50,7 @@ from api.services import (agent_detectors, contact_identity, episode_ids, episod
 from api.services.agent_detectors import Actor, Detection
 from api.services.episode_staging import EpisodeDraft, Turn
 from api.services.id_utils import sanitize_id
+from api.services import private_store
 
 #: Every chat source's origin — Messages first. What "a texted conversation" means to every reader that asks.
 CHAT_ORIGINS = frozenset({"imessage", "whatsapp", "telegram-chats"})
@@ -666,7 +667,7 @@ def ingest(memory_path: Path, spec: ChatSpec, conversation: dict, messages: list
     counts.attachments += sum(len(m.files) for m in batch)
     counts.forwards += sum(1 for m in batch if m.forwarded_from)
     targets = {r.target for r in kept_reactions}
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)
         mine = _entries(spec, index, cid)
@@ -707,7 +708,7 @@ def ingest(memory_path: Path, spec: ChatSpec, conversation: dict, messages: list
 def holding(memory_path: Path, spec: ChatSpec, keys: set[str]) -> dict[str, set[str]]:
     """``conversation -> keys`` for stored messages among ``keys`` — a delete that names only message ids (Telegram's
     private chats) finds its conversation here. Frontmatter only."""
-    index, _ = episode_staging.scan(Path(memory_path) / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(Path(memory_path)))
     out: dict[str, set[str]] = {}
     for sid, e in index.items():
         if not sid.startswith(spec.prefix) or e.fm.get("source_deleted_at"):
@@ -720,7 +721,7 @@ def holding(memory_path: Path, spec: ChatSpec, keys: set[str]) -> dict[str, set[
 
 def stored_message(memory_path: Path, spec: ChatSpec, cid: str, key: str) -> ChatMessage | None:
     """One stored message by key (a delete becomes this message with its words dropped)."""
-    index, _ = episode_staging.scan(Path(memory_path) / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(Path(memory_path)))
     for e in _entries(spec, index, cid).values():
         if key in _keys(e):
             sitting = stored_sitting(e)
@@ -731,7 +732,7 @@ def stored_message(memory_path: Path, spec: ChatSpec, cid: str, key: str) -> Cha
 
 
 def live_count(memory_path: Path, spec: ChatSpec) -> int:
-    index, _ = episode_staging.scan(Path(memory_path) / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(Path(memory_path)))
     return sum(1 for sid, e in index.items() if sid.startswith(spec.prefix) and not e.fm.get("source_deleted_at"))
 
 
