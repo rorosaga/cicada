@@ -29,6 +29,7 @@ from api.routers import (
     chat_follow as chat_follow_routes,
     chats as chats_routes,
     recently_deleted as recently_deleted_routes,
+    backup as backup_routes,
     reminders as reminders_routes,
     storage as storage_routes,
     chat_sources,
@@ -218,6 +219,10 @@ async def _replica_lifespan(app: FastAPI, settings):
 
     await sync_net.on_start(app, settings)
     replica.start()
+    # G282: the one schedule a copy runs, and only while the home names this computer its backup place.
+    from api.services import backup
+
+    backup.start()
     # B3 (2026-11-25): a session this computer's own hook kept while this backend was away goes on to the home without
     # waiting for another session to end here.
     from api.services import local_spool
@@ -682,6 +687,7 @@ app.include_router(chat_follow_routes.router, tags=["chat-follow"])
 app.include_router(decisions_routes.router, tags=["decisions"])
 app.include_router(chats_routes.router, tags=["chats"])
 app.include_router(recently_deleted_routes.router, tags=["recently-deleted"])
+app.include_router(backup_routes.router, tags=["backup"])
 app.include_router(storage_routes.router, tags=["storage"])
 app.include_router(traces.router, tags=["traces"])
 app.include_router(capture.router, tags=["capture"])

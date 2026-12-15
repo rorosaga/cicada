@@ -4949,6 +4949,33 @@ actor APIClient {
         try await put("/sync/publish", body: ["publish": on])
     }
 
+    // MARK: - Backup to another of the person's computers (G282)
+
+    /// `GET /backup` — where the memory is backed up, the last good backup and the versions kept (counts and stamps).
+    func fetchBackup() async throws -> BackupState {
+        try await get("/backup", timeout: Self.refreshTimeout)
+    }
+
+    /// `PUT /backup/place` — the computer chosen, or nil for off (this computer's own token).
+    func setBackupPlace(_ device: String?) async throws -> BackupState {
+        try await put("/backup/place", body: ["device": device.map { $0 as Any } ?? NSNull()])
+    }
+
+    /// `POST /backup/now` — the backup computer takes a version within minutes.
+    func backupNow() async throws -> BackupState {
+        try await post("/backup/now")
+    }
+
+    /// `POST /backup/restore` — that version comes back as a new memory beside this one.
+    func restoreBackup(bank: String, version: String) async throws -> BackupState.Restore {
+        try await post("/backup/restore", body: ["bank": bank, "version": version])
+    }
+
+    /// `DELETE /backup/restore/{id}` — the finished restore's line goes.
+    func dismissBackupRestore(_ id: String) async throws {
+        _ = try await delete("/backup/restore/\(id)")
+    }
+
     /// `GET /sync/replica` — this computer's mode and, while it keeps a copy, how the copy stands (counts only).
     func fetchReplica() async throws -> ReplicaState {
         try await get("/sync/replica", timeout: Self.refreshTimeout)

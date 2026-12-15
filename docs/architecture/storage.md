@@ -2142,6 +2142,57 @@ person's own home moves, documented, "not to work on yet".
 
 The reasoning and the owner's question are ruling 55's.
 
+### Backups on another of the person's computers (G282, owner 2026-12-14; `backup`, `backup_store`)
+
+Owner, 14 Dec: "maybe the backup can be a feature, and we can have a backup sync in one of the machines as an option".
+Off by default. Settings > Devices, *Back up to another computer*, or `cicada backup on <computer>`: one of the
+person's paired computers that runs Cicada (a full device) keeps dated versions of every memory this one holds, a demo
+or a copy of another computer's memory excepted. It is apart from live sync: a copy follows the home, a backup keeps
+what the home was.
+
+**Who does what.** The backup computer does everything, on the one schedule a copy runs (`backup.start`, a pass every
+10 minutes that acts only while the home names it): it asks `GET /backup/device/plan` (bank ids and names, ref names
+and commit ids, each memory's purge generation, restores asked for), fetches what its newest version lacks
+(`/backup/device/pack`, a git bundle), records the version, runs the keep rule, and reports (`/backup/device/report`:
+stamps, counts, sizes; the home keeps it in `$CICADA_HOME/backup/report.json`). A version is due once a day after
+05:00 on that computer's clock, or when the person asks (*Back up now*). The home answers only the computer chosen
+(`backup.check_device`) and has no route that changes or removes a version there.
+
+**The store** (on the backup computer): `$CICADA_HOME/backup/store/<bank id>/history.git`, a bare repository, and
+`versions.json`. A version is the home's refs at one moment under `refs/v/<UTC stamp>/…`, checked with `git fsck`
+before its record is written. Git names objects by their content, so damage or a deletion on the home arrives at worst
+as one more version; an older one never changes.
+
+**The keep rule** runs there with that computer's own counts (7 daily, 4 weekly, 6 monthly; the home never sends
+them): every version of the newest 24 hours (so *Back up now* never takes the place of that morning's), the newest
+version of each of the last 7 days that have one, the last 4 ISO weeks, the last 6 months, and always
+the newest. It counts versions, not the clock, so a home that is lost or stops sending never ages its last versions
+away. What no kept version reaches is pruned.
+
+**Hard delete (ruling 98 (3)).** Emptying Recently Deleted rewrites the home's history (`history_purge`) and, before
+its purge counter goes up, keeps the old-to-new commit map and the replaced blob ids (`backup.record_purge`, in the
+memory's `$CICADA_HOME/sync/<bank key>/purges/<generation>.json`; ids only). The backup computer sees the counter,
+fetches the map and the rewritten history, moves every version taken before it onto the rewritten commits, prunes, and
+checks every replaced blob is gone. So the keep rule and the hard delete meet this way: a deleted conversation lives on
+in no version, old or new, and the keep rule never has to wait for it to age out. Two exceptions, both said on the
+page: a map that would remove more than max(50, 5%) of a version's files is **held**, nothing changed (that is what
+damage looks like, and a backup is there to survive it); a version no map reaches (an emptying from before this
+feature) is **dropped**, never kept holding what was deleted.
+
+**Restore.** On the home, the person picks a version of the open memory (*Restore…*, or `cicada backup restore
+<stamp>`); the backup computer opens that version alone in a scratch repository, checks it, and sends it in 8 MB parts
+(`/backup/device/restore/{id}/part/{n}`, then `/done` with its SHA-256). The home checks the hash, makes a new memory
+of it (`<name>-restored-<date>`, a new bank id) and checks it again (`git fsck`, the head asked for); the person opens
+it when they choose. Nothing is ever written over the memory open now. On the backup computer, `cicada backup restore
+<stamp> --to <folder>` writes a plain memory folder, for when the home is gone.
+
+**Not in a version:** what is outside the bank's git (`~/.cicada`: keys and sign-ins, the numbers vault (ruling 55),
+Recently Deleted's list, indexes, which rebuild). **Encryption:** versions are plain on the backup computer, as the copy
+that computer may already keep. Nothing in the store needs a key: the keep rule and the purge work on commit and blob
+ids, so when stage 2 (G281) seals conversations, versions carry the sealed files as they are and the backup computer
+never needs the memory's key. Sealing a whole version for a computer that does not open the memory waits for G281's
+key and recovery words (slice 5).
+
 ### Backlogs (G150)
 
 A project's backlog is memory, not a table in some repository: **one markdown file per item** at

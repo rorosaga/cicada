@@ -1059,6 +1059,15 @@ Away from home, nothing reaches the Mac until slice 2 (router port mapping, IPv6
 person's own tailnet; until then, away-from-home captures land at the next time the phone is home with the Mac awake.
 No push wakes the phone (that needs a server holding Cicada's push key): it learns of new inbox questions when opened.
 
+## Backup to one of your computers (G282 — built, off by default)
+
+A Linux server that keeps a copy can also keep the backup: on the home, `cicada backup on <its name>`. Its backend's
+backup pass (`backup.start`, started with the copy's follower) then pulls dated versions of every memory the home holds
+into `$CICADA_HOME/backup/store/` on the server, under the service's own user, and nothing else changes there: no
+schedule, power or system setting. `cicada backup status` on the server lists what it keeps; `cicada backup restore
+<stamp> --to <folder>` writes a plain memory folder from one version, for when the home is gone. Design, the keep rule
+and how a hard delete reaches the versions: `storage.md`, "Backups on another of the person's computers".
+
 ## Windows (G187, in progress)
 
 Native Windows, not WSL. The backend, the CLI, the MCP server and the hooks are being made to run there in slices;

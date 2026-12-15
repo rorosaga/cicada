@@ -530,6 +530,18 @@ ROWS: tuple[Row, ...] = (
          "of this one.", (_p("merge_id"),), via="backend", mutates=True, person=True),
     _app(("home", "bring-in-undo"), "Take a bring-in back (30 days); the other device is a home again.",
          (_p("merge_id"),), via="backend", mutates=True, person=True),
+    # G282 (owner 2026-12-14): dated versions on one of the person's own computers; off by default.
+    _app(("backup", "status"), "Where your memory is backed up, the last good backup and the versions kept.",
+         via="backend"),
+    _app(("backup", "on"), "Keep dated backups on another of your computers (by its name or id).", (_p("device"),),
+         via="backend", mutates=True, person=True),
+    _app(("backup", "off"), "Stop backing up; the versions already kept stay where they are.", via="backend",
+         mutates=True, person=True),
+    _app(("backup", "now"), "Back up now instead of waiting for the night.", via="backend", mutates=True,
+         person=True),
+    _app(("backup", "restore"), "Restore a version (its stamp from `backup status`) as a new memory beside this one; "
+         "on the backup computer, --to writes a plain memory folder there.",
+         (_p("version"), _f("memory"), _f("to")), via="backend", mutates=True, person=True),
     # G212 (2026-10-22): a one-time code a new device trades once for its own token (`POST /pair`).
     _app(("device", "pair"), "Pair a phone or another computer: a QR to scan, or an address and a one-time code "
          "to type (--kind capture for a phone, the default; full for a computer).",

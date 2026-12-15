@@ -25,7 +25,8 @@ reached; a stop at any step is taken up again by the next emptying or at the bac
 is all or nothing (``history_purge``).
 
 **What Cicada cannot reach** is said in the docs and in the app: the original source (the export, the chat app), Time
-Machine or any backup the person made, and anything already sent to a model provider.
+Machine or any backup the person made themselves, and anything already sent to a model provider. Cicada's own backup
+on another of the person's computers (``backup``) is reached: the emptying keeps its commit map for it.
 
 The caller holds nothing; :func:`empty` takes the bank's write admission, its page lock and its git writer lock for
 the whole run. Counts and step names only reach a log.
@@ -354,6 +355,11 @@ def _run(memory_path: Path, journal: dict) -> dict:
         out.update(outside(memory_path, entries, mapping))
         advance("publish")
     if journal["step"] == "publish":
+        # G282: the map goes first, under the generation about to be published, so the backup computer finds it
+        # once it sees the counter (a stop between the two writes the same file again).
+        from api.services import backup
+
+        backup.record_purge(memory_path, generation(memory_path) + 1, mapping, replaced)
         out["generation"] = publish(memory_path)
         advance("done")
     ids = {e["id"] for e in entries}

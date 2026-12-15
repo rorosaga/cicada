@@ -995,6 +995,15 @@ longer loads it from the provider. The app itself makes **no** network call to c
 only on the ingest/enrich path, under the gates that path already has, and the three new
 provider calls take the rail's own 4 s / ≤ 512 KB numbers rather than the older, looser `_TIMEOUT`.
 
+## Backup to another of the person's computers (G282 — built, off by default)
+
+What passes is only between the person's own paired computers, over the route a copy already takes to its home
+(`replica.request`: the home-network door, the tailnet, the person's relay), with the backup computer's own device token.
+The home answers the `/backup/device/*` routes only for the computer the person chose; a phone's token is refused them
+(`auth.CAPTURE_ROUTES`). Choosing the computer, *Back up now* and restoring are the person's acts on the home
+(`auth.MASTER_ONLY_WRITE_PREFIXES`). No public service and no outside URL is involved. Design: `storage.md`, "Backups on
+another of the person's computers".
+
 ## Decided, not built (G132, ruling 51)
 
 Everything above describes what ships. The owner decided on 2026-10-29 ([TODO ruling 51](../goals/TODO.md),

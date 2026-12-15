@@ -268,7 +268,9 @@ MASTER_ONLY_WRITE_PREFIXES = ("/remote", "/agent-api", "/sync/publish", "/sync/r
                               "/sync/relay", "/sync/discovered", "/sync/network", "/sync/keys-managed",
                               "/sync/jobs-allowed",
                               # G132 bring-in: the person's own act on the home; it mints the other computer a token.
-                              "/sync/bring-in")
+                              "/sync/bring-in",
+                              # G282: the backup computer, Back up now and restore are the person's acts.
+                              "/backup/place", "/backup/now", "/backup/restore")
 _MASTER_ONLY_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 
