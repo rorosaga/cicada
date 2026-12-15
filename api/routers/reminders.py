@@ -86,8 +86,20 @@ class NoticedModel(CamelModel):
     day: str
 
 
+class LaterModel(CamelModel):
+    """A save the weekly pick brings back (slice c): quiet, never alerted."""
+    id: str
+    title: str
+    url: str
+    day: str
+    folder: str | None = None
+    kind: str
+
+
 class ReminderListResponse(CamelModel):
     reminders: list[ReminderModel]
+    #: Read/watch-later: a few recent saves a week (``later_pick``), shown quietly, never scheduled.
+    later: list[LaterModel] = []
     #: Decision 2: what Sleep noticed (a project's next dated milestone), shown quietly, never alerted.
     noticed: list[NoticedModel] = []
     tz: str
@@ -146,7 +158,11 @@ def _listing(memory_path) -> ReminderListResponse:
         out.append(_model(r, held))
     quiet = [NoticedModel(project=n["project"], project_name=n["projectName"], what=n["what"], day=n["day"])
              for n in reminders.noticed(memory_path, now=now, tz=_tz())]
-    return ReminderListResponse(reminders=out, noticed=quiet, tz=_tz())
+    from api.services import later_pick
+
+    local = now.astimezone(reminders.zone(_tz()))
+    later = [LaterModel(**row) for row in later_pick.pick(memory_path, today=local.date(), now=now)]
+    return ReminderListResponse(reminders=out, noticed=quiet, later=later, tz=_tz())
 
 
 @router.get("/reminders", response_model=ReminderListResponse)
@@ -213,3 +229,18 @@ async def later_reminder(item_id: str, body: LaterRequest, settings: Settings = 
     if due is None:
         raise HTTPException(422, "due is an ISO 8601 time")
     return await _write(mp, lambda: reminders.move(mp, item_id, due=due, by=reminders.USER, now=_now()), "moved")
+
+
+@router.post("/reminders/later/{save_id}/{action}")
+@_admitted
+async def later_tap(save_id: str, action: str, settings: Settings = Depends(get_settings)):
+    """The person's tap on a save the pick offered: ``done`` (read or watched it), ``skip`` (not this week), ``drop``
+    (stop offering it). The save itself is never touched."""
+    mp = settings.memory_path
+    if action not in reminders.LATER_ACTIONS:
+        raise HTTPException(404, "No such action")
+    async with _write_lock:
+        result = await run_in_threadpool(lambda: reminders.later_mark(mp, save_id, action, now=_now()))
+        _raise_for(result)
+        await _commit(mp, result.get("paths") or [], f"later {action}")
+    return {"ok": True}

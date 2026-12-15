@@ -1239,7 +1239,7 @@ TOOLS = [
         "name": "cicada_reminders",
         "description": "The person's reminders due today or overdue: id, time, what, who delivers it, their words.",
         "inputSchema": {"type": "object", "properties": {
-            "include": {"type": "string", "enum": ["today", "upcoming", "open"]}, "you": {"type": "string"}}},
+            "include": {"type": "string", "enum": ["today", "upcoming", "open", "later"]}, "you": {"type": "string"}}},
     },
     {
         # Design taste (2026-10-14): a write as the harness; stdio only in this slice (it can read a file the agent

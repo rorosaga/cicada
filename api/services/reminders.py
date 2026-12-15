@@ -64,7 +64,7 @@ MINT_TRIES = 50
 #: How long a hook's item waits for the same conversation's tool call to fill it (one span, one reminder).
 FILL_WINDOW = timedelta(hours=6)
 #: Bumped when the wire changes shape for the same files; folded into the route's ETag.
-REMINDERS_SHAPE = "g272-2"
+REMINDERS_SHAPE = "g272-3"
 _ID_RE = re.compile(r"^R(\d{1,6})$")
 
 
@@ -740,6 +740,59 @@ def move(memory_path: Path, item_id: str, *, due: datetime | None, by: str, now:
         return _update(memory_path, item_id, change)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"reminders.move failed: {type(exc).__name__}")
+        return _error(f"it didn't work ({type(exc).__name__}); nothing was written", failed=True)
+
+
+# --------------------------------------------------------------------------- #
+# read/watch-later: the person's taps on the weekly pick (``later_pick``)
+# --------------------------------------------------------------------------- #
+
+LATER_FILE = "_later.md"
+LATER_ACTIONS = ("done", "skip", "drop")
+LATER_SKIP = timedelta(days=7)
+LATER_KEEP = 2000
+_SAVE_ID_RE = re.compile(r"^[\w.:-]{1,200}$")
+
+
+def later_taps(memory_path: Path) -> dict[str, dict]:
+    """``{save_id: {state: done | dropped | skipped, at, until?}}``: what the person did with a save the pick offered."""
+    path = Path(memory_path) / REMINDERS_DIR / LATER_FILE
+    if not path.is_file():
+        return {}
+    try:
+        parts = markdown_parser.split_frontmatter(path.read_text(encoding="utf-8"))
+        fm = yaml.safe_load(parts[0]) if parts else None
+    except (OSError, ValueError, yaml.YAMLError):
+        return {}
+    taps = fm.get("taps") if isinstance(fm, dict) else None
+    return {str(k): v for k, v in taps.items() if isinstance(v, dict)} if isinstance(taps, dict) else {}
+
+
+def later_mark(memory_path: Path, save_id: str, action: str, *, now: datetime | None = None) -> dict:
+    """The person's tap on a save the pick offered: ``done`` (read or watched it), ``skip`` (not this week) or ``drop``
+    (stop offering it; the save itself stays). Never touches the save. Returns ``{"action", "paths"}`` or a refusal."""
+    try:
+        if action not in LATER_ACTIONS:
+            return _error(f"action is one of {', '.join(LATER_ACTIONS)}; nothing was written")
+        sid = str(save_id or "").strip()
+        if not _SAVE_ID_RE.match(sid):
+            return _error("that isn't a save's id; nothing was written")
+        at = _now(now)
+        path = Path(memory_path) / REMINDERS_DIR / LATER_FILE
+        _claim(path, "---\ntaps: {}\n---\n")
+        with _locked(path) as fd:
+            taps = later_taps(memory_path)
+            row = {"state": {"done": "done", "skip": "skipped", "drop": "dropped"}[action], "at": _iso(at)}
+            if action == "skip":
+                row["until"] = _iso(at + LATER_SKIP)
+            taps.pop(sid, None)
+            taps[sid] = row
+            taps = dict(list(taps.items())[-LATER_KEEP:])
+            head = yaml.safe_dump({"taps": taps}, sort_keys=False, allow_unicode=True, width=10_000).strip()
+            _write_fd(fd, f"---\n{head}\n---\n")
+        return {"action": "updated", "paths": [f"{REMINDERS_DIR}/{LATER_FILE}"]}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"reminders.later_mark failed: {type(exc).__name__}")
         return _error(f"it didn't work ({type(exc).__name__}); nothing was written", failed=True)
 
 

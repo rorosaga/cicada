@@ -534,3 +534,68 @@ def test_the_phone_gets_the_schedule_and_upcoming_and_logs_when_it_was_really_do
     assert done["state"] == "open" and done["lastDoneAt"] == "2026-12-09T15:30:00Z"
     assert done["due"] == "2026-12-09T23:30:00Z" and done["doneCount"] == 1
     assert c.post("/reminders/R1/done", json={"at": "soon"}).status_code == 422
+
+
+# --------------------------------------------------------------------------- #
+# read/watch-later (slice c): a few recent saves a week, quiet, never a reminder per save
+# --------------------------------------------------------------------------- #
+
+
+def _saves(monkeypatch, rows, folders=None, watched=()):
+    from api.services import later_pick, saved_items
+
+    later_pick._CACHE.clear()
+    monkeypatch.setattr(saved_items, "_select", lambda mp, flt: {"kept": rows})
+    monkeypatch.setattr(later_pick, "_folders", lambda mp: folders or {})
+    monkeypatch.setattr(later_pick, "_watched", lambda mp, since: set(watched))
+    return later_pick
+
+
+def _save(n, day, url=None):
+    return {"id": f"media-{n}", "title": f"save {n}", "day": day, "_episode": f"ep_{day}_{n:03d}",
+            "_url": url or f"https://example.com/{n}"}
+
+
+def test_the_weekly_pick_is_a_few_recent_saves_later_folders_first_and_stable_for_the_week(bank, monkeypatch):
+    rows = [_save(i, "2026-12-01") for i in range(1, 8)] + [_save(9, "2025-01-01")]
+    lp = _saves(monkeypatch, rows, folders={"ep_2026-12-01_005": "Watch later"})
+    got = lp.pick(bank, today=NOW.date(), now=NOW)
+    assert len(got) == lp.PICK and got[0]["id"] == "media-5" and got[0]["folder"] == "Watch later"
+    assert "media-9" not in [g["id"] for g in got]          # older than the window: it lapses, the save stays
+    lp._CACHE.clear()
+    assert lp.pick(bank, today=NOW.date() + timedelta(days=1), now=NOW) == got   # same week, same pick
+
+
+def test_watched_done_dropped_and_put_off_saves_leave_the_pick(bank, monkeypatch):
+    video = "https://www.youtube.com/watch?v=abcdefghijk"
+    rows = [_save(1, "2026-12-01", video), _save(2, "2026-12-01"), _save(3, "2026-12-01"), _save(4, "2026-12-01")]
+    lp = _saves(monkeypatch, rows, watched={"abcdefghijk"})
+    assert "media-1" not in [g["id"] for g in lp.pick(bank, today=NOW.date(), now=NOW)]
+    assert reminders.later_mark(bank, "media-2", "done", now=NOW)["paths"] == ["reminders/_later.md"]
+    reminders.later_mark(bank, "media-3", "skip", now=NOW)
+    assert reminders.later_mark(bank, "media-4", "nope", now=NOW)["action"] == "error"
+    assert [g["id"] for g in lp.pick(bank, today=NOW.date(), now=NOW)] == ["media-4"]
+    lp._CACHE.clear()
+    later = NOW + timedelta(days=8)
+    assert {g["id"] for g in lp.pick(bank, today=later.date(), now=later)} == {"media-3", "media-4"}
+    assert reminders.list_items(bank) == []                  # the taps file is never a reminder
+
+
+def test_the_phone_lists_the_pick_quietly_and_taps_it(client, monkeypatch):
+    c, bank = client
+    _saves(monkeypatch, [_save(1, "2026-12-01"), _save(2, "2026-12-02")])
+    body = c.get("/reminders").json()
+    assert [x["id"] for x in body["later"]] and all(x["kind"] == "read" for x in body["later"])
+    assert c.post("/reminders/later/media-1/skip").status_code == 200
+    assert "reminders/_later.md" in _git(bank, "log", "-1", "--name-only", "--format=%B")
+    assert c.post("/reminders/later/media-1/forget").status_code == 404
+
+
+def test_an_always_on_assistant_reads_the_pick_and_a_phone_may_tap_it(bank, monkeypatch):
+    from api.services import auth
+
+    _saves(monkeypatch, [_save(1, "2026-12-01")])
+    text = mcp_tools.reminders_today(_ctx(bank), include="later")
+    assert "save 1 · read · saved 2026-12-01" in text and "never as a reminder" in text
+    assert auth.capture_route("POST", "/reminders/later/media-1/done")
+    assert not auth.capture_route("POST", "/reminders/later/media-1/delete")

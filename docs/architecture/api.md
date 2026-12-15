@@ -1978,7 +1978,10 @@ Design in `storage.md`.
 - Each row also carries its schedule (2026-12-15): `everyMinutes`, `until`, `count`, `doneCount`, `anchor`,
   `endsOnDone`, `lastDoneAt`, and `upcoming`: the next occurrences within 48 h (at most 8) for an `alerts` row, so the
   phone schedules a course ahead and it keeps alerting while the Mac sleeps. A row past its schedule's end has no
-  `due` and never alerts. The shape stamp is `g272-2`.
+  `due` and never alerts. The shape stamp is `g272-3`.
+- `later` beside the list (slice c): this week's few saves to come back to (`id`, `title`, `url`, `day`, `folder`,
+  `kind` watch | read), shown quietly and never scheduled. `POST /reminders/later/{save_id}/done|skip|drop` is the
+  person's tap, on the paired phone's allowlist too; the save is never touched.
 - The remote scope **`reminders`** (G135 table, off by default) reaches `cicada_reminders` alone (`mcp.md`).
 - A paired phone's capture-only token reaches `GET /reminders` and the three taps by id (`auth.CAPTURE_ROUTES`,
   `CAPTURE_ROUTE_PATTERNS`), nothing else of it.

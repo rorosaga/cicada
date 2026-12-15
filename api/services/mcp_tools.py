@@ -5069,6 +5069,22 @@ def _span_words(minutes: int) -> str:
     return f"{h} h {m} min" if h and m else (f"{h} h" if h else f"{m} min")
 
 
+def _later_lines(memory_path: Path, tz: str) -> str:
+    """``include="later"``: this week's few saves to come back to (G272 slice c), quiet; never a reminder."""
+    from api.services import later_pick, reminders as store
+
+    now = store._now(None)
+    rows = later_pick.pick(memory_path, today=now.astimezone(store.zone(tz)).date(), now=now)
+    if not rows:
+        return "Saved for later, this week: nothing to bring back."
+    lines = ["Saved for later, this week (a few of the person's recent saves; mention one only if it fits, never "
+             "as a reminder):"]
+    for r in rows:
+        where = f" · in {r['folder']}" if r.get("folder") else ""
+        lines.append(f"- {r['title']} · {r['kind']} · saved {r['day']}{where} · {r['url']}")
+    return "\n".join(lines)
+
+
 def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
     """``cicada_reminders`` (G272, read-only, engine-free): what the person asked to be reminded of that is due today
     or overdue, with ids, local times, who holds each and where it was asked, so an always-on assistant can use Cicada
@@ -5080,8 +5096,10 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
     memory_path = ctx.memory_path()
     tz = _reminder_tz()
     mode = str(include or "today").strip().lower()
-    if mode not in ("today", "upcoming", "open"):
-        return Reply("include is today, upcoming or open.", code="invalid_arguments")
+    if mode not in ("today", "upcoming", "open", "later"):
+        return Reply("include is today, upcoming, open or later.", code="invalid_arguments")
+    if mode == "later":
+        return _later_lines(memory_path, tz)
     now = store._now(None)   # the store's one clock, so a test pins it in one place
     items = store.list_items(memory_path)
     due_now = store.today(memory_path, now=now, tz=tz, items=items)
