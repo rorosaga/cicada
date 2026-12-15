@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from api.services import oslock
+from api.services import oslock, private_store
 from api.services import books, episode_staging, goodreads_export
 from api.services.auth import cicada_home
 
@@ -114,7 +114,7 @@ def row_from(item) -> dict | None:
 
 
 def _in_memory(memory_path: Path) -> set[str]:
-    by_source, _hashes = episode_staging.scan(Path(memory_path) / "episodes")
+    by_source, _hashes = episode_staging.scan(private_store.folder(Path(memory_path)))
     return {sid.split(":", 1)[1] for sid in by_source if sid.startswith("goodreads:")}
 
 

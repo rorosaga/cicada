@@ -64,6 +64,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import bank_index, decay_policy, episode_ids, evidence, markdown_parser, page_lock, source_names
 from api.services.claims import (RETRACT_PREDICATE, Claim, MalformedClaimsBlockError, is_recovered_history,
                                  parse_claims, preserve_claims_blocks, strip_claims_block, write_claims)
@@ -1351,7 +1352,7 @@ def _apply_marks(memory_path: Path, entity_id: str, episode_id: str, ep_path: Pa
     before the stamp, so a stop re-does them, and the writer is idempotent."""
     from api.services import book_marks, page_redirects
 
-    rel = [f"episodes/{ep_path.name}"]
+    rel = [private_store.rel(ep_path.stem)]
     # The page may have been merged away since the record was applied: its marks follow the page it became. One with no
     # page at all has nowhere to go until a re-sync makes one, so it is stamped, not retried on every apply.
     entity_id = page_redirects.resolve(memory_path, entity_id) or entity_id
@@ -1404,7 +1405,7 @@ def apply_pending(memory_path: Path, *, today: date | None = None, limit: int = 
                 if not _stamp_episode(ep_path, digest=str(fm.get("content_hash") or ""), entity_id=entity_id,
                                       save=save):
                     continue
-                paths.append(f"episodes/{ep_path.name}")
+                paths.append(private_store.rel(ep_path.stem))
                 if status:
                     day = str(rec.get("day") or "")[:10] or today_s
                     quote = STATUS_WORDS[status]

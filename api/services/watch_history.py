@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Iterable
 from urllib.parse import urlparse
 
+from api.services import private_store
 from api.services import episode_ids, episode_scrub, episode_staging, history_index, markdown_parser, media_ingestor
 from api.services.media_ingestor import RawItem
 
@@ -492,7 +493,7 @@ def record(memory_path: Path, watches: Iterable[Watch], *, bank: str | None = No
         result.kept += 1
     if not groups:
         return result
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     keys = sorted(groups)
     for start in range(0, len(keys), DAYS_PER_STEP):
@@ -655,7 +656,7 @@ def rollup(memory_path: Path, *, months: Iterable[tuple[str, str]] | None = None
     these ``(platform, YYYY-MM)``; ``None`` = every month the bank's history holds. A month whose words did not move
     writes nothing (the stager's hash). Pure files; the caller commits ``paths``."""
     out = RollupResult()
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     if not episodes_dir.is_dir():
         return out
     want = set(months) if months is not None else None
@@ -1370,7 +1371,7 @@ def summary(result: RecordResult) -> str:
 def totals(memory_path: Path, platform: str = "youtube") -> tuple[int, int]:
     """``(videos, days)`` the bank's history holds for a platform — summed from the days' frontmatter (one cached
     read of the episodes directory, ``bank_index``), for a channel row's count."""
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     if not episodes_dir.is_dir():
         return 0, 0
     index, _ = episode_staging.scan(episodes_dir)

@@ -49,6 +49,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import authorship, bank_index, books, episode_ids, evidence, markdown_parser, page_lock
 from api.services.text_fold import fold
 
@@ -220,7 +221,7 @@ def _settle_row(memory_path: Path, episode_id: str, row: dict, *, page: str | No
         else:
             parsed.frontmatter.pop(KEY, None)
         markdown_parser.write(path, parsed.frontmatter, parsed.body)
-    return f"episodes/{path.name}"
+    return private_store.rel(path.stem)
 
 
 def _ask_if_clash(memory_path: Path, page: str, day: str, status: str, *, today: str) -> list[str]:

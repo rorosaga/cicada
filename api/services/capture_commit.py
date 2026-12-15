@@ -48,7 +48,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import sync_publish
+from api.services import sync_publish, private_store
 
 SETTLE_S = 10.0
 MIN_INTERVAL_S = 60.0
@@ -151,7 +151,7 @@ def _save(bank: _Bank) -> None:
 
 
 def _episode_rel(rel: str) -> bool:
-    return rel.startswith("episodes/ep_") and rel.endswith(".md") and "/" not in rel[len("episodes/"):]
+    return private_store.is_rel(rel, "ep_")
 
 
 def recording(memory_path) -> bool:
@@ -167,10 +167,10 @@ def note_written(memory_path, path: Path, *, before: bytes | None, now: float | 
     writer created it). Called right after the write, under the bank's episode lock. Never raises."""
     try:
         mp = Path(memory_path)
-        rel = f"episodes/{Path(path).name}"
+        rel = private_store.rel(Path(path).stem)
         if not _episode_rel(rel):
             return
-        data = Path(path).read_bytes()
+        data = private_store.read_bytes(Path(path))
         bank = _bank(mp)
         with bank.lock:
             _load(bank)
@@ -272,10 +272,10 @@ def sweep(memory_path, *, now: float | None = None, everything: bool = False) ->
     made = 0
     try:
         with write_admission.admitted(mp), git_service.write_lock(mp):
-            with episode_ids.episode_lock(mp / "episodes"):
+            with episode_ids.episode_lock(private_store.folder(mp)):
                 for rel, rec in due.items():
                     try:
-                        data = (mp / rel).read_bytes()
+                        data = private_store.read_bytes(mp / rel)
                     except OSError:
                         drop.add(rel)
                         continue

@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
-from api.services import episode_ids, episode_staging, markdown_parser, saved_why
+from api.services import episode_ids, episode_staging, markdown_parser, saved_why, private_store
 
 #: The commit trigger.
 TRIGGER = "user/bookmark_remove"
@@ -41,7 +41,7 @@ def forget(memory_path: Path, *, url: str) -> dict:
             markdown_parser.write(entity_path, parsed.frontmatter, parsed.body)
             paths.append(f"entities/{media_entity_id}.md")
     if _tombstone(path, now):
-        paths.append(f"episodes/{episode_id}.md")
+        paths.append(private_store.rel(episode_id))
     return {"episode_id": episode_id, "media_entity_id": media_entity_id, "status": "archived", "paths": paths}
 
 

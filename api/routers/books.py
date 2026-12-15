@@ -38,6 +38,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.routers.capture import refuse_capture_into_demo
+from api.services import private_store
 from api.services import apple_books, book_covers, book_jobs, books, episode_staging, folder_source, goodreads_export
 from api.services import choice_covers, goodreads_waiting, idempotency, logo_service, sync_state, telemetry
 from api.services import google_books_key, media_preview, write_admission
@@ -76,7 +77,7 @@ async def capture_isbn(req: IsbnCaptureRequest, request: Request, settings: Sett
     async def work():
         draft = books.scan_draft(isbn, req.status, who=who, ident=ident, now=now)
         result = await asyncio.to_thread(
-            lambda: episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name))
+            lambda: episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name))
         # Like a note, the scan's episode is not committed here: the apply that makes its page commits it with the page.
         book_jobs.schedule(memory_path, author="user", trigger="capture/isbn")
         status = "created" if result.created else ("updated" if result.updated else "unchanged")
