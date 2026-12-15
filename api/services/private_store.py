@@ -83,6 +83,16 @@ def path(memory_path, stem: str) -> Path:
     return folder(memory_path) / f"{stem}.md"
 
 
+REL_PREFIX = f"{FOLDERS[0]}/"
+
+
+def is_rel(rel_path: str, stem_prefix: str = "") -> bool:
+    """``rel_path`` is a git path naming one conversation file (``episodes/<stem>.md``), its stem starting with
+    ``stem_prefix``: what a writer's commit lines are tested with, never by a hand-built ``episodes/`` string."""
+    return (rel_path.startswith(REL_PREFIX + stem_prefix) and rel_path.endswith(".md")
+            and "/" not in rel_path[len(REL_PREFIX):])
+
+
 def rel(stem: str) -> str:
     """The name a conversation has in the memory's git and in a commit's lines (``episodes/<stem>.md``): what a writer
     hands ``git_service`` and the log, never built by hand, so a later slice can name what is stored there."""
@@ -203,6 +213,19 @@ def read_bytes(p) -> bytes:
     _checked_path(p)
     with _door():
         return Path(p).read_bytes()
+
+
+@contextlib.contextmanager
+def open_bytes(p) -> Iterator:
+    """A binary stream over the file, for a reader that stops early (the first bytes of a head)."""
+    _checked_path(p)
+    with _door():
+        fh = open(p, "rb")
+    try:
+        with _door():
+            yield fh
+    finally:
+        fh.close()
 
 
 @contextlib.contextmanager

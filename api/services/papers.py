@@ -62,6 +62,7 @@ from api.services.claims import (
     write_claims,
 )
 from api.services.id_utils import sanitize_id
+from api.services import private_store
 
 KIND = "paper"
 ORIGIN = folder_source.ORIGIN
@@ -784,7 +785,7 @@ def reparse_folder(memory_path: Path, folder: dict, *, tombstoned: dict[str, str
 
 
 def _reparse_folder_locked(memory_path: Path, folder: dict, *, tombstoned: dict[str, str] | None) -> dict:
-    index, _ = episode_staging.scan(memory_path / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(memory_path))
     mine = {sid: e for sid, e in index.items() if e.fm.get("folder_id") == folder["id"]}
     touched = {sid: e.id for sid, e in mine.items() if not e.fm.get("source_deleted_at")}
     renamed_to = {str(prev): sid for sid in touched

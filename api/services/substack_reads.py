@@ -28,6 +28,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 from typing import Iterable
 
+from api.services import private_store
 from api.services import episode_ids, episode_scrub, episode_staging, history_index, media_ingestor, substack
 
 PLATFORM = "substack"
@@ -169,7 +170,7 @@ def record(memory_path: Path, reads: Iterable[Read], *, bank: str | None = None)
     """Fold reads into their days' episodes. Writes files only; the caller commits ``result.paths``."""
     result = RecordResult()
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     with episode_staging.STAGE_LOCK, episode_ids.episode_lock(episodes_dir):
         held = held_keys(memory_path)

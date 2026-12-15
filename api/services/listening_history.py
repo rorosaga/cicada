@@ -35,7 +35,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
-from api.services import episode_ids, episode_scrub, episode_staging, history_index
+from api.services import episode_ids, episode_scrub, episode_staging, history_index, private_store
 from api.services.media_ingestor import RawItem
 
 PLATFORM = "spotify"
@@ -298,7 +298,7 @@ def record(memory_path: Path, plays: Iterable[Play], *, bank: str | None = None)
         result.kept += 1
     if not groups:
         return result
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     days = sorted(groups)
     for start in range(0, len(days), DAYS_PER_STEP):

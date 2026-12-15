@@ -37,6 +37,7 @@ from api.services import (
     net_guard, saved_at, saved_reading, video_chapters, video_urls,
 )
 from api.services.id_utils import folder_tags, page_lists, sanitize_id
+from api.services import private_store
 
 USER_AGENT = "Mozilla/5.0 (CicadaBot)"
 _TIMEOUT = 5.0
@@ -2653,7 +2654,7 @@ def write_note_episode(memory_path: Path, item: RawItem, existing: IngestResult)
     for f in bank_index.files(memory_path, "episodes"):
         if f.frontmatter.get("content_hash") == content_hash:
             return f.stem, False
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     episode_id = episode_ids.next_episode_id(episodes_dir, datetime.now().strftime("%Y-%m-%d"))
     body, more = episode_scrub.scrub("\n".join([f"# Note on {existing.title}", "", f"**URL:** {item.url}", "",
@@ -2951,7 +2952,7 @@ def write_prepared(prepared: PreparedItem, memory_path: Path, idx: dict, *, appe
     token = _BULK.set(_BULK.get() or bulk)
     try:
         episode_id = write_media_episode(
-            memory_path / "episodes", item, meta, entity_id
+            private_store.folder(memory_path), item, meta, entity_id
         )
     finally:
         _BULK.reset(token)
@@ -3097,7 +3098,7 @@ async def ingest_batch(
                     created += 1
                     if result.media_entity_id:   # a feed item is no page (`is_pageless`)
                         created_paths.append(f"entities/{result.media_entity_id}.md")
-                    created_paths.append(f"episodes/{result.episode_id}.md")
+                    created_paths.append(private_store.rel(result.episode_id))
 
         with bulk_door(len(fresh)):
             await asyncio.gather(*(worker(it) for it in fresh))

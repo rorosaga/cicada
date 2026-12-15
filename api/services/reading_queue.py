@@ -42,6 +42,7 @@ from loguru import logger
 
 from api.services import (bank_index, media_ingestor, reading_asks, reading_hosts, reading_settings, reading_walls,
                           youtube_lists)
+from api.services import private_store
 
 #: Origins that are saved content, not the person's words: a bookmark, a saved
 #: post, a history entry, a feed, the app's own save route. Everything else
@@ -63,7 +64,7 @@ def _saved_by_agent(memory_path: Path, p: reading_walls.WallPage) -> bool:
 
     for ep in p.episodes:
         try:
-            fm = markdown_parser.parse(Path(memory_path) / "episodes" / f"{ep}.md").frontmatter or {}
+            fm = markdown_parser.parse(private_store.path(Path(memory_path), ep)).frontmatter or {}
         except (OSError, ValueError):
             continue
         if str(fm.get("session_id") or "").strip():

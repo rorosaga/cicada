@@ -34,7 +34,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from api.services import books, episode_staging
+from api.services import books, episode_staging, private_store
 from api.services.episode_staging import EpisodeDraft
 
 CHANNEL_ID = "apple-books"
@@ -220,7 +220,7 @@ def sync(memory_path: Path, payload: dict, *, bank: str | None = None, now: date
         raise PayloadError(f"at most {MAX_BOOKS} books per sync")
     now = now or datetime.now(timezone.utc)
     drafts = [d for d in (draft_for(b, now=now) for b in items if isinstance(b, dict)) if d is not None]
-    result = episode_staging.stage(drafts, Path(memory_path) / "episodes", bank=bank or Path(memory_path).name)
+    result = episode_staging.stage(drafts, private_store.folder(Path(memory_path)), bank=bank or Path(memory_path).name)
     return {"books": len(drafts), "created": result.created, "updated": result.updated,
             "unchanged": result.skipped, "highlights": sum(d.extra[books.EPISODE_KEY]["highlights"] for d in drafts),
             "notes": sum(d.extra[books.EPISODE_KEY]["notes"] for d in drafts),
