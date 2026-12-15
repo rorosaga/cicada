@@ -44,6 +44,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import history_purge
 
 STEPS = ("rewrite", "prune", "outside", "publish", "done")
@@ -158,7 +159,7 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
     episodes = sorted({e for entry in entries for e in entry.get("episodes") or []})
     spec = history_purge.Spec()
     for eid in episodes:
-        rel = f"episodes/{eid}.md"
+        rel = private_store.rel(eid)
         if rel in tip:
             spec.stub[rel] = tip[rel]
         else:
@@ -189,7 +190,7 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             return data
-        if rel.startswith("episodes/") and idx is not None:
+        if private_store.is_rel(rel) and idx is not None:
             text = delete_tombstone.mask_document(text, idx) or text
         for plan in plans:
             new, _counts = episode_forget.transform(rel, text, plan)
@@ -213,7 +214,7 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
         return rel.lower().endswith(_BINARY)   # pictures and indexes are not text
 
     def match(rel: str, data: bytes) -> bool:
-        return rel.startswith("episodes/") and idx is not None and idx.names(data.decode("utf-8", "replace"))
+        return private_store.is_rel(rel) and idx is not None and idx.names(data.decode("utf-8", "replace"))
 
     spec.rewrite = rewrite
     spec.skip = skip
@@ -249,7 +250,7 @@ def _older_versions_name(memory_path: Path) -> bool:
         return False
     tip = set(history_purge.tip_blobs(memory_path).values())
     log = history_purge._git(memory_path, "log", "--all", "--format=", "--raw", "--no-abbrev",  # noqa: SLF001
-                             "--no-renames", "--", "episodes")
+                             "--no-renames", "--", private_store.folder(memory_path).name)
     shas = {parts[3] for parts in (line.split() for line in log.splitlines())
             if len(parts) > 4 and parts[3].strip("0") and parts[3] not in tip}
     if not shas:
@@ -513,7 +514,7 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
         # The continuity index is derived from the captured conversations: it goes, and is built again on use.
         (home / "continuity" / f"{continuity_sessions.bank_file_id(memory_path)}{continuity.INDEX_SUFFIX}").unlink(
             missing_ok=True)
-        keys = pages | episodes | {f"episodes/{e}.md" for e in episodes}
+        keys = pages | episodes | {private_store.rel(e) for e in episodes}
         for f in (org_sites._cache_path(memory_path),  # noqa: SLF001 - its one path
                   sync_publish.bank_dir(memory_path, create=False) / "captured.json"):
             if f is not None and Path(f).is_file():

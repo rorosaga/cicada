@@ -40,6 +40,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
+
 POLL_S = 10.0
 BACKOFF_MAX_S = 60.0
 READ_YOUR_WRITES_S = 2.0
@@ -387,7 +389,7 @@ def _index_after(memory_path: Path, *, changed: list[str] | None) -> float:
         pass
     fts_ms = (time.perf_counter() - t0) * 1000
     if changed:
-        stems = [Path(p).stem for p in changed if p.startswith("episodes/ep_") and p.endswith(".md")]
+        stems = [Path(p).stem for p in changed if private_store.is_rel(p, "ep_")]
         pages = any(p.startswith("entities/") for p in changed)
         if stems or pages:
             threading.Thread(target=_vectors, args=(memory_path, stems, pages), name="cicada-replica-vectors",
