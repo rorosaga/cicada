@@ -1395,18 +1395,97 @@ def reading_line_for(memory_path: Path, session_id: str, *, event: str, deadline
     return line, (*seen, names) if say_lists else seen
 
 
-def refresh_line_for(memory_path: Path) -> str | None:
-    """G61, ruling 26: the SessionStart sentence on tracked sources due for the person's own agent — only while their
-    Reading-the-web switches allow it, counted from the warm frontmatter cache (a cold cache says nothing). Never
-    raises; never stored."""
-    try:
+#: How old the kept count of tracked sources due may be before a start counts it again, after its answer (brief
+#: start_latency, 2026-12-15): counting walks every page's frontmatter and lists the pages folder twice, ~70 ms with every
+#: page parsed on a 15,000-page bank and several times that on a busy Mac, inside every start's budget.
+REFRESH_KEEP_S = 60.0
+#: A count found old is counted again this long after the request that found it: never beside its answer.
+KEPT_COUNT_AFTER_S = 1.0
+
+
+class _KeptRefresh:
+    """The number of tracked sources due for the person's agent, as last counted, per bank and per state of the person's
+    switches (a change of those is counted at once, as before). A start reads it; an old one is counted again in the
+    background."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by: dict[str, tuple[float, object, int]] = {}
+        self._running: set[str] = set()
+
+    @staticmethod
+    def count(memory_path: Path) -> int | None:
         from api.services import source_refresh
 
         items = source_refresh.agent_due(memory_path, warm_only=True)
+        return None if items is None else len(items)
+
+    def keep(self, memory_path: Path, consent=None) -> int | None:
+        from api.services import source_refresh
+
+        consent = consent if consent is not None else source_refresh.Consent.load()
+        n = self.count(memory_path)
+        if n is not None:   # a cold cache says nothing and keeps nothing
+            with self._lock:
+                self._by[str(memory_path)] = (time.monotonic(), consent, n)
+        return n
+
+    def _later(self, memory_path: Path) -> None:
+        key = str(memory_path)
+        with self._lock:
+            if key in self._running:
+                return
+            self._running.add(key)
+
+        def run() -> None:
+            try:
+                self.keep(memory_path)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug(f"hook-context: refresh count not kept ({type(exc).__name__})")
+            finally:
+                with self._lock:
+                    self._running.discard(key)
+
+        timer = threading.Timer(KEPT_COUNT_AFTER_S, run)
+        timer.daemon = True
+        timer.start()
+
+    def read(self, memory_path: Path) -> int | None:
+        from api.services import source_refresh
+
+        consent = source_refresh.Consent.load()
+        with self._lock:
+            kept = self._by.get(str(memory_path))
+        if kept is None or kept[1] != consent:
+            return self.keep(memory_path, consent)
+        if time.monotonic() - kept[0] >= REFRESH_KEEP_S:
+            self._later(memory_path)
+        return kept[2]
+
+    def keep_if_old(self, memory_path: Path) -> None:
+        with self._lock:
+            kept = self._by.get(str(memory_path))
+        if kept is None or time.monotonic() - kept[0] >= REFRESH_KEEP_S:
+            self.keep(memory_path)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._by.clear()
+
+
+KEPT_REFRESH = _KeptRefresh()
+
+
+def refresh_line_for(memory_path: Path) -> str | None:
+    """G61, ruling 26: the SessionStart sentence on tracked sources due for the person's own agent — only while their
+    Reading-the-web switches allow it, counted from the warm frontmatter cache (a cold cache says nothing), read from the
+    count an earlier start or the recall process kept (:data:`KEPT_REFRESH`). Never raises; never stored."""
+    try:
+        n = KEPT_REFRESH.read(Path(memory_path))
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
         logger.warning(f"hook-context: refresh count failed ({type(exc).__name__})")
         return None
-    return recall_text.refresh_line(len(items)) if items else None
+    return recall_text.refresh_line(n) if n else None
 
 
 def _slice(deadline: float, seconds: float) -> float:
@@ -1428,6 +1507,12 @@ def keep_start_ready(root: Path, memory_path: Path, harness: str = "claude-code"
     for reserve in (HEADER_RESERVE, CONTINUITY_RESERVE):
         _primer(memory_path, harness, reserve)
     continuity.keep_ready(memory_path, bank_paths=continuity_sessions.bank_paths_for(Path(root)))
+    # The reading sentence's counts, kept for the starts and the prompts to read (brief start_latency): each walks every
+    # page, so only an old one is counted again.
+    from api.services import reading_queue
+
+    reading_queue.keep_counted(Path(memory_path))
+    KEPT_REFRESH.keep_if_old(Path(memory_path))
 
 
 def offer_primer(memory_path: Path, harness: str) -> str:
@@ -1671,6 +1756,11 @@ def reset() -> None:
     RECENT.clear()
     READING_SEEN.clear()
     RULES_TOLD.clear()
+    KEPT_REFRESH.clear()
+    from api.services import reading_queue
+
+    with reading_queue._warm_lock:
+        reading_queue._derived_kept.clear()
     with _MODELS_LOCK:
         _MODELS.clear()
     with _COMMON_LOCK:

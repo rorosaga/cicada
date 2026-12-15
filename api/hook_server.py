@@ -160,12 +160,14 @@ def warm_up(memory_root: Path) -> None:
         target = bank_registry.capture_bank(Path(memory_root))
         if target is None:
             return
+        # G274: a session's start first (its primers, the session list, the reading counts). Its modules were first read
+        # in by the first start after every update, and behind the index walk below a start in the first two minutes
+        # after a restart waited for them: 14 of 37 late starts (brief start_latency, 2026-12-15).
+        hook_recall.keep_start_ready(Path(memory_root), target.path)
         search_index.ensure_fresh(target.path, wait=True)
         search_index.warm_reads(target.path)
         with search_index.serving_as_is():
             hook_recall.prompt_context(target.path, "warm up the recall process", deadline=None)
-        # G274: a session's start too. Its modules were first read in by the first start after every update.
-        hook_recall.keep_start_ready(Path(memory_root), target.path)
         question_meaning.warm(target.path)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"hook server: warm-up skipped ({type(exc).__name__})")
