@@ -741,7 +741,7 @@ def carry_uncommitted(memory_path: Path) -> int:
     current: dict[str, bytes | None] = {}
     for rel in sorted(wanted):
         try:
-            current[rel] = (memory_path / rel).read_bytes() if (memory_path / rel).is_file() else None
+            current[rel] = private_store.read_bytes(memory_path / rel) if (memory_path / rel).is_file() else None
         except OSError:
             current[rel] = None
     if not current:
