@@ -40,7 +40,7 @@ from zoneinfo import ZoneInfo
 import yaml
 from loguru import logger
 
-from api.services import markdown_parser, oslock
+from api.services import markdown_parser, oslock, private_store
 
 REMINDERS_DIR = "reminders"
 STATES = ("open", "done", "dropped")
@@ -302,7 +302,7 @@ def today(memory_path: Path, *, now: datetime | None = None, tz: str | None = No
             if chats is None:
                 from api.services import chat_list
 
-                chats = chat_list.index(Path(memory_path)) if (Path(memory_path) / "episodes").exists() else {}
+                chats = chat_list.index(Path(memory_path)) if private_store.exists(private_store.folder(Path(memory_path))) else {}
             if held_back(memory_path, r, chats):
                 continue
         out.append(r)

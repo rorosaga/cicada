@@ -13,7 +13,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import authorship, evidence, sensitive_flags
+from api.services import authorship, evidence, sensitive_flags, private_store
 
 #: The most of the conversation shown: its newest words up to the note. A note is about what was just said, and a coding
 #: session's transcript runs to hundreds of thousands of characters.
@@ -26,7 +26,7 @@ def _stored(memory_path, episode: dict):
     sid, harness = str(episode.get("session_id") or "").strip(), str(episode.get("harness") or "").strip()
     if not (memory_path and sid and harness) or not authorship.agent_saved(episode):
         return None
-    path = transcript_capture._find_session_episode(Path(memory_path) / "episodes", harness, sid)
+    path = transcript_capture._find_session_episode(private_store.folder(Path(memory_path)), harness, sid)
     if path is None:
         return None
     parsed = markdown_parser.parse(path)

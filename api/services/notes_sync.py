@@ -40,6 +40,7 @@ from loguru import logger
 
 from api.services import (bank_index, episode_ids, episode_scrub, episode_staging, evidence, history_index, markdown_parser,
                           sensitive_flags, sync_state, write_admission)
+from api.services import private_store
 
 NOTES_INDEX_FILENAME = "notes_index.json"
 
@@ -414,7 +415,7 @@ def _retire_file(memory_path: Path, path: Path, at: str, out: Retired) -> bool:
         record[evidence.LOCKED_NOTE_KEY] = True
         record["source_deleted_at"] = retired_at or at
         markdown_parser.write(path, record, "")
-    out.paths.append(f"episodes/{path.name}")
+    out.paths.append(private_store.rel(path.stem))
     if kept is None:
         out.stubs += 1
     else:
@@ -627,7 +628,7 @@ def _apply_created(memory_path: Path, existing: dict, created_at: str) -> bool:
 def _episode_path(memory_path: Path, episode_id: str) -> Path | None:
     if not episode_id or "/" in episode_id or "\\" in episode_id or ".." in episode_id:
         return None
-    path = Path(memory_path) / "episodes" / f"{episode_id}.md"
+    path = private_store.path(Path(memory_path), episode_id)
     return path if path.is_file() else None
 
 
@@ -643,7 +644,7 @@ def _stage(memory_path: Path, pending: list[tuple[NoteRecord, dict | None, bool]
     rewrites nothing. Its old ``content_hash`` is a hash of the key and the date, never of the words, so it always
     reads as changed once; the body Sleep read (git) still carries the old ``**Modified:**`` line, which the revision
     sees as removed text, once, and reads nothing for."""
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     by_source, _hashes = episode_staging.scan(episodes_dir)
     adopted = False
     drafts = []
@@ -762,7 +763,7 @@ async def sync_notes(memory_path: Path, *, dump: str, accounts: dict[str, str] |
     pins_moved = 0
     skipped_touched = 0
     pins = None if pinned_ids is None else {str(i).strip() for i in pinned_ids if str(i).strip()}
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
 
     placed = 0
     _INDEX_LOCK.acquire()

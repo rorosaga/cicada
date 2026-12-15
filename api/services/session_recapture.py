@@ -25,6 +25,7 @@ from pathlib import Path
 from api.services import (
     capture_commit, episode_delete, git_service, markdown_parser, transcript_capture as tc, write_admission,
 )
+from api.services import private_store
 
 #: The harnesses this recaptures: the one whose transcripts the owner's check named.
 HARNESSES = ("claude-code",)
@@ -58,7 +59,7 @@ HEADER = ["episode", "session", "chars_stored", "chars_on_disk", "chars_to_add",
 def _front(path: Path) -> dict:
     """The session episode's head fields, read from its first bytes (a body can be a megabyte)."""
     try:
-        with path.open("rb") as fh:
+        with private_store.open_bytes(path) as fh:
             head = fh.read(_HEAD_BYTES).decode("utf-8", "replace")
     except OSError:
         return {}
@@ -73,7 +74,7 @@ def _front(path: Path) -> dict:
 def candidates(memory_path: Path, harnesses=HARNESSES) -> list[tuple[Path, str, str, str | None]]:
     """``(episode file, harness, session id, project dir)`` of every transcript episode of the harnesses, by id."""
     out = []
-    for path in sorted((Path(memory_path) / "episodes").glob("ep_*.md")):
+    for path in sorted(private_store.paths(private_store.folder(Path(memory_path)), "ep_*.md")):
         fm = _front(path)
         if fm.get("capture_kind") != tc.CAPTURE_KIND or fm.get("harness") not in harnesses or not fm.get("session_id"):
             continue
@@ -131,7 +132,7 @@ def _row(path: Path, session_id: str, stored: int, result, disk: int | None) -> 
 def run(memory_path: Path, *, keep_assistant: bool = True, only: set[str] | None = None,
         limit: int | None = None) -> tuple[list[Row], dict[str, bytes]]:
     """Recapture every candidate through the capture path. ``(rows, written)``: a row per session and the bytes of each
-    episode this wrote (``{"episodes/<id>.md": bytes}``) for :func:`commit`. The caller holds the admission
+    episode this wrote (``{private_store.rel(id): bytes}``) for :func:`commit`. The caller holds the admission
     (:func:`write_admission.admitted`) when the bank is live."""
     memory_path = Path(memory_path)
     index = transcript_index()
@@ -158,16 +159,16 @@ def run(memory_path: Path, *, keep_assistant: bool = True, only: set[str] | None
             if not files:
                 rows.append(Row(path.stem, sid, stored, None, 0, SKIP, "transcript_gone"))
                 continue
-            before = path.read_bytes()
+            before = private_store.read_bytes(path)
             result = tc.capture_transcript(
                 memory_path, harness=harness, session_id=sid, transcript_path=str(_best(files)), cwd=cwd,
                 keep_assistant=keep_assistant, bank=memory_path.name, hook_event="other", bank_paths=None,
                 revise_only=True)
-            after = path.read_bytes()
+            after = private_store.read_bytes(path)
             disk = len(markdown_parser.parse(path).body) if result.status != "refused" else None
             rows.append(_row(path, sid, stored, result, disk))
             if after != before:
-                written[f"episodes/{path.name}"] = after
+                written[private_store.rel(path.stem)] = after
     finally:
         capture_commit.recording = off
     return rows, written
@@ -200,9 +201,9 @@ def uncommitted(memory_path: Path, episode_ids) -> dict[str, bytes]:
     """The listed episodes whose file differs from HEAD: what a run wrote and could not commit (resume)."""
     out = {}
     for eid in sorted(episode_ids):
-        rel = f"episodes/{eid}.md"
+        rel = private_store.rel(eid)
         try:
-            data = (Path(memory_path) / rel).read_bytes()
+            data = private_store.read_bytes(Path(memory_path) / rel)
         except OSError:
             continue
         if git_service.head_blob_sync(Path(memory_path), rel) != data:

@@ -59,6 +59,7 @@ from loguru import logger
 from api.services import (bank_index, decay_policy, episode_ids, episode_staging, markdown_parser, meeting_transcripts,
                           project_birth, source_edits)
 from api.services.id_utils import sanitize_id
+from api.services import private_store
 
 FOLDERS_FILENAME = "folders.json"
 ORIGIN = "folder"
@@ -416,7 +417,7 @@ def _by_relpath(index: dict, folder_id: str) -> dict[str, list[tuple[str, episod
 
 
 def live_file_count(memory_path: Path, folder_id: str) -> int:
-    index, _ = episode_staging.scan(Path(memory_path) / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(Path(memory_path)))
     return sum(1 for entries in _by_relpath(index, folder_id).values()
                if any(not e.fm.get("source_deleted_at") for _, e in entries))
 
@@ -439,7 +440,7 @@ def reapply_authorship(memory_path: Path, folder_id: str) -> dict:
         if folder is None or is_meetings(folder):   # a meeting's words are its speakers', never a rule's
             return out
         rules = folder.get("authorship") or []
-        index, _ = episode_staging.scan(memory_path / "episodes")
+        index, _ = episode_staging.scan(private_store.folder(memory_path))
         for rel, entries in sorted(_by_relpath(index, folder_id).items()):
             who = authorship_for(rel, rules)
             kind = "user" if who == "user" else "assistant"
@@ -449,7 +450,7 @@ def reapply_authorship(memory_path: Path, folder_id: str) -> dict:
                 if not episode_staging.reattribute(entry.path, extra={"authorship": who, "evidence_kind": kind},
                                                    queue_for_sleep=who == "user"):
                     continue
-                out["paths"].append(f"episodes/{entry.path.name}")
+                out["paths"].append(private_store.rel(entry.path.stem))
                 out["to_owner" if who == "user" else "to_agent"] += 1
                 # A deleted file's paper claims closed when it was tombstoned:
                 # only a live episode goes to the paper step (R-B7).
@@ -526,7 +527,7 @@ def _sync_locked(memory_path: Path, folder: dict, files: list[IncomingFile], del
     # Re-read under the lock: the caller's copy may predate a Manage save that
     # landed while this batch waited, and the rules decide authorship.
     folder = get_folder(memory_path, folder["id"]) or folder
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     index, _ = episode_staging.scan(episodes_dir)
     mine = _by_relpath(index, folder["id"])
     include = folder.get("include") or DEFAULT_INCLUDE

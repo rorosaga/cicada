@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from api.services import private_store
 from api.services import episode_ids, episode_scrub, episode_staging, markdown_parser, media_ingestor, site_later
 
 
@@ -85,8 +86,8 @@ def give_link(memory_path: Path, idx: dict, address: str, url: str, aliases=()) 
     paths: list[str] = []
     episode_id, entity_id = str(row.get("episode_id") or ""), str(row.get("media_entity_id") or "")
     if episode_id and "/" not in episode_id and _relink_episode(
-            memory_path / "episodes" / f"{episode_id}.md", address, url):
-        paths.append(f"episodes/{episode_id}.md")
+            private_store.path(memory_path, episode_id), address, url):
+        paths.append(private_store.rel(episode_id))
     if entity_id and "/" not in entity_id and _relink_page(memory_path / "entities" / f"{entity_id}.md", address, url):
         paths.append(f"entities/{entity_id}.md")
     return paths
