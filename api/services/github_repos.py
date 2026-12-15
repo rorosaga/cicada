@@ -56,7 +56,7 @@ from urllib.parse import urlparse
 
 from loguru import logger
 
-from api.services import bank_index, markdown_parser, page_lock, source_names
+from api.services import bank_index, markdown_parser, page_lock, source_names, private_store
 
 KIND = "repository"
 GITHUB_KEY = "github"
@@ -385,7 +385,7 @@ def upsert(memory_path: Path, repo: Repo, idx: dict, *, origin: str, starred: bo
     if page is None:
         entity_id, episode_id = _new_page(memory_path, repo, idx, origin=origin, starred_at=starred_at)
         page = memory_path / "entities" / f"{entity_id}.md"
-        paths += [f"episodes/{episode_id}.md", "sources/url_index.json"]
+        paths += [private_store.rel(episode_id), "sources/url_index.json"]
         status = "created"
         known[repo.id] = entity_id
     parsed = markdown_parser.parse(page)
@@ -429,7 +429,7 @@ def _star_left(memory_path: Path, fm: dict, left: bool) -> list[str]:
     paths: list[str] = []
     for episode_id in fm.get("source_episodes") or []:
         episode_id = str(episode_id)
-        path = Path(memory_path) / "episodes" / f"{episode_id}.md"
+        path = private_store.path(Path(memory_path), episode_id)
         if "/" in episode_id or not path.is_file():
             continue
         try:
@@ -439,7 +439,7 @@ def _star_left(memory_path: Path, fm: dict, left: bool) -> list[str]:
         except (OSError, ValueError):
             continue
         if changed:
-            paths.append(f"episodes/{episode_id}.md")
+            paths.append(private_store.rel(episode_id))
     return paths
 
 

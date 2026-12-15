@@ -28,7 +28,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-from api.services import episode_ids, episode_scrub, episode_staging
+from api.services import episode_ids, episode_scrub, episode_staging, private_store
 from api.services.calendar_local import PayloadError, _clip, _link, _notes, instant
 
 CHANNEL_ID = "reminders-local"
@@ -149,7 +149,7 @@ def sync(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict:
             title=title, source_id=sid, source_updated_at=str(item.get("last_modified") or "") or None,
             timestamp=when.isoformat() if when else None, original_date=episode_ids.id_day(when) if when else None,
             source=ORIGIN, origin=ORIGIN, body=body, extra=extra, writer=SCRUB_WRITER, redate=True))
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)

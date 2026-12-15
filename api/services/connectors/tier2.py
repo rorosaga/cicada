@@ -52,7 +52,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
-from api.services import episode_staging
+from api.services import episode_staging, private_store
 from api.services.connectors import base, scope
 
 TIER = 2
@@ -340,7 +340,7 @@ def _keep_others_words(index: dict, batch: Batch) -> None:
 
 
 def _stage(adapter: ModuleType, memory_path: Path, batch: Batch, bank: str | None) -> dict:
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     for draft in batch.drafts:
         draft.extra = {**(draft.extra or {}), "connector": adapter.CHANNEL_ID}

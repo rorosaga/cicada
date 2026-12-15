@@ -31,7 +31,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import saved_reading
+from api.services import saved_reading, private_store
 
 #: The one switch. ``True`` (ruling 80: saves are read, so a post written as his words must be put right first);
 #: ``False``: report only (count, change nothing).
@@ -133,13 +133,13 @@ def repair(memory_path: Path, *, apply: bool | None = None, skip: frozenset[str]
     memory_path = Path(memory_path)
     do = REPAIR if apply is None else apply
     out = Repair(applied=bool(do))
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     ids: set[str] = set()
     for f in bank_index.files(memory_path, "episodes"):
         fm = f.frontmatter or {}
         if str(fm.get("origin") or "") not in saved_reading.CONNECTOR_TEXT_ORIGINS or not fm.get("has_note"):
             continue   # cheap header test first: no body of any other episode is read
-        rel = f"episodes/{f.path.name}"
+        rel = private_store.rel(f.path.stem)
         try:
             body = f.body()
         except Exception:  # noqa: BLE001

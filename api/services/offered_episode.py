@@ -18,6 +18,7 @@ import hashlib
 from pathlib import Path
 
 import yaml
+from api.services import private_store
 
 MAX_CHARS = 2_000_000
 #: Writer-owned keys an offered episode never carries over: the new home mints and decides them.
@@ -66,8 +67,8 @@ def _already(memory_path: Path, fm: dict, body: str) -> bool:
         if f.frontmatter.get("offered_hash") == wanted:
             return True
     # The words themselves (a save the offered calls already made again here): only among recent episodes.
-    for path in sorted((memory_path / "episodes").glob("ep_*.md"))[-400:]:
-        parsed = _split(path.read_text(encoding="utf-8", errors="replace"))
+    for path in sorted(private_store.paths(private_store.folder(memory_path), "ep_*.md"))[-400:]:
+        parsed = _split(private_store.read_text(path, errors="replace"))
         if parsed is not None and _body_hash(parsed[1]) == wanted:
             return True
     return False
@@ -86,7 +87,7 @@ def write(memory_path: Path, text: str, *, from_device: str | None, term: int | 
     body, scrubbed = episode_scrub.scrub(body)
     if scrubbed:
         episode_scrub.record("offered_episode", scrubbed, bank=memory_path.name)
-    episodes = memory_path / "episodes"
+    episodes = private_store.folder(memory_path)
     with episode_ids.episode_lock(episodes):
         same = _same_session(memory_path, fm)
         if same is not None and same.exists():

@@ -14,6 +14,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from api.services import private_store
 
 
 def main(argv=None) -> int:
@@ -22,7 +23,7 @@ def main(argv=None) -> int:
     parser.add_argument("--ids", action="store_true", help="also list the episode ids (ids only, never text)")
     args = parser.parse_args(argv)
     bank = Path(args.bank).expanduser().resolve()
-    if not (bank / "episodes").is_dir():
+    if not private_store.folder(bank).is_dir():
         print(json.dumps({"error": "not a bank: no episodes/ directory"}))
         return 2
 
@@ -31,7 +32,7 @@ def main(argv=None) -> int:
     found = connector_text.repair(bank, apply=False)
     out = found.counts()
     if args.ids:
-        out["ids"] = sorted(p.removeprefix("episodes/").removesuffix(".md") for p in found.paths)
+        out["ids"] = sorted(p.removeprefix(private_store.REL_PREFIX).removesuffix(".md") for p in found.paths)
     print(json.dumps(out, sort_keys=True))
     return 0
 

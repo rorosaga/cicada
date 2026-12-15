@@ -37,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from api.services import calendar_local, calendar_twins, episode_ids, episode_scrub, episode_staging
+from api.services import calendar_local, calendar_twins, episode_ids, episode_scrub, episode_staging, private_store
 from api.services.connectors import base, gmail, google_auth, tier2
 
 CHANNEL_ID = "google-calendar"
@@ -344,7 +344,7 @@ async def fetch(client: tier2.Client, cursor: dict, memory_path: Path) -> tier2.
         cursor = {}                                 # another account than the one this position was made with
     known = {str(k): dict(v) for k, v in (cursor.get("calendars") or {}).items() if isinstance(v, dict)}
     now = time.time()
-    index, _ = episode_staging.scan(Path(memory_path) / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(Path(memory_path)))
     budget = _Budget()
     batch = tier2.Batch()
     keys = calendar_twins.Keys()
@@ -437,7 +437,7 @@ def _tombstone_apple_twins(keys: calendar_twins.Keys):
     """After this sync's staging, in the same commit: the Apple Calendar copy of an event this reader now holds is
     tombstoned (``calendar_twins``), so one event is never two live episodes, even until the Mac next posts."""
     def run(memory_path: Path) -> dict:
-        episodes_dir = Path(memory_path) / "episodes"
+        episodes_dir = private_store.folder(Path(memory_path))
         with episode_staging.STAGE_LOCK:
             index, _ = episode_staging.scan(episodes_dir)
             twins = calendar_twins.local_twins(index, keys)

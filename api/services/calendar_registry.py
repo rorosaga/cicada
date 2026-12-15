@@ -48,7 +48,7 @@ from urllib.parse import urlparse
 import yaml
 from loguru import logger
 
-from api.services import episode_ids, episode_scrub
+from api.services import episode_ids, episode_scrub, private_store
 
 CALENDARS_FILENAME = "calendars.yaml"
 CALENDAR_INDEX_FILENAME = "calendar_index.json"
@@ -417,7 +417,7 @@ def ingest_ics(
     idx = _load_calendar_index(memory_path)
     created = 0
     duplicates = 0
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
 
     for event in events:
         key = _event_key(event)

@@ -34,7 +34,7 @@ from datetime import date, datetime, time, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from api.services import calendar_twins, episode_ids, episode_scrub, episode_staging
+from api.services import calendar_twins, episode_ids, episode_scrub, episode_staging, private_store
 
 CHANNEL_ID = "calendar-local"
 LABEL = "Apple Calendar"
@@ -168,7 +168,7 @@ def sync(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict:
             events[SOURCE_PREFIX + str(ev["id"])] = ev      # a repeated id: the last one wins
     if len(events) > MAX_EVENTS:
         raise PayloadError(f"at most {MAX_EVENTS} events per sync")
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     scrubbed = 0
     now = datetime.now(timezone.utc)

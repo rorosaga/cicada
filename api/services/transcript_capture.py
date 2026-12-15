@@ -44,6 +44,7 @@ from api.services import (
     markdown_parser, sensitive_flags, session_stats, telemetry,
 )
 from api.services.transcript_extract import HARNESSES, Conversation, extract
+from api.services import private_store
 
 #: 256 MiB. The largest transcript seen on the author's machine during the
 #: 2026-09-03 schema peek was 85 MB; the cap is a ceiling against a runaway
@@ -71,7 +72,7 @@ _FM_KIND_RE = re.compile(r"^capture_kind:[ \t]*['\"]?([^'\"\r\n]*?)['\"]?[ \t]*$
 def _head_session(fp: Path) -> str | None:
     """The ``session_id`` of a transcript episode, read from its frontmatter's top-level lines (a regex, never a YAML
     parse), or ``None`` when the file is no transcript episode. A lookup confirms a hit with a real parse."""
-    text = fp.read_text(encoding="utf-8", errors="replace")
+    text = private_store.read_text(fp, errors="replace")
     if not text.startswith("---"):
         return None
     end = text.find("\n---", 3)
@@ -547,7 +548,7 @@ def _is_session_episode(fp: Path, session_id: str) -> bool:
     3 s timeout. A session id is a UUID, so "not in the bytes" is an exact
     miss and only the one real candidate pays for a parse."""
     try:
-        if session_id not in fp.read_text(encoding="utf-8", errors="replace"):
+        if session_id not in private_store.read_text(fp, errors="replace"):
             return False
         fm = markdown_parser.parse(fp).frontmatter
     except Exception:  # noqa: BLE001 - one malformed episode must not block capture
@@ -692,7 +693,7 @@ def capture_transcript(
                 read_bytes += len(raw)
                 yield raw.decode("utf-8", "replace")
         conv = extract(harness, lines(), keep_assistant=keep_assistant,
-                       host=envelope_host(host, memory_path / "episodes", harness, session_id))
+                       host=envelope_host(host, private_store.folder(memory_path), harness, session_id))
     from api.services import workspace_identity
     observed = workspace_identity.parse(cwd, workspace)
     if observed and bank_paths is not None and conv.turns:
@@ -703,7 +704,7 @@ def capture_transcript(
         row = continuity_sessions.get(memory_path, harness, session_id, bank_paths=bank_paths) or {}
         registry_workspace = row.get("workspace_identity") or {}
 
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     # Audit K01/A01: the process lock orders this backend's threads; the episode
     # lock makes find-or-create one step across processes (one episode per
     # session, G104) and fences the update against Sleep's retirement.
@@ -729,7 +730,7 @@ def stored_host(path: Path | None) -> str | None:
     if path is None:
         return None
     try:
-        with path.open("rb") as fh:
+        with private_store.open_bytes(path) as fh:
             head = fh.read(_HOST_SCAN_BYTES).decode("utf-8", "replace")
     except OSError:
         return None
@@ -832,7 +833,7 @@ def capture_posted(
     if bank_paths is not None:
         row = continuity_sessions.get(memory_path, harness, sid, bank_paths=bank_paths) or {}
         registry_workspace = row.get("workspace_identity") or {}
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with _lock, episode_ids.episode_lock(episodes_dir):
         existing = _find_session_episode(episodes_dir, harness, sid) if conv.turns else None
         result = write_session(memory_path, harness=harness, session_id=sid, conv=conv, existing=existing,
@@ -851,7 +852,7 @@ def _bytes_if(memory_path: Path, path: Path) -> bytes | None:
     if not capture_commit.recording(memory_path):
         return None
     try:
-        return path.read_bytes()
+        return private_store.read_bytes(path)
     except OSError:
         return None
 
@@ -873,7 +874,7 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
     is the already-parsed ``existing`` when the caller read it. A new episode's id carries the conversation's first
     day in the person's zone (ruling 34, ``episode_ids.id_day``): this machine's, or ``utc_offset_minutes`` when a
     client posted its own; an existing episode keeps its id."""
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     kept = conv.summary["kept"]
     extra = dict(extra or {})
     if not conv.turns:

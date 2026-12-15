@@ -36,7 +36,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import authorship, bank_index, evidence, history_index, quiet_pages, text_fold
+from api.services import authorship, bank_index, evidence, history_index, quiet_pages, text_fold, private_store
 
 #: Why a save woke: what the record's ``read_asked.why`` says. Enums only.
 WHY_LINK = "said-the-link"
@@ -253,7 +253,7 @@ def wake_lit(memory_path: Path, *, at: str, skip: frozenset[str] = frozenset()) 
             continue
         page = str(fm.get("media_entity_id") or "").strip()
         entry = bank_index.file(memory_path, "entities", f"{page}.md") if page else None
-        if entry is None or entry.mtime_ns <= f.mtime_ns or f"episodes/{f.path.name}" in skip:
+        if entry is None or entry.mtime_ns <= f.mtime_ns or private_store.rel(f.path.stem) in skip:
             continue
         if not quiet_pages.page_is_quiet(memory_path, page):
             path = history_index.wake(memory_path, str(fm.get("id") or f.stem), WHY_LIT, at)

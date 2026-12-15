@@ -22,7 +22,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from api.services import episode_scrub, episode_staging, history_index, text_fold
+from api.services import episode_scrub, episode_staging, history_index, text_fold, private_store
 
 #: The browsers whose session files the app reads (R-SR3). Brave, Comet and Dia likely share Chrome's session code
 #: and Vivaldi's stacks are its own — each waits for G160's check on a real install.
@@ -133,7 +133,7 @@ def sync(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict:
             writer=SCRUB_WRITER))
         posted.add(sid)
         tabs_total += len(tabs)
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)

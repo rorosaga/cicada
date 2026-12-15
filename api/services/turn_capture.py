@@ -53,7 +53,7 @@ from api.services import (
     agent_catalog, continuity_sessions, demo_guard, episode_delete, episode_ids, evidence, markdown_parser, sensitive_flags,
     window_join,
 )
-from api.services import transcript_capture as tc
+from api.services import transcript_capture as tc, private_store
 from api.services.transcript_extract import (
     _NOTE_LINE_RE, SESSION_CAP_CHARS, Conversation, Gap, Turn, clean_turn, window,
 )
@@ -352,7 +352,7 @@ def _kept_elsewhere(episodes_dir: Path, relay: dict, first: str | None, said_at:
     now = datetime.fromisoformat(said_at.replace("Z", "+00:00")).astimezone(timezone.utc)
     for offset in (0, -1, 1):       # an episode id carries the conversation's local day
         day = (now + timedelta(days=offset)).date().isoformat()
-        for path in episodes_dir.glob(f"ep_{day}*.md"):
+        for path in private_store.paths(episodes_dir, f"ep_{day}*.md"):
             try:
                 found = _elsewhere_in(path, relay, said, now)
             except Exception:  # noqa: BLE001 - see the docstring; transcript_capture's own scan does the same
@@ -571,7 +571,7 @@ def capture_turns(
         row = continuity_sessions.get(memory_path, harness, sid, bank_paths=bank_paths) or {}
         registry_workspace = row.get("workspace_identity") or {}
 
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with tc._lock, episode_ids.episode_lock(episodes_dir):
         existing = tc._find_session_episode(episodes_dir, harness, sid)
         stored = markdown_parser.parse(existing) if existing is not None else None
