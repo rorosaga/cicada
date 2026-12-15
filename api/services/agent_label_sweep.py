@@ -17,6 +17,7 @@ import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 
+from api.services import private_store
 from api.services import agent_labels, markdown_parser
 
 RETIRED_BY = "agent-label"
@@ -50,7 +51,7 @@ def plan(memory: Path | str, keep: list[str] | tuple[str, ...] = ()) -> tuple[li
     memory = Path(memory)
     labels: set[str] = set()
     agent_eps: set[str] = set()
-    for path in sorted((memory / "episodes").glob("ep_*.md")):
+    for path in private_store.paths(private_store.folder(memory), "ep_*.md"):
         fm, body = _front(path)
         if agent_labels.is_agent_session(fm):
             agent_eps.add(path.stem)
@@ -59,8 +60,8 @@ def plan(memory: Path | str, keep: list[str] | tuple[str, ...] = ()) -> tuple[li
     labels.discard("")
 
     def says(ep: str, names: list) -> bool:
-        path = memory / "episodes" / f"{ep}.md"
-        if not path.exists():
+        path = private_store.path(memory, ep)
+        if not private_store.exists(path):
             return False
         text = agent_labels.norm(_front(path)[1])
         return any(isinstance(n, str) and n and agent_labels.norm(n) in text for n in names)

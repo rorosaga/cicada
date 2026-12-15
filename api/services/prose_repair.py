@@ -12,6 +12,7 @@ import tempfile
 import uuid
 from datetime import date
 
+from api.services import private_store
 from api.services import claims, entity_article, entity_body, entity_orientation as orientation
 from api.services import markdown_parser, section_provenance, source_dates
 
@@ -110,9 +111,9 @@ def _snapshot(bank: Path, path: Path, today: str) -> tuple[dict, dict]:
     for source_id in sorted(refs):
         if not re.fullmatch(r'ep_[A-Za-z0-9_-]+', source_id):
             raise ValueError('invalid_source_id')
-        source_path = bank / 'episodes' / f'{source_id}.md'
+        source_path = private_store.path(bank, source_id)
         _no_symlinks(source_path)
-        source_raw = source_path.read_bytes()
+        source_raw = private_store.read_bytes(source_path)
         source = markdown_parser.parse(source_path)
         day = source_dates.episode_day({'id': source_id, **source.frontmatter})
         sources.append({'id': source_id, 'date': day.isoformat() if day else None, 'text': source.body})

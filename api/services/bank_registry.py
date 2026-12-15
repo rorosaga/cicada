@@ -42,7 +42,7 @@ from typing import Any
 import yaml
 from loguru import logger
 
-from api.services import demo_guard, predicates
+from api.services import demo_guard, predicates, private_store
 from api.services.id_utils import sanitize_id
 
 REGISTRY_FILENAME = "banks.yaml"
@@ -592,7 +592,7 @@ def _count(path: Path, subdir: str) -> int:
     d = Path(path) / subdir
     if not d.is_dir():
         return 0
-    return sum(1 for _ in d.glob("*.md"))
+    return len(private_store.names(d))
 
 
 # --- Lifecycle (create / list / activate / duplicate) ----------------------
@@ -710,8 +710,6 @@ def activate_bank(root: Path, name: str) -> None:
     banks = registry.get("banks", {}) or {}
     if name not in banks:
         raise ValueError(f"Unknown bank '{name}'")
-    from api.services import private_store
-
     private_store.check(bank_dir(root, name))   # G281: a memory this Cicada can't read is never switched to
     record = banks.get(name)
     if isinstance(record, dict) and record.get("replica"):
@@ -820,6 +818,7 @@ def capture_bank(root: Path) -> CaptureBank | None:
     return CaptureBank(fallback, bank_dir(root, fallback), redirected_from=active)
 
 
+@private_store.raw("copies a whole memory as bytes, never reading what a file says")
 def duplicate_bank(root: Path, name: str, new_name: str) -> str:
     """Copy the *named* bank's tree into a new ``banks/<newSlug>`` bank.
 
@@ -1040,6 +1039,7 @@ def export_path(root: Path, name: str, dest_dir: Path, *, suffix: str = "", now:
     return dest
 
 
+@private_store.raw("archives a whole memory as bytes, never reading what a file says")
 def write_zip(root: Path, name: str, out) -> None:
     """One bank's archive, written to ``out``: a file, or the pipe of the protected export, which can't seek.
 

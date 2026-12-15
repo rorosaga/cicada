@@ -43,6 +43,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
+from api.services import private_store
 from api.services import (bank_index, demo_guard, episode_ids, episode_staging, fact_sources, history_index,
                           markdown_parser, media_ingestor, page_lock, project_birth, project_ownership, trace_store,
                           watch_history)
@@ -192,7 +193,7 @@ def write_reading(memory_path: Path, store: TraceStore, days: set[date], *, unti
             queue_for_sleep=False, processed_by=history_index.INDEXED_BY, writer=READING_WRITER))
     if not drafts:
         return []
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     with episode_staging.STAGE_LOCK, episode_ids.episode_lock(episodes_dir):
         staged = episode_staging.stage(drafts, episodes_dir, bank=bank)
@@ -504,7 +505,7 @@ def write_digests(memory_path: Path, store: TraceStore, values: dict, *, now: da
             queue_for_sleep=True, processed_by=episode_staging.PARSED_ONLY, writer=SCRUB_WRITER))
     paths: list[str] = []
     if drafts:
-        episodes_dir = Path(memory_path) / "episodes"
+        episodes_dir = private_store.folder(Path(memory_path))
         episodes_dir.mkdir(parents=True, exist_ok=True)
         with episode_staging.STAGE_LOCK, episode_ids.episode_lock(episodes_dir):
             staged = episode_staging.stage(drafts, episodes_dir, bank=bank)

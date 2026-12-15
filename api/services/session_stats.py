@@ -23,6 +23,7 @@ import os
 import re
 from pathlib import Path
 
+from api.services import private_store
 from api.services import bank_index, source_overview, text_fold
 from api.services.claims import parse_claims
 from api.services import sensitive_titles
@@ -117,7 +118,7 @@ def _group(memory_path: Path) -> dict[str, dict]:
     Built once per state of the episodes and entities folders (``bank_index.derived_over``): the join parses every
     page's claims, ~1.4 s on a 9,000-page bank, and ``/conversations/recent`` paid it on every request that was not a
     304 (2026-11-09). Callers read the groups and never change them."""
-    if not (memory_path / "episodes").exists():
+    if not private_store.exists(private_store.folder(memory_path)):
         return {}
 
     def build(episode_files, entity_files):

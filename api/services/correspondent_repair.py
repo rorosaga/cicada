@@ -58,6 +58,7 @@ from typing import Callable
 import yaml
 from loguru import logger
 
+from api.services import private_store
 from api.services import (claims_ledger, correspondents, decay_policy, entity_body, episode_time, markdown_parser,
                           source_dates)
 from api.services.claims import Claim, parse_claims, strip_claims_block, write_claims
@@ -155,7 +156,7 @@ def _said(fm: dict, episode_id: str) -> str:
 def conversations(memory_path: Path) -> dict[str, Conversation]:
     """Every message conversation whose newest sitting names a decided correspondent, with all its episode ids."""
     found: dict[str, tuple[str, correspondents.Identity | None, set[str], dict[str, str]]] = {}
-    for path in sorted((Path(memory_path) / "episodes").glob("*.md")):
+    for path in private_store.paths(private_store.folder(Path(memory_path)), "*.md"):
         try:
             fm = markdown_parser.parse(path, ledger=False).frontmatter
         except Exception:  # noqa: BLE001 - an unreadable episode is not this repair's to judge
@@ -176,9 +177,9 @@ def conversations(memory_path: Path) -> dict[str, Conversation]:
 
 def _episode_day(memory_path: Path, episode_id: str) -> str:
     """The day an episode was said, or ``""`` when it is no mention (a memory export entry) or cannot be read."""
-    path = Path(memory_path) / "episodes" / f"{episode_id}.md"
+    path = private_store.path(Path(memory_path), episode_id)
     try:
-        fm = markdown_parser.parse(path, ledger=False).frontmatter if path.is_file() else {}
+        fm = markdown_parser.parse(path, ledger=False).frontmatter if private_store.exists(path) else {}
     except Exception:  # noqa: BLE001
         fm = {}
     if not episode_time.counts_as_activity(fm):
