@@ -99,6 +99,27 @@ def test_only_a_rule_for_every_folder_reaches_a_session_and_the_later_day_wins(b
     assert "model A" not in text and "Fridays" not in text
 
 
+@pytest.mark.parametrize("filler", [900, 6_000])
+def test_a_note_is_read_to_its_last_addition(bank, filler):
+    """An agent adds to a note at its end. Cut at 700 characters on the first live night, 20 of 100 notes lost a dated
+    addition, and 4 rules said what an addition had replaced. A long note's middle is left out, never its end."""
+    words = " ".join(["context"] * (filler // 8))
+    note(bank, 1, f"everywhere: Helpers run on model A. {words} **Superseded 2026-11-05:** helpers run on model B.")
+    [read] = wr.notes(bank)
+    assert read.text.startswith("everywhere: Helpers run on model A") and read.text.endswith("helpers run on model B.")
+    assert len(read.text) <= wr.NOTE_CHARS + 2 and ("…" in read.text) is (filler > wr.NOTE_CHARS)
+    prompt = wr.read_prompt([read])
+    assert "Superseded 2026-11-05:** helpers run on model B." in prompt and "last addition" in prompt
+
+
+def test_a_new_question_reads_every_note_again(bank, monkeypatch):
+    note(bank, 1, "everywhere: Ask before spending money")
+    tail(bank, Engine())
+    monkeypatch.setattr(wr, "PROMPT_VERSION", wr.PROMPT_VERSION + 1)
+    again = Engine()
+    assert tail(bank, again).read == 1 and again.prompts[0].startswith(wr.READ[:40])
+
+
 def test_nothing_changed_asks_nothing_and_an_edited_note_is_read_again(bank):
     note(bank, 1, "everywhere: Ask before spending money")
     tail(bank, Engine())
