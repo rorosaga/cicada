@@ -67,7 +67,7 @@ async def list_banks(
     registry_mtime = file_mtime(root / "banks.yaml")
     registry = bank_registry.load_registry(root)
     # The listing's body includes each bank's live entity_count/episode_count
-    # (bank_registry.list_banks -> _count(bank_dir(...), "entities"/"episodes")),
+    # (bank_registry.list_banks -> _count(bank_dir(...), entities and conversations)),
     # so the ETag must cover those per-bank counts too -- not just banks.yaml's
     # own mtime -- or a 304 would hide a changed count.
     parts = [_BANKS_BODY_SHAPE, str(registry_mtime)]
