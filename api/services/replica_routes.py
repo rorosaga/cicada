@@ -261,6 +261,7 @@ ROUTES: dict[str, str] = {
     "POST /reminders/{item_id}/done": FORWARD,
     "POST /reminders/{item_id}/drop": FORWARD,
     "POST /reminders/{item_id}/later": FORWARD,
+    "POST /reminders/later/{save_id}/{action}": FORWARD,   # slice c: a tap on a save the weekly pick offered
     "POST /clarifications/{clarification_id}": FORWARD,
     "POST /conversations/upload": FORWARD,
     "POST /design": FORWARD,

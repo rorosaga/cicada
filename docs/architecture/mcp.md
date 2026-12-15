@@ -3114,4 +3114,6 @@ Dry run: `scripts/harness_agent_dry_run.py --memory <bank> [--work N] [--attende
   done, so the agent can log it when the person says they did it. Once per occurrence (a small file outside the bank,
   `~/.cicada/reminder-due-said.json`), only on a message the person typed, never a turn of its own; the phone app
   stays the only alert.
+- **Read/watch-later (slice c).** `cicada_reminders(include="later")` lists this week's few saves to come back to
+  (`later_pick`). It is quiet, and an assistant mentions one only when it fits, never as a reminder.
 

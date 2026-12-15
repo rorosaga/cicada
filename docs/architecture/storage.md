@@ -2241,6 +2241,13 @@ done before it skips that occurrence. An occurrence that passed unmarked counts 
 item has no next time (listed, never alerted) and the next done closes it ("done, schedule ended"). A length the
 person says ("for 7 days") counts from when they asked.
 
+**Read/watch-later taps (slice c).** `reminders/_later.md` (frontmatter `taps: {save_id: {state, at, until?}}`, same
+writer, never an item: ids are `R<n>` only) holds what the person did with a save the weekly pick offered: `done`,
+`skipped` for 7 days, or `dropped` from the pick. The save itself is never touched. The pick is derived
+(`later_pick`, nothing stored): at most 3 saves a week from the last 180 days, later-style folders first, then a hash
+of the ISO week and the save's id. It leaves out a video in the person's own watch history since and every tapped
+save. Older saves lapse out of the pick and stay in Saved.
+
 ### His groups of saves (G260 S5)
 
 His categories of saves ("Food", "Talks", "Flash lighting") are **his decisions, stored as truth in the bank**: never

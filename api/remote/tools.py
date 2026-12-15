@@ -593,7 +593,7 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
     _tool("cicada_reminders",
           "The person's reminders due today or overdue: id, time, what, who delivers it, their words. "
           "include=upcoming adds 7 days.",
-          {"include": {"type": "string", "enum": ["today", "upcoming", "open"]}, "you": dict(_STRING)},
+          {"include": {"type": "string", "enum": ["today", "upcoming", "open", "later"]}, "you": dict(_STRING)},
           read_only=True),
     _tool("cicada_remind",
           "Record a reminder the person asked for. quote: their words. when: ISO time in their zone. held_by: your "

@@ -394,6 +394,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /reminders/{item_id}/done": (ADMITTED, None),
     "POST /reminders/{item_id}/drop": (ADMITTED, None),
     "POST /reminders/{item_id}/later": (ADMITTED, None),
+    "POST /reminders/later/{save_id}/{action}": (ADMITTED, None),   # slice c: a tap on a weekly pick's save
     "POST /inbox/web-check": (ADMITTED, "api.services.web_lookup._settle_admitted"),   # the 2026-10-19 sweep
     # Owner rule 2026-10-20: the vetted apply of a coordinator's trace, each row settled under its own admission.
     "POST /inbox/tidy/apply": (ADMITTED, "api.services.inbox_tend._settle_one"),

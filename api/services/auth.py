@@ -346,6 +346,8 @@ CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1
                           ("DELETE", re.compile(r"/remote/connectors/[a-z0-9]{8}")),
                           # Ruling 108 (G272): the person's tap on a reminder's notification or row, by its id only.
                           ("POST", re.compile(r"/reminders/R[0-9]{1,6}/(?:done|drop|later)")),
+                          # G272 slice c: the person's tap on a save the weekly pick offered.
+                          ("POST", re.compile(r"/reminders/later/[\w.:-]{1,200}/(?:done|skip|drop)")),
                           ("POST", re.compile(r"/remote/oauth/requests/rq_[0-9a-f]{16}/deny")))
 
 
