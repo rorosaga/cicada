@@ -54,7 +54,7 @@ struct SkillAgentSwitches: View {
                     Spacer(minLength: CicadaTheme.spacingSM)
                     Toggle("", isOn: Binding(get: { agent.isOn || agent.state == "through" },
                                              set: { _ in if agent.canToggle { onToggle(agent) } }))
-                        .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                        .toggleStyle(AvailabilitySwitchStyle()).labelsHidden()
                         .disabled(busy || !agent.canToggle)
                         .accessibilityLabel(agent.label)
                 }
@@ -287,5 +287,35 @@ struct SkillPluginSkillRow: View {
         .padding(.leading, CicadaTheme.spacingLG)
         .padding(.vertical, CicadaTheme.scaled(4))
         .padding(.horizontal, CicadaTheme.spacingSM)
+    }
+}
+
+/// The *Available for* switch (owner 2026-12-14: on and off were hard to tell apart in light mode). The system switch
+/// takes the Mac's accent, which a graphite accent or an inactive window turns grey, so on and off read alike. This one
+/// is its own: on is a solid `textPrimary` track, off an empty outlined one, the knob on the side it means (DR-5, DR-13).
+struct AvailabilitySwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let on = configuration.isOn
+        let w = CicadaTheme.scaled(28), h = CicadaTheme.scaled(16), pad = CicadaTheme.scaled(2)
+        Button { configuration.isOn.toggle() } label: {
+            ZStack(alignment: on ? .trailing : .leading) {
+                Capsule().fill(on ? CicadaTheme.textPrimary : Color.clear)
+                Capsule().strokeBorder(on ? Color.clear : CicadaTheme.textTertiary, lineWidth: CicadaTheme.scaled(1.25))
+                Circle()
+                    .fill(on ? CicadaTheme.bgBase : CicadaTheme.textTertiary)
+                    .frame(width: h - 2 * pad, height: h - 2 * pad)
+                    .padding(pad)
+            }
+            .frame(width: w, height: h)
+            .opacity(isEnabled ? 1 : 0.45)
+            .animation(CicadaMotion.press(reduceMotion: reduceMotion), value: on)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(on ? "On" : "Off")
     }
 }
