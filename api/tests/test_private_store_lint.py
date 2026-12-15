@@ -15,10 +15,8 @@ DIRECT = re.compile(r"""/\s*["']episodes["']|["']episodes/|(?:join|Path)\([^)\n]
 DOOR = {"api/services/private_store.py"}
 #: On the list for what the tripwire saw them do with a path another module built; the pattern can't see them.
 SEEN_AT_RUN = {
-    "api/services/bank_registry.py": "copies and zips a whole memory",
     "api/services/git_service.py": "commits and reads conversations' history",
     "api/services/harness_files.py": "counts a folder's files",
-    "api/services/owner_identity.py": "looks for any conversation in a brand-new memory",
 }
 
 

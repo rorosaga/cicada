@@ -16,6 +16,7 @@ from pathlib import Path
 
 from fastapi import Request, Response
 
+from api.services import private_store
 from api.services import (backlog, bank_index, design_refs, logo_service, markdown_parser, person_photo, reading_asks,
                           reading_settings, telemetry, video_queue)
 from api.services import explore_queue, messages_photos, site_captures
@@ -236,7 +237,7 @@ def _builders(mp: Path, sleep_state, reuse: dict) -> dict:
         "edges": lambda: f"{file_mtime(mp / 'graph_edges.yaml'):.6f}",
         "hubs": lambda: bank_index.dir_fingerprint(mp / "hubs"),
         "inbox": inbox_component,
-        "episodes": lambda: bank_index.dir_fingerprint(mp / "episodes"),
+        "episodes": lambda: bank_index.dir_fingerprint(private_store.folder(mp)),
         # G150 R-B16: every backlog item's stamp (a stat walk, no parse) — the
         # Projects page's backlog reads and `_state.md`'s `backlog_open` move
         # on it; nothing in `entities`/`episodes` notices a backlog write.

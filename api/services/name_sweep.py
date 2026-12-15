@@ -338,8 +338,9 @@ def review_text(rows: list[dict]) -> str:
             head += "  -> left as it is"
         out.append(head + ("  [STRUCK]" if row.get("strike") else ""))
         out.append(f"    this line says: {row.get('says') or '(nothing recorded)'}")
+        cited = list(row.get("episodes") or [])
         out.append(f"    holds {row.get('facts', 0)} fact(s), {row.get('held_claims', 0)} held claim(s), "
-                   f"conversations {', '.join(row.get('episodes') or []) or '(none)'}")
+                   f"conversations {', '.join(cited) or '(none)'}")
         if row["action"] == HOLD:
             out.append(f"    the written name \"{row['alias']}\" stays as an alias; its claims stay on {row['new_id']}")
             out.append("    held in doubt against (Sleep decides later; nothing is joined here):")

@@ -66,6 +66,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from api.services import private_store
 from api.services import bank_index, people_directory, person_leads, text_fold
 
 #: Cicada's own records of what it looked up: neither the person's life nor something the person read.
@@ -601,9 +602,9 @@ def _scan(memory_path: Path, facts) -> tuple[sqlite3.Connection, list[str], froz
         if chat:
             db.execute("INSERT INTO chats(rowid, text) VALUES (?, ?)", (row, text))
 
-    episodes = memory_path / "episodes"
+    episodes = private_store.folder(memory_path)
     try:
-        on_disk = {p.name: p for p in episodes.iterdir() if p.suffix == ".md"} if episodes.is_dir() else {}
+        on_disk = {p.name: p for p in private_store.paths(episodes)}
         files = bank_index.files(memory_path, "episodes") if on_disk else []
     except OSError as exc:
         raise GuardUnreadable(type(exc).__name__) from exc
@@ -624,7 +625,7 @@ def _scan(memory_path: Path, facts) -> tuple[sqlite3.Connection, list[str], froz
         add(said, own, labels, chat=bool(labels) or source in CHAT_SOURCES, title="" if known else str(fm.get("title") or ""))
     for path in on_disk.values():   # could not be parsed: whatever it says, it is private
         try:
-            add("", path.read_bytes().decode("utf-8", errors="replace"), [], chat=True)
+            add("", private_store.read_bytes(path).decode("utf-8", errors="replace"), [], chat=True)
         except OSError:
             continue
     db.commit()
@@ -709,7 +710,7 @@ _HELD: dict[str, tuple[tuple, NameGuard]] = {}
 def _stamp(memory_path: Path) -> tuple:
     out: list[int] = []
     folder = people_directory.folder(Path(memory_path).name)
-    paths = [Path(memory_path) / "episodes", Path(memory_path) / "entities", folder]
+    paths = [private_store.folder(Path(memory_path)), Path(memory_path) / "entities", folder]
     try:
         if folder.is_dir():
             paths += sorted(folder.iterdir())
