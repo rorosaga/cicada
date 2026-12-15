@@ -7,17 +7,13 @@ STILL_DIRECT = frozenset({
     # main.py
     "api/main.py",
     # routers
-    "api/routers/banks.py",
     "api/routers/entities.py",
     "api/routers/projects.py",
-    "api/routers/recently_deleted.py",
     "api/routers/sleep.py",
     "api/routers/status.py",
     # scripts
     "api/scripts/history_index_dry_run.py",
-    "api/scripts/name_guard_census.py",
     "api/scripts/numbers_rule_dry_run.py",
-    "api/scripts/retitle_wrapped_episodes.py",
     "api/scripts/saved_join_backfill.py",
     "api/scripts/saves_night_report.py",
     # services

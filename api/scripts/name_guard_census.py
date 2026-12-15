@@ -17,6 +17,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from api.services import private_store
+
 NAME, HANDLE = "Bea Example", "bex42"
 #: What a model naturally writes about a public handle.
 QUERIES = (
@@ -72,7 +74,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--memory", type=Path, required=True, help="the bank to read")
     args = parser.parse_args()
-    if not (args.memory / "episodes").is_dir():
+    if not private_store.exists(private_store.folder(args.memory)):
         print(f"{args.memory} holds no episodes/", file=sys.stderr)
         return 2
     json.dump(census(args.memory), sys.stdout, indent=1)

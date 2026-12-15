@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.routers.capture import refuse_capture_into_demo
-from api.services import recently_deleted as recently_deleted_service, write_admission
+from api.services import private_store, recently_deleted as recently_deleted_service, write_admission
 
 router = APIRouter()
 _EPISODE = recently_deleted_service.EPISODE_STEM
@@ -26,7 +26,7 @@ class DeleteBody(BaseModel):
 
 def _episodes(settings: Settings, ids: list[str]) -> list[str]:
     out = [e for e in dict.fromkeys(ids) if _EPISODE.fullmatch(e or "")
-           and (settings.memory_path / "episodes" / f"{e}.md").is_file()]
+           and private_store.exists(private_store.path(settings.memory_path, e))]
     if not out:
         raise HTTPException(404, "No such conversation.")
     return out
