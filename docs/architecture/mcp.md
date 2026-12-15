@@ -3091,7 +3091,12 @@ Dry run: `scripts/harness_agent_dry_run.py --memory <bank> [--work N] [--attende
 - **`cicada_remind`** (`record` remotely; CLI `cicada remind`; `/v1/remind`): the person asked to be reminded.
   `quote` (their words, required), `what`, `when` (ISO in their zone; a phrase goes through the same no-model
   resolver the hook uses), `repeat`, `held_by` (the assistant's own name when it delivers the reminder itself: Cicada
-  then never alerts, decision 5). `close=<id>` with `outcome`, or `move=<id>` with `when`, on their word. The reply
+  then never alerts, decision 5). `close=<id>` with `outcome`, or `move=<id>` with `when`, on their word. A schedule
+  (amended 2026-12-15): `every` ("8h"), `until` (a time, or a length from when it was asked, "7 days"), `count`,
+  `anchor`, `ends_on_done`; `move` takes them without `when`. `close` takes `at` (when it was really done: ISO, "22:25",
+  "20 min ago"), and the reply says the shift ("Done 2 h 10 min late, so the times after it moved with it"). A repeat
+  with no end gets "ask the person now how long it runs" in the reply: the missing fact is asked in the moment, never
+  left to Sleep. The reply
   is the sentence to say back ("Set R1 for Thu 10 Dec, 15:00 (Europe/Madrid)"). Refused in a demo bank and while
   Sleep writes (`write_admission`).
 - **`cicada_reminders`** (read-only, engine-free; the **`reminders`** scope remotely, off by default, which reaches
@@ -3100,6 +3105,13 @@ Dry run: `scripts/harness_agent_dry_run.py --memory <bank> [--work N] [--attende
   always-on assistant reads it beside its own memory; a connector given only this scope reads nothing else. The
   asking words ride under this scope (ruling 108's reading of "`sources` gates every verbatim word").
 - **The prompt hook** files an ask the person typed (`reminder_hook`, below the recall note, never inside its
-  budget) and adds one line to the note so the agent says the time back. Nothing is injected about a reminder that
-  is due: the phone app alone alerts.
+  budget) and adds one line to the note so the agent says the time back. The rule reads a schedule too, with no model
+  ("every 8 hours", "three times a day", "every 7pm", "for 7 days", "until Friday", "until I tell you I've done
+  it"), from the ask's sentence or the one just before it; an interval with no time said starts one interval from
+  now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs".
+- **A reminder that is due (ruling 108 (3), amended 2026-12-15).** One line in the prompt hook's note
+  (`reminder_hook.due_line`) for a reminder made in this harness, held by Cicada, due now or overdue and not marked
+  done, so the agent can log it when the person says they did it. Once per occurrence (a small file outside the bank,
+  `~/.cicada/reminder-due-said.json`), only on a message the person typed, never a turn of its own; the phone app
+  stays the only alert.
 

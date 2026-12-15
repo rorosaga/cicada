@@ -294,7 +294,9 @@ work, update both.
   route that removes a version; a restore is a new memory beside the open one, never over it (`test_backup.py`).
 - **Reminders (G272, ruling 108):** one file per item, one writer (`reminders`), never an entity; the person's own
   words start one (the hook's rule reads only what they typed; an agent's words never do); no model when it is made
-  or due; only the phone app alerts; one held by an assistant is never alerted by Cicada (`storage.md`).
+  or due; only the phone app alerts; one held by an assistant is never alerted by Cicada (`storage.md`). Amended
+  2026-12-15: one line in the prompt hook's note for one made in that harness that is due and not done, once per
+  occurrence (`mcp.md`).
 - **Save groups (G260 S5):** his groups of saves are files in the bank (`groups/groups.yaml` plus an append-only
   `groups/placements.jsonl`), one writer (`saved_groups`), never an entity page or a project; his placement always wins
   over Sleep's; undo appends, no ledger line is dropped; no group sits under an ingredient's name, and one resolver

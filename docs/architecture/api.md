@@ -1974,7 +1974,11 @@ Design in `storage.md`.
   the zone's name and today's local date; the phone keeps it (its client mapping).
 - `POST /reminders/{id}/done` · `/drop` · `/later {due}` — the person's taps, `Cicada-Author: user`, trigger
   `user/companion_app`, one commit each; 409 while Sleep writes. A repeating reminder marked done moves to its next
-  time.
+  time. `done` takes an optional `{at}` (when it was really done; a `taken` schedule counts the next from it).
+- Each row also carries its schedule (2026-12-15): `everyMinutes`, `until`, `count`, `doneCount`, `anchor`,
+  `endsOnDone`, `lastDoneAt`, and `upcoming`: the next occurrences within 48 h (at most 8) for an `alerts` row, so the
+  phone schedules a course ahead and it keeps alerting while the Mac sleeps. A row past its schedule's end has no
+  `due` and never alerts. The shape stamp is `g272-2`.
 - The remote scope **`reminders`** (G135 table, off by default) reaches `cicada_reminders` alone (`mcp.md`).
 - A paired phone's capture-only token reaches `GET /reminders` and the three taps by id (`auth.CAPTURE_ROUTES`,
   `CAPTURE_ROUTE_PATTERNS`), nothing else of it.

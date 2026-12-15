@@ -407,3 +407,130 @@ def test_every_contract_offers_a_reminder_and_makes_one_only_on_a_yes():
     held = catalog.tool_names_for(frozenset({"read", "record"}))
     assert "only on their yes, `cicada_remind(" in handshake._remote_contract(held)
     assert "remind" not in handshake._remote_contract(catalog.tool_names_for(frozenset({"read"})))
+
+
+# --------------------------------------------------------------------------- #
+# schedules (ruling 108, amended 2026-12-15): a course every few hours to an end, a late dose moves the rest
+# --------------------------------------------------------------------------- #
+
+COURSE = "I have to take the tablets every 8 hours for 7 days. Can you remind me every time?"
+
+
+@pytest.mark.parametrize("words,repeat,minutes,ends", [
+    ("remind me every 8 hours to take the tablets", "every", 480, None),
+    ("remind me three times a day to take a daily medicine", "every", 480, None),
+    ("remind me twice a day to drink water until Friday", "every", 720, "until"),
+    ("remind me every 6h for 5 days", "every", 360, "lasts"),
+    ("remind me every evening to stretch", "daily", None, None),
+    ("remind me every 7pm to work on the take-home", "daily", None, None),
+    ("remind me every day at 9:30 to stand up", "daily", None, None),
+    ("remind me every monday at 9 to send the report", "weekly", None, None),
+    ("remind me couple of times until i tell you i've done it", "daily", None, "done"),
+])
+def test_the_rule_reads_how_often_and_until_when(words, repeat, minutes, ends):
+    rep = reminder_rule.repeats(words)
+    assert rep is not None and (rep.repeat, rep.every_minutes) == (repeat, minutes)
+    assert {"until": bool(rep.until_phrase), "lasts": rep.lasts is not None, "done": rep.ends_on_done}.get(ends, True)
+    for once in ("remind me tomorrow to call", "remind me in 8 hours to check", "every time I open it, it breaks"):
+        assert reminder_rule.repeats(once) is None
+
+
+def test_a_course_said_a_sentence_before_the_ask_is_one_reminder_with_its_end(hooked):
+    filed = reminder_hook.file_from_prompt(hooked.parent, COURSE, harness="claude-code", session_id="ses_c", now=NOW)
+    assert filed is not None
+    (item,) = reminders.list_items(hooked)
+    assert (item.repeat, item.every_minutes, reminders.anchor_of(item)) == ("every", 480, "taken")
+    assert reminders.parse_when(item.due) == NOW + timedelta(hours=8)          # asked at the first dose
+    assert reminders.parse_when(item.until) == NOW + timedelta(days=7)
+    assert item.quote == COURSE and "tablets" in item.what
+    assert "then every 8 h until Wed 16 Dec 17:00" in filed.note and "how long it runs" not in filed.note
+    open_ended = reminder_hook.file_from_prompt(hooked.parent, "remind me every 6 hours to take a daily medicine",
+                                                harness="claude-code", session_id="ses_d", now=NOW)
+    assert "ask them now how long it runs" in open_ended.note    # the missing fact, asked in the moment
+
+
+def test_a_dose_done_late_moves_every_later_one_and_the_course_ends_itself(bank):
+    sched = reminders.Schedule(every_minutes=480, until=NOW + timedelta(hours=12))
+    item = reminders.add(bank, what="a daily medicine", quote="remind me every 8 hours", due=NOW, tz=TZ,
+                         made_by="claude-code", now=NOW, schedule=sched)["item"]
+    late = NOW + timedelta(hours=2, minutes=10)
+    got = reminders.close(bank, item.id, outcome="done", by="user", now=late + timedelta(minutes=5), done_at=late)
+    it = got["item"]
+    assert it.state == "open" and it.done_count == 1 and reminders.parse_when(it.last_done_at) == late
+    assert reminders.parse_when(it.due) == late + timedelta(hours=8)             # 8 h from when it was taken
+    assert reminders.upcoming(it, late) == [reminders._iso(late + timedelta(hours=8))]   # the next is past the end
+    it = reminders.close(bank, item.id, outcome="done", by="user", now=late + timedelta(hours=8))["item"]
+    assert it.state == "done" and it.log[-1]["change"] == "done, schedule ended"
+
+
+def test_a_count_ends_the_course_and_upcoming_lets_the_phone_schedule_ahead(bank):
+    item = reminders.add(bank, what="tablets", quote="remind me every 8 hours, 3 times", due=NOW, tz=TZ,
+                         made_by="claude-code", now=NOW,
+                         schedule=reminders.Schedule(every_minutes=480, count=3))["item"]
+    assert reminders.upcoming(item, NOW - timedelta(minutes=1)) == [
+        reminders._iso(NOW + timedelta(hours=h)) for h in (0, 8, 16)]
+    for _ in range(3):
+        item = reminders.close(bank, item.id, outcome="done", by="user", now=reminders.parse_when(item.due))["item"]
+    assert item.state == "done" and reminders.progress(item) == "3 of 3 done"
+    # Untouched, missed occurrences count too: no alert past the count.
+    quiet = reminders.add(bank, what="x", quote="remind me every 8 hours twice", due=NOW, tz=TZ,
+                          made_by="claude-code", now=NOW, schedule=reminders.Schedule(every_minutes=480, count=2))
+    assert reminders.next_alert(quiet["item"], NOW + timedelta(days=2)) is None
+
+
+def test_a_habit_done_early_skips_today_and_a_nag_until_done_closes_on_done(bank):
+    habit = reminders.add(bank, what="stretch", quote="remind me every evening", due=NOW + timedelta(hours=2),
+                          tz=TZ, made_by="claude-code", now=NOW, repeat="daily")["item"]
+    got = reminders.close(bank, habit.id, outcome="done", by="user", now=NOW)["item"]
+    assert reminders.parse_when(got.due) == NOW + timedelta(days=1, hours=2)    # not back the same evening
+    nag = reminders.add(bank, what="the take-home", quote="remind me until I tell you I've done it", due=NOW, tz=TZ,
+                        made_by="claude-code", now=NOW,
+                        schedule=reminders.Schedule(repeat="daily", ends_on_done=True))["item"]
+    assert reminders.close(bank, nag.id, outcome="done", by="user", now=NOW)["item"].state == "done"
+
+
+def test_an_assistant_sets_a_course_asks_its_length_then_logs_a_late_dose(bank):
+    reply = mcp_tools.remind(_ctx(bank), what="a daily medicine", every="8h",
+                             quote="remind me every 8 hours to take it")
+    assert "then every 8 h" in reply and "ask the person now how long it runs" in reply
+    reply = mcp_tools.remind(_ctx(bank), move="R1", until="7 days")
+    assert "until Wed 16 Dec 17:00" in reply and "how long" not in reply
+    mcp_tools.remind(_ctx(bank), move="R1", when="2026-12-09T14:00")
+    reply = mcp_tools.remind(_ctx(bank), close="R1", at="16:10")      # due 14:00, taken 2 h 10 min late
+    assert "Done 2 h 10 min late, so the times after it moved with it" in reply
+    assert "comes back Thu 10 Dec, 0:10" in reply and "(1 done)" in reply
+    assert mcp_tools.remind(_ctx(bank), what="x", quote="remind me", every="often").code == "invalid_arguments"
+    listed = mcp_tools.reminders_today(_ctx(bank), include="open")
+    assert "every 8 h until" in listed and "last done Wed 9 Dec, 16:10" in listed
+
+
+def test_a_due_reminder_gets_one_line_in_its_own_harness_once_per_occurrence(hooked, tmp_path, monkeypatch):
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home2"))
+    reminders.add(hooked, what="a daily medicine", quote="remind me every 8 hours", due=NOW - timedelta(minutes=5),
+                  tz=TZ, made_by="claude-code", harness="claude-code", now=NOW - timedelta(hours=1),
+                  schedule=reminders.Schedule(every_minutes=480))
+    reminders.add(hooked, what="unplug", quote="remind me to unplug", due=NOW - timedelta(minutes=5), tz=TZ,
+                  made_by="remote-app", harness="claude-code", holder="assistant-a", now=NOW)
+    reminders.add(hooked, what="later", quote="remind me later", due=NOW + timedelta(hours=1), tz=TZ,
+                  made_by="claude-code", harness="claude-code", now=NOW)
+    line = reminder_hook.due_line(hooked.parent, "morning, what's next?", harness="claude-code", session_id="s1",
+                                  now=NOW)
+    assert line is not None and "R1: a daily medicine, due Wed 9 Dec, 16:55" in line
+    assert "R2" not in line and "R3" not in line    # another app holds R2; R3 is not due yet
+    assert reminder_hook.due_line(hooked.parent, "and now?", harness="claude-code", session_id="s2", now=NOW) is None
+    assert reminder_hook.due_line(hooked.parent, "hi", harness="codex", session_id="s3", now=NOW) is None
+    reminders.close(hooked, "R1", outcome="done", by="user", now=NOW)   # the next occurrence is a new one
+    assert reminder_hook.due_line(hooked.parent, "hi", harness="claude-code", session_id="s1",
+                                  now=NOW + timedelta(hours=9)) is not None
+
+
+def test_the_phone_gets_the_schedule_and_upcoming_and_logs_when_it_was_really_done(client):
+    c, bank = client
+    reminders.add(bank, what="tablets", quote="remind me every 8 hours", due=NOW + timedelta(hours=1), tz=TZ,
+                  made_by="claude-code", now=NOW, schedule=reminders.Schedule(every_minutes=480, count=4))
+    row = c.get("/reminders").json()["reminders"][0]
+    assert (row["everyMinutes"], row["count"], row["anchor"], len(row["upcoming"])) == (480, 4, "taken", 4)
+    done = c.post("/reminders/R1/done", json={"at": "2026-12-09T16:30:00+01:00"}).json()
+    assert done["state"] == "open" and done["lastDoneAt"] == "2026-12-09T15:30:00Z"
+    assert done["due"] == "2026-12-09T23:30:00Z" and done["doneCount"] == 1
+    assert c.post("/reminders/R1/done", json={"at": "soon"}).status_code == 422

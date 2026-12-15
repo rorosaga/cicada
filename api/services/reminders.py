@@ -45,7 +45,15 @@ from api.services import markdown_parser, oslock
 REMINDERS_DIR = "reminders"
 STATES = ("open", "done", "dropped")
 OUTCOMES = ("done", "dropped")
-REPEATS = ("daily", "weekly")
+REPEATS = ("daily", "weekly", "every")
+#: Who the next time follows: ``clock`` keeps the slot (a habit at 19:00); ``taken`` counts from when it was done (a
+#: course of doses: one taken two hours late moves every later one).
+ANCHORS = ("clock", "taken")
+#: An interval (``repeat: every``): at least an hour, at most a week.
+EVERY_MIN, EVERY_MAX = 60, 7 * 24 * 60
+#: ``upcoming``: the next occurrences the phone may schedule ahead, so a course keeps alerting while the Mac sleeps.
+UPCOMING_HOURS = 48
+UPCOMING_MAX = 8
 VIA = ("hook", "tool", "app")
 CICADA = "cicada"
 USER = "user"
@@ -56,7 +64,7 @@ MINT_TRIES = 50
 #: How long a hook's item waits for the same conversation's tool call to fill it (one span, one reminder).
 FILL_WINDOW = timedelta(hours=6)
 #: Bumped when the wire changes shape for the same files; folded into the route's ETag.
-REMINDERS_SHAPE = "g272-1"
+REMINDERS_SHAPE = "g272-2"
 _ID_RE = re.compile(r"^R(\d{1,6})$")
 
 
@@ -83,6 +91,12 @@ class Reminder:
     closed_by: str | None = None
     done_count: int = 0
     log: list[dict] = field(default_factory=list)
+    every_minutes: int | None = None  # repeat "every": the interval
+    until: str | None = None     # the schedule's end, inclusive (ISO with offset)
+    count: int | None = None     # or its number of occurrences
+    anchor: str | None = None    # clock | taken; None = the default for its repeat (anchor_of)
+    ends_on_done: bool = False   # "keep reminding me until I tell you I've done it": done closes it
+    last_done_at: str | None = None
 
     @property
     def path(self) -> str:
@@ -137,12 +151,12 @@ def fold(text: str) -> str:
 # --------------------------------------------------------------------------- #
 
 _FIELDS = ("id", "what", "quote", "due", "tz", "state", "repeat", "holder", "via", "made_by", "harness", "session",
-           "client", "connector", "mark", "created_at", "updated_at", "closed_at", "closed_by", "done_count", "log")
+           "client", "connector", "mark", "created_at", "updated_at", "closed_at", "closed_by", "done_count", "log", "every_minutes", "until", "count", "anchor", "ends_on_done", "last_done_at")
 
 
 def _render(item: Reminder) -> str:
     fm = {k: getattr(item, k) for k in _FIELDS}
-    fm = {k: v for k, v in fm.items() if v not in (None, [], "") or k in ("due", "state")}
+    fm = {k: v for k, v in fm.items() if v not in (None, [], "", False) or k in ("due", "state")}
     head = yaml.safe_dump(fm, sort_keys=False, allow_unicode=True, width=10_000).strip()
     return f"---\n{head}\n---\n"
 
@@ -164,7 +178,18 @@ def _from_fm(fm: dict, path: Path) -> Reminder | None:
         connector=fm.get("connector") or None, mark=fm.get("mark") or None,
         created_at=str(fm.get("created_at") or ""), updated_at=str(fm.get("updated_at") or ""),
         closed_at=fm.get("closed_at") or None, closed_by=fm.get("closed_by") or None,
-        done_count=int(fm.get("done_count") or 0), log=[e for e in log if isinstance(e, dict)])
+        done_count=int(fm.get("done_count") or 0), log=[e for e in log if isinstance(e, dict)],
+        every_minutes=_int(fm.get("every_minutes")), until=str(fm["until"]) if fm.get("until") else None,
+        count=_int(fm.get("count")), anchor=fm.get("anchor") if fm.get("anchor") in ANCHORS else None,
+        ends_on_done=bool(fm.get("ends_on_done")), last_done_at=str(fm["last_done_at"]) if fm.get("last_done_at") else None)
+
+
+def _int(value) -> int | None:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
 
 
 def _read(path: Path) -> Reminder | None:
@@ -408,7 +433,7 @@ def _logged(item: Reminder, at: datetime, by: str, change: str) -> None:
 def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: str | None, made_by: str,
         via: str = "tool", holder: str = CICADA, repeat: str | None = None, harness: str | None = None,
         session: str | None = None, client: str | None = None, connector: str | None = None,
-        mark: str | None = None, now: datetime | None = None) -> dict:
+        mark: str | None = None, now: datetime | None = None, schedule: "Schedule | None" = None) -> dict:
     """File one reminder, or fill the same conversation's open item that holds the same words (one span, one reminder).
 
     Returns ``{"action": "added" | "filled" | "unchanged", "item", "paths"}`` or a refusal that wrote nothing."""
@@ -417,8 +442,11 @@ def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: s
         bank = memory_path.name
         if via not in VIA:
             return _error(f"via is one of {', '.join(VIA)}; nothing was written")
-        if repeat is not None and repeat not in REPEATS:
-            return _error(f"repeat is one of {', '.join(REPEATS)}; nothing was written")
+        sched = schedule or Schedule()
+        if repeat is not None and sched.repeat is None and sched.every_minutes is None:
+            sched = Schedule(**{**sched.__dict__, "repeat": repeat})
+        if (problem := sched.problem()) is not None:
+            return _error(f"{problem}; nothing was written")
         clean_quote = _line(_scrub(quote, bank), QUOTE_CHARS)
         if not clean_quote:
             return _error("give the person's own words that asked for it; nothing was written")
@@ -430,10 +458,11 @@ def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: s
             if not _same_ask(existing, session, clean_quote, at):
                 continue
             return _fill(memory_path, existing.id, what=clean_what if via != "hook" else None, due=due_iso,
-                         repeat=repeat, holder=holder, by=made_by, at=at)
-        item = Reminder(id="", what=clean_what, quote=clean_quote, due=due_iso, tz=tz, repeat=repeat, holder=holder,
+                         holder=holder, by=made_by, at=at, schedule=sched)
+        item = Reminder(id="", what=clean_what, quote=clean_quote, due=due_iso, tz=tz, holder=holder,
                         via=via, made_by=made_by, harness=harness, session=(session or "").strip() or None,
                         client=client, connector=connector, mark=mark, created_at=_iso(at), updated_at=_iso(at))
+        sched.apply(item)
         folder = memory_path / REMINDERS_DIR
         n = _next_number(memory_path)
         for _ in range(MINT_TRIES):
@@ -480,19 +509,147 @@ def _update(memory_path: Path, item_id: str, change) -> dict:
     return {"action": "updated", "item": current, "paths": [current.path]}
 
 
-def _fill(memory_path: Path, item_id: str, *, what: str | None, due: str | None, repeat: str | None, holder: str,
-          by: str, at: datetime) -> dict:
+@dataclass(frozen=True)
+class Schedule:
+    """How an item repeats and ends, as a caller gives it. ``None`` fields leave what the item holds."""
+    repeat: str | None = None
+    every_minutes: int | None = None
+    until: datetime | None = None
+    count: int | None = None
+    anchor: str | None = None
+    ends_on_done: bool | None = None
+
+    def problem(self) -> str | None:
+        if self.repeat is not None and self.repeat not in REPEATS:
+            return f"repeat is one of {', '.join(REPEATS)}"
+        if self.every_minutes is not None and not EVERY_MIN <= self.every_minutes <= EVERY_MAX:
+            return "every is between 1 hour and 7 days"
+        if self.repeat == "every" and self.every_minutes is None:
+            return "repeat every needs its interval (every_minutes)"
+        if self.anchor is not None and self.anchor not in ANCHORS:
+            return f"anchor is one of {', '.join(ANCHORS)}"
+        if self.count is not None and not 1 <= self.count <= 1000:
+            return "count is between 1 and 1000"
+        return None
+
+    def apply(self, it: Reminder) -> None:
+        if self.every_minutes is not None:
+            it.every_minutes, it.repeat = self.every_minutes, "every"
+        if self.repeat is not None:
+            it.repeat = self.repeat
+            if self.repeat != "every":
+                it.every_minutes = None
+        if self.until is not None:
+            it.until = _iso(self.until)
+        if self.count is not None:
+            it.count = self.count
+        if self.anchor is not None:
+            it.anchor = self.anchor
+        if self.ends_on_done is not None:
+            it.ends_on_done = self.ends_on_done
+
+
+def step(item: Reminder) -> timedelta | None:
+    """The gap between two occurrences, ``None`` for a one-time reminder."""
+    if item.repeat == "daily":
+        return timedelta(days=1)
+    if item.repeat == "weekly":
+        return timedelta(days=7)
+    if item.repeat == "every" and item.every_minutes:
+        return timedelta(minutes=item.every_minutes)
+    return None
+
+
+def anchor_of(item: Reminder) -> str:
+    """``taken`` for an interval (a course of doses), ``clock`` for a daily or weekly habit, unless one was set."""
+    return item.anchor or ("taken" if item.repeat == "every" else "clock")
+
+
+def _add_step(item: Reminder, at: datetime, gap: timedelta) -> datetime:
+    """A day or a week in the item's zone keeps the wall-clock hour across a DST change; an interval of hours is
+    elapsed time (a dose every 8 h stays 8 h apart)."""
+    if item.repeat in ("daily", "weekly"):
+        zone = _zone(item, None)
+        return (at.astimezone(zone) + gap).astimezone(timezone.utc)
+    return at + gap
+
+
+def _within(item: Reminder, at: datetime, occurrences_done: int) -> bool:
+    """Whether an occurrence at ``at`` is still inside the schedule (its end date, its count)."""
+    end = parse_when(item.until)
+    if end is not None and at > end:
+        return False
+    return item.count is None or occurrences_done < item.count
+
+
+def _next_due(item: Reminder, after: datetime) -> str | None:
+    """The first occurrence strictly after ``after``, stepping from the stored due; ``None`` past the schedule's end."""
+    due, gap = parse_when(item.due), step(item)
+    if due is None or gap is None:
+        return None
+    at, skipped = due, 0
+    while at <= after:
+        at, skipped = _add_step(item, at, gap), skipped + 1
+    # An occurrence that passed unmarked still counts against the schedule's count (it was missed, not moved).
+    return _iso(at) if _within(item, at, item.done_count + max(skipped - 1, 0)) else None
+
+
+def next_alert(item: Reminder, now: datetime) -> str | None:
+    """When the phone should next alert: the due time, or for a repeating one left untouched past it, its next
+    occurrence after ``now`` (a daily reminder nobody ticked still comes back tomorrow); ``None`` once its schedule
+    has ended."""
+    due = parse_when(item.due)
+    if due is None or item.repeat is None or due > now:
+        return item.due
+    return _next_due(item, now)
+
+
+def upcoming(item: Reminder, now: datetime) -> list[str]:
+    """The next occurrences within :data:`UPCOMING_HOURS` (at most :data:`UPCOMING_MAX`), for the phone to schedule
+    ahead. For a ``taken`` schedule they are provisional: a dose marked late moves them, and the phone resyncs."""
+    if item.state != "open":
+        return []
+    first = parse_when(next_alert(item, now))
+    if first is None:
+        return []
+    out, at, gap = [_iso(first)], first, step(item)
+    horizon = now + timedelta(hours=UPCOMING_HOURS)
+    done = item.done_count
+    while gap is not None and len(out) < UPCOMING_MAX:
+        at, done = _add_step(item, at, gap), done + 1
+        if at > horizon or not _within(item, at, done):
+            break
+        out.append(_iso(at))
+    return out
+
+
+def progress(item: Reminder) -> str | None:
+    """A course's progress as the person reads it: ``4 of 21 done``; ``4 done`` with no count."""
+    if item.repeat is None:
+        return None
+    if item.count:
+        return f"{item.done_count} of {item.count} done"
+    return f"{item.done_count} done" if item.done_count else None
+
+
+def open_ended(item: Reminder) -> bool:
+    """A repeating reminder with no end, which an assistant should ask about at once (how long does it run?).
+    A daily or weekly habit is allowed to run on; a nag-until-done ends on its own."""
+    return item.repeat == "every" and item.until is None and item.count is None and not item.ends_on_done
+
+
+def _fill(memory_path: Path, item_id: str, *, what: str | None, due: str | None, holder: str, by: str, at: datetime,
+          schedule: Schedule) -> dict:
     def change(it: Reminder):
-        before = (it.what, it.due, it.repeat, it.holder)
+        before = _render(it)
         if what:
             it.what = what
         if due is not None:
             it.due = due
-        if repeat is not None:
-            it.repeat = repeat
+        schedule.apply(it)
         if holder and holder != CICADA:
             it.holder = holder
-        if (it.what, it.due, it.repeat, it.holder) == before:
+        if _render(it) == before:
             return {"action": "unchanged", "item": it, "paths": []}
         it.updated_at = _iso(at)
         _logged(it, at, by, "filled")
@@ -504,48 +661,51 @@ def _fill(memory_path: Path, item_id: str, *, what: str | None, due: str | None,
     return got
 
 
-def _next_due(item: Reminder, after: datetime) -> str | None:
-    due = parse_when(item.due)
-    if due is None or item.repeat is None:
-        return None
-    step = timedelta(days=1 if item.repeat == "daily" else 7)
-    zone = _zone(item, None)
-    local = due.astimezone(zone)
-    while local <= after.astimezone(zone):
-        local = local + step   # aware arithmetic in one zone keeps the wall-clock hour across a DST change
-    return _iso(local)
+def _finish(it: Reminder, at: datetime, by: str, change: str) -> None:
+    it.state = "done"
+    it.closed_at, it.closed_by = _iso(at), by
+    _logged(it, at, by, change)
 
 
-def next_alert(item: Reminder, now: datetime) -> str | None:
-    """When the phone should next alert: the due time, or for a repeating one left untouched past it, its next
-    occurrence after ``now`` (a daily reminder nobody ticked still comes back tomorrow)."""
-    due = parse_when(item.due)
-    if due is None or item.repeat is None or due > now:
-        return item.due
-    return _next_due(item, now)
+def close(memory_path: Path, item_id: str, *, outcome: str, by: str, now: datetime | None = None,
+          done_at: datetime | None = None) -> dict:
+    """Done or dropped. A repeating reminder marked done moves to its next occurrence and stays open; dropped ends it.
 
-
-def close(memory_path: Path, item_id: str, *, outcome: str, by: str, now: datetime | None = None) -> dict:
-    """Done or dropped. A repeating reminder marked done moves to its next occurrence and stays open; dropped ends it."""
+    ``done_at`` is when it really happened ("took it 20 minutes ago"), never later than now. For a ``taken`` schedule
+    the next time counts from it, so a dose taken two hours late moves every later one; for a ``clock`` schedule the
+    occurrence it settled is skipped (done early, it does not come back the same day). Past the schedule's end, or for
+    a nag-until-done, done closes it."""
     try:
         if outcome not in OUTCOMES:
             return _error(f"outcome is one of {', '.join(OUTCOMES)}; nothing was written")
         at = _now(now)
+        when = min(_now(done_at), at) if done_at is not None else at
 
         def change(it: Reminder):
             if it.state != "open":
                 return {"action": "unchanged", "item": it, "paths": []}
-            if outcome == "done" and it.repeat:
-                it.done_count += 1
-                it.due = _next_due(it, at)
-                _logged(it, at, by, "done, next occurrence")
-            else:
-                it.state = outcome
-                it.closed_at, it.closed_by = _iso(at), by
-                if outcome == "done":
-                    it.done_count += 1
-                _logged(it, at, by, outcome)
             it.updated_at = _iso(at)
+            if outcome == "dropped":
+                it.state, it.closed_at, it.closed_by = "dropped", _iso(at), by
+                _logged(it, at, by, "dropped")
+                return None
+            it.done_count += 1
+            it.last_done_at = _iso(when)
+            gap = step(it)
+            if gap is None or it.ends_on_done:
+                _finish(it, at, by, "done")
+                return None
+            if anchor_of(it) == "taken":
+                nxt = _add_step(it, when, gap)
+                nxt_iso = _iso(nxt) if _within(it, nxt, it.done_count) else None
+            else:
+                due = parse_when(it.due) or when
+                nxt_iso = _next_due(it, max(when, due))
+            if nxt_iso is None:
+                _finish(it, at, by, "done, schedule ended")
+                return None
+            it.due = nxt_iso
+            _logged(it, at, by, "done, next occurrence")
             return None
 
         return _update(memory_path, item_id, change)
@@ -554,20 +714,27 @@ def close(memory_path: Path, item_id: str, *, outcome: str, by: str, now: dateti
         return _error(f"it didn't work ({type(exc).__name__}); nothing was written", failed=True)
 
 
-def move(memory_path: Path, item_id: str, *, due: datetime, by: str, now: datetime | None = None) -> dict:
-    """Later: a new time for an open reminder (the person's click, or their words relayed)."""
+def move(memory_path: Path, item_id: str, *, due: datetime | None, by: str, now: datetime | None = None,
+         schedule: Schedule | None = None) -> dict:
+    """Later, or a changed schedule: a new time and/or how it repeats and ends, for an open reminder (the person's
+    click, or their words relayed: "it runs for 7 days", "make it every 6 hours")."""
     try:
         at = _now(now)
-        new = _iso(due)
+        sched = schedule or Schedule()
+        if (problem := sched.problem()) is not None:
+            return _error(f"{problem}; nothing was written")
 
         def change(it: Reminder):
             if it.state != "open":
                 return _error(f"{it.id} is {it.state}; nothing was written")
-            if it.due == new:
+            before = _render(it)
+            if due is not None:
+                it.due = _iso(due)
+            sched.apply(it)
+            if _render(it) == before:
                 return {"action": "unchanged", "item": it, "paths": []}
-            it.due = new
             it.updated_at = _iso(at)
-            _logged(it, at, by, "moved")
+            _logged(it, at, by, "moved" if due is not None else "schedule changed")
             return None
 
         return _update(memory_path, item_id, change)
