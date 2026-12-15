@@ -35,10 +35,15 @@ struct SkillPageSection: View {
                 case .manage: manage(skill)
                 case .instructions: instructions(skill)
                 }
-            } else if let archived {
-                if part == .manage { archivedLine(archived) }
-            } else if part == .manage, model.data != nil {
+            } else if let archived, part == .manage {
+                archivedLine(archived)
+            } else if part == .manage, model.data != nil, archived == nil {
                 Text(Copy.Skills.notOnThisMac).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+            } else {
+                // Never an empty view: SwiftUI runs a `.task` only on a view that exists, and this one is what loads
+                // the skills the first time a skill page opens from anywhere but the Skills tab (an empty Group here
+                // left the page blank for good).
+                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             }
         }
         .task(id: pageId) {
