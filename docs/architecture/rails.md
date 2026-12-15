@@ -143,7 +143,7 @@ work, update both.
   a metered key nobody chose; a key (OpenRouter included) reads only when chosen.
   **Ruling 36 D1 (2026-10-22):** with nothing chosen, Auto uses a signed-in plan (Claude Code, then Codex) and
   says in words what runs; a key secured properly is an equal option; a local model runs only when chosen, never as Auto's rung.
-  **Ruling 106 (2026-12-08):** a local model Cicada ships and runs by itself (a classifier, an embedder) runs on Apple-silicon
+  **Ruling 113 (2026-12-08):** a local model Cicada ships and runs by itself (a classifier, an embedder) runs on Apple-silicon
   frameworks only (Core ML, MLX, on-device Foundation Models), never on Ollama, a llama.cpp server or a runtime the person keeps
   running; Ollama stays an engine the person may choose.
   **The person's own Cursor, OpenCode, Grok or Antigravity (G49/G50, ruling 91)** are plans under ruling 4's switch (Grok user-started
