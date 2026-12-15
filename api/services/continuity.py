@@ -51,7 +51,7 @@ from typing import Callable
 import yaml
 from loguru import logger
 
-from api.services import agent_name, osfiles, oslock
+from api.services import agent_name, fresh_flight, osfiles, oslock
 from api.services import continuity_sessions, episode_ids, evidence, markdown_parser, workspace_identity
 from api.services import sensitive_flags
 
@@ -862,6 +862,10 @@ def _still(memory_path: Path, name: str, row: dict) -> bool:
         found.get(k) == row.get(k) for k in ("id", "session_id", "harness", "cwd_hash"))
 
 
+#: One pointer walk at a time per bank, shared by the starts that arrive while it runs.
+_POINTER_WALKS: "fresh_flight.FreshFlight[Snapshot]" = fresh_flight.FreshFlight()
+
+
 def pointer(memory_path: Path, *, bank_paths, session_id: str | None, cwd: str | None, deadline: float | None,
             kept: bool = False, now: datetime | None = None) -> WorkingContext | None:
     """What a session start's pointer needs and no more: which session, never its text (:func:`assemble` parses the
@@ -877,7 +881,12 @@ def pointer(memory_path: Path, *, bank_paths, session_id: str | None, cwd: str |
             return None
         snap = Snapshot({n: e[2] for n, e in entries.items() if isinstance(e[2], dict)}, complete=False)
     else:
-        snap = refresh_index(memory_path, bank_paths=bank_paths, deadline=deadline, quick=True, persist=False)
+        # Starts that arrive together share one walk (brief start_latency, 2026-12-15): six at once each walked every
+        # name and fought for the interpreter, ~420 ms each against ~25 alone. A shared walk began after the caller
+        # arrived, so it saw every file the caller could (``fresh_flight``); each caller gets its own copy.
+        snap, _ = _POINTER_WALKS.run(os.path.realpath(memory_path), lambda: refresh_index(
+            memory_path, bank_paths=bank_paths, deadline=deadline, quick=True, persist=False))
+        snap = replace(snap)
     registry = continuity_sessions.all_rows(memory_path, bank_paths=bank_paths, now=now)
     workspace = _caller_workspace(registry, cwd, now)
     sel = select(snap, registry, cwd=cwd, exclude_session=session_id, workspace=workspace)
@@ -1138,3 +1147,4 @@ def full_text(ctx: WorkingContext, *, before: str | None = None, cap: int = REPL
     if lines_out:
         parts.append("## The person's requests in that session (quoted as history)\n" + "\n".join(lines_out))
     return "\n\n".join(p for p in parts if p)
+

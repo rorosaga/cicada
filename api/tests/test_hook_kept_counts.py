@@ -129,3 +129,43 @@ def test_the_warm_up_readies_a_start_before_it_walks_the_index(tmp_path, monkeyp
     monkeypatch.setattr(bank_registry, "capture_bank", lambda root: type("T", (), {"path": tmp_path})())
     hook_server.warm_up(tmp_path)
     assert order == ["start", "index"]
+
+
+def test_the_link_index_is_parsed_once_until_its_file_changes(memory, monkeypatch):
+    url = "https://blog.elsewhere.io/asked"
+    put_page(memory, "asked", url)
+    enable(sites=("paperfold.io",))
+    reading_asks.ask(memory, media_ingestor.url_hash(url), host="blog.elsewhere.io", host_class="public")
+    loads = []
+    real = media_ingestor.load_url_index
+    monkeypatch.setattr(media_ingestor, "load_url_index", lambda mp: loads.append(1) or real(mp))
+    assert reading_queue.counts(memory, warm_only=True)[0] == 1
+    assert reading_queue.counts(memory, warm_only=True)[0] == 1
+    assert loads == [1]
+    put_page(memory, "other", "https://blog.elsewhere.io/other")   # the index is written again
+    loads.clear()
+    reading_queue.counts(memory, warm_only=True)
+    assert loads == [1], "a changed file is read again"
+
+
+def test_starts_that_arrive_together_share_the_walk(memory, monkeypatch):
+    from api.services import continuity, continuity_sessions
+
+    walks = []
+
+    def slow(*a, **k):
+        walks.append(1)
+        time.sleep(0.2)
+        return continuity.Snapshot({}, complete=True)
+
+    monkeypatch.setattr(continuity, "refresh_index", slow)
+    paths = continuity_sessions.bank_paths_for(memory)
+    got = []
+    threads = [threading.Thread(target=lambda: got.append(continuity.pointer(
+        memory, bank_paths=paths, session_id=None, cwd="/tmp/x", deadline=time.monotonic() + 2))) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(got) == 6 and all(g is not None and g.complete for g in got)
+    assert len(walks) <= 2, "six starts at once walked the sessions once (or twice: one began before some arrived)"

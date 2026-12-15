@@ -409,6 +409,28 @@ DERIVED_KEEP_S = 60.0
 _derived_kept: dict[str, tuple[float, tuple, int, int]] = {}
 
 
+#: The link index as :func:`counts` last read it, per bank, by its file's stat (brief start_latency): one file, but parsed
+#: and its older spellings filed again on every count, ~50 ms of each note's budget on a bank with many saved links.
+#: Read-only: a caller that changes the index loads its own (``media_ingestor.load_url_index``).
+_url_index_kept: dict[str, tuple[tuple, dict]] = {}
+
+
+def _url_index(memory_path: Path) -> dict:
+    try:
+        st = (Path(memory_path) / "sources" / "url_index.json").stat()
+    except OSError:
+        return {}
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    with _warm_lock:
+        kept = _url_index_kept.get(str(memory_path))
+    if kept is not None and kept[0] == stamp:
+        return kept[1]
+    idx = media_ingestor.load_url_index(Path(memory_path))
+    with _warm_lock:
+        _url_index_kept[str(memory_path)] = (stamp, idx)
+    return idx
+
+
 def _rows_stamp(rows: list[dict]) -> int:
     return hash(tuple(sorted(repr(sorted(r.items())) for r in rows)))
 
@@ -513,7 +535,7 @@ def counts(memory_path: Path, *, warm_only: bool = False, include_words_origin: 
     rows = _live_rows(memory_path, None)
     asks = 0
     if any(r.get("state") == "waiting" for r in rows):
-        asks = len(ask_entries(memory_path, rows, media_ingestor.load_url_index(memory_path)))
+        asks = len(ask_entries(memory_path, rows, _url_index(memory_path)))
     # G71 (2026-10-16): a YouTube list the person asked their agent to keep current is an ask of theirs too — one
     # small file, no bank read, so the hook's budget never meets it.
     asks += len(youtube_lists.due(memory_path))
