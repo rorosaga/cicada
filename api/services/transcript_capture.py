@@ -40,7 +40,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (
-    agent_turns, capture_commit, continuity_sessions, demo_guard, episode_delete, episode_ids, episode_staging, episode_title, evidence, folder_list,
+    agent_turns, capture_commit, continuity_sessions, demo_guard, episode_delete, episode_ids, episode_staging, episode_title, evidence,
     markdown_parser, sensitive_flags, session_stats, telemetry,
 )
 from api.services.transcript_extract import HARNESSES, Conversation, extract
@@ -100,7 +100,7 @@ class _SessionIndex:
             seen: dict[str, tuple[int, int, str | None]] = {}
             try:
                 # In bulk (`folder_list`): a `stat` a file held every capture up for seconds beside a busy thread.
-                listing = folder_list.listed(str(episodes_dir), (".md",))
+                listing = private_store.listing(episodes_dir, (".md",))
             except OSError:
                 self.files = {}
                 return
