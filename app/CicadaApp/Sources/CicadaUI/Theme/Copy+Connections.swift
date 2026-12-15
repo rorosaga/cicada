@@ -73,6 +73,15 @@ extension Copy {
         public static func waiting(_ n: Int) -> String { n == 1 ? "1 waiting" : "\(n) waiting" }
         /// 2026-10-29: a device's rights and key, each one word in its row (DR-38: said once).
         public static let captureOnly = "Phone access"
+        /// The dot's meaning on a device row (said by the dot's hover and VoiceOver, never printed: DR-38): connected
+        /// now, heard from within `recentDays`, or not heard from for longer, or never.
+        public static let connectedNow = "Connected now"
+        public static let seenRecently = "Seen recently, not connected now"
+        public static let notSeenForDays = "Not seen for days. Remove it if it is gone."
+        public static let neverSeen = "Never connected"
+        public static let recentDays = 3
+        /// On a row not heard from for days: one click to the same Revoke confirmation.
+        public static let removeStale = "Remove"
         /// Ruling 111b: a phone whose token is not tied to its key, and one left unused for 60 days.
         public static let sendsOnly = "Sends only"
         public static let lapsed = "Not used for 60 days, pair it again"

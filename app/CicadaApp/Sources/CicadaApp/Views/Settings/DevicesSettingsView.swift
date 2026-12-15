@@ -170,11 +170,18 @@ struct DevicesSettingsView: View {
                             if index > 0 { SettingsDivider() }
                             // Owner 2026-12-04 (Rex's Remote Hosts rows): the machine's own picture, its name, how and
                             // when, its dot, and an (i) that opens its Edit sheet; Revoke lives in that sheet now.
+                            // Owner 2026-12-14: a device not heard from for days (never a server) offers Remove here,
+                            // one click before the same confirmation, so an old pairing is never a hunt through (i).
                             ConnectionLine(logo: nil, name: row.name, systemFallback: Self.symbol(row),
                                            detail: Self.detail(row, now: context.date),
                                            status: (Self.presence(row, now: context.date).word,
-                                                    Self.presence(row, now: context.date).on)) {
+                                                    Self.presence(row, now: context.date).on),
+                                           statusRing: Self.presence(row, now: context.date) == .recent) {
                                 if model.canManage {
+                                    if !row.isServer, row.deviceId != nil, Self.presence(row, now: context.date) == .away {
+                                        TextButton(title: Copy.DevicesPage.removeStale, inline: true) { pendingRevoke = row }
+                                            .accessibilityIdentifier("devices.removeStale.\(row.id)")
+                                    }
                                     IconButton(systemName: "info.circle", help: Copy.DeviceEdit.edit(row.name)) {
                                         editing = row
                                     }
@@ -456,11 +463,29 @@ struct DevicesSettingsView: View {
 
     static func symbol(_ row: DeviceStatusRow) -> String { DeviceIcon.of(row).symbol }
 
-    /// The agents' rule (fix round 2026-10-22): the backend's own *connected* (seen within its window) is Connected; a
-    /// paired device seen before is Connected too (green; its line says "last seen <day>"); one never seen is Not connected.
-    static func presence(_ row: DeviceStatusRow, now: Date) -> Copy.Presence {
+    /// What the dot says (owner 2026-12-14: an old pairing of a deleted app read the same green as a Mac connected now):
+    /// the backend's own *connected* is `connected`; a device heard from within `Copy.DevicesPage.recentDays` days is
+    /// `recent` (a hollow green dot); one heard from longer ago is `away` (grey); one never heard from is `never` (grey).
+    enum DevicePresence: Equatable {
+        case connected, recent, away, never
+
+        var on: Bool { self == .connected || self == .recent }
+        /// The dot's hover and VoiceOver words (never printed: the row's detail says when).
+        var word: String {
+            switch self {
+            case .connected: Copy.DevicesPage.connectedNow
+            case .recent: Copy.DevicesPage.seenRecently
+            case .away: Copy.DevicesPage.notSeenForDays
+            case .never: Copy.DevicesPage.neverSeen
+            }
+        }
+    }
+
+    static func presence(_ row: DeviceStatusRow, now: Date) -> DevicePresence {
         if row.connected { return .connected }
-        return row.lastSeenAt != nil ? .idle : .notConnected
+        guard let seen = row.lastSeenAt.flatMap(ISODate.parse) else { return .never }
+        let window = TimeInterval(Copy.DevicesPage.recentDays) * 86_400
+        return now.timeIntervalSince(seen) <= window ? .recent : .away
     }
 
     /// "Tailscale · 3 min ago · 2 waiting", or "… · last seen Oct 21" — how, when, and what waits; each part only

@@ -11,6 +11,8 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
     var systemFallback: String = LogoTile.monogramFallback
     var detail: String? = nil
     var status: (word: String, on: Bool)? = nil
+    /// A hollow dot for `status` (on, not right now: a device seen within days).
+    var statusRing = false
     var quiet = false
     var detailLines = 3
     /// Looks pass (2026-10-23): in a narrow column (a list beside its detail) the dot and word go under the name, so
@@ -30,7 +32,7 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
                         .foregroundStyle(quiet ? CicadaTheme.textSecondary : CicadaTheme.textPrimary)
                         .lineLimit(1)
                     if statusBelowName, let status {
-                        StatusDot(word: status.word, on: status.on)
+                        StatusDot(word: status.word, on: status.on, ring: statusRing)
                     } else if let detail, !detail.isEmpty {
                         Text(CodeSpans.attributed(detail))
                             .font(CicadaTheme.captionFont.monospacedDigit())
@@ -40,7 +42,7 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
                     }
                 }
                 Spacer(minLength: CicadaTheme.spacingSM)
-                if let status, !statusBelowName { StatusDot(word: status.word, on: status.on) }
+                if let status, !statusBelowName { StatusDot(word: status.word, on: status.on, ring: statusRing) }
                 trailing()
             }
             below()
@@ -53,10 +55,10 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
 
 extension ConnectionLine where Below == EmptyView {
     init(logo: String?, name: String, bundleId: String? = nil, systemFallback: String = LogoTile.monogramFallback, detail: String? = nil,
-         status: (word: String, on: Bool)? = nil, quiet: Bool = false, detailLines: Int = 3,
+         status: (word: String, on: Bool)? = nil, statusRing: Bool = false, quiet: Bool = false, detailLines: Int = 3,
          statusBelowName: Bool = false, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.init(logo: logo, name: name, bundleId: bundleId, systemFallback: systemFallback, detail: detail,
-                  status: status, quiet: quiet, detailLines: detailLines, statusBelowName: statusBelowName,
+                  status: status, statusRing: statusRing, quiet: quiet, detailLines: detailLines, statusBelowName: statusBelowName,
                   trailing: trailing, below: { EmptyView() })
     }
 }

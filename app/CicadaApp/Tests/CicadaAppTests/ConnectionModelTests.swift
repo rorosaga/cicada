@@ -225,9 +225,22 @@ final class ConnectionModelTests: XCTestCase {
 
         let device = DeviceStatusRow(deviceId: "d1", name: "Studio laptop", connected: false,
                                      lastSeenAt: "2026-10-20T10:00:00Z")
-        XCTAssertEqual(DevicesSettingsView.presence(device, now: now), .idle)
+        // Owner 2026-12-14: a device not heard from for days is grey, never the green of one connected now.
+        XCTAssertEqual(DevicesSettingsView.presence(device, now: now), .away)
         XCTAssertTrue(DevicesSettingsView.detail(device, now: now).hasPrefix("last seen "))
-        XCTAssertEqual(DevicesSettingsView.presence(DeviceStatusRow(deviceId: "d2", name: "New"), now: now), .notConnected)
+        XCTAssertEqual(DevicesSettingsView.presence(DeviceStatusRow(deviceId: "d2", name: "New"), now: now), .never)
+        let live = DeviceStatusRow(deviceId: "d3", name: "Live", connected: true, lastSeenAt: "2026-10-20T10:00:00Z")
+        XCTAssertEqual(DevicesSettingsView.presence(live, now: now), .connected)
+        let yesterday = DeviceStatusRow(deviceId: "d4", name: "Yesterday", connected: false,
+                                        lastSeenAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(-86_400)))
+        XCTAssertEqual(DevicesSettingsView.presence(yesterday, now: now), .recent)
+        let edge = DeviceStatusRow(deviceId: "d5", name: "Edge", connected: false,
+                                   lastSeenAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(-4 * 86_400)))
+        XCTAssertEqual(DevicesSettingsView.presence(edge, now: now), .away)
+        XCTAssertEqual(Set([DevicesSettingsView.DevicePresence.connected, .recent, .away, .never].map(\.word)).count, 4,
+                       "four states, four meanings")
+        XCTAssertEqual([DevicesSettingsView.DevicePresence.connected, .recent, .away, .never].map(\.on),
+                       [true, true, false, false])
     }
 
     /// #432 (additive): the answer may carry `reach.serveCommand`; an older backend's answer without it still decodes.
