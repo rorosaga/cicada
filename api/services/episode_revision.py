@@ -64,6 +64,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import evidence, markdown_parser
 from api.services.claims import Claim, Evidence, is_event, is_mark, is_record
 
@@ -412,7 +413,7 @@ def prior_bodies(memory_path: Path, episodes: list[dict]) -> dict[str, str]:
     memory_path = Path(memory_path)
     if not (memory_path / ".git").exists() or not episodes:
         return {}
-    rels = [f"episodes/{Path(str(ep.get('filepath') or '')).name or str(ep['id']) + '.md'}" for ep in episodes]
+    rels = [private_store.rel(Path(str(ep.get('filepath') or '')).stem or str(ep['id'])) for ep in episodes]
     out: dict[str, str] = {}
     missed = 0
     try:
@@ -481,7 +482,7 @@ def minted_versions(memory_path: Path, episode_id: str, wanted: dict[str, int], 
     memory_path = Path(memory_path)
     if not left or not (memory_path / ".git").exists():
         return found
-    rel = f"episodes/{episode_id}.md"
+    rel = private_store.rel(episode_id)
     try:
         proc = subprocess.run(["git", "log", f"-n{history}", "--format=%H", "--end-of-options", "HEAD", "--", rel],
                               cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8", timeout=60)

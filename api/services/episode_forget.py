@@ -35,6 +35,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import markdown_parser
 
 TRIGGER = "chats/forgotten"
@@ -578,8 +579,8 @@ def _days(memory_path: Path, episodes: list[str]) -> list[str]:
         m = re.match(r"ep_(\d{4}-\d{2}-\d{2})_", eid)
         if m:
             out.add(m.group(1))
-        path = memory_path / "episodes" / f"{eid}.md"
-        if path.is_file():
+        path = private_store.path(memory_path, eid)
+        if private_store.exists(path):
             ts = str(markdown_parser.header(path)[0].get("timestamp") or "")
             if re.match(r"\d{4}-\d{2}-\d{2}", ts):
                 out.add(ts[:10])
@@ -592,7 +593,7 @@ def plan(memory_path: Path, episode_ids: list[str]) -> Plan:
     from api.services.claims import parse_claims
 
     memory_path = Path(memory_path)
-    eps = [e for e in dict.fromkeys(str(x) for x in episode_ids) if (memory_path / "episodes" / f"{e}.md").is_file()]
+    eps = [e for e in dict.fromkeys(str(x) for x in episode_ids) if private_store.exists(private_store.path(memory_path, e))]
     result = Plan(episodes=tuple(eps), days=tuple(_days(memory_path, eps)))
     if not eps:
         return result

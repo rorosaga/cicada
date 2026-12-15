@@ -36,6 +36,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import authorship, bank_index, evidence, sensitive_text
 from api.services.sensitive_text import HELD_MARK
 
@@ -193,7 +194,7 @@ def _view(text: str, marks: dict[str, str], left: frozenset[str], *, by_itself: 
 
 def _known(memory_path) -> tuple[dict[str, str], frozenset[str]]:
     try:
-        if isinstance(memory_path, (str, Path)) and (Path(memory_path) / "episodes").is_dir():
+        if isinstance(memory_path, (str, Path)) and private_store.exists(private_store.folder(Path(memory_path))):
             return on_record(memory_path)
     except Exception as exc:  # noqa: BLE001 - never the reason a read fails; a prompt is still read by itself below
         logger.warning(f"Sensitive hold could not read the bank: {type(exc).__name__}")
