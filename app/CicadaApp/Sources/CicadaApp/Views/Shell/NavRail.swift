@@ -32,7 +32,6 @@ struct NavRail: View {
     var isSleeping: Bool
     var needsAttention: Bool
 
-    @AppStorage(FeedMovedHint.shownKey) private var feedMovedHintShown = false
     @AppStorage(TracesPageVisibility.key) private var tracesPage = false
     @Environment(Store.self) private var store: Store?
     @Environment(AppRouter.self) private var router: AppRouter?
@@ -88,12 +87,6 @@ struct NavRail: View {
             // already, it is a reselect of the view showing.
             open(tab == .graph ? GraphPageMemory.railTarget(current: selectedTab, remembered: GraphPageMemory.stored())
                                : tab)
-            // ⌘ map A — the key and the click share this action; only the key holds ⌘ while it runs.
-            if FeedMovedHint.shouldShow(tab: tab, commandHeld: NSEvent.modifierFlags.contains(.command),
-                                        alreadyShown: feedMovedHintShown) {
-                feedMovedHintShown = true
-                store?.toast = Copy.feedMovedHint
-            }
         } label: {
             NavRailCell(tab: tab, labelled: labelled, selected: selected, badge: count, busy: busy)
         }

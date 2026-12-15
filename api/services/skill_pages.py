@@ -8,9 +8,11 @@ recall can name, and that Stage 2 matches a later mention to (the page ``name`` 
 the hyphenated upstream name, so ``fuzz.ratio`` clears its threshold).
 
 **This module is the only writer**, and it runs only on the person's own action
-(``routers/agent_methods.py``): no Sleep tail step, no seed at bank creation — a
-skill page is never written for a tool the person did not choose. A grep-style
-test keeps it that way.
+(``routers/agent_methods.py``, ``routers/skills.py``): no Sleep tail step, no seed at bank
+creation — a skill page is never written for a tool the person never had. Since the owner's
+ruling 114 (2026-12-14: "skills in the cluster page like any other type of entity") ``sync``
+writes a page for every skill the person has, installed or archived, when the app opens and
+after their Skills actions. A grep-style test keeps the doors to those two routers.
 
 * **Idempotent.** A page that carries the tag is ``exists``: nothing written,
   nothing committed, mtime untouched.
@@ -46,16 +48,16 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (
-    decay_policy, demo_guard, entity_body, fact_sources, git_service, markdown_parser, skill_catalog, write_admission,
+    decay_policy, demo_guard, entity_body, fact_sources, git_service, markdown_parser, skill_catalog, skill_page_ids,
+    write_admission,
 )
 from api.services.decay_policy import DecayClass
 from api.services.id_utils import sanitize_id
 from api.services.skill_tag import AGENT_SKILL_TAG, is_agent_skill
 
-__all__ = ["AGENT_SKILL_TAG", "PageResult", "page_id", "lookup", "ensure"]
+__all__ = ["AGENT_SKILL_TAG", "PageResult", "SyncResult", "page_id", "lookup", "ensure", "sync"]
 
 _LOCK = write_admission.TransactionLock()   # taken inside admitted transactions (writer loop)
-_ADOPTABLE_TYPES = frozenset({"tool", "concept", "skill"})
 
 
 @dataclass(frozen=True)
@@ -92,16 +94,7 @@ def lookup(memory_path: Path, entry: dict) -> PageResult | None:
     return PageResult("exists" if is_agent_skill(fm) else "foreign", entity_id)
 
 
-def _adoptable(fm: dict, body: str) -> bool:
-    from api.services import conflict_resolver
-
-    if str(fm.get("type") or "") not in _ADOPTABLE_TYPES or fm.get("picture") or fm.get("owner"):
-        return False
-    try:
-        sections = entity_body.parse_sections(body)
-    except Exception:  # noqa: BLE001
-        return False
-    return not conflict_resolver._is_human_edited(fm, sections)
+_adoptable = skill_page_ids.adoptable
 
 
 def _frontmatter(entry: dict, name: str, today: str) -> dict:
@@ -166,40 +159,49 @@ async def ensure(memory_path: Path, skill_id: str, *, catalog: dict | None = Non
         memory_path, lambda: _ensure_admitted(memory_path, entry, entity_id, today))
 
 
+def _stage(memory_path: Path, entry: dict, entity_id: str, day: str) -> tuple[PageResult, str | None, bytes | None]:
+    """Write (or adopt into) one skill page, with no commit: ``(result, rel, original)``. ``rel`` is set only when a
+    file changed, and ``original`` is what to restore on a failed commit. Call under ``_LOCK`` and the bank's admission."""
+    path = _path(memory_path, entity_id)
+    existing = path.is_file()
+    original = path.read_bytes() if existing else None
+    if existing:
+        parsed = markdown_parser.parse(path)
+        fm = dict(parsed.frontmatter or {})
+        if is_agent_skill(fm):
+            return PageResult("exists", entity_id), None, None
+        if not _adoptable(fm, parsed.body):
+            return PageResult("foreign", entity_id), None, None
+    if write_admission.holding():
+        return PageResult("busy", entity_id), None, None
+    rel = f"entities/{entity_id}.md"
+    if existing:
+        fm["type"] = "skill"
+        fm["tags"] = sorted({*(str(t) for t in (fm.get("tags") or [])), AGENT_SKILL_TAG})
+        fm["human_edited"] = True
+        fm.update(decay_policy.frontmatter_fields(DecayClass.evergreen))
+        markdown_parser.write(path, fm, parsed.body)
+    else:
+        name = str(entry.get("pageName") or entry.get("invoke") or entry["id"])
+        markdown_parser.write(path, _frontmatter(entry, name, day), _body(entry))
+    if entry.get("sourceUrl"):
+        try:
+            fact_sources.add_source(memory_path, entity_id, entry["sourceUrl"], kind="url",
+                                    added_by="cicada", added_at=day)
+        except fact_sources.InvalidSource:
+            pass   # a removed key, a full page or a ref the scrub refuses: the page itself still lands
+    return PageResult("adopted" if existing else "created", entity_id), rel, original
+
+
 async def _ensure_admitted(memory_path: Path, entry: dict, entity_id: str, today: date | None) -> PageResult:
     async with _LOCK:
-        path = _path(memory_path, entity_id)
         day = (today or date.today()).isoformat()
-        existing = path.is_file()
-        original = path.read_bytes() if existing else None
-        if existing:
-            parsed = markdown_parser.parse(path)
-            fm = dict(parsed.frontmatter or {})
-            if is_agent_skill(fm):
-                return PageResult("exists", entity_id)
-            if not _adoptable(fm, parsed.body):
-                return PageResult("foreign", entity_id)
-        if write_admission.holding():
-            return PageResult("busy", entity_id)
-        rel = f"entities/{entity_id}.md"
-        if existing:
-            fm["type"] = "skill"
-            fm["tags"] = sorted({*(str(t) for t in (fm.get("tags") or [])), AGENT_SKILL_TAG})
-            fm["human_edited"] = True
-            fm.update(decay_policy.frontmatter_fields(DecayClass.evergreen))
-            markdown_parser.write(path, fm, parsed.body)
-            verb = "updated"
-        else:
-            name = str(entry.get("pageName") or entry.get("invoke") or entry["id"])
-            markdown_parser.write(path, _frontmatter(entry, name, day), _body(entry))
-            verb = "created"
+        result, rel, original = _stage(memory_path, entry, entity_id, day)
+        if rel is None:
+            return result
+        path = _path(memory_path, entity_id)
         try:
-            if entry.get("sourceUrl"):
-                try:
-                    fact_sources.add_source(memory_path, entity_id, entry["sourceUrl"], kind="url",
-                                            added_by="cicada", added_at=day)
-                except fact_sources.InvalidSource:
-                    pass   # a removed key, a full page or a ref the scrub refuses: the page itself still lands
+            verb = "updated" if result.state == "adopted" else "created"
             message = git_service.build_commit_message(
                 f"Skill page {entity_id} {day}",
                 [f"{rel}: {verb} (trigger: user/companion_app)"], authors=["user"])
@@ -208,4 +210,87 @@ async def _ensure_admitted(memory_path: Path, entry: dict, entity_id: str, today
             logger.warning("skill page write failed; rolled back")
             _rollback(memory_path, rel, path, original)
             raise
-        return PageResult("adopted" if existing else "created", entity_id)
+        return result
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    """``state`` is ``ok``, ``busy`` (Sleep is writing: ask again later) or ``demo``; the ids are the pages this call
+    wrote (``created``, ``adopted``) and the ones a page of another kind stands in the way of (``foreign``)."""
+    state: str
+    created: tuple[str, ...] = ()
+    adopted: tuple[str, ...] = ()
+    foreign: tuple[str, ...] = ()
+
+
+def _missing(memory_path: Path, entries: list[dict]) -> list[dict]:
+    """The entries with no page of their own yet, read only (the common answer is none, and then nothing is locked)."""
+    out = []
+    for entry in entries:
+        found = lookup(memory_path, entry)
+        if found is None or found.state == "foreign" and _adoptable_on_disk(memory_path, found.entity_id):
+            out.append(entry)
+    return out
+
+
+def _adoptable_on_disk(memory_path: Path, entity_id: str | None) -> bool:
+    try:
+        parsed = markdown_parser.parse(_path(memory_path, str(entity_id)))
+    except Exception:  # noqa: BLE001
+        return False
+    return _adoptable(dict(parsed.frontmatter or {}), parsed.body)
+
+
+async def sync(memory_path: Path, entries: list[dict], *, today: date | None = None) -> SyncResult:
+    """A page for each installed skill in ``entries`` (``id``, ``pageName``, ``summary``, ``sourceUrl``), in one commit.
+
+    Owner 2026-12-14: skills are pages like any other type, so every skill the person has (their own installed set
+    and the archived ones) gets its tagged page, written by Cicada's code and never by Sleep. Same rules as ``ensure``:
+    a page already there is left alone, an adoptable one is retyped, a foreign one is left byte-identical; Sleep
+    writing answers ``busy`` and the caller asks again; a failed commit is rolled back whole."""
+    memory_path = Path(memory_path)
+    if demo_guard.is_demo(memory_path):
+        return SyncResult("demo")
+    todo = await asyncio.to_thread(_missing, memory_path, entries)
+    if not todo:
+        return SyncResult("ok")
+    return await write_admission.run_admitted(memory_path, lambda: _sync_admitted(memory_path, todo, today))
+
+
+async def _sync_admitted(memory_path: Path, entries: list[dict], today: date | None) -> SyncResult:
+    async with _LOCK:
+        day = (today or date.today()).isoformat()
+        staged: list[tuple[str, Path, bytes | None]] = []
+        created: list[str] = []
+        adopted: list[str] = []
+        foreign: list[str] = []
+        for entry in entries:
+            entity_id = page_id(entry)
+            result, rel, original = _stage(memory_path, entry, entity_id, day)
+            if result.state == "busy":
+                _undo(memory_path, staged)
+                return SyncResult("busy")
+            if rel is None:
+                if result.state == "foreign":
+                    foreign.append(entity_id)
+                continue
+            staged.append((rel, _path(memory_path, entity_id), original))
+            (adopted if result.state == "adopted" else created).append(entity_id)
+        if not staged:
+            return SyncResult("ok", foreign=tuple(foreign))
+        try:
+            message = git_service.build_commit_message(
+                f"Skill pages {day}: {len(staged)}",
+                [f"{rel}: {'updated' if original is not None else 'created'} (trigger: user/companion_app)"
+                 for rel, _, original in staged], authors=["user"])
+            await git_service.commit_paths(memory_path, message, [rel for rel, _, _ in staged])
+        except Exception:
+            logger.warning("skill pages write failed; rolled back")
+            _undo(memory_path, staged)
+            raise
+        return SyncResult("ok", tuple(created), tuple(adopted), tuple(foreign))
+
+
+def _undo(memory_path: Path, staged: list[tuple[str, Path, bytes | None]]) -> None:
+    for rel, path, original in staged:
+        _rollback(memory_path, rel, path, original)

@@ -187,12 +187,21 @@ final class AppRouter {
         activateMainWindow()
     }
 
-    /// The Skills page (owner 2026-10-15) — the Skills page and a skill's detail hand off here: installing,
-    /// updating and sharing skills is that page's.
+    /// Where skills are managed: Clusters' Skills tab (owner 2026-12-14: no Skills page; skills are pages like any
+    /// other type). Installing, updating and sharing hand off here.
     func routeToSkills() {
         closeSettings()
-        pendingTab = .skills
+        pendingClustersType = .skill
+        pendingTab = .clusters
         activateMainWindow()
+    }
+
+    /// Read-then-clear, like `consumeClustersEntity`: Clusters opens on this type's tab.
+    var pendingClustersType: EntityType?
+
+    func consumeClustersType() -> EntityType? {
+        defer { pendingClustersType = nil }
+        return pendingClustersType
     }
 
     /// Read-then-clear, for the double-firing reason (`onAppear` and `onChange` can both see it).
@@ -376,12 +385,14 @@ final class AppRouter {
     /// Close Settings and show a sidebar page — Sources, Agents or Skills, where three retired Settings pages went.
     /// The menu bar's way to a page: like `routeToPage`, but it opens the window when it was closed.
     func showPage(_ tab: AppTab) {
+        if tab == .skills { pendingClustersType = .skill }   // owner 2026-12-14: Skills is a tab of Clusters now
         closeSettings()
         pendingTab = tab
         showMainWindow()
     }
 
     func routeToPage(_ tab: AppTab) {
+        if tab == .skills { pendingClustersType = .skill }   // owner 2026-12-14: Skills is a tab of Clusters now
         closeSettings()
         pendingTab = tab
         activateMainWindow()

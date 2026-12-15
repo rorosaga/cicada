@@ -20,13 +20,13 @@ final class SayItOnceTests: XCTestCase {
     func testEveryRailPageReturnsToItsRootThroughTheSharedMechanism() throws {
         let pages: [(AppTab, String)] = [
             (.home, "Views/Home/HomeView.swift"), (.graph, "Views/Graph/GraphPage.swift"),
-            (.clusters, "Views/Clusters/ClustersPage.swift"), (.skills, "Views/Skills/SkillsPage.swift"),
+            (.clusters, "Views/Clusters/ClustersPage.swift"),
             (.sleep, "Views/Sleep/SleepView.swift"), (.inbox, "Views/Inbox/InboxPage.swift"),
             (.sources, "Views/Sources/SourcesPageView.swift"), (.projects, "Views/Projects/ProjectsPage.swift"),
             (.agents, "Views/Agents/AgentsSidebarPage.swift"), (.traces, "Views/Traces/TracesPage.swift"),
             (.chats, "Views/Chats/ChatsPage.swift"),
         ]
-        XCTAssertEqual(Set(pages.map(\.0)), Set(AppTab.allCases.filter { $0 != .recentlyDeleted }),
+        XCTAssertEqual(Set(pages.map(\.0)), Set(AppTab.allCases.filter { $0 != .recentlyDeleted && $0 != .skills }),
                        "every rail cell has a root to return to (Recently Deleted, ruling 98, is the sidebar's foot, a flat list with no root)")
         for (tab, path) in pages {
             let text = try source(path)

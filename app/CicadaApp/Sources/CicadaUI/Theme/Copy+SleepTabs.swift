@@ -25,7 +25,6 @@ extension Copy {
     }
 
     /// ⌘ map A (owner, 2026-10-16) — the one-time line the first time ⌘4 lands on Skills.
-    public static let feedMovedHint = "The Feed is now part of Sleep (⌘5) → Saved."
     /// Where a saved item lives now, for the lines that used to say "the Feed".
     public static let savedPlace = "Sleep › Saved"
 }

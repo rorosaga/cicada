@@ -32,8 +32,8 @@ final class NavRailTests: XCTestCase {
         XCTAssertEqual(AppTab.allCases.dropLast().last, .chats, "Chats joined after Traces (G253, 2026-12-01)")
         XCTAssertEqual(AppTab.allCases.last, .recentlyDeleted, "Recently Deleted joined last (ruling 98), the sidebar's foot")
         XCTAssertEqual(RailItem.shortcut(for: .agents), "⌘9")
-        XCTAssertEqual(RailItem.key(for: .skills), KeyEquivalent("4"))
-        XCTAssertEqual(RailItem.shortcut(for: .skills), "⌘4")
+        XCTAssertNil(RailItem.key(for: .skills), "the Skills page went (owner 2026-12-14): ⌘4 stays unused")
+        XCTAssertEqual(RailItem.shortcut(for: .skills), "")
     }
 
     func testTooltipsAndLabelsSayWhatTheCellIsDoing() {

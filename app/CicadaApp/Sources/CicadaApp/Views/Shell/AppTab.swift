@@ -27,6 +27,9 @@ enum AppTab: String, CaseIterable {
     case clusters = "Clusters"
     /// The Skills page (owner, 2026-10-15) — ⌘4 since the Sleep redesign (owner, 2026-10-16, ⌘ map A): it took the
     /// retired Feed's cell, so nothing else moves (DR-22). Its raw value never moved, so a stored selection restores.
+    /// **Gone as a page (owner 2026-12-14):** "the skills page can just be deleted and we can see skills in the
+    /// cluster page instead like any other type of entity". The case stays so ⌘4 stays unused and no other digit
+    /// moves; it draws no cell and lands on Clusters, whose Skills tab holds what the page did.
     case skills = "Skills"
     case sleep = "Sleep"
     case inbox = "Inbox"
@@ -94,7 +97,7 @@ extension AppTab {
     /// Feed folded into it (2026-10-16): a saved item's detail sits beside its list, the Reader beside both.
     var hostsOwnReader: Bool {
         switch self {
-        case .inbox, .clusters, .sleep, .sources, .projects, .skills: true
+        case .inbox, .clusters, .sleep, .sources, .projects: true
         default: false
         }
     }
@@ -136,14 +139,14 @@ extension AppTab {
     /// now (Graph | Clusters | Map | Grid): it draws no cell, reads as the Graph cell, and keeps ⌘3 (`RailItem`), so no
     /// digit moves (DR-22) and a hand on ⌘3 still lands there.
     var onRail: Bool {
-        self != .recentlyDeleted && self != .clusters && (self != .inbox || PageSwitches.inboxOnRail)
+        self != .recentlyDeleted && self != .clusters && self != .skills && (self != .inbox || PageSwitches.inboxOnRail)
     }
 
     /// The rail cell that reads as selected while this page shows: the Inbox is Home's sub-view, so Home's cell; Clusters is
     /// a view of the Graph page, so Graph's.
     /// Recently Deleted keeps its own, at the foot.
     var railCell: AppTab {
-        if self == .clusters { return .graph }   // G260 S4: a view of the Graph page
+        if self == .clusters || self == .skills { return .graph }   // G260 S4: a view of the Graph page
         return onRail || self == .recentlyDeleted ? self : .home
     }
 
@@ -153,6 +156,7 @@ extension AppTab {
     func landing(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage,
                  chatsPage: Bool = PageSwitches.chatsPage) -> AppTab {
         switch self {
+        case .skills: .clusters   // owner 2026-12-14: skills are pages in Clusters now
         case .projects where !projectsPage: .clusters
         case .traces where !tracesPage: .sources
         case .chats where !chatsPage: .home

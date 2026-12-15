@@ -299,6 +299,12 @@ struct EntityDetailCard: View {
                              articleEmpty: WikiArticleCache.shared.article(articleKey).isEmpty)
     }
 
+    /// A `skill` page Cicada wrote for one of the person's own skills (the `agent-skill` tag), as against a skill Sleep
+    /// noticed in their conversations.
+    private var isInstalledSkillPage: Bool {
+        entity.type == .skill && entity.tags.contains("agent-skill")
+    }
+
     /// Where to check is drawn when it holds something, or while the person is adding the page's first link (DR-81).
     private var showsWhereToCheck: Bool {
         !PageWords.rows(blocks?.sources).isEmpty || addingLink
@@ -316,7 +322,7 @@ struct EntityDetailCard: View {
                 // served why-it-matters line in the same slot.
                 if let summary = blocks?.summary {
                     InShortBlock(summary: summary)
-                } else if PageInShort.isDrawn(relevance: blocks?.relevance ?? entity.relevance, media: entity.media) {
+                } else if !isInstalledSkillPage, PageInShort.isDrawn(relevance: blocks?.relevance ?? entity.relevance, media: entity.media) {
                     // ROR-117: an added file has its own Why it matters section, or none; "no relation" isn't news.
                     // G233 (DR-38): nor on a book, which says how it came in in its head.
                     PageInShort(relevance: blocks?.relevance ?? entity.relevance)
@@ -325,6 +331,9 @@ struct EntityDetailCard: View {
                 if entity.type == .person, entity.rawMarkdown.contains("[number:") {
                     PersonNumbersRow(entityId: entity.id)
                 }
+                // Owner 2026-12-14: a skill is a page like any other type, managed from its page — the providers it is
+                // available for, Update, Show in Finder, Archive. Only the pages Cicada wrote for the person's skills.
+                if isInstalledSkillPage { SkillPageSection(pageId: entity.id, part: .manage) }
                 if showsWhereToCheck {
                     WhereToCheckBox(entityId: entity.id, isPerson: entity.type == .person, sources: blocks?.sources,
                                     adding: $addingLink, onChanged: reloadPage,
@@ -348,6 +357,7 @@ struct EntityDetailCard: View {
                 if let marks = blocks.marks { PageMarks(marks: marks, entityId: entity.id) }
             }
             if !pageBlockIsEmpty { pageBlock }
+            if isInstalledSkillPage, !isStub, !showRawMarkdown { SkillPageSection(pageId: entity.id, part: .instructions) }
             if !isStub, !showRawMarkdown, let cites = blocks?.citations {
                 // Ruling 94 (d): a faded fact dims and closes the article under Older, never a fold and never hidden.
                 // The link to Perspectives sits under the last paragraph drawn and counts what neither draws.

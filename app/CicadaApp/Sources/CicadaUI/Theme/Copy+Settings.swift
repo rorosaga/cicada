@@ -368,7 +368,7 @@ extension Copy {
     public static let recommendedGroup = "Recommended"
     public static func reviewedOn(_ date: String) -> String { "Reviewed \(date)" }
     public static let installedGroup = "Already installed"
-    public static let skillsFootnote = "Cicada never runs a skill itself. It installs one only after you've seen what's inside, fixed to that version, on the Skills page."
+    public static let skillsFootnote = "Cicada never runs a skill itself. It installs one only after you've seen what's inside, fixed to that version, from the Skills tab in Clusters."
     public static let agentsSkillTitle = "Cicada's skill for your agents"
     public static let agentsSkillDetail = "Tells an agent when to look things up in Cicada and when to save."
     public static let openSkills = "Open Skills"

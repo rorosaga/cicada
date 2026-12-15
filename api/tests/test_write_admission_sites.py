@@ -464,6 +464,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /memory-import/preview": (NONE, None),
     "PUT /agent-methods": (HELD, "api.services.skill_pages.ensure"),
     "POST /agent-methods/skills/{skill}/page": (HELD, "api.services.skill_pages.ensure"),
+    "POST /skills/pages": (HELD, "api.services.skill_pages.sync"),   # a page for each skill the person has, one commit
     "POST /sources/save": (ADMITTED, "api.routers.sources._save_source"),   # G212: wrapped by its Idempotency-Key
     # G230: the person's link of a repository to a project (or a new project from it), and its commit, admitted.
     "POST /sources/github/repos/project": (ADMITTED, None),

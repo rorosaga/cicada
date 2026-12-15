@@ -1517,6 +1517,12 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   (`usageCount`, `lastUsedAt` per skill; a `plugin:name` load counts for `name`). Only that key is read (never a
   transcript, never another key), cached by mtime, never stored or served as a number. No other agent keeps one, so a
   skill only they have reads "not used lately".
+- **Skills are pages (owner 2026-12-14, ruling 114).** Each installed and archived row carries `pageId`, the id of its
+  `type: skill` page (`skill_page_ids.page_id_for`: the hyphenated name, or `<name>-skill` when a page of another kind already
+  holds that id). `POST /skills/pages` → `{state, created, adopted, foreign}` writes the pages that are missing, one
+  `Cicada-Author: user` commit (`skill_pages.sync`; HELD under write admission, `busy` while Sleep writes, `demo` writes
+  nothing); with every page there it locks and writes nothing. Plugins' skills get no page. Only the routers that serve the
+  person's own action import `skill_pages` (`agent_methods.py`, `skills.py`); no Sleep step does.
 - `GET /skills/{name}/text` — `{name, markdown}`: the whole SKILL.md after its frontmatter, for the detail.
 - `POST /skills/{name}/archive` — every copy of the skill (links stay links) and its library copy move to
   `$CICADA_HOME/skills-archive/<day>/<name>-<id>/` with a `manifest.json`; it stops loading in every agent.

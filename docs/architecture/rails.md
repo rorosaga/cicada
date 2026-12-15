@@ -402,6 +402,8 @@ work, update both.
 - **Skills (2026-10-15):** third-party skills install only on the person's consent, pinned to the commit they saw;
   one writer (`skill_store`), never a bank, hook or setting; agents only ask or draft. Use is read from
   `~/.claude.json`'s `skillUsage` alone, never a transcript; Archive keeps every copy (`api.md`).
+  Since 2026-12-14 (ruling 114) skills are `skill` pages like any other type: Cicada's code writes one per skill the person has
+  (`skill_pages.sync`, never Sleep), the Skills page is gone and Clusters' Skills tab and each skill's page manage them.
 - **Video (G162):** Cicada never downloads a video or derives a stream; its state is derived, never stored; the
   queue lives outside every bank.
 - **Continuity (G110, slice 1a/1b):** SessionStart carries a light pointer inside the whole 1,800-token note;

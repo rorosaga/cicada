@@ -2399,32 +2399,27 @@ tracked way after the eleven pills; `GET /devices/status` names each machine by 
 `queue`; an `agent_request` inbox item carries `request.notification` for a Mac notification; key cards carry `keyHint`,
 `keyStore`, `verifiedAt`, `termsNote`, and a 503 from `PUT …/key` means offer "Save without checking" (`api.md`).
 
-**The Skills page (owner 2026-12-01, fourth take: "actual good design and easy management of skills").** At ⌘4.
-`SkillsPage` over `SkillsPageModel` (in memory, not a Store domain; `SkillsAPI`, faked in `SkillsPageTests`). The top
-row: *Installed* and, once anything is archived, *Archived* (`TextTabs`), Check for updates, and *Add a skill*
-(`PageAddButton`, DR-75, ⌘N). **Installed is one list ordered by real use** (`skill_usage`, `api.md`): the skills agents
-loaded in the last 30 days, the most loaded on top, then a *Not used lately* `SectionLabel` over the rest, their names
-in `textSecondary` — no counter or badge anywhere. A row is the name and one muted line, **the agents that have it as
-their own overlapping marks** (`AgentMarkStack` over the Agents page's `AgentMark`, DR-52; an agent reading it from
-another agent's folder is drawn fainter; the names are the hover and the accessibility label), and a status that
-speaks only when there is something to do: an Update chip (its popover, `SkillChangesPopover`, lists what changed and
-holds the one Update), ⚠ Refresh, "Updating…" while its job runs, "Updated" once it has. Clicking the marks opens one
-switch per agent (`SkillAgentSwitches`). There is no Kind column and no weight line (the backend still serves both).
-An agent's drafts wait on top under *From your agents* (Publish, Discard; a click reads the draft). Claude Code's
-plugins fold under the list, read-only (`SkillPluginsGroup`, closed by default). Selecting a row opens the skill on the
-shared progressive columns (the list narrows to `SkillListRow`, the same break kept; DR-27 hides it first; ↑/↓, ⏎,
-Esc): `SkillDetailColumn` — `DetailHeader`, one meta line (the source link, the version, "Last used yesterday"), the
-actions (Update or Refresh instructions when there is one, Show in Finder when the folder is on this Mac, Archive… with
-a confirmation that says Restore puts every copy back), *Agents* with a switch each, the Mac permissions line when a
-tool reports one, then **the whole SKILL.md drawn by the app's one markdown renderer** (`MarkdownBody`, which since
-2026-12-01 draws through the entity page's `WikiPageView`, so every surface's markdown looks the same). *Archived*
-lists archived skills with the day and Restore. **Add a skill** opens `AddSkillSheet`: the address field, and under it
-a short **Suggested** list (`SkillSuggestions.curated`: at most five, one-click installs first, Cicada's own last; each
-with its mark) — the old Discover tab; the preview renders its SKILL.md with the same renderer. *Noticed by Sleep*
-habits are no longer on this page (they are not skills until G112 compiles one). A first read shows `ListSkeleton`; a
-failed one `ListErrorCard` with Retry. The page opening re-checks for updates only past an hour. Tests:
-`SkillsPageTests` (decode, use groups, archive/restore, the detail's words, suggestions, an update that says Updated);
-an env-gated render writes the list and the detail, light and dark (`CICADA_SKILLS_SNAPSHOTS=<dir>`).
+**Skills are pages in Clusters (owner 2026-12-14, ruling 114; it replaced the Skills page of 2026-12-01).** *"The skills page can
+just be deleted and we can see skills in the cluster page instead like any other type of entity, and they can be managed
+through there … with the providers it's currently available for."* `AppTab.skills` stays as a case so ⌘4 stays unused and
+no other digit moves (DR-22), but it draws no cell and `landing` sends it, a stored selection and every hand-off
+(`AppRouter.routeToSkills`, `routeToPage(.skills)`) to **Clusters' Skills tab** (`pendingClustersType`, read-then-clear).
+**The tab** is every `skill` page like any other group (always present, empty state "No skills yet"), with the Skills page's
+header on its eyebrow row: Check for updates and *Add a skill* (`PageAddButton`, DR-75, ⌘N; `AddSkillSheet`), and above the
+list `SkillsTabStrip`: a refusal, an install's progress, what agents asked for (Review, Approve, Dismiss), the skills agents
+drafted (Publish, Discard, a click reads it) and Claude Code's plugins, read-only and closed. Opening the tab is the open
+page that may re-check for updates (the backend rate-limits to an hour); `ClustersPage` only asks for pages once per visit.
+**A skill's page** (`EntityDetailCard`, a `skill` page tagged `agent-skill`; `SkillPageSection`, over the shared
+`SkillsPageModel.shared`, matched by the row's `pageId`) adds, at the top: a meta line (source, version, last used), the actions
+(Update with its changes popover, or Refresh instructions; Show in Finder; Archive… with its confirmation), the old-tool warning,
+**Available for** — one switch per agent, `SkillAgentSwitches`, the agent's own mark (`through` another agent's folder says so) —
+and the Mac permissions line; and under the article the skill's whole SKILL.md (`MarkdownBody`). An archived skill's page shows
+"Archived <day>" and Restore; a page whose skill left this Mac says so. The page's relevance line is not drawn for a skill.
+**The pages** are Cicada's code's (`skill_pages.sync`, `POST /skills/pages`, `api.md`): the model asks after load, after every
+Skills action and when Clusters opens, and `onPagesWritten` reloads the graph so a new page shows. Skills appear on the Graph
+like any page. Tests: `SkillsPageTests` (wire incl. `pageId`, archive/restore, an update that says Updated, the pages' ask and
+the graph reload; an env-gated light/dark render, `CICADA_SKILLS_SNAPSHOTS=<dir>`), `AppRouterTests`, `SidebarTabTests`.
+Applies DR-22, DR-25, DR-27, DR-36, DR-38, DR-47, DR-50, DR-52, DR-75, DR-78, DR-81.
 
 **the Skills page (G138).** A reviewed catalog (`api/data/recommended_skills.json`: source,
 licence, the reviewed commit and SKILL.md hash, needs, agents, a terms note, the Cicada tool it

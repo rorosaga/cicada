@@ -51,8 +51,10 @@ struct ArchivedSkill: Decodable, Equatable, Sendable, Identifiable {
     var description = ""
     var archivedAt: String?
     var folders: [String] = []
+    /// The skill's page in the graph (owner 2026-12-14: skills are pages like any other type).
+    var pageId = ""
 
-    enum CodingKeys: String, CodingKey { case id, name, description, archivedAt, folders }
+    enum CodingKeys: String, CodingKey { case id, name, description, archivedAt, folders, pageId }
 
     init(id: String, name: String) { self.id = id; self.name = name }
 
@@ -63,6 +65,7 @@ struct ArchivedSkill: Decodable, Equatable, Sendable, Identifiable {
         description = c.lenient(.description, "")
         archivedAt = c.lenient(.archivedAt)
         folders = c.lenient(.folders, [])
+        pageId = c.lenient(.pageId, "")
     }
 }
 
@@ -319,12 +322,14 @@ struct InstalledSkill: Decodable, Equatable, Sendable, Identifiable {
     var details = SkillDetails()
     var kind = SkillKind()
     var usage = SkillUsage()
+    /// The skill's page in the graph (owner 2026-12-14: skills are pages like any other type); the backend names it.
+    var pageId = ""
 
     var id: String { name }
 
     enum CodingKeys: String, CodingKey {
         case name, title, description, source, version, update, status, agents, tool, permissions, catalogId, details
-        case kind, kindBy, kindKey, usage
+        case kind, kindBy, kindKey, usage, pageId
     }
 
     init(name: String, title: String) { self.name = name; self.title = title }
@@ -346,6 +351,7 @@ struct InstalledSkill: Decodable, Equatable, Sendable, Identifiable {
         kind = SkillKind(kind: c.lenient(.kind, "unknown"), by: c.lenient(.kindBy, "cicada"),
                          key: c.lenient(.kindKey, ""))
         usage = c.lenient(.usage, SkillUsage())
+        pageId = c.lenient(.pageId, "")
     }
 }
 
