@@ -791,6 +791,10 @@ class NoteCaptureRequest(BaseModel):
     #: is ever sent); recorded as ``note_kind: voice`` so a reader knows the words are a transcript. ``text`` (the
     #: default) records nothing, so a typed note's episode is unchanged.
     kind: Literal["text", "voice"] = "text"
+    #: When a paired phone wrote the note (aware ISO): its outbox may hold the note for days, and "decay counts from when
+    #: it was said". Bounded by ``saved_at.capture_instant``: a time that is naive, in the future or before the phone was
+    #: paired is ignored and the arrival time stands. An older Mac ignores the field.
+    at: str | None = Field(None, max_length=64)
 
 
 @router.post("/capture/note", dependencies=[Depends(refuse_capture_into_demo)])
@@ -804,7 +808,7 @@ async def capture_note(req: NoteCaptureRequest, request: Request, settings: Sett
     from datetime import datetime, timezone
     from pathlib import Path
 
-    from api.services import episode_staging, idempotency, when as when_mod
+    from api.services import episode_staging, idempotency, saved_at, when as when_mod
 
     if not req.text.strip():
         raise HTTPException(status_code=400, detail="The note is empty.")
@@ -817,6 +821,9 @@ async def capture_note(req: NoteCaptureRequest, request: Request, settings: Sett
 
     async def work():
         now = datetime.now(timezone.utc)
+        said = saved_at.capture_instant(req.at, not_before=getattr(device, "created_at", None), now=now)
+        if said:   # the phone's own time: the turn, the timestamp and the id day all say when it was said
+            now = datetime.fromisoformat(said)
         instant = when_mod.utc_z(now)
         origin = "phone" if device is not None and device.kind == "capture" else "note"
         draft = episode_staging.EpisodeDraft(

@@ -340,6 +340,11 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   model). One `user:` turn — the person's own words, never `origin: mcp` — staged through `episode_staging` (scrub,
   one writer, `source_id` `note:<device>:<id>`), queued for Sleep, `device` stamped; `origin: phone` from a capture
   device, `note` from any other token. Its identity is `id`, else the `Idempotency-Key`, else the words themselves.
+  `at` (aware ISO, optional) is when a paired phone wrote it: its outbox may hold a note for days, so the turn, the
+  timestamp and the episode's id day say that time (decay counts from when it was said). `saved_at.capture_instant`
+  bounds it, here and on `POST /sources/save`'s own `at` (a link saved with no reason; a `why.at` wins): never naive,
+  never in the future (60 s of skew), never before the device was paired. A time outside that is ignored, never a 422,
+  and the arrival time stands. An older Mac ignores the field.
   Answers `{status: created|updated|unchanged, episodeId}`. Links stay on `POST /sources/save` `{url, note?, why?}`. **A link carries its reason (G91, 2026-11-30):** `why: {reasons[]?, text?, at?}` is the reason given with the save (the phone's share sheet: one act, one queued item), written by `saved_why.attach` — the writer behind `POST /sources/saved-why` — in the save's own commit for a new link, alone for one already saved (a new dated reason; the same `at` again replaces itself). `via` is `phone` from a capture-only token, never the client's word. `at` is when the person saved it on the device: aware, not in the future, **not bounded by age** (an outbox never expires), and it dates a new link's episode too. When `why.text` is given, `note` is not written (it is what a server from before the field keeps); a reason of keys alone leaves `note` a note. The answer adds `savedWhy`; an empty or unknown reason or a bad time is a 422 before anything is fetched or written.
   **A voice note (G91, ruling 38, 2026-10-23):** `kind: "voice"` (default `"text"`) when the phone transcribed the
   person's speech on the device — no audio is ever sent, and no model runs here; the episode records `note_kind:

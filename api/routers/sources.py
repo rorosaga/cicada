@@ -158,7 +158,7 @@ async def save_source(
     via = saved_why.VIA_PHONE if device is not None and device.kind == "capture" else None
 
     async def work():
-        answer = await _save_source(request, settings, via=via)
+        answer = await _save_source(request, settings, via=via, device=device)
         return 200, answer.model_dump(by_alias=True, mode="json")
 
     _, body, _ = await idempotency.run_once(idempotency.scope_of(http_request), "/sources/save",
@@ -166,7 +166,8 @@ async def save_source(
     return body
 
 
-async def _save_source(request: SourceSaveRequest, settings: Settings, *, via: str | None = None) -> SourceSaveResponse:
+async def _save_source(request: SourceSaveRequest, settings: Settings, *, via: str | None = None,
+                       device=None) -> SourceSaveResponse:
     import httpx
 
     url = request.url.strip()
@@ -189,7 +190,9 @@ async def _save_source(request: SourceSaveRequest, settings: Settings, *, via: s
         # instead. A reason of taps alone leaves the note a note (words past the reason's cap arrive that way).
         note=None if why and why[0].text else request.note,
         # A save queued on a phone is dated when the person saved it, not when the home was next reachable.
-        added_at=why[1] if why else None,
+        # With no reason to carry it, the phone's own `at` (bounded: never future, never before it was paired) does.
+        added_at=(why[1] if why and why[1] else None) or saved_at_service.capture_instant(
+            request.at, not_before=getattr(device, "created_at", None)),
         # G9 provenance. Without it these pages were the bank's only nil-origin
         # media, so the Sources page could count them but never attribute an
         # episode, a conversation or an entity to them. An MCP save also passes
