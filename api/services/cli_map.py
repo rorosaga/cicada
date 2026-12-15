@@ -565,6 +565,7 @@ ROWS: tuple[Row, ...] = (
 #: What a command group is about, in `cicada --help` and when its name is typed alone; its verbs follow it.
 GROUP_ABOUT = {
     "agent": "Personal agents that use Cicada over HTTP",
+    "backup": "Dated backups on another of your computers",
     "bank": "Your memories",
     "connector": "Sources Cicada reads with your sign-in",
     "conversation": "Your stored conversations",

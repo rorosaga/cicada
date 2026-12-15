@@ -357,6 +357,10 @@ PERSON_ARGV = {
     "ui": ["ui"],
     # G132 phase 2: moving the home and taking it over act as the person.
     "home move": ["home", "move", "bravo-laptop"],
+    "backup on": ["backup", "on", "bravo-laptop"],
+    "backup off": ["backup", "off"],
+    "backup now": ["backup", "now"],
+    "backup restore": ["backup", "restore", "20261215T050000Z"],
     "home take-over": ["home", "take-over", "--yes", "--behind", "0"],
     # G132 bring-in: bringing in, and taking back, another computer's memory act as the person.
     "home bring-in-device": ["home", "bring-in-device", "bravo-laptop"],
