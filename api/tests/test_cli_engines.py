@@ -994,7 +994,7 @@ def test_the_picker_serves_the_last_known_state_while_a_refresh_runs(monkeypatch
 
     def slow_probe(spec, runner=None, timeout=0):
         calls.append(spec.mode)
-        release.wait(5)
+        release.wait(30)
         return cli_engines.Status(True, True, "fresh", ["auto"], _time.time())
 
     cli_engines.invalidate()
@@ -1005,13 +1005,32 @@ def test_the_picker_serves_the_last_known_state_while_a_refresh_runs(monkeypatch
     started = _time.monotonic()
     assert cli_engines.status(CURSOR, stale_ok=True) is old          # served at once
     assert cli_engines.status(CURSOR, stale_ok=True) is old          # one refresh, not two
-    assert _time.monotonic() - started < 1.0
+    assert _time.monotonic() - started < 10.0, "served at once: the probe waits for release (30 s)"
     release.set()
-    for _ in range(50):
+    for _ in range(400):
         if cli_engines._CACHE["cursor"].detail == "fresh":
             break
         _time.sleep(0.05)
     assert cli_engines._CACHE["cursor"].detail == "fresh" and calls == ["cursor"]
+    cli_engines.invalidate()
+
+
+def test_a_refresh_begun_before_an_invalidate_neither_probes_late_nor_writes_into_the_cleared_cache(monkeypatch):
+    """The picker's background refresh is a thread: one a previous test (or a sign-in change) left running used to land
+    its old answer in the cache that had just been cleared, and to block the next refresh by staying in the set."""
+    import time as _time
+
+    probed: list = []
+    monkeypatch.setattr(cli_engines, "probe_now", lambda spec, runner=None, timeout=0: probed.append(spec.mode) or
+                        cli_engines.Status(True, True, "late", [], _time.time()))
+    cli_engines.invalidate()
+    with cli_engines._CACHE_LOCK:
+        generation = cli_engines._GENERATION
+        cli_engines._REFRESHING.add("cursor")
+    cli_engines.invalidate()                      # the refresh above began before this
+    assert "cursor" not in cli_engines._REFRESHING
+    cli_engines._refresh(CURSOR, None, generation)
+    assert probed == [] and "cursor" not in cli_engines._CACHE
     cli_engines.invalidate()
 
 

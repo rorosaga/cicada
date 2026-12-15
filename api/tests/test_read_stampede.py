@@ -135,6 +135,11 @@ def _bank(tmp_path: Path, pages: int = 30) -> Path:
     return bank.resolve()
 
 
+#: How long each counted walk takes. Callers released together share a walk only while it runs, so on a Mac busy with
+#: other runs (threads started tens of ms apart) a test that sends whole requests through the app lengthens it.
+WALK_S = 0.05
+
+
 @pytest.fixture
 def walks(monkeypatch):
     """Every real walk of a folder, by folder name, each slowed so that callers released together overlap."""
@@ -143,7 +148,7 @@ def walks(monkeypatch):
 
     def counting(directory):
         seen.append(Path(directory).name)
-        time.sleep(0.05)
+        time.sleep(WALK_S)
         return real(directory)
 
     monkeypatch.setattr(bank_index, "_scan_uncached", counting)
@@ -174,6 +179,7 @@ def test_concurrent_projects_reads_share_their_walks(tmp_path, monkeypatch, walk
     """The regression the live backend hit: `GET /projects` x N walked `entities/` N times or more."""
     from api import config, main
 
+    monkeypatch.setitem(globals(), "WALK_S", 0.5)   # a whole request takes tens of ms to start: the walk outlasts them
     bank = _bank(tmp_path)
     markdown_parser.write(bank / "entities" / "alpha-project.md",
                           {"name": "Alpha Project", "type": "project", "started_by": "person"}, "A project.")

@@ -902,30 +902,45 @@ def status(spec: EngineSpec, *, fresh: bool = False, runner=None, stale_ok: bool
     return _refresh(spec, runner)
 
 
+#: Bumped by :func:`invalidate`: a background refresh that began before it neither probes late nor writes an answer
+#: into the cache the caller just cleared (a sign-in that changed would otherwise be shown as it was a moment before).
+_GENERATION = 0
+
+
 def _start_refresh(spec: EngineSpec, runner=None) -> None:
     """One background refresh per tool at a time; a second ask while one runs joins it."""
     with _CACHE_LOCK:
         start = spec.mode not in _REFRESHING
         _REFRESHING.add(spec.mode)
+        generation = _GENERATION
     if start:
-        threading.Thread(target=_refresh, args=(spec, runner), daemon=True).start()
+        threading.Thread(target=_refresh, args=(spec, runner, generation), daemon=True).start()
 
 
-def _refresh(spec: EngineSpec, runner=None) -> Status:
+def _refresh(spec: EngineSpec, runner=None, generation: int | None = None) -> Status:
+    """``generation`` is set for a background refresh: one begun before the last :func:`invalidate` is dropped."""
+    if generation is not None:
+        with _CACHE_LOCK:
+            if generation != _GENERATION:
+                return _CACHE.get(spec.mode) or Status(True, False, "", as_of=0.0)
     try:
         st = probe_now(spec, runner=runner)
     except Exception as exc:  # noqa: BLE001 — a probe never fails its caller
         logger.warning(f"{spec.label} status probe failed: {type(exc).__name__}")
         st = Status(True, False, f"Couldn't read {spec.name}'s status right now.", as_of=time.time())
     with _CACHE_LOCK:
-        _CACHE[spec.mode] = st
-        _REFRESHING.discard(spec.mode)
+        if generation is None or generation == _GENERATION:
+            _CACHE[spec.mode] = st
+            _REFRESHING.discard(spec.mode)
     return st
 
 
 def invalidate() -> None:
+    global _GENERATION
     with _CACHE_LOCK:
         _CACHE.clear()
+        _REFRESHING.clear()
+        _GENERATION += 1
 
 
 #: Ruling 46: Auto's rungs past the two plans, in ladder order. Grok is never one (the acting owner's guard: not until
