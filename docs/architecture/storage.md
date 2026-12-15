@@ -2233,6 +2233,14 @@ item per ask: the hook's item and the same conversation's tool call quoting the 
 repeating one marked done moves to its next time. Provenance is read back, never stored: the quote located as a span
 of the person's turn in the session's stored conversation, else relayed, else not yet stored.
 
+**Schedules (ruling 108, amended 2026-12-15).** `repeat` is also `every`, with `every_minutes` (1 hour to 7 days): a
+course of doses. Its end is `until` (inclusive) or `count`; `ends_on_done` makes a repeat stop on the first done ("until
+I tell you I've done it"). `anchor` says what the next time follows: `taken` (an interval's default) counts from
+`last_done_at`, so a dose done two hours late moves every later one; `clock` (daily and weekly) keeps the slot, and a
+done before it skips that occurrence. An occurrence that passed unmarked counts against `count`. Past its end the
+item has no next time (listed, never alerted) and the next done closes it ("done, schedule ended"). A length the
+person says ("for 7 days") counts from when they asked.
+
 ### His groups of saves (G260 S5)
 
 His categories of saves ("Food", "Talks", "Flash lighting") are **his decisions, stored as truth in the bank**: never

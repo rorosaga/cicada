@@ -4821,6 +4821,60 @@ def _reminder_when(when, tz: str) -> tuple["datetime | None", str | None]:
     return store.parse_when(at), None
 
 
+_EVERY_RE = re.compile(r"^\s*(?:every\s+)?(\d+(?:\.\d+)?)\s*(m|min|mins|minutes?|h|hr|hrs|hours?|d|days?|w|weeks?)?\s*$", re.I)
+_SPAN_RE = re.compile(r"^\s*(?:for\s+)?(\d+)\s*(d|days?|w|weeks?|h|hours?)\s*$", re.I)
+_AGO_RE = re.compile(r"^\s*(\d+)\s*(m|min|mins|minutes?|h|hr|hrs|hours?)\s+ago\s*$", re.I)
+
+
+def _every_minutes(raw) -> "tuple[int | None, str | None]":
+    """``every``: "8h", "8 hours", "90 min", "2d", or minutes as a number."""
+    if raw in (None, ""):
+        return None, None
+    m = _EVERY_RE.match(str(raw))
+    if not m:
+        return None, f"every '{raw}' isn't an interval: give it as 8h, 90m or 2d. Nothing was written."
+    n, unit = float(m.group(1)), (m.group(2) or "m").lower()[0]
+    return int(n * {"m": 1, "h": 60, "d": 1440, "w": 10080}[unit]), None
+
+
+def _reminder_until(raw, tz: str, start) -> "tuple[datetime | None, str | None]":
+    """``until``: a time (ISO or a phrase; a bare day ends at 23:59) or a length from the first time ("7 days")."""
+    from datetime import timedelta as _td
+
+    from api.services import reminders as store
+
+    if raw in (None, ""):
+        return None, None
+    if m := _SPAN_RE.match(str(raw)):
+        n, unit = int(m.group(1)), m.group(2).lower()[0]
+        return (start or store._now(None)) + _td(hours=n * {"h": 1, "d": 24, "w": 168}[unit]), None
+    text = str(raw).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        text += "T23:59"
+    return _reminder_when(text, tz)
+
+
+def _done_at(raw, tz: str) -> "tuple[datetime | None, str | None]":
+    """``at`` on a close: when it really happened: ISO, "20 min ago", or a clock time today ("22:25")."""
+    from datetime import timedelta as _td
+    from zoneinfo import ZoneInfo
+
+    from api.services import reminders as store
+
+    if raw in (None, ""):
+        return None, None
+    now = store._now(None)
+    if m := _AGO_RE.match(str(raw)):
+        n, unit = int(m.group(1)), m.group(2).lower()[0]
+        return now - _td(minutes=n * (60 if unit == "h" else 1)), None
+    at, problem = _reminder_when(raw, tz)
+    if at is not None and at > now:
+        at = at - _td(days=1)   # "22:25" said after midnight is last night's
+    if at is None and problem is None:
+        return None, None
+    return at, (None if at is not None else problem)
+
+
 def _commit_reminder(ctx: ToolContext, memory_path: Path, paths: list[str], action: str, item) -> None:
     """A reminder write's own commit under the harness, the conversation as ``Cicada-Session:``, and one ids-and-enums
     ``agentic_write`` row, never the words."""
@@ -4862,7 +4916,7 @@ def _asked_words(memory_path: Path, item, tz: str) -> str:
 
 
 def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held_by=None, close=None, outcome=None,
-           move=None) -> str:
+           move=None, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None) -> str:
     """``cicada_remind`` (G272): the person asked to be reminded. Files the item with their words, or with ``close``
     marks one done or dropped on their word, or with ``move`` gives one a new time. The author is the harness; the
     words are the person's, quoted. No model runs: an assistant resolves the time, or the rule does."""
@@ -4874,14 +4928,50 @@ def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held
     with write_admission.shared(memory_path):   # G183: Sleep stages with `git add -A`; never write inside its window
         if ctx.sleep_running():
             return Reply(REMINDER_SLEEPING, code="sleep_writing")
-        return _remind_admitted(ctx, memory_path, what, when, quote, repeat, held_by, close, outcome, move)
+        return _remind_admitted(ctx, memory_path, what, when, quote, repeat, held_by, close, outcome, move,
+                                every=every, until=until, count=count, anchor=anchor, ends_on_done=ends_on_done,
+                                at=at)
 
 
 REMINDER_SLEEPING = "Sleep is consolidating memory right now. Try again in a minute. Nothing was written."
 
 
+def _schedule_args(tz: str, start, repeat, every, until, count, anchor, ends_on_done):
+    """The schedule an assistant gave, or a refusal sentence. ``None`` fields leave what an item holds."""
+    from api.services import reminders as store
+
+    rep = (str(repeat).strip().lower() or None) if repeat else None
+    if rep is not None and rep not in store.REPEATS:
+        return None, "repeat is daily, weekly or every (with every=)."
+    minutes, problem = _every_minutes(every)
+    if problem:
+        return None, problem
+    end, problem = _reminder_until(until, tz, start)
+    if problem:
+        return None, problem
+    try:
+        n = int(count) if count not in (None, "") else None
+    except (TypeError, ValueError):
+        return None, "count is a whole number of times."
+    anc = (str(anchor).strip().lower() or None) if anchor else None
+    done_ends = None if ends_on_done in (None, "") else str(ends_on_done).strip().lower() in ("true", "1", "yes")
+    sched = store.Schedule(repeat=rep, every_minutes=minutes, until=end, count=n, anchor=anc, ends_on_done=done_ends)
+    if (problem := sched.problem()) is not None:
+        return None, f"{problem[0].upper()}{problem[1:]}. Nothing was written."
+    return sched, None
+
+
+def _course_words(it, tz: str) -> str:
+    from api.services import reminder_hook, reminders as store
+
+    words = reminder_hook.schedule_words(it, tz)
+    if (p := store.progress(it)) is not None:
+        words += f" ({p})"
+    return words
+
+
 def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, repeat, held_by, close, outcome,
-                     move) -> str:
+                     move, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None) -> str:
     from api.services import reminders as store
 
     tz = _reminder_tz()
@@ -4889,7 +4979,11 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
         outcome = str(outcome or "done").strip().lower()
         if outcome not in store.OUTCOMES:
             return Reply("outcome is done or dropped.", code="invalid_arguments")
-        got = store.close(memory_path, str(close), outcome=outcome, by=ctx.author)
+        done_at, problem = _done_at(at, tz)
+        if problem:
+            return Reply(problem, code="invalid_arguments")
+        before = store.get_item(memory_path, str(close))
+        got = store.close(memory_path, str(close), outcome=outcome, by=ctx.author, done_at=done_at)
         if got.get("action") == "not_found":
             return Reply(f"No reminder {close}.", code="not_found")
         if got.get("action") == "unchanged":
@@ -4898,14 +4992,34 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
             return Reply(f"Not changed: {got.get('error')}.", code=_store_code(got))
         it = got["item"]
         _commit_reminder(ctx, memory_path, got["paths"], outcome, it)
+        late = ""
+        was = store.parse_when(before.due) if before is not None else None
+        if outcome == "done" and it.repeat and was is not None and it.last_done_at:
+            gap = store.parse_when(it.last_done_at) - was
+            mins = int(gap.total_seconds() // 60)
+            if abs(mins) >= 15:
+                late = f" Done {_span_words(abs(mins))} {'late' if mins > 0 else 'early'}"
+                late += (", so the times after it moved with it." if store.anchor_of(it) == "taken" and it.state == "open"
+                         else ".")
         if it.state == "open":
-            return f"Done for now: {it.id} ({it.what}) comes back {store.local_when(it, tz)}."
-        return f"{it.id} ({it.what}) is {it.state}."
+            return (f"Done for now: {it.id} ({it.what}) comes back {store.local_when(it, tz)} ({tz})"
+                    f"{_course_words(it, tz)}.{late} Say the next time back.")
+        ended = " Its schedule has ended." if it.repeat and outcome == "done" else ""
+        return f"{it.id} ({it.what}) is {it.state}.{ended}{late}"
     if move:
-        at, problem = _reminder_when(when, tz)
-        if problem or at is None:
-            return Reply(problem or "Give the new time as when.", code="invalid_arguments")
-        got = store.move(memory_path, str(move), due=at, by=ctx.author)
+        new_due, problem = _reminder_when(when, tz)
+        if problem:
+            return Reply(problem, code="invalid_arguments")
+        current = store.get_item(memory_path, str(move))
+        # A length ("7 days") counts from when it was asked: a course starts with the ask, not its first alert.
+        sched, problem = _schedule_args(tz, store.parse_when(current.created_at) if current else None, repeat,
+                                        every, until, count, anchor, ends_on_done)
+        if problem:
+            return Reply(problem, code="invalid_arguments")
+        if new_due is None and sched == store.Schedule():
+            return Reply("Give the new time as when, or a schedule change (until, count, every).",
+                         code="invalid_arguments")
+        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched)
         if got.get("action") == "not_found":
             return Reply(f"No reminder {move}.", code="not_found")
         if got.get("action") == "unchanged":
@@ -4914,20 +5028,25 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
             return Reply(f"Not moved: {got.get('error')}.", code=_store_code(got))
         it = got["item"]
         _commit_reminder(ctx, memory_path, got["paths"], "moved", it)
-        return f"Moved {it.id} ({it.what}) to {store.local_when(it, tz)} ({tz}). Say the new time back to the person."
+        return (f"Moved {it.id} ({it.what}) to {store.local_when(it, tz)} ({tz}){_course_words(it, tz)}. Say it back "
+                "to the person.")
     if not str(quote or "").strip():
         return Reply("quote is required: the person's own words that asked to be reminded, as they said them. "
                      "Nothing was written.", code="invalid_arguments")
-    rep = (str(repeat).strip().lower() or None) if repeat else None
-    if rep is not None and rep not in store.REPEATS:
-        return Reply("repeat is daily or weekly.", code="invalid_arguments")
-    at, problem = _reminder_when(when, tz)
+    first, problem = _reminder_when(when, tz)
     if problem:
         return Reply(problem, code="invalid_arguments")
+    sched, problem = _schedule_args(tz, store._now(None), repeat, every, until, count, anchor, ends_on_done)
+    if problem:
+        return Reply(problem, code="invalid_arguments")
+    if first is None and sched.every_minutes:
+        from datetime import timedelta as _td
+
+        first = store._now(None).replace(second=0, microsecond=0) + _td(minutes=sched.every_minutes)
     holder = str(held_by or "").strip()[:80] or store.CICADA
-    got = store.add(memory_path, what=str(what or ""), quote=str(quote), due=at, tz=tz, made_by=ctx.author,
-                    via="tool", holder=holder, repeat=rep, harness=ctx.harness, session=ctx.session_id or None,
-                    client=ctx.client_name, connector=ctx.connector_id)
+    got = store.add(memory_path, what=str(what or ""), quote=str(quote), due=first, tz=tz, made_by=ctx.author,
+                    via="tool", holder=holder, harness=ctx.harness, session=ctx.session_id or None,
+                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched)
     action = got.get("action")
     if action not in ("added", "filled", "unchanged"):
         return Reply(f"Not set: {got.get('error') or 'unknown error'}.", code=_store_code(got))
@@ -4939,9 +5058,15 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
         return (f"Kept {it.id}: {it.what}, with no time yet, so nothing alerts. Ask the person when, then "
                 f"cicada_remind(move=\"{it.id}\", when=...).")
     who = "Cicada's phone app will alert them" if it.holder == store.CICADA else f"{it.holder} delivers it; Cicada won't"
-    rep_words = f", then {it.repeat}" if it.repeat else ""
-    return (f"Set {it.id} for {when_words} ({tz}){rep_words}: {it.what}. {who}. Say the time back to the person; "
-            f"to change it, cicada_remind(move=\"{it.id}\", when=...).")
+    ask = (f" It repeats with no end: ask the person now how long it runs, then cicada_remind(move=\"{it.id}\", "
+           "until=...)." if store.open_ended(it) else "")
+    return (f"Set {it.id} for {when_words} ({tz}){_course_words(it, tz)}: {it.what}. {who}. Say the time back to the "
+            f"person; to change it, cicada_remind(move=\"{it.id}\", when=...).{ask}")
+
+
+def _span_words(minutes: int) -> str:
+    h, m = divmod(minutes, 60)
+    return f"{h} h {m} min" if h and m else (f"{h} h" if h else f"{m} min")
 
 
 def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
@@ -4983,7 +5108,10 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
             when_words = f"overdue since {when_words}"
         elif day == local_today:
             when_words = f"today {when_words.split(', ')[-1]}"
-        rep = f" · {r.repeat}" if r.repeat else ""
+        rep = f" · {_course_words(r, tz).removeprefix(', then ')}" if r.repeat else ""
+        if r.last_done_at:
+            last = store.parse_when(r.last_done_at).astimezone(store.zone(tz))
+            rep += f" · last done {last.strftime('%a %d %b, %H:%M').replace(' 0', ' ')}"
         lines.append(f"- {r.id} · {when_words}{rep} · {r.what} · {_holder_words(r, you=you)} · "
                      f"{_asked_words(memory_path, r, tz)}. Asked: \"{r.quote}\"")
     if len(shown) > REMINDER_ROWS:
@@ -4992,7 +5120,7 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
                  "another app holds.")
     if ctx.can("cicada_remind"):
         lines.append("When the person says one is done or moved, record it: cicada_remind(close=\"<id>\", "
-                     "outcome=\"done\") or cicada_remind(move=\"<id>\", when=...).")
+                     "outcome=\"done\", at=<when they did it>) or cicada_remind(move=\"<id>\", when=...).")
     return "\n".join(lines)
 
 

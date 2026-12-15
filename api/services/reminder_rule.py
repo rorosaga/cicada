@@ -85,6 +85,9 @@ class Ask:
     when_phrase: str
     start: int
     end: int
+    #: The sentence just before it in the same typed part, as written through the ask ("I take it every 8 hours for
+    #: 7 days. Can you remind me every time?"): where a schedule said a moment earlier is read from.
+    lead_in: str = ""
 
 
 def _typed_spans(text: str) -> list[tuple[int, int]]:
@@ -131,7 +134,9 @@ def find(text: str) -> list[Ask]:
     if not text.strip():
         return out
     for lo, hi in _typed_spans(text):
+        prev: int | None = None
         for s, e in _sentences(text, lo, hi):
+            here, prev = prev, s
             sentence = text[s:e]
             stripped = sentence.strip()
             if not stripped or len(stripped) > MAX_ASK_CHARS:
@@ -140,8 +145,9 @@ def find(text: str) -> list[Ask]:
             if ask is None:
                 continue
             lead = len(sentence) - len(sentence.lstrip())
+            lead_in = text[here:s + lead + len(stripped)].strip() if here is not None else ""
             out.append(Ask(sentence=stripped, what=ask[0], when_phrase=ask[1], start=s + lead,
-                           end=s + lead + len(stripped)))
+                           end=s + lead + len(stripped), lead_in=lead_in[:MAX_ASK_CHARS * 2]))
     return out
 
 
@@ -338,3 +344,105 @@ def resolve(phrase: str, now: datetime, tz: str | None = None) -> datetime | Non
         # A bare clock time already past today is tomorrow's.
         return out if out > now else out + timedelta(days=1)
     return at(day, hour_time)
+
+
+# --------------------------------------------------------------------------- #
+# the schedule: how often, and until when (no model)
+# --------------------------------------------------------------------------- #
+
+@dataclass(frozen=True)
+class Repeats:
+    """How an ask repeats, read from its words: ``repeat`` (daily | weekly | every), ``every_minutes`` for an interval,
+    ``lasts`` ("for 7 days") or ``until_phrase`` ("until Friday") for its end, ``ends_on_done`` for "until I tell you
+    I've done it", and ``clock`` for a habit's hour ("every 7pm", "every evening")."""
+    repeat: str
+    every_minutes: int | None = None
+    lasts: timedelta | None = None
+    until_phrase: str = ""
+    ends_on_done: bool = False
+    clock: time | None = None
+    weekday: int | None = None
+
+
+_UNIT = r"(min(?:ute)?s?|h(?:ou)?rs?|hours?|h|days?|weeks?)"
+_EVERY_N = re.compile(rf"\bevery\s+({_NUM})?\s*{_UNIT}\b", re.I)
+_TIMES_A_DAY = re.compile(r"\b(once|twice|two|three|four|five|six|\d)\s*(?:times\s+)?(?:a|per|each)\s+day\b", re.I)
+_DAILY = re.compile(r"\b(?:every\s*day|everyday|daily|each\s+day|every\s+(?:morning|afternoon|evening|night)|"
+                    r"each\s+(?:morning|afternoon|evening|night)|nightly|todos\s+los\s+d[ií]as|cada\s+d[ií]a)\b", re.I)
+_EVERY_CLOCK = re.compile(rf"\bevery\s+(?:day\s+)?(?:at\s+)?({_CLOCK})", re.I)
+_WEEKLY = re.compile(r"\b(?:weekly|every\s+week|each\s+week)\b", re.I)
+_EVERY_WEEKDAY = re.compile(r"\b(?:every|each)\s+(" + "|".join(sorted(_WEEKDAYS, key=len, reverse=True)) + r")\b", re.I)
+_LASTS = re.compile(rf"\bfor\s+(?:the\s+next\s+)?({_NUM})\s*(days?|weeks?)\b", re.I)
+_UNTIL_DONE = re.compile(
+    r"\buntil\s+(?:i\s+(?:tell|say|confirm|let)|i'?ve\s+done|i\s+have\s+done|i\s+do\s+it|it'?s\s+done|i'?m\s+done|"
+    r"i\s+(?:finish|did)|done)|\bkeep\s+(?:reminding|pinging|nudging)\s+me\b|\bif\s+i\s+don'?t\s+confirm\b", re.I)
+_UNTIL = re.compile(rf"\b(?:until|till|through|thru)\s+((?:{_DATE}|{_WEEKDAY}|tomorrow|end\s+of\s+(?:the\s+)?(?:week|month)))",
+                    re.I)
+#: The schedule words, struck from what to bring back.
+SCHEDULE_WORDS = re.compile(
+    rf"(?:{_EVERY_N.pattern}|{_TIMES_A_DAY.pattern}|{_EVERY_CLOCK.pattern}|{_EVERY_WEEKDAY.pattern}|{_DAILY.pattern}"
+    rf"|{_WEEKLY.pattern}|{_LASTS.pattern}|{_UNTIL_DONE.pattern}.*$|{_UNTIL.pattern}|\bevery\s+time\b)", re.I)
+
+
+def repeats(text: str) -> Repeats | None:
+    """How the words in ``text`` repeat, or ``None`` for a one-time ask. Plain string work, like :func:`find`."""
+    t = text or ""
+    lasts = until_phrase = None
+    if m := _LASTS.search(t):
+        n = _number(m.group(1)) or 1
+        lasts = timedelta(days=n * (7 if m.group(2).lower().startswith("week") else 1))
+    if m := _UNTIL.search(t):
+        until_phrase = m.group(1)
+    ends_on_done = bool(_UNTIL_DONE.search(t))
+    kw = {"lasts": lasts, "until_phrase": until_phrase or "", "ends_on_done": ends_on_done}
+    if m := _EVERY_N.search(t):
+        n = _number(m.group(1) or "1") or 1
+        minutes = n * (_UNITS.get(m.group(2).lower()) or 3600) // 60
+        if minutes == 24 * 60:
+            return Repeats("daily", clock=_clock(t), **kw)
+        if minutes == 7 * 24 * 60:
+            return Repeats("weekly", clock=_clock(t), **kw)
+        return Repeats("every", every_minutes=minutes, **kw)
+    if m := _TIMES_A_DAY.search(t):
+        n = {"once": 1, "twice": 2}.get(m.group(1).lower()) or _number(m.group(1)) or 1
+        return Repeats("daily", **kw) if n == 1 else Repeats("every", every_minutes=24 * 60 // n, **kw)
+    if m := _EVERY_WEEKDAY.search(t):
+        return Repeats("weekly", weekday=_WEEKDAYS[m.group(1).lower()], clock=_clock(t), **kw)
+    if _WEEKLY.search(t):
+        return Repeats("weekly", clock=_clock(t), **kw)
+    if m := _EVERY_CLOCK.search(t):
+        return Repeats("daily", clock=_clock("at " + m.group(1) if m.group(1).isdigit() else m.group(1)), **kw)
+    if m := _DAILY.search(t):
+        part = next((p for p in DAY_PARTS if re.search(rf"\b{p}\b", m.group(0), re.I)), None)
+        clock = _clock(t) or (time(DAY_PARTS[part], 0) if part else None)
+        return Repeats("daily", clock=clock, **kw)
+    if ends_on_done:
+        return Repeats("daily", **kw)   # "keep reminding me until I've done it": once a day until then
+    return None
+
+
+def first_due(rep: Repeats, now: datetime) -> datetime | None:
+    """The first occurrence when the words name no time of their own: an interval starts one interval from now (the
+    ask is made at the first dose); a habit at its hour, today if still ahead; otherwise ``None`` (no time said)."""
+    if rep.repeat == "every" and rep.every_minutes:
+        return (now + timedelta(minutes=rep.every_minutes)).replace(second=0, microsecond=0)
+    if rep.clock is None:
+        return None
+    out = datetime.combine(now.date(), rep.clock, tzinfo=now.tzinfo)
+    if rep.weekday is not None:
+        out += timedelta(days=(rep.weekday - now.weekday()) % 7)
+    while out <= now:
+        out += timedelta(days=7 if rep.repeat == "weekly" else 1)
+    return out
+
+
+def end_of(rep: Repeats, start: datetime, now: datetime, tz: str | None = None) -> datetime | None:
+    """The schedule's last moment: ``lasts`` from now (the course began with this ask), or the end of the ``until``
+    day, inclusive."""
+    if rep.lasts is not None:
+        return now + rep.lasts
+    if rep.until_phrase:
+        day = resolve(rep.until_phrase, now, tz)
+        if day is not None:
+            return day.replace(hour=23, minute=59, second=0, microsecond=0)
+    return None

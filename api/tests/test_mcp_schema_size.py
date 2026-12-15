@@ -33,7 +33,11 @@ FIND_SAVED = 440
 REMINDERS = 900
 #: Raised with a reason (2026-12-11): `cicada_capture_turns`' `earlier`, so a chat Cicada joins midway keeps its start.
 EARLIER = 150
-BOUND = int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS + FIND_SAVED + REMINDERS + EARLIER
+#: Raised with a reason (2026-12-15): ruling 108's amendment, the owner's ask that a reminder can repeat every few hours
+#: until an end, and that a late "done" moves the times after it: `cicada_remind`'s six schedule arguments (300).
+SCHEDULES = 300
+BOUND = (int(AFTER * 1.05) + FOLLOW_CHAT + GITHUB + FORGET + SEARCH_CONVERSATIONS + FIND_SAVED + REMINDERS + EARLIER
+         + SCHEDULES)
 
 
 def test_the_tool_list_stays_small():

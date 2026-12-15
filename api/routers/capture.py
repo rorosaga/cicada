@@ -594,6 +594,13 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
         if filed is not None:
             note = f"{note}\n\n{filed.note}" if note else filed.note
             asyncio.get_running_loop().run_in_executor(None, reminder_hook.commit, filed)
+    if req.event == "user_prompt_submit" and sent:
+        # Ruling 108 (3), amended 2026-12-15: a reminder made in this harness that is due and not marked done gets one
+        # line, once per occurrence, so the agent can log it when the person says they did it. Never an alert.
+        due = await asyncio.to_thread(reminder_hook.due_line, memory_root, req.prompt or "", harness=req.harness,
+                                      session_id=req.session_id)
+        if due:
+            note = f"{note}\n\n{due}" if note else due
     if deferred:
         # After the answer is built: a walk that late can only slow the next message if it comes within ~0.2 s.
         asyncio.get_running_loop().call_soon(search_index.catch_up, list(deferred))

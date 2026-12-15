@@ -14,7 +14,10 @@ AFTER = 46_145
 #: G272 (2026-12-09): two new tools, the reminder an assistant records and today's list an always-on assistant reads
 #: (about 1,300 characters with their `conversation` argument), after the 5% had already been spent.
 G272 = 1_000
-BOUND = int(AFTER * 1.05) + G272
+#: Ruling 108 amended (2026-12-15): `cicada_remind`'s six schedule arguments, so an always-on assistant can set a course
+#: every few hours to an end and log when a dose was really taken (about 300 characters).
+SCHEDULES = 300
+BOUND = int(AFTER * 1.05) + G272 + SCHEDULES
 
 
 def test_the_remote_tool_list_stays_small():

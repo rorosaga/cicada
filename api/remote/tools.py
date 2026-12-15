@@ -597,10 +597,14 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           read_only=True),
     _tool("cicada_remind",
           "Record a reminder the person asked for. quote: their words. when: ISO time in their zone. held_by: your "
-          "name if you deliver it. close=<id>+outcome, or move=<id>+when.",
+          "name if you deliver it. every: 8h (a course; ask how long it runs). close=<id>+outcome(+at: when done). "
+          "move=<id>+when/until.",
           {"what": dict(_STRING), "when": dict(_STRING), "quote": dict(_STRING),
            "repeat": {"type": "string", "enum": ["daily", "weekly"]}, "held_by": dict(_STRING),
-           "close": dict(_STRING), "outcome": {"type": "string", "enum": ["done", "dropped"]}, "move": dict(_STRING)},
+           "close": dict(_STRING), "outcome": {"type": "string", "enum": ["done", "dropped"]}, "move": dict(_STRING),
+           "every": dict(_STRING), "until": dict(_STRING), "count": {"type": "integer"},
+           "anchor": {"type": "string", "enum": ["clock", "taken"]}, "ends_on_done": {"type": "boolean"},
+           "at": dict(_STRING)},
           read_only=False),
 )}
 

@@ -17,6 +17,9 @@ Rails kept here:
 """
 from __future__ import annotations
 
+import json
+import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -67,8 +70,20 @@ def file_from_prompt(memory_root, prompt: str, *, harness: str, session_id: str,
         lines = [HEADER]
         for ask in asks:
             due = reminder_rule.resolve(ask.when_phrase, local_now, tz)
-            got = store.add(bank.path, what=ask.what, quote=ask.sentence, due=due, tz=tz, made_by=store.CICADA,
-                            via="hook", harness=harness, session=session_id, mark=mark, now=local_now)
+            rep = reminder_rule.repeats(ask.sentence)
+            quote, what = ask.sentence, ask.what
+            if rep is None and ask.lead_in and (rep := reminder_rule.repeats(ask.lead_in)) is not None:
+                quote = ask.lead_in   # "I take it every 8 hours for 7 days. Can you remind me every time?"
+            schedule = None
+            if rep is not None:
+                due = due or reminder_rule.first_due(rep, local_now)
+                what = _bare(what) or _bare(ask.lead_in.removesuffix(ask.sentence)) or what
+                until = reminder_rule.end_of(rep, due or local_now, local_now, tz)
+                schedule = store.Schedule(repeat=rep.repeat, every_minutes=rep.every_minutes, until=until,
+                                          ends_on_done=rep.ends_on_done or None)
+            got = store.add(bank.path, what=what, quote=quote, due=due, tz=tz, made_by=store.CICADA,
+                            via="hook", harness=harness, session=session_id, mark=mark, now=local_now,
+                            schedule=schedule)
             if got.get("action") not in ("added", "filled", "unchanged"):
                 continue
             item = got["item"]
@@ -77,15 +92,122 @@ def file_from_prompt(memory_root, prompt: str, *, harness: str, session_id: str,
                 lines.append(f"- {item.id}: {item.what}. No time said, so nothing will alert: ask them when, then "
                              f"cicada_remind(move=\"{item.id}\", when=...).")
             else:
-                lines.append(f"- {item.id}: {item.what}, {store.local_when(item, tz)} ({tz}); Cicada's phone app "
-                             f"alerts. Say the time back. If they meant another time, cicada_remind(move=\"{item.id}\", "
-                             f"when=...).")
+                lines.append(f"- {item.id}: {item.what}, {store.local_when(item, tz)} ({tz}){schedule_words(item, tz)}; "
+                             f"Cicada's phone app alerts. Say the time back. If they meant another time, "
+                             f"cicada_remind(move=\"{item.id}\", when=...).")
+            if store.open_ended(item):
+                lines.append(f"  It repeats with no end said: ask them now how long it runs (a course's length, a "
+                             f"last day), then cicada_remind(move=\"{item.id}\", until=...).")
         if len(lines) == 1:
             return None
         filed.note = "\n".join(lines)
         return filed
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the prompt
         logger.warning(f"reminder hook: failed ({type(exc).__name__})")
+        return None
+
+
+def _bare(text: str) -> str:
+    """What to bring back without the schedule's words ("take it every 8 hours for 7 days" -> "take it")."""
+    words = reminder_rule.SCHEDULE_WORDS.sub(" ", text or "")
+    words = re.sub(r"\b(?:can|could|would)\s+you\s+remind\s+me\b|\bremind\s+me\b", " ", words, flags=re.I)
+    return re.sub(r"\s+", " ", words).strip(" ,.;:!?")[:200]
+
+
+def schedule_words(item, tz: str | None) -> str:
+    """``, then every 8 h until Tue 15 Dec 21:40`` (empty for a one-time reminder)."""
+    from api.services import reminders as store
+
+    if not item.repeat:
+        return ""
+    how = {"daily": "daily", "weekly": "weekly"}.get(item.repeat) or _gap(item.every_minutes or 0)
+    end = ""
+    if item.ends_on_done:
+        end = " until they say it's done"
+    elif (until := store.parse_when(item.until)) is not None:
+        end = " until " + until.astimezone(store.zone(item.tz or tz)).strftime("%a %d %b %H:%M").replace(" 0", " ")
+    elif item.count:
+        end = f", {item.count} times"
+    return f", then {how}{end}"
+
+
+def _gap(minutes: int) -> str:
+    if minutes % (24 * 60) == 0:
+        return f"every {minutes // (24 * 60)} days"
+    if minutes % 60 == 0:
+        return f"every {minutes // 60} h"
+    return f"every {minutes} min"
+
+
+#: Ruling 108 (3), amended 2026-12-15: where a due line was already said, per reminder and occurrence (outside the bank).
+SAID_FILE = "reminder-due-said.json"
+SAID_KEEP = 200
+
+
+_OPEN: dict[str, tuple[str, list]] = {}
+
+
+def _open_items(path: Path) -> list:
+    """The bank's open reminders, parsed again only when an item file changed (a stat walk per prompt, no parse)."""
+    from api.services import reminders as store
+
+    stamp = store.stamp(path)
+    hit = _OPEN.get(str(path))
+    if hit is None or hit[0] != stamp:
+        hit = (stamp, [r for r in store.list_items(path) if r.state == "open"])
+        _OPEN[str(path)] = hit
+    return hit[1]
+
+
+def due_line(memory_root, prompt: str, *, harness: str, session_id: str, now: datetime | None = None) -> str | None:
+    """One line for the reminders made in this harness that are due now or overdue and not marked done: the agent the
+    person is talking to can log it ("I took it at 22:25") and say the next time. Once per occurrence; the phone stays
+    the only alert, and this never starts a turn of its own. ``None`` when there is nothing to say. Never raises."""
+    try:
+        from api.services import bank_registry, hook_recall, handshake, runtime_layout
+        from api.services import reminders as store
+
+        if not harness or not prompt or not hook_recall.typed(prompt):
+            return None
+        bank = bank_registry.capture_bank(Path(memory_root))
+        if bank is None or not (bank.path / store.REMINDERS_DIR).is_dir():
+            return None
+        at = store._now(now)
+        due = []
+        for r in _open_items(bank.path):
+            when = store.parse_when(r.due)
+            if r.state != "open" or when is None or when > at or r.holder != store.CICADA or r.harness != harness:
+                continue
+            if r.via == "hook" and store.held_back(bank.path, r):
+                continue
+            due.append(r)
+        if not due:
+            return None
+        said_path = runtime_layout.cicada_home() / SAID_FILE
+        try:
+            said = json.loads(said_path.read_text()) if said_path.exists() else {}
+        except (OSError, ValueError):
+            said = {}
+        fresh = [r for r in due if said.get(f"{bank.path.name}/{r.id}") != r.due]
+        if not fresh:
+            return None
+        tz = handshake.local_timezone() or "UTC"
+        lines = [recall_text.INJECTION_PREFIX + " by Cicada's hook, not typed by them): a reminder they asked for is "
+                 "due and not marked done. Mention it once, briefly, only if it fits; if they say they did it, "
+                 "record when:"]
+        for r in fresh[:3]:
+            course = f" ({p})" if (p := store.progress(r)) else ""
+            lines.append(f"- {r.id}: {r.what}, due {store.local_when(r, tz)}{course}. "
+                         f"cicada_remind(close=\"{r.id}\", outcome=\"done\", at=<when they did it>)")
+            said[f"{bank.path.name}/{r.id}"] = r.due
+        said = dict(list(said.items())[-SAID_KEEP:])
+        said_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = said_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(said))
+        os.replace(tmp, said_path)
+        return "\n".join(lines)
+    except Exception as exc:  # noqa: BLE001 — K9: the class, never the prompt
+        logger.warning(f"reminder hook: due line failed ({type(exc).__name__})")
         return None
 
 

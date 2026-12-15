@@ -1225,12 +1225,14 @@ TOOLS = [
     {
         # G272 (ruling 108): a reminder the person asked for; `record` scope remotely; the harness is the author.
         "name": "cicada_remind",
-        "description": "The person asked to be reminded: record it, then say the time back. quote: their words. when: ISO time in their zone. close=<id>+outcome, or move=<id>+when.",
+        "description": "The person asked to be reminded: record it, then say the time back. quote: their words. when: ISO time in their zone. every: 8h (a course; ask how long it runs). close=<id>+outcome(+at: when done). move=<id>+when/until.",
         "inputSchema": {"type": "object", "properties": {
             "what": {"type": "string"}, "when": {"type": "string"}, "quote": {"type": "string"},
             "repeat": {"type": "string", "enum": ["daily", "weekly"]}, "held_by": {"type": "string"},
             "close": {"type": "string"}, "outcome": {"type": "string", "enum": ["done", "dropped"]},
-            "move": {"type": "string"}}},
+            "move": {"type": "string"}, "every": {"type": "string"}, "until": {"type": "string"},
+            "count": {"type": "integer"}, "anchor": {"type": "string", "enum": ["clock", "taken"]},
+            "ends_on_done": {"type": "boolean"}, "at": {"type": "string"}}},
     },
     {
         # G272: read-only, engine-free; the `reminders` scope remotely.
@@ -2026,7 +2028,10 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
     elif name == "cicada_remind":
         return mcp_tools.remind(_ctx(), arguments.get("what"), arguments.get("when"), arguments.get("quote"),
                                 arguments.get("repeat"), arguments.get("held_by"), arguments.get("close"),
-                                arguments.get("outcome"), arguments.get("move"))
+                                arguments.get("outcome"), arguments.get("move"), every=arguments.get("every"),
+                                until=arguments.get("until"), count=arguments.get("count"),
+                                anchor=arguments.get("anchor"), ends_on_done=arguments.get("ends_on_done"),
+                                at=arguments.get("at"))
     elif name == "cicada_reminders":
         return mcp_tools.reminders_today(_ctx(), arguments.get("include"), arguments.get("you"))
     elif name == "cicada_backlog":

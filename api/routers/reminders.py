@@ -67,6 +67,16 @@ class ReminderModel(CamelModel):
     session: str | None = None
     closed_at: str | None = None
     updated_at: str | None = None
+    #: The schedule (ruling 108, amended 2026-12-15): an interval, its end, its count, which clock the next follows.
+    every_minutes: int | None = None
+    until: str | None = None
+    count: int | None = None
+    done_count: int = 0
+    anchor: str | None = None
+    ends_on_done: bool = False
+    last_done_at: str | None = None
+    #: The next occurrences within 48 h (at most 8), for the phone to schedule ahead; empty when it does not alert.
+    upcoming: list[str] = []
 
 
 class NoticedModel(CamelModel):
@@ -83,18 +93,26 @@ class ReminderListResponse(CamelModel):
     tz: str
 
 
+class DoneRequest(CamelModel):
+    at: str | None = Field(None, max_length=64, description="When it was really done, ISO 8601 with its offset.")
+
+
 class LaterRequest(CamelModel):
     due: str = Field(..., max_length=64, description="The new time, ISO 8601 with its offset.")
 
 
 def _model(item: reminders.Reminder, held: bool) -> ReminderModel:
-    alerts = (item.state == "open" and item.due is not None and item.holder == reminders.CICADA and not held)
     due = reminders.next_alert(item, _now()) if item.state == "open" else item.due
+    # A schedule past its end has no next time: listed, never alerted.
+    alerts = (item.state == "open" and due is not None and item.holder == reminders.CICADA and not held)
     return ReminderModel(id=item.id, what=item.what, quote=item.quote, due=due, state=item.state,
                          repeat=item.repeat, holder=item.holder, alerts=alerts, held_back=held, via=item.via,
                          asked_in=agent_name.label(item.harness) if item.via != "app" else "Cicada",
                          asked_at=item.created_at or None, session=item.session, closed_at=item.closed_at,
-                         updated_at=item.updated_at or None)
+                         updated_at=item.updated_at or None, every_minutes=item.every_minutes, until=item.until,
+                         count=item.count, done_count=item.done_count, anchor=reminders.anchor_of(item) if item.repeat
+                         else None, ends_on_done=item.ends_on_done, last_done_at=item.last_done_at,
+                         upcoming=reminders.upcoming(item, _now()) if alerts else [])
 
 
 def _etag(memory_path) -> str:
@@ -170,9 +188,13 @@ async def _write(memory_path, call, action: str) -> ReminderModel:
 
 @router.post("/reminders/{item_id}/done", response_model=ReminderModel)
 @_admitted
-async def done_reminder(item_id: str, settings: Settings = Depends(get_settings)):
+async def done_reminder(item_id: str, body: DoneRequest | None = None, settings: Settings = Depends(get_settings)):
     mp = settings.memory_path
-    return await _write(mp, lambda: reminders.close(mp, item_id, outcome="done", by=reminders.USER, now=_now()), "done")
+    done_at = reminders.parse_when(body.at) if body is not None and body.at else None
+    if body is not None and body.at and done_at is None:
+        raise HTTPException(422, "at is an ISO 8601 time")
+    return await _write(mp, lambda: reminders.close(mp, item_id, outcome="done", by=reminders.USER, now=_now(),
+                                                    done_at=done_at), "done")
 
 
 @router.post("/reminders/{item_id}/drop", response_model=ReminderModel)
