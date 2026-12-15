@@ -65,7 +65,7 @@ from typing import Iterable
 
 from loguru import logger
 
-from api.services import oslock
+from api.services import oslock, private_store
 from api.services import episode_scrub, people_directory
 
 #: The claim predicate a number lands under: the one `contacts_local.FACT_PREDICATES` already names for a card's fact.
@@ -308,11 +308,11 @@ def bank_token_ids(memory_path: Path) -> set[str]:
                         claims_in(text)
             except OSError:
                 continue
-    episodes = memory_path / "episodes"
+    episodes = private_store.folder(memory_path)
     if episodes.is_dir():
-        for file in episodes.iterdir():
+        for file in (Path(e.path) for e in private_store.scandir(episodes)):
             try:
-                text = file.read_text(encoding="utf-8", errors="ignore") if file.is_file() else ""
+                text = private_store.read_text(file, errors="ignore") if file.is_file() else ""
             except OSError:
                 continue
             if "[number:" not in text or not text.startswith("---"):
@@ -495,8 +495,9 @@ def discard_unused(bank, tid: str) -> None:
         if root is not None:
             for sub in ("entities", "episodes"):
                 folder = root / sub
-                if folder.is_dir() and any(needle in f.read_text(encoding="utf-8", errors="ignore")
-                                           for f in folder.iterdir() if f.is_file()):
+                if folder.is_dir() and any(needle in private_store.read_text(f, errors="ignore")
+                                           for f in map(Path, (e.path for e in private_store.scandir(folder)))
+                                           if f.is_file()):
                     return
             pending = root / "pending_entities.jsonl"
             if pending.is_file() and needle in pending.read_text(encoding="utf-8", errors="ignore"):

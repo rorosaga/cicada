@@ -84,7 +84,7 @@ from urllib.parse import urlparse
 
 from loguru import logger
 
-from api.services import agent_name, oslock
+from api.services import agent_name, oslock, private_store
 from api.services import (bank_index, episode_scrub, evidence, fact_sources, markdown_parser, page_lock,
                           people_directory)
 from api.services.claims import Claim, MalformedClaimsBlockError, parse_claims, write_claims
@@ -1404,7 +1404,7 @@ def write_profile_episode(memory_path: Path, *, entity_id: str, name: str, url: 
     lines = [f"assistant: {summary or f'Read the LinkedIn profile of {name}.'}"]
     if quotes:
         lines += ["", f"attachment [linkedin.com]: as {label} read it", *(f"> {q}" for q in quotes)]
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     episode_id = episode_ids.next_episode_id(episodes_dir, datetime.now().strftime("%Y-%m-%d"))
     frontmatter = {

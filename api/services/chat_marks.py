@@ -29,6 +29,7 @@ import re
 import secrets
 import shlex
 from pathlib import Path
+from api.services import private_store
 
 MARK_CHARS = 100
 MIN_CHARS = 30
@@ -168,7 +169,7 @@ def backfill(memory_path: Path, *, transcript_root: Path | None = None, commit: 
     missing = 0
     try:
         with write_admission.admitted(memory_path):
-            for path in sorted((memory_path / "episodes").glob("ep_*.md")):
+            for path in sorted(private_store.paths(private_store.folder(memory_path), "ep_*.md")):
                 try:
                     parsed = markdown_parser.parse(path, ledger=False)
                 except Exception:  # noqa: BLE001
@@ -199,7 +200,7 @@ def backfill(memory_path: Path, *, transcript_root: Path | None = None, commit: 
                         continue
                     fm2 = transcript_capture.with_meta(dict(fresh.frontmatter), meta)   # the sidecar stays last
                     markdown_parser.write(path, fm2, fresh.body)
-                marked.append(f"episodes/{path.name}")
+                marked.append(private_store.rel(path.stem))
             if commit and marked:
                 from api.services import git_service
                 from api.services.chat_follow import commit as commit_paths

@@ -34,7 +34,7 @@ from api.services.telegram_capture import (
     ensure_webhook_secret,
     ingest_telegram_update,
 )
-from api.services import turn_capture as turn_capture_mod
+from api.services import turn_capture as turn_capture_mod, private_store
 from api.services.transcript_capture import capture_posted, capture_transcript
 from api.services import reminder_hook
 from api.services import sensitive_titles
@@ -832,7 +832,7 @@ async def capture_note(req: NoteCaptureRequest, request: Request, settings: Sett
             turns=[episode_staging.Turn(text=req.text, speaker="user", ts=instant)], writer="note",
             extra={"note_kind": "voice"} if req.kind == "voice" else {})
         result = await asyncio.to_thread(
-            lambda: episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name))
+            lambda: episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name))
         status = "created" if result.created else ("updated" if result.updated else "unchanged")
         return 200, {"status": status, "episodeId": result.episode_ids.get(draft.source_id)}
 
@@ -915,7 +915,7 @@ async def capture_file(
 
         def write():
             capture_files.keep(memory_path, data, accepted)   # the bytes first: an episode never names a missing file
-            return episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name)
+            return episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name)
 
         result = await asyncio.to_thread(write)
         status = "created" if result.created else ("updated" if result.updated else "unchanged")
@@ -942,7 +942,7 @@ async def capture_file(
             capture_files.keep(memory_path, data, accepted)   # the bytes first: an episode never names a missing file
             if preview_bytes is not None:
                 saved_images.keep_preview(memory_path, accepted.sha256, preview_bytes)
-            return episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name)
+            return episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name)
 
         result = await asyncio.to_thread(write)
         status = "created" if result.created else ("updated" if result.updated else "unchanged")
@@ -995,10 +995,10 @@ async def my_captures(request: Request, settings: Settings = Depends(get_setting
     device = getattr(request.state, "device", None)
     if device is None:
         raise HTTPException(status_code=400, detail="Only a device's own token has captures to list.")
-    episodes_dir = Path(settings.memory_path) / "episodes"
+    episodes_dir = private_store.folder(settings.memory_path)
 
     def scan() -> list[dict]:
-        files = sorted(episodes_dir.glob("ep_*.md"), key=lambda p: p.name, reverse=True)[:MINE_SCAN]
+        files = sorted(private_store.paths(episodes_dir, "ep_*.md"), key=lambda p: p.name, reverse=True)[:MINE_SCAN]
         mine: list[dict] = []
         for path in files:
             try:
@@ -1090,7 +1090,7 @@ async def my_capture(episode_id: str, request: Request, settings: Settings = Dep
         if not fm or fm.get("device") != device.id or fm.get("deleted"):
             return None
         try:
-            body = markdown_parser.parse(memory_path / "episodes" / f"{episode_id}.md", ledger=False).body or ""
+            body = markdown_parser.parse(private_store.path(memory_path, episode_id), ledger=False).body or ""
         except Exception:  # noqa: BLE001 - the header alone still answers
             body = ""
         records = saved_why.records_of(fm)

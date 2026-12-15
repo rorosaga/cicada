@@ -39,6 +39,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from loguru import logger
+from api.services import private_store
 
 #: The chat's bounds — what the app may send and what a turn hands the model.
 MAX_MESSAGE = 2000
@@ -455,6 +456,6 @@ def record(memory_path: Path, session_id: str, turns: list, phone_device_id: str
         # A paired phone's chat says so (phone parity slice 4): `via` and its device, ids only.
         extra={"session_id": sid, **({"via": "phone", "device": phone_device_id} if phone_device_id else {})},
         queue_for_sleep=True, writer="companion_app")
-    result = episode_staging.stage([draft], Path(memory_path) / "episodes", bank=Path(memory_path).name)
+    result = episode_staging.stage([draft], private_store.folder(Path(memory_path)), bank=Path(memory_path).name)
     status = "created" if result.created else "updated" if result.updated else "unchanged"
     return {"status": status, "episodeId": result.episode_ids.get(draft.source_id)}
