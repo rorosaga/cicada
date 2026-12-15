@@ -35,6 +35,7 @@ import re
 from pathlib import Path
 from urllib import robotparser
 from urllib.parse import urlsplit, urlunsplit
+from api.services import private_store
 
 PLAN_V = 1
 #: A visit never loads more pages of one site than this (the landing page included).
@@ -200,7 +201,7 @@ def saved_because(memory_path: Path, episode_id: str | None) -> str | None:
 
     if not episode_id or not re.fullmatch(r"ep_[0-9A-Za-z_-]{1,80}", str(episode_id)):
         return None
-    path = Path(memory_path) / "episodes" / f"{episode_id}.md"
+    path = private_store.path(Path(memory_path), episode_id)
     try:
         body = markdown_parser.parse(path).body
     except Exception:  # noqa: BLE001

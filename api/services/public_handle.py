@@ -44,6 +44,7 @@ from datetime import date
 from pathlib import Path
 
 from api.services import agent_name
+from api.services import private_store
 from api.services import name_guard, pair_evidence, person_leads
 
 #: Chats and the person's address book: a name said here (outside a link) is someone from their life.
@@ -422,7 +423,7 @@ def settle(memory_path: Path, item_id: str, *, ref: str, quote: str, checker: st
         claims.append(claim)
         markdown_parser.write(entity_path, page.frontmatter, write_claims(page.body, claims))
     except BaseException:
-        (memory_path / "episodes" / f"{episode_id}.md").unlink(missing_ok=True)
+        private_store.unlink(private_store.path(memory_path, episode_id), missing_ok=True)
         bank_index.invalidate(memory_path)
         raise
     settled_dir = memory_path / "inbox" / web_settle.SETTLED_DIR
@@ -442,9 +443,9 @@ def settle(memory_path: Path, item_id: str, *, ref: str, quote: str, checker: st
     item_path.unlink()
     bank_index.invalidate(memory_path)
     trigger = "sleep/web-check" if origin == "sleep" else f"mcp/{checker or 'agent'}"
-    paths = [f"episodes/{episode_id}.md", f"entities/{pair.named_id}.md", f"inbox/{item_id}.md",
+    paths = [private_store.rel(episode_id), f"entities/{pair.named_id}.md", f"inbox/{item_id}.md",
              f"inbox/{web_settle.SETTLED_DIR}/{item_id}.md"]
-    lines = [f"episodes/{episode_id}.md: created (source: {item_id}, trigger: {trigger})",
+    lines = [f"{private_store.rel(episode_id)}: created (source: {item_id}, trigger: {trigger})",
              f"entities/{pair.named_id}.md: updated (source: {episode_id}, trigger: {trigger})",
              f"inbox/{item_id}.md: settled (source: {episode_id}, trigger: {trigger})"]
     return web_settle.Settled(item_id=item_id, entity_id=pair.named_id, claim_id=claim.id, episode_id=episode_id,

@@ -61,6 +61,7 @@ from typing import Awaitable, Callable
 from loguru import logger
 
 from api.services import oslock
+from api.services import private_store
 from api.services import bank_index, episode_ids, episode_scrub, fact_sources, git_service, markdown_parser, \
     page_lock, reading_hosts
 from api.services import write_trace
@@ -840,7 +841,7 @@ def _write_episode(memory_path: Path, *, entity_id: str, name: str, ref: str, pr
                      and (f.frontmatter or {}).get("source") == ORIGIN), None)
     if existing:
         return existing
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     episode_id = episode_ids.next_episode_id(episodes_dir, captured)
     frontmatter = {
@@ -973,7 +974,7 @@ def apply(memory_path: Path, *, entity_id: str, ref: str, predicate: str | None,
                 captured=captured, quotes=obs.quotes, summary=obs.summary, checker_kind=checker_kind,
                 session_frontmatter=session_frontmatter, via=via)
             result.episode_id = episode_id
-            ep_rel = f"episodes/{episode_id}.md"
+            ep_rel = private_store.rel(episode_id)
             result.created.append(ep_rel)
             result.paths.append(ep_rel)
             result.lines.append(f"{ep_rel}: created (trigger: {trigger})")

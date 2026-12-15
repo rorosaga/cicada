@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 from loguru import logger
 
 from api.services import claim_expiry, inbox_generator, markdown_parser, owner_identity, telemetry
+from api.services import private_store
 from api.services import write_trace
 from api.services import evidence as evidence_mod
 from api.services import page_lock
@@ -766,7 +767,7 @@ def write_note_episode(memory_path: Path, text: str, *, origin: str, title: str,
         original_date=episode_ids.id_day(now),   # ruling 34: the local day, whatever zone `now` carries
         source="companion_app", origin=origin, turns=[episode_staging.Turn(text=text, speaker="user", ts=instant)],
         queue_for_sleep=False, processed_by="user", writer="companion_app")
-    result = episode_staging.stage([draft], Path(memory_path) / "episodes", bank=Path(memory_path).name)
+    result = episode_staging.stage([draft], private_store.folder(Path(memory_path)), bank=Path(memory_path).name)
     return result.episode_ids[draft.source_id]
 
 
