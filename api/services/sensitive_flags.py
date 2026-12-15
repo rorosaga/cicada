@@ -43,6 +43,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import (authorship, bank_index, episode_ids, episode_scrub, evidence, markdown_parser, sensitive_purge,
                           sensitive_text, sensitive_titles)
 from api.services.sensitive_text import HELD_MARK, REMOVED_MARK, Hit
@@ -723,7 +724,7 @@ def commit_message(report: Report, day: date) -> str:
 
 def _episode_path(memory_path: Path, episode_id: str) -> Path | None:
     path = evidence.source_path(Path(memory_path), episode_id)
-    return path if path is not None and Path(path).is_file() else None
+    return path if path is not None and private_store.exists(path) else None
 
 
 class RemovalRefused(RuntimeError):
@@ -858,7 +859,7 @@ def remove_episode(memory_path: Path, episode_id: str, touched: list[str] | None
     for echo in reach.echoes:
         if _take_out_echoes(echo, travelling, at):
             written.append(echo.relative_to(memory_path).as_posix())
-    with episode_ids.episode_lock(memory_path / "episodes"):
+    with episode_ids.episode_lock(private_store.folder(memory_path)):
         parsed = markdown_parser.parse(path)
         fm = dict(parsed.frontmatter)
         hits = hits_of(fm, parsed.body)

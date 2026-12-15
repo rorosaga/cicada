@@ -44,6 +44,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
+
 #: What a masked turn says in place of its words.
 MARK = "[a turn about something the person deleted]"
 #: A name held by more than this many other conversations is too common to tombstone (ruling 98 (C); G235's bound).
@@ -504,10 +506,10 @@ def sweep(memory_path: Path, *, exclude=(), episodes: list[str] | None = None) -
         targets = [e for e in episodes if e not in skip]
     done: list[str] = []
     for stem in targets:
-        path = memory_path / "episodes" / f"{stem}.md"
+        path = private_store.path(memory_path, stem)
         try:
             with episode_ids.episode_lock(path.parent):
-                if not path.is_file():
+                if not private_store.exists(path):
                     continue
                 parsed = markdown_parser.parse(path)
                 fm = dict(parsed.frontmatter)
@@ -524,7 +526,7 @@ def sweep(memory_path: Path, *, exclude=(), episodes: list[str] | None = None) -
                 if title_hit:
                     fm["title"] = MARK
                 markdown_parser.write(path, fm, body)
-            done.append(f"episodes/{stem}.md")
+            done.append(private_store.rel(stem))
         except Exception as exc:  # noqa: BLE001 - one conversation never stops the rest
             logger.warning(f"Tombstone sweep skipped a conversation: {type(exc).__name__}")
     if done:

@@ -30,6 +30,7 @@ from typing import Callable, Iterable
 
 from loguru import logger
 
+from api.services import private_store
 from api.services.transcript_extract import CLAUDE_HARNESS_TAGS, CODE_OMITTED, CODEX_HARNESS_TAGS
 
 TITLE_MAX = 72
@@ -223,9 +224,9 @@ def survey(memory_path) -> Survey:
             dirty = git_service.dirty_paths_sync(memory_path, "episodes")
         except git_service.GitError:
             dirty = frozenset()
-    for path in sorted((memory_path / "episodes").glob("ep_*.md")):
+    for path in private_store.paths(private_store.folder(memory_path), "ep_*.md"):
         try:
-            raw = path.read_bytes()
+            raw = private_store.read_bytes(path)
             parsed = markdown_parser.parse(path)
         except Exception:  # noqa: BLE001 — a malformed episode is skipped, never fatal
             continue
@@ -239,7 +240,7 @@ def survey(memory_path) -> Survey:
         harness = str(fm.get("harness") or fm.get("source") or "")
         texts = user_texts_from_body(parsed.body, fm)
         new = title_for(texts, harness)   # never a tag, so always a change
-        if f"episodes/{path.name}" in dirty:
+        if private_store.rel(path.stem) in dirty:
             result.dirty += 1
             continue
         result.would_retitle += 1
@@ -257,7 +258,7 @@ def apply(memory_path, *, sleep_running: Callable[[], bool]) -> Survey:
     from api.services import episode_ids, git_service, markdown_parser, page_lock, write_admission
 
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     written: list[tuple[Path, bytes, bytes]] = []   # (path, as surveyed, as rewritten)
     with write_admission.admitted(memory_path, refuse=lambda: SleepRunning("Sleep is holding this bank's pages")):
         if sleep_running():
@@ -267,7 +268,7 @@ def apply(memory_path, *, sleep_running: Callable[[], bool]) -> Survey:
             try:
                 for path, (surveyed, title) in result._todo.items():
                     with episode_ids.episode_lock(episodes_dir):
-                        if path.read_bytes() != surveyed:  # captured again since the survey
+                        if private_store.read_bytes(path) != surveyed:  # captured again since the survey
                             result.dirty += 1
                             result.would_retitle -= 1
                             continue
@@ -275,8 +276,8 @@ def apply(memory_path, *, sleep_running: Callable[[], bool]) -> Survey:
                         fm = dict(parsed.frontmatter)
                         fm["title"] = title
                         markdown_parser.write(path, fm, parsed.body)
-                        written.append((path, surveyed, path.read_bytes()))
-                rels = [f"episodes/{p.name}" for p, _, _ in written]
+                        written.append((path, surveyed, private_store.read_bytes(path)))
+                rels = [private_store.rel(p.stem) for p, _, _ in written]
                 if rels and (memory_path / ".git").exists():
                     message = git_service.build_commit_message(
                         f"Episode titles: {len(rels)} episode(s) named by the person's words, not a wrapper tag",
@@ -300,17 +301,17 @@ def _restore(memory_path: Path, written: list[tuple[Path, bytes, bytes]]) -> Non
     episode written again since (a capture) is left to its writer."""
     from api.services import episode_ids, git_service, markdown_parser
 
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     if written and (memory_path / ".git").exists():
         try:   # the surveyed files were clean, so their index entry is HEAD's
-            rels = [f"episodes/{p.name}" for p, _, _ in written]
+            rels = [private_store.rel(p.stem) for p, _, _ in written]
             git_service.run_git_write_sync(memory_path, "reset", "-q", "--", *rels)
         except Exception as exc:  # noqa: BLE001 — restore the files regardless
             logger.warning(f"episode retitle: could not unstage ({type(exc).__name__})")
     for path, before, after in reversed(written):
         try:
             with episode_ids.episode_lock(episodes_dir):
-                if path.read_bytes() == after:
+                if private_store.read_bytes(path) == after:
                     markdown_parser._replace(path, before)
         except Exception as exc:  # noqa: BLE001 — restore the rest; the original error is what is raised
             logger.warning(f"episode retitle: could not restore one episode ({type(exc).__name__})")

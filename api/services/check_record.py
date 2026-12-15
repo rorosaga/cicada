@@ -21,6 +21,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+from api.services import private_store
 from api.services import agent_name
 from api.services import bank_index, episode_ids, episode_scrub, markdown_parser, reading_hosts
 
@@ -87,7 +88,7 @@ def record(
                        if f.frontmatter.get("content_hash") == content_hash and f.frontmatter.get("source") == SOURCE),
                       None)
     if episode_id is None:
-        episodes_dir = memory_path / "episodes"
+        episodes_dir = private_store.folder(memory_path)
         episodes_dir.mkdir(parents=True, exist_ok=True)
         episode_id = episode_ids.next_episode_id(episodes_dir, datetime.now().strftime("%Y-%m-%d"))
         frontmatter = {
@@ -125,7 +126,7 @@ def record(
         row["via"] = via_clean
     item_rel = f"inbox/{item_id}.md"
     append_check(memory_path / item_rel, row)
-    return {"episode_id": episode_id, "paths": [f"episodes/{episode_id}.md", item_rel]}
+    return {"episode_id": episode_id, "paths": [private_store.rel(episode_id), item_rel]}
 
 
 def append_check(path: Path, row: dict) -> None:

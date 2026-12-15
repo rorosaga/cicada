@@ -24,6 +24,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from api.services import private_store
 from api.services import bank_index
 
 #: Episode ``source`` values that carry facts but no time: the date they hold is the summary's, not a mention's.
@@ -167,7 +168,7 @@ def untimed_ids(memory_path: Path | str | None) -> frozenset[str]:
     # Remembered per state of the folder (speed 2026-10-29: the inbox asked once per load, ~75 ms over 8.5k episodes);
     # the fingerprint and the listing below share one scan.
     with bank_index.shared_scans():
-        stamp = bank_index.dir_fingerprint(mp / "episodes")
+        stamp = bank_index.dir_fingerprint(private_store.folder(mp))
         hit = _UNTIMED.get(str(mp))
         if hit is not None and hit[0] == stamp:
             return hit[1]
@@ -265,7 +266,7 @@ def _source_of(path: Path) -> dict | None:
     ``None`` when it cannot be read."""
     found: dict = {}
     try:
-        with open(path, encoding="utf-8") as fh:
+        with private_store.open_text(path) as fh:
             if fh.readline().rstrip("\r\n") != "---":
                 return found
             for line in fh:
@@ -289,10 +290,10 @@ def untimed_among(memory_path: Path | str | None, ids) -> frozenset[str]:
     full scan, which also matches episodes by their ``id:`` field."""
     if memory_path is None:
         return frozenset()
-    episodes = Path(memory_path) / "episodes"
+    episodes = private_store.folder(Path(memory_path))
     wanted = sorted({str(i) for i in ids or () if i})
     try:
-        present = set(os.listdir(episodes))   # one listing, not a stat per episode
+        present = set(private_store.names(episodes, "*"))   # one listing, not a stat per episode
     except OSError:
         return frozenset()
     paths = []

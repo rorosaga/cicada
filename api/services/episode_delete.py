@@ -22,6 +22,7 @@ import logging
 from datetime import date
 from pathlib import Path
 
+from api.services import private_store
 from api.services import episode_ids, markdown_parser
 
 logger = logging.getLogger(__name__)
@@ -69,14 +70,13 @@ def emptied(fm: dict, *, at: str, by: str) -> dict:
 
 
 def _paths(memory_path: Path, ids: list[str]) -> list[Path]:
-    episodes = memory_path / "episodes"
     out = []
     for raw in dict.fromkeys(ids):
         stem = str(raw or "").strip()
         if not stem or "/" in stem or "\\" in stem or stem.startswith("."):
             continue
-        path = episodes / f"{stem}.md"
-        if path.is_file():
+        path = private_store.path(memory_path, stem)
+        if private_store.exists(path):
             out.append(path)
     return out
 
@@ -104,7 +104,7 @@ def delete(memory_path: Path, ids: list[str], *, by: str = "person", before=None
         except sensitive_flags.RemovalRefused as exc:
             raise DeleteRefused(str(exc)) from exc
         at = episode_ids.utc_now_iso()
-        with episode_ids.episode_lock(memory_path / "episodes"):
+        with episode_ids.episode_lock(private_store.folder(memory_path)):
             for path in targets:
                 fm = dict(markdown_parser.parse(path).frontmatter)
                 if fm.get("processed") and not window_join.never_read(fm):

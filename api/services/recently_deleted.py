@@ -23,6 +23,7 @@ import secrets
 import subprocess
 import tempfile
 import threading
+from api.services import private_store
 from api.services import episode_ids, sensitive_titles
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -97,8 +98,8 @@ def _about(memory_path: Path, episodes: list[str]) -> dict:
     from api.services import markdown_parser
 
     for eid in episodes:
-        path = Path(memory_path) / "episodes" / f"{eid}.md"
-        if path.is_file():
+        path = private_store.path(Path(memory_path), eid)
+        if private_store.exists(path):
             fm = markdown_parser.header(path)[0]
             return {"title": sensitive_titles.title_shown(str(fm.get("title") or ""), fm)[:200], "day": str(fm.get("timestamp") or eid[3:13])[:10],
                     "source": str(fm.get("source") or "")}
@@ -174,7 +175,7 @@ def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "p
     from api.services import delete_tombstone, episode_delete, episode_forget
 
     memory_path = Path(memory_path)
-    eps = [e for e in dict.fromkeys(episodes) if (memory_path / "episodes" / f"{e}.md").is_file()]
+    eps = [e for e in dict.fromkeys(episodes) if private_store.exists(private_store.path(memory_path, e))]
     about = _about(memory_path, eps)
     entry_id = entry_id or f"rd_{secrets.token_hex(6)}"
     plan = episode_forget.plan(memory_path, eps) if forget else None
@@ -185,7 +186,7 @@ def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "p
         delete_tombstone.add(memory_path, entry_id, names=_tombstone_names(memory_path, plan.pages, eps),
                              ids=[*eps, *plan.pages])
     out = episode_delete.delete(memory_path, eps, by=by)
-    commits = [c for c in dict.fromkeys(_last_commit(memory_path, DELETE_TRIGGER, f"episodes/{e}.md") for e in eps) if c]
+    commits = [c for c in dict.fromkeys(_last_commit(memory_path, DELETE_TRIGGER, private_store.rel(e)) for e in eps) if c]
     if plan is not None:
         forgotten = episode_forget.apply(memory_path, plan)
         paths = forgotten.pop("paths", [])
@@ -230,8 +231,8 @@ def request(memory_path: Path, episodes: list[str], *, forget: bool, by: str) ->
     for e in dict.fromkeys(episodes):
         if not EPISODE_STEM.fullmatch(str(e or "")):  # an agent names them: one file name in episodes/, never a path
             continue
-        path = memory_path / "episodes" / f"{e}.md"
-        if path.is_file() and not episode_delete.is_deleted(markdown_parser.header(path)[0]):
+        path = private_store.path(memory_path, e)
+        if private_store.exists(path) and not episode_delete.is_deleted(markdown_parser.header(path)[0]):
             eps.append(e)
     if not eps:
         return {"requested": 0}
@@ -341,13 +342,13 @@ def restore(memory_path: Path, entry_id: str) -> dict:
             for rel in _changed(memory_path, sha):
                 if rel not in files:
                     path = memory_path / rel
-                    files[rel] = path.read_bytes() if path.is_file() else None
+                    files[rel] = private_store.read_bytes(path) if private_store.exists(path) else None
                 files[rel] = _merge(files[rel], _show(memory_path, f"{sha}:{rel}"), _show(memory_path, f"{sha}^:{rel}"))
         for rel, data in files.items():
             path = memory_path / rel
             settle_guard.writing(path)
             if data is None:
-                path.unlink(missing_ok=True)
+                private_store.unlink(path, missing_ok=True)
             else:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 markdown_parser._replace(path, data)  # noqa: SLF001 - the atomic writer
