@@ -1534,6 +1534,29 @@ same way.
   process holds no list yet (warming up after a restart) or the one it named changed, `deadline` when the primer or the
   registry write took the budget before the list was asked. The note sent late keeps the registry write's status: 36 of
   the 37 late live starts after #1430 said `registry: none`, which hid where they were held up.
+- **Where a note's time goes, and nothing that walks the pages inside it (G274, brief start_latency, 2026-12-15).**
+  Every live start took over 300 ms, most ran to the full 800, and during a Sleep 38% of prompt notes timed out. Each
+  `hook_recall` ledger row now carries a stage clock: whole milliseconds per stage (`queue`, `bank`, `primer`,
+  `registry`, `kept`, `walk`, `reading`, `continues`; a prompt's `rule` and `note`), the stage a late note was held in
+  (`late_in`) and its thread's CPU (`cpu_ms`). Wall time far above that CPU means the thread was waiting its turn, not
+  doing a slow step. Numbers and stage names only. On a copy of the owner's memory and settings it showed the time
+  in the reading sentence. With agent reading on, the queue's count judged all 6,182 saved pages again on every
+  request (~600 ms with every page already parsed), and the tracked sources due listed the 15,000-page folder twice
+  (~70 ms). A caller with a budget now reads the derived count the background run kept
+  (`reading_queue._derived_kept`) and never walks for it. The person's own asks are still counted live, from a link
+  index read once until its file changes. A count older than a minute, or one from before an agent recorded a read, is
+  counted again after the answer. A change of the person's sites is counted at once, as before. The sources due are
+  kept the same way (`hook_recall.KEPT_REFRESH`, recounted at once when the person's switches change). Starts that
+  arrive together share one walk of the session list (`fresh_flight`), and the recall process readies a start
+  (primers, session list, then the counts) before it walks the search index. Before and after, on that copy under a
+  real load (Python processes reading the
+  pages, a writer editing pages, adding conversations and committing every 15 s): a quiet start 728 → 55 ms (p50);
+  under load ~50, 743 → 95 ms (p90 900 → 255); prompts timed out 8 → 1 of 16; six starts at once 840 → 600 ms, with
+  none sent unfinished (20 of 24 before). A CPU load alone (load 33, nothing writing) did not slow a start: the
+  machine favours a thread that waited. Still open: in the first ~15 s after a restart the session walk takes 500-700
+  ms on ~150 ms of CPU. On the copy that is a freshly cloned folder the disk has not read yet; a handoff of the
+  interpreter lock every 1 ms and a warm-up that waits for answers did not change it, so neither shipped. The live
+  ledger's `walk` against `cpu_ms` says whether a real restart waits the same way.
 - **A rule learned while a session runs is said to it once (G274 goal 2, 2026-12-11).** A note an agent writes in one
   conversation reached no session already running: the person said the same rule again eight minutes later. When a note
   that may hold a rule is captured (`agent_memory_notes.ingest`, written within the hour, its line new), its one line is

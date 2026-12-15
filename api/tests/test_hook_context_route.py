@@ -210,7 +210,13 @@ def test_one_ledger_row_per_firing_ids_and_enums_only_filed_beside_reads(client,
     assert len(rows) == 2
     first = rows[0]
     assert set(first.refs) == {"harness", "event", "reason", "injected", "entity_ids", "inbox", "tokens",
-                               "latency", "model", "continuity", "rendering", "registry"}   # G110: enums only
+                               "latency", "model", "continuity", "rendering", "registry",   # G110: enums only
+                               "stages", "late_in", "cpu_ms"}   # the stage clock: numbers and stage names only
+    for row in rows:
+        assert set(row.refs["stages"]) <= set(hook_recall.STAGES) and "queue" in row.refs["stages"]
+        assert all(type(v) is int and v >= 0 for v in row.refs["stages"].values())
+        assert row.refs["late_in"] is None and type(row.refs["cpu_ms"]) is int
+    assert {"primer", "registry"} <= set(rows[1].refs["stages"]), "a start times its primer and its registry write"
     assert first.refs["entity_ids"] == ["alpha-project"] and first.refs["model"] == "claude-example-1"
     assert rows[1].refs["model"] is None, "only an id-shaped model string is kept"
     assert first.stage == "hook_recall" and first.billing == "free" and first.connection is None

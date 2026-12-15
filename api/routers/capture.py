@@ -581,7 +581,8 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
         if result.rule:
             hook_recall.RULES_TOLD.remember(req.session_id, result.rule)
     latency_ms = int((time.perf_counter() - started) * 1000)
-    hook_recall.record(req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank)
+    hook_recall.record(req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank,
+                       ready=ready)
     if bank and result.injected:
         # The Writer shadow (`lazy_articles`): a page the hook put in a prompt, its own column (ids only).
         from api.services import lazy_articles

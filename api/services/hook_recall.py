@@ -29,6 +29,7 @@ Rails:
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import threading
 import time
@@ -189,17 +190,54 @@ class Ready:
     costs only itself. Live on 2026-12-07, 17 of 20 long messages timed out and sent nothing, though on a copy of the bank
     their pages took ~50 ms of a 4,000-character message's note and the unread leg ~150."""
 
-    __slots__ = ("note", "bank", "registry")
+    __slots__ = ("note", "bank", "registry", "stages", "at", "cpu_ms", "_arrived", "_cpu0")
 
     def __init__(self) -> None:
         self.note: Injection | None = None
         self.bank: str | None = None
         #: A session start's registry write, once it is done: the ledger row of a note sent late still says how it went.
         self.registry: str | None = None
+        #: Where the time went (2026-12-15, brief start_latency): milliseconds per finished stage (:data:`STAGES`), the
+        #: stage still running when the row was written (``at``: the one a late note was held up in), and the CPU the
+        #: note's own thread used. Wall time far above that CPU is a thread waiting for its turn (the machine or this
+        #: process's other threads), not a slow step. Numbers and enums only.
+        self.stages: dict[str, int] = {}
+        self.at: str | None = None
+        self.cpu_ms: int | None = None
+        self._arrived = time.perf_counter()
+        self._cpu0: float | None = None
+
+    def begun(self) -> None:
+        """The note's thread has started: the wait before it is the ``queue`` stage."""
+        self.stages["queue"] = int((time.perf_counter() - self._arrived) * 1000)
+        self._cpu0 = time.thread_time()
+
+    @contextlib.contextmanager
+    def stage(self, name: str):
+        self.at = name
+        t = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.stages[name] = self.stages.get(name, 0) + int((time.perf_counter() - t) * 1000)
+            if self._cpu0 is not None:
+                self.cpu_ms = int((time.thread_time() - self._cpu0) * 1000)
+            self.at = None
 
 
 #: The request's :class:`Ready`, set by :func:`respond` for the note's own thread.
 _READY: contextvars.ContextVar[Ready | None] = contextvars.ContextVar("hook_recall_ready", default=None)
+
+
+#: The stages a note's time is told in (the ledger keeps only these names). ``queue``: from the request's arrival to its
+#: thread's start; ``bank``: which bank answers; the rest are the start's own steps in order, then a prompt's legs.
+STAGES = ("queue", "bank", "primer", "registry", "kept", "walk", "reading", "continues", "rule", "note")
+
+
+def _stage(name: str):
+    """Time one stage of the request's note on its :class:`Ready` (none: nothing is timed)."""
+    ready = _READY.get()
+    return ready.stage(name) if ready is not None else contextlib.nullcontext()
 
 
 def _offer(note: Injection) -> Injection:
@@ -1357,18 +1395,97 @@ def reading_line_for(memory_path: Path, session_id: str, *, event: str, deadline
     return line, (*seen, names) if say_lists else seen
 
 
-def refresh_line_for(memory_path: Path) -> str | None:
-    """G61, ruling 26: the SessionStart sentence on tracked sources due for the person's own agent — only while their
-    Reading-the-web switches allow it, counted from the warm frontmatter cache (a cold cache says nothing). Never
-    raises; never stored."""
-    try:
+#: How old the kept count of tracked sources due may be before a start counts it again, after its answer (brief
+#: start_latency, 2026-12-15): counting walks every page's frontmatter and lists the pages folder twice, ~70 ms with every
+#: page parsed on a 15,000-page bank and several times that on a busy Mac, inside every start's budget.
+REFRESH_KEEP_S = 60.0
+#: A count found old is counted again this long after the request that found it: never beside its answer.
+KEPT_COUNT_AFTER_S = 1.0
+
+
+class _KeptRefresh:
+    """The number of tracked sources due for the person's agent, as last counted, per bank and per state of the person's
+    switches (a change of those is counted at once, as before). A start reads it; an old one is counted again in the
+    background."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by: dict[str, tuple[float, object, int]] = {}
+        self._running: set[str] = set()
+
+    @staticmethod
+    def count(memory_path: Path) -> int | None:
         from api.services import source_refresh
 
         items = source_refresh.agent_due(memory_path, warm_only=True)
+        return None if items is None else len(items)
+
+    def keep(self, memory_path: Path, consent=None) -> int | None:
+        from api.services import source_refresh
+
+        consent = consent if consent is not None else source_refresh.Consent.load()
+        n = self.count(memory_path)
+        if n is not None:   # a cold cache says nothing and keeps nothing
+            with self._lock:
+                self._by[str(memory_path)] = (time.monotonic(), consent, n)
+        return n
+
+    def _later(self, memory_path: Path) -> None:
+        key = str(memory_path)
+        with self._lock:
+            if key in self._running:
+                return
+            self._running.add(key)
+
+        def run() -> None:
+            try:
+                self.keep(memory_path)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug(f"hook-context: refresh count not kept ({type(exc).__name__})")
+            finally:
+                with self._lock:
+                    self._running.discard(key)
+
+        timer = threading.Timer(KEPT_COUNT_AFTER_S, run)
+        timer.daemon = True
+        timer.start()
+
+    def read(self, memory_path: Path) -> int | None:
+        from api.services import source_refresh
+
+        consent = source_refresh.Consent.load()
+        with self._lock:
+            kept = self._by.get(str(memory_path))
+        if kept is None or kept[1] != consent:
+            return self.keep(memory_path, consent)
+        if time.monotonic() - kept[0] >= REFRESH_KEEP_S:
+            self._later(memory_path)
+        return kept[2]
+
+    def keep_if_old(self, memory_path: Path) -> None:
+        with self._lock:
+            kept = self._by.get(str(memory_path))
+        if kept is None or time.monotonic() - kept[0] >= REFRESH_KEEP_S:
+            self.keep(memory_path)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._by.clear()
+
+
+KEPT_REFRESH = _KeptRefresh()
+
+
+def refresh_line_for(memory_path: Path) -> str | None:
+    """G61, ruling 26: the SessionStart sentence on tracked sources due for the person's own agent — only while their
+    Reading-the-web switches allow it, counted from the warm frontmatter cache (a cold cache says nothing), read from the
+    count an earlier start or the recall process kept (:data:`KEPT_REFRESH`). Never raises; never stored."""
+    try:
+        n = KEPT_REFRESH.read(Path(memory_path))
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
         logger.warning(f"hook-context: refresh count failed ({type(exc).__name__})")
         return None
-    return recall_text.refresh_line(len(items)) if items else None
+    return recall_text.refresh_line(n) if n else None
 
 
 def _slice(deadline: float, seconds: float) -> float:
@@ -1390,6 +1507,12 @@ def keep_start_ready(root: Path, memory_path: Path, harness: str = "claude-code"
     for reserve in (HEADER_RESERVE, CONTINUITY_RESERVE):
         _primer(memory_path, harness, reserve)
     continuity.keep_ready(memory_path, bank_paths=continuity_sessions.bank_paths_for(Path(root)))
+    # The reading sentence's counts, kept for the starts and the prompts to read (brief start_latency): each walks every
+    # page, so only an old one is counted again.
+    from api.services import reading_queue
+
+    reading_queue.keep_counted(Path(memory_path))
+    KEPT_REFRESH.keep_if_old(Path(memory_path))
 
 
 def offer_primer(memory_path: Path, harness: str) -> str:
@@ -1433,27 +1556,32 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
     if source in CONTINUITY_SOURCES and cwd:
         find = partial(continuity.pointer, memory_path, bank_paths=bank_paths, session_id=session_id, cwd=cwd)
         try:
-            kept = find(deadline=None, kept=True)
-            asked = "kept_cold" if kept is None else "kept" if _has_pointer(kept) else "kept_none"
-            _offer(note(kept, state=asked)[0])   # the ledger tells a start that got this far from one that did not
-            ctx = find(deadline=deadline - ASSEMBLY_RESERVE_S)
+            with _stage("kept"):
+                kept = find(deadline=None, kept=True)
+                asked = "kept_cold" if kept is None else "kept" if _has_pointer(kept) else "kept_none"
+                _offer(note(kept, state=asked)[0])   # the ledger tells a start that got this far from one that did not
+            with _stage("walk"):
+                ctx = find(deadline=deadline - ASSEMBLY_RESERVE_S)
             state = ctx.selection.kind if _has_pointer(ctx) else "none" if ctx.complete else asked
         except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
             logger.warning(f"hook-context: continuity failed ({type(exc).__name__})")
             ctx, state = (kept, "kept") if _has_pointer(kept) else (None, "error")
         _offer(note(ctx, state=state)[0])   # before the counts below: they walk every page, and a late one took the pointer with it
-    line, seen = reading_line_for(memory_path, session_id, event="session_start", deadline=deadline, harness=harness)
-    refresh = refresh_line_for(memory_path)
-    if refresh:
-        line = f"{line}\n\n{refresh}" if line else refresh
-    whole, reading_kept = note(ctx, line, state)
+    with _stage("reading"):
+        line, seen = reading_line_for(memory_path, session_id, event="session_start", deadline=deadline,
+                                      harness=harness)
+        refresh = refresh_line_for(memory_path)
+        if refresh:
+            line = f"{line}\n\n{refresh}" if line else refresh
+        whole, reading_kept = note(ctx, line, state)
     if reading_kept and seen:
         READING_SEEN.remember(session_id, *seen)
     if whole.rendering == "pointer" and deadline - time.monotonic() >= CONTINUES_MIN_S:
         # Its own slice, short of the deadline: a held lock never costs the note.
-        continuity_sessions.apply(memory_path, bank_paths=bank_paths, harness=harness, session_id=session_id,
-                                  events={"continues": ctx.selection.chosen[1]["id"]},
-                                  deadline=_slice(deadline - CONTINUES_MIN_S / 2, REGISTRY_SLICE_S))
+        with _stage("continues"):
+            continuity_sessions.apply(memory_path, bank_paths=bank_paths, harness=harness, session_id=session_id,
+                                      events={"continues": ctx.selection.chosen[1]["id"]},
+                                      deadline=_slice(deadline - CONTINUES_MIN_S / 2, REGISTRY_SLICE_S))
     return whole
 
 def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: str,
@@ -1473,7 +1601,20 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     ``ready``: each finished part of the note is kept there as it is built (:class:`Ready`), for the route to send if
     the whole note misses its budget (a session start's finished part is the primer)."""
     root = Path(root)
-    target = bank_registry.capture_bank(root)
+    if ready is not None:
+        ready.begun()
+    ready_token = _READY.set(ready)
+    try:
+        return _respond(root, event=event, harness=harness, session_id=session_id, prompt=prompt, deadline=deadline,
+                        cwd=cwd, source=source, start=start, workspace=workspace, ready=ready)
+    finally:
+        _READY.reset(ready_token)
+
+
+def _respond(root: Path, *, event: str, harness: str, session_id: str, prompt: str, deadline: float, cwd: str | None,
+             source: str | None, start: str | None, workspace, ready: Ready | None) -> tuple[Injection, str | None]:
+    with _stage("bank"):
+        target = bank_registry.capture_bank(root)
     if target is None:
         return Injection.none("no_bank"), None
     if ready is not None:
@@ -1487,40 +1628,39 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
         RECENT.reset(session_id)
         READING_SEEN.remember(session_id, 0, 0, ())
         RULES_TOLD.begin(session_id, datetime.now(timezone.utc).isoformat())
-        ready_token = _READY.set(ready)
-        try:
+        with _stage("primer"):
             plain = offer_primer(target.path, harness)
-            events = {"started_at": start, **workspace_event}
-            if cwd:
-                events["cwd_hash"] = continuity_sessions.cwd_hash(cwd)
+        events = {"started_at": start, **workspace_event}
+        if cwd:
+            events["cwd_hash"] = continuity_sessions.cwd_hash(cwd)
+        with _stage("registry"):
             registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
                                                  session_id=session_id, events=events,
                                                  deadline=_slice(deadline, REGISTRY_SLICE_S))
-            if ready is not None:
-                ready.registry = registry
-            note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
-                                      source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
-                                      deadline=deadline, plain=plain)
-        finally:
-            _READY.reset(ready_token)
+        if ready is not None:
+            ready.registry = registry
+        note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
+                                  source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
+                                  deadline=deadline, plain=plain)
         return replace(note, registry=registry), target.name
-    registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness, session_id=session_id,
-                                         events={"last_prompt_at": start, **workspace_event},
-                                         deadline=_slice(deadline, REGISTRY_SLICE_S))
+    with _stage("registry"):
+        registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
+                                             session_id=session_id, events={"last_prompt_at": start, **workspace_event},
+                                             deadline=_slice(deadline, REGISTRY_SLICE_S))
     # Ruling 86 (a): a prompt's note serves the index as it is; the catch-up runs in the background for the next one.
-    news = rule_news(target.path, session_id, cwd)
+    with _stage("rule"):
+        news = rule_news(target.path, session_id, cwd)
     token = _ASKED_SKIP.set(ASKED.state(session_id))
-    ready_token = _READY.set(ready)
     try:
         _offer(with_rule(Injection.none("rule"), news))   # whatever the rest costs
-        with search_index.serving_as_is():
+        with _stage("note"), search_index.serving_as_is():
             note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
                                   session_id=session_id)
     finally:
-        _READY.reset(ready_token)
         _ASKED_SKIP.reset(token)
     note = with_rule(note, news)
-    note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
+    with _stage("reading"):
+        note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
     return replace(note, registry=registry), target.name
 
 
@@ -1576,8 +1716,20 @@ def _model_id(model: str | None) -> str | None:
     return m if m and len(m) <= 80 and all(c.isalnum() or c in "._:/-[]" for c in m) else None
 
 
+def _stage_refs(ready: Ready | None) -> dict:
+    """The stage clock for the ledger: known stage names to whole milliseconds, the stage a late note was held up in,
+    and the note thread's CPU. Nothing else."""
+    if ready is None:
+        return {}
+    stages = {k: int(v) for k, v in dict(ready.stages).items() if k in STAGES and isinstance(v, int)}
+    out = {"stages": stages, "late_in": ready.at if ready.at in STAGES else None}
+    if isinstance(ready.cpu_ms, int):
+        out["cpu_ms"] = ready.cpu_ms
+    return out
+
+
 def record(event: str, harness: str, result: Injection, *, latency_ms: int, model: str | None,
-           bank: str | None) -> None:
+           bank: str | None, ready: Ready | None = None) -> None:
     """One ``hook_recall`` ledger row (R-H9): ids, enums and buckets only,
     filed beside ``read``. Never raises: the ledger never costs a prompt."""
     try:
@@ -1593,7 +1745,8 @@ def record(event: str, harness: str, result: Injection, *, latency_ms: int, mode
                   "continuity": result.continuity if result.continuity in CONTINUITY_STATES else "none",
                   "rendering": result.rendering if result.rendering in ("full", "compact", "pointer", "ambiguous",
                                                                           "none") else "none",
-                  "registry": result.registry if result.registry in REGISTRY_STATES else "none"}))
+                  "registry": result.registry if result.registry in REGISTRY_STATES else "none",
+                  **_stage_refs(ready)}))
     except Exception:  # noqa: BLE001
         pass
 
@@ -1603,6 +1756,11 @@ def reset() -> None:
     RECENT.clear()
     READING_SEEN.clear()
     RULES_TOLD.clear()
+    KEPT_REFRESH.clear()
+    from api.services import reading_queue
+
+    with reading_queue._warm_lock:
+        reading_queue._derived_kept.clear()
     with _MODELS_LOCK:
         _MODELS.clear()
     with _COMMON_LOCK:

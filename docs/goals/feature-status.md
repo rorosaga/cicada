@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G274](memory-evolution.md#g274) | A session start's note no longer walks the pages for its reading sentence: the reading queue's and the sources-due counts are kept and counted again after the answer, the link index is read once until it changes, starts arriving together share one session walk, and each `hook_recall` ledger row carries a stage clock (ms per stage, where a late note was held, its CPU). Owner-shaped clone under a real load: quiet start 728 → 55 ms p50, load ~50 743 → 95 ms, prompt timeouts 8 → 1 of 16, six at once 840 → 600 ms with none unfinished | merged | #1461 | 2026-12-15 |
 | [G274](memory-evolution.md#g274) | Ask runs the first conversation search itself before the engine's first call: right answers +1.50 per 100 (95% -0.20 to +3.20), tokens per right answer -18.5%, steps 2.41 to 1.68 and 2.85 to 2.17 (4 rounds, both sets) | merged | #1458 | 2026-12-15 |
 | [G274](memory-evolution.md#g274) | Recall quotes the key facts a question is about, not a page's first ones: tokens a question 18,605 to 17,445 (lower in 7 of 8 paired rounds), right answers +0.3 per 100 (95% range -2.9 to +3.4) | merged | #1457 | 2026-12-15 |
 | [G282](memory-evolution.md#g282) | Backup to one of your own computers: dated versions only that computer can change (its own keep rule; a hard delete through its commit map), restore as a new memory beside the open one, off by default | merged | #1441 | 2026-12-15 |
