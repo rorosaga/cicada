@@ -127,7 +127,12 @@ REGISTRY_SLICE_S = 0.05
 ASSEMBLY_RESERVE_S = 0.12
 CONTINUES_MIN_S = 0.03
 #: ``kept``: the pointer came from the session list as last read, because the look at what is new ran past the budget.
-CONTINUITY_STATES = ("latest", "explicit", "ambiguous", "none", "skipped_source", "no_room", "kept", "deadline", "error")
+#: ``kept_none``: that list was read and holds no session for this folder (a new folder or worktree: no pointer is the
+#: right note), and the look at what is new did not finish. ``kept_cold``: this process holds no list yet (it is still
+#: warming up after a restart) or the session it named changed since, and the look did not finish. ``deadline`` is then
+#: left for a start whose budget ran out before the list was asked: the primer or the registry took it.
+CONTINUITY_STATES = ("latest", "explicit", "ambiguous", "none", "skipped_source", "no_room", "kept", "kept_none",
+                     "kept_cold", "deadline", "error")
 REGISTRY_STATES = ("ok", "busy", "skipped", "error", "unavailable", "none")
 
 #: Folded words that name nothing (R-H2, R-H3): English and Spanish function
@@ -184,11 +189,13 @@ class Ready:
     costs only itself. Live on 2026-12-07, 17 of 20 long messages timed out and sent nothing, though on a copy of the bank
     their pages took ~50 ms of a 4,000-character message's note and the unread leg ~150."""
 
-    __slots__ = ("note", "bank")
+    __slots__ = ("note", "bank", "registry")
 
     def __init__(self) -> None:
         self.note: Injection | None = None
         self.bank: str | None = None
+        #: A session start's registry write, once it is done: the ledger row of a note sent late still says how it went.
+        self.registry: str | None = None
 
 
 #: The request's :class:`Ready`, set by :func:`respond` for the note's own thread.
@@ -1427,10 +1434,10 @@ def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd:
         find = partial(continuity.pointer, memory_path, bank_paths=bank_paths, session_id=session_id, cwd=cwd)
         try:
             kept = find(deadline=None, kept=True)
-            if _has_pointer(kept):
-                _offer(note(kept, state="kept")[0])
+            asked = "kept_cold" if kept is None else "kept" if _has_pointer(kept) else "kept_none"
+            _offer(note(kept, state=asked)[0])   # the ledger tells a start that got this far from one that did not
             ctx = find(deadline=deadline - ASSEMBLY_RESERVE_S)
-            state = ctx.selection.kind if _has_pointer(ctx) else "none" if ctx.complete else "deadline"
+            state = ctx.selection.kind if _has_pointer(ctx) else "none" if ctx.complete else asked
         except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
             logger.warning(f"hook-context: continuity failed ({type(exc).__name__})")
             ctx, state = (kept, "kept") if _has_pointer(kept) else (None, "error")
@@ -1489,6 +1496,8 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
             registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
                                                  session_id=session_id, events=events,
                                                  deadline=_slice(deadline, REGISTRY_SLICE_S))
+            if ready is not None:
+                ready.registry = registry
             note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
                                       source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
                                       deadline=deadline, plain=plain)
@@ -1535,7 +1544,8 @@ def session_starts(days: int = 7, *, today=None) -> dict:
         got = refs.get("reason") == "primer"
         bare = got and refs.get("tokens") != ">400"
         row["bare"] += bare
-        row["late"] += got and not bare and refs.get("continuity") in ("deadline", "error")
+        # ``kept_none`` is not late: the list said this folder has no session, and a new folder has nothing to point to.
+        row["late"] += got and not bare and refs.get("continuity") in ("deadline", "kept_cold", "error")
     return out
 
 
