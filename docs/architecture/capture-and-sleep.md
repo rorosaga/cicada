@@ -1864,6 +1864,11 @@ curated summaries, often a cleaner record than the raw turns. The transcripts be
   used twice counts once, and one is dropped only when the person's words were there to say so. Batches of 12 notes, at
   most 12 a night; a plan limit keeps what was read. Nothing changed, nothing is asked: on one real bank a note changed
   on 15 of the last 30 nights, and such a night costs about $0.04 at the API's price, the first one about $0.09. No page and no claim is written.
+  A note is read to its end (2026-12-15, `working_rules.excerpt`): whole up to 2,400 characters, past that its first 800
+  and its last 1,600. Agents add to a note at its end ("Update …", "Superseded …"), and the question says to read it as
+  it stands after its last addition. The first live night (13 Dec, 10 calls on the person's small model, $0.02) read
+  each note's first 700 characters: 90 of 100 notes were cut, 20 lost a dated addition, and 4 of the 26 rules said what
+  an addition had replaced. The changed question reads every note once more (about 31k tokens in).
   Until Sleep has read a note it is shown only if it was written in the person's home folder, where it can belong to no
   project. The store and the person's own word: `storage.md`, "The standing rules".
 - **The index.** `MEMORY.md` is mostly one link per note, each captured on its own; a line that links to a note file
