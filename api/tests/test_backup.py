@@ -22,6 +22,11 @@ BANK_ID = "0123456789abcdef0123456789abcdef"
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CICADA_LOG_DIR", str(tmp_path / "home" / "logs"))
+    # A runner with no git identity makes no commit at all (the delete's commits included): every test here has one.
+    for key in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(key, "Test Run")
+    for key in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(key, "test@example.invalid")
     return tmp_path / "home"
 
 

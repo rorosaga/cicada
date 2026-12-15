@@ -682,6 +682,16 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "DELETE /devices/{device_id}": (OUTSIDE, None),
     "PATCH /devices/{device_id}": (OUTSIDE, None),   # 2026-12-04: a device's name and picture (devices.db, this_machine.json), no bank
     # G132 phase 1: the publishing switch ($CICADA_HOME/sync/settings.json) and "publish from here" (the log's sidecar).
+    # G282: the backup. Its state is $CICADA_HOME/backup; a restore makes a NEW memory beside the open one (a new
+    # folder and its registry line), never a bank a run holds; the backup computer's store is outside every bank.
+    "PUT /backup/place": (OUTSIDE, None),
+    "POST /backup/now": (OUTSIDE, None),
+    "POST /backup/restore": (OUTSIDE, None),
+    "DELETE /backup/restore/{rid}": (OUTSIDE, None),
+    "POST /backup/device/report": (OUTSIDE, None),
+    "PUT /backup/device/restore/{rid}/part/{n}": (OUTSIDE, None),
+    "POST /backup/device/restore/{rid}/done": (OUTSIDE, None),
+    "POST /backup/device/restore/{rid}/failed": (OUTSIDE, None),
     "PUT /sync/publish": (OUTSIDE, None),
     "POST /sync/publish/from-here": (OUTSIDE, None),
     # G132 phase 1 B: this computer's copy — its `replica_of` and token ($CICADA_HOME), a restart of its own process,
