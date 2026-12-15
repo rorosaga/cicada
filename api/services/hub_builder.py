@@ -22,6 +22,7 @@ from pathlib import Path
 
 from api.config import Settings
 from api.services import inbox_service, markdown_parser, saved_posts
+from api.services import private_store
 from api.services.claims import strip_claims_block
 from api.services.id_utils import provenance_tags
 
@@ -480,8 +481,8 @@ def regenerate_hubs_and_index(memory_path: Path, settings: Settings) -> dict:
 
     # --- _index.md ---
     episode_count = (
-        sum(1 for _ in (memory_path / "episodes").glob("*.md"))
-        if (memory_path / "episodes").exists()
+        len(private_store.names(private_store.folder(memory_path)))
+        if private_store.exists(private_store.folder(memory_path))
         else 0
     )
     _write_index(

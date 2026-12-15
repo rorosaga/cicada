@@ -60,6 +60,7 @@ from loguru import logger
 
 from api.services import (authorship, bank_index, bank_registry, episode_ids, evidence, fact_sources, history_index,
                           inbox_questions, markdown_parser, text_fold, window_join)
+from api.services import private_store
 from api.services.claims import is_event, is_record, parse_claims, strip_claims_block
 from api.services.graph_builder import summarize
 from api.services import sensitive_titles
@@ -815,7 +816,7 @@ def _pages_of_saves(memory_path: Path, changed: dict) -> dict:
     episode. When that episode moved, its page is indexed again with it: ``{doc_key: IndexedFile}`` of those pages."""
     out: dict = {}
     for doc_key, f in changed.items():
-        if not doc_key.startswith("episodes/"):
+        if not doc_key.startswith(private_store.REL_PREFIX):
             continue
         fm = getattr(f, "frontmatter", None) or {}
         page = str(fm.get("media_entity_id") or "")
@@ -883,7 +884,7 @@ def _refresh(memory_path: Path, state: _BankState, changed: dict, removed: list[
 
 
 def _is_bank(memory_path: Path) -> bool:
-    return (memory_path / "entities").is_dir() or (memory_path / "episodes").is_dir()
+    return (memory_path / "entities").is_dir() or private_store.folder(memory_path).is_dir()
 
 
 def ensure_fresh(

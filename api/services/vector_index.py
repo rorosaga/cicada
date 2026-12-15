@@ -31,6 +31,7 @@ import numpy as np
 from loguru import logger
 
 from api.services import evidence, markdown_parser, window_join
+from api.services import private_store
 from api.services import pending_store as _store
 # G141 PJ-0b (R-HP1): the pending store is its own module now. These two names
 # stay importable from here — entity_resolver, link_recon and the tests use them.
@@ -185,7 +186,7 @@ class SqliteVecIndexer:
         # What an entity's vector is made from (`ENTITY_TEXT_MODES`); None reads `entity_embed_text` from Settings.
         self.entity_text = entity_text
         self.entities_dir = self.memory_path / "entities"
-        self.episodes_dir = self.memory_path / "episodes"
+        self.episodes_dir = private_store.folder(self.memory_path)
         self.db_path = Path(db_path) if db_path else self.memory_path / INDEX_DB_FILE
         self.pending_store = self.memory_path / PENDING_STORE_FILE
         self._embed_fn = embed_fn
@@ -869,7 +870,7 @@ class SqliteVecIndexer:
         """
         if not self.episodes_dir.exists():
             return 0
-        bodies = self._episode_bodies(sorted(self.episodes_dir.glob("*.md")))
+        bodies = self._episode_bodies(sorted(private_store.paths(self.episodes_dir, "*.md")))
         episodes_added = len(bodies)
         stats, passages = self._sync_episode_bodies(bodies)
         logger.info(

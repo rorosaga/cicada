@@ -40,6 +40,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from loguru import logger
+from api.services import private_store
 
 ENV = "CICADA_AWAKE_READ"
 #: Step 1 when ``CICADA_AWAKE_READ`` is unset. Set from the benchmark (see the PR and capture-and-sleep.md).
@@ -260,7 +261,7 @@ def index_now(memory_path: Path, episode_id: str | list[str], *, settings=None) 
     if demo_guard.is_demo(memory_path):
         return "demo_bank"
     ids = [episode_id] if isinstance(episode_id, str) else list(episode_id)
-    ids = [e for e in ids if (memory_path / "episodes" / f"{e}.md").is_file()]
+    ids = [e for e in ids if private_store.exists(private_store.path(memory_path, e))]
     if not ids:
         return "no_episode"
     if _sleep_running():

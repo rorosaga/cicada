@@ -44,6 +44,7 @@ from pathlib import Path
 import yaml
 
 from api.services import bank_index, episode_ids, episode_scrub, episode_staging
+from api.services import private_store
 from api.services.episode_staging import EpisodeDraft, Turn
 
 SOURCE = "agent-memory"
@@ -235,7 +236,7 @@ def ingest(memory_path: Path, notes, *, harness: str, device: str | None, comple
     posted before and not now was deleted — tombstoned. An incomplete or empty post tombstones nothing (a half-read
     root never makes every note look deleted)."""
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     device = device or LOCAL_DEVICE
     notes = clean_notes(notes)
     sessions = session_episodes(memory_path) if notes else {}
@@ -286,7 +287,7 @@ def _link_sessions(memory_path: Path, drafts: list[EpisodeDraft], staged, paths:
     wanted = {d.source_id: d.extra["origin_episode"] for d in drafts if d.extra.get("origin_episode")}
     if not wanted:
         return 0
-    index, _ = episode_staging.scan(memory_path / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(memory_path))
     linked = 0
     for sid, ep in wanted.items():
         entry = index.get(sid)
@@ -294,7 +295,7 @@ def _link_sessions(memory_path: Path, drafts: list[EpisodeDraft], staged, paths:
             continue
         if episode_staging.reattribute(entry.path, extra={"origin_episode": ep}, queue_for_sleep=True):
             linked += 1
-            rel = f"episodes/{entry.path.name}"
+            rel = private_store.rel(entry.path.stem)
             if rel not in paths:
                 paths.append(rel)
     return linked

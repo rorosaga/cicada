@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from api.services import bank_index, episode_ids, markdown_parser, quiet_pages, saved_posts
+from api.services import bank_index, episode_ids, markdown_parser, private_store, quiet_pages, saved_posts
 
 #: The commit trigger.
 TRIGGER = "user/keep_as_page"
@@ -162,7 +162,7 @@ def keep(memory_path: Path, *, url: str = "", kept: bool = True, at: str | None 
         for stamped in {path, *_stamped_saves(memory_path, page_id)}:
             if _stamp_episode(stamped, False, ""):
                 changed.append(stamped)
-    paths = sorted({f"episodes/{p.name}" for p in changed})
+    paths = sorted({private_store.rel(p.stem) for p in changed})
     status = ("kept" if kept else "undone") if changed else "unchanged"
     return {**_view(memory_path, episode_id, page_id), "status": status, "paths": paths}
 

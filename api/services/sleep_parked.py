@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from api.services import sleep_local
+from api.services import private_store
 
 FILE = "parked.json"
 
@@ -33,7 +34,7 @@ def _path(memory_path: Path, *, create: bool = False) -> Path:
 
 def _stamp(memory_path: Path, episode_id: str) -> list[int] | None:
     try:
-        st = (Path(memory_path) / "episodes" / f"{episode_id}.md").stat()
+        st = (private_store.path(Path(memory_path), episode_id)).stat()
     except OSError:
         return None
     return [st.st_mtime_ns, st.st_size]
