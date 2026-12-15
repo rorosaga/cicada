@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from api.services import private_store
+
 logger = logging.getLogger(__name__)
 
 #: The Sleep cycle's stamp: when it last read this episode (UTC ISO). Written by ``sleep_cycle._mark_episodes_processed``.
@@ -98,9 +100,9 @@ def _read_legacy(memory_path: Path, key: str) -> None:
                 when = _when(line[1:])
                 continue
             name = line.strip()
-            if when is None or not name.startswith("episodes/") or not name.endswith(".md"):
+            if when is None or not private_store.is_rel(name):
                 continue
-            ep = name[len("episodes/"):-3]
+            ep = name[len(private_store.REL_PREFIX):-3]
             if ep not in found:   # newest first: the first commit seen is the last read
                 found[ep] = when
     with _legacy_lock:

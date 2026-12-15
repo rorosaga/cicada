@@ -67,6 +67,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
+
 HANDOFF = "handoff.json"
 PROMOTE = "promote.json"
 DEMOTE = "demote.json"
@@ -739,7 +741,7 @@ def carry_uncommitted(memory_path: Path) -> int:
     current: dict[str, bytes | None] = {}
     for rel in sorted(wanted):
         try:
-            current[rel] = (memory_path / rel).read_bytes() if (memory_path / rel).is_file() else None
+            current[rel] = private_store.read_bytes(memory_path / rel) if (memory_path / rel).is_file() else None
         except OSError:
             current[rel] = None
     if not current:
@@ -1840,9 +1842,9 @@ def _offers(memory_path: Path, theirs, fork: str, old: str, head_ref: str, *, wa
                 continue
             calls += 1
     fields = [f for f in _git_read(memory_path, "diff", "--name-status", "-z", "--no-renames", fork, old,
-                                   "--", "episodes/").split("\0") if f]
+                                   "--", private_store.REL_PREFIX).split("\0") if f]
     paths = [p for status, p in zip(fields[0::2], fields[1::2])
-             if not status.startswith("D") and p.startswith("episodes/ep_") and p.endswith(".md")]
+             if not status.startswith("D") and private_store.is_rel(p, "ep_")]
     blobs = git_service._blobs_at(memory_path, old, paths) if paths else {}   # noqa: SLF001
     me = my_device_id()
     episodes = 0
