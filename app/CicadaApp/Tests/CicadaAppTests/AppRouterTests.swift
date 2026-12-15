@@ -15,6 +15,21 @@ final class AppRouterTests: XCTestCase {
         XCTAssertNil(router.consumeSleepDetails())
     }
 
+    /// Owner 2026-12-14: skills are pages like any other type. Every way to the Skills page opens Clusters on its
+    /// Skills tab, staged once.
+    func testEveryWayToSkillsOpensClustersOnItsSkillsTab() {
+        for open in [{ (r: AppRouter) in r.routeToSkills() }, { $0.routeToPage(.skills) }, { $0.showPage(.skills) }] {
+            let router = AppRouter()
+            open(router)
+            XCTAssertEqual(router.pendingClustersType, .skill)
+            XCTAssertEqual(router.consumeClustersType(), .skill)
+            XCTAssertNil(router.consumeClustersType(), "read-then-clear")
+        }
+        let router = AppRouter()
+        router.routeToSkills()
+        XCTAssertEqual(router.pendingTab, .clusters)
+    }
+
     /// G245 (ruling 78): nothing is "added" any more, so a tile's hand-off opens that source's own page, staged with the
     /// tab switch; an export tile with no entry of its own lands on Chat exports.
     func testRouteToAddSourceOpensTheTilesOwnSourcePage() {

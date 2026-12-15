@@ -1,6 +1,7 @@
 import Foundation
 
-/// The Skills page and onboarding's skills step (owner 2026-10-15) — DR-59: sentence case, plain verbs, no "!", no
+/// The Skills tab in Clusters, a skill's own page, and onboarding's skills step (owner 2026-10-15; the Skills page itself
+/// went on 2026-12-14, when skills became pages like any other type) — DR-59: sentence case, plain verbs, no "!", no
 /// jargon in the main view (commits, folders and receipts live behind Details). Provider-neutral (owner 2026-09-30):
 /// an agent is named only where it is the person's own (which agents have a skill), never as the one doing Cicada's job.
 extension Copy {
@@ -60,6 +61,7 @@ extension Copy {
         /// Nothing sits below this line on Installed, and the header field left on 2026-10-20 — *Add a skill* is the
         /// way in now (looks pass 2026-10-23: it still said "Paste one in the field above").
         public static let emptyInstalledMessage = "Skills teach your agents something new. Add one, or pick from the suggested."
+        public static let tabEmptyTitle = "No skills yet"
 
         // A row
         public static let updateAvailable = "Update available"
@@ -184,6 +186,9 @@ extension Copy {
         public static let archivedEmpty = "Nothing archived."
         public static let showInFinder = "Show in Finder"
         public static let agentsSection = "Agents"
+        /// Owner 2026-12-14: on a skill's own page, the agents that have it — "the providers it's currently available for".
+        public static let availableFor = "Available for"
+        public static let notOnThisMac = "Not on this Mac any more"
         public static let updating = "Updating…"
         public static let updated = "Updated"
         public static let fromYourAgents = "From your agents"
@@ -204,7 +209,7 @@ extension Copy {
         public static let onboardingLead = "Skills that let your agents look at websites and use the apps on this Mac. "
             + "Continue installs what's on."
         public static let skip = "Skip"
-        public static let onboardingFoot = "You can change these on the Skills page."
+        public static let onboardingFoot = "You can change these on each skill's page, under Skills in Clusters."
         public static let onboardingNoUv = "These need uv, a small installer for command-line tools. Install it, then "
             + "press Check again, or skip for now."
         public static let checkAgain = "Check again"

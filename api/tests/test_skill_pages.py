@@ -237,7 +237,8 @@ def test_only_the_router_imports_skill_pages_and_the_anti_pollution_rail_is_unto
         if re.search(r"^\s*(from api\.services import .*\bskill_pages\b|from api\.services\.skill_pages|import api\.services\.skill_pages)",
                      path.read_text(encoding="utf-8"), re.MULTILINE):
             hits.append(path.relative_to(root).as_posix())
-    assert hits == ["api/routers/agent_methods.py"], "the person's own action is the only door (no Sleep step, no seed)"
+    assert sorted(hits) == ["api/routers/agent_methods.py", "api/routers/skills.py"], \
+        "the person's own action is the only door (no Sleep step, no seed)"
     assert decay_policy.DecayClass.evergreen not in AGENT_PRODUCIBLE_DECAY_CLASSES
 
 

@@ -1349,13 +1349,13 @@
   ],
   "services/skill_pages.py": [
     {
-      "function": "_ensure_admitted",
+      "function": "_stage",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "uninstrumented_guarded"
     },
     {
-      "function": "_ensure_admitted",
+      "function": "_stage",
       "method": "write",
       "frontmatter": "_frontmatter(entry, name, day)",
       "disposition": "uninstrumented_guarded"

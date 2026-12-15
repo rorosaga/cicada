@@ -23,8 +23,8 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import (skill_catalog, skill_folders, skill_kind, skill_plugins, skill_sources, skill_store,
-                          skill_tools, skill_usage)
+from api.services import (skill_catalog, skill_folders, skill_kind, skill_page_ids, skill_plugins, skill_sources,
+                          skill_store, skill_tools, skill_usage)
 
 KINDS = skill_catalog.KINDS
 NOTICED_MAX = 20
@@ -291,6 +291,8 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
             "tool": tool_view,
             "permissions": await _permissions(entry, tool_view) if (entry and run_tools) else None,
             "catalogId": (entry or {}).get("id"),
+            # The skill's page in the bank (owner 2026-12-14: skills are pages like any other type): the app opens it.
+            "pageId": skill_page_ids.page_id_for(bank, skill_page_ids.page_name(name, entry)),
             **_kind_fields(skill_kind.key("installed", name), _installed_rule(src, text, personal), chosen),
             "details": {
                 "folders": [{"path": f"~/{c.root}/{c.name}", "linked": c.linked,
@@ -338,7 +340,8 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
         "suggested": suggested,
         "drafts": [_draft_view(d, personal, chosen) for d in skill_store.drafts()],
         "noticed": noticed_rows,
-        "archived": skill_store.archived(),
+        "archived": [{**a, "pageId": skill_page_ids.page_id_for(bank, str(a.get("name") or ""))}
+                     for a in skill_store.archived()],
         "plugins": plugin_rows,
         "weight": weights,
         "requests": [{**r, "authorLabel": skill_catalog_label(str(r.get("author") or ""))}
@@ -352,6 +355,21 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
 
 _SUGGESTION_KEYS = ("id", "kind", "rank", "title", "summary", "why", "publisher", "sourceUrl", "licence", "mark",
                     "symbol", "needs", "terms", "cicadaNote", "reach", "onboarding")
+
+
+def page_entries(snap: dict, bank: Path | None) -> list[dict]:
+    """What ``skill_pages.sync`` writes a page from: every installed and archived skill (not a plugin's, which Claude
+    Code manages and this page never touches). ``pageName`` is the id the app was told in ``pageId``."""
+    out = []
+    for row in [*snap.get("installed", []), *snap.get("archived", [])]:
+        name = str(row.get("name") or "")
+        if not name:
+            continue
+        page = str(row.get("pageId") or skill_page_ids.page_id_for(bank, name))
+        out.append({"id": name, "pageName": name if page == skill_page_ids.page_id_for(None, name) else page,
+                    "summary": str(row.get("description") or ""),
+                    "sourceUrl": ((row.get("source") or {}).get("url") or None)})
+    return out
 
 
 def install_method(entry: dict) -> str:

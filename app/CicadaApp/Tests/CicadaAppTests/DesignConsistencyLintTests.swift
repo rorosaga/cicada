@@ -70,7 +70,7 @@ final class DesignConsistencyLintTests: XCTestCase {
             }
         }
         XCTAssertEqual(bars, [], "a first read's skeleton is ListSkeleton")
-        for page in ["SkillsPage.swift", "InboxPage.swift"] {
+        for page in ["InboxPage.swift"] {
             let file = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == page })
             let text = try String(contentsOf: file, encoding: .utf8)
             XCTAssertTrue(text.contains("ListErrorCard("), "\(page): a failed first read offers Retry (ListErrorCard)")
@@ -158,8 +158,9 @@ extension DesignConsistencyLintTests {
             }
         }
         XCTAssertEqual(bare, [], "DR-75: add with PageAddButton")
-        // Skills joined on 2026-10-20 (owner: "align the top row with every other page"); Looks went to its pages.
-        for page in ["SkillsPage.swift"] {
+        // Skills joined on 2026-10-20 (owner: "align the top row with every other page"); its Add a skill is the
+        // Clusters Skills tab's now (2026-12-14); Looks went to its pages.
+        for page in ["ClustersPage.swift"] {
             let file = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == page })
             XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("PageAddButton("), page)
         }
@@ -173,19 +174,6 @@ extension DesignConsistencyLintTests {
         let sources = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == "SourcesPageView.swift" })
         XCTAssertTrue(try String(contentsOf: sources, encoding: .utf8).contains("checkButton("),
                       "the header's one button")
-    }
-
-    /// §5.3 — Skills sits on the shared progressive columns (list → detail → Reader), with no fixed side column of its
-    /// own, and hosts its own Reader (Looks did too until it went to its pages, 2026-10-20).
-    func testSkillsUsesTheProgressiveColumns() throws {
-        for page in ["SkillsPage.swift"] {
-            let file = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == page })
-            let text = try String(contentsOf: file, encoding: .utf8)
-            XCTAssertTrue(text.contains("ProgressiveColumns("), "\(page): the shared columns")
-            XCTAssertTrue(text.contains("listKeys("), "\(page): the list pages' keys (DR-68)")
-            XCTAssertFalse(text.contains("detailWidth"), "\(page): no fixed-width side column")
-        }
-        XCTAssertTrue(AppTab.skills.hostsOwnReader)
     }
 
     /// DR-76 — a field on a page, a column or a page's own sheet is `cicadaField`; the native rounded field stays in
@@ -250,20 +238,6 @@ extension DesignConsistencyLintTests {
         XCTAssertEqual(CicadaField.promptInk, CicadaTheme.textTertiary, "the prompt is the tertiary step (DR-2)")
         CicadaTheme.mode = .dark
         XCTAssertNotEqual(CicadaField.ring(focused: true), CicadaField.ring(focused: false))
-    }
-
-    /// DR-68 — after ⏎ steps into a skill or a look, its detail holds the list's keys (↑/↓ swap in place, Esc closes
-    /// the rightmost): review of #377 found Looks' ⏎ moved focus to a detail that could not take it, so every key died.
-    func testTheDetailTakesTheKeysAfterReturn() throws {
-        for page in ["SkillsPage.swift"] {
-            let file = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == page })
-            let text = try String(contentsOf: file, encoding: .utf8)
-            let start = try XCTUnwrap(text.range(of: "} detail: { plan in"), page)
-            let end = try XCTUnwrap(text.range(of: ".focused($focus, equals: .detail)", range: start.upperBound..<text.endIndex),
-                                    page)
-            XCTAssertTrue(text[start.upperBound..<end.lowerBound].contains(".listKeys("),
-                          "\(page): the detail is focusable and takes ↑/↓ · Esc before it is a focus target")
-        }
     }
 
     /// DR-43 — Sources' lists read in words over the still skeleton, never a spinner.

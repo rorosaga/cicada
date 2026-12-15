@@ -152,9 +152,15 @@ enum ClustersModel {
         }
     }
 
-    static func tabs(_ groups: [Group]) -> [TextTab<EntityType>] {
-        [TextTab(id: nil, label: Copy.Lists.all, count: groups.reduce(0) { $0 + $1.count })]
+    /// `ensuring` is a type whose tab is always there, even with nothing in it yet (the Skills tab holds Add a skill,
+    /// owner 2026-12-14); it follows the groups when it has none.
+    static func tabs(_ groups: [Group], ensuring: EntityType? = nil) -> [TextTab<EntityType>] {
+        var out = [TextTab(id: nil, label: Copy.Lists.all, count: groups.reduce(0) { $0 + $1.count })]
             + groups.map { TextTab(id: $0.type, label: $0.type.groupLabel, count: $0.count) }
+        if let ensuring, !groups.contains(where: { $0.type == ensuring }) {
+            out.append(TextTab(id: ensuring, label: ensuring.groupLabel, count: 0))
+        }
+        return out
     }
 
     /// G136 S5 — ranked by `QuickMatch` (`rank`, the graph's cached index), never showing what the View menu hides.

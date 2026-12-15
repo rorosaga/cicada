@@ -28,10 +28,10 @@ enum ShellMetrics {
 
     /// The pages grouped by space, in the rail's own (⌘) order: each group is a contiguous run of `AppTab.allCases`, so
     /// grouping never moves a page or a digit (DR-22) — what you look at (Home, Graph, Clusters), what feeds and tends
-    /// memory (Skills, Sleep, Sources), what acts on it (Projects, Agents, Traces). A hidden page leaves its group
+    /// memory (Sleep, Sources), what acts on it (Projects, Agents, Traces). A hidden page leaves its group
     /// shorter; a group left empty draws no gap.
     static func navGroups(_ shown: [AppTab]) -> [[AppTab]] {
-        let groups: [[AppTab]] = [[.home, .graph, .clusters], [.skills, .sleep, .sources], [.projects, .agents, .traces, .chats]]
+        let groups: [[AppTab]] = [[.home, .graph, .clusters], [.sleep, .sources], [.projects, .agents, .traces, .chats]]
         return groups.map { group in shown.filter { group.contains($0) } }.filter { !$0.isEmpty }
     }
 }
@@ -59,18 +59,6 @@ enum RailItem {
         if count > 0 { label += ", \(UsageFormat.count(count)) pending" }
         if busy { label += ", \(Copy.railConsolidating)" }
         return label
-    }
-}
-
-/// ⌘ map A (owner, 2026-10-16) — Skills took the retired Feed's ⌘4, so for one release the first time ⌘4 lands on
-/// Skills the window says where the Feed went, once per viewer and never again (`UserDefaults`, a per-viewer
-/// convenience: losing it only shows the line once more). Only the key says so: a click on the rail's Skills cell is
-/// someone who meant Skills.
-enum FeedMovedHint {
-    static let shownKey = "cicada.hint.feedMovedToSleep"
-
-    static func shouldShow(tab: AppTab, commandHeld: Bool, alreadyShown: Bool) -> Bool {
-        tab == .skills && commandHeld && !alreadyShown
     }
 }
 

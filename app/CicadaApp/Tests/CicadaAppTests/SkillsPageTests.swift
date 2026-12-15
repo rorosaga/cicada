@@ -157,6 +157,7 @@ final class SkillsPageTests: XCTestCase {
     {"agents": [{"id": "claude-code", "label": "Claude Code"}, {"id": "codex", "label": "Codex"}],
      "installed": [
        {"name": "browser-harness", "title": "browser-harness", "description": "Drive a browser.",
+        "pageId": "browser-harness",
         "usage": {"lastUsedAt": "2026-11-30T10:00:00+00:00", "inUse": true}, "status": "current",
         "version": {"label": "v0.1.15"},
         "agents": [{"id": "claude-code", "label": "Claude Code", "state": "on", "canToggle": true},
@@ -168,7 +169,8 @@ final class SkillsPageTests: XCTestCase {
         "agents": [{"id": "claude-code", "label": "Claude Code", "state": "off", "canToggle": true},
                    {"id": "codex", "label": "Codex", "state": "on", "canToggle": true}]}],
      "archived": [{"id": "2026-12-01/old-skill-abc123", "name": "old-skill", "description": "Old.",
-                   "archivedAt": "2026-12-01T09:00:00+00:00", "folders": ["~/.codex/skills/old-skill"]}],
+                   "archivedAt": "2026-12-01T09:00:00+00:00", "folders": ["~/.codex/skills/old-skill"],
+                   "pageId": "old-skill"}],
      "suggested": [{"id": "a", "title": "A", "method": "manual"}, {"id": "b", "title": "B", "method": "own"},
                    {"id": "c", "title": "C", "method": "copy"}, {"id": "d", "title": "D", "method": "tool"},
                    {"id": "e", "title": "E", "method": "copy"}, {"id": "f", "title": "F", "method": "copy"},
@@ -177,9 +179,11 @@ final class SkillsPageTests: XCTestCase {
 
     func testUsageSplitsTheListAndArchivedDecodes() throws {
         let page = try JSONDecoder().decode(SkillsPageData.self, from: Data(Self.managePayload.utf8))
-        let groups = SkillGroups.split(page.installed)
-        XCTAssertEqual(groups.inUse.map(\.name), ["browser-harness"])
-        XCTAssertEqual(groups.quiet.map(\.name), ["alpha-reviewer"])
+        XCTAssertEqual(page.installed.filter(\.usage.inUse).map(\.name), ["browser-harness"])
+        XCTAssertEqual(page.installed.filter { !$0.usage.inUse }.map(\.name), ["alpha-reviewer"])
+        // Owner 2026-12-14: the backend names each skill's page; an older backend names none.
+        XCTAssertEqual(page.installed.map(\.pageId), ["browser-harness", ""])
+        XCTAssertEqual(page.archived.first?.pageId, "old-skill")
         XCTAssertEqual(page.archived.first?.id, "2026-12-01/old-skill-abc123")
         XCTAssertEqual(page.archived.first?.folders, ["~/.codex/skills/old-skill"])
         // An older backend sends no usage: everything reads as not used lately, nothing breaks.
@@ -222,6 +226,23 @@ final class SkillsPageTests: XCTestCase {
         XCTAssertFalse(model.updating("browser-harness"))
     }
 
+    /// Owner 2026-12-14: skills are pages like any other type. The backend writes a page for each skill; the app only
+    /// asks — when the Skills tab opens and after each action — and tells the graph to reload when pages were written.
+    func testEachActionAsksForSkillPagesAndAWriteReloadsTheGraph() async throws {
+        let api = FakeSkillsAPI()
+        api.page = try JSONDecoder().decode(SkillsPageData.self, from: Data(Self.managePayload.utf8))
+        let model = SkillsPageModel(api: api, pollInterval: .milliseconds(1))
+        var reloads = 0
+        model.onPagesWritten = { reloads += 1 }
+        await model.archive("alpha-reviewer")
+        XCTAssertEqual(api.pageSyncs, 1)
+        XCTAssertEqual(reloads, 0, "no page written: the graph is left alone")
+        api.pagesWritten = 3
+        await model.restore(try XCTUnwrap(model.data?.archived.first))
+        XCTAssertEqual(api.pageSyncs, 2)
+        XCTAssertEqual(reloads, 1)
+    }
+
     func testSuggestionsAreShortAndOneClickFirst() throws {
         let page = try JSONDecoder().decode(SkillsPageData.self, from: Data(Self.managePayload.utf8))
         XCTAssertEqual(SkillSuggestions.curated(page.suggested).map(\.id), ["c", "d", "e", "f", "g"])
@@ -232,10 +253,10 @@ final class SkillsPageTests: XCTestCase {
         XCTAssertEqual(SkillMarkdown.body("# No frontmatter"), "# No frontmatter")
     }
 
-    /// The review render (owner 2026-12-01): the list by use with its marks, plugins folded, and a skill open beside
-    /// it with its instructions rendered — light and dark, offscreen on synthetic data. Env-gated:
+    /// A skill's page section (owner 2026-12-14): the providers it is available for, its actions and its instructions,
+    /// above the Skills tab's strip — light and dark, offscreen on synthetic data. Env-gated:
     /// `CICADA_SKILLS_SNAPSHOTS=<dir>`.
-    func testWriteTheSkillsPageRender() async throws {
+    func testWriteTheSkillPageRender() async throws {
         guard let dir = ProcessInfo.processInfo.environment["CICADA_SKILLS_SNAPSHOTS"], !dir.isEmpty else {
             throw XCTSkip("set CICADA_SKILLS_SNAPSHOTS=<dir> to write the review render")
         }
@@ -257,18 +278,22 @@ final class SkillsPageTests: XCTestCase {
         let model = SkillsPageModel(api: api, pollInterval: .milliseconds(1))
         await model.load()
         await model.loadText("browser-harness")
-        for (name, selected) in [("list", String?.none), ("detail", "browser-harness")] {
+        for name in ["page"] {
             for mode in [AppColorScheme.light, .dark] {
                 CicadaTheme.mode = mode
-                let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
-                let view = SkillsPageView(model: model, tab: .constant(nil), selected: .constant(selected))
-                    .background(CicadaTheme.bgBase)
-                    .environment(store)
-                    .environment(ProvenanceRouter())
-                    .environment(\.colorScheme, mode == .dark ? .dark : .light)
+                let view = ScrollView {
+                    VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
+                        SkillsTabStrip(model: model)
+                        SkillPageSection(pageId: "browser-harness", part: .manage, model: model)
+                        SkillPageSection(pageId: "browser-harness", part: .instructions, model: model)
+                    }
+                    .padding(CicadaTheme.spacingXL)
+                    .frame(maxWidth: CicadaTheme.scaled(760), alignment: .leading)
+                }
+                .background(CicadaTheme.bgBase)
+                .environment(\.colorScheme, mode == .dark ? .dark : .light)
                 let host = NSHostingView(rootView: view)
-                host.frame = NSRect(x: 0, y: 0, width: 1376, height: 640)
+                host.frame = NSRect(x: 0, y: 0, width: 900, height: 640)
                 let window = NSWindow(contentRect: host.frame.offsetBy(dx: -20_000, dy: -20_000),
                                       styleMask: [.borderless], backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
@@ -334,4 +359,7 @@ private final class FakeSkillsAPI: SkillsAPI, @unchecked Sendable {
     func skillText(_ name: String) async throws -> String { "# \(name)\n\n- step" }
     func archiveSkill(_ name: String) async throws { archivedNames.append(name) }
     func restoreSkill(id: String) async throws { restoredIds.append(id) }
+    var pageSyncs = 0
+    var pagesWritten = 0
+    func syncSkillPages() async throws -> Int { pageSyncs += 1; return pagesWritten }
 }

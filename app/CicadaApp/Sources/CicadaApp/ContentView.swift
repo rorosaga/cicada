@@ -716,7 +716,8 @@ struct ContentView: View {
         case .projects:
             ProjectsPage()
         case .skills:
-            SkillsPage()
+            // Gone as a page (owner 2026-12-14): `landing` sends the selection to Clusters, whose Skills tab holds it.
+            EmptyView()
         case .agents:
             AgentsSidebarPage()
         case .traces:

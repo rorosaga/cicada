@@ -19,26 +19,18 @@ final class SidebarTabTests: XCTestCase {
                                         .traces, .chats, .recentlyDeleted])   // G253: Chats appended; ruling 98: Recently Deleted, the foot
     }
 
-    /// ⌘ map A (owner, 2026-10-16) — Skills takes the Feed's ⌘4 and nothing else moves: every shortcut a person
-    /// learned still opens the page it opened.
+    /// ⌘ map A (owner, 2026-10-16): nothing but the Feed's cell moved, and when the Skills page went (2026-12-14) its ⌘4
+    /// stayed unused: every shortcut a person learned still opens the page it opened.
     func testMapANothingButTheFeedsCellMoves() {
         XCTAssertEqual(AppTab.allCases.map { RailItem.shortcut(for: $0) },
-                       ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "", "⌘7", "⌘8", "⌘9", "", "", ""],
+                       ["⌘1", "⌘2", "⌘3", "", "⌘5", "", "⌘7", "⌘8", "⌘9", "", "", ""],
                        "Traces, the tenth page (2026-10-26), has no digit: ⌘0 is Actual Size; the Inbox left the rail "
-                       + "and ⌘6 stays unused (ruling 48 (2))")
-        XCTAssertEqual(RailItem.shortcut(for: .skills), "⌘4")
+                       + "and ⌘6 stays unused (ruling 48 (2)); the Skills page went (2026-12-14) and ⌘4 stays unused")
+        XCTAssertEqual(RailItem.shortcut(for: .skills), "", "skills are a Clusters tab now; no digit moved into ⌘4")
+        XCTAssertEqual(AppTab.skills.landing(tracesPage: true), .clusters)
         XCTAssertEqual(RailItem.shortcut(for: .sleep), "⌘5")
         XCTAssertEqual(RailItem.shortcut(for: .inbox), "", "ruling 48 (2): ⌘6 is left unused, nothing moved into it")
         XCTAssertEqual(RailItem.shortcut(for: .agents), "⌘9", "Agents took the free ninth cell (ruling 36 D6)")
-    }
-
-    /// The one-time hint: only the key (⌘ held), only on Skills, only once per viewer.
-    func testTheFeedMovedHintShowsOnceAndOnlyForTheKey() {
-        XCTAssertTrue(FeedMovedHint.shouldShow(tab: .skills, commandHeld: true, alreadyShown: false))
-        XCTAssertFalse(FeedMovedHint.shouldShow(tab: .skills, commandHeld: false, alreadyShown: false), "a click meant Skills")
-        XCTAssertFalse(FeedMovedHint.shouldShow(tab: .skills, commandHeld: true, alreadyShown: true), "never again")
-        XCTAssertFalse(FeedMovedHint.shouldShow(tab: .sleep, commandHeld: true, alreadyShown: false))
-        XCTAssertEqual(Copy.feedMovedHint, "The Feed is now part of Sleep (⌘5) → Saved.")
     }
 
     /// Raw values ARE the persisted identity. A surviving tab must never
@@ -65,16 +57,16 @@ final class SidebarTabTests: XCTestCase {
         // Chats is hidden (owner 2026-12-03, `PageSwitches.chatsPage`); its switch brings it back last, digitless.
         // G260 S4: Clusters is a view of the Graph page, off the rail; ⌘3 still opens it.
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false),
-                       [.home, .graph, .skills, .sleep, .sources, .agents])
+                       [.home, .graph, .sleep, .sources, .agents])
         XCTAssertEqual(AppTab.shown(tracesPage: true).suffix(2), [.agents, .traces])
         XCTAssertEqual(AppTab.shown(tracesPage: true, chatsPage: true).suffix(2), [.traces, .chats])
         XCTAssertEqual(AppTab.shown(tracesPage: false),
-                       [.home, .graph, .skills, .sleep, .sources, .projects, .agents],
+                       [.home, .graph, .sleep, .sources, .projects, .agents],
                        "the switch brings Projects back where it was")
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false).map { RailItem.shortcut(for: $0) },
-                       ["⌘1", "⌘2", "⌘4", "⌘5", "⌘7", "⌘9"])
+                       ["⌘1", "⌘2", "⌘5", "⌘7", "⌘9"])
         XCTAssertEqual(AppTab.shown(tracesPage: false, projectsPage: false, chatsPage: true).map { RailItem.shortcut(for: $0) },
-                       ["⌘1", "⌘2", "⌘4", "⌘5", "⌘7", "⌘9", ""])
+                       ["⌘1", "⌘2", "⌘5", "⌘7", "⌘9", ""])
         XCTAssertEqual(RailItem.shortcut(for: .clusters), "⌘3", "no digit moves (DR-22)")
     }
 
@@ -88,7 +80,9 @@ final class SidebarTabTests: XCTestCase {
         XCTAssertEqual(AppTab.restored(from: "Projects").landing(tracesPage: false), .projects)
         XCTAssertEqual(AppTab.restored(from: "Traces").landing(tracesPage: false), .sources)
         XCTAssertEqual(AppTab.chats.landing(tracesPage: false), .home, "Chats is hidden (owner 2026-12-03)")
-        for tab in AppTab.allCases where tab != .projects && tab != .traces && tab != .chats {
+        XCTAssertEqual(AppTab.restored(from: "Skills").landing(tracesPage: false), .clusters,
+                       "the Skills page went (owner 2026-12-14): a stored selection lands on Clusters, whose Skills tab holds it")
+        for tab in AppTab.allCases where tab != .projects && tab != .traces && tab != .chats && tab != .skills {
             XCTAssertEqual(tab.landing(tracesPage: false), tab)
         }
     }

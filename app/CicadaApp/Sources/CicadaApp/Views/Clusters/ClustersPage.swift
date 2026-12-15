@@ -36,6 +36,12 @@ struct ClustersPage: View {
     /// Owner 2026-11-25 (G246): the saved lists opened in Media, and those showing every member. Per viewer, not stored.
     @State private var openLists: Set<String> = []
     @State private var fullLists: Set<String> = []
+    /// Owner 2026-12-14: skills are pages like any other type, managed from their page; their tab holds what the
+    /// Skills page did — Add a skill, check for updates, what agents asked for and drafted.
+    @State private var skills = SkillsPageModel.shared
+    @State private var addingSkill: SkillAddInput?
+    @State private var publishingSkill: SkillDraft?
+    @State private var readingSkill: SkillDraft?
     @FocusState private var focus: ListFocus?
 
     private var typeFilter: Binding<Set<EntityType>> {
@@ -105,7 +111,8 @@ struct ClustersPage: View {
                        horizontalPadding: open == nil && !provenance.isPresented ? plan.gutter : CicadaTheme.spacingXL,
                        lead: viewSwitch) {
                 HStack(spacing: CicadaTheme.spacingXS) {
-                    AdaptiveTextTabs(tabs: ClustersModel.tabs(groups).map { TextTab(id: $0.id.map(ClustersTab.type),
+                    if tab == .skill, !showLooks { skillsActions }
+                    AdaptiveTextTabs(tabs: ClustersModel.tabs(groups, ensuring: .skill).map { TextTab(id: $0.id.map(ClustersTab.type),
                                                                                        label: $0.label, count: $0.count) }
                                          + [TextTab(id: .looks, label: Copy.Looks.tab,
                                                     count: looksCache.board?.refs.count)],
@@ -133,6 +140,14 @@ struct ClustersPage: View {
                 if tab == .media, !showLooks, !mediaKindCounts.isEmpty {
                     MediaKindChips(selected: $mediaKinds, counts: mediaKindCounts, gutter: plan.gutter)
                 }
+                if tab == .skill, !showLooks, skills.hasStripContent {
+                    SkillsTabStrip(model: skills, gutter: plan.gutter,
+                                   onReview: { request in
+                                       addingSkill = SkillAddInput(source: request.source ?? "", requestId: request.id,
+                                                                   agents: request.agents)
+                                   },
+                                   onPublish: { publishingSkill = $0 }, onRead: { readingSkill = $0 })
+                }
                 Group {
             if showLooks {
                 LooksGallery(refs: looksCache.visible, total: looksCache.board?.refs.count ?? 0, phase: looksCache.phase,
@@ -148,6 +163,10 @@ struct ClustersPage: View {
                              },
                              onRetry: { Task { await looksCache.refresh() } })
                     .onChange(of: looksQuery) { _, text in if text.isEmpty { looksCache.clearSearch() } }
+            } else if tab == .skill, !groups.contains(where: { $0.type == .skill }), query.isEmpty {
+                // DR-50 — the one empty state, with the type's glyph; Add a skill is in the row above.
+                EmptyStateView(systemImage: "puzzlepiece.extension", title: Copy.Skills.tabEmptyTitle,
+                               message: Copy.Skills.emptyInstalledMessage)
             } else if plan.listStyle == .wide, !findOpen, state == .list {
                 // F-11 (R-PE12) — nothing open and find closed: A's icon-led cards. ⌘F shows the list column (its
                 // find row and ranked rows) from the moment it opens, so typing never swaps the view under the field.
@@ -201,6 +220,22 @@ struct ClustersPage: View {
         }
         .background(CicadaTheme.bgBase)
         .environment(\.clusterShowsChannel, groupByChannel)
+        // Cicada's code writes a page for each skill the person has (once per run, and after each Skills action);
+        // opening the Skills tab is the open page that may re-check for updates (the backend rate-limits it).
+        .task { await skills.syncPages() }
+        .task(id: tab == .skill) { if tab == .skill { await skills.appeared() } }
+        .sheet(item: $addingSkill) { input in
+            AddSkillSheet(model: skills, input: input, agents: skills.data?.agents ?? []) { addingSkill = nil }
+        }
+        .sheet(item: $publishingSkill) { draft in
+            PublishDraftSheet(draft: draft, agents: skills.data?.agents ?? []) { chosen in
+                publishingSkill = nil
+                if let chosen { Task { await skills.publish(draft.name, agents: chosen) } }
+            }
+        }
+        .sheet(item: $readingSkill) { draft in
+            SkillTextSheet(title: draft.name, text: draft.text) { readingSkill = nil }
+        }
         // The looks' pages, for the View menu's "Only pages with looks": read on appear and again when the menu opens
         // (an ETag makes an unchanged answer a 304; owner 2026-10-20).
         .task(id: viewMenuOpen) { await LooksCache.shared.refresh() }
@@ -221,8 +256,9 @@ struct ClustersPage: View {
         // a landing's scroll-to all lost (DS-3c final review).
         .background { Color.clear.publishesPageFind(enabled: !findOpen) { findOpen = true } }
         .onChange(of: findOpen) { _, isOpen in if !isOpen { query = "" } }
-        .onAppear { openPendingEntity(); arrive() }
+        .onAppear { openPendingType(); openPendingEntity(); arrive() }
         .onChange(of: router.pendingClustersEntity) { _, _ in openPendingEntity() }
+        .onChange(of: router.pendingClustersType) { _, _ in openPendingType() }
         // Say it once — Clusters clicked again in the rail: All's cards, nothing open, find closed.
         .onRailReselect(.clusters, router: router) { popToRoot() }
         .onChange(of: graphVM.entities.map(\.id)) { _, ids in columns.reconcile(present: Set(ids)) }
@@ -323,6 +359,32 @@ struct ClustersPage: View {
             columns.open(id)
             landingToken &+= 1
         }
+    }
+
+    /// A hand-off to a type's tab (the Skills tab, where the Skills page's links land now). Read-then-clear.
+    private func openPendingType() {
+        guard let type = router.consumeClustersType() else { return }
+        Instant.run {
+            showLooks = false
+            findOpen = false
+            query = ""
+            columns.close()
+            tab = type
+        }
+    }
+
+    /// Check for updates and Add a skill — the Skills page's header, on the Skills tab (DR-75, ⌘N).
+    private var skillsActions: some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            IconButton(systemName: "arrow.clockwise", help: Copy.Skills.checkHelp,
+                       accessibilityLabel: Copy.Skills.check) { Task { await skills.checkNow() } }
+                .disabled(skills.checking)
+            PageAddButton(title: Copy.Skills.add, help: Copy.Skills.addHelp,
+                          shortcut: KeyboardShortcut("n", modifiers: .command)) {
+                addingSkill = SkillAddInput(source: "", requestId: nil, agents: [])
+            }
+        }
+        .padding(.trailing, CicadaTheme.spacingSM)
     }
 
     /// R-DL8 — the list takes the keys when the page appears (deferred one turn, R-DL4's reason).

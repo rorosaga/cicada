@@ -955,6 +955,9 @@ struct CicadaApp: App {
             await graphVM.loadGraph()
             await inboxVM.loadInbox()
         }
+        // Owner 2026-12-14: a skill is a page like any other type. When Cicada's code has written pages for skills,
+        // the graph reloads so they show in Clusters and on the graph.
+        SkillsPageModel.shared.onPagesWritten = { [graphVM] in Task { await graphVM.loadGraph() } }
         // Resolving an inbox item drops the menu-bar badge instantly
         // instead of waiting for the next 30s status poll.
         inboxVM.onResolved = { [menuBarManager] in
