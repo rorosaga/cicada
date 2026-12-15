@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G274](memory-evolution.md#g274) | Recall quotes the key facts a question is about, not a page's first ones: tokens a question 18,605 to 17,445 (lower in 7 of 8 paired rounds), right answers +0.3 per 100 (95% range -2.9 to +3.4) | merged | #1457 | 2026-12-15 |
 | [G282](memory-evolution.md#g282) | Backup to one of your own computers: dated versions only that computer can change (its own keep rule; a hard delete through its commit map), restore as a new memory beside the open one, off by default | merged | #1441 | 2026-12-15 |
 | [G281](memory-evolution.md#g281) | Stage 2, slice 1 (first PR): one door for conversations (`private_store`), a tripwire on any other way in, and a memory in a format this Cicada doesn't know refused in words, never read as empty. Nothing sealed; invisible to a person | merged | #1432 | 2026-12-13 |
 | [G281](memory-evolution.md#g281) | Stage 2, slice 1, the capture area (1 of 4): the books, media, watch and capture-commit writers name, read, list and remove conversations through `private_store`; the allowed list 111 -> 94; invisible to a person | merged | #1451 | 2026-12-15 |

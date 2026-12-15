@@ -48,6 +48,11 @@ times — and Ask said "the assistant" where the episode recorded a Claude Code 
   Questions bullet that only repeats what is already shown (`entity_body.collapse_repeats`, over an index of the text already shown, so its cost grows with the page and not with its square: every anchor — a number, a
   date, a link, a wikilink, a capitalised name — already shown as a whole token, never inside a longer one: `40` is
   not shown by `400`, nor `5` by `2025` — and 80% of its subject words), saying how many in one line. A bullet carrying anything new is kept; the page is never edited.
+- **The facts the question is about (G274, 2026-12-10).** When a page's Key Facts don't fit that budget, the block quotes the
+  ones nearest the question (`mcp_tools.pick_lines`: its words weighted by rarity on the page, rank-fused, on the best page,
+  with nearness by the on-device search model), in page order, at the same size. Until then it quoted the page's first ones:
+  on LoCoMo's slept banks 12 questions needed 32 facts, the pages held 31 and the block showed 10. A query that is only the
+  page's name keeps page order, and without an index the words alone choose.
 - **The extras earn their place.** "Related (one hop out)" only when a single page passed the floor (160 characters a
   head); excerpts one passage per conversation, a passage that is mostly a link skipped, each naming who the person
   was talking to (`episode_actor`), and one line naming the read (`cicada_sources`, only for a caller holding it).
