@@ -87,12 +87,12 @@ def test_the_loop_searches_reads_and_answers_with_only_what_it_was_shown(bank):
     assert out["conversations"] == [{"episode_id": "ep_2026-11-02_001", "title": "Naming the boat",
                                      "day": "2026-11-02"}]
     assert "failure" not in out
-    assert trace.outcome == "answered" and trace.steps == 3 and len(trace.calls) == 4
-    assert [c.tool for c in trace.calls] == ["cicada_search_conversations", "cicada_recall", "cicada_sources",
-                                             "cicada_recall_detail"]
+    assert trace.outcome == "answered" and trace.steps == 3 and len(trace.calls) == 5
+    assert [c.tool for c in trace.calls] == ["cicada_search_conversations", "cicada_search_conversations",
+                                             "cicada_recall", "cicada_sources", "cicada_recall_detail"]   # the first is Cicada's own
     # The engine saw the person's words through the tools, as data.
     last = llm.seen[-1][1]
-    assert "Kestrel, final answer" in last and '<result n="3" tool="cicada_sources"' in last
+    assert "Kestrel, final answer" in last and '<result n="4" tool="cicada_sources"' in last
     assert _digest(bank) == before                                        # read only
 
 
@@ -105,8 +105,8 @@ def test_a_reply_with_calls_and_an_answer_runs_the_calls_and_drops_the_answer(ba
     trace = ask_loop.Trace()
     out = ask_loop.answer(bank, "what is my boat called?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
     assert out["answer"] == "Kestrel" and out["used_entities"] == ["kestrel-boat"]
-    assert [c.tool for c in trace.calls] == ["cicada_recall_detail"]
-    assert '<result n="1" tool="cicada_recall_detail"' in llm.seen[1][1] and "Heron" not in llm.seen[1][1]
+    assert [c.tool for c in trace.calls] == ["cicada_search_conversations", "cicada_recall_detail"]
+    assert '<result n="2" tool="cicada_recall_detail"' in llm.seen[1][1] and '"Heron"' not in llm.seen[1][1]
     assert trace.outcome == "answered" and trace.steps == 2 and trace.counts()["dropped"] == 1
 
 
@@ -115,7 +115,7 @@ def test_calls_and_an_answer_on_the_last_step_keep_the_answer(bank):
     trace = ask_loop.Trace()
     out = ask_loop.answer(bank, "what is my boat called?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
     assert out["answer"] == "Heron" and trace.outcome == "forced"
-    assert trace.steps == ask_loop.MAX_STEPS and len(trace.calls) == trace.dropped == ask_loop.MAX_STEPS - 1
+    assert trace.steps == ask_loop.MAX_STEPS and len(trace.calls) == ask_loop.MAX_STEPS and trace.dropped == ask_loop.MAX_STEPS - 1
 
 
 def test_a_last_step_spent_on_a_re_ask_keeps_the_answer_too(bank):
@@ -131,7 +131,22 @@ def test_a_reply_with_only_an_answer_ends_the_loop(bank):
     llm = _script({"calls": [], "answer": "Kestrel", "used_entities": []})
     trace = ask_loop.Trace()
     out = ask_loop.answer(bank, "what is my boat called?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
-    assert out["answer"] == "Kestrel" and trace.steps == 1 and not trace.calls and trace.dropped == 0
+    assert out["answer"] == "Kestrel" and trace.steps == 1 and trace.dropped == 0
+    assert [c.tool for c in trace.calls] == ["cicada_search_conversations"]          # only Cicada's own first search
+
+
+def test_the_first_search_is_the_messages_own_words_and_only_with_the_conversation_tools(bank):
+    llm = _script({"answer": "Kestrel", "used_entities": []})
+    trace = ask_loop.Trace()
+    ask_loop.answer(bank, "what is my boat called? " + "x" * 900, llm_call=llm, single_llm_fn=_no_single, trace=trace)
+    first = trace.calls[0]
+    assert first.tool == "cicada_search_conversations" and first.error is None
+    assert first.args == {"query": ("what is my boat called? " + "x" * 900)[:ask_loop.FIRST_QUERY_CHARS]}
+    assert '<result n="1" tool="cicada_search_conversations"' in llm.seen[0][1] and ask_loop._FIRST_NOTE in llm.seen[0][0] + llm.seen[0][1]
+    pages = _script({"answer": "unknown", "used_entities": []})
+    again = ask_loop.Trace()
+    ask_loop.answer(bank, "q?", llm_call=pages, single_llm_fn=_no_single, source_words=False, trace=again)
+    assert not again.calls                                                           # no conversation tools, no first search
 
 
 def test_a_null_answer_declines_in_words(bank):
@@ -208,7 +223,7 @@ def test_bad_arguments_are_refused_by_the_contract_and_the_loop_goes_on(bank):
                   {"answer": "unknown", "used_entities": []})
     trace = ask_loop.Trace()
     ask_loop.answer(bank, "q?", llm_call=llm, single_llm_fn=_no_single, trace=trace)
-    assert trace.calls[0].error == "invalid_arguments" and "Invalid arguments" in llm.seen[1][1]
+    assert trace.calls[1].error == "invalid_arguments" and "Invalid arguments" in llm.seen[1][1]
 
 
 def test_a_search_by_a_persons_name_runs_unfiltered_and_the_engine_is_told(bank):
@@ -237,7 +252,7 @@ def test_a_search_with_no_limit_shows_the_loops_own_breadth_and_a_named_limit_ho
                              {"tool": "cicada_search_conversations", "args": {"query": "boat", "limit": 4}}]},
                   {"answer": "Kestrel", "used_entities": []})
     ask_loop.answer(bank, "what is the boat called?", llm_call=llm, single_llm_fn=_no_single)
-    assert asked == [ask_loop.SEARCH_LIMIT, 4]
+    assert asked == [ask_loop.SEARCH_LIMIT, ask_loop.SEARCH_LIMIT, 4]      # the first is Cicada's own
     assert f"{ask_loop.SEARCH_LIMIT} unless limit says otherwise" in llm.seen[0][0]
     # The default fits one result's budget at a hit's usual size, so its last hits are not clipped away.
     assert ask_loop.SEARCH_LIMIT * 220 < ask_loop.RESULT_CHARS

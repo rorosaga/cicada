@@ -139,6 +139,12 @@ the answer rests on>"], "used_conversations": ["<ep_ ids the answer rests on>"],
 hold>"]}}. List only ids that appeared in the tool results.
 You can make at most {cap} tool calls in all."""
 
+#: Said above the search Cicada runs itself before the first engine call (:func:`answer`).
+_FIRST_NOTE = ("Result 1 is a search of the conversations with the message's own words, already run. When it holds the "
+               "whole answer, answer; otherwise look further with other words, as above.")
+#: The most of a long message that search (and its echo in the result's ``args``) carries.
+FIRST_QUERY_CHARS = 500
+
 #: A message that asks for a count or a total (G257, memory arena P1): "how many", "how much ... in all", "total",
 #: "number of", and the Spanish "cuántos/cuántas/cuánto ... en total". Only these get :data:`_COUNT_NOTE`.
 _COUNT_RE = re.compile(
@@ -405,6 +411,15 @@ def answer(
     blocks: list[str] = []
     shown: set[tuple[str, int]] = set()
     chars = 0
+    if source_words:
+        # The opening search is the same for the same message, whatever the engine would have typed: one less thing that
+        # changes between two askings, and one engine call less when the first results are enough.
+        first = _run_tool(ctx, memory_path, "cicada_search_conversations", {"query": query[:FIRST_QUERY_CHARS]},
+                          inner_ask=inner, shown=shown)
+        trace.calls.append(first)
+        blocks.append(_result_block(1, first))
+        chars += len(blocks[0])
+        head += f"\n{_FIRST_NOTE}\n"
     final: dict | None = None
     forced: str | None = None
 
