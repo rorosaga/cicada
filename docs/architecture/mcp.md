@@ -1524,6 +1524,11 @@ same way.
   list and both primers up to date while it idles (`hook_recall.keep_start_ready`). Each better note is offered as it is
   ready: the primer; with the pointer from the list as last read (ledger `kept`, its text says "Search incomplete"); with the one just
   looked up; then with the reading sentence, whose counts walk the pages.
+  A late start says in the ledger how far it got (2026-12-15): `kept_none` when the list was asked and holds no session
+  for that folder (a new worktree: no pointer is the right note, and it is not counted late), `kept_cold` when the
+  process holds no list yet (warming up after a restart) or the one it named changed, `deadline` when the primer or the
+  registry write took the budget before the list was asked. The note sent late keeps the registry write's status: 36 of
+  the 37 late live starts after #1430 said `registry: none`, which hid where they were held up.
 - **A rule learned while a session runs is said to it once (G274 goal 2, 2026-12-11).** A note an agent writes in one
   conversation reached no session already running: the person said the same rule again eight minutes later. When a note
   that may hold a rule is captured (`agent_memory_notes.ingest`, written within the hour, its line new), its one line is

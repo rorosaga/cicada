@@ -13,6 +13,7 @@ and the G149 recall hooks' read,
 
 import asyncio
 import contextlib
+import dataclasses
 import os
 import re
 import secrets as _secrets_mod
@@ -567,6 +568,8 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
         # The budget ran out: the part of the note already whole goes out (its pages, or a session's primer), else nothing.
         held = ready.note
         result, bank = (held, ready.bank) if held is not None else (hook_recall.Injection.none("timeout"), bank)
+        if ready.registry is not None:
+            result = dataclasses.replace(result, registry=ready.registry)
         sent = held is not None
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message or a traceback
         logger.warning(f"hook-context: failed ({type(exc).__name__})")

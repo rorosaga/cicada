@@ -230,6 +230,46 @@ def test_a_kept_pointer_never_names_a_conversation_that_is_gone(client, bank, mo
     assert "ep_2026-09-03_001" not in note and "## Contract" in note, path
 
 
+def _late_row(client, monkeypatch, cwd=CWD):
+    """A start whose look at what is new runs past the budget, and its ledger row."""
+    monkeypatch.setenv("CICADA_TELEMETRY", "on")
+    _late(monkeypatch, continuity, "refresh_index")
+    note = _start(client, session=sid(90), cwd=cwd)["additionalContext"]
+    return note, [e for e in telemetry.read_events() if e.kind == telemetry.HOOK_RECALL_KIND][-1].refs
+
+
+@pytest.mark.parametrize("held, expected", [(True, "kept_none"), (False, "kept_cold")])
+def test_a_late_start_says_whether_the_kept_list_answered(client, bank, monkeypatch, held, expected):  # noqa: F811
+    """G274: 3 of the first 5 live starts after #1430 were late and the ledger could not say why. A list that holds no
+    session for this folder (a new worktree: no pointer is the right note) is told apart from a process that holds no
+    list yet, and both from a start that never got as far as asking (``deadline``)."""
+    write_session(bank, 1, A_TURNS, cwd="/home/example/elsewhere")
+    if held:
+        hook_recall.keep_start_ready(bank, bank)
+    note, refs = _late_row(client, monkeypatch)
+    assert refs["reason"] == "primer" and refs["continuity"] == expected
+    assert "ep_2026-09-03_001" not in note and "## Contract" in note
+
+
+def test_a_late_start_keeps_its_registry_write_in_the_ledger(client, bank, monkeypatch):  # noqa: F811
+    """36 of 37 late live starts said ``registry: none``: the note sent late dropped what the registry write returned,
+    so a start held up there could not be told from one held up later."""
+    write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    _note, refs = _late_row(client, monkeypatch)
+    assert refs["continuity"] == "kept" and refs["registry"] == "ok"
+
+
+def test_a_start_held_up_before_the_list_is_asked_stays_deadline(client, bank, monkeypatch):  # noqa: F811
+    write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    _late(monkeypatch, continuity_sessions, "apply")
+    monkeypatch.setenv("CICADA_TELEMETRY", "on")
+    _start(client, session=sid(90))
+    refs = [e for e in telemetry.read_events() if e.kind == telemetry.HOOK_RECALL_KIND][-1].refs
+    assert refs["reason"] == "primer" and refs["continuity"] == "deadline" and refs["registry"] == "none"
+
+
 @pytest.mark.parametrize("name", ["reading_line_for", "refresh_line_for"])
 def test_a_late_count_never_costs_the_pointer(client, bank, monkeypatch, name):  # noqa: F811
     write_session(bank, 1, A_TURNS)
