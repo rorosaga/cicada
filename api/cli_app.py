@@ -1890,6 +1890,88 @@ def cmd_device_revoke(boot, args) -> Result:
     return Result(text=text, data={"device": device, "endedApps": ended}, warnings=_warn(boot))
 
 
+# --- G282: backup to one of the person's own computers -----------------------------------------------------------
+
+def _when(stamp: str) -> str:
+    return f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]} {stamp[9:11]}:{stamp[11:13]} UTC" if len(stamp) == 16 else stamp
+
+
+def _backup_lines(body: dict) -> list[str]:
+    lines = []
+    if body.get("mode") == "backup":
+        lines.append("This computer keeps the backup." if body.get("on") else
+                     "This computer is not the backup place now; the versions below stay here.")
+    elif not body.get("on"):
+        lines.append("Backup is off. `cicada backup on <computer>` keeps dated versions on another of your computers.")
+    else:
+        lines.append(f"Backed up to {body.get('deviceName') or body.get('device')}.")
+    if body.get("lastGood"):
+        lines.append(f"Last good backup: {body['lastGood']}")
+    if body.get("problem"):
+        lines.append(body["problem"])
+    for bank in body.get("banks") or []:
+        versions = bank.get("versions") or []
+        lines.append(f"  {bank.get('name')}: {len(versions)} version{'s' if len(versions) != 1 else ''}")
+        for v in versions:
+            lines.append(f"    {v.get('stamp')}  {_when(str(v.get('stamp')))}  {v.get('files')} files")
+    for r in body.get("restores") or []:
+        lines.append(f"Restore of {r.get('bankName')} {r.get('version')}: {r.get('state')}"
+                     + (f", opens as {r['memory']}" if r.get("memory") else "")
+                     + (f" ({r['problem']})" if r.get("problem") else ""))
+    return lines
+
+
+def cmd_backup_status(boot, args) -> Result:
+    body = call(boot, "GET", "/backup")
+    return Result(text="\n".join(_backup_lines(body)), data=body, warnings=_warn(boot))
+
+
+def cmd_backup_on(boot, args) -> Result:
+    require_person("Choosing where your memory is backed up")
+    body = call(boot, "GET", "/backup")
+    wanted = args.device.strip()
+    found = [c for c in body.get("candidates") or [] if c.get("id") == wanted] or [
+        c for c in body.get("candidates") or [] if str(c.get("name") or "").casefold() == wanted.casefold()]
+    if len(found) != 1:
+        names = ", ".join(c.get("name") or c.get("id") for c in body.get("candidates") or []) or "none paired"
+        raise Refusal("not_found", f"No single computer of yours is called {wanted!r} (yours: {names}).", _warn(boot))
+    body = call(boot, "PUT", "/backup/place", body={"device": found[0]["id"]})
+    return Result(text="\n".join(_backup_lines(body)), data=body, warnings=_warn(boot))
+
+
+def cmd_backup_off(boot, args) -> Result:
+    require_person("Turning backup off")
+    body = call(boot, "PUT", "/backup/place", body={"device": None})
+    return Result(text="\n".join(_backup_lines(body)), data=body, warnings=_warn(boot))
+
+
+def cmd_backup_now(boot, args) -> Result:
+    require_person("Backing up now")
+    body = call(boot, "POST", "/backup/now", timeout=3600)
+    lead = ("Asked: the backup computer takes a version within minutes." if body.get("mode") == "home" else "")
+    return Result(text="\n".join([*([lead] if lead else []), *_backup_lines(body)]), data=body, warnings=_warn(boot))
+
+
+def cmd_backup_restore(boot, args) -> Result:
+    require_person("Restoring a backup")
+    body = call(boot, "GET", "/backup")
+    banks = body.get("banks") or []
+    if args.memory:
+        banks = [b for b in banks if args.memory in (b.get("id"), b.get("name"))]
+    holding = [b for b in banks if any(v.get("stamp") == args.version for v in b.get("versions") or [])]
+    if len(holding) != 1:
+        raise Refusal("not_found", "Name one version `cicada backup status` lists (and --memory when two memories "
+                      "have it).", _warn(boot))
+    answer = call(boot, "POST", "/backup/restore", timeout=3600,
+                  body={"bank": holding[0]["id"], "version": args.version, "to": args.to})
+    if answer.get("path"):
+        text = f"Restored {holding[0].get('name')} as it was at {_when(args.version)} into {answer['path']}."
+    else:
+        text = ("Asked: the backup computer sends that version, and it opens as a new memory beside this one. "
+                "`cicada backup status` shows when it is ready.")
+    return Result(text=text, data=answer, warnings=_warn(boot))
+
+
 # --- G132 phase 2 (ruling 51a): the home, and moving it ---------------------------------------------------------------
 
 _NOT_SHARED_TEXT = ("This memory lives on this computer only: it is not shared with another of your computers, so "
@@ -2247,6 +2329,8 @@ COMMANDS = {
     "home status": cmd_home_status, "home move": cmd_home_move, "home take-over": cmd_home_take_over,
     "home bring-in": cmd_home_bring_in, "home bring-in-device": cmd_home_bring_in_device,
     "home bring-in-apply": cmd_home_bring_in_apply, "home bring-in-undo": cmd_home_bring_in_undo,
+    "backup status": cmd_backup_status, "backup on": cmd_backup_on, "backup off": cmd_backup_off,
+    "backup now": cmd_backup_now, "backup restore": cmd_backup_restore,
     "setup": cmd_setup,
     "agent add": cmd_agent_add, "agent list": cmd_agent_list, "agent revoke": cmd_agent_revoke,
 }

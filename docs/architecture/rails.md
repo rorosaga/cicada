@@ -288,6 +288,10 @@ work, update both.
   turns one back, on this Mac alone, to anything holding its API token; an unclear line asks, it never closes a number; what
   stays in clear is listed at the ruling. On one Contacts card, by hash, it is that card's and names it (`card_links`).
 - **Backlogs (G150):** one markdown file per item, one writer behind every door, never an entity page.
+- **Backups (G282, owner 2026-12-14; `storage.md`):** off by default; dated versions on one of the person's own
+  paired computers, pulled by that computer over the paired route, never a public service. Only that computer changes a
+  version: its own keep rule, and a hard delete's commit map (ruling 98), held when it would empty one. The home has no
+  route that removes a version; a restore is a new memory beside the open one, never over it (`test_backup.py`).
 - **Reminders (G272, ruling 108):** one file per item, one writer (`reminders`), never an entity; the person's own
   words start one (the hook's rule reads only what they typed; an agent's words never do); no model when it is made
   or due; only the phone app alerts; one held by an assistant is never alerted by Cicada (`storage.md`).

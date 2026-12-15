@@ -401,6 +401,16 @@ ROUTES: dict[str, str] = {
     "DELETE /chats/{chat_id}": FORWARD,                  # ruling 97: the person's Delete, a bank write the home makes
     "DELETE /sleep/episodes/{episode_id}": FORWARD,
     # Ruling 98: Recently Deleted lives on the home (its entries and tombstones outside the bank, its commits in it).
+    # G282: the backup. The computer chosen and the backup computer's own reports are the home's; Back up now and
+    # restore run here (on a backup computer they act on its own store, outside every bank).
+    "PUT /backup/place": REFUSE,
+    "POST /backup/now": LOCAL,
+    "POST /backup/restore": LOCAL,
+    "DELETE /backup/restore/{rid}": LOCAL,
+    "POST /backup/device/report": REFUSE,
+    "PUT /backup/device/restore/{rid}/part/{n}": REFUSE,
+    "POST /backup/device/restore/{rid}/done": REFUSE,
+    "POST /backup/device/restore/{rid}/failed": REFUSE,
     "POST /recently-deleted": FORWARD,
     "POST /recently-deleted/preview": FORWARD,
     "POST /recently-deleted/{entry_id}/restore": FORWARD,

@@ -137,6 +137,34 @@ extension Copy {
 }
 
 extension Copy {
+    /// G282 (owner 2026-12-14) — dated backups on another of the person's own computers. DR-59: plain verbs, no path,
+    /// no em dash; provider-neutral.
+    public enum Backup {
+        public static let title = "Back up to another computer"
+        public static let detail = "Keeps a version of every night for a week, every week for a month and every month "
+            + "for half a year. Nothing on this Mac can change them."
+        public static let off = "Off"
+        public static let noComputer = "Pair another computer that runs Cicada first."
+        public static let now = "Back up now"
+        public static let nowAsked = "Asked. It starts within a few minutes."
+        public static let restore = "Restore…"
+        public static let restoreHelp = "Opens a version as a new memory beside this one."
+        public static let restoreConfirm = "Restore"
+        public static let none = "No backup yet. The first one starts within a few minutes."
+        public static func last(_ when: String, versions: Int) -> String {
+            "Last backup \(when) · \(versions) version\(versions == 1 ? "" : "s")"
+        }
+        public static func confirmTitle(_ memory: String, _ when: String) -> String { "Restore \(memory) as it was \(when)?" }
+        public static let confirmDetail = "It opens as a new memory beside this one. Nothing here changes."
+        public static func restoring(_ when: String) -> String { "Restoring the version of \(when)…" }
+        public static func restored(_ name: String) -> String { "Restored as \(name)." }
+        public static let open = "Open"
+        public static let dismiss = "Done"
+        public static let failed = "That didn't work. Nothing was changed."
+    }
+}
+
+extension Copy {
     /// G92, ruling 51h — the off-Mac backup interest row. No price, and no name of anyone's service.
     public enum OffMacBackup {
         public static let title = "Back up off this Mac"

@@ -151,6 +151,8 @@ struct DevicesSettingsView: View {
     @State private var justPaired: String?
     /// The two G132 cards' models, read with the page (on appear and every 30 s), so a card shows once its read lands.
     @State private var copyModel = MemoryCopyModel()
+    /// G282: the backup card's state, refreshed with the page.
+    @State private var backupModel = BackupModel()
     /// Ruling 51g: Cicada's own Tailscale node serves this Mac; while it does, the Tailscale app's step stays folded.
     @State private var tailnetServing = false
     @State private var tailnetAvailable = true
@@ -266,6 +268,8 @@ struct DevicesSettingsView: View {
                     }
                 }
             }
+            // G282: dated versions on another of the person's own computers.
+            BackupSetting(model: backupModel)
             // G132 phase 1: share this memory with the person's other computers, or keep a full copy of another's here.
             MemoryCopySetting(model: copyModel)
             KeptMemoryRow()
@@ -357,6 +361,7 @@ struct DevicesSettingsView: View {
     private func refresh() async {
         await model.refresh()
         await copyModel.refresh()
+        await backupModel.refresh()
         await relayModel.refresh()
         if let answer = try? await APIClient.shared.fetchDeviceStatus() {
             rows = answer.devices.map { row in

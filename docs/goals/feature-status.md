@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G282](memory-evolution.md#g282) | Backup to one of your own computers: dated versions only that computer can change (its own keep rule; a hard delete through its commit map), restore as a new memory beside the open one, off by default | merged | #1441 | 2026-12-15 |
 | [G281](memory-evolution.md#g281) | Stage 2, slice 1 (first PR): one door for conversations (`private_store`), a tripwire on any other way in, and a memory in a format this Cicada doesn't know refused in words, never read as empty. Nothing sealed; invisible to a person | merged | #1432 | 2026-12-13 |
 | [G281](memory-evolution.md#g281) | Stage 2 of ruling 111d, slice 3: the saved keys can be sealed to this Mac's Secure Enclave (Settings › Privacy, off by default); keys that can't be opened are said on their card and stop the run in words, never replaced | merged | #1431 | 2026-12-11 |
 | [G278](memory-evolution.md#g278) | The memory-place tests set Windows' home too, and one holds the rule there: a person's own backend is never refused | merged | #1425 | 2026-12-11 |

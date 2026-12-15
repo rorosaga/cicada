@@ -25,7 +25,10 @@ final class SettingsIndexTests: XCTestCase {
         XCTAssertEqual(old.section, .sleep, "the old page name finds Sleep")
         XCTAssertEqual(SettingsIndex.search("model", in: all).first?.entry.section, .sleep)
         XCTAssertEqual(SettingsIndex.search("tele", in: all).first?.entry.id, .telemetry)
-        XCTAssertEqual(SettingsIndex.search("backup", in: all).first?.entry.id, .bankExport)
+        // G282: "backup" finds the real backup now; the export is still found by its own word.
+        XCTAssertEqual(SettingsIndex.search("backup", in: all).first?.entry.id, .backupPlace)
+        XCTAssertTrue(SettingsIndex.search("backup", in: all).contains { $0.entry.id == .bankExport })
+        XCTAssertEqual(SettingsIndex.search("export", in: all).first?.entry.id, .bankExport)
     }
 
     func testSectionTitlesFindTheirRowsAtLowWeight() {
