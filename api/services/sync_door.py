@@ -71,7 +71,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import private_store
+from api.services import private_store, sync_bounds
 
 VERSION = 1
 HELLO_DOMAIN = b"cicada-door-hello-v1\x00"
@@ -883,9 +883,10 @@ class Server:
         try:
             writer.write(reply)
             out, inn = Sealer(keys.send), Sealer(keys.recv)
-            routes = own_routes(self.port) or {}
+            sync_bounds.keepalive(writer.get_extra_info("socket"))     # a watcher that is gone is noticed
+            routes = {**(own_routes(self.port) or {}), "ping": sync_bounds.WORK_PING_S}
             writer.write(out.seal(b"R", json.dumps(routes).encode()))
-            await writer.drain()
+            await self._drain(writer)
             await self._session(reader, writer, out, inn, device)
         except (asyncio.IncompleteReadError, ConnectionError, OSError, asyncio.TimeoutError, ValueError):
             pass
@@ -927,6 +928,23 @@ class Server:
         from api.services import agent_seen
 
         agent_seen.stamp_device(device_id, self.how_of.get(device_id, "lan"))
+
+    async def _drain(self, writer) -> None:
+        """``writer.drain()``, ended when the other side takes nothing for ``sync_bounds.STALL_S`` (a slow link that
+        keeps taking bytes goes on): a connection that went silent would hold this session until the OS gave up."""
+        transport = getattr(writer, "transport", None)
+        drain = asyncio.ensure_future(writer.drain())
+        left = None
+        try:
+            while not (await asyncio.wait({drain}, timeout=sync_bounds.STALL_S))[0]:
+                now = transport.get_write_buffer_size() if transport is not None else 0
+                if transport is None or (left is not None and now >= left):
+                    transport and transport.abort()
+                    raise asyncio.TimeoutError()
+                left = now
+        finally:
+            drain.cancel()
+        await drain
 
     async def _read(self, reader, inn: Sealer, timeout: float = IDLE_S) -> tuple[bytes, bytes]:
         head = await asyncio.wait_for(reader.readexactly(4), timeout)
@@ -986,7 +1004,7 @@ class Server:
         writer.write(out.seal(b"S", json.dumps({"s": status, "h": {"content-type": "application/json"}}).encode()))
         writer.write(out.seal(b"B", json.dumps(answer).encode()))
         writer.write(out.seal(b"E", b""))
-        await writer.drain()
+        await self._drain(writer)
 
     async def _serve(self, writer, out: Sealer, device: Peer, req: dict, body: bytes) -> None:
         from api.services import sync_inprocess
@@ -994,11 +1012,21 @@ class Server:
         self.counts["requests"] += 1
         self._seen(device.device_id)
         spill = _spool_dir()
+        work = asyncio.ensure_future(sync_inprocess.run_in_process(
+            self.app, sender=None, device_id=device.device_id if device.local else None,
+            door_device=device.device_id, method=str(req.get("m") or "GET"), path=str(req.get("p") or "/"),
+            query=str(req.get("q") or ""), headers=dict(req.get("h") or {}), body=body, spill_to=spill))
         try:
-            status, headers, answer, file = await sync_inprocess.run_in_process(
-                self.app, sender=None, device_id=device.device_id if device.local else None,
-                door_device=device.device_id, method=str(req.get("m") or "GET"), path=str(req.get("p") or "/"),
-                query=str(req.get("q") or ""), headers=dict(req.get("h") or {}), body=body, spill_to=spill)
+            # "Still working" while the request runs, to a client that asked (``k``): the phone's reader takes only
+            # an answer's frames. A write to a connection that has gone is dropped, so the work always finishes.
+            while req.get("k") and not (await asyncio.wait({work}, timeout=sync_bounds.WORK_PING_S))[0]:
+                gone = getattr(writer, "transport", None)
+                if gone is None or not gone.is_closing():       # no line in the log per ping to nobody
+                    writer.write(out.seal(b"P", b""))
+            status, headers, answer, file = await work
+        except asyncio.CancelledError:
+            work.cancel()
+            raise
         except Exception as exc:  # noqa: BLE001
             logger.info(f"door: a request was not served ({type(exc).__name__})")
             status, headers, answer, file = 500, {}, b"", None
@@ -1008,13 +1036,13 @@ class Server:
                 with private_store.open_bytes(file) as fh:
                     while chunk := fh.read(CHUNK):
                         writer.write(out.seal(b"B", chunk))
-                        await writer.drain()
+                        await self._drain(writer)
             else:
                 for i in range(0, len(answer), CHUNK):
                     writer.write(out.seal(b"B", answer[i:i + CHUNK]))
-                    await writer.drain()
+                    await self._drain(writer)
             writer.write(out.seal(b"E", b""))
-            await writer.drain()
+            await self._drain(writer)
         finally:
             if file is not None:
                 with contextlib.suppress(OSError):
@@ -1030,7 +1058,7 @@ class Server:
             self.watch_task = asyncio.create_task(self._poll_head())
         head = await asyncio.to_thread(sync_service.git_head, self.memory_path)
         writer.write(out.seal(b"N", json.dumps({"head": head}).encode()))
-        await writer.drain()
+        await self._drain(writer)
         hangup = asyncio.create_task(self._read(reader, inn, 10 * IDLE_S))
         try:
             while True:
@@ -1044,7 +1072,7 @@ class Server:
                 else:
                     got.cancel()
                     writer.write(out.seal(b"P", b""))
-                await writer.drain()
+                await self._drain(writer)
         finally:
             hangup.cancel()
             self.watchers.discard(q)
@@ -1135,11 +1163,15 @@ class Conn:
         self.out = Sealer(keys.send)
         self.inn = Sealer(keys.recv)
         self.routes = routes
+        self.pings = False          # the home says "still working" while a request runs (its ``R`` frame)
         self.at = time.monotonic()
         self.broken = False
 
     def send(self, kind: bytes, data: bytes = b"") -> None:
-        self.sock.sendall(self.out.seal(kind, data))
+        # Not ``sendall``: its timeout is for the whole frame, ours is for a link that takes nothing.
+        view = memoryview(self.out.seal(kind, data))
+        while view:
+            view = view[self.sock.send(view):]
 
     def _exact(self, n: int) -> bytes:
         buf = bytearray()
@@ -1178,6 +1210,7 @@ def connect(host: str, port: int, target: Target, identity: Identity, *, timeout
     except OSError as exc:
         raise Unreachable("connect") from exc
     try:
+        sync_bounds.keepalive(sock)
         sock.settimeout(timeout + 2.0)
         hello, state = client_hello(identity, target.door_pub, pair_secret=pair_secret)
         sock.sendall(hello)
@@ -1195,6 +1228,7 @@ def connect(host: str, port: int, target: Target, identity: Identity, *, timeout
                 conn.routes = json.loads(data)
             except ValueError:
                 conn.routes = None
+            conn.pings = isinstance(conn.routes, dict) and bool(conn.routes.get("ping"))
             if on_routes is not None and isinstance(conn.routes, dict):
                 with contextlib.suppress(Exception):
                     on_routes(target.device_id, conn.routes)
@@ -1210,16 +1244,18 @@ def connect(host: str, port: int, target: Target, identity: Identity, *, timeout
 def call(conn: Conn, method: str, path_q: str, *, body: bytes | None = None, headers: dict | None = None,
          timeout: float = 30.0, to_file: Path | None = None):
     """One request over an open session: ``(status, headers, body)`` — ``Dropped`` when the session ended before the
-    whole answer came (the request may have landed)."""
+    whole answer came (the request may have landed). ``timeout`` is the longest wait for the answer to start; a
+    session that goes silent ends sooner (``sync_bounds``)."""
     from urllib.parse import urlsplit
 
     from api.services import sync_inprocess
 
     parts = urlsplit(path_q)
     keep = {k.lower(): v for k, v in (headers or {}).items() if k.lower() in sync_inprocess.REQUEST_HEADERS}
-    conn.sock.settimeout(timeout)
+    stall = min(timeout, sync_bounds.STALL_S)
+    conn.sock.settimeout(stall)
     try:
-        conn.send(b"Q", json.dumps({"m": method, "p": parts.path, "q": parts.query, "h": keep}).encode())
+        conn.send(b"Q", json.dumps({"m": method, "p": parts.path, "q": parts.query, "h": keep, "k": 1}).encode())
         data = body or b""
         for i in range(0, len(data), CHUNK):
             conn.send(b"B", data[i:i + CHUNK])
@@ -1228,9 +1264,15 @@ def call(conn: Conn, method: str, path_q: str, *, body: bytes | None = None, hea
         conn.close()
         raise Unreachable("send") from exc
     try:
+        # A home that pings is dead when quiet; one from before it did is only waited for (keepalive finds it gone).
+        conn.sock.settimeout(stall if conn.pings else timeout)
+        deadline = time.monotonic() + timeout
         kind, head = conn.recv()
         while kind == b"P":
+            if time.monotonic() > deadline:
+                raise TimeoutError("no answer")
             kind, head = conn.recv()
+        conn.sock.settimeout(stall)
         if kind != b"S":
             raise ConnectionError("answer")
         meta = json.loads(head)

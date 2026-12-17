@@ -50,14 +50,15 @@ class RelayClient:
     async def connect(self) -> dict:
         self.ws = await connect(self.url, max_size=MAX_FRAME + 64 * 1024, open_timeout=self.open_timeout,
                                 user_agent_header=None)
-        challenge = json.loads(await self.ws.recv())
+        # The socket's own pings end a dead connection; a relay that answers them and says nothing needs a bound too.
+        challenge = json.loads(await asyncio.wait_for(self.ws.recv(), self.open_timeout))
         nonce = b64d(challenge["nonce"])
         hello = {"t": "hello", "mb": self.endpoint.mailbox, "dev": self.endpoint.me,
                  "sig": self.endpoint.keys.sign_auth(self.endpoint.mailbox, nonce)}
         if self.create is not None:
             hello["create"] = b64e(self.create)
         await self.ws.send(json.dumps(hello))
-        first = json.loads(await self.ws.recv())
+        first = json.loads(await asyncio.wait_for(self.ws.recv(), self.open_timeout))
         if first.get("t") != "welcome":
             code = first.get("code", "refused")
             with contextlib.suppress(Exception):
@@ -175,9 +176,10 @@ class PairingSocket:
 
     async def connect(self) -> bytes:
         self.ws = await connect(self.url, max_size=64 * 1024, open_timeout=self.open_timeout, user_agent_header=None)
-        await self.ws.recv()   # the challenge: a pairing device has no key to answer it with yet
+        # The challenge: a pairing device has no key to answer it with yet.
+        await asyncio.wait_for(self.ws.recv(), self.open_timeout)
         await self.ws.send(json.dumps({"t": "pair", "slot": self.slot}))
-        msg = json.loads(await self.ws.recv())
+        msg = json.loads(await asyncio.wait_for(self.ws.recv(), self.open_timeout))
         if msg.get("t") != "pair_offer":
             raise Refused(msg.get("code", "refused"))
         self.offer = b64d(msg["offer"])

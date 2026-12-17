@@ -22,7 +22,7 @@ class _Wire:
         link.loop, link.connected = asyncio.get_running_loop(), asyncio.Event()
         link.connected.set()
         link._asks, link._waiters, link._awaiting, link._inflight, link._answers = {}, {}, {}, {}, {}
-        link._seen, link._pushed, link.state = {"peer": self.now + 1e6}, {}, {}
+        link._seen, link._arrived, link._pushed, link.state = {"peer": self.now + 1e6}, {}, {}, {}
         link.ep = SimpleNamespace(home="other", me="me", prev_home=None, members={})
         link._send = self._send
 
