@@ -32,9 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -45,6 +43,7 @@ from loguru import logger
 
 from api.services import (bank_index, episode_time, inbox_wording, markdown_parser, page_use, question_order,
                           same_name)
+from api.services import private_store
 
 LIMIT = 3
 CURSOR_HOURS = 12
@@ -84,9 +83,7 @@ class Budget:
 
 
 def _cursor_dir() -> Path:
-    from api.services.auth import cicada_home
-
-    return cicada_home() / "inbox_catchup"
+    return private_store.home("inbox_catchup")
 
 
 class Cursor:
@@ -99,7 +96,7 @@ class Cursor:
 
     def seen(self) -> set[str]:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(private_store.read_text(self.path))
         except (OSError, ValueError):
             return set()
         if not isinstance(data, dict) or time.time() - float(data.get("at") or 0) > CURSOR_HOURS * 3600:
@@ -110,16 +107,12 @@ class Cursor:
         ids = sorted(self.seen() | {str(i) for i in ids})
         try:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".cursor-")
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump({"ids": ids, "at": time.time()}, fh)
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, self.path)
+            private_store.write_text(self.path, json.dumps({"ids": ids, "at": time.time()}))
         except OSError as exc:   # a cursor never costs the read: the next call may repeat, nothing worse
             logger.warning(f"catch-up cursor not saved: {type(exc).__name__}")
 
     def clear(self) -> None:
-        self.path.unlink(missing_ok=True)
+        private_store.unlink(self.path, missing_ok=True)
 
 
 def sweep(now: float | None = None) -> int:
@@ -127,10 +120,10 @@ def sweep(now: float | None = None) -> int:
     now = now or time.time()
     gone = 0
     try:
-        for p in _cursor_dir().glob("*.json"):
+        for p in private_store.paths(_cursor_dir(), "*.json"):
             try:
                 if now - p.stat().st_mtime > CURSOR_HOURS * 3600:
-                    p.unlink()
+                    private_store.unlink(p)
                     gone += 1
             except OSError:
                 continue

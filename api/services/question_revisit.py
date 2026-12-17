@@ -90,6 +90,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import engine_errors, full_name_join, inbox_tend, pair_evidence, text_fold
+from api.services import private_store
 
 RULE = "revisit_one"
 #: Questions one run reads with a model (a pair is two to four calls, a record question one to three), and questions it
@@ -806,14 +807,14 @@ def still_holds(memory_path: Path, d) -> bool:
 
 
 def _seen_file(memory_path: Path) -> Path:
-    from api.services import auth, continuity_sessions
+    from api.services import continuity_sessions
 
-    return auth.cicada_home() / "question_revisits" / f"{continuity_sessions.bank_file_id(Path(memory_path))}.json"
+    return private_store.home("question_revisits", f"{continuity_sessions.bank_file_id(Path(memory_path))}.json")
 
 
 def _seen(memory_path: Path) -> dict[str, dict]:
     try:
-        data = json.loads(_seen_file(memory_path).read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_seen_file(memory_path)))
         return {str(k): dict(v) for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -825,7 +826,7 @@ def _save_seen(memory_path: Path, data: dict[str, dict]) -> None:
     try:
         path = _seen_file(memory_path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+        private_store.write_text(path, json.dumps(data, sort_keys=True))
     except OSError:
         pass
 

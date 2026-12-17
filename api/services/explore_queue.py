@@ -27,11 +27,9 @@ starts only on the person's click or a trusted local agent they asked in chat (D
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import statistics
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -39,7 +37,7 @@ from typing import Callable
 
 from api.services import oslock
 from api.services import episode_scrub, video_queue
-from api.services.auth import cicada_home
+from api.services import private_store
 
 SCHEMA_V = 1
 LEASE_MINUTES = 15
@@ -97,7 +95,7 @@ def path_for(memory_path: Path) -> Path:
         slug = video_queue.bank_slug(memory_path)
     except video_queue.QueueError as exc:
         raise QueueError("this memory bank cannot have an explore queue") from exc
-    return cicada_home() / "explore_queue" / f"{slug}.json"
+    return private_store.home("explore_queue", f"{slug}.json")
 
 
 def _stat(memory_path: Path):
@@ -226,7 +224,7 @@ def _clean_result(raw) -> dict | None:
 
 def _read_file(memory_path: Path) -> dict:
     try:
-        data = json.loads(path_for(memory_path).read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path_for(memory_path)))
     except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict):
@@ -275,18 +273,7 @@ def _locked(memory_path: Path):
 
 def _write(target: Path, data: dict) -> None:
     payload = {"v": SCHEMA_V, **data}
-    fd, tmp = tempfile.mkstemp(prefix=".explore-queue-", suffix=".tmp", dir=str(target.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(payload, indent=1, sort_keys=True) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    private_store.write_text(target, json.dumps(payload, indent=1, sort_keys=True) + "\n")
 
 
 def _copy(data: dict) -> dict:

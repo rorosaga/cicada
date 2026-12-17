@@ -30,9 +30,7 @@ demo bank is never asked about.
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,7 +40,7 @@ from loguru import logger
 
 from api.services import oslock
 from api.services import media_ingestor, reading_asks, reading_hosts, reading_settings, video_queue, video_state
-from api.services.auth import cicada_home
+from api.services import private_store
 
 ORIGIN = reading_asks.ORIGIN_MENTION
 #: Asks a day per bank, both queues together (owner brief, 2026-11-24).
@@ -105,7 +103,7 @@ def honoured(row: dict) -> bool:
 
 
 def _path(memory_path: Path) -> Path:
-    return cicada_home() / "mention_asks" / f"{video_queue.bank_slug(memory_path)}.json"
+    return private_store.home("mention_asks", f"{video_queue.bank_slug(memory_path)}.json")
 
 
 def _day(now: datetime | None) -> str:
@@ -114,7 +112,7 @@ def _day(now: datetime | None) -> str:
 
 def _load(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path))
     except (OSError, ValueError):
         return {"day": "", "count": 0, "offered": {}}
     if not isinstance(data, dict):
@@ -141,18 +139,7 @@ def _save(target: Path, state: dict) -> None:
     offered = state["offered"]
     if len(offered) > MAX_OFFERED:
         state["offered"] = dict(list(offered.items())[-MAX_OFFERED:])   # insertion order is time
-    fd, tmp = tempfile.mkstemp(prefix=".mention-", suffix=".tmp", dir=str(target.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"v": 1, **state}, indent=1, sort_keys=True) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    private_store.write_text(target, json.dumps({"v": 1, **state}, indent=1, sort_keys=True) + "\n")
 
 
 def stamp(memory_path: Path) -> str:

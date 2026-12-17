@@ -19,6 +19,7 @@ import os
 import threading
 from datetime import date
 from pathlib import Path
+from api.services import private_store
 
 #: Offers before a question counts as unanswered, and the least days between the first and the last.
 PARK_OFFERS = 2
@@ -58,12 +59,12 @@ def _file(memory_path: Path) -> Path | None:
     key = _bank_id(Path(memory_path))
     if not key:
         return None
-    return runtime_layout.cicada_home() / "fading-offers" / f"{key}.json"
+    return private_store.home("fading-offers", f"{key}.json")
 
 
 def _read(path: Path) -> dict[str, list[str]]:
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(private_store.read_text(path))
     except (OSError, ValueError):
         return {}
     if not isinstance(raw, dict):
@@ -85,10 +86,7 @@ def offered(memory_path: Path, item_id: str, *, today: str | None = None) -> Non
                 return
             rows[item_id] = sorted(days + [day])[-KEEP_DAYS:]
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rows, sort_keys=True), encoding="utf-8")
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, path)
+            private_store.write_text(path, json.dumps(rows, sort_keys=True))
     except OSError:
         pass
 
@@ -122,22 +120,18 @@ def forget(memory_path: Path, item_id: str) -> None:
             rows = _read(path)
             if rows.pop(item_id, None) is None:
                 return
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(rows, sort_keys=True), encoding="utf-8")
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, path)
+            private_store.write_text(path, json.dumps(rows, sort_keys=True))
     except OSError:
         pass
 
 
 def forget_bank(bank_id: str | None) -> None:
     """Deleting a bank deletes its offers. Never raises."""
-    from api.services import runtime_layout
 
     key = str(bank_id or "").strip()
     if not key or "/" in key or "\\" in key or key.startswith("."):
         return
     try:
-        (runtime_layout.cicada_home() / "fading-offers" / f"{key}.json").unlink(missing_ok=True)
+        private_store.unlink(private_store.home("fading-offers", f"{key}.json"), missing_ok=True)
     except OSError:
         pass

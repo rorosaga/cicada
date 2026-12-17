@@ -375,6 +375,13 @@ def write_text(p, text: str) -> None:
     write_bytes(p, text.encode("utf-8"))
 
 
+def touch(p, *, mode: int = 0o600) -> None:
+    """Make the file empty, ``mode``, if it isn't there; one that is stays as it is (``os.open`` with ``O_CREAT``)."""
+    _checked_path(p)
+    with _door():
+        os.close(os.open(p, os.O_WRONLY | os.O_CREAT, mode))
+
+
 def append_text(p, text: str, *, mode: int = 0o600) -> None:
     """Add ``text`` at the end of the file (a JSON-lines log), made ``mode`` when new."""
     _checked_path(p)
