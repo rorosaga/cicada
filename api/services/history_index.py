@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from api.services import episode_time
+from api.services import private_store
 from api.services import evidence as _evidence
 
 #: ``processed_by`` of an episode read by the index, never by a model.
@@ -282,10 +283,10 @@ def withdraw_unsaved(memory_path: Path, *, skip: frozenset[str] = frozenset()) -
     memory_path = Path(memory_path)
     paths: list[str] = []
     for f in bank_index.files(memory_path, "episodes"):
-        rel = f"episodes/{f.path.name}"
+        rel = private_store.rel(f.path.stem)
         if not unsaved_at(f.frontmatter) or save_state(f.frontmatter) not in ("waiting", "pile") or rel in skip:
             continue
-        with episode_ids.episode_lock(memory_path / "episodes"):
+        with episode_ids.episode_lock(private_store.folder(memory_path)):
             try:
                 parsed = markdown_parser.parse(f.path)
             except Exception:  # noqa: BLE001 — one malformed file never stops the rest
@@ -447,7 +448,7 @@ def wake(memory_path: Path, episode_id: str, why: str, at: str) -> str | None:
     read). Only ``saved_mentions`` calls this: a retrieval hit never does."""
     from api.services import episode_ids, markdown_parser, saved_mentions
 
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     path = episodes_dir / f"{episode_id}.md"
     with episode_ids.episode_lock(episodes_dir):
         try:
@@ -463,7 +464,7 @@ def wake(memory_path: Path, episode_id: str, why: str, at: str) -> str | None:
         fm["processed"] = False
         fm.pop("processed_by", None)   # G114 R6: written only beside processed: true
         markdown_parser.write(path, fm, parsed.body)
-    return f"episodes/{episode_id}.md"
+    return private_store.rel(episode_id)
 
 
 def mark_named(memory_path: Path, episode_id: str, why: str, at: str) -> str | None:
@@ -476,7 +477,7 @@ def mark_named(memory_path: Path, episode_id: str, why: str, at: str) -> str | N
     person's own turns: a retrieval hit, an agent's words and a remote caller never do."""
     from api.services import episode_staging
 
-    path = Path(memory_path) / "episodes" / f"{episode_id}.md"
+    path = private_store.path(Path(memory_path), episode_id)
 
     def stamp(fm: dict) -> bool:
         if save_shaped(fm) is None or is_record(fm) or fm.get("source_deleted_at") or fm.get(NAMED_KEY):
@@ -488,7 +489,7 @@ def mark_named(memory_path: Path, episode_id: str, why: str, at: str) -> str | N
         changed = episode_staging.amend_frontmatter(path, stamp)
     except Exception:  # noqa: BLE001 — a missing or malformed file is named by nobody
         return None
-    return f"episodes/{episode_id}.md" if changed else None
+    return private_store.rel(episode_id) if changed else None
 
 
 def waits_for_model(fm: dict | None) -> bool:
@@ -572,9 +573,9 @@ def retire(memory_path: Path, *, skip: frozenset[str] = frozenset()) -> Retired:
               if not (f.frontmatter or {}).get("processed", False) and is_index_only(f.frontmatter)]
     if not queued:
         return out
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     for f in queued:
-        rel = f"episodes/{f.path.name}"
+        rel = private_store.rel(f.path.stem)
         if rel in skip:
             out.skipped_dirty += 1
             continue
@@ -711,12 +712,12 @@ def take_turns(memory_path: Path, *, skip: frozenset[str] = frozenset(), today: 
     if out.budget <= 0 or not pile:
         return out
     pile.sort(key=lambda f: (_saved_day(f.frontmatter or {}), str((f.frontmatter or {}).get("id") or f.stem)), reverse=True)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     left = out.budget
     for f in pile:
         if left <= 0:
             break
-        rel = f"episodes/{f.path.name}"
+        rel = private_store.rel(f.path.stem)
         if rel in skip:
             out.skipped_dirty += 1
             continue
@@ -824,9 +825,9 @@ def return_to_pile(memory_path: Path, ids: list[str], *, skip: frozenset[str] = 
     from api.services import episode_ids, markdown_parser
 
     out: list[str] = []
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     for episode_id in ids:
-        rel = f"episodes/{episode_id}.md"
+        rel = private_store.rel(episode_id)
         if rel in skip:
             continue
         path = episodes_dir / f"{episode_id}.md"
