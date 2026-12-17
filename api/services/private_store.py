@@ -425,6 +425,7 @@ _ENDS = tuple(f"{_SEP}{name}" for name in FOLDERS)
 _DEFAULT_HOME = os.path.expanduser("~/.cicada")
 _home_cache: tuple[str, str] = ("", "")
 _home_kinds: dict[str, bool] = {}
+_NO_WORDS = (".lock", ".sock")
 
 
 def _home_area(s: str) -> str | None:
@@ -434,7 +435,7 @@ def _home_area(s: str) -> str | None:
     if _home_cache[0] != raw:
         _home_cache = (raw, os.path.expanduser(raw).rstrip(_SEP) + _SEP)
     prefix = _home_cache[1]
-    if not s.startswith(prefix) or s.endswith(".lock"):   # a lock holds no words, wherever it is
+    if not s.startswith(prefix) or s.endswith(_NO_WORDS):   # a lock or a socket holds no words, wherever it is
         return None
     top = s[len(prefix):].split(_SEP, 1)[0]
     private = _home_kinds.get(top)

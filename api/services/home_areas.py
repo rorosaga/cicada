@@ -14,7 +14,8 @@ Every top-level name Cicada makes there is in exactly one of four lists (``test_
 * :data:`OUTSIDE` — written by another program (an engine's own files, the app, launchd), which a Python door can't
   reach. Each says what the sealing slice does about it.
 
-A lock file (``*.lock``) is plain wherever it is: it holds no words, and a writer must take it while a memory is locked.
+A lock file (``*.lock``) and a socket (``*.sock``) are plain wherever they are: they hold no words, and a writer must
+take a lock while a memory is locked.
 
 ``BACKUP`` names what the 17 Dec decision copies, sealed with the recovery key, once slice 5 makes that key: the
 phone-numbers vault, the delete lists and the settings. Keys are never copied.
@@ -188,7 +189,7 @@ OUTSIDE_INSIDE = ("spool/app", "spool/capture", "logs/update.log", "logs/backend
 def kind(name: str) -> str | None:
     """``private``, ``plain``, ``keys`` or ``outside`` for a top-level name in ``$CICADA_HOME`` (a hidden temp file
     ``.<name>.<random>`` is its name's), None for a name no list knows."""
-    if name.endswith(".lock"):
+    if name.endswith((".lock", ".sock")):
         return "plain"
     for table, label in ((PRIVATE, "private"), (PLAIN, "plain"), (KEYS, "keys"), (OUTSIDE, "outside")):
         if name in table:

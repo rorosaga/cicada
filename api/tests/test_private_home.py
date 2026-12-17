@@ -107,6 +107,7 @@ def test_a_temp_file_beside_a_private_one_is_private_too(home):
 
 def test_plain_names_keys_locks_and_listed_files_do_not_trip_it(home):
     for rel in ("models/m.bin", "bin/cicada-hook", "saved_lists.lock", "sleep/bank-1/admission.lock",
+                "jobs/7b50ab8a76f2/proxy.sock",
                 "secrets.env", "api_token", "codex/state.sqlite"):
         p = home / rel
         p.parent.mkdir(parents=True, exist_ok=True)
