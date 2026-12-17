@@ -114,23 +114,37 @@ def plan(ask, local_now: datetime, tz: str):
         until = reminder_rule.end_of(rep, due or local_now, local_now, tz)
         schedule = store.Schedule(repeat=rep.repeat, every_minutes=rep.every_minutes, until=until,
                                   ends_on_done=rep.ends_on_done or None)
+    lead = reminder_rule.leads(ask.sentence)
+    if lead and (rep is None or rep.repeat in store.CALENDAR):
+        # Slice e: "a month before my visa expires on 3 March": the time said is the thing's own, the alerts come
+        # before it ("before 3 March" is that day here, not the day before).
+        phrase = re.sub(r"^\s*(?:before|by)\s+", "", ask.when_phrase or "", flags=re.I)
+        event = reminder_rule.resolve(phrase, local_now, tz) if phrase else due
+        what = _bare(what) or what
+        base = schedule or store.Schedule()
+        schedule = store.Schedule(**{**base.__dict__, "on": event, "leads": lead})
+        due = event
     return what, quote, due, schedule
 
 
 def _bare(text: str) -> str:
     """What to bring back without the schedule's words ("take it every 8 hours for 7 days" -> "take it")."""
     words = reminder_rule.SCHEDULE_WORDS.sub(" ", text or "")
+    words = reminder_rule.LEAD_WORDS.sub(" ", words)
     words = re.sub(r"\b(?:can|could|would)\s+you\s+remind\s+me\b|\bremind\s+me\b", " ", words, flags=re.I)
-    return re.sub(r"\s+", " ", words).strip(" ,.;:!?")[:200]
+    words = re.sub(r"\s+", " ", words).strip(" ,.;:!?")
+    return re.sub(r"^(?:to|that|about|of|for)\s+", "", words, flags=re.I)[:200]
 
 
 def schedule_words(item, tz: str | None) -> str:
     """``, then every 8 h until Tue 15 Dec 21:40`` (empty for a one-time reminder)."""
     from api.services import reminders as store
 
+    lead = lead_words(item, tz)
     if not item.repeat:
-        return ""
-    how = {"daily": "daily", "weekly": "weekly"}.get(item.repeat) or _gap(item.every_minutes or 0)
+        return lead
+    how = {"daily": "daily", "weekly": "weekly", "monthly": "monthly", "yearly": "yearly"}.get(item.repeat) or \
+        _gap(item.every_minutes or 0)
     end = ""
     if item.ends_on_done:
         end = " until they say it's done"
@@ -138,7 +152,34 @@ def schedule_words(item, tz: str | None) -> str:
         end = " until " + until.astimezone(store.zone(item.tz or tz)).strftime("%a %d %b %H:%M").replace(" 0", " ")
     elif item.count:
         end = f", {item.count} times"
-    return f", then {how}{end}"
+    return f"{lead}, then {how}{end}"
+
+
+def lead_words(item, tz: str | None) -> str:
+    """`` (a month and a week before Wed 3 Mar 2027)`` for a dated item; empty otherwise."""
+    from api.services import reminders as store
+
+    on = store.parse_when(item.on)
+    if on is None or not store.dated(item):
+        return ""
+    day = on.astimezone(store.zone(item.tz or tz)).strftime("%a %d %b %Y, %H:%M").replace(" 0", " ")
+    spans = [lead_span(n) for n in item.lead_minutes if n]
+    if not spans:
+        return f" (on {day})"
+    joined = spans[0] if len(spans) == 1 else ", ".join(spans[:-1]) + " and " + spans[-1]
+    also = " and on the day" if 0 in item.lead_minutes else ""
+    return f" ({joined} before {day}{also})"
+
+
+def lead_span(minutes: int) -> str:
+    """``a month``, ``2 weeks``, ``a day``, ``3 h``, ``30 min``."""
+    for unit, size in (("month", 43200), ("week", 10080), ("day", 1440)):
+        if minutes >= size and minutes % size == 0:
+            n = minutes // size
+            return f"a {unit}" if n == 1 else f"{n} {unit}s"
+    if minutes % 60 == 0:
+        return f"{minutes // 60} h"
+    return f"{minutes} min"
 
 
 def _gap(minutes: int) -> str:

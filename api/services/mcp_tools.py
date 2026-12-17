@@ -4918,7 +4918,8 @@ def _asked_words(memory_path: Path, item, tz: str) -> str:
 
 
 def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held_by=None, close=None, outcome=None,
-           move=None, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None) -> str:
+           move=None, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
+           before=None) -> str:
     """``cicada_remind`` (G272): the person asked to be reminded. Files the item with their words, or with ``close``
     marks one done or dropped on their word, or with ``move`` gives one a new time. The author is the harness; the
     words are the person's, quoted. No model runs: an assistant resolves the time, or the rule does."""
@@ -4932,19 +4933,47 @@ def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held
             return Reply(REMINDER_SLEEPING, code="sleep_writing")
         return _remind_admitted(ctx, memory_path, what, when, quote, repeat, held_by, close, outcome, move,
                                 every=every, until=until, count=count, anchor=anchor, ends_on_done=ends_on_done,
-                                at=at)
+                                at=at, before=before)
 
 
 REMINDER_SLEEPING = "Sleep is consolidating memory right now. Try again in a minute. Nothing was written."
 
 
-def _schedule_args(tz: str, start, repeat, every, until, count, anchor, ends_on_done):
+def _leads_arg(raw) -> "tuple[list[int] | None, str | None]":
+    """``before``: lead times before the thing's own time: "1 month, 1 week", "30d and 1d", "2h", "0" (the moment
+    itself), or a list of those. ``(None, None)`` when none is given."""
+    from api.services import reminder_rule
+
+    if raw in (None, "", []):
+        return None, None
+    parts = raw if isinstance(raw, list) else re.split(r"\s*(?:,|;|\band\b)\s*", str(raw))
+    out: list[int] = []
+    for part in (str(p).strip() for p in parts):
+        if not part:
+            continue
+        if re.fullmatch(r"0|on the day|(?:at )?the (?:time|moment) itself", part, re.I):
+            out.append(0)
+            continue
+        m = re.fullmatch(r"(\d+)\s*(m|mo|h|d|w)", part, re.I)
+        if m:
+            n, unit = int(m.group(1)), m.group(2).lower()
+            out.append(n * {"m": 1, "h": 60, "d": 1440, "w": 10080, "mo": 43200}[unit])
+            continue
+        q = reminder_rule._LEAD_ONE.fullmatch(part)
+        if q is None:
+            return None, (f"before '{part}' isn't a lead time: give it as 1 month, 1 week, 2d or 3h. "
+                          "Nothing was written.")
+        out.append((reminder_rule._number(q.group(1)) or 1) * reminder_rule._unit_minutes(q.group(2)))
+    return sorted(set(out), reverse=True), None
+
+
+def _schedule_args(tz: str, start, repeat, every, until, count, anchor, ends_on_done, before=None, on=None):
     """The schedule an assistant gave, or a refusal sentence. ``None`` fields leave what an item holds."""
     from api.services import reminders as store
 
     rep = (str(repeat).strip().lower() or None) if repeat else None
     if rep is not None and rep not in store.REPEATS:
-        return None, "repeat is daily, weekly or every (with every=)."
+        return None, "repeat is daily, weekly, monthly, yearly or every (with every=)."
     minutes, problem = _every_minutes(every)
     if problem:
         return None, problem
@@ -4957,7 +4986,11 @@ def _schedule_args(tz: str, start, repeat, every, until, count, anchor, ends_on_
         return None, "count is a whole number of times."
     anc = (str(anchor).strip().lower() or None) if anchor else None
     done_ends = None if ends_on_done in (None, "") else str(ends_on_done).strip().lower() in ("true", "1", "yes")
-    sched = store.Schedule(repeat=rep, every_minutes=minutes, until=end, count=n, anchor=anc, ends_on_done=done_ends)
+    leads, problem = _leads_arg(before)
+    if problem:
+        return None, problem
+    sched = store.Schedule(repeat=rep, every_minutes=minutes, until=end, count=n, anchor=anc, ends_on_done=done_ends,
+                           leads=leads, on=on)
     if (problem := sched.problem()) is not None:
         return None, f"{problem[0].upper()}{problem[1:]}. Nothing was written."
     return sched, None
@@ -4973,7 +5006,8 @@ def _course_words(it, tz: str) -> str:
 
 
 def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, repeat, held_by, close, outcome,
-                     move, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None) -> str:
+                     move, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
+                     before=None) -> str:
     from api.services import reminders as store
 
     tz = _reminder_tz()
@@ -5014,10 +5048,15 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
             return Reply(problem, code="invalid_arguments")
         current = store.get_item(memory_path, str(move))
         # A length ("7 days") counts from when it was asked: a course starts with the ask, not its first alert.
+        # A dated one (lead times before the thing): a new when is the thing's own time, and its alerts follow.
+        leaded = bool(before) or bool(current and current.lead_minutes)
         sched, problem = _schedule_args(tz, store.parse_when(current.created_at) if current else None, repeat,
-                                        every, until, count, anchor, ends_on_done)
+                                        every, until, count, anchor, ends_on_done, before=before,
+                                        on=new_due if leaded else None)
         if problem:
             return Reply(problem, code="invalid_arguments")
+        if leaded:
+            new_due = None    # it is the thing's own time (``sched.on``); the alert is worked out from it
         if new_due is None and sched == store.Schedule():
             return Reply("Give the new time as when, or a schedule change (until, count, every).",
                          code="invalid_arguments")
@@ -5038,7 +5077,9 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
     first, problem = _reminder_when(when, tz)
     if problem:
         return Reply(problem, code="invalid_arguments")
-    sched, problem = _schedule_args(tz, store._now(None), repeat, every, until, count, anchor, ends_on_done)
+    sched, problem = _schedule_args(tz, store._now(None), repeat, every, until, count, anchor, ends_on_done,
+                                    before=before,
+                                    on=first if before or str(repeat or "").lower() in store.CALENDAR else None)
     if problem:
         return Reply(problem, code="invalid_arguments")
     if first is None and sched.every_minutes:

@@ -77,6 +77,9 @@ class ReminderModel(CamelModel):
     last_done_at: str | None = None
     #: The next occurrences within 48 h (at most 8), for the phone to schedule ahead; empty when it does not alert.
     upcoming: list[str] = []
+    #: Slice e: the thing's own time (a deadline, a renewal) and how long before it each alert comes, in minutes.
+    on: str | None = None
+    lead_minutes: list[int] = []
 
 
 class NoticedModel(CamelModel):
@@ -133,7 +136,8 @@ def _model(item: reminders.Reminder, held: bool) -> ReminderModel:
                          updated_at=item.updated_at or None, every_minutes=item.every_minutes, until=item.until,
                          count=item.count, done_count=item.done_count, anchor=reminders.anchor_of(item) if item.repeat
                          else None, ends_on_done=item.ends_on_done, last_done_at=item.last_done_at,
-                         upcoming=reminders.upcoming(item, _now()) if alerts else [])
+                         upcoming=reminders.upcoming(item, _now()) if alerts else [],
+                         on=reminders.current_on(item, _now()), lead_minutes=item.lead_minutes)
 
 
 def _etag(memory_path) -> str:

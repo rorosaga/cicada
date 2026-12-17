@@ -29,6 +29,7 @@ and nothing raises on a normal input: a refusal is ``{"action": "error" | "not_f
 """
 from __future__ import annotations
 
+import calendar
 import os
 import re
 from contextlib import contextmanager
@@ -45,12 +46,17 @@ from api.services import markdown_parser, oslock, private_store
 REMINDERS_DIR = "reminders"
 STATES = ("open", "done", "dropped")
 OUTCOMES = ("done", "dropped")
-REPEATS = ("daily", "weekly", "every")
+REPEATS = ("daily", "weekly", "every", "monthly", "yearly")
+#: Calendar repeats: the next one is the same day of the next month or year (a 31st is the month's last day).
+CALENDAR = ("monthly", "yearly")
 #: Who the next time follows: ``clock`` keeps the slot (a habit at 19:00); ``taken`` counts from when it was done (a
 #: course of doses: one taken two hours late moves every later one).
 ANCHORS = ("clock", "taken")
-#: An interval (``repeat: every``): at least an hour, at most a week.
-EVERY_MIN, EVERY_MAX = 60, 7 * 24 * 60
+#: An interval (``repeat: every``): at least an hour, at most four weeks ("every 2 weeks").
+EVERY_MIN, EVERY_MAX = 60, 28 * 24 * 60
+#: A lead time before the thing itself ("a month before"): at most a year.
+LEAD_MAX = 366 * 24 * 60
+LEADS_MAX = 4
 #: ``upcoming``: the next occurrences the phone may schedule ahead, so a course keeps alerting while the Mac sleeps.
 UPCOMING_HOURS = 48
 UPCOMING_MAX = 8
@@ -67,7 +73,7 @@ MINT_TRIES = 50
 #: How long a hook's item waits for the same conversation's tool call to fill it (one span, one reminder).
 FILL_WINDOW = timedelta(hours=6)
 #: Bumped when the wire changes shape for the same files; folded into the route's ETag.
-REMINDERS_SHAPE = "g272-4"
+REMINDERS_SHAPE = "g272-5"
 _ID_RE = re.compile(r"^R(\d{1,6})$")
 
 
@@ -101,6 +107,8 @@ class Reminder:
     ends_on_done: bool = False   # "keep reminding me until I tell you I've done it": done closes it
     last_done_at: str | None = None
     heard: str | None = None     # capture only: the line it was heard in, so a re-sent line never files it twice
+    on: str | None = None        # the thing's own time (a deadline, a renewal, an event); its first, for a repeat
+    lead_minutes: list[int] = field(default_factory=list)   # alerts this long before ``on`` ("a month before")
 
     @property
     def path(self) -> str:
@@ -156,7 +164,7 @@ def fold(text: str) -> str:
 
 _FIELDS = ("id", "what", "quote", "due", "tz", "state", "repeat", "holder", "via", "made_by", "harness", "session",
            "client", "connector", "mark", "created_at", "updated_at", "closed_at", "closed_by", "done_count", "log", "every_minutes", "until", "count", "anchor", "ends_on_done", "last_done_at",
-           "heard")
+           "heard", "on", "lead_minutes")
 
 
 def _render(item: Reminder) -> str:
@@ -187,7 +195,23 @@ def _from_fm(fm: dict, path: Path) -> Reminder | None:
         every_minutes=_int(fm.get("every_minutes")), until=str(fm["until"]) if fm.get("until") else None,
         count=_int(fm.get("count")), anchor=fm.get("anchor") if fm.get("anchor") in ANCHORS else None,
         ends_on_done=bool(fm.get("ends_on_done")), last_done_at=str(fm["last_done_at"]) if fm.get("last_done_at") else None,
-        heard=str(fm["heard"]) if fm.get("heard") else None)
+        heard=str(fm["heard"]) if fm.get("heard") else None, on=str(fm["on"]) if fm.get("on") else None,
+        lead_minutes=_leads(fm.get("lead_minutes")))
+
+
+def _leads(value) -> list[int]:
+    """Lead times as stored: whole minutes, 0 (the moment itself) to :data:`LEAD_MAX`, largest first, no repeats."""
+    if not isinstance(value, list):
+        return []
+    out = set()
+    for v in value:
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= n <= LEAD_MAX:
+            out.add(n)
+    return sorted(out, reverse=True)[:LEADS_MAX]
 
 
 def _int(value) -> int | None:
@@ -488,6 +512,7 @@ def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: s
                         client=client, connector=connector, mark=mark, created_at=_iso(at), updated_at=_iso(at),
                         heard=heard)
         sched.apply(item)
+        _settle_due(item, at, keep=False)
         folder = memory_path / REMINDERS_DIR
         n = _next_number(memory_path)
         for _ in range(MINT_TRIES):
@@ -543,8 +568,13 @@ class Schedule:
     count: int | None = None
     anchor: str | None = None
     ends_on_done: bool | None = None
+    #: The thing's own time and how long before it to alert (slice e): "a month and a week before 3 March".
+    on: datetime | None = None
+    leads: list[int] | None = None
 
     def problem(self) -> str | None:
+        if self.leads is not None and (len(self.leads) > LEADS_MAX or any(not 0 <= n <= LEAD_MAX for n in self.leads)):
+            return f"before is at most {LEADS_MAX} lead times, each up to a year"
         if self.repeat is not None and self.repeat not in REPEATS:
             return f"repeat is one of {', '.join(REPEATS)}"
         if self.every_minutes is not None and not EVERY_MIN <= self.every_minutes <= EVERY_MAX:
@@ -572,6 +602,16 @@ class Schedule:
             it.anchor = self.anchor
         if self.ends_on_done is not None:
             it.ends_on_done = self.ends_on_done
+        if self.on is not None:
+            it.on = _iso(self.on)
+        if self.leads is not None:
+            it.lead_minutes = _leads(self.leads)
+        if it.repeat in CALENDAR and it.on is None and it.due:
+            it.on = it.due    # a calendar repeat steps from the thing's own day
+
+    def changes_time(self) -> bool:
+        """Whether it moves the thing's time or its leads, so the next alert is worked out again."""
+        return self.on is not None or self.leads is not None or self.repeat in CALENDAR
 
 
 def step(item: Reminder) -> timedelta | None:
@@ -582,7 +622,123 @@ def step(item: Reminder) -> timedelta | None:
         return timedelta(days=7)
     if item.repeat == "every" and item.every_minutes:
         return timedelta(minutes=item.every_minutes)
+    if item.repeat == "monthly":
+        return timedelta(days=30)    # nominal; ``_cycle`` steps by the calendar
+    if item.repeat == "yearly":
+        return timedelta(days=365)
     return None
+
+
+# --------------------------------------------------------------------------- #
+# long-term (slice e): the thing's own time, lead alerts before it, monthly and yearly cycles
+# --------------------------------------------------------------------------- #
+
+#: How many cycles a read walks at most (50 years of a monthly one).
+CYCLES_MAX = 600
+
+
+def dated(item: Reminder) -> bool:
+    """Whether the item alerts by the thing's own time (``on``) rather than by stepping its due."""
+    return item.on is not None and (bool(item.lead_minutes) or item.repeat in CALENDAR or item.repeat is None)
+
+
+def _add_months(at: datetime, months: int, zone) -> datetime:
+    local = at.astimezone(zone)
+    y, m = divmod(local.month - 1 + months, 12)
+    year, month = local.year + y, m + 1
+    day = min(local.day, calendar.monthrange(year, month)[1])
+    return local.replace(year=year, month=month, day=day).astimezone(timezone.utc)
+
+
+def _cycle(item: Reminder, k: int) -> datetime | None:
+    """The thing's own time in cycle ``k`` (0 is ``on``), stepping by the calendar in the item's zone, so the 31st
+    stays the month's last day and the hour holds across a clock change."""
+    on = parse_when(item.on)
+    if on is None:
+        return None
+    if k == 0:
+        return on
+    if item.repeat == "monthly":
+        return _add_months(on, k, _zone(item, None))
+    if item.repeat == "yearly":
+        return _add_months(on, 12 * k, _zone(item, None))
+    return None
+
+
+def _cycle_alerts(item: Reminder, event: datetime) -> list[datetime]:
+    return sorted(event - timedelta(minutes=n) for n in (item.lead_minutes or [0]))
+
+
+def _cycles(item: Reminder):
+    """``(k, event, alerts)`` in order, inside the schedule (its end, its count of cycles)."""
+    for k in range(CYCLES_MAX if item.repeat in CALENDAR else 1):
+        event = _cycle(item, k)
+        if event is None:
+            return
+        end = parse_when(item.until)
+        if (end is not None and event > end) or (item.count is not None and k >= item.count):
+            return
+        yield k, event, _cycle_alerts(item, event)
+
+
+def _cycle_of(item: Reminder, at: datetime):
+    """The cycle a time belongs to: the first whose own time is at or after it (a lead alert comes before its thing)."""
+    last = None
+    for k, event, alerts in _cycles(item):
+        last = (k, event, alerts)
+        if event >= at:
+            return last
+    return last
+
+
+def current_on(item: Reminder, now: datetime) -> str | None:
+    """The thing's own time in the cycle the next alert belongs to (this year's renewal, not the first one)."""
+    if item.on is None:
+        return None
+    nxt = parse_when(next_alert(item, now) if item.state == "open" else item.due)
+    cyc = _cycle_of(item, nxt) if nxt is not None else None
+    return _iso(cyc[1]) if cyc is not None else item.on
+
+
+def first_alert(item: Reminder, now: datetime) -> datetime | None:
+    """The first alert still ahead of ``now``; for a one-time thing whose alerts all passed, its last (overdue)."""
+    last = None
+    for _k, _event, alerts in _cycles(item):
+        for a in alerts:
+            if a > now:
+                return a
+            last = a
+    return last if item.repeat not in CALENDAR else None
+
+
+def _dated_next(item: Reminder, now: datetime) -> str | None:
+    """A dated item's next alert: its stored due while that is ahead (a snooze stands), else the next alert of the
+    cycle its due belongs to or a later one; a one-time thing whose alerts all passed stays overdue at its due."""
+    due = parse_when(item.due)
+    if due is not None and due > now:
+        return item.due
+    start = _cycle_of(item, due) if due is not None else None
+    for k, _event, alerts in _cycles(item):
+        if start is not None and k < start[0]:
+            continue
+        for a in alerts:
+            if a > now:
+                return _iso(a)
+    return item.due if item.repeat not in CALENDAR else None
+
+
+def _dated_upcoming(item: Reminder, now: datetime) -> list[str]:
+    """Every alert from the next one on, up to :data:`UPCOMING_MAX`: the phone schedules a month-ahead lead and the
+    week-ahead one together, so neither waits for a sync."""
+    first = parse_when(_dated_next(item, now))
+    if first is None:
+        return []
+    out = [first]
+    for _k, _event, alerts in _cycles(item):
+        out += [a for a in alerts if a > first]
+        if len(out) >= UPCOMING_MAX:
+            break
+    return [_iso(a) for a in sorted(set(out))[:UPCOMING_MAX]]
 
 
 def anchor_of(item: Reminder) -> str:
@@ -623,6 +779,8 @@ def next_alert(item: Reminder, now: datetime) -> str | None:
     """When the phone should next alert: the due time, or for a repeating one left untouched past it, its next
     occurrence after ``now`` (a daily reminder nobody ticked still comes back tomorrow); ``None`` once its schedule
     has ended."""
+    if dated(item):
+        return _dated_next(item, now)
     due = parse_when(item.due)
     if due is None or item.repeat is None or due > now:
         return item.due
@@ -634,6 +792,8 @@ def upcoming(item: Reminder, now: datetime) -> list[str]:
     ahead. For a ``taken`` schedule they are provisional: a dose marked late moves them, and the phone resyncs."""
     if item.state != "open":
         return []
+    if dated(item):
+        return _dated_upcoming(item, now)
     first = parse_when(next_alert(item, now))
     if first is None:
         return []
@@ -672,6 +832,8 @@ def _fill(memory_path: Path, item_id: str, *, what: str | None, due: str | None,
         if due is not None:
             it.due = due
         schedule.apply(it)
+        if schedule.changes_time():
+            _settle_due(it, at, keep=False)
         if holder and holder != CICADA:
             it.holder = holder
         if _render(it) == before:
@@ -684,6 +846,16 @@ def _fill(memory_path: Path, item_id: str, *, what: str | None, due: str | None,
     if got.get("action") == "updated":
         got["action"] = "filled"
     return got
+
+
+def _settle_due(item: Reminder, now: datetime, *, keep: bool) -> None:
+    """A dated item's due is its first alert still ahead (a month before a deadline, not the deadline). ``keep``: a
+    time the caller gave explicitly stands (a snooze)."""
+    if keep or not dated(item):
+        return
+    first = first_alert(item, now)
+    if first is not None:
+        item.due = _iso(first)
 
 
 def _finish(it: Reminder, at: datetime, by: str, change: str) -> None:
@@ -716,6 +888,16 @@ def close(memory_path: Path, item_id: str, *, outcome: str, by: str, now: dateti
                 return None
             it.done_count += 1
             it.last_done_at = _iso(when)
+            if dated(it):
+                # Done settles the thing for its cycle (renewed a month early: the week-before alert never comes).
+                cyc = _cycle_of(it, parse_when(it.due) or when)
+                nxt = next(((alerts[0]) for k, _e, alerts in _cycles(it) if cyc is not None and k > cyc[0]), None)
+                if nxt is None:
+                    _finish(it, at, by, "done")
+                    return None
+                it.due = _iso(nxt)
+                _logged(it, at, by, "done, next time")
+                return None
             gap = step(it)
             if gap is None or it.ends_on_done:
                 _finish(it, at, by, "done")
@@ -756,6 +938,8 @@ def move(memory_path: Path, item_id: str, *, due: datetime | None, by: str, now:
             if due is not None:
                 it.due = _iso(due)
             sched.apply(it)
+            if sched.changes_time():
+                _settle_due(it, at, keep=due is not None)
             if _render(it) == before:
                 return {"action": "unchanged", "item": it, "paths": []}
             it.updated_at = _iso(at)
