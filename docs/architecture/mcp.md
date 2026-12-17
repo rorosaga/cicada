@@ -3147,6 +3147,17 @@ Dry run: `scripts/harness_agent_dry_run.py --memory <bank> [--work N] [--attende
   ("every 8 hours", "three times a day", "every 7pm", "for 7 days", "until Friday", "until I tell you I've done
   it"), from the ask's sentence or the one just before it; an interval with no time said starts one interval from
   now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs".
+- **Long-term (slice e, 2026-12-17).** `cicada_remind(repeat="monthly"|"yearly")` keeps the calendar day (a 31st is
+  each month's last day, the hour holds across a clock change). `before="1 month, 1 week"` (also `30d`, `2h`, `0` for
+  the moment itself; at most 4, each up to a year) makes `when` the thing's own time and alerts that long before it;
+  a later `move=<id>, when=...` moves the thing and its alerts follow. Done settles the thing for its cycle (renewed a
+  month early, the week-ahead alert never comes; a yearly one moves to next year's first alert); an alert passed
+  unmarked gives way to the next one; a snooze stands. The rule reads the same with no model: "a month before",
+  "a week and a day before", "an hour or two before" (the earlier), "the day before ... and on the day itself",
+  "two weeks in advance", "every year on 3 March", "annually", "on the 1st of every month", "monthly", a year after a
+  date ("3 March 2028"), and "every 2 weeks" (an interval is now at most 4 weeks). "Before <date>" with a lead counts
+  from that date, not the day before. A lead with no time said ("30 minutes before the call") waits with no time, and
+  the note asks when.
 - **A reminder that is due (ruling 108 (3), amended 2026-12-15).** One line in the prompt hook's note
   (`reminder_hook.due_line`) for a reminder made in this harness, held by Cicada, due now or overdue and not marked
   done, so the agent can log it when the person says they did it. Once per occurrence (a small file outside the bank,

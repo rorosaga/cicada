@@ -200,8 +200,9 @@ _DAY_WORD = r"(?:tomorrow\s+(?:morning|afternoon|evening|night)|today|tomorrow|t
 _WEEKDAY = r"(?:(?:this|next|on)\s+)?(?:" + "|".join(sorted(_WEEKDAYS, key=len, reverse=True)) + r")\b" \
            r"(?:\s+(?:morning|afternoon|evening|night))?"
 _MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
-_DATE = rf"(?:(?:on\s+)?(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?\s+(?:(?:and|&|,)\s+\d{{1,2}}(?:st|nd|rd|th)?\s+)?(?:of\s+)?(?:{_MONTH})\b|(?:on\s+)?(?:{_MONTH})\s+" \
-        rf"\d{{1,2}}(?:st|nd|rd|th)?\b|end\s+of\s+(?:{_MONTH})\b)"
+_YEAR = r"(?:,?\s+20\d\d\b)?"
+_DATE = rf"(?:(?:on\s+)?(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)?\s+(?:(?:and|&|,)\s+\d{{1,2}}(?:st|nd|rd|th)?\s+)?(?:of\s+)?(?:{_MONTH})\b{_YEAR}|(?:on\s+)?(?:{_MONTH})\s+" \
+        rf"\d{{1,2}}(?:st|nd|rd|th)?\b{_YEAR}|end\s+of\s+(?:{_MONTH})\b)"
 _RELATIVE = rf"(?:in\s+(?:half\s+an\s+hour|{_NUM}\s*(?:min(?:ute)?s?|h(?:ou)?rs?|hours?|h|days?|weeks?)\b))"
 _PHRASE = re.compile(
     rf"(?:\b(?:before|by)\s+)?(?:{_RELATIVE}|{_DATE}|{_WEEKDAY}|{_DAY_WORD})(?:\s*,?\s*(?:at\s+|around\s+|@\s*)?{_CLOCK})?"
@@ -261,7 +262,9 @@ def _month_day(text: str, today: date) -> date | None:
         return None
     a, b = m.group(1), m.group(2)
     day, month = (int(a), _MONTHS[b]) if a.isdigit() else (int(b), _MONTHS[a])
-    for year in (today.year, today.year + 1):
+    said = re.match(r"\s*,?\s+(20\d\d)\b", t[m.end():])
+    years = (int(said.group(1)),) if said else (today.year, today.year + 1)
+    for year in years:
         try:
             d = date(year, month, day)
         except ValueError:
@@ -362,6 +365,7 @@ class Repeats:
     ends_on_done: bool = False
     clock: time | None = None
     weekday: int | None = None
+    day_of_month: int | None = None
 
 
 _UNIT = r"(min(?:ute)?s?|h(?:ou)?rs?|hours?|h|days?|weeks?)"
@@ -372,6 +376,12 @@ _DAILY = re.compile(r"\b(?:every\s*day|everyday|daily|each\s+day|every\s+(?:morn
 _EVERY_CLOCK = re.compile(rf"\bevery\s+(?:day\s+)?(?:at\s+)?({_CLOCK})", re.I)
 _WEEKLY = re.compile(r"\b(?:weekly|every\s+week|each\s+week)\b", re.I)
 _EVERY_WEEKDAY = re.compile(r"\b(?:every|each)\s+(" + "|".join(sorted(_WEEKDAYS, key=len, reverse=True)) + r")\b", re.I)
+_MONTHLY_DAY = re.compile(r"\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?:every|each)\s+month\b|"
+                          r"\b(?:every|each)\s+month\s+on\s+the\s+(\d{1,2})(?:st|nd|rd|th)?\b|"
+                          r"\b(?:every|each)\s+(\d{1,2})(?:st|nd|rd|th)\b(?!\s+(?:of\s+)?(?:" + _MONTH + r"))", re.I)
+_MONTHLY = re.compile(r"\b(?:monthly|every\s+month|each\s+month|once\s+a\s+month)\b", re.I)
+_YEARLY = re.compile(r"\b(?:yearly|annually|every\s+year|each\s+year|once\s+a\s+year|every\s+12\s+months|"
+                     rf"(?:every|each)\s+(?=(?:\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:{_MONTH})|(?:{_MONTH})\s+\d)))", re.I)
 _LASTS = re.compile(rf"\bfor\s+(?:the\s+next\s+)?({_NUM})\s*(days?|weeks?)\b", re.I)
 _UNTIL_DONE = re.compile(
     r"\buntil\s+(?:i\s+(?:tell|say|confirm|let)|i'?ve\s+done|i\s+have\s+done|i\s+do\s+it|it'?s\s+done|i'?m\s+done|"
@@ -381,7 +391,8 @@ _UNTIL = re.compile(rf"\b(?:until|till|through|thru)\s+((?:{_DATE}|{_WEEKDAY}|to
 #: The schedule words, struck from what to bring back.
 SCHEDULE_WORDS = re.compile(
     rf"(?:{_EVERY_N.pattern}|{_TIMES_A_DAY.pattern}|{_EVERY_CLOCK.pattern}|{_EVERY_WEEKDAY.pattern}|{_DAILY.pattern}"
-    rf"|{_WEEKLY.pattern}|{_LASTS.pattern}|{_UNTIL_DONE.pattern}.*$|{_UNTIL.pattern}|\bevery\s+time\b)", re.I)
+    rf"|{_WEEKLY.pattern}|{_MONTHLY_DAY.pattern}|{_MONTHLY.pattern}|\b(?:yearly|annually|every\s+year|each\s+year|once\s+a\s+year)\b"
+    rf"|{_LASTS.pattern}|{_UNTIL_DONE.pattern}.*$|{_UNTIL.pattern}|\bevery\s+time\b)", re.I)
 
 
 def repeats(text: str) -> Repeats | None:
@@ -395,6 +406,13 @@ def repeats(text: str) -> Repeats | None:
         until_phrase = m.group(1)
     ends_on_done = bool(_UNTIL_DONE.search(t))
     kw = {"lasts": lasts, "until_phrase": until_phrase or "", "ends_on_done": ends_on_done}
+    if _YEARLY.search(t):
+        return Repeats("yearly", clock=_clock(t), **kw)
+    if m := _MONTHLY_DAY.search(t):
+        day = int(next(g for g in m.groups() if g))
+        return Repeats("monthly", clock=_clock(t), day_of_month=day if 1 <= day <= 31 else None, **kw)
+    if _MONTHLY.search(t):
+        return Repeats("monthly", clock=_clock(t), **kw)
     if m := _EVERY_N.search(t):
         n = _number(m.group(1) or "1") or 1
         minutes = n * (_UNITS.get(m.group(2).lower()) or 3600) // 60
@@ -421,11 +439,69 @@ def repeats(text: str) -> Repeats | None:
     return None
 
 
+# --------------------------------------------------------------------------- #
+# lead times: "a month before", "a week and a day before", "the day before", "an hour or two before"
+# --------------------------------------------------------------------------- #
+
+_LEAD_UNITS = {"min": 1, "minute": 1, "h": 60, "hr": 60, "hour": 60, "day": 1440, "week": 10080, "month": 43200}
+_LEAD_UNIT = r"(min(?:ute)?s?|h(?:ou)?rs?|hours?|days?|weeks?|months?)"
+_LEAD_ONE = re.compile(rf"\b({_NUM})\s*{_LEAD_UNIT}\b", re.I)
+_LEAD_AFTER = r"\s+(?:before|ahead(?:\s+of)?|in\s+advance|prior|earlier)\b"
+_LEAD_LIST = re.compile(rf"((?:\b{_NUM}\s*{_LEAD_UNIT}\s*(?:,|and|&)\s*)*\b{_NUM}\s*{_LEAD_UNIT}){_LEAD_AFTER}", re.I)
+_LEAD_OR = re.compile(rf"\b({_NUM})\s*{_LEAD_UNIT}\s+or\s+({_NUM})(?:\s*{_LEAD_UNIT})?{_LEAD_AFTER}", re.I)
+_LEAD_THE = re.compile(r"\b(?:on\s+)?the\s+(day|night|week|month)\s+before\b", re.I)
+_ON_THE_DAY = re.compile(r"\b(?:(?:and|also|then)\s+(?:again\s+)?)?on\s+the\s+day(?:\s+itself)?\b(?!\s+before)|"
+                         r"\band\s+the\s+day\s+of\b", re.I)
+
+
+def _unit_minutes(unit: str) -> int:
+    u = unit.lower().rstrip("s")
+    return _LEAD_UNITS.get(u) or _LEAD_UNITS.get(u[:3]) or (60 if u.startswith("h") else 1440)
+
+
+def leads(text: str) -> list[int]:
+    """How long before the thing itself to bring it back, in minutes, largest first; ``[]`` when none is said. "and on
+    the day" adds the moment itself (0). "an hour or two" is the earlier of the two (two hours)."""
+    t = text or ""
+    out: set[int] = set()
+    for m in _LEAD_OR.finditer(t):
+        a, b = _number(m.group(1)) or 1, _number(m.group(3)) or 1
+        unit = m.group(4) or m.group(2)
+        out.add(max(a * _unit_minutes(m.group(2)), b * _unit_minutes(unit)))
+    if not out:
+        for m in _LEAD_LIST.finditer(t):
+            for q in _LEAD_ONE.finditer(m.group(1)):
+                out.add((_number(q.group(1)) or 1) * _unit_minutes(q.group(2)))
+    for m in _LEAD_THE.finditer(t):
+        out.add({"day": 1440, "night": 1440, "week": 10080, "month": 43200}[m.group(1).lower()])
+    if out and _ON_THE_DAY.search(t):
+        out.add(0)
+    return sorted((n for n in out if n <= 366 * 1440), reverse=True)[:4]
+
+
+#: Lead words, struck from what to bring back ("a month before the visa expires" -> "the visa expires").
+LEAD_WORDS = re.compile(rf"{_LEAD_OR.pattern}|{_LEAD_LIST.pattern}|{_LEAD_THE.pattern}|{_ON_THE_DAY.pattern}", re.I)
+
+
 def first_due(rep: Repeats, now: datetime) -> datetime | None:
     """The first occurrence when the words name no time of their own: an interval starts one interval from now (the
     ask is made at the first dose); a habit at its hour, today if still ahead; otherwise ``None`` (no time said)."""
     if rep.repeat == "every" and rep.every_minutes:
         return (now + timedelta(minutes=rep.every_minutes)).replace(second=0, microsecond=0)
+    if rep.repeat == "monthly":
+        # The day said ("the 1st of every month"), this month if still ahead; else a month from now.
+        hour = rep.clock or time(DEFAULT_HOUR, 0)
+        day = rep.day_of_month or now.day
+        for months in (0, 1, 2):
+            y, m = divmod(now.month - 1 + months, 12)
+            year, month = now.year + y, m + 1
+            out = datetime.combine(date(year, month, min(day, calendar.monthrange(year, month)[1])), hour,
+                                   tzinfo=now.tzinfo)
+            if out > now and (rep.day_of_month or months):
+                return out
+        return None
+    if rep.repeat == "yearly":
+        return None   # a yearly thing with no day said: ask when
     if rep.clock is None:
         return None
     out = datetime.combine(now.date(), rep.clock, tzinfo=now.tzinfo)
