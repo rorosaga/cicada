@@ -45,6 +45,7 @@ from typing import Any, Callable
 from loguru import logger
 
 from api.services import bank_index, episode_scrub
+from api.services import private_store
 
 STAGE = "working_rules"
 STORE_DIR = "working-rules"
@@ -433,7 +434,7 @@ def news_for(memory_path: Path, *, session_id: str, cwd: str | None, since: str,
 
 def _live(memory_path: Path, episode_id: str) -> bool:
     try:
-        with (Path(memory_path) / "episodes" / f"{episode_id}.md").open(encoding="utf-8") as fh:
+        with private_store.open_text(private_store.path(Path(memory_path), episode_id)) as fh:
             head = fh.read(6_000).split("\n---\n", 1)[0]
     except (OSError, ValueError):
         return False

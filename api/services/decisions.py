@@ -34,6 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from loguru import logger
+from api.services import private_store
 
 KIND = "decision"
 #: Three days unless the asker says less (owner: "this shouldn't be open for life").
@@ -279,7 +280,7 @@ def answer(memory_path: Path, path: Path, fm: dict, body: str, *, option_key: st
         title=f"Decision: {_words(fm.get('question'), 90)}", source_id=f"decision:{path.stem}:{_iso(now)}",
         timestamp=_iso(now), original_date=episode_ids.id_day(now), source="decision", origin="inbox",
         turns=turns, extra={k: v for k, v in extra.items() if v}, queue_for_sleep=True, writer="decision")
-    result = episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name)
+    result = episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name)
     episode = result.episode_ids.get(draft.source_id)
     answer_rec = {"option_key": key, "label": label, "words": words, "via": by or "app", "at": _iso(now)}
     if session_id and by:
@@ -290,7 +291,7 @@ def answer(memory_path: Path, path: Path, fm: dict, body: str, *, option_key: st
                            **({"answer_episode": episode} if episode else {})})
     paths = [_rel(path, memory_path), written]
     if episode:
-        paths.append(f"episodes/{episode}.md")
+        paths.append(private_store.rel(episode))
     return paths, episode
 
 

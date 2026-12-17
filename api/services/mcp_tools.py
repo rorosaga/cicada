@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Callable
 
 from api.services import osfiles
+from api.services import private_store
 from api.services import agent_commits, agentic_write, demo_guard, episode_ids, episode_scrub, episode_time
 from api.services import agent_name, write_trace
 from api.services import book_marks, entity_relations, episode_actor, page_blocks, source_spans
@@ -624,7 +625,7 @@ def save_url(ctx: ToolContext, url: str, note: str | None) -> str:
 
         memory_path = ctx.memory_path()
         (memory_path / "sources").mkdir(parents=True, exist_ok=True)
-        (memory_path / "episodes").mkdir(parents=True, exist_ok=True)
+        private_store.folder(memory_path).mkdir(parents=True, exist_ok=True)
         (memory_path / "entities").mkdir(parents=True, exist_ok=True)
 
         item = media_ingestor.RawItem(
@@ -671,13 +672,13 @@ def _write_saved_url(ctx: ToolContext, memory_path: Path, item, prepared) -> str
         # R-R11: the three files this save wrote, committed on their own
         # under the app that saved them (the batch path's own path list).
         paths = ["sources/url_index.json", f"entities/{result.media_entity_id}.md",
-                 f"episodes/{result.episode_id}.md"]
+                 private_store.rel(result.episode_id)]
         agent_commits.commit_write(
             memory_path, subject=ctx.commit_subject,
             lines=[f"sources/url_index.json: updated (trigger: {ctx.trigger})",
                    f"entities/{result.media_entity_id}.md: created (source: {result.episode_id}, "
                    f"trigger: {ctx.trigger})",
-                   f"episodes/{result.episode_id}.md: created (trigger: {ctx.trigger})"],
+                   f"{private_store.rel(result.episode_id)}: created (trigger: {ctx.trigger})"],
             paths=paths, author=ctx.author, session=ctx.session_id)
     if ctx.saves_commit and note_ep and note_ep[1]:
         # R-R11: a kept note commits alone, under its app, like any remote
@@ -685,8 +686,8 @@ def _write_saved_url(ctx: ToolContext, memory_path: Path, item, prepared) -> str
         # it leaves a created save (G135's byte-identical ruling).
         agent_commits.commit_write(
             memory_path, subject=ctx.commit_subject,
-            lines=[f"episodes/{note_ep[0]}.md: created (trigger: {ctx.trigger})"],
-            paths=[f"episodes/{note_ep[0]}.md"], author=ctx.author, session=ctx.session_id)
+            lines=[f"{private_store.rel(note_ep[0])}: created (trigger: {ctx.trigger})"],
+            paths=[private_store.rel(note_ep[0])], author=ctx.author, session=ctx.session_id)
     return _saved_reply(result.status, result.title, result.media_type, result.media_entity_id,
                         result.episode_id, note_ep[0] if note_ep else None)
 
@@ -752,7 +753,7 @@ def record_watch(ctx: ToolContext, url: str, summary: str, excerpts: list | None
             if not r.get("error") and not sleeping:
                 agent_commits.commit_write(
                     memory_path, subject=ctx.commit_subject,
-                    lines=[f"episodes/{r['episode_id']}.md: created (trigger: {ctx.trigger})",
+                    lines=[f"{private_store.rel(r['episode_id'])}: created (trigger: {ctx.trigger})",
                            f"entities/{r['entity_id']}.md: updated (source: {r['episode_id']}, "
                            f"trigger: {ctx.trigger})"],
                     paths=r["paths"], author=ctx.author, session=ctx.session_id,
@@ -1193,7 +1194,7 @@ def record_check(ctx: ToolContext, item_id: str, source: str, outcome: str, opti
     _CHECKS_BY_SESSION[session_key] = _CHECKS_BY_SESSION.get(session_key, 0) + 1
     agent_commits.commit_write(
         memory_path, subject=ctx.commit_subject,
-        lines=[f"episodes/{r['episode_id']}.md: created (trigger: {ctx.trigger})",
+        lines=[f"{private_store.rel(r['episode_id'])}: created (trigger: {ctx.trigger})",
                f"inbox/{item_id}.md: updated (source: {r['episode_id']}, trigger: {ctx.trigger})"],
         paths=r["paths"], author=ctx.author, session=ctx.session_id,
     )
@@ -1601,7 +1602,7 @@ def record_read(ctx: ToolContext, url: str, outcome: str, summary: str | None = 
     if not ctx.sleep_running():
         agent_commits.commit_write(
             memory_path, subject=ctx.commit_subject,
-            lines=[f"episodes/{r['episode_id']}.md: created (trigger: {ctx.trigger})",
+            lines=[f"{private_store.rel(r['episode_id'])}: created (trigger: {ctx.trigger})",
                    f"entities/{r['entity_id']}.md: updated (source: {r['episode_id']}, trigger: {ctx.trigger})"]
             + [f"{path}: updated (source: {r['episode_id']}, trigger: {ctx.trigger})"
                for path in dict.fromkeys(w["path"] for w in r.get("facts") or [])
@@ -1776,7 +1777,7 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
             res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk)
             if res.status == "created":
                 created += 1
-                paths += [f"entities/{res.media_entity_id}.md", f"episodes/{res.episode_id}.md"]
+                paths += [f"entities/{res.media_entity_id}.md", private_store.rel(res.episode_id)]
             else:
                 duplicates += 1
                 if res.collection_added:   # saved before from another list: its page now lists this one too
@@ -1885,7 +1886,7 @@ def _give_posted(memory_path: Path, episode_id: str, day: str) -> bool:
     the episode's frontmatter alone, under its lock (G245). ``True`` when the file changed."""
     from api.services import episode_staging
 
-    path = memory_path / "episodes" / f"{episode_id}.md"
+    path = private_store.path(memory_path, episode_id)
     if not episode_id or "/" in episode_id or not path.is_file():
         return False
 
@@ -2108,16 +2109,16 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         back = False
         if res.status == "created":
             created += 1
-            paths += [f"entities/{res.media_entity_id}.md", f"episodes/{res.episode_id}.md"]
+            paths += [f"entities/{res.media_entity_id}.md", private_store.rel(res.episode_id)]
             dated += int(bool(posted))
         else:
             duplicates += 1
             # Ruling 87: the list shows it, so a save held as taken off the list is on it again.
-            if res.episode_id and site_saves.clear_left(memory_path / "episodes" / f"{res.episode_id}.md"):
+            if res.episode_id and site_saves.clear_left(private_store.path(memory_path, res.episode_id)):
                 resaved += 1
                 back = True
-                if f"episodes/{res.episode_id}.md" not in paths:
-                    paths.append(f"episodes/{res.episode_id}.md")
+                if private_store.rel(res.episode_id) not in paths:
+                    paths.append(private_store.rel(res.episode_id))
             if res.collection_added:
                 listed += 1
                 paths.append(f"entities/{res.media_entity_id}.md")
@@ -2127,8 +2128,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                     paths.append(f"entities/{res.media_entity_id}.md")
             if posted and _give_posted(memory_path, res.episode_id, posted):
                 dated += 1
-                if f"episodes/{res.episode_id}.md" not in paths:
-                    paths.append(f"episodes/{res.episode_id}.md")
+                if private_store.rel(res.episode_id) not in paths:
+                    paths.append(private_store.rel(res.episode_id))
         # G221: the site's own folders the row says the post is filed in — on that one save, in place (a post saved
         # before is not saved again), and readable when a folder carries the person's reason. A folder's own page
         # (G245) files every post it shows in that folder.
@@ -2159,7 +2160,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         saved_lists.note(memory_path, key, "failed", **who)
         return (f"Recorded: the read failed. None of the {dropped} row(s) were {p.name} posts, so nothing was written; "
                 f"the list is offered again later. Open {p.name}'s {p.label} page and read that list." + unkept)
-    relinked = sum(1 for path in linked if path.startswith("episodes/"))   # a save given its link is news of the list
+    relinked = sum(1 for path in linked if path.startswith(private_store.REL_PREFIX))   # a save given its link is news of the list
     saved_lists.note(memory_path, key, "read", items=len(seen), new=created + listed + refiled + relinked + resaved,
                      continues=continuing, reached_end=at_end, shown=shown_ids, from_top=not wants_more, **who)
     # Ruling 87: a save this list should have shown and did not is off the list (taken off on a phone, another
@@ -2237,9 +2238,9 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
                                    pending=pending)
         at = episode_ids.utc_now_seconds()
         for episode_id in found.ids:
-            path = memory_path / "episodes" / f"{episode_id}.md"
+            path = private_store.path(memory_path, episode_id)
             if "/" not in episode_id and path.is_file() and site_saves.mark_left(path, at):
-                paths.append(f"episodes/{episode_id}.md")
+                paths.append(private_store.rel(episode_id))
         held = whole and bool(found.held)
         if held:
             # A shorter read held again never lowers the bar the next one must reach.
@@ -2309,7 +2310,7 @@ def _answer_unstored_saves(memory_path: Path, unstored: list[tuple[str, dict]]) 
                                           added_at=record.get("added_at"), via=record.get("via"))
             except (ValueError, OSError):
                 continue
-            path = f"episodes/{result['episode_id']}.md"
+            path = private_store.rel(result['episode_id'])
             if result["changed"] and path not in paths:
                 paths.append(path)
         try:
@@ -2470,12 +2471,12 @@ def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list, folder: str
         res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk)
         if res.status == "created":
             created += 1
-            paths += [f"entities/{res.media_entity_id}.md", f"episodes/{res.episode_id}.md"]
+            paths += [f"entities/{res.media_entity_id}.md", private_store.rel(res.episode_id)]
         else:
             duplicates += 1
-            if res.episode_id and site_saves.clear_left(memory_path / "episodes" / f"{res.episode_id}.md"):
+            if res.episode_id and site_saves.clear_left(private_store.path(memory_path, res.episode_id)):
                 resaved += 1
-                paths.append(f"episodes/{res.episode_id}.md")
+                paths.append(private_store.rel(res.episode_id))
             if res.collection_added:
                 listed += 1
                 paths.append(f"entities/{res.media_entity_id}.md")
@@ -2490,8 +2491,8 @@ def _substack_saved(ctx: ToolContext, memory_path: Path, rows: list, folder: str
                 folder=folder or substack_lists.FOLDER_SAVED,
                 seen={"started": began, "from_top": True, "shown": shown_ids})
             at = episode_ids.utc_now_seconds()
-            gone = [f"episodes/{i}.md" for i in ids
-                    if "/" not in i and site_saves.mark_left(memory_path / "episodes" / f"{i}.md", at)]
+            gone = [private_store.rel(i) for i in ids
+                    if "/" not in i and site_saves.mark_left(private_store.path(memory_path, i), at)]
         except Exception as exc:  # noqa: BLE001 — a save not marked now is marked by a later read; the read goes on
             from loguru import logger
 
@@ -2727,8 +2728,8 @@ def record_profile(ctx: ToolContext, entity_id: str, url: str, outcome: str, com
                                            day=date.today().isoformat(), evidence_by=evidence_by,
                                            authored_by=ctx.author)
     linkedin_people.count_read(bank)
-    paths = [f"episodes/{episode_id}.md", *report.paths]
-    lines = [f"episodes/{episode_id}.md: created (trigger: {ctx.trigger})"]
+    paths = [private_store.rel(episode_id), *report.paths]
+    lines = [f"{private_store.rel(episode_id)}: created (trigger: {ctx.trigger})"]
     lines += [f"{p}: updated (source: {episode_id}, trigger: {ctx.trigger})" for p in report.paths]
     agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=paths, author=ctx.author,
                                session=ctx.session_id)
@@ -3893,7 +3894,7 @@ def _episode_read(ctx: ToolContext, episode_id: str, window: tuple[int | None, i
     from api.services.id_utils import bank_file
 
     memory_path = ctx.memory_path()
-    path = bank_file(memory_path / "episodes", episode_id)
+    path = bank_file(private_store.folder(memory_path), episode_id)
     if path is None or not path.exists():
         return Reply(f"No page or conversation '{episode_id}'.", code="not_found")
     try:
@@ -4409,7 +4410,7 @@ def _book_add(ctx: ToolContext, number: str) -> str:
     memory_path = Path(ctx.memory_path())
     author = ctx.author
     draft = books.scan_draft(number, None, who="agent", ident=number, now=datetime.now(timezone.utc), by=author)
-    result = episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name)
+    result = episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name)
     episode = result.episode_ids.get(draft.source_id)
     repeat = not (result.created or result.updated)
     if _in_home(ctx):
@@ -7984,7 +7985,7 @@ def save_episode(ctx: ToolContext, content: str, title: str | None) -> str:
     if not isinstance(content, str) or not content.strip():
         # Hyrum audit A3: `content` is required, and an empty one used to be saved (and counted by the timeline).
         return Reply("Nothing saved: `content` must be the text to keep, and it was empty.", code="refused")
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
 
     today = datetime.now().strftime("%Y-%m-%d")
@@ -8015,8 +8016,8 @@ def save_episode(ctx: ToolContext, content: str, title: str | None) -> str:
         # save stays uncommitted (byte-identical to before G135, by ruling).
         agent_commits.commit_write(
             memory_path, subject=ctx.commit_subject,
-            lines=[f"episodes/{episode_id}.md: created (trigger: {ctx.trigger})"],
-            paths=[f"episodes/{episode_id}.md"], author=ctx.author, session=ctx.session_id)
+            lines=[f"{private_store.rel(episode_id)}: created (trigger: {ctx.trigger})"],
+            paths=[private_store.rel(episode_id)], author=ctx.author, session=ctx.session_id)
 
     return Reply(f"Episode saved as {episode_id}. It will be processed during the next Sleep cycle.",
                  data={"episode_id": episode_id, "duplicate": False})
@@ -8041,10 +8042,10 @@ def _scan_episode_hashes(episodes_dir: Path, content_hash: str) -> dict:
     frontmatter scan and source identity rules.
     """
     snapshot = {}
-    for path in episodes_dir.glob("*.md"):
+    for path in private_store.paths(episodes_dir, "*.md"):
         try:
             signature = _episode_signature(path)
-            text = path.read_text(encoding="utf-8")
+            text = private_store.read_text(path)
         except FileNotFoundError:
             continue
         snapshot[path] = (signature, f"content_hash: {content_hash}" in text)
@@ -8057,12 +8058,12 @@ def _save_new_episode(ctx: ToolContext, episodes_dir: Path, today: str, content:
     written, or None for a duplicate. ID = max existing suffix + 1 (NOT
     count+1), one rule for every writer (G114 R1), and the create never
     replaces a file another process wrote under the same id (audit K01)."""
-    for filepath in episodes_dir.glob("*.md"):
+    for filepath in private_store.paths(episodes_dir, "*.md"):
         previous = snapshot.get(filepath)
         if previous is not None and previous[0] == _episode_signature(filepath):
             duplicate = previous[1]
         else:
-            duplicate = f"content_hash: {content_hash}" in filepath.read_text(encoding="utf-8")
+            duplicate = f"content_hash: {content_hash}" in private_store.read_text(filepath)
         if duplicate:
             return None
 

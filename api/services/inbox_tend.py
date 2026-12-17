@@ -95,6 +95,7 @@ from typing import Any
 from loguru import logger
 
 from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
+from api.services import private_store
 
 GROUP = "sleep"
 #: ``claim_reconciler.SAID_LATER``.
@@ -2572,7 +2573,7 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
     line = f"{record_rel}: created (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})"
     # The record is written by the commit itself (after the resolver's dirty snapshot), so it rides in that commit.
     # A "same" merge folds the duplicate's page into the target (`fold_pages`): never a question gone, both pages left.
-    found_rel = f"episodes/{d.found['episode']}.md" if d.found else ""
+    found_rel = private_store.rel(d.found['episode']) if d.found else ""
     actor = inbox_actor.Actor(rule=d.rule, authors=authors, engine=engine if d.model else None,
                               extra_paths=[record_rel, *([found_rel] if found_rel else [])],
                               extra_lines=[line, *([f"{found_rel}: created (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})"]
@@ -3901,11 +3902,9 @@ def _reverse_list(rel: str, current: bytes, after: bytes, before: bytes) -> byte
 def _write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     settle_guard.writing(path)   # inside a settle: what the file holds now is its picture (`settle_guard`)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
+    tmp = private_store.stage(path, data)
     try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, path)
+        private_store.replace(tmp, path)
         settle_guard.wrote(path, data)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -3915,7 +3914,7 @@ def _write_bytes(path: Path, data: bytes) -> None:
 def _remove(path: Path) -> None:
     """Remove a file the undo took out, saying so to the settle guard."""
     settle_guard.writing(path)
-    path.unlink()
+    private_store.unlink(path)
     settle_guard.wrote(path, None)
 
 
@@ -3950,7 +3949,7 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
         before = _git_bytes(memory_path, f"{sha}^:{rel}")
         after = _git_bytes(memory_path, f"{sha}:{rel}")
         target = memory_path / rel
-        current = target.read_bytes() if target.is_file() else None
+        current = private_store.read_bytes(target) if target.is_file() else None
         if current == before:
             continue
         if current == after:
@@ -3977,7 +3976,7 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
         target = memory_path / rel
         if data is None:
             settle_guard.writing(target)
-            target.unlink(missing_ok=True)
+            private_store.unlink(target, missing_ok=True)
             settle_guard.wrote(target, None)
         else:
             _write_bytes(target, data)
