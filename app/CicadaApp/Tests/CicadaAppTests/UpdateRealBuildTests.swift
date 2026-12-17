@@ -8,6 +8,8 @@ import XCTest
 /// signature against the key built into the installed app, its bundle id, `codesign --verify --strict --deep`, and the
 /// Apple team read from the installed app's own signature. A copy of the same build re-signed by nobody must be
 /// refused. Skipped unless both are set; `.github/workflows/release-first-launch.yml` sets them on a clean runner.
+/// With `CICADA_UPDATE_TEST_LIVE=1` (after publishing) nothing is faked: the installed app's own checker asks GitHub for
+/// the latest release, must be offered the version in the dist folder, and the real downloader fetches it.
 final class UpdateRealBuildTests: XCTestCase {
     func testAnInstalledReleaseStagesTheNextBuildOfItsOwnTeamOnly() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -38,18 +40,32 @@ final class UpdateRealBuildTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(SemVer(manifest.version)),
                              try XCTUnwrap(SemVer(info["CFBundleShortVersionString"] as? String ?? "")))
 
+        var offered = manifest
+        let live = env["CICADA_UPDATE_TEST_LIVE"] == "1"
+        if live {
+            let checker = UpdateChecker(repo: info[UpdateChecker.repoInfoKey] as? String,
+                                        currentVersion: info["CFBundleShortVersionString"] as? String)
+            guard case .available(let fromGitHub) = try await checker.check() else {
+                return XCTFail("the installed app's checker was not offered an update")
+            }
+            XCTAssertEqual(fromGitHub.version, manifest.version, "GitHub's latest is not the build in the dist folder")
+            XCTAssertEqual(fromGitHub.sha256, manifest.sha256)
+            print("live: offered \(fromGitHub.version) from \(fromGitHub.url)")
+            offered = fromGitHub
+        }
+
         let installer = UpdateInstaller(
             installedApp: installed, bundleIdentifier: info["CFBundleIdentifier"] as? String,
             publicKeyBase64: info["CicadaUpdatePublicKey"] as? String, cicadaHome: dir.appendingPathComponent("home"),
             launchAgentPlist: dir.appendingPathComponent("LaunchAgents/none.plist"),
             trashDir: dir.appendingPathComponent("Trash"), workRoot: dir.appendingPathComponent("work"),
-            download: { _, destination, progress in
+            download: live ? UpdateDownloader.download : { _, destination, progress in
                 try FileManager.default.copyItem(at: zip, to: destination)
                 progress(1)
             },
             spawn: { _ in XCTFail("staging never spawns") },
             signer: signer)
-        let staged = try await installer.stage(manifest) { _ in }
+        let staged = try await installer.stage(offered) { _ in }
         XCTAssertTrue(fm.fileExists(atPath: staged.stagedApp.appendingPathComponent("Contents/Info.plist").path))
         XCTAssertTrue(AppleTeam.signed(staged.stagedApp, by: team))
 
