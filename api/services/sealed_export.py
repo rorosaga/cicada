@@ -106,7 +106,7 @@ class _Pipe:
 
 def seal(write: Callable[[_Pipe], None], out: Path, password: str) -> Path:
     """``out``: what ``write`` writes, protected and checked. :class:`SealError` in words, and then there is no file."""
-    from api.services import osproc
+    from api.services import osproc, private_store
 
     secret = clean_password(password)
     child = None
@@ -144,7 +144,7 @@ def seal(write: Callable[[_Pipe], None], out: Path, password: str) -> Path:
             child.kill()
             child.wait()
         with contextlib.suppress(OSError):   # it is sealed: the next export sweeps one that can't go now
-            out.unlink(missing_ok=True)
+            private_store.unlink(out, missing_ok=True)
         raise
     finally:
         if child is not None:

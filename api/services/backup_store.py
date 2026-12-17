@@ -37,6 +37,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
+
 #: The keep rule's counts. This computer's own: the home never sends them, so it can never ask for fewer.
 KEEP = {"daily": int(os.environ.get("CICADA_BACKUP_KEEP_DAILY", "7") or 7),
         "weekly": int(os.environ.get("CICADA_BACKUP_KEEP_WEEKLY", "4") or 4),
@@ -57,9 +59,7 @@ class PurgeHeld(StoreError):
 
 
 def root() -> Path:
-    from api.services import auth
-
-    path = auth.cicada_home() / "backup" / "store"
+    path = private_store.home("backup", "store")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     return path
 
@@ -111,7 +111,7 @@ def _meta_path(bank_id: str) -> Path:
 
 def meta(bank_id: str) -> dict:
     try:
-        data = json.loads(_meta_path(bank_id).read_text())
+        data = json.loads(private_store.read_text(_meta_path(bank_id)))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError, StoreError):
         return {}
@@ -120,10 +120,7 @@ def meta(bank_id: str) -> dict:
 def _save_meta(bank_id: str, data: dict) -> None:
     path = _meta_path(bank_id)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(".versions.json.tmp")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(data, indent=1, sort_keys=True))
 
 
 def versions(bank_id: str) -> list[dict]:
@@ -134,7 +131,7 @@ def versions(bank_id: str) -> list[dict]:
 
 def bank_ids() -> list[str]:
     try:
-        return sorted(p.name for p in root().iterdir() if (p / "versions.json").is_file())
+        return [p.name for p in private_store.paths(root(), "*") if (p / "versions.json").is_file()]
     except OSError:
         return []
 
@@ -440,10 +437,11 @@ def export(bank_id: str, version: str, dest: Path) -> dict:
 def size_bytes(bank_id: str | None = None) -> int:
     base = bank_dir(bank_id) if bank_id else root()
     total = 0
-    for dirpath, _dirs, files in os.walk(base):
-        for f in files:
-            try:
-                total += os.lstat(os.path.join(dirpath, f)).st_size
-            except OSError:
-                pass
+    with private_store.raw("counts the store's sizes"):
+        for dirpath, _dirs, files in os.walk(base):
+            for f in files:
+                try:
+                    total += os.lstat(os.path.join(dirpath, f)).st_size
+                except OSError:
+                    pass
     return total

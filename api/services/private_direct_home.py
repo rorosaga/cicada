@@ -15,7 +15,6 @@ HOME_STILL_DIRECT = frozenset({
     # remote
     "api/remote/runtime.py",
     # routers
-    "api/routers/banks.py",
     "api/routers/capture.py",
     "api/routers/chat_sources.py",
     "api/routers/entities.py",
@@ -30,9 +29,6 @@ HOME_STILL_DIRECT = frozenset({
     "api/services/alias_collisions.py",
     "api/services/anthropic_credential.py",
     "api/services/arrival_join.py",
-    "api/services/backup_store.py",
-    "api/services/backup.py",
-    "api/services/bank_registry.py",
     "api/services/book_covers.py",
     "api/services/book_lookup.py",
     "api/services/capture_files.py",
@@ -104,7 +100,6 @@ HOME_STILL_DIRECT = frozenset({
     "api/services/saved_join.py",
     "api/services/saved_lists.py",
     "api/services/saved_posts.py",
-    "api/services/sealed_export.py",
     "api/services/sensitive_flags.py",
     "api/services/site_captures.py",
     "api/services/skill_folders.py",

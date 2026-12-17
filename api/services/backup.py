@@ -43,6 +43,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
+
 _LOCK = threading.RLock()
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 PART_BYTES = 8 * 1024 * 1024
@@ -58,16 +60,14 @@ class Refused(Exception):
 
 
 def _dir() -> Path:
-    from api.services import auth
-
-    path = auth.cicada_home() / "backup"
+    path = private_store.home("backup")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     return path
 
 
 def _read(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(private_store.read_text(path))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -75,10 +75,7 @@ def _read(path: Path) -> dict:
 
 def _write(path: Path, data: dict) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(data, indent=1, sort_keys=True))
 
 
 def _place_file() -> Path:
@@ -383,7 +380,7 @@ def take_part(device, rid: str, n: int, data: bytes) -> dict:
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / "version.bundle"
     with _LOCK:
-        with open(path, "r+b" if path.exists() else "wb") as fh:
+        with private_store.open_write(path, truncate=False) as fh:
             fh.seek(n * PART_BYTES)
             fh.write(data)
         if r.get("state") == "asked":
@@ -403,7 +400,7 @@ def finish_restore(device, rid: str, sha256: str, size: int) -> dict:
         if not bundle.is_file() or bundle.stat().st_size != int(size):
             raise Refused("The version did not arrive whole.", 422, "incomplete")
         digest = hashlib.sha256()
-        with open(bundle, "rb") as fh:
+        with private_store.open_bytes(bundle) as fh:
             for chunk in iter(lambda: fh.read(1 << 20), b""):
                 digest.update(chunk)
         if digest.hexdigest() != sha256:
@@ -417,12 +414,14 @@ def finish_restore(device, rid: str, sha256: str, size: int) -> dict:
         target = root / bank_registry.BANKS_SUBDIR / name
         head = git_service.bootstrap_from_bundle_sync(target, bundle)
         if r.get("head") and head != r["head"]:
-            shutil.rmtree(target, ignore_errors=True)
+            with private_store.raw("removes a memory a restore just made"):
+                shutil.rmtree(target, ignore_errors=True)
             raise Refused("The version that arrived is not the one asked for.", 422, "wrong_version")
         proc = subprocess.run(["git", "fsck", "--no-dangling", "--no-progress"], cwd=str(target),
                               capture_output=True, timeout=3600)
         if proc.returncode != 0:
-            shutil.rmtree(target, ignore_errors=True)
+            with private_store.raw("removes a memory a restore just made"):
+                shutil.rmtree(target, ignore_errors=True)
             raise Refused("The version did not check out whole.", 422, "damaged")
         bank_registry.ensure_derived_excluded(target)
         registry = bank_registry.load_registry(root)
@@ -435,14 +434,16 @@ def finish_restore(device, rid: str, sha256: str, size: int) -> dict:
         _set_restore(rid, state="failed", problem=exc.sentence, finished=_now())
         raise
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        with private_store.raw("removes the parts of a restore"):
+            shutil.rmtree(folder, ignore_errors=True)
     logger.info("backup: a version was restored as a new memory")
     return _set_restore(rid, state="ready", memory=name, finished=_now())
 
 
 def fail_restore(device, rid: str, sentence: str) -> dict:
     check_device(device)
-    shutil.rmtree(_restore_dir(rid), ignore_errors=True)
+    with private_store.raw("removes the parts of a restore"):
+        shutil.rmtree(_restore_dir(rid), ignore_errors=True)
     return _set_restore(rid, state="failed", problem=str(sentence)[:300], finished=_now())
 
 
@@ -451,7 +452,8 @@ def dismiss_restore(rid: str) -> None:
         data = place()
         (data.get("restores") or {}).pop(rid, None)
         _write(_place_file(), data)
-    shutil.rmtree(_restore_dir(rid), ignore_errors=True)
+    with private_store.raw("removes the parts of a restore"):
+        shutil.rmtree(_restore_dir(rid), ignore_errors=True)
 
 
 # --------------------------------------------------------------------------- on the backup computer
@@ -641,7 +643,7 @@ def _send_restore(request, r: dict) -> None:
     try:
         digest = hashlib.sha256()
         size = bundle.stat().st_size
-        with open(bundle, "rb") as fh:
+        with private_store.open_bytes(bundle) as fh:
             n = 0
             while True:
                 part = fh.read(PART_BYTES)
