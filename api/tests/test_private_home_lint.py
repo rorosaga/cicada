@@ -11,7 +11,7 @@ from api.services.private_direct_home import HOME_STILL_DIRECT
 
 REPO = Path(__file__).resolve().parents[2]
 #: The list's length on the day it was made (17 Dec: 182; 169 after the queues). Lower it in the PR that moves files; never raise it.
-CEILING = 142
+CEILING = 134
 #: A path built in the home folder: ``cicada_home() / "x"``, ``home / "x"``, ``_home() / "x"``. ``Path.home()`` is the
 #: person's own home, not Cicada's, and so is a ``home`` that names ``.claude`` or ``Library``: Cicada's names are
 #: lower case.

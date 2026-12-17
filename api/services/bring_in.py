@@ -70,9 +70,7 @@ class BringInRefused(Exception):
 # --------------------------------------------------------------------------------------------------- the plan folder
 
 def root() -> Path:
-    from api.services.auth import cicada_home
-
-    return cicada_home() / "merge"
+    return private_store.home("merge")
 
 
 #: A merge id as :func:`new_merge_id` makes it (the routes take no other: it names a folder).
@@ -90,13 +88,7 @@ def _private_dir(path: Path) -> Path:
 
 
 def _write_private(path: Path, data) -> None:
-    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=1, sort_keys=False, ensure_ascii=False)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(data, indent=1, sort_keys=False, ensure_ascii=False))
 
 
 # --------------------------------------------------------------------------------------------------- the source (B)
@@ -204,7 +196,7 @@ def _pages(memory_path: Path) -> dict[str, _Page]:
     from api.services.claims import parse_claims
 
     out: dict[str, _Page] = {}
-    for path in sorted((memory_path / "entities").glob("*.md")):
+    for path in private_store.paths(memory_path / "entities", "*.md"):
         try:
             parsed = markdown_parser.parse(path)
             claims = parse_claims(parsed.body or "")

@@ -32,6 +32,8 @@ from pathlib import Path
 
 import yaml
 
+from api.services import private_store
+
 MANIFEST = "_bank.yaml"
 DEMO_KIND = "demo"
 #: The demo generator's commit identity — its one trace in a bank made before
@@ -79,13 +81,13 @@ def is_demo(bank_path: Path | None) -> bool:
         return False
     bank = Path(bank_path)
     try:
-        data = yaml.safe_load(manifest_path(bank).read_text(encoding="utf-8"))
+        data = yaml.safe_load(private_store.read_text(manifest_path(bank)))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         data = None
     if isinstance(data, dict) and data.get("kind") == DEMO_KIND:
         return True
     try:
-        config = (bank / ".git" / "config").read_text(encoding="utf-8", errors="replace")
+        config = private_store.read_text(bank / ".git" / "config", errors="replace")
     except OSError:  # no git, or `.git` is a worktree/submodule file — not a generated demo
         return False
     return bool(_GENERATOR_EMAIL_RE.search(config))
