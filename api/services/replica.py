@@ -176,19 +176,14 @@ def marker_path(memory_path: Path, *, create: bool = True) -> Path:
 
 def read_marker(memory_path: Path) -> dict | None:
     try:
-        data = json.loads(marker_path(memory_path, create=False).read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(marker_path(memory_path, create=False)))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
 
 
 def _write_marker(memory_path: Path, data: dict) -> None:
-    path = marker_path(memory_path)
-    tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    private_store.write_text(marker_path(memory_path), json.dumps(data))
 
 
 def _settings():
@@ -235,7 +230,7 @@ def stop_keeping_a_copy(root: Path) -> str | None:
     from api.services import runtime_layout
 
     with MODE_LOCK:
-        (runtime_layout.cicada_home() / runtime_layout.REPLICA_FILE).unlink(missing_ok=True)
+        private_store.unlink(private_store.home(runtime_layout.REPLICA_FILE), missing_ok=True)
         return leave_copy(root)
 
 
@@ -633,15 +628,15 @@ def _carry_out_update(answer) -> None:
         return
     from api.services import build_info, runtime_layout
 
-    path = runtime_layout.cicada_home() / "sync" / UPDATE_HANDLED_FILE
+    path = private_store.home("sync", UPDATE_HANDLED_FILE)
     try:
-        if float(path.read_text(encoding="utf-8").strip()) == float(req):
+        if float(private_store.read_text(path).strip()) == float(req):
             return
     except (OSError, ValueError):
         pass
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path.write_text(repr(float(req)), encoding="utf-8")
+        private_store.write_text(path, repr(float(req)))
     except OSError:
         return   # unable to remember it: never risk starting the updater on every announcement
     started = build_info.run_updater()
@@ -690,7 +685,8 @@ def _copy_again_if_purged(mp: Path) -> dict | None:
     with MODE_LOCK, replica_guard.applying():
         _still_a_copy()
         shutil.rmtree(mp, ignore_errors=True)
-        shutil.rmtree(sleep_local.bank_dir(mp, create=False) / "changes", ignore_errors=True)
+        with private_store.raw("drops the last copy's Sleep change records"):
+            shutil.rmtree(sleep_local.bank_dir(mp, create=False) / "changes", ignore_errors=True)
     target = bootstrap()
     _write_marker(target, {**(read_marker(target) or {}), "purged": max(home_gen, int((read_marker(target) or {})
                                                                                   .get("purged") or 0))})

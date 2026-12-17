@@ -10,6 +10,8 @@ from __future__ import annotations
 import io
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -83,10 +85,21 @@ def test_a_device_token_is_the_env_then_the_file_never_the_master_token(tmp_path
 
 
 def test_the_layout_module_stays_stdlib_only():
-    """The hooks import it by path with no venv guarantee."""
+    """The hooks import it by path with no venv guarantee. The one package import is the door (``private_store``, for
+    ``replica_of``), stdlib only itself: a run with no site-packages reads through it."""
     src = (Path(runtime_layout.__file__)).read_text()
     imports = [line.strip() for line in src.splitlines() if line.strip().startswith(("import ", "from "))]
-    assert all(i.split()[1].split(".")[0] in {"__future__", "os", "pathlib", "urllib"} for i in imports), imports
+    assert all(i.split()[1].split(".")[0] in {"__future__", "os", "pathlib", "urllib"}
+               or i == "from api.services import private_store" for i in imports), imports
+
+
+def test_the_layout_module_reads_replica_of_with_no_venv(tmp_path):
+    (tmp_path / "replica_of").write_text("https://home.example\n")
+    repo = str(Path(runtime_layout.__file__).resolve().parents[2])
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from api.services import runtime_layout; "
+            "print(runtime_layout.mode({'CICADA_HOME': sys.argv[2]}))")
+    out = subprocess.run([sys.executable, "-I", "-S", "-c", code, repo, str(tmp_path)], capture_output=True, text=True)
+    assert out.stdout.strip() == "replica", out.stderr
 
 
 # --- per-device tokens (owner ruling 1) ------------------------------------------------------------------------------

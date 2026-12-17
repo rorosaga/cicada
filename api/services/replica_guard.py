@@ -21,6 +21,8 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from api.services import private_store
+
 TEXT = ("This computer keeps a read-only copy of your memory; changes are made on the computer that holds it, and "
         "this copy follows.")
 
@@ -105,7 +107,7 @@ def _file_says(path: Path) -> bool:
     if cached is not None and cached[0] == stamp:
         return cached[1]
     try:
-        value = bool(path.read_bytes().strip())
+        value = bool(private_store.read_bytes(path).strip())
     except OSError:
         value = False
     _CACHE[key] = (stamp, value)

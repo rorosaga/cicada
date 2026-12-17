@@ -147,8 +147,10 @@ def _raw_replica(environ=os.environ) -> str:
         return raw
     if environ is not os.environ and not (environ.get("CICADA_HOME") or "").strip():
         return ""
+    from api.services import private_store
+
     try:
-        return (cicada_home(environ) / REPLICA_FILE).read_bytes().decode("utf-8", "replace").strip()
+        return private_store.read_bytes(cicada_home(environ) / REPLICA_FILE).decode("utf-8", "replace").strip()
     except OSError:
         return ""
 

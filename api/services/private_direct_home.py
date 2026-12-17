@@ -5,14 +5,9 @@ lists shrink apart. It only shrinks: a file comes off in the PR that moves it, a
 (``test_private_home_lint`` holds its length). Empty, it goes, and the tripwire raises everywhere."""
 
 HOME_STILL_DIRECT = frozenset({
-    # api
-    "api/cli.py",
     # hooks
     "api/hooks/agent_browser.py",
-    "api/hooks/capture.py",
     "api/hooks/cursor.py",
-    "api/hooks/hook_client.py",
-    "api/hooks/hook_spool.py",
     "api/hooks/memory_notes.py",
     "api/hooks/recall.py",
     "api/hooks/source_edit.py",
@@ -103,11 +98,7 @@ HOME_STILL_DIRECT = frozenset({
     "api/services/providers.py",
     "api/services/reading_settings.py",
     "api/services/recently_deleted.py",
-    "api/services/replica_gateway.py",
-    "api/services/replica_guard.py",
-    "api/services/replica.py",
     "api/services/repo_observations.py",
-    "api/services/runtime_layout.py",
     "api/services/save_looks.py",
     "api/services/saved_images.py",
     "api/services/saved_join.py",
@@ -133,7 +124,6 @@ HOME_STILL_DIRECT = frozenset({
     "api/services/telemetry.py",
     "api/services/trace_store.py",
     "api/services/transcript_capture.py",
-    "api/services/tx_outbox.py",
     "api/services/typo_join.py",
     "api/services/web_context.py",
     "api/services/web_lookup.py",
