@@ -457,7 +457,7 @@ async def _default_save_url(
 
     stamp = _resolve_captured_at(captured_at)
     item = media_ingestor.RawItem(
-        url=url, note=note, reason=reason, added=stamp[:10] if stamp else None,
+        url=url, note=note, reason=reason, added=episode_ids.id_day(stamp) if stamp else None,
     )
     idx = media_ingestor.load_url_index(memory_path)
     async with httpx.AsyncClient() as client:

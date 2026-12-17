@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from api.services import episode_staging, id_utils, markdown_parser, private_store
+from api.services import episode_ids as ids, episode_staging, id_utils, markdown_parser, private_store
 
 SOURCE = "memory_import"
 ORIGIN = "ai-memory"
@@ -387,7 +387,7 @@ class Added:
 def draft(p: Provider, parsed: Parsed, *, now: datetime | None = None,
           include_inferred: bool = True) -> tuple[episode_staging.EpisodeDraft | None, list[str]]:
     moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    body, keys = render(p, parsed, on=moment.date().isoformat(), include_inferred=include_inferred)
+    body, keys = render(p, parsed, on=ids.id_day(moment), include_inferred=include_inferred)
     if not keys:
         return None, []
     stamp = moment.isoformat().replace("+00:00", "Z")
@@ -397,7 +397,7 @@ def draft(p: Provider, parsed: Parsed, *, now: datetime | None = None,
         title=f"{p.name} memory",
         source_id=sid,
         timestamp=stamp,
-        original_date=moment.date().isoformat(),
+        original_date=ids.id_day(moment),
         source=SOURCE,
         origin=ORIGIN,
         body=body,

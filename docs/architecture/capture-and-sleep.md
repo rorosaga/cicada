@@ -434,7 +434,9 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   elsewhere, the `utc_offset_minutes` its hook posts (below). The follow-up (2026-10-22) found four more writers slicing
   a UTC stamp and moved them to `id_day` too: Messages sittings, Wispr Flow meetings and notes, watched folders
   (`original_date`, the day `episode_staging` mints from) and `watch_record`; the companion app's Log note takes
-  `id_day(now)`. Wispr dictation days stay keyed by their UTC day (`wispr:dictation:<day>` is the staging source key:
+  `id_day(now)`. A check under other zones (2026-12-16) found the rest still on the UTC day and moved them too: a
+  `/capture/note` note or file (and a picture's saved day), a relayed inbox answer, a decision's answer, an AI-memory
+  import and a Telegram link's saved date. Wispr dictation days stay keyed by their UTC day (`wispr:dictation:<day>` is the staging source key:
   re-keying would split a day already captured into a second episode). **Relayed turns** take the zone the app sends:
   ChatGPT puts a coarse `openai/userLocation` in each tool call's `_meta`, whose `timezone` (an IANA name — nothing else
   of it is read, stored or logged) `relay_capture.offset_from_meta` turns into the offset; claude.ai sends no zone and a

@@ -294,14 +294,16 @@ def test_a_night_a_purge_and_a_restore_end_to_end(paired):
     r, root, device = paired
     home = _Home(device)
     backup.set_place(device.id)
-    got = backup.run_once(now=T0.replace(hour=6), request=home)
+    # A version is due after 05:00 on this computer's own clock, so "morning" is local, whatever the zone.
+    morning = datetime(2026, 12, 1, 6, 0).astimezone()
+    got = backup.run_once(now=morning, request=home)
     assert got["you"] and not got["problems"]
     assert len(backup_store.versions(BANK_ID)) == 1
     # Not due again the same day; due the next.
-    backup.run_once(now=T0.replace(hour=7), request=home)
+    backup.run_once(now=morning + timedelta(hours=1), request=home)
     assert len(backup_store.versions(BANK_ID)) == 1
     _commit(r, "page-1.md", "next day\n")
-    backup.run_once(now=T0.replace(hour=6) + timedelta(days=1), request=home)
+    backup.run_once(now=morning + timedelta(days=1), request=home)
     rows = backup_store.versions(BANK_ID)
     assert len(rows) == 2
     status = backup.status_body()

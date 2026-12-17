@@ -1670,9 +1670,10 @@ def session_starts(days: int = 7, *, today=None) -> dict:
     saying so (told by its size: a primer is never under 400 tokens). ``late``: it got the primer, but not where the last
     session in its folder stopped. Counts only, for `cicada status` and the problem report: in October to December 2026 60% of
     the starts on one machine were empty, and nothing anywhere said so."""
-    from datetime import date, timedelta
+    from datetime import datetime, timedelta, timezone
 
-    today = today or date.today()
+    # The ledger files and filters by the UTC day; a local ``today`` west of UTC dropped every start of the evening.
+    today = today or datetime.now(timezone.utc).date()
     out: dict[str, dict[str, int]] = {}
     for e in telemetry.read_events(today - timedelta(days=days - 1), today):
         refs = e.refs if e.kind == telemetry.HOOK_RECALL_KIND and isinstance(e.refs, dict) else {}
