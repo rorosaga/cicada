@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from api.services.auth import cicada_home
+from api.services import private_store
 
 PREFIX = "cic_dev_"
 TOKEN_RE = re.compile(r"^cic_dev_([a-z0-9]{8})_([A-Za-z0-9_-]{43})$")
@@ -247,7 +247,7 @@ def clean_name(raw: str | None) -> str:
 
 
 def store_dir() -> Path:
-    path = cicada_home() / "devices"
+    path = private_store.home("devices")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path, 0o700)
     return path
@@ -280,6 +280,8 @@ def _row(row: sqlite3.Row) -> Device:
 #: p95 0.98 → 0.57 ms, 2026-10-29). A store file that disappears (a test's tmp dir, a wiped home) is made again.
 _READY: set[str] = set()
 _ready_lock = threading.Lock()
+#: ``devices.db`` holds token hashes (``home_areas.KEYS_INSIDE``): its own file, never sealed with the memory.
+_KEY_FILE = "the paired devices' tokens keep their own database (home_areas.KEYS_INSIDE)"
 
 
 _touched: dict[str, float] = {}
@@ -295,7 +297,8 @@ class DeviceStore:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not self.path.exists():
             # 0600 before sqlite opens it, so the -wal/-shm sidecars inherit it (the connector store's lesson).
-            os.close(os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o600))
+            with private_store.raw(_KEY_FILE):
+                os.close(os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o600))
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute(_SCHEMA)
@@ -320,7 +323,8 @@ class DeviceStore:
 
     @contextmanager
     def _db(self):
-        conn = sqlite3.connect(self.path, timeout=5)
+        with private_store.raw(_KEY_FILE):
+            conn = sqlite3.connect(self.path, timeout=5)
         conn.row_factory = sqlite3.Row
         try:
             yield conn
