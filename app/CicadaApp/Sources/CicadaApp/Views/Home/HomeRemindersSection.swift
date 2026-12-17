@@ -7,7 +7,6 @@ import CicadaUI
 /// list (DR-37: no card holding one grey line). DR-20 and DR-47 (its `SectionLabel` over one block), DR-34 and DR-48
 /// (36 pt rows, one hover fill, no lift), DR-40 and DR-64 (`IconButton`s, the hover taps revealed on the row's hover).
 struct RemindersSection: View {
-    @Environment(Store.self) private var store
     @Environment(RemindersCache.self) private var cache
 
     var body: some View {
@@ -23,7 +22,6 @@ struct RemindersSection: View {
                 }
             }
         }
-        .task(id: store.status.loadedAt) { await cache.refresh() }
     }
 }
 
