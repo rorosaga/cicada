@@ -23,9 +23,7 @@ model. Nothing here fetches a page.
 from __future__ import annotations
 
 import json
-import os
 import secrets
-import tempfile
 import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -35,7 +33,7 @@ from urllib.parse import parse_qs, urlparse
 
 from api.services import oslock
 from api.services import episode_scrub, saved_lists
-from api.services.auth import cicada_home
+from api.services import private_store
 
 FILENAME = "site_later.json"
 #: The sites whose feed names no post: a save there is named by its words.
@@ -55,7 +53,7 @@ MARK = "cicada-later"
 
 
 def path() -> Path:
-    return cicada_home() / FILENAME
+    return private_store.home(FILENAME)
 
 
 def fold(text) -> str:
@@ -142,7 +140,7 @@ def held_url(memory_path: Path, site: str, words: str) -> str | None:
 
 def _load() -> dict:
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path()))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -151,18 +149,7 @@ def _load() -> dict:
 def _save(data: dict) -> None:
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".site-later-", suffix=".tmp", dir=str(target.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    private_store.write_text(target, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
 @contextmanager

@@ -21,17 +21,15 @@ it); it never asks the agent to sign in — the agent is told to stop and move o
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from api.services import oslock
 from api.services import agent_catalog, episode_scrub
-from api.services.auth import cicada_home
+from api.services import private_store
 
 KIND = "agent_request"
 KINDS = ("sign_in",)
@@ -48,7 +46,7 @@ VIAS = ("local", "remote")
 def _path(memory_path: Path) -> Path:
     from api.services import reading_asks
 
-    return cicada_home() / "agent_requests" / f"{reading_asks.bank_slug(memory_path)}.json"
+    return private_store.home("agent_requests", f"{reading_asks.bank_slug(memory_path)}.json")
 
 
 def mtime(memory_path: Path) -> float | None:
@@ -74,7 +72,7 @@ def _alive(row: dict, now: datetime) -> bool:
 
 def _read(path: Path) -> list[dict]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path))
     except (OSError, ValueError):
         return []
     rows = data.get("requests") if isinstance(data, dict) else None
@@ -94,11 +92,7 @@ def _locked(memory_path: Path):
 
 
 def _write(path: Path, rows: list[dict]) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".requests-", text=True)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"v": 1, "requests": rows[-MAX_ROWS:]}, fh)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps({"v": 1, "requests": rows[-MAX_ROWS:]}))
 
 
 def clean_reason(reason) -> str | None:

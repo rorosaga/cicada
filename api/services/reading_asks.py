@@ -35,16 +35,14 @@ person's words.
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from api.services import oslock
 from api.services import episode_ids, episode_scrub
-from api.services.auth import cicada_home
+from api.services import private_store
 
 SCHEMA_V = 1
 EXPIRES_AFTER_DAYS = 7
@@ -77,7 +75,7 @@ def bank_slug(memory_path: Path) -> str:
 
 def path_for(memory_path: Path) -> Path:
     """The ask file for a bank. Never creates anything (a read must not)."""
-    return cicada_home() / "reading_asks" / f"{bank_slug(memory_path)}.json"
+    return private_store.home("reading_asks", f"{bank_slug(memory_path)}.json")
 
 
 def mtime(memory_path: Path) -> float:
@@ -152,7 +150,7 @@ def _clean_row(raw) -> dict | None:
 
 def _read_file(memory_path: Path) -> list[dict]:
     try:
-        data = json.loads(path_for(memory_path).read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path_for(memory_path)))
     except (OSError, ValueError):
         return []
     rows = data.get("asks") if isinstance(data, dict) else None
@@ -239,18 +237,7 @@ def _bounded(rows: list[dict]) -> list[dict]:
 
 def _write(target: Path, rows: list[dict]) -> None:
     rows = _bounded(rows)
-    fd, tmp = tempfile.mkstemp(prefix=".asks-", suffix=".tmp", dir=str(target.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"v": SCHEMA_V, "asks": rows}, indent=1, sort_keys=True) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    private_store.write_text(target, json.dumps({"v": SCHEMA_V, "asks": rows}, indent=1, sort_keys=True) + "\n")
 
 
 def ask(memory_path: Path, url_hash: str, *, host: str, host_class: str, now: datetime | None = None) -> dict:

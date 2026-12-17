@@ -18,7 +18,6 @@ Rails kept here:
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -28,6 +27,7 @@ from zoneinfo import ZoneInfo
 from loguru import logger
 
 from api.services import recall_text, reminder_rule
+from api.services import private_store
 
 #: At most this many items from one message.
 MAX_ASKS = 2
@@ -215,7 +215,7 @@ def due_line(memory_root, prompt: str, *, harness: str, session_id: str, now: da
     person is talking to can log it ("I took it at 22:25") and say the next time. Once per occurrence; the phone stays
     the only alert, and this never starts a turn of its own. ``None`` when there is nothing to say. Never raises."""
     try:
-        from api.services import bank_registry, hook_recall, handshake, runtime_layout
+        from api.services import bank_registry, hook_recall, handshake
         from api.services import reminders as store
 
         if not harness or not prompt or not hook_recall.typed(prompt):
@@ -234,9 +234,9 @@ def due_line(memory_root, prompt: str, *, harness: str, session_id: str, now: da
             due.append(r)
         if not due:
             return None
-        said_path = runtime_layout.cicada_home() / SAID_FILE
+        said_path = private_store.home(SAID_FILE)
         try:
-            said = json.loads(said_path.read_text()) if said_path.exists() else {}
+            said = json.loads(private_store.read_text(said_path)) if private_store.exists(said_path) else {}
         except (OSError, ValueError):
             said = {}
         fresh = [r for r in due if said.get(f"{bank.path.name}/{r.id}") != r.due]
@@ -253,9 +253,7 @@ def due_line(memory_root, prompt: str, *, harness: str, session_id: str, now: da
             said[f"{bank.path.name}/{r.id}"] = r.due
         said = dict(list(said.items())[-SAID_KEEP:])
         said_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = said_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(said))
-        os.replace(tmp, said_path)
+        private_store.write_text(said_path, json.dumps(said))
         return "\n".join(lines)
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the prompt
         logger.warning(f"reminder hook: due line failed ({type(exc).__name__})")

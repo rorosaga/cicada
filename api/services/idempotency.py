@@ -22,12 +22,11 @@ import asyncio
 import hashlib
 import json
 import os
-import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from api.services.auth import cicada_home
+from api.services import private_store
 
 HEADER = "Idempotency-Key"
 TTL_S = 24 * 3600
@@ -65,18 +64,18 @@ _LOCKS: dict[tuple[str, str, str], asyncio.Lock] = {}
 
 
 def _path() -> Path:
-    folder = cicada_home() / "idempotency"
+    folder = private_store.home("idempotency")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
     path = folder / "keys.db"
     if not path.exists():
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
+        private_store.touch(path)
     return path
 
 
 @contextmanager
 def _db():
-    conn = sqlite3.connect(_path(), timeout=5)
+    conn = private_store.connect(_path(), timeout=5)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(_SCHEMA)

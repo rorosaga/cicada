@@ -52,10 +52,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import secrets
-import tempfile
 import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -64,7 +62,7 @@ from typing import Callable
 
 from api.services import oslock
 from api.services import episode_scrub, media_ingestor, video_state
-from api.services.auth import cicada_home
+from api.services import private_store
 
 SCHEMA_V = 1
 LEASE_MINUTES = 45
@@ -133,7 +131,7 @@ def bank_slug(memory_path: Path) -> str:
 
 def path_for(memory_path: Path) -> Path:
     """The queue file for a bank. Never creates anything (a read must not)."""
-    return cicada_home() / "video_queue" / f"{bank_slug(memory_path)}.json"
+    return private_store.home("video_queue", f"{bank_slug(memory_path)}.json")
 
 
 def _stat(memory_path: Path):
@@ -222,7 +220,7 @@ def _clean_batch(raw) -> dict | None:
 
 def _read_file(memory_path: Path) -> tuple[list[dict], dict[str, dict]]:
     try:
-        data = json.loads(path_for(memory_path).read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path_for(memory_path)))
     except (OSError, ValueError):
         return [], {}
     if not isinstance(data, dict):
@@ -271,18 +269,7 @@ def _locked(memory_path: Path):
 
 def _write(target: Path, rows: list[dict], batches: dict[str, dict]) -> None:
     payload = {"v": SCHEMA_V, "items": rows, "batches": batches}
-    fd, tmp = tempfile.mkstemp(prefix=".video-queue-", suffix=".tmp", dir=str(target.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(payload, indent=1, sort_keys=True) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    private_store.write_text(target, json.dumps(payload, indent=1, sort_keys=True) + "\n")
 
 
 # ------------------------------------------------------------ settle (pure-ish)

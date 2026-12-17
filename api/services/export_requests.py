@@ -19,15 +19,13 @@ Nothing here watches email or looks in Downloads (ruling 58).
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from api.services import oslock
 from api.services import video_queue
-from api.services.auth import cicada_home
+from api.services import private_store
 
 SCHEMA_V = 1
 MAX_AGE = timedelta(days=14)
@@ -53,7 +51,7 @@ def path_for(memory_path: Path) -> Path:
         slug = video_queue.bank_slug(memory_path)
     except video_queue.QueueError as exc:
         raise RequestError("this memory bank cannot have export requests") from exc
-    return cicada_home() / "export_requests" / f"{slug}.json"
+    return private_store.home("export_requests", f"{slug}.json")
 
 
 def _now(now: datetime | None) -> datetime:
@@ -91,7 +89,7 @@ def _clean_row(raw) -> dict | None:
 
 def _read(target: Path, now: datetime) -> dict[str, dict]:
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(target))
     except (OSError, ValueError):
         return {}
     rows = data.get("rows") if isinstance(data, dict) else None
@@ -116,19 +114,8 @@ def _locked(memory_path: Path):
 
 
 def _write(target: Path, rows: dict[str, dict]) -> None:
-    fd, tmp = tempfile.mkstemp(prefix=".export-requests-", suffix=".tmp", dir=str(target.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps({"v": SCHEMA_V, "rows": sorted(rows.values(), key=lambda r: r["vendor"])},
+    private_store.write_text(target, json.dumps({"v": SCHEMA_V, "rows": sorted(rows.values(), key=lambda r: r["vendor"])},
                                     indent=1) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 def rows(memory_path: Path, now: datetime | None = None) -> list[dict]:
