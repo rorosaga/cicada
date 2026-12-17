@@ -16,9 +16,10 @@
 ~test_preview_warm.py
 
 # Fails its rerun alone too on some Windows runs (1 of 12 whole-suite runs, 9 Dec): a copy does not catch up with
-# its home within 60 s at setup; likely the relay file's cause below (a copy's request to its home unanswered)
+# its home within 60 s at setup; likely the relay file's old cause below (a copy's request to its home unanswered)
 ~test_sync_door_three_machines.py
 
-# Every run (7 of 7 alone, 6 of 6 in the whole suite, 9 Dec): a copy's enrolment in the relay group hears no answer
-# (status None) though the home logs 200 for it, so the copy follows directly and its relay link never starts (G187)
-test_sync_relay_three_machines.py
+# Failed every run until the test's cut wire shut its sockets down before closing them (#1479); since then 5 of 5
+# once, and once test_a_sleeping_home_is_caught_up_from_the_mailbox caught up with one pushed delta still counted
+# as waiting (17 Dec): cause not found yet (G187)
+~test_sync_relay_three_machines.py
