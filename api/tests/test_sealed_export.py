@@ -7,6 +7,7 @@ import hashlib
 import io
 import logging
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -23,6 +24,9 @@ from test_bank_trash_export import _client
 
 pyrage = pytest.importorskip("pyrage")
 PASSWORD = "placeholder pass phrase é 1"
+#: The fixture's number however it is written. Its last four digits alone are also four hex characters, which an export
+#: full of git ids holds by chance (dev CI, a0dc93668).
+NUMBER = re.compile(rb"555[ ().-]{0,2}0143")
 
 
 def _files(folder: Path) -> dict[str, bytes]:
@@ -247,9 +251,9 @@ def test_the_protected_file_holds_what_the_plain_one_holds_deleted_words_and_num
     assert b"zorblex" in held, "Restore needs it, in the history"
     assert [k for k, v in files.items() if b"zorblex" in v.lower() and not k.startswith(".git/")] == []
     vault = next(home.rglob(phone_numbers.VAULT_FILE))
-    assert b"0143" in vault.read_bytes(), "the digits are kept, outside the bank"
-    assert b"0143" not in held and b"bob-example" in held
+    assert NUMBER.search(vault.read_bytes()), "the digits are kept, outside the bank"
+    assert not NUMBER.search(held) and b"bob-example" in held
     hard_delete.empty(there, [entry])
     _, held = both("after")
-    assert b"zorblex" not in held and b"0143" not in held
+    assert b"zorblex" not in held and not NUMBER.search(held)
     config.get_settings.cache_clear()
