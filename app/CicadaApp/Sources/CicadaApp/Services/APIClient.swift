@@ -4580,6 +4580,24 @@ actor APIClient {
         try await getConditional("/reading/sites", etag: etag)
     }
 
+    /// G272 (ruling 108 amended 2026-12-17) — the person's reminders for Home's quiet list, revalidated with the
+    /// server's ETag (`RemindersCache`): a 304 keeps what is held.
+    func fetchReminders(etag: String?) async throws -> Conditional<CicadaReminderList> {
+        try await getConditional("/reminders", etag: etag)
+    }
+
+    /// The person's tap on a reminder row: the phone's own routes (`POST /reminders/{id}/done|later|drop`), written as
+    /// the person. A Later carries the new time.
+    func tapReminder(id: String, _ tap: CicadaReminderTap) async throws {
+        let safe = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
+        switch tap {
+        case .done: _ = try await post("/reminders/\(safe)/done")
+        case .drop: _ = try await post("/reminders/\(safe)/drop")
+        case .later(let at):
+            _ = try await post("/reminders/\(safe)/later", body: ["due": ISO8601DateFormatter().string(from: at)])
+        }
+    }
+
     /// G245 — `GET /sources/streams`: every source's streams, revalidated with the server's ETag. A 404 (a backend
     /// that does not ship it yet) reaches the caller as `APIError.httpError(404, _)`: "no streams yet".
     func fetchSourceStreams(etag: String?) async throws -> Conditional<SourceStreamsResponse> {

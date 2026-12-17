@@ -84,7 +84,7 @@ enum GettingStartedPresentation: Equatable {
 
 /// Home's blocks, in the order the person's state asks for (owner 2026-10-14).
 enum HomeBlockID: Equatable, CaseIterable {
-    case setup, today, needsYou, readingSites, lastRead, tour, tip
+    case setup, today, needsYou, reminders, readingSites, lastRead, tour, tip
 }
 
 enum HomeArrangement: Equatable {
@@ -102,8 +102,8 @@ enum HomeArrangement: Equatable {
     /// person it follows Needs you.
     var order: [HomeBlockID] {
         switch self {
-        case .firstWeek: [.tour, .setup, .today, .needsYou, .readingSites, .lastRead, .tip]
-        case .returning: [.needsYou, .readingSites, .today, .lastRead, .tour, .tip, .setup]
+        case .firstWeek: [.tour, .setup, .today, .needsYou, .reminders, .readingSites, .lastRead, .tip]
+        case .returning: [.needsYou, .reminders, .readingSites, .today, .lastRead, .tour, .tip, .setup]
         }
     }
 }
