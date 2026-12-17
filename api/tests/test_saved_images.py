@@ -117,6 +117,15 @@ def test_whose_words_each_part_is(server):
     assert saved_reading.observer_for({"evidence": [{"kind": "user", "start": in_reason}]}, fm, body) is None
 
 
+def test_a_picture_whose_reason_is_dated_ahead_still_lands(server):
+    client, _, memory = server
+    _, token = _phone()
+    sent = _save(client, token, why=_why(at="2099-01-01T00:00:00Z"))
+    assert sent.status_code == 200, sent.text
+    fm = markdown_parser.parse(memory / "episodes" / f"{sent.json()['episodeId']}.md").frontmatter
+    assert fm["saved_why"]["reasons"] == ["read_later"] and not fm["saved_why"]["at"].startswith("2099")
+
+
 def test_the_app_loads_the_preview_and_the_picture_and_a_phone_token_cannot(server):
     client, master, memory = server
     _, token = _phone()

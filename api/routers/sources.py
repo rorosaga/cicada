@@ -147,8 +147,9 @@ async def save_source(
     item. It becomes the link's ``saved_why`` record through ``saved_why.attach`` (the writer behind ``POST
     /sources/saved-why``), in the save's own commit for a new link and alone for one already saved (a new dated
     reason beside the earlier ones; the same ``at`` sent again replaces itself). ``via`` is ``phone`` from a
-    capture-only token, never the client's word. An answer that names nothing or something unknown, or a time that is
-    naive or in the future, is a 422 before anything is fetched or written.
+    capture-only token, never the client's word. An answer that names nothing or something unknown is a 422 before
+    anything is fetched or written. A time that cannot be trusted (naive, unreadable, in the future: a phone whose
+    clock runs ahead) is ignored, never a 422 — the reason is dated by its arrival and the save lands.
 
     G212: an ``Idempotency-Key`` (the phone's offline queue sends one) makes a resend the first answer, never a second
     write — no second episode and no second "Note on …" (``idempotency``)."""
@@ -180,7 +181,7 @@ async def _save_source(request: SourceSaveRequest, settings: Settings, *, via: s
         try:
             why = (saved_why.validate(memory_path, reasons=request.why.reasons, project=None, text=request.why.text,
                                        **saved_why.taste_args(request.why)),
-                   saved_why.client_at(request.why.at, max_age=None), via)
+                   saved_at_service.capture_instant(request.why.at), via)
         except saved_why.SavedWhyError as e:
             raise HTTPException(status_code=e.status, detail=str(e))
     item = RawItem(
