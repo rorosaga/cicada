@@ -35,7 +35,7 @@ import threading
 import time
 from pathlib import Path
 
-from api.services.auth import cicada_home
+from api.services import private_store
 
 FILE = "device_keys.json"
 MANAGED_FILE = "keys_managed_by_main"
@@ -43,6 +43,8 @@ OFFER_TTL_S = 3600.0
 ACTIONS = ("set", "remove")
 
 _lock = threading.Lock()
+#: ``device_keys.json`` is in ``home_areas.KEYS_INSIDE``: its own file, never sealed with the memory.
+_KEY_FILE = "what each computer said of its provider keys keeps its own file (home_areas.KEYS_INSIDE)"
 #: device id -> provider -> {"action", "key"?, "at"}. Memory only: a key for another computer is never written here.
 _offers: dict[str, dict[str, dict]] = {}
 
@@ -87,16 +89,15 @@ def own(salt: str | None = None) -> list[dict]:
 def managed() -> bool:
     """Whether the main machine may change this computer's keys (on unless turned off here)."""
     try:
-        return (cicada_home() / "sync" / MANAGED_FILE).read_text(encoding="utf-8").strip() != "off"
+        return private_store.read_text(private_store.home("sync", MANAGED_FILE)).strip() != "off"
     except OSError:
         return True
 
 
 def set_managed(on: bool) -> None:
-    target = cicada_home() / "sync" / MANAGED_FILE
+    target = private_store.home("sync", MANAGED_FILE)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("on\n" if on else "off\n", encoding="utf-8")
-    os.chmod(target, 0o600)
+    private_store.write_text(target, "on\n" if on else "off\n")
 
 
 _refused: list = [[]]
@@ -150,12 +151,13 @@ async def apply(changes, settings) -> dict:
 # --- on the home: what each computer said, and the presses waiting for it ----------------------------------------------
 
 def _path() -> Path:
-    return cicada_home() / "sync" / FILE
+    return private_store.home("sync", FILE)
 
 
 def _read() -> dict:
     try:
-        data = json.loads(_path().read_text(encoding="utf-8"))
+        with private_store.raw(_KEY_FILE):
+            data = json.loads(_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -164,15 +166,16 @@ def _read() -> dict:
 def _write(data: dict) -> None:
     target = _path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=f".{FILE}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, sort_keys=True)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    with private_store.raw(_KEY_FILE):
+        fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=f".{FILE}.")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, sort_keys=True)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, target)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
 
 
 def clean(part) -> dict | None:

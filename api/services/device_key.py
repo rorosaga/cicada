@@ -22,14 +22,16 @@ import os
 import threading
 from pathlib import Path
 
+from api.services import private_store
+
 FILE = "device_key.pem"
 _LOCK = threading.Lock()
+#: This computer's private key (``home_areas.KEYS_INSIDE``): its own file, never sealed with the memory.
+_KEY_FILE = "this computer's device key keeps its own file (home_areas.KEYS_INSIDE)"
 
 
 def _path() -> Path:
-    from api.services import runtime_layout
-
-    return runtime_layout.cicada_home() / "sync" / FILE
+    return private_store.home("sync", FILE)
 
 
 def _private(create: bool = True):
@@ -37,7 +39,7 @@ def _private(create: bool = True):
     from cryptography.hazmat.primitives.asymmetric import ec
 
     path = _path()
-    with _LOCK:
+    with _LOCK, private_store.raw(_KEY_FILE):
         try:
             return serialization.load_pem_private_key(path.read_bytes(), password=None)
         except FileNotFoundError:

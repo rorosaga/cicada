@@ -164,7 +164,8 @@ KEYS: dict[str, str] = {
 }
 
 #: Keys inside a private folder: the folder goes through the door, these files are never copied by a backup.
-KEYS_INSIDE = ("sync/self_token", "sync/device_keys.json", "devices/devices.db", "telegram/session")
+KEYS_INSIDE = ("sync/self_token", "sync/device_keys.json", "sync/device_key.pem", "sync/door.json",
+               "devices/devices.db", "telegram/session")
 
 #: Written by another program. ``name -> who writes it, and what the sealing slice does``.
 OUTSIDE: dict[str, str] = {
