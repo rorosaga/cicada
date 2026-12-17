@@ -406,11 +406,12 @@ def open_append(p, *, mode: int = 0o600) -> Iterator:
             fh.close()
 
 
-def open_write(p, *, mode: int = 0o600, exclusive: bool = False):
+def open_write(p, *, mode: int = 0o600, exclusive: bool = False, truncate: bool = True):
     """A binary stream that writes the file from empty, for bytes that arrive in pieces (a download, a spill, an
-    archive). ``exclusive`` refuses a file that is there (``FileExistsError``)."""
+    archive). ``exclusive`` refuses a file that is there (``FileExistsError``); ``truncate=False`` keeps what is there,
+    for parts written at their own offsets (``seek``)."""
     _checked_path(p)
-    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0) | (os.O_EXCL if exclusive else os.O_TRUNC)
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0) | (os.O_EXCL if exclusive else os.O_TRUNC if truncate else 0)
     with _door():
         return os.fdopen(os.open(p, flags, mode), "wb")
 
