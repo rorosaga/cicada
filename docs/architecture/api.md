@@ -1989,7 +1989,8 @@ Design in `storage.md`.
 - Each row also carries its schedule (2026-12-15): `everyMinutes`, `until`, `count`, `doneCount`, `anchor`,
   `endsOnDone`, `lastDoneAt`, and `upcoming`: the next occurrences within 48 h (at most 8) for an `alerts` row, so the
   phone schedules a course ahead and it keeps alerting while the Mac sleeps. A row past its schedule's end has no
-  `due` and never alerts. The shape stamp is `g272-3`.
+  `due` and never alerts. The shape stamp is `g272-4` (2026-12-17: `askedIn` names a texted assistant for an ask heard
+  in its chat, and a one-time row another assistant holds leaves the list 12 h after its time).
 - `later` beside the list (slice c): this week's few saves to come back to (`id`, `title`, `url`, `day`, `folder`,
   `kind` watch | read), shown quietly and never scheduled. `POST /reminders/later/{save_id}/done|skip|drop` is the
   person's tap, on the paired phone's allowlist too; the save is never touched.

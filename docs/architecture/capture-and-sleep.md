@@ -6208,6 +6208,19 @@ another session's agent typed carries that session's sent mark: the item is held
 sender is captured (`chat_marks`). Measured: on synthetic phrasings every ask found and no look-alike; replayed
 privately over the person's real asks to a texted assistant, 42 of 45 caught (0.93), none outside them.
 
+**Heard where no hook runs (slice d, 2026-12-17).** Most asks never pass a prompt hook: they are texted to an
+assistant over Messages or typed into an AI app whose window Cicada reads. `reminder_heard` runs the same rule, with
+the same schedule reading (`reminder_hook.plan`), over the person's own new lines as their capture route stages them:
+a ticked Messages conversation whose other side is an agent (the person's mark or an identified detection; a chat
+with a person is never read for reminders), and the window reader's live `user` turns (`window_capture.APPS`). The
+time counts from when the line was written. A line older than 6 h is history (a first sync's back-read) and files
+nothing; each line is filed once (`heard`, a hash of where and the line's key, checked across closed items too).
+Items carry `via: capture`, `Cicada-Author: cicada`, trigger `capture/messages` or `capture/<harness>`, committed
+after the conversation. **Who holds it:** a texted assistant answered the ask and brings it back itself, so its item
+is held by it (ruling 108 (5)): kept, listed with its name, never alerted by the phone; one-time held items leave the
+lists 12 h after their time (`reminders.lapsed_elsewhere`; the file stays). A window app does not bring reminders
+back, so Cicada holds the item and the phone alerts; that app's own `cicada_remind` with the same words fills it.
+
 ### Temporal decay
 **A fact fades by its own class (ruling 94, ROR-129):** the page's class is not the fact's (`storage.md`, "Decay classes").
 An evergreen page never fades, asks or archives, but `_decay_claims` charges each of its facts at the fact's multiplier

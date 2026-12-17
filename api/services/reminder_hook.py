@@ -69,18 +69,7 @@ def file_from_prompt(memory_root, prompt: str, *, harness: str, session_id: str,
         filed = Filed(note="", memory_path=bank.path, session=session_id, harness=harness)
         lines = [HEADER]
         for ask in asks:
-            due = reminder_rule.resolve(ask.when_phrase, local_now, tz)
-            rep = reminder_rule.repeats(ask.sentence)
-            quote, what = ask.sentence, ask.what
-            if rep is None and ask.lead_in and (rep := reminder_rule.repeats(ask.lead_in)) is not None:
-                quote = ask.lead_in   # "I take it every 8 hours for 7 days. Can you remind me every time?"
-            schedule = None
-            if rep is not None:
-                due = due or reminder_rule.first_due(rep, local_now)
-                what = _bare(what) or _bare(ask.lead_in.removesuffix(ask.sentence)) or what
-                until = reminder_rule.end_of(rep, due or local_now, local_now, tz)
-                schedule = store.Schedule(repeat=rep.repeat, every_minutes=rep.every_minutes, until=until,
-                                          ends_on_done=rep.ends_on_done or None)
+            what, quote, due, schedule = plan(ask, local_now, tz)
             got = store.add(bank.path, what=what, quote=quote, due=due, tz=tz, made_by=store.CICADA,
                             via="hook", harness=harness, session=session_id, mark=mark, now=local_now,
                             schedule=schedule)
@@ -105,6 +94,27 @@ def file_from_prompt(memory_root, prompt: str, *, harness: str, session_id: str,
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the prompt
         logger.warning(f"reminder hook: failed ({type(exc).__name__})")
         return None
+
+
+def plan(ask, local_now: datetime, tz: str):
+    """One ask -> ``(what, quote, due, schedule)``, read with no model: the time it names (from ``local_now``, when the
+    words were said), and a repeat said in its sentence or the one before. Shared with ``reminder_heard``, so an ask
+    heard in a window or a texted chat reads exactly as one typed to a hooked agent."""
+    from api.services import reminders as store
+
+    due = reminder_rule.resolve(ask.when_phrase, local_now, tz)
+    rep = reminder_rule.repeats(ask.sentence)
+    quote, what = ask.sentence, ask.what
+    if rep is None and ask.lead_in and (rep := reminder_rule.repeats(ask.lead_in)) is not None:
+        quote = ask.lead_in   # "I take it every 8 hours for 7 days. Can you remind me every time?"
+    schedule = None
+    if rep is not None:
+        due = due or reminder_rule.first_due(rep, local_now)
+        what = _bare(what) or _bare(ask.lead_in.removesuffix(ask.sentence)) or what
+        until = reminder_rule.end_of(rep, due or local_now, local_now, tz)
+        schedule = store.Schedule(repeat=rep.repeat, every_minutes=rep.every_minutes, until=until,
+                                  ends_on_done=rep.ends_on_done or None)
+    return what, quote, due, schedule
 
 
 def _bare(text: str) -> str:

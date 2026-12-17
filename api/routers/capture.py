@@ -36,7 +36,7 @@ from api.services.telegram_capture import (
 )
 from api.services import turn_capture as turn_capture_mod, private_store
 from api.services.transcript_capture import capture_posted, capture_transcript
-from api.services import reminder_hook
+from api.services import reminder_hook, reminder_heard, window_capture
 from api.services import sensitive_titles
 
 router = APIRouter()
@@ -486,6 +486,15 @@ async def capture_turn_endpoint(req: TurnCaptureRequest, request: Request,
     awake_read.after_capture(memory_path, result.episode_id, status=result.status, settings=settings,
                              hook_event=req.hook_event)
     awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251
+    if result.status in ("created", "updated") and window_capture.app_of(req.harness) is not None:
+        # G272 slice d: a "remind me" typed into an AI app's window, where no hook runs: the same no-model rule, filed
+        # as the turn lands; its commit runs after the answer.
+        heard = await asyncio.to_thread(reminder_heard.from_window, memory_path, harness=req.harness,
+                                        session_id=req.session_id, turns=req.messages, turn_id=req.turn_id)
+        if heard:
+            asyncio.get_running_loop().run_in_executor(
+                None, lambda: reminder_heard.commit(memory_path, heard, trigger=f"capture/{req.harness}",
+                                                    session=req.session_id))
     return {"status": result.status, "episodeId": result.episode_id, "turnsUser": result.turns_user,
             "turnsAssistant": result.turns_assistant, "bank": target.name, "bankId": filed,
             "redirectedFrom": target.redirected_from}

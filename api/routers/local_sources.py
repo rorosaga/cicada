@@ -81,6 +81,7 @@ from api.models.schemas import (
     WisprFlowPayload,
     WisprFlowSettings,
 )
+from api.services import reminder_heard
 from api.services import (
     calendar_local,
     contacts_book,
@@ -880,6 +881,10 @@ async def sync_messages(req: MessagesSyncRequest, settings: Settings = Depends(g
     sync_state.record_sync(memory_path, messages_source.CHANNEL_ID, count=messages_source.live_count(memory_path))
     await folder_source.commit_paths_for(memory_path, out.pop("paths"), subject="Messages sync",
                                          trigger="capture/messages", channel=messages_source.CHANNEL_ID)
+    if heard := out.pop("reminder_paths", None):
+        # G272 slice d: the reminders writer's own commit, after the conversation's.
+        await run_in_threadpool(reminder_heard.commit, memory_path, heard, trigger="capture/messages",
+                                session=out.get("conversation"))
     return MessagesSyncResponse(**out, bank=memory_path.name)
 
 
