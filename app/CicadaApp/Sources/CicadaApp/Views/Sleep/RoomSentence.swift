@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - The sentence slot's value (Track Z R-Z5, R-Z13, design §5)
 
@@ -98,9 +99,9 @@ func sentenceRuns(_ line: SentenceLine) -> [SentenceRun] {
 }
 
 /// Z-P8 — "a tail action renders its last words as a link", defined: the text
-/// after the tail's last " — ", else the whole tail.
+/// after the tail's last ": " (an em dash before 2026-12-01), else the whole tail.
 func tailLink(_ tail: String) -> String {
-    guard let range = tail.range(of: " — ", options: .backwards) else { return tail }
+    guard let range = tail.range(of: ": ", options: .backwards) else { return tail }
     return String(tail[range.upperBound...])
 }
 
@@ -113,7 +114,7 @@ func sentenceClause(_ text: String?, limit: Int = SentenceLine.maxTail) -> Strin
     guard first.count > limit else { return first }
     let cut = first.prefix(limit - 1)
     let onWord = cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut
-    return onWord.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:—-")) + "…"
+    return onWord.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:\u{2014}-")) + "…"
 }
 
 /// A backend sentence shown as the page's own (Z-P26): first letter up, a
@@ -257,7 +258,7 @@ private func sentenceLead(_ ctx: RoomContext) -> SentenceLine {
             }
             // Said plainly (owner 2026-10-16): the word carries "overdue", in the lead's own colour — DR-7 keeps
             // `warning` for the gear's dot and a failed source, never body text. The worm and the pile show it too.
-            return SentenceLine(lead: "\(numeral) to read — overdue.", numeral: numeral, qualifier: "overdue")
+            return SentenceLine(lead: "\(numeral) to read, overdue.", numeral: numeral, qualifier: "overdue")
         }
         if case .hungry = ctx.mood { return SentenceLine(lead: "Nothing new to read.") }        // L9
         return SentenceLine(lead: "Something new just arrived.")                                // L8b, Z-P6
@@ -307,10 +308,10 @@ private func sentenceTail(_ ctx: RoomContext) -> SentenceTail? {
         if let drain = ctx.drain {                                                               // T4b (G163)
             // A cancel in batch 1 filed nothing, and the batch that was reading is dropped: not "nothing was lost".
             let text = drain.filed > 0 ? drainCancelledClause(drain, locale: ctx.locale)
-                : "Stopped — nothing filed; the batch being read is read again."
+                : "Stopped: nothing filed; the batch being read is read again."
             return SentenceTail(text: text, action: .openDetails(.lastCycle))
         }
-        return SentenceTail(text: "Stopped early — nothing was lost.", action: .openDetails(.lastCycle))
+        return SentenceTail(text: "Stopped early: nothing was lost.", action: .openDetails(.lastCycle))
     }
     if let drain = ctx.drain, !drain.active, drain.stop?.reason == "plan_limit", !ctx.planPauseLapsed {  // T4c (G163)
         // The vendor's own sentence carries the reset time, so it is never clipped: one too long for the tail
@@ -321,23 +322,21 @@ private func sentenceTail(_ ctx: RoomContext) -> SentenceTail? {
         let keyLimit = drain.stop?.limit == "key_limit"
         let text = vendor.flatMap { !$0.isEmpty && $0.count <= SentenceLine.maxTail ? $0 : nil }
             ?? (keyLimit ? Copy.SleepV5.keyLimitTail
-                : vendor == nil ? "Stopped at your plan's limit — the rest wait."
-                              : "Stopped at your plan's limit — the reset time is in Past reads.")
+                : vendor == nil ? "Stopped at your plan's limit: the rest wait."
+                              : "Stopped at your plan's limit: the reset time is in Past sleeps.")
         return SentenceTail(text: text, tone: .warning, action: .openDetails(.lastCycle))
     }
     if ctx.capped {                                                                              // T5
         return SentenceTail(text: "The rest wait for the next cycle.", action: .openDetails(.lastCycle))
     }
-    if let warning = ctx.indexWarning, !warning.isEmpty {                                        // T6
-        return SentenceTail(text: "Finished with a warning — it's in Past reads.", tone: .warning,
-                            action: .openDetails(.lastCycle))
-    }
+    // T6 retired (coordinator review, 2026-12-03): the index warning (search by meaning not updated) is minor, so the
+    // sentence no longer says it in warning colours; Past sleeps' last cycle still lists it.
     if ctx.recentCycleCommit != nil {                                                             // T7
         return SentenceTail(text: "See what changed ›", action: .whatChanged)
     }
     let count = ctx.debt?.unprocessedCount ?? 0
     if ctx.debt?.hasRunBefore == false {                                                         // T8 / T9
-        return SentenceTail(text: count > 0 ? Copy.SleepV5.firstNightTail(batchSize: ctx.batchSize, ctx.locale)
+        return SentenceTail(text: count > 0 ? Copy.SleepV5.firstNightTail
                                             : Copy.SleepV5.firstRunEmptyTail)
     }
     if case .hungry = ctx.mood, let hours = ctx.debt?.hoursSinceLastCycle, hours >= 48 {         // T10
@@ -385,7 +384,8 @@ private func pausedLead(_ paused: SleepPausedRun, planIsBack: Bool) -> SentenceL
     case "overage": SentenceLine(lead: Copy.SleepV5.pausedOverageLead)
     // The network left (2026-11-03): a fact about the Mac, nothing to fix — plain, never the warning tone.
     case "engine" where paused.engineKind == "offline":
-        SentenceLine(lead: Copy.SleepV5.pausedOfflineLead(cause: paused.offlineCause))
+        SentenceLine(lead: paused.networkBack == true ? Copy.SleepV5.pausedWhileLead(cause: paused.offlineCause)
+                                                      : Copy.SleepV5.pausedOfflineLead(cause: paused.offlineCause))
     case "engine": SentenceLine(lead: paused.engineKind == "transient"
                                ? Copy.SleepV5.pausedEngineLead : Copy.SleepV5.pausedEngineFixLead, tone: .warning)
     case "restart": SentenceLine(lead: Copy.SleepV5.restartLead)
@@ -431,6 +431,17 @@ private func pausedTail(_ paused: SleepPausedRun, _ ctx: RoomContext) -> Sentenc
         return SentenceTail(text: sentenceClause(paused.sentence) ?? Copy.SleepV5.continueWhenYouLike(filed: filed, frozen: frozen, locale),
                             action: .openDetails(.lastCycle))
     case "engine" where paused.engineKind == "offline":
+        // Back online (2026-11-30): what happens next. A scheduled run goes on by itself with Caffeinate on; else the
+        // next scheduled time picks a scheduled run up, and a person's run waits for their Continue.
+        if paused.networkBack == true {
+            if paused.resumesByItself == true {
+                return SentenceTail(text: Copy.SleepV5.backGoesOn(filed: filed, frozen: frozen, locale),
+                                    action: .openDetails(.lastCycle))
+            }
+            let next = paused.startedBy == "schedule" && ctx.lampLit ? ctx.nextRunWhen : nil
+            return SentenceTail(text: Copy.SleepV5.backContinue(next: next, filed: filed, frozen: frozen, locale),
+                                action: .openDetails(.lastCycle))
+        }
         // A dropping connection with a network present is tried again; no network (or asleep) waits to be online.
         let text = paused.offlineCause == "connection"
             ? Copy.SleepV5.continueToTryAgain(filed: filed, frozen: frozen, locale)
@@ -456,7 +467,7 @@ private func pausedTail(_ paused: SleepPausedRun, _ ctx: RoomContext) -> Sentenc
 /// "nothing was lost".
 func drainCancelledClause(_ drain: SleepDrainInfo, locale: Locale) -> String {
     let filed = UsageFormat.count(drain.filed, locale: locale)
-    return "Stopped — \(filed) filed stay filed; the rest wait."
+    return "Stopped: \(filed) filed stay filed; the rest wait."
 }
 
 /// The lamp's twin in words (§7.2), and the page's one schedule sentence (owner 2026-10-16): the schedule, then when
@@ -464,14 +475,6 @@ func drainCancelledClause(_ drain: SleepDrainInfo, locale: Locale) -> String {
 /// on the page (T11, which said it again above the controls, retired; DR-38).
 func whisperLine(scheduleText: String, nextRunText: String, lampLit: Bool) -> String {
     lampLit ? "\(scheduleText) · \(nextRunText)" : Copy.lampOffSentence
-}
-
-/// ROR-118 round 2 - the one quiet line under the controls beside the room: the lamp, short, and when Sleep last
-/// read, so "last read" is not a second caption up by the title. `lastRead` is `SleepEyebrow.lastRead`'s phrase.
-func cornerWhisperLine(scheduleText: String, nextRunText: String, lampLit: Bool, lastRead: String?) -> String {
-    if !lampLit, lastRead == nil { return Copy.lampOffSentence }
-    let lamp = lampLit ? "\(scheduleText) · \(nextRunText)" : Copy.SleepV5.lampOffShort
-    return [lamp, lastRead].compactMap { $0 }.joined(separator: " · ")
 }
 
 // MARK: - The slot
@@ -524,6 +527,13 @@ struct RoomSentenceView: View {
     /// ROR-118 — the page sets the sentence on the leading edge beside the room's rectangle; the offscreen layouts keep
     /// the centred column.
     var leading = false
+    /// 2026-11-26 — a run on the page (reading, paused, stopped, failed, just finished): its one quiet object takes the
+    /// status slot, in place of the chip, the lead and the tail. An answer or a feed line still replaces it (R-Z5, R-Z7).
+    var run: RunLine? = nil
+    /// The run's object at the room's smallest size (`RunObjectView.compact`).
+    var compactRun = false
+    /// The first run's link to the person's own page.
+    var openOwnerPage: () -> Void = {}
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(IntakeRouter.self) private var intake
@@ -556,41 +566,21 @@ struct RoomSentenceView: View {
         let slot = slot
         let shown = line(for: slot)
         ZStack {
-            VStack(alignment: leading ? .leading : .center, spacing: CicadaTheme.spacingXS) {
-                if leading {
-                    // ROR-118 (2026-11-06) - beside the room the lead is a small status chip, not a headline.
-                    SleepStatusChip(line: shown)
-                } else {
-                    leadText(shown)
-                        .font(CicadaTheme.displayFont(size: Self.leadSize))
-                        .tracking(CicadaTheme.displayTracking(size: Self.leadSize))
-                        .lineLimit(1)
-                        .minimumScaleFactor(CicadaTheme.displayMinimumSize / Self.leadSize)
-                }
-                // A line with no tail is the lead alone: no empty line is held under the headline (owner QA
-                // 2026-10-17, amending R-Z5's one reserved tail line). A tail the worm adds on a poke takes its line
-                // as the answer comes up, and gives it back once the answer's cross-fade has finished (the outgoing
-                // line holds its place while it fades); the control row steps, never slides (DR-60: a key can poke).
-                if SentenceSlot.drawsTail(shown) { tailView(shown) }
+            if let run, slot == .status {
+                // The run object carries its own accessibility (a word, a bar with a value, one note).
+                RunObjectView(run: run, perform: perform, openOwnerPage: openOwnerPage, compact: compactRun)
+                    .id(slot)
+                    .transition(.opacity)
+            } else {
+                sentence(shown, slot: slot)
+                    .id(slot)
+                    .transition(.opacity)
             }
-            // Keyed on the kind of line so a status ⇄ answer ⇄ feed change
-            // cross-fades (opacity only — nothing slides).
-            .id(slot)
-            .transition(.opacity)
         }
         .animation(SleepMotion.sentence(reduceMotion: reduceMotion), value: slot)
         .multilineTextAlignment(leading ? .leading : .center)
         .frame(maxWidth: .infinity, alignment: leading ? .leading : .center)
         .onHover { room?.pointerInSentence = $0 }
-        // Every read below is `shown`, never `line`: VoiceOver reads what is
-        // on screen, and the action follows the link that is on screen.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(shown.spoken)
-        .accessibilityActions {
-            if let action = shown.action, let tail = shown.tail {
-                Button(tailLink(tail)) { perform(action) }
-            }
-        }
         .accessibilitySortPriority(RoomA11yOrder.sentence)
         .task(id: DwellKey(slot: slot,
                            inside: (room?.pointerInRoom ?? false) || (room?.pointerInSentence ?? false))) {
@@ -609,6 +599,36 @@ struct RoomSentenceView: View {
             guard let ended = room?.intakeChanged(from: old, to: new,
                                                   overlayPresented: intake.isOverlayPresented) else { return }
             AccessibilityNotification.Announcement(feedLine(ended, asleep: feedAsleep).spoken).post()
+        }
+    }
+
+    /// The status sentence: a chip beside the room, else the display lead, and its one secondary line.
+    private func sentence(_ shown: SentenceLine, slot: RoomSlot) -> some View {
+        VStack(alignment: leading ? .leading : .center, spacing: CicadaTheme.spacingXS) {
+            if leading {
+                // ROR-118 (2026-11-06) - beside the room the lead is a small status chip, not a headline.
+                SleepStatusChip(line: shown)
+            } else {
+                leadText(shown)
+                    .font(CicadaTheme.displayFont(size: Self.leadSize))
+                    .tracking(CicadaTheme.displayTracking(size: Self.leadSize))
+                    .lineLimit(1)
+                    .minimumScaleFactor(CicadaTheme.displayMinimumSize / Self.leadSize)
+            }
+            // A line with no tail is the lead alone: no empty line is held under the headline (owner QA
+            // 2026-10-17, amending R-Z5's one reserved tail line). A tail the worm adds on a poke takes its line
+            // as the answer comes up, and gives it back once the answer's cross-fade has finished (the outgoing
+            // line holds its place while it fades); the control row steps, never slides (DR-60: a key can poke).
+            if SentenceSlot.drawsTail(shown) { tailView(shown) }
+        }
+        // Every read below is `shown`, never `line`: VoiceOver reads what is
+        // on screen, and the action follows the link that is on screen.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(shown.spoken)
+        .accessibilityActions {
+            if let action = shown.action, let tail = shown.tail {
+                Button(tailLink(tail)) { perform(action) }
+            }
         }
     }
 
@@ -706,7 +726,7 @@ func statusParts(_ line: SentenceLine) -> StatusParts {
     // "21 to read — ." / "Reading 14 of 25." : the chip ends on its last word. An ellipsis is a word ("Filing…").
     while let last = runs.last, last.kind == .plain {
         var text = last.text
-        while let end = text.last, end == "." || end == "—" || end == " " { text.removeLast() }
+        while let end = text.last, end == "." || end == "," || end == " " { text.removeLast() }
         if text.isEmpty { runs.removeLast(); continue }
         runs[runs.count - 1] = SentenceRun(text: text, kind: .plain)
         break
@@ -714,10 +734,13 @@ func statusParts(_ line: SentenceLine) -> StatusParts {
     return StatusParts(runs: runs, tag: tag)
 }
 
-/// The Sleep page's status, small: a ringed capsule holding the count (or the stage) and, when it is true, an
-/// "Overdue" tag. The words are the sentence's lead, which VoiceOver still reads whole (`RoomSentenceView`'s label is
-/// `SentenceLine.spoken`): "21 to read — overdue." is heard, count and all. Depth is a ring (DR-9), the tag a
-/// `bgBadge` pill, no accent (DR-3), `warning` only for a stopped run (DR-7). It never animates (DR-60).
+/// The Sleep page's status, small: the count (or the stage) as plain text beside the room, and, when it is true, the
+/// lateness as a state — an attention dot and one word ("Overdue"), never a pill (owner 2026-12-01: "the 5 to read
+/// overdue pill is horrible UI design"). No capsule and no ring: the room beside it is the page's one framed object,
+/// and the run bar under it is the one block. The words are the sentence's lead, which VoiceOver still reads whole
+/// (`RoomSentenceView`'s label is `SentenceLine.spoken`): "21 to read — overdue." is heard, count and all. The dot is
+/// `warning`, the attention dot's one use (DR-7), the word stays secondary ink; no accent (DR-5). It never animates
+/// (DR-60).
 struct SleepStatusChip: View {
     let line: SentenceLine
 
@@ -737,7 +760,7 @@ struct SleepStatusChip: View {
             switch run.kind {
             case .numeral:
                 return text + Text(verbatim: run.text)
-                    .font(CicadaTheme.font(size: 20, weight: .semibold, design: .rounded))
+                    .font(CicadaTheme.font(size: 24, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(numeralInk)
             case .plain, .qualifier:
@@ -750,23 +773,22 @@ struct SleepStatusChip: View {
 
     var body: some View {
         let parts = statusParts(line)
-        HStack(spacing: CicadaTheme.spacingSM) {
+        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingMD) {
             label(parts)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if let tag = parts.tag {
-                Text(verbatim: tag)
-                    .font(CicadaTheme.badgeFont)
-                    .foregroundStyle(ink(line.tone, plain: CicadaTheme.textPrimary))
-                    .padding(.horizontal, CicadaTheme.spacingSM)
-                    .padding(.vertical, CicadaTheme.scaled(3))
-                    .background(Capsule().fill(CicadaTheme.bgBadge))
+                HStack(spacing: CicadaTheme.scaled(6)) {
+                    Circle()
+                        .fill(CicadaTheme.warning)
+                        .frame(width: CicadaTheme.scaled(6), height: CicadaTheme.scaled(6))
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] + CicadaTheme.scaled(1) }
+                    Text(verbatim: tag)
+                        .font(CicadaTheme.metaMediumFont)
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                }
             }
         }
-        .padding(.leading, CicadaTheme.scaled(14))
-        .padding(.trailing, CicadaTheme.scaled(parts.tag == nil ? 14 : 6))
-        .padding(.vertical, CicadaTheme.scaled(6))
-        .ringed(in: Capsule())
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // MARK: - Permissions, one row each (owner 2026-11-03, G92)
 
@@ -7,7 +8,7 @@ import Foundation
 extension Copy {
     enum MacPermissions {
         static let title = "A few permissions"
-        static let subline = "Each one lets me read a little more. Allow what you like; skip the rest."
+        static let subline = "Each one lets me read a little more."
         static let settingsTitle = "Permissions"
         static let allowed = "Allowed"
         static let allow = "Allow…"
@@ -29,6 +30,7 @@ extension Copy {
             case .accessibility: "Accessibility"
             case .screenRecording: "Screen Recording"
             case .localNetwork: Copy.LocalNetwork.name
+            case .systemEvents: "Automation"
             }
         }
 
@@ -45,6 +47,7 @@ extension Copy {
             case .accessibility: "Window titles in traces"
             case .screenRecording: "Screenshots in traces"
             case .localNetwork: Copy.LocalNetwork.unlocks
+            case .systemEvents: Copy.AgentHarness.automationLine
             }
         }
 

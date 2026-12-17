@@ -381,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Close past roles held as current and write starts as the belief "
                                                  "they start (dry run by default).")
     parser.add_argument("--bank", required=True, help="the bank directory (a git repository)")
-    parser.add_argument("--plan", help="write the plan (ids, page paths, predicates, reasons — no claim text) here")
+    parser.add_argument("--plan", help="write the plan (ids, page paths, predicates, reasons; no claim text) here")
     parser.add_argument("--apply", action="store_true", help="make the changes, in one commit")
     args = parser.parse_args(argv)
     bank = Path(args.bank).expanduser()

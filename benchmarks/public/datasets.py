@@ -51,6 +51,22 @@ SOURCES: dict[str, dict] = {
         "licence": "MIT (xiaowu0162/longmemeval-cleaned)",
         "paper": "Wu et al., ICLR 2025, arXiv:2410.10813",
     },
+    "longmemeval-m": {
+        # 2.7 GB, ~500 sessions (~1.5M tokens) per question: the closest public scale to a real memory. Never loaded
+        # whole: ``prepare`` streams it and keeps the questions that open LongMemEval_S's file (its first ``first``,
+        # which every `run --limit` on S scores), in S's order, so S and M pair question by question; the result is
+        # pinned like the parquet conversion. Needs longmemeval-s fetched first.
+        "file": "longmemeval_m_cleaned.json",
+        "url": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/"
+               "98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_m_cleaned.json",
+        "sha256": "9d79e5524794a2e6900a3aa9cb7d9152c5a3e8319c9a87c25494ba1eacee495f",
+        "first": 50,
+        "derived": "longmemeval_m_first50.json",
+        "derived_sha256": "7da3a051942e46e7d420bcd71554cf01dd6c0f5d27210321648f34e3690ad1ea",
+        "order_of": "longmemeval-s",
+        "licence": "MIT (xiaowu0162/longmemeval-cleaned)",
+        "paper": "Wu et al., ICLR 2025, arXiv:2410.10813",
+    },
     # The two personalization benchmarks the Memorilla paper reports. Both are graded here against the reference answer
     # by a judge, never by the nearest of the choices (see ``judges.PERSONAL_TEMPLATE`` and the leak checks below).
     "personalizationv4": {
@@ -136,7 +152,12 @@ def fetch(name: str, cache: Path) -> Path:
     if src.get("derived"):
         derived = cache / src["derived"]
         if not (derived.is_file() and sha256(derived) == src["derived_sha256"]):
-            parquet_to_json(path, derived)
+            if src.get("first"):
+                order = json.loads(dataset_path(src["order_of"], cache).read_text(encoding="utf-8"))
+                wanted = [str(item["question_id"]) for item in order[: int(src["first"])]]
+                items_by_id(path, derived, wanted)
+            else:
+                parquet_to_json(path, derived)
             got = sha256(derived)
             if got != src["derived_sha256"]:
                 derived.unlink(missing_ok=True)
@@ -144,6 +165,37 @@ def fetch(name: str, cache: Path) -> Path:
                                  f"{src['derived_sha256']} — refusing it")
         return derived
     return path
+
+
+def items_by_id(path: Path, out: Path, wanted: list[str], *, chunk: int = 1 << 22) -> None:
+    """The items of a JSON array file whose ``question_id`` is in ``wanted``, streamed (a 2.7 GB file is never held
+    whole), written in ``wanted``'s order as ``json.dumps`` writes any list, so the output's hash is stable."""
+    decoder = json.JSONDecoder()
+    keep = set(wanted)
+    found: dict[str, dict] = {}
+    with path.open(encoding="utf-8") as fh:
+        buf = fh.read(chunk)
+        pos = buf.index("[") + 1
+        while len(found) < len(keep):
+            while pos < len(buf) and buf[pos] in " \n\r\t,":
+                pos += 1
+            if pos < len(buf) and buf[pos] == "]":
+                break
+            try:
+                item, end = decoder.raw_decode(buf, pos)
+            except json.JSONDecodeError:
+                more = fh.read(chunk)
+                if not more:
+                    raise
+                buf, pos = buf[pos:] + more, 0
+                continue
+            if str(item.get("question_id")) in keep:
+                found[str(item["question_id"])] = item
+            buf, pos = buf[end:], 0
+    missing = [q for q in wanted if q not in found]
+    if missing:
+        raise ValueError(f"{path.name} lacks {len(missing)} of the wanted questions")
+    out.write_text(json.dumps([found[q] for q in wanted], ensure_ascii=False), encoding="utf-8")
 
 
 def dataset_path(name: str, cache: Path) -> Path:

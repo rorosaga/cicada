@@ -1,49 +1,20 @@
 import Foundation
+import CicadaUI
 
-/// Ruling 36 D6 / G217 — the words of Settings → Intelligence, You's profiles, Devices and the Agents page. The owner's
-/// bar (2026-10-22): less text everywhere, Settings under 400 words, a status is a dot and one word. Provider names
-/// appear only where they show the person's own choice or name the row's own product (CLAUDE.md, provider-neutral copy).
 extension Copy {
-    enum Status {
-        static let connected = "Connected"
-        static let on = "On"
-        static let off = "Off"
-        static let saved = "Saved"
-        static let active = "Active"
-        static let seen = "Seen"
-        static let waiting = "Waiting"
-        static let paired = "Paired"
-        /// Installed or detected, not wired (ruling 39, 2026-10-24). Onboarding, the Agents page, Sources, Devices
-        /// and Settings → Intelligence say it in this word; "Found" and "Not set up" are never a status.
-        static let notConnected = "Not connected"
-    }
-
-    /// The one status rule for an agent or a paired device (fix round 2026-10-22; words ruling 39, 2026-10-24): the dot
-    /// and the word agree. *Connected* (green) when seen within the backend's window, or when configured, when it
-    /// brought conversations, or when it was ever seen — recency lives in its line ("3 min ago", "last seen Oct 21"),
-    /// never in the dot's colour; *Not connected* (grey) otherwise. `.idle` only picks the line's wording.
-    enum Presence: Equatable {
-        case connected, idle, notConnected
-
-        static let recentSeconds: TimeInterval = 600
-
-        static func of(seen: Date?, configured: Bool, conversations: Int, now: Date = Date()) -> Presence {
-            if let seen, now.timeIntervalSince(seen) <= recentSeconds { return .connected }
-            return configured || conversations > 0 || seen != nil ? .idle : .notConnected
-        }
-
-        var word: String {
-            switch self {
-            case .connected, .idle: Status.connected
-            case .notConnected: Status.notConnected
-            }
-        }
-
-        var on: Bool { self != .notConnected }
-    }
-
     enum Intelligence {
+        /// The retired Settings page's name: no row wears it since 2026-12-05 (it folded into Sleep); search still finds it.
         static let title = "Intelligence"
+        /// Settings → Sleep's group headers (option A, 2026-12-05).
+        static let readsWith = "Reads with"
+        static let when = "When"
+        /// The line under the engine in use: Ask reads on the same engine as Sleep.
+        static let sleepAndAsk = "Sleep and Ask both read with this."
+        /// The pay-per-use group (owner 2026-12-05): set apart from the plans, which bill against a subscription.
+        static let apiGroup = "API (pay per use)"
+        /// The `ant` sign-in row: the account type is named, and so is what it is not (the owner's own Console login).
+        static let antName = "Anthropic API · signed in with Anthropic's CLI"
+        static let antBilling = "Billed per use to your Anthropic Console account, not your Claude plan."
         static let inUse = "In use"
         static let auto = "Auto"
         static let useAuto = "Use Auto"
@@ -51,6 +22,22 @@ extension Copy {
         /// G49/G50 — the person's own agent tools, each signed in through itself.
         static let ownTools = "Your agent tools"
         static let notInstalled = "Not installed"
+        /// 2026-12-05 (G237): the Anthropic sign-in row while its one click works: installing `ant`, then the browser.
+        static let antInstalling = "Installing Anthropic's `ant` tool from its signed release."
+        static let antBrowser = "Finish signing in in your browser."
+
+        static func antProblem(_ error: Error) -> String {
+            switch error as? AntTool.Failure {
+            case .checksum, .signature:
+                "The download didn't match Anthropic's signed release, so nothing was installed."
+            case .download, .noRelease:
+                "Cicada couldn't download Anthropic's `ant` tool. Check the connection and try again."
+            case .unpack, .place:
+                "Cicada couldn't install `ant` in ~/.local/bin."
+            case .signIn, .none:
+                "The sign-in didn't finish. Try again."
+            }
+        }
         /// The line under a plan whose tool isn't on this Mac, beside the command to copy (backend `install_hints`).
         static let pasteInTerminal = "Paste this in Terminal."
         /// Home's First read: the plan cards say "Not installed"; this leads to the row that gives the line.
@@ -78,6 +65,7 @@ extension Copy {
             switch store {
             case "environment": parts.append("environment")
             case "file": parts.append("secrets file")
+            case "sealed": parts.append("sealed on this Mac")
             default: break
             }
             if let date = verifiedAt.flatMap(ISODate.parse) {
@@ -86,137 +74,6 @@ extension Copy {
                 parts.append("not checked")
             }
             return parts.joined(separator: " · ")
-        }
-    }
-
-    enum Profiles {
-        static let title = "Your profiles"
-        static let photo = "Photo"
-        static let paste = "Paste a profile link"
-        static let add = "Add"
-        static let remove = "Remove"
-        static let connect = "Connect"
-    }
-
-    enum DevicesPage {
-        static let pair = "Pair a device"
-        static let revoke = "Revoke"
-        static let pairTitle = "Pair a device"
-        static let pairScan = "Scan with Cicada on your phone"
-        static let kindPhone = "Phone"
-        static let kindComputer = "Computer"
-        static let kindLabel = "What you are pairing"
-        static let serveLead = "To pair by scanning, run this once:"
-        static let newCode = "Make a new code"
-        static let cancel = "Cancel"
-        static let tooMany = "Five codes already wait. Cancel one first."
-        static let expired = "This code expired."
-        /// While the QR carries no address (the backend could not tell this machine's tailnet name).
-        static let noAddress = "On the device, type the address you reach this Mac at, e.g. its Tailscale name."
-        static let apps = "Apps outside this machine"
-        static func waiting(_ n: Int) -> String { n == 1 ? "1 waiting" : "\(n) waiting" }
-        /// 2026-10-29: a device's rights and key, each one word in its row (DR-38: said once).
-        static let captureOnly = "Capture only"
-        static let fullAccess = "Full access"
-        static let keyBound = "Key-bound"
-        static let notKeyBound = "Not yet key-bound"
-        static func keyBoundSince(_ date: Date) -> String {
-            "Key-bound since \(date.formatted(.dateTime.month(.abbreviated).day()))"
-        }
-        /// Review 2026-10-29: a device just paired under a name an older, still-active row carries.
-        static func olderTwin(_ name: String) -> String { "An older \u{201C}\(name)\u{201D} is still paired." }
-        static let revokeOlder = "Revoke the older one"
-
-        /// 2026-10-29 — the guided reach step: one state line and one next step, never a tutorial. Tailscale is named
-        /// because it is the person's own overlay (the row's own product), never as the one doing Cicada's job.
-        enum Reach {
-            static let title = "Reach from your phone"
-            static let check = "Check again"
-            static let checking = "Checking…"
-            static let getTailscale = "Get Tailscale"
-            static let downloadURL = URL(string: "https://tailscale.com/download")!
-            static let ready = "Your phone can reach this Mac."
-            static func readyAt(_ url: String) -> String { "Your devices reach this Mac at \(url)." }
-            // Owner 2026-10-29, "Yes, one click": the shown command, run on the person's click.
-            static let runIt = "Run it for me"
-            static let stop = "Stop serving"
-            static let stopTitle = "Stop serving this Mac to your devices?"
-            static func willRun(_ command: String) -> String {
-                "Cicada will run: \(command)\nYour phone stops reaching this Mac until it is served again."
-            }
-            static let runFailed = "That did not run. Run the command yourself in Terminal."
-
-            /// The one next step for each `reach.GUIDE_STEPS` word.
-            static func step(_ step: String) -> String {
-                switch step {
-                case "install": "Install Tailscale on this Mac and your phone, signed in to the same account."
-                case "open": "Open Tailscale on this Mac."
-                case "sign-in": "Sign in to Tailscale on this Mac."
-                case "turn-on": "Tailscale is off on this Mac. Turn it on from its menu."
-                case "serve": "Serve this Mac to your own devices, privately — Cicada can run it, or run it in Terminal:"
-                case "unfunnel": "This Mac's Cicada is open to the internet. Close it with:"
-                case "ready": "Your devices reach this Mac on Tailscale."
-                default: "Cicada could not read Tailscale's state."
-                }
-            }
-
-            /// Where the live check stopped (`reach.CHECK_FAILURES`), and what to do about it.
-            static func failed(_ failed: String) -> String {
-                switch failed {
-                case "dns": "Stopped at the name: turn on MagicDNS in your Tailscale admin console."
-                case "overlay": "Stopped at Tailscale: the name was found but nothing answered. Turn on HTTPS "
-                    + "certificates in your Tailscale admin console, then check again."
-                case "backend": "Stopped at Cicada: Tailscale answered but did not reach Cicada behind it."
-                case "not-cicada": "Something other than Cicada answers at that address."
-                case "other-cicada": "Another Cicada answers at that address, not this one."
-                default: "The check did not finish. Try again."
-                }
-            }
-        }
-        static func expires(_ date: Date) -> String {
-            "Expires \(date.formatted(.dateTime.hour().minute()))"
-        }
-    }
-
-    enum AgentsPage {
-        static let title = "Agents"
-        static let addToken = "Add an agent token"
-        static let tokenName = "Agent name"
-        static let make = "Make token"
-        static let copy = "Copy"
-        static let copied = "Copied"
-        static let copyPrompt = "Copy setup prompt"
-        static let shownOnce = "Shown once. Paste it to the agent."
-        static let products = "Products"
-        static let trust = "Page edits"
-        static let writesAtOnce = "Writes at once"
-        static let proposes = "Proposes"
-        static let importExport = "Import its chat export"
-        static let tokens = "Agent tokens"
-        static let revoke = "Revoke"
-        static let back = "Agents"
-        static let remembers = "Remembers automatically"
-        static let commandLine = "Command-line tool"
-        static func conversations(_ n: Int) -> String { n == 1 ? "1 conversation" : "\(n) conversations" }
-        static func seen(_ date: Date, now: Date = Date()) -> String {
-            // A minute timeline's `now` is the minute's start: a sighting later in that minute is never "in 24 seconds".
-            let words = RelativeDateTimeFormatter()
-            words.dateTimeStyle = .named      // "now", never "in 0 seconds"
-            return words.localizedString(for: min(date, now), relativeTo: now)
-        }
-        /// "last seen Oct 21" — the day, for a row that is set up but not connected now.
-        static func lastSeen(_ date: Date) -> String {
-            "last seen \(date.formatted(.dateTime.month(.abbreviated).day()))"
-        }
-        static func connectsWord(_ raw: String) -> String? {
-            switch raw {
-            case "stdio": "on this machine"
-            case "remote": "from anywhere"
-            case "rest": "by token"
-            case "messages": "in Messages"
-            case "export": "by export"
-            default: nil
-            }
         }
     }
 }

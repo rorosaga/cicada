@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import CicadaUI
 
 /// One WhatsApp chat as the tick list shows it. App-side only: `jid` (it carries the phone number) is used to find the
 /// contact's name and photo on this Mac and is never posted; the backend knows the chat by `id`, a hash of the JID.
@@ -116,13 +117,7 @@ struct WhatsAppReader: Sendable {
 
     /// 2026-11-03 — the store's and its `-wal`'s size and modification time (-1 for a file that is not there): what a
     /// write by WhatsApp moves and the reader's own clone does not (`WhatsAppWatcher.changed`).
-    func signature() -> [Double] {
-        [store, URL(fileURLWithPath: store.path + "-wal")].flatMap { url -> [Double] in
-            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-                  let size = values.fileSize, let modified = values.contentModificationDate else { return [-1, -1] }
-            return [Double(size), modified.timeIntervalSince1970]
-        }
-    }
+    func signature() -> [Double] { FileStatSignature.sqlite(store) }
 
     /// Clone the store and its WAL into a private folder, open the copy, run `body` in one read transaction.
     func withCopy<T>(_ body: (SQLiteReadOnly) throws -> T) throws -> T {
@@ -423,6 +418,23 @@ struct WhatsAppReader: Sendable {
         try withCopy { db in
             try db.query("SELECT COALESCE(MAX(Z_PK), 0) AS top FROM ZWAMESSAGE WHERE ZCHATSESSION = ?1",
                          binds: [.int(chat.sessionPk)]).first.flatMap { Self.int($0["top"]) } ?? 0
+        }
+    }
+
+    /// G251 — where a followed chat's read-back starts: the cursor just before the first row dated at or after `date`
+    /// (`ZMESSAGEDATE`), so the read takes up the window's rows and no older. A chat with no row that recent starts at
+    /// its newest row, as a live tick does. Row ids are not date-ordered after a history sync, so the first row is the
+    /// lowest id among the recent ones: nothing recent can sit below it.
+    func cursor(before date: Date, in chat: WhatsAppChat) throws -> Int64 {
+        try withCopy { db in
+            let msg = try Self.columns("ZWAMESSAGE", db)
+            guard msg.contains("ZCHATSESSION"), msg.contains("ZMESSAGEDATE") else { throw WhatsAppReadError.unreadable }
+            let recent = try db.query("""
+                SELECT MIN(Z_PK) AS first FROM ZWAMESSAGE WHERE ZCHATSESSION = ?1 AND ZMESSAGEDATE >= ?2
+                """, binds: [.int(chat.sessionPk), .real(date.timeIntervalSinceReferenceDate)])
+            if let first = recent.first.flatMap({ Self.int($0["first"]) }) { return max(0, first - 1) }
+            return try db.query("SELECT COALESCE(MAX(Z_PK), 0) AS top FROM ZWAMESSAGE WHERE ZCHATSESSION = ?1",
+                                binds: [.int(chat.sessionPk)]).first.flatMap { Self.int($0["top"]) } ?? 0
         }
     }
 

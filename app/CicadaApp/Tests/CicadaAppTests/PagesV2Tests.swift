@@ -1,5 +1,7 @@
 import XCTest
+import AppKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Ruling 48 (2026-10-28) — the entity page, part A: the article carries the beliefs (DR-80), Where to check is one box
 /// of mention rows (DR-79), Ongoing on every page, References close the page, and nothing on the page folds (DR-81).
@@ -50,12 +52,10 @@ final class PagesV2Tests: XCTestCase {
         ], "every cited line carries its own markers, and no heading carries one")
     }
 
-    func testAMarkerLinkRoundTrips() throws {
-        let key = CiteKey(n: 3, at: 246)
-        XCTAssertEqual(CiteKey(url: try XCTUnwrap(key.url)), key)
-        let belief = CiteKey(n: 2, claim: "c-was", inferred: true)
-        XCTAssertEqual(CiteKey(url: try XCTUnwrap(belief.url)), belief)
-        XCTAssertNil(CiteKey(url: URL(string: "cicada://entity/alpha")!), "a wikilink is no marker")
+    func testASourceIsKeyedByItsLineAndItsBelief() {
+        XCTAssertEqual(CiteKey(n: 3, at: 246).id, "3|246|")
+        XCTAssertEqual(CiteKey(n: 2, claim: "c-was", inferred: true).id, "2|-1|c-was")
+        XCTAssertNotEqual(CiteKey(n: 2, at: 188), CiteKey(n: 2, at: 225), "one source cited by two lines is two keys")
     }
 
     @MainActor
@@ -90,14 +90,16 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.state(source("changed"), today: today), "the page changed")
         XCTAssertEqual(PageWords.state(source("dead"), today: today), "not reachable")
         XCTAssertEqual(PageWords.state(source("unchecked"), today: today), "not checked yet")
+        // Ruling 90: nothing waits for a yes, so no row says "not confirmed yet"; a link with nothing to visit says nothing.
+        XCTAssertEqual(PageWords.state(source("unconfirmed"), today: today), "")
+        XCTAssertEqual(PageWords.state(source("listed"), today: today), "")
     }
 
-    func testProposalsAreOneReviewLineNeverRows() {
+    func testALinkCicadaHoldsUnusedIsNeverARow() {
         let sources = PageBlocks.Sources(total: 3, proposed: 1, tracked: 2,
                                          items: [source("checked"), source("proposed", ref: "https://example.com/x"),
                                                  source("stale", ref: "https://example.io/y")])
         XCTAssertEqual(PageWords.rows(sources).map(\.state), ["checked", "stale"])
-        XCTAssertEqual(PageWords.proposals(sources), 1)
     }
 
     func testAMentionShowsTheSiteAndTheLinksOwnWords() {
@@ -129,7 +131,7 @@ final class PagesV2Tests: XCTestCase {
                        "9 conversations and 2 web pages in all")
         XCTAssertEqual(PageWords.closing(.init(total: 1, conversations: 1)), "1 conversation in all")
         XCTAssertEqual(PageWords.closingLine(.init(total: 2, conversations: 2)),
-                       "2 conversations in all · who wrote each change is in History")
+                       "2 conversations in all")
         XCTAssertNil(PageWords.closingLine(.init()))
     }
 
@@ -140,6 +142,33 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.sentence(guess), "It seems that the studio seems busy on weekends.")
         let named = PageBlocks.Citations.Belief(claimId: "n", text: "Bob prefers mornings.", inferred: true)
         XCTAssertEqual(PageWords.sentence(named), "It seems that Bob prefers mornings.", "a name keeps its capital")
+    }
+
+    // MARK: Older facts (ruling 94 (d))
+
+    func testAFadedFactMovesToTheOlderPartAndIsNeverDropped() throws {
+        let now = PageBlocks.Citations.Belief(claimId: "a", text: "Alpha Place is in Beta City.")
+        let faded = PageBlocks.Citations.Belief(claimId: "b", text: "Alpha Place hosted a fair.", faded: true)
+        let onProsePage = PageBlocks.Citations.Belief(claimId: "c", text: "Alpha Place sold tea.", faded: true)
+        let cites = PageBlocks.Citations(beliefs: [faded, now], beliefsTotal: 2, older: [onProsePage], olderTotal: 1)
+        XCTAssertEqual(cites.currentBeliefs.map(\.claimId), ["a"])
+        XCTAssertEqual(cites.olderFacts.map(\.claimId), ["b", "c"], "flagged beliefs first, then the prose page's")
+        let wire = #"{"beliefs":[{"claimId":"x","text":"t","faded":true}],"older":[{"claimId":"y","text":"u"}]}"#
+        let decoded = try JSONDecoder().decode(PageBlocks.Citations.self, from: Data(wire.utf8))
+        XCTAssertTrue(decoded.beliefs[0].faded)
+        XCTAssertFalse(decoded.older[0].faded, "an older server that sends no flag draws nothing dimmed")
+        let old = try JSONDecoder().decode(PageBlocks.Citations.self, from: Data(#"{"beliefs":[]}"#.utf8))
+        XCTAssertTrue(old.older.isEmpty && old.olderFacts.isEmpty)
+    }
+
+    func testAFadedFactsSourcesOfferKeepAndItsWordsAreDimmed() {
+        let faded = PageBlocks.Citations.Belief(claimId: "b", text: "Alpha Place hosted a fair.", refs: [1], faded: true)
+        let now = PageBlocks.Citations.Belief(claimId: "a", text: "Alpha Place is in Beta City.", refs: [2])
+        let keys = [faded, now].map { b in b.refs.map { CiteKey(n: $0, claim: b.claimId, faded: b.faded) } }
+        XCTAssertEqual(keys[0].first?.faded, true, "its popover ends with Keep this fact")
+        XCTAssertEqual(keys[1].first?.faded, false)
+        XCTAssertEqual(PageText.ink(.faded), NSColor(CicadaTheme.textTertiary))
+        XCTAssertEqual(PageText.ink(.body), NSColor(CicadaTheme.textPrimary))
     }
 
     // MARK: In short, Ongoing, the brand block

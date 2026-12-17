@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DL17, carried into the Sleep redesign (2026-10-16) — the Feed's header bug was removed by construction, and its
 /// list now lives under the room as Sleep's Saved tab; this pins the construction. A hosted-window test would see the
@@ -32,12 +33,14 @@ final class FeedLayoutPinTests: XCTestCase {
         XCTAssertFalse(rows.contains("ConnectedChannelsStrip("))
     }
 
-    func testThePlusIsInTheTabRowWithItsShortcut() throws {
+    /// Owner 2026-11-23 ("I don't get why there is an add"): Sleep's tab row has no Add — it only opened Sources,
+    /// which the rail opens; the add sheet lives off Sleep entirely (G245).
+    func testTheTabRowHasNoAdd() throws {
         let row = try source("Views/Sleep/SleepTabRow.swift")
-        XCTAssertTrue(row.contains(#"NeutralButton(title: Copy.SleepTabs.add, systemImage: "plus""#))
-        XCTAssertTrue(row.contains(#"KeyboardShortcut("n", modifiers: .command)"#))
+        XCTAssertFalse(row.contains(#"systemImage: "plus""#))
+        XCTAssertFalse(row.contains(#"KeyboardShortcut("n", modifiers: .command)"#))
         let page = try source("Views/Sleep/SleepView.swift")
         XCTAssertFalse(page.contains(".opacity(0)"), "no hidden zero-size button")
-        XCTAssertEqual(page.components(separatedBy: "AddSourceSheet(").count - 1, 1)
+        XCTAssertFalse(page.contains("AddSourceSheet("), "G245: Sleep owns no add sheet; the Sources page has its own Add")
     }
 }

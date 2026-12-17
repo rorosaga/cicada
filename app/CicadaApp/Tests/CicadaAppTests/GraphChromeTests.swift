@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// §10 Graph / R-DG3 … R-DG8 — the Graph's chrome, pure, plus one fit test for the group's floor. The views in
 /// `Views/Graph/` render these and decide nothing.
@@ -100,7 +101,7 @@ final class GraphChromeTests: XCTestCase {
         XCTAssertFalse(GraphChromeLayout.tabsInPanel(.compact, hasObserverTabs: false))
     }
 
-    /// R-DG3 — `groupMinWidth` is the widest group the page draws ("Legend · filtered" with three context hues,
+    /// R-DG3 — `groupMinWidth` is the widest group the page draws ("Legend · filtered",
     /// − + fit and pan) plus its inset on each side, at every zoom: under it the group hides rather than clip.
     @MainActor
     func testTheWidestGroupFitsItsFloor() throws {
@@ -135,6 +136,12 @@ final class GraphChromeTests: XCTestCase {
         XCTAssertEqual(GraphDismiss.escape(S(legendOpen: true, readerOpen: true, entityOpen: true)), .closeLegend)
         XCTAssertEqual(GraphDismiss.escape(S(readerOpen: true, entityOpen: true)), .closeReader)
         XCTAssertEqual(GraphDismiss.escape(S(entityOpen: true)), .closeEntity)
+        XCTAssertEqual(GraphDismiss.escape(S(entityOpen: true, bubbleOpen: true)), .closeEntity)
+        XCTAssertEqual(GraphDismiss.escape(S(bubbleOpen: true)), .closeBubble, "an open list bubble closes last")
+        XCTAssertEqual(GraphDismiss.backgroundClick(S(bubbleOpen: true)), .none, "a click inside an open bubble never closes it")
+        XCTAssertEqual(GraphDismiss.backgroundClick(S(bubbleOpen: true), outsideBubble: true), .closeBubble)
+        XCTAssertEqual(GraphDismiss.backgroundClick(S(entityOpen: true, bubbleOpen: true), outsideBubble: true), .closeEntity,
+                       "outside the bubble, the column closes before it")
         XCTAssertEqual(GraphDismiss.escape(S()), .none)
     }
 

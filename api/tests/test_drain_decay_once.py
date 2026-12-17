@@ -12,10 +12,13 @@ import pytest
 
 from drain_harness import episode_ids, install, seed_bank, settings
 
+from api.tests import _clock
 from api.services import markdown_parser, sleep_cycle
 from api.services.claims import Claim, parse_claims, write_claims
 
-OLD = (date.today() - timedelta(days=60)).isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+OLD = (_clock.PINNED_DAY - timedelta(days=60)).isoformat()
 
 
 @pytest.fixture(autouse=True)

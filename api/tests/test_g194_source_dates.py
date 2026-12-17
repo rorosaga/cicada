@@ -2,7 +2,7 @@
 
 A two-year-old import used to reach Stage 1 with no date at all, so its pages read as if everything were said today.
 These tests pin the plumbing: each chunk of each conversation (and its retry) carries that conversation's own day and
-today, the merge and contradiction prompts carry the page's and the new information's days, and none of it moves a
+today, the merge prompt carries the page's and the new information's days, and none of it moves a
 G118 evidence span — the note lives in the model's message only, never in a stored body.
 
 Synthetic mixed-age conversations only (`alpha-co`, `bob-example`); no bank, engine or network.
@@ -175,7 +175,7 @@ def test_a_run_tells_every_conversation_the_same_today():
 
 
 # --------------------------------------------------------------------------- #
-# Synthesis and contradiction
+# Synthesis
 # --------------------------------------------------------------------------- #
 
 
@@ -216,31 +216,14 @@ def test_a_merge_with_no_known_days_says_unknown_rather_than_guessing(monkeypatc
     assert f"Today: {date.today().isoformat()}" in p
 
 
-def test_the_contradiction_prompt_dates_both_descriptions(monkeypatch):
-    prompts = _capture_prompt(monkeypatch, json.dumps({"has_unresolvable_contradiction": False, "options": []}))
-    asyncio.run(conflict_resolver._detect_contradiction(
-        entity_name="Alpha Co", existing_body="Old.", new_description="New.", settings=Settings(_env_file=None),
-        existing_as_of="2026-09-30", new_as_of=["2025-02-04"], today="2026-10-07"))
-    p = prompts[0]
-    assert "TODAY: 2026-10-07" in p
-    assert "EXISTING DESCRIPTION (last mentioned in a conversation dated 2026-09-30)" in p
-    assert "NEW DESCRIPTION (from conversation(s) dated 2025-02-04)" in p
-    assert '"Newer" means said on a later date' in p
-
-
-def test_stage_three_hands_both_prompts_the_page_day_the_change_days_and_the_cycle_day(monkeypatch):
+def test_stage_three_hands_the_merge_prompt_the_page_day_the_change_days_and_the_cycle_day(monkeypatch):
     seen: dict = {}
 
     async def synth(**kw):
         seen["synth"] = kw
         return None
 
-    async def contradiction(**kw):
-        seen["contradiction"] = kw
-        return None
-
     monkeypatch.setattr(conflict_resolver, "_synthesize_entity_update", synth)
-    monkeypatch.setattr(conflict_resolver, "_detect_contradiction", contradiction)
     change = {"id": "alpha-co", "action": "update",
               "entity": {"name": "Alpha Co", "type": "company", "description": "Alpha Co moved office."},
               "source_episode": "ep_2026-09-30_002", "source_episode_timestamp": "2026-09-30T09:00:00Z",
@@ -249,10 +232,10 @@ def test_stage_three_hands_both_prompts_the_page_day_the_change_days_and_the_cyc
                  "frontmatter": {"name": "Alpha Co", "type": "company", "last_referenced": "2025-02-06"}}]
     asyncio.run(conflict_resolver.resolve_and_prune(
         [change], existing, SimpleNamespace(memory_path=None), now=datetime(2026, 10, 7, 3, 0), decay=False))
-    s, c = seen["synth"], seen["contradiction"]
-    assert s["page_last_referenced"] == "2025-02-06" and c["existing_as_of"] == "2025-02-06"
-    assert s["source_dates_seen"] == ["2025-02-04", "2026-09-30"] == c["new_as_of"]
-    assert s["today"] == "2026-10-07" == c["today"]
+    s = seen["synth"]
+    assert s["page_last_referenced"] == "2025-02-06"
+    assert s["source_dates_seen"] == ["2025-02-04", "2026-09-30"]
+    assert s["today"] == "2026-10-07"
     assert s["source_reference_date"] == "2026-09-30"                                  # unchanged
 
 
@@ -312,7 +295,7 @@ def _alpha_reply(msg: str) -> str:
 
 def _stage_three_prompts(tmp_path, monkeypatch, episodes, *, reply=_alpha_reply, existing=None):
     """Real Stage 1 → Stage 2 → Stage 3 over a scratch bank with an `alpha-co` page (or ``existing``); returns the
-    update change and every prompt the merge and contradiction calls rendered (fake completions, nothing written)."""
+    update change and the prompt the merge call rendered (fake completions, nothing written; no contradiction call, G98)."""
     from api.services import entity_resolver
 
     memory = tmp_path / "memory"
@@ -327,21 +310,20 @@ def _stage_three_prompts(tmp_path, monkeypatch, episodes, *, reply=_alpha_reply,
                              "frontmatter": {"name": "Alpha Co", "type": "company", "last_referenced": "2025-01-10"}}]
     resolved = asyncio.run(entity_resolver.resolve(extracted, existing, settings))
     (change,) = [c for c in resolved["changes"] if c.get("action") == "update"]
-    prompts = _capture_prompt(monkeypatch, json.dumps({"has_unresolvable_contradiction": False, "options": []}))
+    prompts = _capture_prompt(monkeypatch, "## Summary\nAlpha Co.\n")
     asyncio.run(conflict_resolver.resolve_and_prune(
         [change], existing, settings, now=datetime(2026, 10, 7, 3, 0), decay=False))
-    assert len(prompts) == 2                                    # one merge, one contradiction check
-    return change, prompts
+    assert len(prompts) == 1                                    # one merge; no contradiction check (G98)
+    return change, prompts[0]
 
 
 @pytest.mark.parametrize("stamp", [None, "", "t", "not a timestamp"])
-def test_a_day_from_an_episode_id_reaches_both_stage_three_prompts_beside_a_timestamped_one(
+def test_a_day_from_an_episode_id_reaches_the_stage_three_prompt_beside_a_timestamped_one(
         tmp_path, monkeypatch, stamp):
     old = {k: v for k, v in OLD.items() if k != "timestamp"} | ({} if stamp is None else {"timestamp": stamp})
-    change, (merge, contradiction) = _stage_three_prompts(tmp_path, monkeypatch, [old, RECENT])
+    change, merge = _stage_three_prompts(tmp_path, monkeypatch, [old, RECENT])
     assert set(change["source_episodes"]) == {OLD["id"], RECENT["id"]}
     assert "comes from conversation(s) dated: 2025-02-04, 2026-09-30" in merge
-    assert "NEW DESCRIPTION (from conversation(s) dated 2025-02-04, 2026-09-30)" in contradiction
     # Prompt-only: the timestamps that become `last_referenced` / `created` are exactly what the episodes held —
     # a malformed one still rides as it is, and none is invented from the id.
     assert change["source_episode_timestamps"] == [RECENT["timestamp"]] + ([stamp] if stamp else [])
@@ -351,31 +333,29 @@ def test_a_day_from_an_episode_id_reaches_both_stage_three_prompts_beside_a_time
 
 def test_a_single_source_dated_only_by_its_id_is_still_dated(tmp_path, monkeypatch):
     old = {k: v for k, v in OLD.items() if k != "timestamp"}
-    change, (merge, contradiction) = _stage_three_prompts(tmp_path, monkeypatch, [old, dict(RECENT, id="ep_x",
+    change, merge = _stage_three_prompts(tmp_path, monkeypatch, [old, dict(RECENT, id="ep_x",
                                                                                        timestamp="t")])
     assert "comes from conversation(s) dated: 2025-02-04" in merge and "2026-09-30" not in merge
     assert "Source episode date: 2025-02-04" in merge                    # the prompt's own fallback line
-    assert "NEW DESCRIPTION (from conversation(s) dated 2025-02-04)" in contradiction
     assert change["source_episode_timestamps"] == ["t"] and change["source_episode_timestamp"] == "t"   # as held
 
 
 def test_a_truly_undated_merge_says_unknown(tmp_path, monkeypatch):
     undated = [dict(OLD, id="ep_old", timestamp="t"), dict(RECENT, id="ep_new", timestamp="")]
-    _, (merge, contradiction) = _stage_three_prompts(tmp_path, monkeypatch, undated)
+    _, merge = _stage_three_prompts(tmp_path, monkeypatch, undated)
     assert "comes from conversation(s) dated: unknown" in merge and "Source episode date: unknown" in merge
-    assert "NEW DESCRIPTION (from conversation(s) dated unknown)" in contradiction
 
 
 def test_a_timestamp_wins_over_the_id_for_the_same_conversation(tmp_path, monkeypatch):
     # An id minted on import day carries a different date than the conversation's own timestamp: the timestamp wins.
     imported = dict(OLD, id="ep_2026-10-06_014")
-    _, (merge, _c) = _stage_three_prompts(tmp_path, monkeypatch, [imported, RECENT])
+    _, merge = _stage_three_prompts(tmp_path, monkeypatch, [imported, RECENT])
     assert "comes from conversation(s) dated: 2025-02-04, 2026-09-30" in merge and "2026-10-06" not in merge
 
 
 def test_a_self_reference_routed_to_the_owner_page_keeps_its_day(tmp_path, monkeypatch):
     """Merge with G169: Stage 2 sends a speaker's self-reference ("User") to the bank's `owner: true` page; the day
-    Stage 1 resolved for that conversation (here only from its id) still reaches both Stage-3 prompts."""
+    Stage 1 resolved for that conversation (here only from its id) still reaches Stage 3's merge prompt."""
     def reply(msg: str) -> str:
         return json.dumps({"entities": [{"name": "User", "type": "person", "confidence": 0.9,
                                          "description": "Considering an internship at a company.",
@@ -386,8 +366,7 @@ def test_a_self_reference_routed_to_the_owner_page_keeps_its_day(tmp_path, monke
               "frontmatter": {"name": "Alpha Owner", "type": "person", "owner": True, "confidence": 1.0,
                               "last_referenced": "2025-01-10"}}]
     old = {k: v for k, v in OLD.items() if k != "timestamp"}
-    change, (merge, contradiction) = _stage_three_prompts(tmp_path, monkeypatch, [old], reply=reply, existing=owner)
+    change, merge = _stage_three_prompts(tmp_path, monkeypatch, [old], reply=reply, existing=owner)
     assert change["id"] == "alpha-owner" and change["entity"]["name"] == "Alpha Owner"     # G169's owner route
     assert change["source_episode_days"] == ["2025-02-04"]                                # G194's day rides along
     assert "comes from conversation(s) dated: 2025-02-04" in merge
-    assert "NEW DESCRIPTION (from conversation(s) dated 2025-02-04)" in contradiction

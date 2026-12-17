@@ -162,7 +162,8 @@ def test_probe_outcomes(tmp_path):
         assert cli.probe_backend(f"http://127.0.0.1:{port}", root, timeout=2)["state"] == "confirmed"
     with health_server(memory_root=str(tmp_path / "elsewhere")) as port:
         assert cli.probe_backend(f"http://127.0.0.1:{port}", root, timeout=2)["state"] == "mismatch"
-    assert cli.probe_backend(f"http://127.0.0.1:{free_port()}", root, timeout=2)["state"] == "backend_down"
+    # Windows refuses a closed local port only after about 2 s (it retries the connect): wait past it, as the CLI does.
+    assert cli.probe_backend(f"http://127.0.0.1:{free_port()}", root, timeout=5)["state"] == "backend_down"
     with health_server(memory_root=str(root), delay=0.6) as port:
         assert cli.probe_backend(f"http://127.0.0.1:{port}", root, timeout=0.2)["state"] == "unverified"
     with health_server(memory_root=str(root), status=500) as port:

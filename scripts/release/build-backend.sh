@@ -117,8 +117,29 @@ step "Cicada's code…"
 for shipped in predicates-seed.yaml extras-requirements.lock embeddinggemma-2.lock.json; do
   [ -f "$OUT/app/api/data/$shipped" ] || die "api/data/$shipped missing from the bundle"
 done
+# The web UI's graph is the Mac app's own graph.js and its d3 (G187), served from api/web/graph.
+mkdir -p "$OUT/app/api/web/graph"
+cp "$REPO"/app/CicadaApp/Sources/CicadaApp/Resources/graph/*.js "$OUT/app/api/web/graph/"
+[ -f "$OUT/app/api/web/graph/graph.js" ] || die "the graph missing from the bundle"
 [ -f "$OUT/app/VERSION" ] || die "VERSION missing from the bundle"
 ok "version $(cat "$OUT/app/VERSION")"
+
+# --- 3b. Cicada's tailnet node (ruling 51g) ------------------------------------
+# The embedded Tailscale node (tailnet/, Go): built from the pinned go.mod/go.sum, never fetched prebuilt.
+step "the tailnet node…"
+command -v go >/dev/null 2>&1 || die "Go is needed to build the tailnet node (tailnet/go.mod names the version)"
+# Log upload, the peer API and router port mapping are compiled out (tailnet/build-tags).
+(cd "$REPO/tailnet" && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags "$(cat build-tags)" -trimpath \
+  -ldflags="-s -w" -o "$OUT/bin/cicada-tailnet" .)
+[ -x "$OUT/bin/cicada-tailnet" ] || die "the tailnet node did not build"
+ok "cicada-tailnet $(du -h "$OUT/bin/cicada-tailnet" | cut -f1)"
+
+# --- 3c. The Secure Enclave helper (G281) --------------------------------------
+# One Swift file on Apple's CryptoKit, no dependency. Off until the person seals their keys in Settings.
+step "the Enclave helper…"
+xcrun swiftc -O -target arm64-apple-macos14 -o "$OUT/bin/cicada-enclave" "$REPO/enclave/main.swift"
+[ -x "$OUT/bin/cicada-enclave" ] || die "the Enclave helper did not build"
+ok "cicada-enclave $(du -h "$OUT/bin/cicada-enclave" | cut -f1)"
 
 # --- 4. git -------------------------------------------------------------------
 step "git $GIT_VERSION (dugite-native)…"
@@ -169,7 +190,7 @@ step "Checking the assembled backend…"
 CHECK_HOME="$(mktemp -d)"
 CICADA_HOME="$CHECK_HOME/home" CICADA_MEMORY_PATH="$CHECK_HOME/bank" CICADA_CAPTURE=off \
   "$OUT/bin/cicada-python" - <<'PYCHECK' || die "the assembled backend does not import"
-import api.main, sqlite_vec, onnxruntime, tokenizers, certifi, pypdfium2, resvg_py  # noqa: F401
+import api.main, sqlite_vec, onnxruntime, tokenizers, certifi, pypdfium2, pyrage, resvg_py  # noqa: F401
 from api.version import __version__
 print(f"    imports ok · version {__version__}")
 # Telegram's client loads with its AES as the release carries it: cryptg's wheel, pyaes as source (#504 review B5).

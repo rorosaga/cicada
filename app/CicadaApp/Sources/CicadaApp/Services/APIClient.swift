@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 struct UploadResponse: Codable {
     let status: String
@@ -290,6 +291,10 @@ struct MediaFeedItem: Codable, Identifiable {
     /// G191 v4 — the browsers this bookmark has left (one per browser whose file no longer holds it, with since when).
     /// Cicada keeps the bookmark; this is its status. Empty from an older backend.
     var leftBrowser: [BookmarkLeft] = []
+    /// Ruling 87 (owner 2026-11-30) — since when this save is off the list it was saved on (an unbookmark, an unsave
+    /// on the site, an unstar, a bookmark gone from every browser): an ISO instant, nil while it is kept and from an
+    /// older backend. One field for every source; a card draws "Unsaved" and the day from it.
+    var unsavedAt: String? = nil
     /// G181 phase 3 — the id of the person's device whose token posted the save; nil for what the server's own machine
     /// saved (`DeviceOrigin` names it on the "Saved from" line).
     var device: String? = nil
@@ -352,6 +357,7 @@ struct MediaFeedItem: Codable, Identifiable {
         case read
         case savedWhy, savedWhyHistory, lastSavedAt, captureThumb
         case leftBrowser
+        case unsavedAt
         case device
         case siteKey
     }
@@ -387,6 +393,7 @@ struct MediaFeedItem: Codable, Identifiable {
         lastSavedAt = try? c.decodeIfPresent(String.self, forKey: .lastSavedAt)
         captureThumb = try? c.decodeIfPresent(String.self, forKey: .captureThumb)
         leftBrowser = (try? c.decodeIfPresent([BookmarkLeft].self, forKey: .leftBrowser)) ?? []
+        unsavedAt = (try? c.decodeIfPresent(String.self, forKey: .unsavedAt)) ?? nil
         device = (try? c.decodeIfPresent(String.self, forKey: .device)) ?? nil
         siteKey = (try? c.decodeIfPresent(String.self, forKey: .siteKey)) ?? nil
     }
@@ -531,6 +538,34 @@ struct SavedWhyOptions: Codable, Equatable, Sendable {
     /// G191 v7 — the reason bank the panel suggests a few from (`saved_why.MORE`), beside the fixed row. Empty from an
     /// older backend, which would refuse a bank key: the panel then suggests nothing.
     var more: [Reason] = []
+    /// 2026-12-05 — the taste ladder's chips (`saved_why.taste_options`): nil from an older backend, which would refuse
+    /// the taste fields, so the panel then shows no taste rows and sends none.
+    var taste: Taste? = nil
+
+    /// 2026-12-05 — Feels, Feels like and Ingredients chips, best first, from his own past picks and words (by code on
+    /// the backend), and the sites where he picked The design on two or more saves.
+    struct Taste: Codable, Equatable, Sendable {
+        struct Chip: Codable, Equatable, Sendable, Hashable {
+            var label: String
+            var uses: Int = 0
+            var last: String? = nil
+            var sites: [String] = []
+        }
+        var feels: [Chip] = []
+        var feelsLike: [Chip] = []
+        var ingredients: [Chip] = []
+        var designSites: [String] = []
+        var maxItems: Int = 5
+        var maxChars: Int = 40
+
+        func chips(_ row: SaveWhyTasteRow) -> [Chip] {
+            switch row {
+            case .feels: return feels
+            case .feelsLike: return feelsLike
+            case .ingredients: return ingredients
+            }
+        }
+    }
 
     /// Every reason the panel can hold a tap for, in the order an answer lists them: the fixed row, then the bank.
     var order: [String] { reasons.map(\.key) + more.map(\.key) }
@@ -546,7 +581,7 @@ struct SavedWhyOptions: Codable, Equatable, Sendable {
 }
 
 extension SavedWhyOptions {
-    private enum CodingKeys: String, CodingKey { case reasons, projects, maxText, more }
+    private enum CodingKeys: String, CodingKey { case reasons, projects, maxText, more, taste }
 
     /// Decoded field by field so a backend older than G191 v7 (no `more`) still decodes.
     init(from decoder: Decoder) throws {
@@ -555,7 +590,40 @@ extension SavedWhyOptions {
         projects = try c.decodeIfPresent([Project].self, forKey: .projects) ?? []
         maxText = try c.decodeIfPresent(Int.self, forKey: .maxText) ?? 500
         more = (try? c.decodeIfPresent([Reason].self, forKey: .more)) ?? []
+        taste = try? c.decodeIfPresent(Taste.self, forKey: .taste)
     }
+}
+
+extension SavedWhyOptions.Taste {
+    private enum CodingKeys: String, CodingKey { case feels, feelsLike, ingredients, designSites, maxItems, maxChars }
+
+    /// Field by field, so a later backend that adds to it still decodes.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        feels = (try? c.decodeIfPresent([Chip].self, forKey: .feels)) ?? []
+        feelsLike = (try? c.decodeIfPresent([Chip].self, forKey: .feelsLike)) ?? []
+        ingredients = (try? c.decodeIfPresent([Chip].self, forKey: .ingredients)) ?? []
+        designSites = (try? c.decodeIfPresent([String].self, forKey: .designSites)) ?? []
+        maxItems = (try? c.decodeIfPresent(Int.self, forKey: .maxItems)) ?? 5
+        maxChars = (try? c.decodeIfPresent(Int.self, forKey: .maxChars)) ?? 40
+    }
+}
+
+extension SavedWhyOptions.Taste.Chip {
+    private enum CodingKeys: String, CodingKey { case label, uses, last, sites }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decode(String.self, forKey: .label)
+        uses = (try? c.decodeIfPresent(Int.self, forKey: .uses)) ?? 0
+        last = try? c.decodeIfPresent(String.self, forKey: .last)
+        sites = (try? c.decodeIfPresent([String].self, forKey: .sites)) ?? []
+    }
+}
+
+/// 2026-12-05 — the taste ladder's three optional rows, in the order the sheet shows them.
+enum SaveWhyTasteRow: String, CaseIterable, Sendable, Hashable {
+    case feels, feelsLike, ingredients
 }
 
 /// G191 v7 — `POST /sources/saved-why/suggest`: how close each bank reason is to the saved link, by the search model
@@ -586,8 +654,35 @@ struct SavedWhyRecord: Codable, Equatable, Sendable, Hashable {
     var at: String? = nil
     var addedAt: String? = nil
     var editedAt: String? = nil
+    /// 2026-11-23 — where it was given, as an origin key ("chrome-bookmark", "cicada"); nil before this was recorded.
+    var via: String? = nil
+    /// 2026-11-23 — what this answer said before each edit, oldest first (`at`: when those words were set).
+    var before: [SavedWhyEarlier]? = nil
+    /// 2026-12-05 — the taste ladder: `reject` for "Not for me" (nil or `like` otherwise), and his picks per row. Absent
+    /// from an older backend.
+    var stance: String? = nil
+    var feels: [String]? = nil
+    var feelsLike: [String]? = nil
+    var ingredients: [String]? = nil
+    /// Client-only: an answer the app holds because the backend could not take it yet (Sleep writing, the backend
+    /// away) — shown on the page, sent when Sleep lets go. Never on the wire.
+    var held: Bool? = nil
 
-    var answer: SavedWhyAnswer { SavedWhyAnswer(reasons: reasons, project: project, text: text) }
+    var answer: SavedWhyAnswer {
+        SavedWhyAnswer(reasons: reasons, project: project, text: text, stance: stance == "reject" ? "reject" : nil,
+                       feels: feels ?? [], feelsLike: feelsLike ?? [], ingredients: ingredients ?? [])
+    }
+    var isHeld: Bool { held == true }
+}
+
+/// 2026-11-23 — an edited answer's earlier wording, for the page's history.
+struct SavedWhyEarlier: Codable, Equatable, Sendable, Hashable {
+    var reasons: [String] = []
+    var labels: [String] = []
+    var project: String? = nil
+    var text: String? = nil
+    var at: String? = nil
+    var via: String? = nil
 }
 
 /// G191 v3 — `POST`/`PUT /sources/saved-why`'s answer: the answer written and every answer on the link now.
@@ -610,14 +705,68 @@ struct SavedWhyAnswer: Codable, Equatable, Sendable {
     var reasons: [String] = []
     var project: String? = nil
     var text: String? = nil
+    /// 2026-11-23 — where the person gave it (an origin key: the browser's bookmark origin, or "cicada" for the
+    /// bookmark's page). Stamped when it is sent, never part of what the person chose.
+    var via: String? = nil
+    /// 2026-12-05 — the taste ladder: "reject" for "Not for me", nil for a like (every save is one); and his picks in
+    /// the three rows. Sent only when set, and set only from rows the backend's options offered (`taste`), so an older
+    /// backend, which refuses unknown fields, never sees them.
+    var stance: String? = nil
+    var feels: [String] = []
+    var feelsLike: [String] = []
+    var ingredients: [String] = []
 
-    var isEmpty: Bool { reasons.isEmpty && project == nil && (text?.isEmpty ?? true) }
+    var isReject: Bool { stance == "reject" }
+    var hasTaste: Bool { !feels.isEmpty || !feelsLike.isEmpty || !ingredients.isEmpty }
+
+    var isEmpty: Bool { reasons.isEmpty && project == nil && (text?.isEmpty ?? true) && !isReject && !hasTaste }
+
+    func picks(_ row: SaveWhyTasteRow) -> [String] {
+        switch row {
+        case .feels: return feels
+        case .feelsLike: return feelsLike
+        case .ingredients: return ingredients
+        }
+    }
+
+    /// The same answer, given in `origin`.
+    func given(in origin: String?) -> SavedWhyAnswer { var out = self; out.via = origin; return out }
+
+    /// Two answers are the same answer when the person chose the same things; where it was given (`via`) is a stamp on
+    /// the way out, so a panel left unchanged is never an edit and a held answer is found again by what it says.
+    static func == (lhs: SavedWhyAnswer, rhs: SavedWhyAnswer) -> Bool {
+        lhs.reasons == rhs.reasons && lhs.project == rhs.project && lhs.text == rhs.text
+            && lhs.isReject == rhs.isReject && lhs.feels == rhs.feels && lhs.feelsLike == rhs.feelsLike
+            && lhs.ingredients == rhs.ingredients
+    }
 
     var body: [String: Any] {
         var out: [String: Any] = ["reasons": reasons]
         if let project { out["project"] = project }
         if let text, !text.isEmpty { out["text"] = text }
+        if let via { out["via"] = via }
+        if isReject { out["stance"] = "reject" }
+        if !feels.isEmpty { out["feels"] = feels }
+        if !feelsLike.isEmpty { out["feelsLike"] = feelsLike }
+        if !ingredients.isEmpty { out["ingredients"] = ingredients }
         return out
+    }
+}
+
+extension SavedWhyAnswer {
+    private enum CodingKeys: String, CodingKey { case reasons, project, text, via, stance, feels, feelsLike, ingredients }
+
+    /// Field by field, so an answer held in the outbox before the taste ladder still decodes.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reasons = try c.decodeIfPresent([String].self, forKey: .reasons) ?? []
+        project = try c.decodeIfPresent(String.self, forKey: .project)
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        via = try c.decodeIfPresent(String.self, forKey: .via)
+        stance = try c.decodeIfPresent(String.self, forKey: .stance)
+        feels = try c.decodeIfPresent([String].self, forKey: .feels) ?? []
+        feelsLike = try c.decodeIfPresent([String].self, forKey: .feelsLike) ?? []
+        ingredients = try c.decodeIfPresent([String].self, forKey: .ingredients) ?? []
     }
 }
 
@@ -653,10 +802,77 @@ protocol SavedWhyAPI: Sendable {
     func editSavedWhy(url: String, at: String, answer: SavedWhyAnswer) async throws -> SavedWhyReply
     /// G191 v7 — the search model's similarity of each bank reason to the saved link, only when it is installed.
     func savedWhySuggest(url: String, title: String) async throws -> SavedWhyModelScores
+    /// G221 — a save the person made inside a site (X's Bookmark), noticed from their own click: stored under that
+    /// site's own source, index-only until they say why.
+    func saveSiteItem(site: String, url: String, text: String, folder: String?) async throws -> SiteSaveReply
+    /// G221 — the person took a post off their list on the site: the save stays, marked since when.
+    func unsaveSiteItem(site: String, url: String) async throws
+    /// G221 (owner 2026-11-25) — the person's click changed a site's save control and nothing on the page said which
+    /// way: the record decides (`POST /sources/site-change`), and the answer says which it was.
+    func changeSiteItem(site: String, url: String, text: String, folder: String?) async throws -> SiteChangeReply
+    /// G221 (ruling 77e) — a save click on a post its page names by no link, named by the words its block showed
+    /// (`POST /sources/site-words`); the record says which way the click went.
+    func wordsSiteItem(site: String, words: String) async throws -> SiteChangeReply
+}
+
+/// `POST /sources/site-change` — which way the record says an unreadable click went, and the save as stored when it
+/// was a save.
+struct SiteChangeReply: Codable, Equatable, Sendable {
+    /// `saved` or `unsaved`.
+    var direction: String
+    var save: SiteSaveReply?
+    /// The unsave the record settled on (`direction == "unsaved"`): the link the mark went on.
+    var unsave: SiteUnsaveReply?
+}
+
+/// `POST /sources/site-unsave` as a part of `SiteChangeReply`: `marked`, `unchanged` or `unknown`, and the link in
+/// its canonical spelling (a placeholder address for a post its page named by no link).
+struct SiteUnsaveReply: Codable, Equatable, Sendable {
+    var status: String
+    var url: String
+}
+
+/// `POST /capture/turn`'s answer, as far as the window reader needs it.
+struct ChatWindowTurnReply: Decodable, Sendable {
+    let status: String
+}
+
+/// `GET /sources/chat-window` (ruling 96): each app's switch on this Mac.
+struct ChatWindowSwitches: Decodable, Sendable, Equatable {
+    let apps: [String: ChatWindowSwitch]
+}
+
+struct ChatWindowSwitch: Decodable, Sendable, Equatable {
+    let on: Bool
+    let at: String?
+}
+
+/// `POST /sources/site-save` (G221) — a save made inside a site, as the backend stored it: the link in its canonical
+/// spelling (what an answer is posted against), and this moment of saving.
+struct SiteSaveReply: Codable, Equatable, Sendable {
+    var status: String
+    var url: String
+    var title: String
+    var origin: String
+    var episodeId: String
+    var mediaEntityId: String = ""
+    var addedAt: String
 }
 
 extension SavedWhyAPI {
     func savedWhySuggest(url: String, title: String) async throws -> SavedWhyModelScores { SavedWhyModelScores() }
+
+    /// A client with no site-save door (most tests): refused as an older backend refuses an unknown route.
+    func saveSiteItem(site: String, url: String, text: String, folder: String?) async throws -> SiteSaveReply {
+        throw APIError.httpError(404, "site saves are not supported here")
+    }
+    func unsaveSiteItem(site: String, url: String) async throws {}
+    func changeSiteItem(site: String, url: String, text: String, folder: String?) async throws -> SiteChangeReply {
+        throw APIError.httpError(404, "site saves are not supported here")
+    }
+    func wordsSiteItem(site: String, words: String) async throws -> SiteChangeReply {
+        throw APIError.httpError(404, "site saves are not supported here")
+    }
 
     /// A client that cannot edit (tests that never edit): refused as the backend refuses an unknown answer.
     func editSavedWhy(url: String, at: String, answer: SavedWhyAnswer) async throws -> SavedWhyReply {
@@ -982,6 +1198,10 @@ struct SleepStatusResponse: Codable {
     let startedAt: String?
     let progress: String?
     let error: String?
+    /// 2026-11-26 — a calm notice that is not an error: a scheduled run the write window refused before it read
+    /// anything. The backend owns its words; `nil` while a run is live, whenever `error` is set (a real error wins)
+    /// and on an older backend. Never read as a failure.
+    let notice: SleepStatusNotice?
     let indexWarning: String?
     let stage: Int
     let totalStages: Int
@@ -1044,7 +1264,7 @@ struct SleepStatusResponse: Codable {
 
     enum CodingKeys: String, CodingKey {
         case drain, writing, paused, lastFinishedCycle
-        case status, cycleId, startedAt, progress, error, indexWarning, stage, totalStages
+        case status, cycleId, startedAt, progress, error, notice, indexWarning, stage, totalStages
         case episodesTotal, entitiesCreated, entitiesUpdated
         case relationshipsCreated, skillsDetected
         case lastEngine, engineDetail
@@ -1059,6 +1279,7 @@ struct SleepStatusResponse: Codable {
         startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
         progress = try c.decodeIfPresent(String.self, forKey: .progress)
         error = try c.decodeIfPresent(String.self, forKey: .error)
+        notice = (try? c.decodeIfPresent(SleepStatusNotice.self, forKey: .notice)) ?? nil
         indexWarning = try c.decodeIfPresent(String.self, forKey: .indexWarning)
         stage = try c.decodeIfPresent(Int.self, forKey: .stage) ?? 0
         totalStages = try c.decodeIfPresent(Int.self, forKey: .totalStages) ?? 5
@@ -1084,6 +1305,38 @@ struct SleepStatusResponse: Codable {
         reportsLastFinishedCycle = c.contains(.lastFinishedCycle)
         lastFinishedCycle = (try? c.decodeIfPresent(LastFinishedCycle.self, forKey: .lastFinishedCycle)) ?? nil
     }
+}
+
+/// `SleepStatusResponse.notice` (2026-11-26): something the page says calmly that is not a failure — today a scheduled
+/// run the write window refused before it read, so nothing was read, used or broken. `text` is the one line the page
+/// shows; `detail` is the full sentence (its help and VoiceOver hint). Every field but `text` decodes leniently.
+struct SleepStatusNotice: Codable, Equatable {
+    var kind: String
+    var text: String
+    var detail: String
+    /// The next try, an aware local ISO time; `nil` once every try was spent.
+    var retryAt: String?
+    var tries: Int
+    var maxTries: Int
+    var gaveUp: Bool
+
+    init(kind: String = "scheduled_run_refused", text: String, detail: String? = nil, retryAt: String? = nil,
+         tries: Int = 0, maxTries: Int = 0, gaveUp: Bool = false) {
+        self.kind = kind; self.text = text; self.detail = detail ?? text; self.retryAt = retryAt
+        self.tries = tries; self.maxTries = maxTries; self.gaveUp = gaveUp
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? ""
+        detail = ((try? c.decodeIfPresent(String.self, forKey: .detail)) ?? nil) ?? text
+        retryAt = (try? c.decodeIfPresent(String.self, forKey: .retryAt)) ?? nil
+        tries = (try? c.decodeIfPresent(Int.self, forKey: .tries)) ?? 0
+        maxTries = (try? c.decodeIfPresent(Int.self, forKey: .maxTries)) ?? 0
+        gaveUp = (try? c.decodeIfPresent(Bool.self, forKey: .gaveUp)) ?? false
+    }
+    enum CodingKeys: String, CodingKey { case kind, text, detail, retryAt, tries, maxTries, gaveUp }
 }
 
 /// `SleepStatusResponse.lastFinishedCycle` — ids, numbers and enums. `drainId` names the run when the cycle was one;
@@ -1324,6 +1577,63 @@ struct SleepCancelResponse: Codable {
     let cycleId: String?
 }
 
+/// `GET /sleep/kept` (owner 2026-11-23): what is kept for lookup (ruling 62) — every source's count, and one source's
+/// page of items (newest first) when an origin was asked.
+struct SleepKept: Codable {
+    struct Source: Codable, Identifiable, Equatable {
+        var origin: String
+        var count: Int
+        var newest: String? = nil
+        var id: String { origin }
+    }
+
+    var total: Int = 0
+    var sources: [Source] = []
+    var items: [EpisodeQueueItem] = []
+
+    init(total: Int = 0, sources: [Source] = [], items: [EpisodeQueueItem] = []) {
+        self.total = total; self.sources = sources; self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
+        sources = (try? c.decodeIfPresent([Source].self, forKey: .sources)) ?? []
+        items = (try? c.decodeIfPresent([EpisodeQueueItem].self, forKey: .items)) ?? []
+    }
+}
+
+/// The chat a waiting sitting belongs to: its hash (the bank never holds a chat's address), its name when it has one,
+/// this sitting's message count, and whether it is a group or the person's notes to themselves.
+struct EpisodeChat: Codable, Equatable {
+    var id: String
+    var name: String? = nil
+    var messages: Int = 0
+    var group: Bool = false
+    var selfChat: Bool = false
+
+    init(id: String, name: String? = nil, messages: Int = 0, group: Bool = false, selfChat: Bool = false) {
+        self.id = id; self.name = name; self.messages = messages; self.group = group; self.selfChat = selfChat
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? nil
+        messages = (try? c.decodeIfPresent(Int.self, forKey: .messages)) ?? 0
+        group = (try? c.decodeIfPresent(Bool.self, forKey: .group)) ?? false
+        selfChat = (try? c.decodeIfPresent(Bool.self, forKey: .selfChat)) ?? false
+    }
+}
+
+/// A meeting's facts for its list row (`meeting_transcripts.queue_brief`, `episodes-9`): the call app (drawn as its mark,
+/// `MeetingApp`), its length and how many were invited.
+struct EpisodeMeetingBrief: Codable, Equatable {
+    var app: String? = nil
+    var durationS: Int? = nil
+    var attendees: Int? = nil
+}
+
 struct EpisodeQueueItem: Codable, Identifiable {
     let id: String
     let timestamp: String
@@ -1353,10 +1663,34 @@ struct EpisodeQueueItem: Codable, Identifiable {
     let site: String?
     /// G212 — the device id that posted it (nil: this server, or an older backend), for the machines strip's queues.
     var device: String? = nil
+    /// Owner 2026-11-23 — where the original opens (`episode_copy.open_target`): "web", "session", "note" or "file",
+    /// and its link, session id, note id or path. Nil when nothing names it and from an older backend.
+    var openKind: String? = nil
+    var openValue: String? = nil
+    /// Owner 2026-11-23 — how a waiting episode differs from what Sleep knows: "new", "updated" (read before, edited
+    /// since) or "removed" (deleted at its source). Nil once read and from an older backend.
+    var change: String? = nil
+    /// Owner 2026-11-23 — the chat a Messages, WhatsApp or Telegram sitting belongs to (`episode_copy.chat_of`), so
+    /// the Sleep page draws one card per chat. Nil for every other episode and from an older backend.
+    var chat: EpisodeChat? = nil
+    /// Owner 2026-11-23 — a meeting's call app, length and invitees (`episodes-9`); its `preview` is then the recorder's
+    /// summary in plain words. Nil for every other episode and from an older backend.
+    var meeting: EpisodeMeetingBrief? = nil
+    /// G249 (episodes-11) — a saved post's compact card: who, a few words, the picture, whether its link is real yet.
+    /// Nil for every other episode and from an older backend.
+    var post: EpisodePostBrief? = nil
+    /// notch_posts (2026-11-30) — when the person unsaved it after saving; nil while saved and from an older backend.
+    var unsavedAt: String? = nil
+    /// episodes-13 (2026-12-02) — since when its unread part has waited: a session Sleep read and that went on waits
+    /// from its first new turn, not its start. The age the queue shows; nil from an older backend (then `timestamp`).
+    var waitingSince: String? = nil
+
+    /// The moment this episode's age counts from (`waitingSince`, else `timestamp`).
+    var waitedFrom: String { waitingSince ?? timestamp }
 
     enum CodingKeys: String, CodingKey {
         case id, timestamp, source, origin, title, preview, chars, processed, copyKind, copyValue, changedAt, site
-        case device
+        case device, openKind, openValue, change, chat, meeting, post, unsavedAt, waitingSince
     }
 
     init(from decoder: Decoder) throws {
@@ -1374,6 +1708,14 @@ struct EpisodeQueueItem: Codable, Identifiable {
         changedAt = try c.decodeIfPresent(String.self, forKey: .changedAt)
         site = try c.decodeIfPresent(String.self, forKey: .site)
         device = try c.decodeIfPresent(String.self, forKey: .device)
+        openKind = try c.decodeIfPresent(String.self, forKey: .openKind)
+        openValue = try c.decodeIfPresent(String.self, forKey: .openValue)
+        change = try c.decodeIfPresent(String.self, forKey: .change)
+        chat = (try? c.decodeIfPresent(EpisodeChat.self, forKey: .chat)) ?? nil
+        meeting = (try? c.decodeIfPresent(EpisodeMeetingBrief.self, forKey: .meeting)) ?? nil
+        post = (try? c.decodeIfPresent(EpisodePostBrief.self, forKey: .post)) ?? nil
+        unsavedAt = (try? c.decodeIfPresent(String.self, forKey: .unsavedAt)) ?? nil
+        waitingSince = (try? c.decodeIfPresent(String.self, forKey: .waitingSince)) ?? nil
     }
 }
 
@@ -1440,11 +1782,17 @@ struct SleepHistoryEntry: Codable, Identifiable, Equatable {
     /// "sleep" | "decay" (the G85 split's `(decay)` commit) | "inbox".
     let kind: String
     let entitiesCreated: Int
+    /// Pages really changed (a fact, a sentence, a status — never a date stamp moving); items-6 (2026-11-24).
     let entitiesUpdated: Int
     let episodes: Int
     let sessions: Int
     let authors: [String]
     let durationMs: Int?
+    /// items-6 — the pages the cycle archived, removed, or only faded (confidence moved by silence alone). The closed
+    /// card counts what the opened card counts, from the same survey. Zero from an older backend.
+    var entitiesArchived: Int = 0
+    var entitiesRemoved: Int = 0
+    var entitiesFaded: Int = 0
     /// 2026-09-28 — what the cycle cost, one flat value; `nil` = not recorded (or an older backend).
     let usageSummary: CycleUsageSummary?
     /// Sleep page v5 — the run this commit was a batch of, and that run's own numbers (never summed from the
@@ -1459,6 +1807,7 @@ struct SleepHistoryEntry: Codable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case commitHash, date, message, filesChanged, engine, kind
         case entitiesCreated, entitiesUpdated, episodes, sessions, authors, durationMs, usageSummary
+        case entitiesArchived, entitiesRemoved, entitiesFaded
         case drainId, batch, batches, run
     }
 
@@ -1476,6 +1825,9 @@ struct SleepHistoryEntry: Codable, Identifiable, Equatable {
         sessions = try c.decodeIfPresent(Int.self, forKey: .sessions) ?? 0
         authors = try c.decodeIfPresent([String].self, forKey: .authors) ?? []
         durationMs = try c.decodeIfPresent(Int.self, forKey: .durationMs)
+        entitiesArchived = ((try? c.decodeIfPresent(Int.self, forKey: .entitiesArchived)) ?? nil) ?? 0
+        entitiesRemoved = ((try? c.decodeIfPresent(Int.self, forKey: .entitiesRemoved)) ?? nil) ?? 0
+        entitiesFaded = ((try? c.decodeIfPresent(Int.self, forKey: .entitiesFaded)) ?? nil) ?? 0
         usageSummary = (try? c.decodeIfPresent(CycleUsageSummary.self, forKey: .usageSummary)) ?? nil
         drainId = (try? c.decodeIfPresent(String.self, forKey: .drainId)) ?? nil
         batch = (try? c.decodeIfPresent(Int.self, forKey: .batch)) ?? nil
@@ -1860,6 +2212,11 @@ actor APIClient {
     /// back to the locally-mirrored `sanitizeBankSlug` when the roster decode is
     /// unusable.
     @discardableResult
+    /// `POST /banks/order` `{names}` — the switcher's order, kept by the server (drag to reorder).
+    func orderBanks(names: [String]) async throws {
+        let _: BanksResponse = try await post("/banks/order", body: ["names": names])
+    }
+
     func renameBank(name: String, newName: String) async throws -> String {
         let expectedSlug = sanitizeBankSlug(newName)
         let resp: BanksResponse = try await post(
@@ -2032,6 +2389,13 @@ actor APIClient {
         return try await get("/entities/\(encodedID(id))/history/\(encodedID(commitHash))/diff")
     }
 
+    /// One page's change across a consolidation's commits (owner 2026-11-23, Past reads): from `since`'s parent to
+    /// `commitHash`, so a page several batches touched reads as one before → after.
+    func fetchEntityCommitDiff(id: String, commitHash: String, since: String) async throws -> EntityDiff {
+        let query = since.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? since
+        return try await get("/entities/\(encodedID(id))/history/\(encodedID(commitHash))/diff?since=\(query)")
+    }
+
     /// Ruling 48 part 14 / DR-77 (part B): one page of the History tab — each row with its filter bucket, time and
     /// summary — read only when the tab opens; `more` is the `X-History-More` header.
     func fetchEntityHistoryPage(id: String, skip: Int = 0, limit: Int = HistoryPager.pageSize)
@@ -2121,11 +2485,6 @@ actor APIClient {
     /// G61 S3-a — `POST /entities/{id}/sources/change`: one edit, keyed by the entry's current `(ref, predicate)`.
     func changeEntitySource(entityId: String, source: EntitySource, change: SourceChange) async throws -> [EntitySource] {
         let data = try await post("/entities/\(encodedID(entityId))/sources/change", body: change.body(for: source))
-        return try JSONDecoder().decode(EntitySourceList.self, from: data).sources
-    }
-
-    func deleteEntitySource(entityId: String, index: Int) async throws -> [EntitySource] {
-        let data = try await delete("/entities/\(encodedID(entityId))/sources/\(index)")
         return try JSONDecoder().decode(EntitySourceList.self, from: data).sources
     }
 
@@ -2337,6 +2696,11 @@ actor APIClient {
         try await put("/connections/\(id)/prefs", body: ["tier": tier ?? NSNull()])
     }
 
+    /// 2026-12-05 (G237): the Anthropic API engine's credential, `key` or `signin`, on the person's Use.
+    func setCredential(_ id: String, credential: String) async throws -> ConnectionStatus {
+        try await put("/connections/\(id)/prefs", body: ["credential": credential])
+    }
+
     /// G74(a) — already matches `SyncAPI.setUseForSleep`'s signature exactly,
     /// so (like `subscribeFeed` etc. below) it satisfies the protocol from
     /// this declaration directly; no separate conformance forwarder.
@@ -2364,12 +2728,33 @@ actor APIClient {
         return try decoder.decode(ConnectorStatus.self, from: data)
     }
 
+    /// G155: the file a sign-in on the person's own client needs, as the bytes the person chose. The backend checks
+    /// and keeps it; nothing about it comes back.
+    func saveConnectorClientFile(_ id: String, bytes: Data) async throws -> ConnectorStatus {
+        try await postData("/sources/connectors/\(id)/client", json: bytes)
+    }
+
     func authorizeConnector(_ id: String) async throws -> ConnectorAuthorizeResponse {
         try await post("/sources/connectors/\(id)/authorize")
     }
 
     func syncConnector(_ id: String) async throws -> ConnectorSyncResult {
         try await post("/sources/connectors/\(id)/sync")
+    }
+
+    /// Choosing what a sign-in may read (owner 2026-11-09). The choice lives behind the backend; the app is a client.
+    func connectorScope(_ id: String) async throws -> ConnectorScope {
+        try await get("/sources/connectors/\(id)/scope")
+    }
+
+    func connectorContainers(_ id: String, query: String) async throws -> ConnectorContainers {
+        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        return try await get("/sources/connectors/\(id)/containers?q=\(q)")
+    }
+
+    func setConnectorScope(_ id: String, mode: String, items: [ConnectorScopeItem]) async throws -> ConnectorScope {
+        let rows = items.map { ["id": $0.id, "title": $0.title, "kind": $0.kind] }
+        return try await put("/sources/connectors/\(id)/scope", body: ["mode": mode, "items": rows])
     }
 
     // MARK: - Consumption (G51)
@@ -2485,6 +2870,11 @@ actor APIClient {
         try await get("/inbox/settled")
     }
 
+    /// How many open questions the inbox holds and cannot show (`GET /inbox/unreadable`). On demand, like the settled list.
+    func fetchUnreadableQuestions() async throws -> UnreadableQuestions {
+        try await get("/inbox/unreadable")
+    }
+
     /// The one-tap undo (`POST /inbox/settled/{id}/undo`): the check's claim is withdrawn and the question returns.
     func undoSettledCheck(id: String) async throws {
         try await post("/inbox/settled/\(encodedID(id))/undo")
@@ -2576,6 +2966,29 @@ actor APIClient {
         return try await post("/sources/save", body: body)
     }
 
+    // MARK: Drop anything (owner 2026-12-05, `DropCaptureCenter`)
+
+    func captureDropped(data: Data, filename: String, id: String, why: DropWhy?, caption: String?) async throws {
+        var fields = ["id": id]
+        if let why, let json = try? JSONSerialization.data(withJSONObject: why.json),
+           let text = String(data: json, encoding: .utf8) {
+            fields["why"] = text
+        }
+        if let caption { fields["caption"] = caption }
+        let _: DropCaptureAnswer = try await uploadMultipart(path: "/capture/file", fileData: data, filename: filename,
+                                                             fields: fields)
+    }
+
+    func saveDroppedLink(_ url: String, why: DropWhy?) async throws {
+        var body: [String: Any] = ["url": url]
+        if let why { body["why"] = why.json }
+        let _: SourceSaveResult = try await post("/sources/save", body: body)
+    }
+
+    func captureDroppedText(_ text: String, title: String, id: String) async throws {
+        let _: DropCaptureAnswer = try await post("/capture/note", body: ["text": text, "title": title, "id": id])
+    }
+
     /// Keyless bookmark sync (`POST /sources/sync-bookmarks`). The app always
     /// passes the bytes it read itself (R1 — `BrowserFileReader`): the
     /// backend never reads a browser's file and answers 422 without bookmark
@@ -2614,27 +3027,87 @@ actor APIClient {
         try await get("/sources/saved-why/options")
     }
 
+    /// Ruling 96 — one turn read from an AI chat app's window (`POST /capture/turn`, `turn_capture`): the person's words
+    /// and, once finished, the reply, under the turn id the window reader chains (`ChatCaptureLedger`). Snake_case: the
+    /// route is the hooks' own.
+    func captureWindowTurn(harness: String, conversation: String, turnId: String,
+                           messages: [[String: String]]) async throws {
+        let body: [String: Any] = ["harness": harness, "session_id": conversation, "turn_id": turnId,
+                                   "messages": messages,
+                                   "utc_offset_minutes": TimeZone.current.secondsFromGMT() / 60]
+        let _: ChatWindowTurnReply = try await post("/capture/turn", body: body)
+    }
+
+    /// Ruling 96 — whether each AI chat app's window is read on this Mac (`GET /sources/chat-window`).
+    func chatWindowSwitches() async throws -> ChatWindowSwitches {
+        try await get("/sources/chat-window")
+    }
+
+    /// Ruling 96 — the person's Connect, or the off switch, for one chat app's window (`PUT /sources/chat-window`).
+    func setChatWindowSwitch(app: String, on: Bool) async throws {
+        let _: ChatWindowSwitch = try await put("/sources/chat-window", body: ["app": app, "on": on])
+    }
+
     /// G191 v7 — the installed search model's similarity of each bank reason to this link (`basis: none` without it;
     /// the backend never downloads the model for this). The title and link are never logged.
     func savedWhySuggest(url: String, title: String) async throws -> SavedWhyModelScores {
         try await post("/sources/saved-why/suggest", body: ["url": url, "title": title])
     }
 
+    func saveSiteItem(site: String, url: String, text: String, folder: String?) async throws -> SiteSaveReply {
+        var body: [String: Any] = ["site": site, "url": url]
+        if !text.isEmpty { body["text"] = text }
+        // The person's own list on the site the post was filed in (a YouTube playlist), as the site names it.
+        if let folder, !folder.isEmpty { body["folders"] = [folder] }
+        return try await post("/sources/site-save", body: body)
+    }
+
+    func unsaveSiteItem(site: String, url: String) async throws {
+        try await post("/sources/site-unsave", body: ["site": site, "url": url])
+    }
+
+    func changeSiteItem(site: String, url: String, text: String, folder: String?) async throws -> SiteChangeReply {
+        var body: [String: Any] = ["site": site, "url": url]
+        if !text.isEmpty { body["text"] = text }
+        if let folder, !folder.isEmpty { body["folders"] = [folder] }
+        return try await post("/sources/site-change", body: body)
+    }
+
+    func wordsSiteItem(site: String, words: String) async throws -> SiteChangeReply {
+        try await post("/sources/site-words", body: ["site": site, "words": words])
+    }
+
     /// G191 — the person's answer, attached by the backend to that bookmark's episode (`POST /sources/saved-why`).
     func saveWhy(url: String, answer: SavedWhyAnswer, at: Date, addedAt: String?) async throws {
-        var body = answer.body
-        body["url"] = url
-        body["at"] = ISO8601DateFormatter().string(from: at)
-        if let addedAt { body["addedAt"] = addedAt }
-        try await post("/sources/saved-why", body: body)
+        try await Self.withoutViaOnAnOlderBackend(answer) { answer in
+            var body = answer.body
+            body["url"] = url
+            body["at"] = ISO8601DateFormatter().string(from: at)
+            if let addedAt { body["addedAt"] = addedAt }
+            try await self.post("/sources/saved-why", body: body)
+        }
+    }
+
+    /// 2026-11-23 — `via` is new on the wire, and the saved-why routes refuse a field they do not know (422), which
+    /// the outbox reads as "never retry". A backend older than the app (a headless home not yet updated) must still
+    /// get the person's words: on a 422 that names `via`, the answer goes once more without it.
+    static func withoutViaOnAnOlderBackend<T>(_ answer: SavedWhyAnswer,
+                                              _ send: (SavedWhyAnswer) async throws -> T) async throws -> T {
+        do {
+            return try await send(answer)
+        } catch APIError.httpError(422, let detail) where answer.via != nil && detail.contains("via") {
+            return try await send(answer.given(in: nil))
+        }
     }
 
     /// G191 v3 — the person changes one answer (`PUT /sources/saved-why`), named by when it was given.
     func editSavedWhy(url: String, at: String, answer: SavedWhyAnswer) async throws -> SavedWhyReply {
-        var body = answer.body
-        body["url"] = url
-        body["at"] = at
-        return try await put("/sources/saved-why", body: body)
+        try await Self.withoutViaOnAnOlderBackend(answer) { answer in
+            var body = answer.body
+            body["url"] = url
+            body["at"] = at
+            return try await self.put("/sources/saved-why", body: body)
+        }
     }
 
     /// G191 v3 — the bookmark page's write: an edit when `at` names an answer, else a new one.
@@ -2645,10 +3118,31 @@ actor APIClient {
 
     /// G191 v3 — a reason added from the bookmark's page (`POST /sources/saved-why`), answered now.
     func addSavedWhy(url: String, answer: SavedWhyAnswer) async throws -> SavedWhyReply {
-        var body = answer.body
-        body["url"] = url
-        body["at"] = ISO8601DateFormatter().string(from: Date())
-        return try await post("/sources/saved-why", body: body)
+        try await Self.withoutViaOnAnOlderBackend(answer) { answer in
+            var body = answer.body
+            body["url"] = url
+            body["at"] = ISO8601DateFormatter().string(from: Date())
+            return try await self.post("/sources/saved-why", body: body)
+        }
+    }
+
+    /// G246 — what a saved link's card may offer for "Keep as a page" (`GET /sources/keep-as-page`): `none` for
+    /// everything but a post drawn as a row or one the person's click holds, and for every link until the switch is on.
+    func keepAsPageState(url: String) async throws -> KeepAsPageState {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=?/#")
+        let u = url.addingPercentEncoding(withAllowedCharacters: allowed) ?? url
+        return try await get("/sources/keep-as-page?url=\(u)")
+    }
+
+    /// G246 — keep a saved post as a page (`kept: true`) or send it back to a row (`POST /sources/keep-as-page`).
+    func keepAsPage(url: String, kept: Bool) async throws -> KeepAsPageReply {
+        try await post("/sources/keep-as-page", body: ["url": url, "kept": kept])
+    }
+
+    /// G246 — the same click for a row of a list, which holds no link: by the row's own page id (`entity`).
+    func keepAsPage(entity: String, kept: Bool) async throws -> KeepAsPageReply {
+        try await post("/sources/keep-as-page", body: ["entity": entity, "kept": kept])
     }
 
     /// G191 v3 — forget a bookmark in Cicada (`POST /sources/bookmarks/remove`): the page archived, never deleted.
@@ -2679,12 +3173,30 @@ actor APIClient {
     /// for unlocked notes only. A backend that predates it ignores the key.
     /// ROR-15: `pinned` is the dump's notes the person pinned in Notes; nil (no key) is "could not tell", which leaves
     /// every pin as it was, while an empty list says none is pinned.
+    /// A.4 (G245): `folderPaths` is each unlocked note's folder path (outermost first) by note id and `folders` every folder
+    /// in Notes' own order, both beside the dump so a backend that predates them ignores the keys; a locked note has no
+    /// entry. Empty ones are not sent.
+    /// G245 (arrival join): `created` is each note's creation moment by note id (Notes' locale-free local ISO time), beside the
+    /// dump like the account; an older backend ignores the key, and no key is sent when the app read none.
     func syncNotes(dump: String, accounts: [String: String], locked: [String],
-                   lockedKeys: [String], pinned: [String]? = nil) async throws -> NoteSyncResult {
+                   lockedKeys: [String], pinned: [String]? = nil, folderPaths: [String: [String]] = [:],
+                   folders: [AppleNotesReader.NoteFolder] = [], created: [String: String] = [:]) async throws -> NoteSyncResult {
+        return try await post("/sources/sync-notes", body: Self.notesSyncBody(
+            dump: dump, accounts: accounts, locked: locked, lockedKeys: lockedKeys, pinned: pinned,
+            folderPaths: folderPaths, folders: folders, created: created))
+    }
+
+    /// The post's body: the dump, and every extra beside it under its own key (pure; tested).
+    static func notesSyncBody(dump: String, accounts: [String: String], locked: [String], lockedKeys: [String],
+                              pinned: [String]?, folderPaths: [String: [String]],
+                              folders: [AppleNotesReader.NoteFolder], created: [String: String] = [:]) -> [String: Any] {
         var body: [String: Any] = ["notesDump": dump, "lockedNoteIds": locked, "lockedNoteKeys": lockedKeys]
         if !accounts.isEmpty { body["noteAccounts"] = accounts }
         if let pinned { body["pinnedNoteIds"] = pinned }
-        return try await post("/sources/sync-notes", body: body)
+        if !folderPaths.isEmpty { body["noteFolderPaths"] = folderPaths }
+        if !folders.isEmpty { body["noteFolders"] = folders.map { ["account": $0.account, "path": $0.path] } }
+        if !created.isEmpty { body["noteCreated"] = created }
+        return body
     }
 
     // MARK: - Local sources (G133 / G134)
@@ -2737,6 +3249,14 @@ actor APIClient {
     }
 
     /// Ruling 43: the agents' own memory notes switch, per memory.
+    func fetchSealedKeys() async throws -> SealedKeysState {
+        try await get("/connections/sealed-keys")
+    }
+
+    func setSealedKeys(on: Bool) async throws -> SealedKeysState {
+        try await put("/connections/sealed-keys", body: ["on": on])
+    }
+
     func fetchAgentMemorySettings() async throws -> AgentMemorySettings {
         try await get("/capture/agent-memory/settings")
     }
@@ -2772,6 +3292,18 @@ actor APIClient {
     /// 90 days, read by the app through EventKit (`RemindersReader`); the backend stages, scrubs and tombstones them.
     func syncLocalReminders(_ payload: RemindersSyncPayload) async throws -> RemindersSyncResult {
         try await postData("/sources/reminders-local/sync", json: try JSONEncoder().encode(payload))
+    }
+
+    /// G155: `POST /sources/apple-mail/screen` — the headers of the messages the app read from Mail; the answer names the
+    /// ones worth remembering (`mail_importance`, no model). Computes only; nothing is stored.
+    func screenMail(_ request: MailRequest) async throws -> MailScreenResult {
+        try await postData("/sources/apple-mail/screen", json: try JSONEncoder().encode(request))
+    }
+
+    /// G155: `POST /sources/apple-mail/sync` — the kept messages with their words; the backend strips the quoted text and
+    /// stages one episode per thread.
+    func syncMail(_ request: MailRequest) async throws -> MailSyncResult {
+        try await postData("/sources/apple-mail/sync", json: try JSONEncoder().encode(request))
     }
 
     // MARK: Books (G39, G233)
@@ -2920,9 +3452,37 @@ actor APIClient {
         try await delete("/sources/contacts-local/book" + query)
     }
 
+    /// `GET /sources/linkedin-connections/list` (G245, ruling 78 (c)) — the person's connections, newest first. The one
+    /// route that names them: local API, answered from this computer's directory, held in memory by the caller only.
+    func fetchLinkedInConnections(query: String, offset: Int, limit: Int) async throws -> LinkedInConnectionsPage {
+        var path = "/sources/linkedin-connections/list?offset=\(max(0, offset))&limit=\(max(1, min(limit, 200)))"
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty {
+            path += "&query=" + (String(words.prefix(120)).addingPercentEncoding(withAllowedCharacters: SourceSearch.queryAllowed) ?? "")
+        }
+        return try await get(path, timeout: Self.refreshTimeout)
+    }
+
     /// `DELETE /sources/linkedin-connections` — forget this memory's kept LinkedIn export; returns how many were kept.
     func forgetLinkedInConnections() async throws -> Int {
         let data = try await delete("/sources/linkedin-connections")
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["forgotten"] as? Int ?? 0
+    }
+
+    /// `GET /sources/follows/list` (G245, ruling 79 (b)) — the accounts the person follows, newest first. The one route that
+    /// names them: local API, answered from this computer's directory, held in memory by the caller only.
+    func fetchFollowedAccounts(site: String = "x", query: String, offset: Int, limit: Int) async throws -> FollowedAccountsPage {
+        var path = "/sources/follows/list?site=\(site)&offset=\(max(0, offset))&limit=\(max(1, min(limit, 200)))"
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty {
+            path += "&query=" + (String(words.prefix(120)).addingPercentEncoding(withAllowedCharacters: SourceSearch.queryAllowed) ?? "")
+        }
+        return try await get(path, timeout: Self.refreshTimeout)
+    }
+
+    /// `DELETE /sources/follows/{site}` — forget this memory's kept following list; returns how many accounts were kept.
+    func forgetFollowedAccounts(site: String = "x") async throws -> Int {
+        let data = try await delete("/sources/follows/\(site)")
         return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["forgotten"] as? Int ?? 0
     }
 
@@ -2934,6 +3494,10 @@ actor APIClient {
     /// G71 (2026-10-16): the YouTube visits read from Chrome's History — one day episode per day on the backend.
     func syncWatchHistory(_ payload: WatchHistoryPayload) async throws -> WatchHistorySyncResult {
         try await postData("/sources/watch-history/sync", json: try JSONEncoder().encode(payload))
+    }
+
+    func syncSpotifyListening(_ payload: SpotifyListeningPayload) async throws -> SpotifyListeningSyncResult {
+        try await postData("/sources/spotify/listening/sync", json: try JSONEncoder().encode(payload))
     }
 
     // MARK: - Activity traces (G218)
@@ -3086,6 +3650,119 @@ actor APIClient {
 
     /// 2026-11-03 — pin or unpin a chat on its source's page: the source's own settings route (`whatsapp`, `telegram`,
     /// `messages`), one `user` commit of its settings file; nothing else about the chat changes.
+    /// G253 — `GET /chats`: the person's chats from every provider (`role` nil = both), newest first, pinned first.
+    func chats(role: String? = nil, archived: Bool = false) async throws -> ChatsResponse {
+        var query = ["limit=400"]
+        if let role { query.append("role=\(role)") }
+        if archived { query.append("archived=true") }
+        return try await get("/chats?" + query.joined(separator: "&"))
+    }
+
+    /// G253 — `POST /chats/{id}`: the person's own marks on one chat. An empty `title` or `role` clears that mark.
+    func markChat(id: String, pinned: Bool? = nil, archived: Bool? = nil, title: String? = nil,
+                  role: String? = nil) async throws -> ChatMarkAnswer {
+        var body: [String: Any] = [:]
+        if let pinned { body["pinned"] = pinned }
+        if let archived { body["archived"] = archived }
+        if let title { body["title"] = title }
+        if let role { body["role"] = role }
+        let safe = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+        return try await post("/chats/\(safe)", body: body)
+    }
+
+    /// Ruling 97: the person's Delete of a chat, after one confirm (`DELETE /chats/{id}`): every conversation under it
+    /// loses its words. Ruling 98: `forget` is the second choice, which also removes what only they taught.
+    func deleteChat(id: String, forget: Bool = false) async throws {
+        _ = try await delete("/chats/\(pathSafe(id))" + (forget ? "?forget=true" : ""))
+    }
+
+    /// Ruling 97: the person's Delete of a conversation waiting in Sleep's queue (`DELETE /sleep/episodes/{id}`): it
+    /// is never read. Ruling 98: `forget` also removes what only it taught (one read before and waiting again).
+    func deleteWaitingEpisode(id: String, forget: Bool = false) async throws {
+        _ = try await delete("/sleep/episodes/\(pathSafe(id))" + (forget ? "?forget=true" : ""))
+    }
+
+    // MARK: Recently Deleted (ruling 98)
+
+    private func pathSafe(_ id: String) -> String {
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
+    }
+
+    /// `POST /recently-deleted/preview`: what "Delete and forget what it taught" would also remove for these
+    /// conversations, counts only; nothing is written.
+    func forgetPreview(episodes: [String]) async throws -> ForgetPreview {
+        try await post("/recently-deleted/preview", body: ["episodes": episodes])
+    }
+
+    /// `GET /chats/{id}/forget`: the same dry run for every conversation under a chat row.
+    func forgetPreview(chat id: String) async throws -> ForgetPreview {
+        try await get("/chats/\(pathSafe(id))/forget")
+    }
+
+    /// `GET /sleep/episodes/{id}/forget`: the same dry run for a conversation waiting in Sleep's queue.
+    func forgetPreview(waitingEpisode id: String) async throws -> ForgetPreview {
+        try await get("/sleep/episodes/\(pathSafe(id))/forget")
+    }
+
+    /// `POST /recently-deleted`: the person's Delete of conversations from wherever the app shows one (a page's
+    /// sources, a fact's citation, a search result). 409 while Sleep writes: the sentence is in the error.
+    func deleteConversations(episodes: [String], forget: Bool) async throws {
+        _ = try await post("/recently-deleted", body: ["episodes": episodes, "forget": forget]) as Data
+    }
+
+    /// `GET /recently-deleted`.
+    func recentlyDeleted() async throws -> RecentlyDeletedList {
+        try await get("/recently-deleted")
+    }
+
+    /// `POST /recently-deleted/{id}/restore`: 409 with a sentence when a file changed since and it cannot merge.
+    func restoreDeleted(id: String) async throws {
+        _ = try await post("/recently-deleted/\(pathSafe(id))/restore") as Data
+    }
+
+    /// `POST /recently-deleted/{id}/confirm`: the person's OK on an agent's request, run as their Delete.
+    func confirmDeletion(id: String) async throws {
+        _ = try await post("/recently-deleted/\(pathSafe(id))/confirm") as Data
+    }
+
+    /// `POST /recently-deleted/{id}/dismiss`: drop an agent's request.
+    func dismissDeletion(id: String) async throws {
+        _ = try await post("/recently-deleted/\(pathSafe(id))/dismiss") as Data
+    }
+
+    /// `POST /recently-deleted/{id}/delete-now` (202): this entry leaves everywhere Cicada keeps a copy, in the
+    /// background; `GET /recently-deleted` carries its step.
+    func deleteNow(id: String) async throws {
+        _ = try await post("/recently-deleted/\(pathSafe(id))/delete-now") as Data
+    }
+
+    /// `POST /recently-deleted/empty` (202): Delete All.
+    func emptyRecentlyDeleted() async throws {
+        _ = try await post("/recently-deleted/empty") as Data
+    }
+
+    // MARK: Settings → Storage (owner 2026-12-05) — not a Store domain: `StorageModel` holds it in memory with its ETag.
+
+    /// `GET /storage`: the last numbers at once, revalidated with the ETag held (a 304 keeps them).
+    func fetchStorage(etag: String?) async throws -> Conditional<StorageUsage> {
+        try await getConditional("/storage", etag: etag)
+    }
+
+    /// `POST /storage/refresh` (202): measure again now, in the background.
+    func refreshStorage() async throws {
+        _ = try await post("/storage/refresh") as Data
+    }
+
+    /// `POST /storage/clear`: clear one disposable row (the backend refuses any other).
+    func clearStorage(kind: String) async throws -> StorageClearAnswer {
+        try await post("/storage/clear", body: ["kind": kind])
+    }
+
+    /// `PUT /storage/app`: the app's own totals, which only the app measures (the backend never reads `~/Library`).
+    func putAppStorage(caches: Int64, support: Int64) async throws {
+        let _: StorageAppAnswer = try await put("/storage/app", body: ["caches": caches, "support": support])
+    }
+
     func setChatPinned(source: String, id: String, pinned: Bool) async throws {
         guard ["whatsapp", "telegram", "messages"].contains(source) else { throw APIError.serverUnreachable }
         let _: ChatPinAnswer = try await put("/sources/\(source)/settings",
@@ -3243,6 +3920,17 @@ actor APIClient {
         return try await post("/sources/github/repos/project", body: body)
     }
 
+    /// G252 — what agents read of the person's GitHub through Cicada, and the clones kept for them.
+    func fetchGitHubAccess() async throws -> GitHubAccessLog {
+        try await get("/sources/github/access?limit=200")
+    }
+
+    /// G252 — the person's Remove: every clone Cicada keeps for agents.
+    func removeGitHubClones() async throws -> GitHubClonesRemoved {
+        let data = try await delete("/sources/github/clones")
+        return try decoder.decode(GitHubClonesRemoved.self, from: data)
+    }
+
     /// Connecting GitHub with a code (its device flow): where it stands.
     func fetchGitHubConnect() async throws -> GitHubConnectStatus {
         try await get("/sources/github/connect")
@@ -3278,6 +3966,13 @@ actor APIClient {
         }
         let suffix = query.isEmpty ? "" : "?" + query.joined(separator: "&")
         return try await get("/entities/\(encodedID(entityId))/citations/\(n)\(suffix)")
+    }
+
+    /// `POST /entities/{id}/claims/{claim}/keep` (ruling 94 (c)): mark one fact evergreen as the person's word, or let it
+    /// fade again (`keep: false`, also the undo of an evergreen the extraction model proposed).
+    func keepFact(entityId: String, claimId: String, keep: Bool) async throws {
+        let escaped = claimId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? claimId
+        let _: Data = try await post("/entities/\(encodedID(entityId))/claims/\(escaped)/keep", body: ["keep": keep])
     }
 
     // MARK: - RSS feed subscriptions (G9)
@@ -3485,7 +4180,7 @@ actor APIClient {
 
     /// Search entities for the graph toolbar (`GET /search`). Returns `[]` on a
     /// 404 so the caller can fall back to a local substring match before the
-    /// LEANN endpoint lands.
+    /// vector-index endpoint lands.
     func search(q: String, topK: Int = 8) async throws -> [GraphSearchHit] {
         let encoded = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
         let resp: GraphSearchResponse = try await get("/search?q=\(encoded)&top_k=\(topK)&indexes=entities")
@@ -3539,6 +4234,24 @@ actor APIClient {
         return try await put("/sleep/run-options", body: change.body)
     }
 
+    /// G243, Caffeinate: is the machine that runs Sleep kept awake for it, and if not, why.
+    func fetchCaffeinate() async throws -> CaffeinateStatus {
+        return try await get("/sleep/caffeinate")
+    }
+
+    /// The person's own keep-awake on THIS Mac (owner 2026-11-30): start, change the screen choice, or stop.
+    func keepAwake(_ action: KeepAwakeAction) async throws -> CaffeinateStatus {
+        switch action {
+        case .start(let choice, let screenOn):
+            return try await post("/caffeinate/manual", body: ["for": choice, "screenOn": screenOn])
+        case .screen(let on):
+            return try await put("/caffeinate/manual", body: ["screenOn": on])
+        case .stop:
+            let data = try await delete("/caffeinate/manual")
+            return try JSONDecoder().decode(CaffeinateStatus.self, from: data)
+        }
+    }
+
     /// `GET /sleep/queue` — bounded (≤ 200), frontmatter only.
     func fetchSleepQueue(origin: String? = nil, state: String? = nil, offset: Int = 0,
                          limit: Int = 50) async throws -> SleepQueueResponse {
@@ -3556,10 +4269,24 @@ actor APIClient {
         return try await get("/sleep/runs/\(encoded)")
     }
 
+    /// `POST /entities/{id}/restore-correction` (G104 slice 3) — put back a page a correction archived. 409 when the page
+    /// was not archived by a correction (already restored, or archived by decay); the caller refetches the run either way.
+    func restoreCorrectedPage(_ id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        struct Restored: Decodable { let entityId: String }
+        let _: Restored = try await post("/entities/\(encoded)/restore-correction")
+    }
+
     /// `GET /sleep/runs/{id}/items` or `GET /sleep/history/{commit}/items` — what one consolidation read and wrote
     /// (the run card's dropdown; not a Store domain). Sent with the ETag the caller holds: a 304 keeps its copy.
     func fetchSleepConsolidated(_ key: SleepConsolidatedKey, etag: String?) async throws -> Conditional<SleepConsolidated> {
         try await getConditional(key.path, etag: etag)
+    }
+
+    /// `GET /sleep/runs/{id}/pages/{page}/change` or `GET /sleep/history/{commit}/pages/{page}/change` — what one
+    /// consolidation changed on one page, ready to draw (items-6): why, its facts, its prose in blocks, the rest.
+    func fetchSleepPageChange(_ key: SleepConsolidatedKey, page: String) async throws -> SleepPageChange {
+        try await get(SleepPageChange.path(key, page: page))
     }
 
     /// Cooperative-cancel whatever cycle is currently running. See
@@ -3582,6 +4309,15 @@ actor APIClient {
     /// timed out." while the backend kept working; the backend's own clock is 300 s a call and an unreadable reply is
     /// asked once more (`ask_failure.ASK_WAIT_S`, the same number).
     static let askTimeout: TimeInterval = 600
+
+    /// `GET /sleep/kept` — what is kept for lookup: the breakdown by source, plus one source's page when asked.
+    func fetchSleepKept(origin: String? = nil, offset: Int = 0, limit: Int = 30) async throws -> SleepKept {
+        var path = "/sleep/kept?offset=\(offset)&limit=\(limit)"
+        if let origin, let q = origin.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            path += "&origin=\(q)"
+        }
+        return try await get(path)
+    }
 
     /// `GET /sleep/episodes?processed=false` — only the episodes still waiting for Sleep (the Sleep page's Waiting rows,
     /// a source's queue strip), revalidated with its ETag: a 304 keeps the rows held. Not a Store
@@ -3707,9 +4443,13 @@ actor APIClient {
     /// `GET /banks/{name}/export` downloaded to a temporary file the caller
     /// moves to where the person chose (R-O20). A large bank with its history
     /// can take a while, hence the long timeout.
-    func exportBank(name: String) async throws -> URL {
-        var request = makeRequest("/banks/\(encodedBank(name))/export", method: "GET", json: false)
-        request.timeoutInterval = 300
+    /// With a `password`, `POST` of the same path: the zip inside an `age` file. The password rides this one request's
+    /// body to this Mac's own backend and nothing else keeps it; a backend on another computer refuses it.
+    func exportBank(name: String, password: String? = nil) async throws -> URL {
+        var request = makeRequest("/banks/\(encodedBank(name))/export", method: password == nil ? "GET" : "POST",
+                                  json: password != nil)
+        if let password { request.httpBody = try JSONSerialization.data(withJSONObject: ["password": password]) }
+        request.timeoutInterval = password == nil ? 300 : 900
         let (tmp, response) = try await session.download(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.serverUnreachable }
         guard (200...299).contains(http.statusCode) else {
@@ -3720,7 +4460,7 @@ actor APIClient {
         }
         // URLSession deletes its download file when this call returns, so it
         // is moved somewhere this process owns first.
-        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("cicada-export-\(UUID().uuidString).zip")
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("cicada-export-\(UUID().uuidString)")
         try FileManager.default.moveItem(at: tmp, to: kept)
         return kept
     }
@@ -3812,12 +4552,45 @@ actor APIClient {
         try await put("/settings/editors", body: ["trusted": [harness: trusted]])
     }
 
+    /// Ruling 84 (2026-11-26) — `GET /settings/agent-folders`: the folders Cicada's own agent may read, each with its state and
+    /// the reason in words. Per device, outside every bank; not a Store domain.
+    func fetchAgentReadFolders() async throws -> AgentReadFoldersResponse { try await get("/settings/agent-folders", timeout: 60) }
+
+    /// `PUT /settings/agent-folders`: one folder's switch. A refusal (a folder that stays closed) is a 409 whose `detail` is the sentence.
+    func setAgentReadFolder(_ id: String, on: Bool) async throws -> AgentReadFoldersResponse {
+        try await put("/settings/agent-folders", body: ["folder": id, "on": on])
+    }
+
+    /// `POST /settings/agent-folders`: add the folder the person picked. The backend resolves the path and refuses, in words
+    /// (400), what can never be read: outside the home, hidden, a link, Cicada's own, too large.
+    func addAgentReadFolder(path: String) async throws -> AgentReadFoldersResponse {
+        try await post("/settings/agent-folders", body: ["path": path])
+    }
+
+    /// `POST /settings/agent-folders/remove`: forget a folder the person added.
+    func removeAgentReadFolder(_ id: String) async throws -> AgentReadFoldersResponse {
+        try await post("/settings/agent-folders/remove", body: ["folder": id])
+    }
+
     /// `GET /reading/sites` — the sites Cicada's own reader could not read, with counts. Not a Store domain.
     func fetchReadingSites() async throws -> ReadingSitesResponse { try await get("/reading/sites") }
 
     /// The same list revalidated with its ETag (Home's `ReadingSitesCache`): a 304 keeps what is held.
     func fetchReadingSites(etag: String?) async throws -> Conditional<ReadingSitesResponse> {
         try await getConditional("/reading/sites", etag: etag)
+    }
+
+    /// G245 — `GET /sources/streams`: every source's streams, revalidated with the server's ETag. A 404 (a backend
+    /// that does not ship it yet) reaches the caller as `APIError.httpError(404, _)`: "no streams yet".
+    func fetchSourceStreams(etag: String?) async throws -> Conditional<SourceStreamsResponse> {
+        try await getConditional("/sources/streams", etag: etag)
+    }
+
+    /// G245 (plan 3.3) — `POST /sources/streams/check`: the backend's part of Check now. `sources` are catalogue ids;
+    /// empty asks for every source (the body is then `{}`). Answers the same rows as the GET.
+    func checkSourceStreams(sources: [String]) async throws -> SourceStreamsResponse {
+        try await post("/sources/streams/check", body: sources.isEmpty ? [:] : ["sources": sources],
+                       timeout: Self.refreshTimeout)
     }
 
     /// G61 S3-b — `GET /entities/{id}/sources/icon/{site}`: the mark of a site a source on this page names (icon
@@ -3938,6 +4711,14 @@ actor APIClient {
         return reply.prompt
     }
 
+    /// `GET /reading/prompt?variant=daily` — the one shell line for the person's own scheduler (G245). Cicada starts
+    /// nothing: the line is only printed, here and by `cicada read daily`.
+    func fetchReadingDailyCommand() async throws -> String {
+        struct Reply: Decodable { let command: String }
+        let reply: Reply = try await get("/reading/prompt?variant=daily")
+        return reply.command
+    }
+
     /// `POST /reading/asks` — "Ask an agent" on one link. 409 while the switch (or the link's site) is off, 422 for a
     /// link an agent is never offered; both carry a sentence written for the person.
     func askAgentToRead(url: String) async throws -> ReadingAskResponse {
@@ -4034,8 +4815,12 @@ actor APIClient {
     }
 
     /// `POST /remote/oauth/approve` — approves only by the typed code, never by a request id.
-    func approveRemoteSignIn(code: String, scopes: [String], expiresInDays: Int) async throws -> RemoteConnector {
-        let body: [String: Any] = ["userCode": code, "scopes": scopes, "expiresInDays": expiresInDays]
+    /// `app`: what the person says an unverified sign-in is (only `.gemini` today; the backend refuses any other and
+    /// ignores it for a verified app, which keeps its own name).
+    func approveRemoteSignIn(code: String, scopes: [String], expiresInDays: Int,
+                             app: RemoteApp? = nil) async throws -> RemoteConnector {
+        var body: [String: Any] = ["userCode": code, "scopes": scopes, "expiresInDays": expiresInDays]
+        if let app { body["app"] = app.rawValue }
         return try await post("/remote/oauth/approve", body: body)
     }
 
@@ -4054,6 +4839,70 @@ actor APIClient {
     /// it shows and holds the answer in memory.
     func fetchMachineStatus() async throws -> MachineStatusList {
         try await get("/devices/status", timeout: Self.refreshTimeout)
+    }
+
+    /// `POST /devices/{id}/update` (2026-11-30, master token only) — the Devices row's one press: the computer starts its
+    /// own updater the next time it checks in. 409 `{code: "update_not_possible", detail}` says why not, in words.
+    func requestDeviceUpdate(id: String) async throws {
+        struct Answer: Decodable { let requestedAt: String? }
+        let _: Answer = try await post("/devices/\(encodedID(id))/update")
+    }
+
+    /// `POST /devices/setup/check {device}` (2026-11-30, master token only): `nil` probes this server now and answers
+    /// 200 `{setup}` (returned); a computer's id keeps the press and answers 202 `{requestedAt}` (nil returned).
+    /// 409 `{code, detail}` says why not, in words.
+    func requestSetupCheck(device: String?) async throws -> MachineSetup? {
+        let data = try await post("/devices/setup/check", body: ["device": device ?? NSNull()])
+        struct Answer: Decodable { let setup: MachineSetup? }
+        return (try? decoder.decode(Answer.self, from: data))?.setup
+    }
+
+    /// `PUT /devices/{id}/keys/{provider}` (master token only): `{"from": "main"}` gives that computer the key this one
+    /// uses; `{"key": …}` a different one. 202 `{requestedAt}`; 409 / 422 carry `detail`. The key is sent once and never
+    /// kept, echoed or logged here.
+    func putDeviceKey(id: String, provider: String, from main: Bool, key: String?) async throws {
+        struct Answer: Decodable { let requestedAt: String? }
+        let body: [String: Any] = main ? ["from": "main"] : ["key": key ?? ""]
+        let _: Answer = try await put("/devices/\(encodedID(id))/keys/\(encodedID(provider))", body: body)
+    }
+
+    /// `DELETE /devices/{id}/keys/{provider}` (master token only): 202 `{requestedAt}`.
+    func deleteDeviceKey(id: String, provider: String) async throws {
+        _ = try await delete("/devices/\(encodedID(id))/keys/\(encodedID(provider))")
+    }
+
+    /// `GET /sync/keys-managed` — on THIS computer, whether the main machine may change its API keys.
+    func fetchKeysManaged() async throws -> Bool {
+        struct Answer: Decodable { let on: Bool }
+        let answer: Answer = try await get("/sync/keys-managed", timeout: Self.refreshTimeout)
+        return answer.on
+    }
+
+    /// G252 — `GET /sync/jobs-allowed`: which jobs agents may run on THIS computer, their limits and today's use.
+    func fetchJobsAllowed() async throws -> JobsAllowed {
+        try await get("/sync/jobs-allowed", timeout: Self.refreshTimeout)
+    }
+
+    /// G252 — `PUT /sync/jobs-allowed {kind, on}`: this computer's own switch.
+    func setJobsAllowed(kind: String, on: Bool) async throws -> JobsAllowed {
+        try await put("/sync/jobs-allowed", body: ["kind": kind, "on": on])
+    }
+
+    /// `PUT /sync/keys-managed {on}` — turn "main may manage my keys" on or off on THIS computer.
+    func setKeysManaged(_ on: Bool) async throws -> Bool {
+        struct Answer: Decodable { let on: Bool }
+        let answer: Answer = try await put("/sync/keys-managed", body: ["on": on])
+        return answer.on
+    }
+
+    /// The API-key providers Plans & keys lists (`byok-<provider>` cards of `GET /connections`), for the key picker.
+    func fetchKeyProviders() async throws -> [MachineKeyProvider] {
+        try await fetchConnections().compactMap { card in
+            // A key card's label is "<brand> API key" (`connections.byok.Provider.label`); the Devices detail's keys
+            // section is already headed "API keys", so its rows and the refused line name the brand alone.
+            card.id.hasPrefix("byok-") ? MachineKeyProvider(id: String(card.id.dropFirst(5)),
+                                                            label: MachinesStrip.brand(ofKeyCard: card.label)) : nil
+        }
     }
 
     /// `PUT /sources/catch-up` (G229) — the app's readers' catch-up after it was closed, its whole word each time;
@@ -4081,6 +4930,13 @@ actor APIClient {
         return try decoder.decode(Answer.self, from: data).device
     }
 
+    /// `PATCH /devices/{id}` (owner 2026-12-04, the Edit sheet): a new name and picture for a device, or for this
+    /// machine's own row with `deviceId` nil. The master token's alone. Answers what the row now shows.
+    func relabelDevice(id deviceId: String?, name: String, icon: String) async throws -> DeviceLabel {
+        let path = deviceId.map { "/devices/\(encodedID($0))" } ?? "/devices/this"
+        return try await patch(path, body: ["name": name, "icon": icon])
+    }
+
     // MARK: - One memory on every device (G132 phase 1): share, keep a copy
 
     /// `GET /sync/publish` — whether this computer, the home, shares its memory with the person's other computers.
@@ -4091,6 +4947,33 @@ actor APIClient {
     /// `PUT /sync/publish` — the person's switch (this computer's own token; never a demo memory).
     func setPublish(_ on: Bool) async throws -> PublishState {
         try await put("/sync/publish", body: ["publish": on])
+    }
+
+    // MARK: - Backup to another of the person's computers (G282)
+
+    /// `GET /backup` — where the memory is backed up, the last good backup and the versions kept (counts and stamps).
+    func fetchBackup() async throws -> BackupState {
+        try await get("/backup", timeout: Self.refreshTimeout)
+    }
+
+    /// `PUT /backup/place` — the computer chosen, or nil for off (this computer's own token).
+    func setBackupPlace(_ device: String?) async throws -> BackupState {
+        try await put("/backup/place", body: ["device": device.map { $0 as Any } ?? NSNull()])
+    }
+
+    /// `POST /backup/now` — the backup computer takes a version within minutes.
+    func backupNow() async throws -> BackupState {
+        try await post("/backup/now")
+    }
+
+    /// `POST /backup/restore` — that version comes back as a new memory beside this one.
+    func restoreBackup(bank: String, version: String) async throws -> BackupState.Restore {
+        try await post("/backup/restore", body: ["bank": bank, "version": version])
+    }
+
+    /// `DELETE /backup/restore/{id}` — the finished restore's line goes.
+    func dismissBackupRestore(_ id: String) async throws {
+        _ = try await delete("/backup/restore/\(id)")
     }
 
     /// `GET /sync/replica` — this computer's mode and, while it keeps a copy, how the copy stands (counts only).
@@ -4141,6 +5024,55 @@ actor APIClient {
         _ = try await post("/sync/home/take-over", body: ["behind": behind, "confirm": true])
     }
 
+    // MARK: - Bringing in another computer's memory (G132 slice "bring-in" 4)
+
+    /// `POST /sync/bring-in/plan` — that computer closes its memory and sends it; this one compares it. Nothing is
+    /// written here until :func:`applyBringIn`.
+    func planBringIn(device: String) async throws -> BringInJob {
+        try await post("/sync/bring-in/plan", body: ["device": device])
+    }
+
+    /// `GET /sync/bring-in/offer` — asked before anything is offered; changes nothing on either computer.
+    func fetchBringInOffer(device: String) async throws -> BringInOffer {
+        try await get("/sync/bring-in/offer?device=\(encodedID(device))", timeout: 15)
+    }
+
+    /// `GET /sync/bring-in` — the running or last job. Machine-wide, never a Store domain.
+    func fetchBringInJob() async throws -> BringInJob {
+        try await get("/sync/bring-in", timeout: Self.refreshTimeout)
+    }
+
+    func fetchBringInReview(id: String) async throws -> BringInReview {
+        try await get("/sync/bring-in/\(encodedID(id))", timeout: 60)
+    }
+
+    func applyBringIn(id: String, ticks: [String: Any]) async throws -> BringInJob {
+        try await post("/sync/bring-in/\(encodedID(id))/apply", body: ["ticks": ticks])
+    }
+
+    func cancelBringIn(id: String) async throws {
+        _ = try await post("/sync/bring-in/\(encodedID(id))/cancel")
+    }
+
+    func undoBringIn(id: String) async throws -> BringInJob {
+        try await post("/sync/bring-in/\(encodedID(id))/undo")
+    }
+
+    /// `GET /sync/bring-in/kept` — this computer's own memories brought into another one (`KeptMemory`).
+    func fetchKeptMemories() async throws -> [KeptMemory] {
+        let answer: KeptMemories = try await get("/sync/bring-in/kept", timeout: Self.refreshTimeout)
+        return answer.kept
+    }
+
+    func removeKeptMemory(bank: String) async throws {
+        _ = try await post("/sync/bring-in/kept/\(encodedID(bank))/remove")
+    }
+
+    func fetchBringInHistory() async throws -> [BringInHistoryRow] {
+        let answer: BringInHistory = try await get("/sync/bring-in/history", timeout: Self.refreshTimeout)
+        return answer.rows
+    }
+
     // MARK: - The connection model (G217, G212, G213)
 
     /// `GET /providers` — static per release, so no ETag and no Store domain: fetched once per launch, kept in memory.
@@ -4171,6 +5103,23 @@ actor APIClient {
     /// `stop` the `ready` step's off. Only the action is sent; the backend builds the command it showed.
     func runDeviceReach(_ action: DeviceReachAction) async throws -> DeviceReachServe {
         try await post("/devices/reach/serve", body: ["action": action.rawValue])
+    }
+
+    /// Ruling 51g: Cicada's own tailnet node (`GET /devices/tailnet`), the master token's alone.
+    func fetchTailnet() async throws -> TailnetNode {
+        try await get("/devices/tailnet", timeout: Self.refreshTimeout)
+    }
+
+    /// `POST /devices/tailnet/on|off|logout`: the person's Connect, Turn off and Sign out. `on` answers with the
+    /// sign-in link while the node needs one.
+    func tailnet(_ action: TailnetAction) async throws -> TailnetNode {
+        try await post("/devices/tailnet/\(action.rawValue)", body: [:], timeout: 30)
+    }
+
+    /// `PUT /devices/tailnet/hostname`: the person's Preferred Hostname (Rex's field); `""` goes back to the default.
+    /// A running node restarts under it.
+    func tailnetHostname(_ name: String) async throws -> TailnetNode {
+        try await put("/devices/tailnet/hostname", body: ["hostname": name])
     }
 
     func pairingState(_ id: String) async throws -> PairingAnswer {
@@ -4284,6 +5233,34 @@ actor APIClient {
         _ = try await delete("/agent-api/tokens/\(encodedID(id))")
     }
 
+    // MARK: - Memory import (owner 2026-12-01)
+
+    /// `GET /memory-import/providers` — each AI app's prompt and where to open it.
+    func fetchMemoryProviders() async throws -> [MemoryProvider] {
+        try await get("/memory-import/providers")
+    }
+
+    /// `POST /memory-import/preview` — what a pasted answer holds and what is new; writes nothing.
+    func previewMemoryImport(provider: String, answer: String) async throws -> MemoryImportPreview {
+        try await post("/memory-import/preview", body: ["provider": provider, "answer": answer])
+    }
+
+    /// `POST /memory-import` — the answer's new facts as one episode in the provider's words.
+    func addMemoryImport(provider: String, answer: String, includeInferred: Bool) async throws -> MemoryImportAdded {
+        try await post("/memory-import", body: ["provider": provider, "answer": answer,
+                                                "include_inferred": includeInferred])
+    }
+
+    /// `DELETE /memory-import/{episode_id}` — take an import back.
+    func undoMemoryImport(episodeId: String) async throws -> MemoryImportUndone {
+        let data = try await delete("/memory-import/\(encodedID(episodeId))")
+        do {
+            return try decoder.decode(MemoryImportUndone.self, from: data)
+        } catch {
+            throw APIError.decodingError("\(error)")
+        }
+    }
+
     // MARK: - Generic Helpers
 
     /// `timeout` overrides Foundation's 60 s default for this one request.
@@ -4341,6 +5318,11 @@ actor APIClient {
             throw APIError.httpError(http.statusCode, msg)
         }
         return try decoder.decode(T.self, from: data)
+    }
+
+    /// G260 S8: `POST /saved/find` (a POST, so a picture or a find never lands in a URL).
+    func postSavedFind(_ json: Data) async throws -> SavedFound {
+        try await postData("/saved/find", json: json)
     }
 
     private func putData<T: Decodable>(_ path: String, json: Data) async throws -> T {
@@ -4840,6 +5822,33 @@ extension APIClient: IntakeAPI {
     /// subprocess-free on the server, so the Agents page can poll it every few seconds (R-AG15).
     func fetchAgentLive() async throws -> AgentLiveResponse { try await get("/agents/live") }
 
+    /// ROR-162 — the browser kept only for agents: set up, running, the switch, the sites agents read. Never starts it.
+    func fetchAgentBrowser() async throws -> AgentBrowserStatus { try await get("/agents/browser") }
+
+    /// ROR-162 — the person's switch: do agents use the browser kept for them by default?
+    func setAgentBrowserForAgents(_ on: Bool) async throws -> AgentBrowserStatus {
+        try await put("/agents/browser", body: ["forAgents": on])
+    }
+
+    /// G250 — the person's *Allow* to carry their everyday Chrome's sign-ins over (or its withdrawal). Recorded only: the
+    /// app copies them (`AgentBrowserCarry`).
+    func setAgentBrowserCarrySignins(_ on: Bool) async throws -> AgentBrowserStatus {
+        try await put("/agents/browser", body: ["carrySignins": on])
+    }
+
+    /// G92 — *Let agents use your computer / browser*, the browser's profile and each harness's card.
+    func fetchAgentHarness() async throws -> AgentHarnessStatus { try await get("/agents/harness") }
+
+    /// G92 — the person's click on a choice (on installs the harness's skill in every agent, a job when uv installs the
+    /// harness first; off takes it out), or on the browser's profile.
+    func setAgentHarness(_ kind: AgentHarnessKind, on: Bool) async throws -> AgentHarnessStatus {
+        try await put("/agents/harness", body: [kind.rawValue: on])
+    }
+
+    func setAgentBrowserProfile(_ profile: AgentBrowserProfile) async throws -> AgentHarnessStatus {
+        try await put("/agents/harness", body: ["browserProfile": profile.rawValue])
+    }
+
     /// Report a problem (tester readiness, 2026-10-26): the backend's half of the report, plain text, already redacted
     /// (`api/services/diagnostics.py`). Not a Store domain: fetched when the sheet opens, held only by it.
     func fetchDiagnosticsReport(lines: Int = 200) async throws -> String {
@@ -4910,7 +5919,7 @@ extension APIClient {
         return try await post(route.path, body: route.body)
     }
 
-    /// The PATCH twin of `put` — `PATCH /projects/{id}/milestones/{slug}` is the one PATCH the app sends.
+    /// The PATCH twin of `put`: `PATCH /projects/{id}/milestones/{slug}` and `PATCH /devices/{id}` (the Edit sheet).
     private func patch<T: Decodable>(_ path: String, body: [String: Any]) async throws -> T {
         var request = makeRequest(path, method: "PATCH")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -5135,6 +6144,12 @@ extension APIClient {
         try await post(Self.provenancePath("/entities", entityId, "/merge"), body: ["into": into])
     }
 
+    /// G245 (arrival join): "Not them" — takes back the name Sleep joined to this first-name page, its links and facts, and
+    /// refuses the pair for good. A refusal's sentence is the server's (what is still on the page, by id).
+    func undoArrivalJoin(entityId: String) async throws -> PageJoinAnswer {
+        try await post(Self.provenancePath("/entities", entityId, "/arrival-join/undo"))
+    }
+
     /// Take a merge or split back, from the page's History.
     func undoJoin(entityId: String, commitHash: String) async throws -> PageJoinAnswer {
         try await post(Self.provenancePath("/entities", entityId, "/history/\(commitHash)/undo"))
@@ -5145,5 +6160,120 @@ extension APIClient {
     func editPage(entityId: String, reason: String, old: String, new: String) async throws -> PageEditAnswer {
         try await post(Self.provenancePath("/entities", entityId, "/edits"),
                        body: ["reason": reason, "edits": [["old": old, "new": new, "all": true, "pin": true]]])
+    }
+}
+
+// MARK: G251 — the chats Cicada follows on the person's yes
+
+extension APIClient: ChatFollowAPI {
+    /// `GET /sources/chat-follow` — every request with its state, why, since when and what was read; `allowAll` per source.
+    func fetchChatFollow() async throws -> ChatFollowAnswer { try await get("/sources/chat-follow") }
+
+    /// `POST /sources/chat-follow/{key}/chat` — the chat the app found (or the person picked): ticked, two weeks back.
+    func followChat(key: String, id: String, name: String?) async throws -> ChatFollowAnswer {
+        var body: [String: Any] = ["id": id]
+        if let name, !name.isEmpty { body["name"] = name }
+        return try await post(Self.provenancePath("/sources/chat-follow", key, "/chat"), body: body)
+    }
+
+    /// `POST /sources/chat-follow/{key}/unmatched` — no single chat matched; the person picks.
+    func followUnmatched(key: String) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/unmatched"))
+    }
+
+    /// `POST /sources/chat-follow/{key}/stop` — the person's Stop. What was read stays.
+    func stopFollow(key: String) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/stop"))
+    }
+
+    /// `PUT /sources/chat-follow/allow-all` — WhatsApp or Messages; the backend refuses Telegram (422).
+    func setFollowAllowAll(source: String, on: Bool) async throws -> ChatFollowAnswer {
+        try await put("/sources/chat-follow/allow-all", body: ["source": source, "on": on])
+    }
+
+    /// G251 — the person's answer to a `chat_follow` question: `{action: "resolve", optionKey}` (and `answer`, the end
+    /// time, for Today and Until), never `via: agent`.
+    func answerChatFollow(id: String, optionKey: String, until: String?) async throws {
+        try await post("/inbox/\(encodedID(id))/resolve", body: ChatFollowAnswerBody.make(optionKey: optionKey, until: until))
+    }
+
+    /// `POST /sources/chat-follow/{key}/extend` — a new end for a follow, by the question's lengths.
+    func extendFollow(key: String, length: String, until: String?) async throws -> ChatFollowAnswer {
+        var body: [String: Any] = ["duration": length]
+        if let until, !until.isEmpty { body["until"] = until }
+        return try await post(Self.provenancePath("/sources/chat-follow", key, "/extend"), body: body)
+    }
+}
+
+extension APIClient: DropCaptureAPI {}
+
+// MARK: - His groups of saves (G260 S5)
+
+extension APIClient: SavedGroupsAPI {
+    func fetchSavedGroups() async throws -> SavedGroupsAnswer {
+        try await get("/saved/groups")
+    }
+
+    func createSavedGroup(name: String, technique: String?) async throws -> SavedGroupsWrite {
+        var body: [String: Any] = ["name": name]
+        if let technique { body["technique"] = technique }
+        return try await post("/saved/groups", body: body)
+    }
+
+    func renameSavedGroup(_ id: String, name: String) async throws -> SavedGroupsWrite {
+        try await patch("/saved/groups/\(pathSafe(id))", body: ["name": name])
+    }
+
+    func mergeSavedGroup(_ id: String, into: String) async throws -> SavedGroupsWrite {
+        try await post("/saved/groups/\(pathSafe(id))/merge", body: ["into": into])
+    }
+
+    func deleteSavedGroup(_ id: String) async throws -> SavedGroupsWrite {
+        let data = try await delete("/saved/groups/\(pathSafe(id))")
+        return (try? decoder.decode(SavedGroupsWrite.self, from: data)) ?? SavedGroupsWrite()
+    }
+
+    func moveSaves(_ ids: [String], to group: String?) async throws -> SavedGroupsWrite {
+        try await put("/saved/groups/placements", body: ["saves": ids, "group": group ?? NSNull()])
+    }
+
+    func undoSavedGroups(op: String?) async throws -> SavedGroupsWrite {
+        try await post("/saved/groups/undo", body: op.map { ["op": $0] } ?? [:])
+    }
+
+    func undoSleepSorting(op: String?) async throws -> SavedGroupsWrite {
+        try await post("/saved/groups/undo-sort", body: op.map { ["op": $0] } ?? [:])
+    }
+}
+
+// MARK: - Sleep's suggested groups (G260 S6)
+
+extension APIClient: GroupSuggestionAPI {
+    private struct Done: Decodable {}
+
+    func fetchGroupSuggestion() async throws -> GroupSuggestionAnswer {
+        try await get("/saved/groups/suggestion")
+    }
+
+    func askGroupSuggestion() async throws {
+        let _: Done = try await post("/saved/groups/suggestion/ask", body: [:])
+    }
+
+    func dismissGroupSuggestion(id: String) async throws {
+        let _: Done = try await post("/saved/groups/suggestion/dismiss", body: ["id": id])
+    }
+
+    func acceptGroupSuggestion(id: String, groups: [(name: String, description: String)]) async throws -> GroupSuggestionMade {
+        try await post("/saved/groups/suggestion/accept",
+                       body: ["id": id, "groups": groups.map { ["name": $0.name, "description": $0.description] }])
+    }
+}
+
+extension APIClient: SavedGroupOfAPI {
+    private struct GroupOf: Decodable { let group: String? }
+
+    func fetchGroup(of id: String) async throws -> String? {
+        let answer: GroupOf = try await get("/saved/groups/of/\(pathSafe(id))")
+        return answer.group
     }
 }

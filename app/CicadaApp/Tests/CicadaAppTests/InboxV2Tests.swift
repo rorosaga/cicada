@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Inbox v2 (owner 2026-10-26: "fix how dense the inbox looks … I don't really get the confirmation of links … as are
 /// possible duplicates … When I open the drop-downs, it can be smoother"). Placeholders only — never a bank.
@@ -47,7 +48,7 @@ final class InboxV2Tests: XCTestCase {
     func testTheInboxFoldsLeaveTheirMotionToTheSharedHeader() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp")
-        let disclosure = try String(contentsOf: root.appendingPathComponent("Views/Common/Disclosure.swift"),
+        let disclosure = try String(contentsOf: root.appendingPathComponent("../CicadaUI/Common/Disclosure.swift"),
                                     encoding: .utf8)
         XCTAssertTrue(disclosure.contains("DisclosureMotion.toggle(opening: !isOpen, reduceMotion: reduceMotion, toggle)"))
         let list = try String(contentsOf: root.appendingPathComponent("Views/Inbox/InboxQuestionList.swift"),
@@ -191,7 +192,7 @@ final class InboxV2Tests: XCTestCase {
                        ref: "https://github.com/example/alpha", kind: "repo")
         XCTAssertFalse(WhereToCheckWords.effect(repo, kind: "repo").contains("picture"),
                        "a picture comes only from a person's own account (G146)")
-        XCTAssertEqual(WhereToCheckWords.why(repo), Copy.WhereToCheck.fromAgentNoLine)
+        XCTAssertEqual(WhereToCheckWords.why(repo), "Cicada suggested it.")   // ruling 106: who added it, by name
         XCTAssertEqual(WhereToCheckWords.shortRef(repo.ref), "github.com/example/alpha")
     }
 

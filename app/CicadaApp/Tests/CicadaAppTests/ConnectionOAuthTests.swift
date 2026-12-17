@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-AG10 — the OpenRouter card keeps its key field and gains a sign-in; the app opens only OpenRouter's own
 /// https URL off the wire.

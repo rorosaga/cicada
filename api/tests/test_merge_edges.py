@@ -134,6 +134,19 @@ def test_an_edges_file_that_names_no_moved_page_is_never_rewritten(tmp_path):
     assert (memory / "graph_edges.yaml").read_bytes() == before
 
 
+def test_a_page_the_graph_never_names_costs_no_parse_and_any_other_id_is_still_found(tmp_path, monkeypatch):
+    """A bring-in runs thousands of merges; parsing 45,000 edges for each took hours (2026-12-10)."""
+    memory = _bank(tmp_path, "bob-ex", "bob-example", old_fm={"name": "Bob Ex"}, new_fm={"name": "Bob Example"})
+    markdown_parser.write_yaml(memory / "graph_edges.yaml", {"edges": [
+        {"source": "josé-ex", "target": "bob-ex-2", "label": "knows"}]})
+    parses = []
+    real = markdown_parser.load_yaml_file
+    monkeypatch.setattr(markdown_parser, "load_yaml_file", lambda p: parses.append(p) or real(p))
+    assert entity_merge.repoint_edges(memory, "zeta", "bob-example") is None and not parses
+    assert entity_merge.repoint_edges(memory, "bob-ex", "bob-example") is None      # inside another id: parsed, not it
+    assert entity_merge.repoint_edges(memory, "josé-ex", "bob-example") == 1 and len(parses) == 2
+
+
 # --- every door -------------------------------------------------------------------------------------------------
 
 
@@ -184,7 +197,8 @@ def _door_inbox_fold_page(tmp_path):
 
 def _door_name_answer_merge(tmp_path):
     memory = _bank(tmp_path, "partner", "bob-example",
-                   old_fm={"name": "Partner", "unnamed": True, "owner_roles": ["partner"]},
+                   old_fm={"name": "Partner", "unnamed": True, "owner_roles": ["partner"],
+                           "source_episodes": ["ep_2026-01-01_001", "ep_2026-01-02_001"]},
                    new_fm={"name": "Bob Example"})
     path = role_people.ensure_question(memory, "partner", owner_fm={"name": "Alpha Owner"})
     _git(memory, "add", "-A")
@@ -195,7 +209,8 @@ def _door_name_answer_merge(tmp_path):
 
 def _door_name_answer_rename(tmp_path):
     memory = _bank(tmp_path, "partner", "bob-example",
-                   old_fm={"name": "Partner", "unnamed": True, "owner_roles": ["partner"]}, new_fm=None)
+                   old_fm={"name": "Partner", "unnamed": True, "owner_roles": ["partner"],
+                           "source_episodes": ["ep_2026-01-01_001", "ep_2026-01-02_001"]}, new_fm=None)
     path = role_people.ensure_question(memory, "partner", owner_fm={"name": "Alpha Owner"})
     _git(memory, "add", "-A")
     _git(memory, "commit", "-q", "-m", "q")

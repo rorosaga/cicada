@@ -58,6 +58,36 @@ release on (`main` is 0.3.1 and has no `install-server.sh`); testers before it: 
 End to end, on real systemd: `scripts/dev/test-install-linux.sh [ubuntu|fedora]` (Docker; this checkout's HEAD served
 from a local bare repo). `api/tests/test_install_server.py` holds the orchestration rules with fakes.
 
+### A release bundle (Linux x86_64 and arm64, macOS arm64)
+
+`cicada-headless-<version>-<os>-<arch>.tar.gz`, built by `scripts/release/build-server-bundle.sh` on a machine of
+that platform (CI: `.github/workflows/downloads.yml`). It carries its own relocatable CPython 3.12
+(python-build-standalone, pinned in `scripts/release/inputs.env`) with the server set already installed — the
+`sync-server-env.sh` set, exported from `api/uv.lock` with its hashes, wheels only, no torch — the code (the formula's
+files, no tests), and a prebuilt tailnet node in `app/tailnet/bin`. So the person's machine needs no uv, no compiler,
+no Go and no PyPI: only git, curl and (on Linux) glibc 2.28+ and a systemd user manager. The search model still
+downloads at install (sha256-checked, as everywhere).
+
+```sh
+curl -fsSL <release>/cicada-headless-linux-x86_64.tar.gz | tar -xz
+./cicada-headless-*/install          # again with a newer bundle to update; --uninstall to remove
+```
+
+| Step | What happens |
+|---|---|
+| Checks | not root; the bundle's platform is this machine's (else it names the right one, exit 2); git and curl; on Linux glibc ≥ 2.28 and a reachable systemd user manager (unless `CICADA_API_BASE` makes this a client). Nothing is written before they pass |
+| The code | `CICADA_DIR` (default `~/.local/share/cicada-headless`, apart from `install-server.sh`'s checkout), marked by `.cicada-headless` holding the version. A folder without the mark is refused. An update stages beside it, carries `app/api/.env` across and swaps `python/` and `app/` |
+| Python | `python -m venv --system-site-packages --without-pip app/api/.venv` on the bundle's Python, then an import check |
+| The rest | a new version: `scripts/cicada-setup.sh --cli` (install.sh against `CICADA_DIR/app`, the Homebrew path, which also restarts a running service of this install); the same version: `install.sh --cli` alone, so a running backend keeps its PID. `install.sh` skips uv when `api/.venv` is already there and takes the prebuilt tailnet node when there is no `tailnet/go.mod` |
+| `--uninstall` | `cicada-setup.sh --uninstall`, the `cicada` link when it points here, then `CICADA_DIR`. The memory folder and `~/.cicada` stay |
+
+Tested end to end in CI on clean Debian 12, Ubuntu 22.04 and 24.04 and Fedora 41 containers under systemd, on both
+architectures (`scripts/dev/test-headless-bundle.sh`: install, a no-op re-run, an update that restarts and keeps
+`api/.env`, uninstall), and on a macOS runner. Not offered: musl systems (Alpine), 32-bit ARM, Intel Macs, and
+FreeBSD/OpenBSD (see `docs/RELEASING.md`, "Downloads"). No `.deb` or `.rpm`: the install is per user (a user unit,
+`~/.cicada`, settings in `api/.env`), which a root-owned system package would fight; Homebrew on Linux (below) is the
+package-manager route.
+
 ### Homebrew (macOS and Linux)
 
 This repository is its own tap; the formula is `Formula/cicada.rb`:
@@ -83,7 +113,11 @@ has not trusted — "Refusing to load formula rorosaga/cicada/cicada from untrus
 - **No `service do` block.** The background service keeps one source per platform —
   `scripts/install-backend-agent.sh` (launchd `com.cicada.backend`) and `scripts/install-backend-service.sh`
   (systemd) — so `brew services` never writes a second plist or unit for the same port. `brew services` has nothing
-  to start for `cicada`.
+  to start for `cicada`. The launchd plist carries `ProcessType` `Interactive` (G238, 2026-11-24): with no key a launchd
+  agent runs at priority 20 under a terminal job's 31 and loses the CPU first on a busy Mac; Background and Adaptive
+  are never used (they throttle the search model's load, 9.7 s against 2.3 s). The systemd unit has no such default to
+  fix (a service starts at the normal priority) and is unchanged. Re-running the script rewrites the plist and restarts
+  the backend (`bootout`, then `bootstrap`); that is how an installed agent takes the key.
 - **Settings and logs outside the keg:** `api/.env` is a link to `$(brew --prefix)/etc/cicada/api.env` (0600, kept
   across upgrades); `CICADA_LOG_DIR` is `$(brew --prefix)/var/log/cicada`.
 - **The version:** the stable `url` is the git tag `v$VERSION`. `make release` stamps it and `check_version.py agree`
@@ -139,7 +173,7 @@ scheduled Sleep goes in `~/.cicada/secrets.env`, written by the person.
 **A developer server that follows `dev`:** `scripts/dev/install-auto-update.sh` installs the same 5-minute auto-update
 the Mac's developer checkout runs, as a systemd user timer (`cicada-dev-autoupdate.timer`, `Persistent=true`): it
 fast-forwards the checkout to `origin/dev`, re-syncs the venv in its own shape and restarts `cicada-backend.service`,
-never under a running Sleep (`scripts/dev/README.md`). Developer tooling only; a person's server follows releases by
+never under a running Sleep, and a backend whose own process is alive and holds the unit's port but has answered no HTTP request (refused, timed out, empty or reset) for 30 minutes of ticks that really asked (`CICADA_AUTOUPDATE_SILENT_MINUTES`, floor 10) is not a busy one, unless a `running` run record was written inside that time: it is sent `SIGUSR1` for its stacks and restarted through the unit even when no code moved; one that is down, or whose pid does not hold the port, is not silent (`scripts/dev/README.md`). Developer tooling only; a person's server follows releases by
 re-running the install line.
 
 `make doctor` (`scripts/doctor.sh`) checks `systemctl --user is-active cicada-backend.service` on Linux in place of
@@ -163,7 +197,9 @@ The same layout as on a Mac, created by the backend and the CLI. The ones that m
 ## Sleep on a server
 
 The schedule runs inside the backend (APScheduler, `sleep_scheduler`), from the bank's `sleep_schedule.yaml`, so it
-needs no app and no timer unit. A run the person starts (`cicada sleep start`, or a client's click) may use a plan.
+needs no app and no timer unit — and neither does the 3-hourly poll of feeds, calendar feeds and the tier-1 connectors
+(`source_polls`, G245; `network.md`), which runs on the home only (a replica or a moving home skips it) and, on a server, needs
+`CICADA_ALLOW_FEED_FETCH=1` in the service's environment for the feeds. A run the person starts (`cicada sleep start`, or a client's click) may use a plan.
 **A scheduled run uses a plan only when the person said so** (TODO ruling 4b, owner 2026-10-16: "The server should be
 allowed to use plans too. Just have to set them up somehow"; "Yeah chat too"): the machine's switch — **on unless the
 person turned it off** (ruling 4c, 2026-10-19) — is `cicada sleep schedule --use-plan on|off` here and Settings → Sleep →
@@ -222,7 +258,8 @@ run dir, never the scratch backend's environment; `cv cleanup` deletes the file 
 
 **A phone or another machine pairs by code (G212, 2026-10-22):** `cicada device pair [--kind capture|full]` (or the
 app's QR) shows a one-time code; the device trades it once at `POST /pair` for its own token — a phone's is
-capture-only (`api.md`, "A phone is capture-only"). The QR names this machine's tailnet address for the backend only
+capture-only (`api.md`, "A phone is capture-only"). The QR names Cicada's own tailnet node's HTTPS address when the
+node serves (ruling 51g, "Cicada's own tailnet node" below); else this machine's tailnet address for the backend only
 when the person already serves the backend port to their tailnet themselves, e.g. `tailscale serve --bg --https=8443
 8000` — tailnet only, never funnel; the backend still binds 127.0.0.1 and Cicada runs no tunnel command except that
 one serve and its off, on the person's click (below), and the connector's own funnel and its off (ruling 59, `network.md`).
@@ -284,7 +321,9 @@ two memories: a hook's capture waiting offline was delivered to whichever server
 
 - Each hook spool entry names its **target** — the address (`runtime_layout.api_base`) and, once heard, the bank id the
   server's capture answer gave (`bankId`, kept per address in `spool/capture/.servers`). A flush sends only the entries
-  for the address in use; a resend carries `bank_id`, and `/capture/session` and `/capture/turn` refuse it with 409
+  for the address in use — and, on a computer that keeps a copy, those whose target names the bank it follows, so a
+  session follows its bank when the home moves (an entry for another bank, or for no known bank at another address,
+  still waits for its own server); a resend carries `bank_id`, and `/capture/session` and `/capture/turn` refuse it with 409
   `bank_mismatch` only when no bank of that server's memory has the id — the address now leads to another memory. A
   bank switch on the server itself files the resend where a live capture of the same session goes (a session is never
   split between two banks of one memory). Entries for another server wait, never dropped; the hook's log line says how
@@ -486,7 +525,9 @@ each removed one unlinked, then `update-ref HEAD <new> <old>` and the index brou
 meaning index catches up in the background from the changed episode stems only (`index_episode_stems`; a changed
 entity page runs the hash-skipping sync). Offline it backs off 1 s doubling to 60 s. A 401/403 (a revoked device)
 stops it at once: status `revoked`, nothing more fetched or sent. A rewritten home (409 `history_rewritten`) or a
-head that does not descend stops it (`home_rewritten`, `diverged`) and says so; only the person's "Copy again"
+head that does not descend stops it (`home_rewritten`, `diverged`) and says so — unless the home's `purged` counter
+(ruling 98, an emptied Recently Deleted) is past the copy's: then the copy is thrown away whole and made again, so the
+old history cannot come back; otherwise only the person's "Copy again"
 (`POST /sync/replica/recopy`) writes the home's tree over the copy. Only seqs, counts and timings are logged.
 
 **Writes are transactions** (`tx_outbox`, `$CICADA_HOME/spool/tx/`, 0700/0600, oldest first). Three doors:
@@ -512,7 +553,37 @@ head that does not descend stops it (`home_rewritten`, `diverged`) and says so; 
   computer's own token is accepted. A home that publishes adds `X-Cicada-Seq` to every write's answer, so a forwarded
   write waits for the copy to catch up too. `test_replica_routes_inventory.py` fails on a route the table misses.
 - **The hooks.** On a copy, capture goes to the home the way a client's does (`hook_client.captures_elsewhere`,
-  the existing spool and its targets); recall reads this computer's own backend, the copy.
+  the existing spool and its targets); recall reads this computer's own backend, the copy. **What waits is sent by the
+  backend, not by the next firing** (B3, 2026-11-24): after every catch-up the follower sends the hooks' spool to the
+  home through `replica.request` — the same transport as the outbox and the follower itself (direct, the door, the
+  relay) — session and turn entries only, in order, and tells the home what is left. **A hook that does not know it is
+  on a copy** (its `$CICADA_HOME` is not the folder holding `replica_of`, or the copy was set in the backend's
+  environment alone) posts a transcript path to this backend; `replica_forward` hands that to `replica_gateway`, which
+  reads the one transcript under the harness root and keeps the session in the same spool (`200 queued`) instead of the
+  old `409 replica_read_only`, which the hook logged and let go. `test_machine_capture_sync.py` pins both, on a copy and
+  on a plain client: one waiting episode at the home, `device` the capturing machine's, exactly once, after a home that
+  was away, a 202 whose write then failed, and a home that restarted after its 202.
+- **A session its own hook kept for this backend goes when the backend is up** (B3, 2026-11-25). The follower sends
+  `/capture/session` and `/capture/turn`; an entry of `/capture/transcript` (the hook's own request to this computer's
+  backend, kept while the backend restarted — the dev auto-update does it every few commits) names a file the home cannot
+  read and used to wait for *another session to end here* so a hook could resend it: on a copy it held the machine's
+  `unsent` count, and so the chip's light, for weeks. `local_spool` (a daemon thread started with the backend, in either
+  mode: first pass 5 s after the start, then each minute while one waits, three a pass) takes an entry only when its target
+  is this backend's own loopback address and port (another port or address waits for its own server). **One path, two
+  ends:** on a copy `replica_gateway.keep_session` (what the route answers a live request with) reads the one transcript
+  under the harness root and keeps the session as a `/capture/session` entry for the follower, which is woken; on the home
+  or a single computer `routers.capture.transcript_job` (the writer the route runs) writes it into its own bank. They differ
+  only in where the session lands, which is what the mode already decides for a live request; neither opens a path the
+  harness-root check refuses. A gone, refused or empty transcript finishes — removed, counted in `rejected`, never retried;
+  a demo-only bank or a failed read leaves the entry for the next pass. The marking rules hold (removal under the spool
+  lock, only the file that was sent), so the hook's own later resend and this thread may meet on one entry: one episode.
+  The counts fall as entries go and the follower re-announces them at once. `test_local_spool_drain.py` and, with a real
+  backend restarted on the measured state, `test_machine_capture_sync.py` pin it.
+- **What a device says it holds (`unsent`).** A copy adds `unsent` (`{waiting, held, rejected}`: its outbox and its
+  hooks' spool, counts only) to `POST /sync/devices/me` whenever the numbers change; a plain client adds it to each
+  `/capture/session` post (the others it still holds, not the one being sent). The home keeps it beside the device rows
+  (`device_unsent`, `$CICADA_HOME/sync/device_unsent.json`, outside every bank) and `GET /devices/status` serves it per
+  device as `unsent` (waiting + held; `null` = that machine never reported, always for the server's own row).
 
 The outbox keeps hook_spool's rules: no answer, 401/403, `sleep_writing` and 5xx wait (and stop the flush, so order
 holds); 400/404/405/413/422 are dropped and counted; 409 `bank_mismatch` is held aside and retried every 10 minutes;
@@ -635,7 +706,9 @@ this memory, has an address, and answers `/sync/peer` with the home's own token.
    and **promotes** itself: `promote.json` first, then the registry taken into its own store, its copy made its own
    bank (`replica: false`, the marker removed), publishing on, the old home's schedule adopted (Sleep moves with the
    home), `replica_of` removed — and it starts again in place (`os.execv`), as the home. What it queued in its own
-   outbox while the old home was closed is then applied here, in order, through its own doors (each keyed once).
+   outbox while the old home was closed is then applied here, in order, through its own doors (each keyed once), and
+   the hooks' `/capture/session` and `/capture/turn` entries naming its own bank go the same way
+   (`home_move.drain_own_spool`, at start, whether or not `spool/tx` exists); another bank's entries wait.
 8. The old home, once the target answers `/sync/peer` as the home of that term, **demotes** itself: `demote.json`
    first, then its own token as `device_token`, its bank marked a copy (in place, with a marker), publishing off,
    `replica_of` = the new home's address — and it starts again in place, following it.
@@ -681,7 +754,8 @@ outbox, applied by the new home through its own bodies:
 - **every other change as the call that made it** — the mutating tool calls and the app's writes this computer admitted
   as the home after the take-over point, which a publishing home journals (`admitted_log`, `$CICADA_HOME/sync/<bank
   key>/admitted.jsonl`, 0600, outside every bank, 8 days, only answers that landed; never the video or exploring
-  leases, a hand-off, Sleep's controls, devices or banks);
+  leases, a hand-off, Sleep's controls, devices or banks, and never a route that changes no memory: a saved list's tile
+  pictures or the picture search, `NOT_OFFERED_ROUTES`, which once held 123 MB of base64 pictures in 8 days, G273);
 - **every episode the range added or changed, as the episode** (`POST /capture/offered`, `offered_episode`): its file
   through the new home's own writer — scrubbed, its id minted there under the id rule, `processed: false` for Sleep,
   never into a demo bank, `offered_from`/`offered_term` recorded — once: its conversation (same `session_id` and
@@ -746,12 +820,145 @@ point is offered back by the old home only if it returns. The remote connector's
 their episodes are offered like any other). Commits a lost home made that no device received are gone with it — the
 lag the person was shown.
 
+## Bringing in a second home (G132, ruling 109 — built: the plan; apply, journal and undo; the seal and the stores; the paired path)
+
+Two homes are two banks of **different bank ids** that hold one person: two computers set up on their own (pairing one
+to the other leaves its own bank inactive in `banks.yaml`), or a fresh server beside a Mac that already had a memory. A
+copy of the same bank (same root commit) is not this case and is refused with a sentence; a demo bank is never a source
+or a target. Ruling 108: the second (B) is brought into the home (A) once, reviewed and undoable, and **A is the only
+writer before, during and after**. B is sealed with the move's own states, carries its uncommitted work into its own
+history, freezes its head and sends one git bundle over the paired transport; A puts it in through its own writers,
+under its flock and `write_admission`, with **zero model calls**; git never merges content. B's history is kept on
+`refs/cicada/merged/<bank id>` (never a parent of A's line); packs, backups and moves carry it. B then follows A as a
+device, its bank renamed `<name>-brought-in-<date>`, read-only, kept for the 30-day undo.
+
+**The plan** (`bring_in.plan`; `cicada home bring-in <bundle|bank folder> --plan [--sha S] [--bank-id ID]`) is
+read-only on both banks and writes only `$CICADA_HOME/merge/<merge id>/plan.json` and `episode_map.json` (0700/0600,
+outside every bank). Per item:
+
+| B's episode | Test | In A |
+|---|---|---|
+| `already` | same `session_id` + `source`, same or fewer words; or the same words anywhere | nothing; mapped to A's id |
+| `continues` | same session, one a prefix of the other | `update` when B heard more: A's episode revised in place |
+| `diverged` | same session, neither a prefix | its own episode, a new id |
+| `new` | none of these | a new id (A mints it at apply: its own day, max + 1) |
+| `deleted_here` | A's person deleted that conversation | refused, mapped to nothing, never named |
+| `deleted_there` | B's person deleted it | its emptied record; listed when A still has it, for the person's own Delete |
+
+A turn naming something A tombstoned is masked as at any capture. Every B page enters first under its own id, or
+`<slug>-<n>` when A holds or retired it; then each **ticked** pair is one `page_join.merge`, its own commit, undoable
+alone. Pre-ticked: the person's own page, and the same id after A's redirects with the same type and a shared title or
+alias. Never pre-ticked: a shared name only, or a person by name only (same-name people hold doubt). A pair either
+bank keeps apart is never offered. Every B claim comes over: sources and evidence through the episode map, a span
+re-checked on the text A will hold (same offsets, else located exact, whitespace, case-insensitive, else `reasoning`;
+never fuzzy), an id A already uses re-minted `clm_<day>_m<digest>` with `merged_from`. Ledger: per page, after = A's
+lines + B's, never fewer. Every other tracked file of B is listed with the writer that carries it, or as regenerated
+(`_state.md`, hubs, `_index.md`), or as staying on B.
+
+**Apply** (`bring_in_apply.apply`, run by the home's backend: Sleep's state is its process's own, so only it can park
+Sleep; reached through `POST /sync/bring-in/<id>/apply`, below) writes the plan once, from the
+folder the plan read at the sha it froze (a moved source or a moved home is refused: plan again). **The window:**
+`$CICADA_HOME/sync/merging.json` closes the doors first (`home_move.writes_closed`; the tool door answers 503
+`home_merging` with a sentence, an outbox sends it again afterwards; Sleep does not start; `write_admission.holding`
+refuses every guarded writer but the merge's own thread), a running Sleep is parked at its next safe point, and the
+writers admitted before are waited out. Then one commit per step, authored `user`, trigger `merge/<step>`, trailer
+`Cicada-Merge: <id>`: **episodes** (A mints the ids, `received_at` kept, `processed` as B had it with
+`processed_by: merge/<id>`, scrubbed and masked by A's tombstones, `merged_from: <bank>/<B id>`; B's longer text of a
+conversation A has updates it in place with a `revised` record and re-queues it); **pages** (each under its import id,
+claims re-pointed through the episode, page and re-mint maps, each span re-checked on A's text, never fuzzily);
+**choices** (kept-apart pairs and redirects, union, re-pointed, then everything beside the pages, below); **joins** (one `page_join.merge` per ticked pair, each
+its own commit); **history** (`refs/cicada/merged/<bank id>` fetched through `git_service`, then the closing commit
+`Brought in <name>'s memory` with `Cicada-Merged-From: <bank>@<sha>`). The journal (`merge/<id>/journal.json`, fsynced
+around each step) makes a crash resumable: a backend that starts with the window open finishes the merge, or takes it
+back, before the doors open; every step is idempotent (episodes and pages found again by `merged_from`). **Abort and
+undo** put every file the merge wrote back as it was before it, in one commit that names every commit it takes back
+(`Undoes: <sha>`, so each join reads as undone in its page's History); when a commit not the merge's also wrote one of
+those files meanwhile, they go one commit at a time instead (a join through `page_join.undo`), so that edit stays.
+Never a reset; the ref is deleted. The whole undo refuses before writing anything when a file the merge wrote changed
+since, naming those pages.
+
+**What comes beside the pages** (`bring_in_choices`, the **choices** step; slice 6). Each kind goes in through its own
+store's `carry_in`, ids re-pointed, words scrubbed and masked like any writer's:
+
+| Kind | Lands | When its id is taken |
+|---|---|---|
+| relationships (`graph_edges.yaml`), held names (`pending_entities.jsonl`) | the page the ticks end on | the same row is left; a name held in both is heard again, its held claims re-minted |
+| uploaded pictures, looks (`design/`) with their files | the page's import id: a join moves them, undoing that join moves them back | a look gets `<id>-<n>`; the same picture of the same link is the one here |
+| backlog items, site captures and maps | the page the ticks end on (a join moves none of them) | the project's next item id; a capture's id is its lease's, so the same one is left |
+| open questions | the page the ticks end on | the next `inbox-<n>`; one already open here, or answered by a tick, is left |
+| reminders, groups of saves, the saved-links index, `_preferences.md` | the bank | the next `R<n>`; a group of the same name is that group; a link saved here keeps its page; lines not said here yet |
+
+An answered question needs no carrying: the answer is a claim and an episode. What stays on B, and the review says so:
+the records of B's own connections (`sources/` but the index), what its Sleep settled and closed decisions (their undo
+reads a commit of B's line), full-size captures (outside every bank) and any file nobody named. **Cut short,** the step
+puts back what it had not committed and runs again. **The undo and daily use:** a page or a backlog item the person
+changed since stops it; a file everything writes to (the index, groups, edges, held names, maps, preferences, open
+questions, reminders, a look Sleep has read) does not: `take_back` removes the merge's own part and keeps what came
+after, in the one commit unless another writer came between two of the merge's.
+
+**The source's side** (`bring_in_source`, slice 3): B is sealed with the move's own states (`handoff.json` `leaving`,
+then `sealed` once its admitted writers finished, `kind: bring_in`), so every bank writer there raises
+`ReplicaReadOnly` with code `home_merging`; its uncommitted work is carried into its own history first and its head
+frozen. It hands A a bundle at the frozen sha (`git bundle create`: a read) and its stores (`stores`): the tombstone as
+a key set (key and hashes, no word), the vault as token to number, and Recently Deleted. A keeps them in the merge
+folder until the **stores** step (first, doors closed, no commit): B's key set joins A's mask as a further set
+(`delete_tombstone.carry_in`; `Index.names` checks every set), B's numbers are minted in A's vault and every imported
+`[number:<id>]` re-keyed (same length, so spans hold), the digits leave the merge folder, and B's Recently Deleted
+entries arrive with their `expires` (restored only where they were deleted). The undo takes the key set, the new tokens
+and those entries back. `finish(done)` marks B's bank `broughtIn` in its registry (kept, inactive, never written; not
+renamed, since its vault and tombstone are keyed by its name) and this computer follows A (`replica_of`, publishing
+off, a restart copies A); `finish(aborted)` unseals; `restore_home` makes B a home again at its frozen sha after a
+whole undo. **Packs** carry `refs/cicada/merged/*` in a first copy and in the one pack whose range holds the closing
+commit (`Cicada-Merged-From`), and a copy's apply fetches them, so the next home after a move holds them too.
+
+**The routes** (`routers/bring_in.py`, `bring_in_remote`; slice 4). On A, master-only: `POST /sync/bring-in/plan
+{device}` (B seals, sends its bundle and stores; A plans; 202), `GET /sync/bring-in` (the running or last job, with its
+step), `GET /sync/bring-in/<id>` (the review: counts, the page pairs with both names, the deletes, what comes beside the pages and what stays on B),
+`POST .../<id>/apply {ticks}` (B page id to A page id or null; absent, the pre-ticked), `.../cancel`, `.../undo`, and
+`GET /sync/bring-in/history` (the Sleep page's History rows, each with `undoUntil` for 30 days). A copy refuses them.
+One job at a time, in a backend thread. On B, open paths that check the caller themselves (`home_move.peer_caller`,
+as `/sync/peer`) and serve a bring-in only to the device it sealed for: `POST /sync/bring-in/source/seal`,
+`GET .../source/bundle`, `GET .../source/stores`, `POST .../source/finish {outcome, token}` (done: B follows A with a
+device token A minted; aborted: B a home again), `POST .../source/restore` (after a whole undo). **Which memory B
+brings in** (`bring_in_source.source_path`): on a home, the one it serves; on a computer that already keeps a copy of
+A (the common case: two computers set up on their own, then paired), its own earlier bank, inactive since
+(`banks.yaml` `previous`), never the copy. That one is frozen by a mark (`$CICADA_HOME/sync/bring_in_source.json`),
+needs no seal (nothing writes an inactive bank) and no token, and B follows A throughout. Any failure before the apply
+tells B to unseal. B out of reach when the bring-in or its undo ends is told by the home's minute peer watch
+(`retry_pending`); a home until then stays sealed, admitting nothing. **The offer** (`GET /sync/bring-in/offer?device=`
+on A, `GET .../source/offer` on B) says `ready` with a count of conversations, `none`, or `unreachable`, so the app
+offers a bring-in only for a computer that has a memory of its own; it writes nothing on either side. **A plan that
+aged:** the home may keep writing while the person reviews. An apply the home moved under plans again (three times at
+most) and keeps the person's ticks; a pair they never saw is never joined. A plan nobody answered is dropped by the
+next plan, and after 12 hours B is told (`PLAN_KEPT_S`), so a computer never stays sealed for a review nobody
+finished; the same home may ask again over its own earlier seal, another home is refused `busy`. **Nothing is left
+outside a bank:** B's checkout and its stores leave the merge folder after an apply, an undo and a cancel
+(`bring_in_apply._tidy`), or a hard delete could not reach them (ruling 98). **The real run:**
+`python -m benchmarks.bring_in.two_homes <empty folder> [direct cut-short relay crashes]` starts two real backends on
+their own homes and ports with made-up banks, pairs them, and checks the whole path, `kill -9` at each of 15 points,
+B down at each end, and the relay, asking both every 100 ms who is a home. CLI: `cicada home bring-in-device <device>`, `bring-in-apply <id>`, `bring-in-undo <id>`.
+
+**Afterwards** B's own bank stays, marked `broughtIn`, for the 30-day undo; then `GET /sync/bring-in/kept` calls it
+`removable` and Devices offers to remove it (`POST /sync/bring-in/kept/<bank>/remove`: to the trash, as any bank;
+refused before the 30 days). A hard delete's rewrite of every ref, the kept history included, masks by B's carried key
+sets too (`delete_tombstone.settled_index`). Logs of the whole exchange carry ids and counts, never a name or a line
+(test 13, `test_bring_in_remote`).
+
+**In the app** (`BringInSheet`, `BringInHistoryRows`): Settings > Devices > a computer's Edit sheet > "Bring In…" opens
+the review (counts, the pairs ticked where surely the same); the Sleep page's History shows "Brought in <B>'s memory"
+with Undo while it lasts.
+**The 13 acceptance tests** (synthetic owner-scale pair, `benchmarks/bring_in/acceptance.py`): one writer; episodes;
+ledger; spans; joins; whole undo; crash at every journal step; vault; deletes hold; no model; downtime p95 ≤ 120 s;
+replicas fast-forward and moves carry the ref; privacy (ids and enums only).
+
 ## Direct first, the relay as fallback (G132 phase 3b — built, off unless a relay is set)
 
 Everything a copy says to its home, and every home-move peer call, goes through one transport (`sync_transport`):
 direct to the address the person configured — exactly phases 1–2's request when no relay is set — and, with a relay set
 (Settings → Devices → Relay, or `CICADA_SYNC_RELAY`; off by default; `wss://`, `ws://` only on loopback), over the
-relay when direct does not answer within 2 s or dies mid-request. The home's link pushes each commit to every device's
+relay when direct does not answer within 2 s or dies mid-request. A read asked again while its first ask is unanswered
+waits for that answer (a sleeping home finds no pile of copies) for 20 s, then twice as long after each unanswered ask,
+10 minutes at most: the other side may have taken the question and lost it in a restart. The home's link pushes each commit to every device's
 mailbox, so a copy catches up while the home is asleep; a write is a sealed transaction the home runs through the same
 route and the same idempotency key, so a write sent both ways is applied once. A computer paired over the relay with
 no direct address follows `https://home.relay.invalid`. A move works over the relay alone (the three-machine test
@@ -760,9 +967,73 @@ another machine is the person's tailnet or the relay. Details, the measured numb
 [`network.md`](network.md), "One transport". `GET /sync/transport` shows the path the last request took, the counts,
 the last fallback's time and the bind.
 
+## Cicada's own tailnet node (G132 ruling 51g, 2026-12-04 — the home's node built)
+
+Owner 2026-12-04: *"i think we should go with tailscale as default."* The person's own tailnet is the first route, joined
+by a Tailscale node Cicada embeds, so no Tailscale app is needed: `cicada-tailnet` (`tailnet/`, Go on `tsnet`), a child
+of the backend (`api/services/tailnet_node.py`). On the person's *Connect* (`POST /devices/tailnet/on`, the master
+token's alone) it starts and asks Tailscale for a sign-in link (`authUrl`), which the person opens and signs in with
+their own Tailscale account; from then on it starts with the backend until *Turn off* (`/off`, keeps the sign-in) or
+*Sign out* (`/logout`). `GET /devices/tailnet` says the state in words: `missing`, `disabled`, `off`, `starting`,
+`needs_login`, `running`, and `https` (`pending`, `available` with `url`, or `off` with `httpsError` when MagicDNS or
+HTTPS is off for the tailnet).
+
+- **The card after Rex's (owner 2026-12-05).** `login` (the Tailscale account the node last ran as, display only) is
+  kept in the switch (`on.json`) so the Mac's card still says who is signed in while serving is off, and is dropped on
+  sign-out; signing out while serving is off starts the node just long enough to sign out, so the next sign-in really
+  asks. `PUT /devices/tailnet/hostname {hostname}` (master token) is the *Preferred Hostname*: lower case letters,
+  digits and inner hyphens, up to 63, `""` back to `cicada-mac`; a running node restarts under it with its sign-in
+  kept, and the same name again changes nothing. Every write of the switch is one locked read-change-write through its
+  own temporary file (two saves at once once lost the race on a shared `on.tmp`, a 500).
+
+- **A dev Mac gets the program from the auto-update (2026-12-05).** `scripts/dev/auto-update.sh` builds `cicada-tailnet`
+  from the pulled commit (`make tailnet`'s tags and flags) into `$CICADA_HOME/bin` when `tailnet/` moved or the program is
+  missing, replaces the old one in one step, restarts the backend when the node was running, and logs (never fails) when
+  Go is absent (`scripts/dev/README.md`). Before this a Mac that only followed `dev` read `missing` on Settings > Devices.
+
+- **What it serves.** The backend's HTTP API on its HTTPS name (`:443`, Tailscale's certificate), bytes forwarded to
+  `127.0.0.1:<port>`, the shape of the person's own `tailscale serve`: the backend still binds loopback and still asks
+  every request for its token. And the door's port, forwarded to the loopback door (sealed frames, pairing keys).
+  Nothing else; it never funnels. Its one OS socket is WireGuard's UDP socket, on every interface as Tailscale binds
+  it, answering only packets sealed with the person's tailnet's keys (the stated exception to the door's "never a
+  wildcard"; ruling 51g, g3). No TCP port opens on any interface.
+- **What it tells Tailscale.** Coordination (node name, keys, endpoints) and, without a direct path, relayed WireGuard
+  it cannot read. Log upload, the peer API and router port mapping are compiled out (`tailnet/build-tags`, which
+  `make tailnet`, `make test-tailnet`, CI and `build-backend.sh` all read; a Go test fails a build without them) and
+  switched off at start.
+- **Who it lets in.** Only untagged devices of the Tailscale user who signed it in, decided by a WhoIs on every
+  connection before a byte reaches the backend: another user's device, a tagged device and a device shared in from
+  another tailnet are closed. Tested on Tailscale's in-memory control server (`make test-tailnet`).
+- **A scratch tailnet, for development.** `tailnet/cmd/scratch-control` runs Tailscale's test control server and a relay
+  on loopback (no Tailscale account, no auth key; `POST /scratch/approve?url=<authUrl>` stands in for the person's
+  sign-in); `tailnet/cmd/scratch-device` joins it as a phone and pairs by a QR's payload. With
+  `CICADA_TAILNET_SCRATCH_TLS=1` and a loopback control server the node serves a self-signed certificate (refused for
+  any other control server), which is how verify-cicada drives the row end to end.
+- **Its name.** `cicada-mac` / `cicada-server` (`CICADA_TAILNET_HOSTNAME`), never the computer's own name: with HTTPS
+  on, a node's name is published in the certificate logs.
+- **Its state.** `$CICADA_HOME/tailnet/` (0700, outside every bank): the node key, `on.json` (the switch, a control
+  server the person named), `ctl.sock` (0600, the backend's only way to talk to it), `node.log`. An auth key in the
+  backend's environment never reaches it (every `TS_*` variable is dropped). `CICADA_TAILNET=off` keeps it shut (the
+  suite sets it).
+- **Headscale.** `controlUrl` (`https://` only) on `/on` names the person's own control server instead of Tailscale's.
+- **A copy runs one too (g2, 2026-12-05).** The same program, switch and routes on a computer keeping a copy (its
+  lifespan starts it when the person turned it on there; `/devices/tailnet/*` are `local` in `replica_routes`). The
+  home's door says its node's name (`node`, beside `lan` and `tailnet`, in its `R` frame and its registry `door`), and
+  the copy's `node` route dials that name on the door's port through its own node: `CONNECT <name>:<port>` on the
+  control socket, which the node opens only to an untagged device of the user who signed it in (a WhoIs, the same rule
+  as who may come in) and refuses for anything else (this computer, the LAN, the internet, another user's device). The
+  sealed door handshake runs inside that stream as on any other route; `/sync/routes` names the route `node`.
+- **Where it comes from.** `make tailnet` (and `install.sh` when Go is there) builds `tailnet/bin/cicada-tailnet`; the
+  release app carries it in its backend's `bin/` (`build-backend.sh`, from the pinned `go.sum`).
+
 ## The route list and the home-network door (G132 ruling 51f — built; on while a memory is shared)
 
-Owner 2026-11-03: no rented server, no cloud mailbox, no Tailscale requirement — *"most people … will not have an always
+**Amended by ruling 51g (2026-12-04): the tailnet comes first, by Cicada's own node (above); everything below stays
+as the fallback.** **Amended by ruling 51h (2026-12-08):** one opt-in hosted service (an encrypted off-site backup
+plus a relay mailbox for the phone; off by default, end-to-end encrypted, never Sleep) is allowed; none is built, and
+the list below is what runs. A copy's list, in order (g2): **`node`** — the home's door through the tailnet, dialled by the copy's
+own node to the name the home's node has there (listed only while the copy's node runs and the home's door named its
+node); `lan`; `tailnet` (the Tailscale app's address, when it runs on both); `configured`; `relay`; then the queue. Owner 2026-11-03: no rented server, no cloud mailbox, no Tailscale requirement — *"most people … will not have an always
 on server, so only phone and their mac, and i want that to work perfectly"*. A copy (and the phone, for now a capture
 device) keeps an ordered list of routes to its home and uses the first that answers: the home's **door** on the LAN,
 the door on a tailnet when Tailscale already runs, the configured address, the relay only if set under Advanced — and
@@ -787,6 +1058,231 @@ moment both are awake and a route answers, everything waiting lands once, in ord
 Away from home, nothing reaches the Mac until slice 2 (router port mapping, IPv6, the DHT address record) or the
 person's own tailnet; until then, away-from-home captures land at the next time the phone is home with the Mac awake.
 No push wakes the phone (that needs a server holding Cicada's push key): it learns of new inbox questions when opened.
+
+## Backup to one of your computers (G282 — built, off by default)
+
+A Linux server that keeps a copy can also keep the backup: on the home, `cicada backup on <its name>`. Its backend's
+backup pass (`backup.start`, started with the copy's follower) then pulls dated versions of every memory the home holds
+into `$CICADA_HOME/backup/store/` on the server, under the service's own user, and nothing else changes there: no
+schedule, power or system setting. `cicada backup status` on the server lists what it keeps; `cicada backup restore
+<stamp> --to <folder>` writes a plain memory folder from one version, for when the home is gone. Design, the keep rule
+and how a hard delete reaches the versions: `storage.md`, "Backups on another of the person's computers".
+
+## Windows (G187, in progress)
+
+Native Windows, not WSL. The backend, the CLI, the MCP server and the hooks are being made to run there in slices;
+the Mac app does not run there and a web UI served by the backend replaces it (decided 2026-12-08; chat, search and
+pages built 2026-12-09, and a Tauri shell around it, both below). Windows is tested on a GitHub `windows-latest` runner
+only.
+
+**Built: the web UI (`/ui`, `api/web/`, `routers/web_ui`).** Chat, search and pages in a browser, for any machine
+without the Mac app: Windows, a Linux server, or a browser on the person's tailnet through their own serve. Plain files
+with no build step (ES modules and one stylesheet, no dependency), under `api/` so every install carries them (the
+Homebrew formula ships `api/`). It is a client of the same routes the Mac app calls: `POST /ask`, `GET /search`,
+`GET /entities/{id}` (its `blocks` in the server's order, DR-78; citation markers at their code-point offsets, DR-80)
+and `/entities/{id}/context` for the names of the pages it links.
+
+- **What is open, what is not.** `GET /ui/` and its files need no token (`auth._OpenPaths`): they are code and hold
+  nothing of the memory. Only a file under `api/web/` with an allowlisted suffix is served; `test/`, hidden names and
+  anything that leaves the folder are a 404. Every route the page reads still needs a token.
+- **Reach.** A content security policy lets the page talk to this origin only (`default-src 'none'`, `connect-src
+  'self'`, no inline script, never framed, no referrer). The page loads nothing from outside: no font, no script, no
+  picture (a page's picture is fetched with the token and shown as a `blob:` URL). The backend still binds 127.0.0.1.
+- **Pairing (ruling 32).** `cicada ui` makes a one-time code (`POST /devices/pairing`, kind `full`), prints the
+  address and the code (it opens nothing: no Cicada module starts a browser); the person opens the address and types
+  the code. The page trades it at
+  `POST /pair` with `browser: true` for its own device token, kept in that browser's storage for this origin. The
+  device row is marked `browser` (wire: `browser`, icon `globe`): it lists in Devices like any other and `cicada
+  device revoke` ends it, and the page then asks for a code again. A browser reaches the API only, so its pairing
+  opens no home-network door (`sync_net._door_wanted` passes over it; ruling 51f's door is for devices that send
+  captures or keep a copy).
+- **Tests.** `test_web_ui.py` (routes, policy, pairing, the door), `api/web/test/markdown.test.mjs` (`node --test`:
+  the renderer escapes every tag, links only web and mail, wikilinks as names; `graphdata.test.mjs`, the graph's
+  payload), and `api/web/test/smoke.py`: a scratch backend on a synthetic bank, then a headless browser pairs by code,
+  searches, opens a page, follows a link, opens the graph and clicks a node, and asks,
+  saving light and dark shots. CI's `web-ui-windows` job runs all three on `windows-latest` in Edge and keeps the shots
+  as an artifact.
+- **The graph (`#/graph`, `views/graph.js`).** The Mac app's own `graph.js` and d3, never a second graph, so d3-force
+  and every custom force (each scaled by alpha) are the app's. `GET /ui/graph/<graph.js|d3.v7.min.js>` serves them
+  from `api/web/graph/` where an install packaged them (the Homebrew formula and the release backend copy them in; the
+  folder is ignored in git) and otherwise from `app/CicadaApp/Sources/CicadaApp/Resources/graph/` in the checkout (a
+  git install, as on Windows). They run in `graph.html`, the one page that may be framed, and only by this origin
+  (`frame-ancestors 'self'`; the page allows `frame-src 'self'`). `graph-bridge.js` stands in for WebKit's message
+  handler there, so graph.js posts what it posts in the app, and the view answers through the same functions the app
+  calls: `updateGraph` with the payload `GraphViewModel.encode` builds (`graphdata.js`, from `GET /graph`),
+  `applyFilters` with the app's default filter, `setTheme`, `setSelectedNode`, `revealNode`, `setFocus`. A node's click
+  opens its page beside the canvas (`#/graph/<id>`, at least 360 px, DR-27), swapped in place by the next (DR-29);
+  Esc or Close shuts it (DR-28), and the canvas keeps its layout throughout. Not yet: source marks on list bubbles and
+  page logos (the app sends them as data URLs it fetched), the filter bar, and live refresh after a Sleep.
+- **Questions (`#/inbox`, `views/inbox.js`).** Cicada's questions in a sentence, in the served order, each with the
+  one-tap answers the server works out (`GET /inbox/catchup/queue`, the Mac's and the phone's words), sent through
+  `POST /inbox/{id}/resolve`. A tap is held five seconds with Undo, then sent; leaving the view sends it at once.
+  Other… takes the person's own words where the question allows them. Nothing guesses an answer.
+- **Sources (`#/sources`, `views/sources.js`).** The services read through their own sign-in (`/sources/connectors`):
+  Connected first, with Read now and Disconnect (a second click confirms; what was read stays). A sign-in connector
+  is one click: its consent opens in the person's own browser (in the shell, the opener plugin) and the backend's own
+  callback finishes it, while the row waits for it. A token connector's fields open under its row. One that needs
+  the app (`appSignIn`, `clientNeeded`) says it connects from the Mac app for now. No reader of a private folder is
+  offered here: those are the app's alone.
+- **Settings (`views/settings.js`).** A centred panel over the open view (DR-33), from the rail's gear or Ctrl/⌘ comma,
+  closed by Esc or Done: the devices that hold a key to this Cicada, each revocable with a confirming second click,
+  and in a browser "Disconnect" for this browser (moved here from the rail's foot, which now holds the gear, DR-22).
+- **Not yet:** a questions count on the rail, Sleep, Clusters, Projects, and the settings only the Mac app shows today.
+**Built: the desktop shell, Cicada for Windows (`desktop/`, Tauri 2).** The web UI above in a window of its own, with
+a tray and starting at sign-in: the Windows app (the 2026-12-08 plan; not WinUI, not GPUI for now). About 170 lines of
+Rust and a waiting page; every screen is the web UI's, so the shell adds no fourth design.
+
+- **No pairing: the shell is the app.** It reads Cicada's own token (`<CICADA_HOME>/api_token`, `CICADA_HOME` else
+  `%USERPROFILE%\.cicada`) at launch and hands it to the page through an initialization script that writes it to
+  `sessionStorage` only when the page's origin is the backend's (`http://127.0.0.1:<CICADA_PORT or 8000>`). Nothing
+  of it is written anywhere else; `api.js` reads `sessionStorage` before `localStorage`, and inside the shell the rail
+  has no "Disconnect this browser".
+- **The window shows two things only:** the bundled waiting page (`desktop/launcher/`: it waits for `/healthz`, then
+  moves to `/ui/`; past a few tries it says Cicada starts at sign-in) and the backend's own pages. Any other address,
+  a navigation or a new window, opens in the person's own browser (the opener plugin) and never in the window. No IPC
+  is exposed to any page: the shell declares no capabilities.
+- **Tray:** Open Cicada, Start at sign-in (the autostart plugin; it starts the window hidden in the tray, off until the
+  person ticks it), Quit Cicada. Closing the window keeps Cicada in the tray; a second launch shows the open window
+  (single instance). The backend itself still starts from `install.ps1`'s sign-in task; the shell starts nothing.
+- **The window fits the screen.** It is built hidden, then sized and placed inside its monitor's work area (the
+  screen less the taskbar) before it shows: never wider or taller than that area, so the chat composer is never behind
+  the taskbar on a 1024x768 screen. A first launch is centred; after that the size and place the person last gave it
+  come back (`window.json` in the shell's config folder: the size in logical pixels, the place in physical ones, and
+  whether it was maximized), only pulled as far as it takes to be fully on a screen that is there now. It is written
+  when the window closes to the tray or Cicada quits; a window never shown writes nothing.
+- **Built only on CI** (`.github/workflows/desktop.yml`, on a change to `desktop/` or `api/web/`): the shell's Rust
+  tests, then `tauri build --bundles nsis --locked` on `windows-latest`. An unsigned `cicada-desktop.exe` and an
+  unsigned per-user installer are kept as artifacts for 14 days; nothing is signed and no release is published.
+  Icons are made on the runner from the Mac app's own art (`tauri icon`). The job then starts the built window against
+  a scratch backend on a synthetic bank (`smoke.py --hold`), captures the screen, and fails if the window exits, never loads `/ui/`, falls outside the work area, or
+  does not come back at a size picked before a relaunch (`desktop/test/window.ps1`).
+- **Not yet in the shell:** Credential Manager for its own needs (it holds no secret today), the readers only an app
+  may run (they post bytes to the backend, as the Mac app's do), signing, and an update channel.
+
+**Built: one file lock for every system (`api/services/oslock.py`).** Every cross-process lock in Cicada is an
+`flock`, and Windows has no `fcntl` module, so nothing that imported it could load. `oslock` is the only module that
+imports it (`test_oslock.py` lints the rest):
+
+| | macOS and Linux | Windows |
+|---|---|---|
+| `oslock.flock` | `fcntl.flock` itself | `LockFileEx` on one byte far past the end of the file. Windows locks are mandatory over the bytes they cover; a byte nobody reads keeps the lock advisory, so a waiter can still read the holder's pid |
+| A second lock call on the same open file | converts the lock | released, then taken: the same result, and it never waits on itself |
+| A blocking wait | in the kernel | polled (2 ms, doubling to 50 ms), so Ctrl-C and a test's timeout still interrupt it |
+| `oslock.open_dir`, to lock a folder (the episode id lock, the page lock, a bank's `.git` for write admission) | the folder's own descriptor | Windows cannot open a folder for this: a file stands in for it, `%LOCALAPPDATA%\Cicada\locks\<hash of the folder's real path>.lock`. Outside every bank, and not under `CICADA_HOME`, so two processes that disagree about `CICADA_HOME` still meet |
+| A holder that dies | the kernel drops its lock | the same |
+
+One difference to know: the Windows stand-in is named by the folder's path, so a folder renamed while it is locked is
+a new lock. A POSIX lock follows the folder.
+
+**Built: a file holds the same bytes on every system (`api/services/winmode.py`).** Files are the truth, evidence is
+a span of its source, and a memory moves between machines, so a page written on Windows must not differ from the same
+page written on a Mac. Left alone it would, three ways. `winmode.install()` removes each for the whole process, on
+Windows only; `api/__init__.py` calls it, so the backend, the CLI and the MCP server are set up before they open a
+file, and a hook (which loads no backend package) gets the same file by path through its sibling `api/hooks/hook_os.py`.
+
+| What Windows does alone | What a Cicada process does |
+|---|---|
+| A text-mode write turns every `\n` into `\r\n` | A file opened for writing in text mode with no `newline` named gets `newline="\n"`. A caller that names one keeps it |
+| Text is read and written in the system's code page | A text-mode `open` with no `encoding` named is UTF-8; the standard streams are UTF-8; every child Python starts with `PYTHONUTF8=1` |
+| `os.open` gives a text-mode descriptor, on which `os.write` itself adds `\r` | `os.open` is binary unless `O_TEXT` is asked for |
+| A pipe to a child decodes in the code page | Not reachable from one place: each `subprocess` call with `text=True` names `encoding="utf-8"` (43 did not), and `test_winmode.py` lints it |
+
+`open`, `io.open` (so `pathlib`, `os.fdopen` and `tempfile`) and `os.open` are wrapped, which reaches libraries in
+the same process too: no code path in a Cicada process writes a CRLF it was not handed. One edge: a file opened to
+read and write at once (`r+`, `w+`) then also reads without folding `\r\n`.
+
+**Built: a bank's repo never converts line ends.** Git for Windows installs `core.autocrlf=true`: a checkout, a reset
+or a stash pop would hand every page back with CRLF. The first time a process holds a bank's writer lock on Windows,
+`git_service.keep_bank_bytes` writes `core.autocrlf=false` and `core.longpaths=true` into that bank's own git config.
+Never the person's global config: their other repos keep their own choice. Not yet covered: a bank cloned by hand
+with plain `git clone` is converted by that clone before Cicada ever holds its lock.
+
+**Built: the file calls Windows lacks (`api/services/osfiles.py`).** `open_nofollow` (POSIX asks the kernel with
+`O_NOFOLLOW`; Windows has no such flag, so a symlink or junction at the path is refused by a check before the open,
+which is weaker than the kernel's and bounded by Windows needing an administrator or developer mode to make a link),
+`make_private` (`fchmod 0600`; Windows keeps no mode bits and a file under the person's profile is already theirs
+alone) and `disk_bytes` (`st_blocks`; Windows reports none, so the file's length).
+
+**Built: child processes (`api/services/osproc.py`).** Cicada starts children it must stop whole (an agent session,
+a device job) and children that must outlive the hook that started them (the capture hook's sender). `osproc` is the
+only module that signals a process or asks for a session (`test_osproc.py` lints the rest); the hooks load it by path
+through `hook_os`.
+
+| | macOS and Linux | Windows |
+|---|---|---|
+| `osproc.group()`, the `Popen` arguments | a new session: the child leads a process group | a new process group with no console window. Either way the child outlives its parent |
+| `osproc.kill_tree(pid)` | `killpg` | `taskkill /T /F`, which follows parent links: a grandchild whose parent already exited is missed |
+| `osproc.alive(pid)` | signal 0 | the process is opened and its exit code read. `os.kill(pid, 0)` is never called there: on Windows it ENDS the process |
+| `osproc.identity(pid)`, to tell a process from a later one with its pid | its command line (`ps`) | its start time and program path |
+| `osproc.mine(stat)`, a key or session file's owner | `st_uid` is this account | always yes: Windows keeps no owner there, and the file is under the person's profile |
+| `osproc.program(path)` | a file with the execute bit | the path, or the path plus the first `PATHEXT` ending that names a file (`claude` finds `claude.cmd`) |
+
+Four things are narrower on Windows, each on purpose:
+
+- **An engine installed as a command script.** A `.cmd` or `.bat` is run by `cmd.exe`, which rereads its arguments as
+  its own language: a line break ends the command, `%NAME%` is replaced, and past a quote an `&` starts another
+  program. `osproc.batch_refusal` refuses such a command line before it starts (exit 126, with the reason); it is
+  never rewritten. A tool that takes the request on standard input or from a file is not affected. One command line
+  is also capped at 30,000 characters there (`cli_engines._ARG_LIMIT`; Windows allows 32,767).
+- **The recall process is not started** (`hook_worker.usable`): it listens on a unix socket, which Python does not
+  have on Windows. The recall hook asks the backend's own route, as it does wherever the socket is missing.
+- **The tailnet node is not started** (`tailnet_node.binary` is None), for the same reason.
+- **No SVG is drawn** (`svg_raster`): the renderer's lock-down is POSIX resource limits, and a file from a site is
+  never drawn without them. A site with only an SVG icon shows no icon.
+
+**Built: git, the bank watcher, the port check and `cicada setup` (W6).**
+- One git command line stays under Windows' 32,767 characters: `git_service.ARG_BYTES_MAX` and `ARGV_BYTES_MAX` are
+  28,000 and 30,000 bytes there, so a long path list goes in a file (`--pathspec-from-file`) or a listing is read in
+  pieces, as on a Mac past its own limit. A UTF-8 byte count is never below the UTF-16 length Windows counts.
+- The bank watcher holds no folder handle there: Windows cannot open a folder that way, and an NTFS file id carries a
+  sequence number that changes when the id is reused, so a bank made again is still told apart.
+- `reach.port_accepts`: Windows refuses a connect to a closed loopback port only after about 2 s of retries, so a
+  timeout there is settled by an exclusive bind on the port (it fails while any program holds it).
+- `cicada setup` runs a connect step only when its argv, joined by `osproc.join`, is what the backend showed: the
+  same quoting on both sides, Windows' own there.
+
+**Built: a bank path is written with forward slashes.** `settle_guard.Mark.rel` and eight importers stored
+`str(path.relative_to(bank))`, which carries a backslash on Windows and then matches nothing git reports;
+`test_osproc.py` lints that form out. The continuity hook's workspace check (`api/hooks/workspace_identity.py`) names
+its hint files by path where a folder cannot be opened as a descriptor, reads git's answer without a selector, and has
+0.4 s instead of 0.1 s, since starting a program takes several times longer there.
+
+**Built: a harness permission rule names a path the way the harness reads it.** Claude Code turns a Windows path into
+POSIX form before it matches a `Read(...)` rule (its permissions guide: "On Windows, paths are normalized to POSIX form
+before matching. `C:\Users\alice` becomes `/c/Users/alice`"), so a rule written with `C:\...` matched nothing and a
+granted folder's denials did not hold. `harness_files.rule_path` writes every rule's path in that form
+(`Read(//c/Users/alice/Notes/**/.env*)`); on a Mac and Linux it is the path as it was. Whether a link stays inside a
+granted folder is judged by the system's own separator.
+
+**The Windows CI jobs (`crucial-windows` and `backend-windows` in `dev-ci.yml`).** `crucial-windows` runs the crucial
+tier on `windows-latest` on every PR and push to dev; `backend-windows` runs the whole suite there on a push to dev, in
+the same six shards as Linux's `backend-shard` (11 to 19 minutes each at `-n 4`). Each runs its tests without the
+files `api/tests/windows-pending.txt` names, and that run must pass. It then runs the pending files apart, and
+`api/tests/_windows_pending.py` fails the job when a pending file has no failing test left, so a line leaves the list
+as soon as its file is green and the list only shrinks. The crucial job judges only a file the tier runs whole
+(`--crucial`): a file listed for a failure outside the tier passes there and is still pending. A line starting with `~`
+names a file that fails on Windows only on some runs, with its measured rate: it is not held to pass, and never asked
+back. A new test file is held to pass on Windows from its first day.
+
+**Built: `install.ps1`, Windows' installer for a source checkout** (`.\install.ps1`, `-DryRun`, `-NoService`,
+`-Uninstall`). It does what install.sh does on a Mac, with Windows' places: the venv by `uv sync`
+(`api\.venv\Scripts\python.exe`, which `agent_wiring.venv_python` also finds), the memory folder as a git repository
+(line ends kept as written), `api\.env`'s missing keys, launchers in `%USERPROFILE%\.cicada\bin` (`cicada.cmd`,
+`cicada-mcp.cmd`, `cicada-hook.cmd`, `cicada-backend.cmd`), Claude Code's MCP entry and hooks (Codex's when `codex` is
+there), and a task that starts the backend on 127.0.0.1 when the person signs in. Its hook command is
+`runtime_layout.hook_command`'s, character for character (`test_install_ps1.py`), since Claude Code runs a hook's
+command in Git Bash on Windows. The Cicada plugin for Claude Code does not run there yet (its MCP server is a shell
+script Windows cannot start): install.ps1 registers Claude Code itself and asks the person to turn the plugin off.
+The plugin's hook script, which Git Bash can run, finds a Windows venv and `cicada-hook.cmd`.
+A command line shown for the person to paste is quoted for their shell (`osproc.quote`/`join`: POSIX quoting, or on
+Windows double quotes only where needed). The Mac and Linux shell tooling (install.sh, install-server.sh, the release
+and signing scripts, the launchd agent) is not tested on Windows: those tests skip there with the reason
+(`_stubs.posix_tooling`).
+
+**Not built yet:** Windows Credential
+Manager for credentials, scrubbing of Windows-shaped paths, and the embedding path (ONNX Runtime on the CPU, as on
+Linux). Python's own 260-character path limit still applies unless Windows' long-path setting is on. Mac-only sources (Messages, Notes, Books, Contacts, the window reader, the
+notch, Caffeinate) stay the Mac's.
 
 ## Decided, not built (G132, ruling 51)
 
@@ -843,8 +1339,8 @@ index and recently opened pages, the rest on open), its writes transactions like
 its Secure-Enclave key; revoking any device rotates the device-group key.
 
 **Open, decided in the build (the G132 row's phase gates):** what happens to a transaction the home rejects while its
-device is offline; how a device gets a TLS certificate for a relay-issued hostname under TLS passthrough; the phone's
-partial-replica scope. **Decided in phase 3a (2026-10-29), built on localhost and not deployed:** the mailbox's bounds
+device is offline; the phone's
+partial-replica scope. **Decided in phase 4 (2026-12-01), built on localhost and not deployed:** a device's certificate for its relay-issued name comes by ACME TLS-ALPN-01 through the relay itself, which stays blind ([`network.md`](network.md), "The connector's public address through the relay"). **Decided in phase 3a (2026-10-29), built on localhost and not deployed:** the mailbox's bounds
 and expiry, the device-group key's distribution at pairing and its rotation on revoke, and the relay's stack — one
 small Python websocket relay with a SQLite mailbox ([`network.md`](network.md), "The relay: built on localhost, not
 deployed"). The relay is not yet wired to the follower or the outbox (phase 3b), so the topology above still runs.

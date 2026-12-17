@@ -158,15 +158,19 @@ def test_a_paused_run_gets_upkeep_only(rig, monkeypatch):
     assert len(rig.calls) == 1, "the upkeep took the missed time's turn"
 
 
-def test_nothing_readable_runs_nothing_and_a_later_capture_does_not_turn_it_into_a_run(rig):
+def test_nothing_readable_runs_the_engine_free_tail_only_and_a_later_capture_does_not_turn_it_into_a_run(rig):
     rig.readable["n"] = 0          # only parked or index-only conversations wait
     _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 18, 3))
     _settle_and_probe(rig)
-    assert rig.calls == []
+    # G245: the polls and the upkeep run (the tail), reading nothing, starting no engine, recording no run
+    assert len(rig.calls) == 1
+    assert rig.calls[0]["tail_only"] is True and rig.calls[0]["engine_free"] is True
+    assert rig.calls[0]["user_triggered"] is False and "drain" not in rig.calls[0]
+    assert "catch_up_for" not in rig.calls[0]
     rig.readable["n"] = 2          # something arrives at 10:00: it waits for tomorrow's 03:00, as on any day
     rig.clock.advance(hours=2)
     _settle_and_probe(rig)
-    assert rig.calls == []
+    assert len(rig.calls) == 1
 
 
 def test_a_running_cycle_is_never_stacked_on(rig):
@@ -333,3 +337,383 @@ def test_a_run_that_starts_while_the_queue_is_counted_is_not_stacked_on(rig, mon
     _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 18, 3))
     _settle_and_probe(rig)
     assert rig.calls == []
+
+
+# --- 2026-11-25: a scheduled run refused before it read is tried again the same night -----------------------------
+#
+# The night this was written for: the machine was slow, the 03:00 job fired 2 min 36 s late, the catch-up took it, and a
+# write still held the bank for the whole wait (`write_admission.WAIT_MAX_S`). Nothing was read, spent or recorded — and
+# both stamps said the night was taken, so nothing tried again.
+
+
+class _Night:
+    """A real git bank with unprocessed conversations, the LLM boundaries faked (`drain_harness`), a writer that can be
+    held on the bank, and the clock the probe reads. Probes are five minutes apart, as the scheduler runs them."""
+
+    def __init__(self, tmp_path, monkeypatch):
+        from drain_harness import episode_ids, install, seed_bank, settings
+
+        from api.services import write_admission
+        from api.services.connections import registry as registry_module
+
+        registry_module.reset_registry()
+        self.state = sleep_cycle.get_sleep_state()
+        self.state.status, self.state.drain, self.state.drain_run = "idle", None, False
+        self.state.cancel_requested, self.state.error = False, None
+        self.memory = seed_bank(tmp_path, episode_ids(3))
+        self.rig = install(monkeypatch)
+        monkeypatch.setattr(write_admission, "WAIT_MAX_S", 0.2)
+        sleep_catch_up.reset_for_tests()
+        self.clock = Clock(_local(2026, 11, 24, 3, 2))
+        monkeypatch.setattr(sleep_catch_up, "_now", self.clock)
+        self.cfg = settings(self.memory, sleep_max_episodes_per_cycle=3)
+        sleep_scheduler.save_schedule(self.memory, DAILY)
+        sleep_catch_up.note_schedule(self.memory, DAILY, now=_local(2026, 11, 1, 12))
+        sleep_catch_up.note_handled(self.memory, now=_local(2026, 11, 23, 3))   # last night ran
+        self.held = None
+
+    def hold_writer(self):
+        import threading
+
+        from api.services import write_admission
+
+        held, release = threading.Event(), threading.Event()
+
+        def writer():
+            with write_admission.shared(self.memory):
+                held.set()
+                release.wait(30)
+
+        thread = threading.Thread(target=writer)
+        thread.start()
+        assert held.wait(10)
+        self.held = (release, thread)
+
+    def release_writer(self):
+        if self.held:
+            self.held[0].set()
+            self.held[1].join(10)
+            self.held = None
+
+    def probe(self):
+        asyncio.run(sleep_catch_up.probe(self.cfg))
+
+    def close(self):
+        from api.services.connections import registry as registry_module
+
+        self.release_writer()
+        self.state.status, self.state.drain, self.state.drain_run, self.state.error = "idle", None, False, None
+        registry_module.reset_registry()
+        sleep_catch_up.reset_for_tests()
+
+
+@pytest.fixture
+def night(tmp_path, monkeypatch):
+    n = _Night(tmp_path, monkeypatch)
+    # Count every attempt the probe makes, read or refused: a `run` wrapper that watches the window's answer.
+    real_run = sleep_cycle.run
+    attempts: list[dict] = []
+
+    async def watched_run(settings, cycle_id, **kw):
+        attempts.append({"at": n.clock.at, **kw})
+        await real_run(settings, cycle_id, **kw)
+
+    monkeypatch.setattr(sleep_cycle, "run", watched_run)
+    n.attempts = attempts
+    yield n
+    n.close()
+
+
+def _first_missed_probe_runs(n):
+    """03:02 fire missed (the machine was busy): the probe notices at 03:05 and runs at 03:10 — into a held bank."""
+    n.clock.at = _local(2026, 11, 24, 3, 5)
+    n.probe()                                  # noticed: the settle
+    n.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    n.probe()                                  # runs, refused at the write window
+
+
+def test_a_night_whose_run_a_writer_refused_is_tried_again_and_reads(night):
+    n = night
+    n.hold_writer()
+    _first_missed_probe_runs(n)
+    assert len(n.attempts) == 1 and n.rig.extract_batches == [], "refused: nothing was read"
+    assert n.state.status == "idle"
+    # Today the stamps (handled_at, last_run_at) would now say the night was taken, and nothing would try again.
+    n.release_writer()
+    n.clock.at = _local(2026, 11, 24, 3, 12)
+    n.probe()
+    assert len(n.attempts) == 1, "not before the first spacing (10 minutes after the refusal)"
+    for _ in range(4):
+        n.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+        n.probe()
+    assert len(n.attempts) == 2, "one more try, through the same settle: one run, not a stack"
+    retry = n.attempts[1]
+    assert retry["user_triggered"] is False, "a retry is a scheduled run (ruling 4)"
+    assert datetime.fromisoformat(retry["catch_up_for"]) == _local(2026, 11, 24, 3, 0), "naming the time it serves"
+    from drain_harness import episode_ids, waiting
+
+    assert n.rig.extract_batches == [episode_ids(3)] and waiting(n.memory) == [], "it read what waited"
+    assert sleep_catch_up.refusal_notice(n.memory) is None and sleep_catch_up._refusal(n.memory) is None, \
+        "a run that read ends the retries"
+    for _ in range(40):                        # the rest of the night: nothing more
+        n.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+        n.probe()
+    assert len(n.attempts) == 2
+
+
+def test_the_tries_are_four_spaced_and_end_in_a_plain_sentence(night):
+    n = night
+    n.hold_writer()                            # the writer never lets go
+    _first_missed_probe_runs(n)
+    first_refusal = n.clock.at
+    for _ in range(60):                        # five hours of probes
+        n.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+        n.probe()
+    times = [a["at"] for a in n.attempts]
+    assert len(times) == sleep_catch_up.MAX_TRIES == 4, "the run and three retries, then it stops"
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    spacing = sleep_catch_up.RETRY_AFTER
+    assert all(g >= s for g, s in zip(gaps, spacing)), f"each try waits out its spacing: {gaps}"
+    assert times[-1] - first_refusal <= sleep_catch_up.RETRY_WINDOW, "one night"
+    assert n.rig.extract_batches == [], "never read past a holder"
+    notice = sleep_catch_up.refusal_notice(n.memory)
+    assert notice is not None and "did not start" in notice and "still writing" in notice
+    assert "tried 4 times" in notice and "next scheduled time" in notice and "start it yourself" in notice
+    assert n.state.error is None, "a refused night is a notice, never the run's error"
+    assert n.state.progress == notice, "the run's own progress line carries the full sentence"
+    from api.routers import sleep as sleep_router
+
+    # A restart forgets the in-memory state; the record does not.
+    wire = sleep_router._remembered_refusal(n.state, SimpleNamespace(memory_path=n.memory))
+    assert wire["detail"] == notice and wire["gave_up"] is True and wire["retry_at"] is None
+    assert wire["tries"] == wire["max_tries"] == 4
+    assert wire["text"] == "Last night's 03:00 run didn't start. It runs again at 03:00."
+    assert len(wire["text"]) <= 90
+
+
+def test_while_tries_remain_the_sentence_says_when_the_next_one_is(night):
+    n = night
+    n.hold_writer()
+    _first_missed_probe_runs(n)
+    notice = sleep_catch_up.refusal_notice(n.memory)
+    assert "something was still writing" in notice and "read nothing" in notice
+    assert f"It will try again after {(n.clock.at + sleep_catch_up.RETRY_AFTER[0]).strftime('%H:%M')} (try 2 of 4)" \
+        in notice
+    assert n.state.error is None, "nothing was read or broken: not an error"
+    assert n.state.progress == notice
+    wire = sleep_catch_up.refusal(n.memory)
+    assert wire["kind"] == "scheduled_run_refused" and wire["detail"] == notice and wire["gave_up"] is False
+    assert wire["text"] == (f"Last night's 03:00 run hasn't started yet. Next try after "
+                            f"{(n.clock.at + sleep_catch_up.RETRY_AFTER[0]).strftime('%H:%M')}.")
+    assert len(wire["text"]) <= 90 and wire["tries"] == 1 and wire["max_tries"] == 4
+    assert datetime.fromisoformat(wire["retry_at"]) == n.clock.at + sleep_catch_up.RETRY_AFTER[0]
+
+
+def test_a_retry_never_stacks_never_reads_over_a_pause_and_never_outlives_the_night(night, monkeypatch):
+    n = night
+    n.hold_writer()
+    _first_missed_probe_runs(n)
+    n.release_writer()
+    # A cycle is running when the retry falls due: it is never stacked on.
+    n.clock.at = _local(2026, 11, 24, 3, 40)
+    n.state.status = "running"
+    n.probe()
+    n.clock.advance(minutes=5)
+    n.probe()
+    assert len(n.attempts) == 1
+    n.state.status = "idle"
+    # A paused run waits for the person: upkeep only, and nothing stays owed afterwards.
+    monkeypatch.setattr(sleep_scheduler, "_paused_for_the_person", lambda mp: True)
+    n.clock.advance(minutes=5)
+    n.probe()
+    n.clock.advance(minutes=5)
+    n.probe()
+    assert [a.get("tail_only") for a in n.attempts[1:]] == [True], "one upkeep run, never a read"
+    assert sleep_catch_up._refusal(n.memory) is None
+    monkeypatch.setattr(sleep_scheduler, "_paused_for_the_person", lambda mp: False)
+    n.clock.advance(minutes=30)
+    n.probe()
+    n.clock.advance(minutes=5)
+    n.probe()
+    assert len(n.attempts) == 2 and n.rig.extract_batches == []
+
+
+def test_a_refusal_past_the_night_is_not_retried(night):
+    n = night
+    n.hold_writer()
+    _first_missed_probe_runs(n)
+    n.release_writer()
+    n.clock.at = n.clock.at + sleep_catch_up.RETRY_WINDOW + timedelta(minutes=1)
+    assert sleep_catch_up.retry_due(n.memory, n.clock.at) is None
+
+
+def test_a_persons_own_run_that_the_window_refused_is_unchanged(night):
+    n = night
+    n.hold_writer()
+    asyncio.run(sleep_cycle.run(n.cfg, "sleep_manual_refused", user_triggered=True, drain=True))
+    assert n.state.error == sleep_cycle.WINDOW_BUSY and n.state.progress == f"Paused: {sleep_cycle.WINDOW_BUSY}"
+    assert sleep_catch_up._refusal(n.memory) is None, "a click is the person's: it is never retried for them"
+    n.release_writer()
+    n.clock.at = _local(2026, 11, 24, 9, 0)
+    assert sleep_catch_up.retry_due(n.memory, n.clock.at) is None
+
+
+def test_a_run_that_started_reading_and_failed_keeps_the_tried_once_rule(night, monkeypatch):
+    n = night
+    from drain_harness import episode_ids
+
+    n.rig.fail_exc = {i: RuntimeError("engine away") for i in episode_ids(3)}
+    n.clock.at = _local(2026, 11, 24, 3, 5)
+    n.probe()
+    n.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    n.probe()
+    assert len(n.attempts) == 1 and len(n.rig.extract_batches) == 1, "it read (and spent): that was its try"
+    assert sleep_catch_up._refusal(n.memory) is None
+    for _ in range(40):
+        n.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+        n.probe()
+    assert len(n.attempts) == 1, "not repeated on every wake"
+
+
+def test_the_on_time_cron_refused_by_a_writer_is_retried_by_the_probe(night):
+    n = night
+    n.hold_writer()
+    n.clock.at = _local(2026, 11, 24, 3, 0)
+    asyncio.run(sleep_scheduler._run_if_idle(n.cfg))      # the cron fires on time into a held bank
+    assert n.rig.extract_batches == [] and sleep_catch_up._refusal(n.memory) is not None
+    n.release_writer()
+    n.clock.at = _local(2026, 11, 24, 3, 11)
+    n.probe()                                             # noticed
+    n.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    n.probe()
+    assert len(n.rig.extract_batches) == 1, "the cron's refused night is read by the probe"
+
+
+def test_a_wait_the_thread_pool_never_starts_is_a_refusal_not_a_hang(tmp_path, monkeypatch):
+    """Where the 22 minutes can go: the wait is bounded from the moment its thread runs, not from the call."""
+    import threading
+
+    from api.services import write_admission
+
+    monkeypatch.setattr(write_admission, "WAIT_MAX_S", 0.05)
+    monkeypatch.setattr(sleep_cycle, "WINDOW_START_SLACK_S", 0.05)
+    gate = threading.Event()
+    monkeypatch.setattr(write_admission, "wait_for_writers", lambda mp, **kw: gate.wait(10) or True)
+    async def timed() -> tuple[bool, float]:
+        t0 = datetime.now()
+        answer = await sleep_cycle._open_window(tmp_path)
+        return answer, (datetime.now() - t0).total_seconds()   # (asyncio.run itself then waits for the thread)
+
+    try:
+        answer, seconds = asyncio.run(timed())
+        assert answer is False and seconds < 2, "bounded in wall-clock terms, answered as a refusal"
+    finally:
+        gate.set()
+        sleep_cycle.get_sleep_state().writing = False
+
+
+def test_the_notice_names_the_run_by_when_it_was_and_never_says_last_night_for_an_old_one(night):
+    n = night
+    n.hold_writer()
+    _first_missed_probe_runs(n)
+    due = _local(2026, 11, 24, 3, 0)
+    cases = [
+        (due + timedelta(hours=5), "Last night's 03:00 run"),
+        (due + timedelta(hours=11), "Last night's 03:00 run"),
+        (due + timedelta(hours=19), "Today's 03:00 run"),
+        (due + timedelta(days=1, hours=5), "Yesterday's 03:00 run"),
+        (due + timedelta(days=3, hours=5), "The Nov 24 03:00 run"),
+    ]
+    for now, lead in cases:
+        wire = sleep_catch_up.refusal(n.memory, now=now)
+        assert wire["text"].startswith(lead + " "), (now, wire["text"])
+        assert len(wire["text"]) <= 90
+
+
+def test_a_run_that_starts_or_a_cleared_record_takes_the_notice_away(night):
+    n = night
+    n.hold_writer()
+    _first_missed_probe_runs(n)
+    assert sleep_catch_up.refusal(n.memory) is not None
+    sleep_catch_up.clear_refused(n.memory)
+    assert sleep_catch_up.refusal(n.memory) is None and sleep_catch_up.refusal_notice(n.memory) is None
+
+
+def test_a_machine_that_slept_during_the_settle_starts_it_over(rig, monkeypatch):
+    """2026-11-30 (G243): a closed laptop wakes for seconds at a time. Two probes may still land close together on
+    the wall clock; if the machine slept in between, the wake will not last and the run must not start in it."""
+    from api.services import machine_state
+
+    slept = {"s": 600.0}
+    monkeypatch.setattr(machine_state, "slept_s", lambda _mark: slept["s"])
+    _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 18, 3))
+    _probe(rig)                                   # noticed
+    rig.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    _probe(rig)                                   # the machine slept in between: the settle starts over
+    assert rig.calls == []
+    slept["s"] = 0.0
+    rig.clock.advance(minutes=sleep_catch_up.PROBE_MINUTES)
+    _probe(rig)                                   # awake for the whole settle: it runs
+    assert len(rig.calls) == 1
+
+
+# --------------------------------------------------------------------------- a run paused while the machine slept
+
+def _paused_offline(rig, *, started_by="schedule"):
+    from api.services import sleep_paused
+
+    sleep_paused.save(rig.memory, {"phase": "paused", "run_id": "d1", "started_by": started_by, "reason": "engine",
+                                   "engine_kind": "offline", "offline_cause": "asleep",
+                                   "paused_at": "2026-10-19T04:16:00+02:00", "paused_at_ts": 0})
+
+
+def _awake_on_power(monkeypatch, *, switch=True, source="ac", route=True):
+    from api.services import keep_awake, machine_power, machine_state
+
+    monkeypatch.setattr(keep_awake, "switch_on", lambda _s: switch)
+    monkeypatch.setattr(machine_power, "read", lambda **_: machine_power.Power(sleeps=True, source=source))
+    monkeypatch.setattr(machine_state, "has_route", lambda: route)
+
+
+def test_a_scheduled_run_paused_while_the_machine_slept_goes_on_with_caffeinate_on_power(rig, monkeypatch):
+    _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 19, 3))   # tonight's time already took its turn
+    _paused_offline(rig)
+    _awake_on_power(monkeypatch)
+    _settle_and_probe(rig)
+    assert len(rig.calls) == 1, "goes on after a steady settle"
+    call = rig.calls[0]
+    assert call["user_triggered"] is False and "catch_up_for" not in call and not call.get("tail_only")
+
+
+@pytest.mark.parametrize("why", ["switch_off", "battery", "no_network", "the_persons_run"])
+def test_it_waits_otherwise(rig, monkeypatch, why):
+    _seed(rig, since=_local(2026, 10, 1, 12), handled=_local(2026, 10, 19, 3))
+    _paused_offline(rig, started_by="user" if why == "the_persons_run" else "schedule")
+    _awake_on_power(monkeypatch, switch=why != "switch_off", source="battery" if why == "battery" else "ac",
+                    route=why != "no_network")
+    _settle_and_probe(rig)
+    assert rig.calls == []
+
+
+def test_the_schedule_replaces_an_offline_pause_as_soon_as_the_network_is_back():
+    import time as _time
+
+    from api.services import sleep_paused
+
+    rec = {"phase": "paused", "started_by": "schedule", "reason": "engine", "engine_kind": "offline",
+           "paused_at_ts": _time.time() - 60}
+    assert not sleep_paused.schedule_may_replace(rec), "an engine pause still waits six hours"
+    assert sleep_paused.schedule_may_replace(rec, network_back=True), "the machine slept: it was not the engine"
+    assert not sleep_paused.schedule_may_replace({**rec, "engine_kind": "transient"}, network_back=True)
+    assert not sleep_paused.schedule_may_replace({**rec, "started_by": "user"}, network_back=True)
+
+
+def test_the_paused_block_says_whether_the_network_is_back(tmp_path, monkeypatch):
+    from api.services import machine_state, sleep_paused
+
+    monkeypatch.setattr(machine_state, "has_route", lambda: True)
+    rec = {"phase": "paused", "run_id": "d1", "started_by": "user", "reason": "engine", "engine_kind": "offline",
+           "offline_cause": "asleep"}
+    wire = sleep_paused.to_wire(rec, tmp_path)
+    assert wire["network_back"] is True and wire["resumes_by_itself"] is False, "a person's run waits for them"
+    assert "network_back" not in sleep_paused.to_wire({**rec, "engine_kind": "transient"}, tmp_path)

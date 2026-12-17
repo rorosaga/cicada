@@ -23,4 +23,9 @@ enum AppPasteboard {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
     }
+
+    /// The clipboard's text, if it holds any — read only on the person's own click (a Paste button).
+    static func string() -> String? {
+        board.string(forType: .string)
+    }
 }

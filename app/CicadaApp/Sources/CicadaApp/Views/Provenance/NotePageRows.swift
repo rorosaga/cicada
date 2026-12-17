@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// ROR-15, G161 — an Apple Note on a quiet page, read-only (DR-18: SF, every word through the quote face; DR-31: inside
 /// the Reader). One row per line, each `.id` the `ReaderBlock` landing and the rotors address. Spans are `CitedSpan.marks`,
@@ -14,7 +15,8 @@ extension NoteDocument {
     /// The page's rows and the blocks landing reads, with the washes each span gives each line. A note whose first line
     /// is the header's title leaves it to the header, unless a span lies on it.
     func rows(doc: EpisodeText, turn: Int, focus: Range<Int>?, focusStyle: ReaderWash.Style,
-              others: [Range<Int>]) -> [NotePageRow] {
+              others: [Range<Int>], changed: [Range<Int>] = []) -> [NotePageRow] {
+        let stretches = ReaderChanges.minus(changed, cutting: others + [focus].compactMap { $0 })
         var rows: [NotePageRow] = []
         var at = 0
         for (n, block) in blocks.enumerated() {
@@ -22,6 +24,9 @@ extension NoteDocument {
             if let focus { washes += ranges(of: focus, in: block).map { ReaderWash(range: $0, style: focusStyle) } }
             for other in others where other != focus {
                 washes += ranges(of: other, in: block).map { ReaderWash(range: $0, style: .other) }
+            }
+            for stretch in stretches {
+                washes += ranges(of: stretch, in: block).map { ReaderWash(range: $0, style: .changed) }
             }
             washes.sort { $0.range.lowerBound < $1.range.lowerBound }
             at = block.map.first { $0 >= 0 } ?? at
@@ -37,9 +42,9 @@ extension NoteDocument {
 enum NoteText {
     /// A stretch of a line as one string: the note's own styles, then the span's marks over them.
     static func attributed(_ block: NoteDocument.Block, range: Range<Int>, washes: [ReaderWash],
-                           reveal: Double) -> AttributedString {
+                           reveal: Double, plain: Color? = nil) -> AttributedString {
         var out = AttributedString()
-        func rank(_ s: ReaderWash.Style) -> Int { s == .other ? 1 : 0 }
+        func rank(_ s: ReaderWash.Style) -> Int { s.rank }
         let ordered = washes.sorted { ($0.range.lowerBound, rank($0.style)) < ($1.range.lowerBound, rank($1.style)) }
         for run in block.runs {
             let lo = max(run.range.lowerBound, range.lowerBound), hi = min(run.range.upperBound, range.upperBound)
@@ -52,6 +57,7 @@ enum NoteText {
                 var words = AttributedString(String(view))
                 words.mergeAttributes(attributes(run))
                 words.mergeAttributes(CitedSpan.marks(mark, reveal: reveal))
+                if mark == .plain, let plain { words.swiftUI.foregroundColor = plain }
                 out.append(words)
                 cursor = end
             }
@@ -62,6 +68,8 @@ enum NoteText {
                 case .focus: .current
                 case .other: .other
                 case .mention: .mention
+                case .found: .found
+                case .changed: .changed
                 }
                 piece(min(wash.range.upperBound, hi), mark)
             }
@@ -136,6 +144,7 @@ struct NotePageRows: View {
 private struct NoteLine: View {
     let row: NotePageRow
     let reveal: Double
+    @Environment(\.readTextFaded) private var readFaded
 
     private var block: NoteDocument.Block { row.block }
     private var washes: [ReaderWash] { row.reader.washes }
@@ -173,7 +182,8 @@ private struct NoteLine: View {
     private static let gutter: CGFloat = 20
 
     private func line(font: Font = CicadaTheme.quoteFont, spacing: CGFloat = CicadaTheme.quoteLineSpacing) -> some View {
-        Text(NoteText.attributed(block, range: 0..<block.scalars.count, washes: washes, reveal: reveal))
+        Text(NoteText.attributed(block, range: 0..<block.scalars.count, washes: washes, reveal: reveal,
+                                 plain: readFaded ? CitedSpan.readInk : nil))
             .font(font)
             .lineSpacing(spacing)
             .foregroundStyle(CicadaTheme.textPrimary)
@@ -203,6 +213,7 @@ private struct NoteTable: View {
     let grid: [[Range<Int>]]
     let washes: [ReaderWash]
     let reveal: Double
+    @Environment(\.readTextFaded) private var readFaded
 
     var body: some View {
         let columns = grid.map(\.count).max() ?? 0
@@ -219,7 +230,8 @@ private struct NoteTable: View {
     }
 
     private func cell(_ range: Range<Int>) -> some View {
-        Text(NoteText.attributed(block, range: range, washes: washes, reveal: reveal))
+        Text(NoteText.attributed(block, range: range, washes: washes, reveal: reveal,
+                                 plain: readFaded ? CitedSpan.readInk : nil))
             .font(CicadaTheme.quoteFont(size: 14))
             .foregroundStyle(CicadaTheme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Projects v2 (owner 2026-10-19) — what the Projects list and a project's summary show, pure, on the demo's real wire
 /// at T = 2026-09-23, plus synthetic rows for a Past the demo is too small to page.

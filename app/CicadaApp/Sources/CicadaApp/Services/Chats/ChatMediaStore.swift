@@ -231,7 +231,7 @@ final class ChatMediaPreview: NSObject, QLPreviewPanelDataSource {
         if panel.isVisible {
             panel.reloadData()
         } else {
-            panel.makeKeyAndOrderFront(nil)
+            AppScreen.makeKeyAndOrderFront(panel)
         }
     }
 

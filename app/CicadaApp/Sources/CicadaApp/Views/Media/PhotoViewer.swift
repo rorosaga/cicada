@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// ROR-117 / ROR-131 — a photo in the viewer sheet and in the lightbox (one zoomable surface, not two). Fit to the
 /// pane; pinch, the buttons, a double click or the keys (+ − 0) zoom, and a zoomed photo scrolls. The zoom reads as a
@@ -47,7 +48,7 @@ struct PhotoViewer: View {
         HStack(spacing: CicadaTheme.spacingXS) {
             Text(Self.percent(zoom))
                 .font(CicadaTheme.metaFont)
-                .foregroundStyle(onDark ? Color.white.opacity(0.8) : CicadaTheme.textTertiary)
+                .foregroundStyle(onDark ? CicadaTheme.OverMedia.ink.opacity(0.8) : CicadaTheme.textTertiary)
                 .monospacedDigit()
                 .padding(.trailing, CicadaTheme.spacingXS)
             button("arrow.down.right.and.arrow.up.left", Copy.mediaFit, enabled: zoom > 1) { set(1) }
@@ -63,7 +64,7 @@ struct PhotoViewer: View {
             Button(action: action) {
                 Image(systemName: symbol)
                     .font(CicadaTheme.icon(.list))
-                    .foregroundStyle(Color.white.opacity(enabled ? 0.9 : 0.35))
+                    .foregroundStyle(CicadaTheme.OverMedia.ink.opacity(enabled ? 0.9 : 0.35))
                     .frame(width: CicadaTheme.scaled(28), height: CicadaTheme.scaled(28))
                     .contentShape(Rectangle())
             }

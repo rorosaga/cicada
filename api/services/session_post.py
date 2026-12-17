@@ -2,7 +2,7 @@
 
 The transcript rail, amended: a Claude Code or Codex session is read **on the machine it lives on, by Cicada's own
 extractor** (``transcript_extract``), and only what the extractor keeps crosses the wire — scrubbed, code stripped,
-capped (16k for the first person message, 2k for every other turn, the session cap with its head, tail and marker).
+capped (16k a turn, ruling 100; the session cap with its head, tail and marker).
 The server never opens a path a remote client names; it re-checks what arrived (:func:`from_wire`) and writes it with
 the same writer, under the same locks, as a session it read itself (``transcript_capture.capture_posted``), so ids are
 minted on the server and one session stays one episode (G104).
@@ -88,15 +88,6 @@ def read_local(harness: str, session_id: str, transcript_path: str,
                 yield raw.decode("utf-8", "replace")
         conv = extract(harness, lines(), keep_assistant=True, host=host)   # G228: the hook-named host only
     return to_wire(conv), read_bytes
-
-
-def current_size(transcript_path: str | None, fallback: int) -> int:
-    """The transcript's size now (a resend after an outage says how far the file has grown since its read, so the
-    server can tell a stale snapshot from a file that was replaced); ``fallback`` when it is gone."""
-    try:
-        return Path(transcript_path or "").stat().st_size
-    except (OSError, ValueError):
-        return fallback
 
 
 # --- the server's half ---------------------------------------------------------------------------------------------

@@ -53,12 +53,13 @@ exec "$CICADA_PYTHON" "$CICADA_BACKEND_DIR/app/mcp/server.py" "$@"
 EOF
 cat > "$BIN/cicada-hook" <<'EOF'
 #!/bin/sh
-# cicada-hook capture|recall|registry|cursor|cursor_registry [args] — local hooks and
-# the hook registry the app runs to install them.
+# cicada-hook capture|recall|source-edit|registry|cursor|cursor_registry|antigravity_plugin [args] — local hooks and
+# the hook registry the app runs to install them. `source-edit` is api/hooks/source_edit.py (G244).
 . "$(dirname "$0")/cicada-env"
 case "$1" in
-  capture|recall|registry|cursor|cursor_registry) name="$1"; shift ;;
-  *) echo "usage: cicada-hook capture|recall|registry|cursor|cursor_registry [args]" >&2; exit 2 ;;
+  capture|recall|registry|cursor|cursor_registry|antigravity_plugin) name="$1"; shift ;;
+  source-edit) name=source_edit; shift ;;
+  *) echo "usage: cicada-hook capture|recall|source-edit|registry|cursor|cursor_registry|antigravity_plugin [args]" >&2; exit 2 ;;
 esac
 exec "$CICADA_PYTHON" "$CICADA_BACKEND_DIR/app/api/hooks/$name.py" "$@"
 EOF
@@ -76,5 +77,12 @@ cat > "$BIN/cicada" <<'EOF'
 . "$(dirname "$0")/cicada-env"
 exec "$CICADA_PYTHON" -P -m api.cli "$@"
 EOF
-chmod 755 "$BIN"/{git,cicada-backend,cicada-mcp,cicada-hook,cicada-python,cicada}
+cat > "$BIN/cicada-agent-browser" <<'EOF'
+#!/bin/sh
+# cicada-agent-browser [url] | --status — the Chrome kept only for agents (ROR-162): starts it if it is not running,
+# opens url in it, prints its address. Run by an agent's shell or the app's click, never by the backend.
+. "$(dirname "$0")/cicada-env"
+exec "$CICADA_PYTHON" "$CICADA_BACKEND_DIR/app/api/hooks/agent_browser.py" "$@"
+EOF
+chmod 755 "$BIN"/{git,cicada-backend,cicada-mcp,cicada-hook,cicada-python,cicada,cicada-agent-browser}
 chmod 644 "$BIN/cicada-env"

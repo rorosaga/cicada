@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-10-14 (G61) — "Where this comes from": the wire (`GET /entities/{id}/sources/overview`, pinned by the
 /// backend's own `api/tests/fixtures/page_sources_overview.json`), its words, the way back from a belief to its
@@ -43,6 +44,7 @@ final class PageSourcesTests: XCTestCase {
         XCTAssertEqual(o.conversations.apps.first?.harness, "claude-code")
         XCTAssertEqual([o.factsTotal, o.factsWithSource], [7, 6])
         XCTAssertEqual(o.lastChecked, "2026-10-05")
+        XCTAssertEqual(o.decisions, [], "the pinned page has no decision: the card draws nothing new")
     }
 
     func testAnOlderPayloadDecodesAsEmptyNeverAsAFailure() throws {
@@ -52,6 +54,8 @@ final class PageSourcesTests: XCTestCase {
         XCTAssertEqual(o.sources.first?.facts, [])
         XCTAssertEqual(o.links, [])
         XCTAssertEqual(o.conversations.total, 0)
+        XCTAssertEqual(o.decisions, [])
+        XCTAssertFalse(PageDecisionWords.shows(o))
     }
 
     // MARK: Words

@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 
@@ -36,6 +37,8 @@ def _hook(name):
 
 
 CAPTURE, RECALL = _hook("capture"), _hook("recall")
+#: What a real hook always has and these runs keep: where git is (Windows finds it only on PATH) and the system folder.
+_SYSTEM = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ}
 
 
 @pytest.fixture
@@ -103,7 +106,7 @@ def _stop(env, harness, session, turns, **kw):
     with redirect_stdout(out):
         CAPTURE.main(["--harness", harness], stdin=io.StringIO(json.dumps({"session_id": session,
                      "transcript_path": str(path), "cwd": CWD, "hook_event_name": "Stop"})),
-                     environ={"CICADA_HOME": str(env["home"]), "CICADA_PORT": "49178"}, post=post,
+                     environ={"CICADA_HOME": str(env["home"]), "CICADA_PORT": "49178", **_SYSTEM}, post=post,
                      token_path=env["token"])
     assert out.getvalue() == "" and result["episodeId"]
     return result
@@ -121,7 +124,7 @@ def _start(env, harness, *, prompt=None, session=B):
     if prompt is not None:
         payload.update(hook_event_name="UserPromptSubmit", prompt=prompt)
     RECALL.main(["--harness", harness], stdin=io.StringIO(json.dumps(payload)), stdout=out,
-                environ={"CICADA_HOME": str(env["home"]), "CICADA_PORT": "49178"}, post=post,
+                environ={"CICADA_HOME": str(env["home"]), "CICADA_PORT": "49178", **_SYSTEM}, post=post,
                 token_path=env["token"])
     return json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"] if out.getvalue() else ""
 

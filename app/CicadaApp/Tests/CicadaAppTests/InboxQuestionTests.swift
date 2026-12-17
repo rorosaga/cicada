@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G60 — the question object on the wire, and the resolve mutation carrying
 /// `optionKey` / `remindDays` through to the API.

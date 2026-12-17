@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G229 — under the machines strip, the sync each machine's app does after it was closed: one quiet line per machine
 /// syncing ("Syncing Messages and Notes — 14 new conversations so far. 9 conversations came in while you were away.")
@@ -15,7 +16,7 @@ struct AwaySyncLines: View {
 
     var body: some View {
         if !entries.isEmpty {
-            VStack(alignment: .center, spacing: CicadaTheme.spacingXS) {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
                     line(entry.name, entry.catchUp)
                     ForEach(AwaySyncWords.failures(entry.catchUp), id: \.channel) { failure in
@@ -23,7 +24,8 @@ struct AwaySyncLines: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity)
+            // 2026-12-01: on the page's leading edge like every other line of the column, never centred alone.
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -37,7 +39,7 @@ struct AwaySyncLines: View {
                 .font(CicadaTheme.captionFont)
                 .monospacedDigit()
                 .foregroundStyle(CicadaTheme.textSecondary)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
         }
         .accessibilityElement(children: .combine)
     }
@@ -47,7 +49,7 @@ struct AwaySyncLines: View {
             (Text(failure.lead).foregroundStyle(CicadaTheme.warning)
              + Text(verbatim: failure.fix.map { " " + $0 } ?? "").foregroundStyle(CicadaTheme.textSecondary))
                 .font(CicadaTheme.captionFont)
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentShape(Rectangle())
         }

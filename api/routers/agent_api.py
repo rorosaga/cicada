@@ -38,8 +38,9 @@ def _json(status: int, body: dict, headers: dict | None = None) -> JSONResponse:
 
 
 def _bearer(request: Request) -> str:
-    value = (request.headers.get("authorization") or "").strip()
-    return value[7:].strip() if value.lower().startswith("bearer ") else ""
+    from api.services import auth
+
+    return auth.bearer_token(request.headers.get("authorization"))
 
 
 def _connector_or_refusal(request: Request):
@@ -49,14 +50,14 @@ def _connector_or_refusal(request: Request):
     connector, reason = store.ConnectorStore().verify_agent(_bearer(request))
     if reason != "ok":
         if not LIMITS.allow_failed_auth():
-            return None, _json(429, agent_api.envelope("Too many requests — slow down.", is_error=True,
+            return None, _json(429, agent_api.envelope("Too many requests, slow down.", is_error=True,
                                                        code="rate_limited"), {"Retry-After": "60"})
         text = _REASONS.get(reason, _REASONS["unknown"]).replace("connector", "agent")
         return None, _json(401, agent_api.envelope(f"Not allowed: {text}.", is_error=True, code="invalid_token"),
                            {"WWW-Authenticate": 'Bearer realm="cicada"'})
     wait = LIMITS.allow(connector.id)
     if wait is not None:
-        return None, _json(429, agent_api.envelope("Too many requests — slow down.", is_error=True,
+        return None, _json(429, agent_api.envelope("Too many requests, slow down.", is_error=True,
                                                    code="rate_limited"),
                            {"Retry-After": str(max(1, math.ceil(wait)))})
     return connector, None

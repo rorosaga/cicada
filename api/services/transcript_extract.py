@@ -18,7 +18,7 @@ The RULING (G105, 2026-09-03) is implemented literally:
 * from (b)'s lines, exactly two more facts and nothing else of them (round 4
   D1, C1): the model id and the reasoning effort — Claude Code's
   ``message.model`` and top-level ``effort``, Codex's ``turn_context.payload.model``
-  and ``.effort`` — cleaned by ``agent_turns`` (unknown values dropped) and
+  and ``.effort``, Antigravity's step ``model`` — cleaned by ``agent_turns`` (unknown values dropped) and
   carried on the agent turn only;
 * on what survives: fenced code stripped, secrets scrubbed, a per-turn cap
   and a session cap (R6) that keeps the head and the tail and drops the
@@ -56,12 +56,15 @@ from api.services.evidence import REPLY_GAP_LINE
 from api.services.episode_scrub import REDACTED, scrub as _scrub  # R-LS6: one rule set
 from api.services.agent_turns import clean_effort, clean_model  # round 4 C1: one vocabulary
 
-HARNESSES = ("claude-code", "codex")
+HARNESSES = ("claude-code", "codex", "antigravity")
 
-#: Later person turns keep their head; final replies keep head + tail plus a
-#: recorded gap, all within 2k. The first eligible person message gets 16k
-#: after the same scrub, inside the unchanged whole-session cap (G110 A2).
-TURN_CAP_CHARS = 2000
+#: Every turn keeps up to 16k after the scrub: a person turn its head, a final
+#: reply its head + tail plus a recorded gap (G110 A2). Until 2026-12-04 only the
+#: first person message had 16k and every other turn 2k; measured on 234 real
+#: sessions, the 2k cap left 12% of the distinctive facts of even a small
+#: session (names, numbers, ids, paths) only in the text it dropped, and a 16k
+#: cap leaves 0.0% (ruling 100).
+TURN_CAP_CHARS = 16_000
 FIRST_USER_CAP_CHARS = 16_000
 #: The session cap (R6), in characters of kept turn text. Under it every turn
 #: is kept. Over it (G110 gate B2, ruling 2026-10-07) the first
@@ -70,8 +73,13 @@ FIRST_USER_CAP_CHARS = 16_000
 #: and the rest is the TAIL: the latest turns, starting on a multiple of
 #: ``TAIL_BLOCK_TURNS`` so the tail advances in blocks of whole turns rather
 #: than on every Stop. The middle is dropped, counted, and marked in the body
-#: (``evidence.gap_line``). At the default that is a 60k head and a 40k tail.
-SESSION_CAP_CHARS = 100_000
+#: (``evidence.gap_line``). At the default that is a 600k head and a 400k tail.
+#: Ruling 100 (2026-12-04, amends ruling 20 B): the cap was 100k, and 20 of 234
+#: sessions lost their middle before Sleep could read it (68% of the facts of a
+#: session over 250k); at 1M every measured session is kept whole (the largest
+#: was 566k) and Sleep consolidates all of it, a long session's new turns read
+#: as revisions (G104). The cap is now a ceiling against a runaway, not a budget.
+SESSION_CAP_CHARS = 1_000_000
 HEAD_SHARE = (3, 5)
 TAIL_BLOCK_TURNS = 10
 
@@ -91,6 +99,40 @@ CODEX_HARNESS_TAGS = frozenset({
     "apps_instructions", "skills_instructions", "plugins_instructions",
     "turn_aborted", "collaboration_mode",
 })
+
+# G118 slice 3 (trigger traces): which person turn began the agent turn a Cicada tool call was made in. A harness
+# message that opens a turn with nobody asking (a background task finishing) says so; a slash command is the person
+# asking in a line the episode does not keep. Any other dropped message (a reminder, a skill's text) leaves the turn's
+# asker as it was. Names, ids and enums only: the words stay where the body already keeps them.
+UNASKED_TAGS = frozenset({"task-notification"})
+COMMAND_TAGS = frozenset({"command-name", "command-message", "command-args"})
+#: A Cicada tool as a harness names it: ``cicada_write_claim`` bare, or behind an MCP server prefix
+#: (``mcp__cicada__cicada_write_claim``, ``mcp__plugin_cicada_cicada__cicada_write_claim``).
+_CICADA_TOOL_RE = re.compile(r"(?:\A|__)(cicada(?:_[a-z0-9]+){1,8})\Z")
+#: A harness's own id for one tool call (Claude Code's ``toolu_…``): what the MCP seam receives as
+#: ``_meta["claudecode/toolUseId"]`` (``write_trace.call_id_from_meta``).
+CALL_ID_RE = re.compile(r"\A[A-Za-z0-9_-]{8,80}\Z")
+#: At most this many traced calls per session, the newest kept.
+CALLS_CAP = 400
+
+
+def cicada_tool(name: str) -> str | None:
+    """``cicada_write_claim`` for any spelling of a Cicada tool's name, else None."""
+    m = _CICADA_TOOL_RE.search(str(name or ""))
+    return m.group(1) if m else None
+
+
+@dataclass
+class Call:
+    """One Cicada tool call in a transcript: its id, the tool, and what began the turn it was made in. ``turn`` is the
+    kept person turn (by identity, so the session cap's window can drop it); ``by`` is ``chat_marks.origin_of``'s
+    ``typed`` | ``headless`` | ``peer`` for a kept prompt, ``command`` for a slash command, ``none`` when no one asked,
+    ``unknown`` before any message."""
+    call: str
+    tool: str
+    turn: "Turn | None"
+    by: str
+
 
 # G228: what T3 Code writes into a harness's turns (its source, commit 3748c5c2, 2026-10-29). A provider switch, a
 # portable restart or a fork the provider cannot resume natively starts a NEW harness session whose first message
@@ -162,6 +204,9 @@ _OPEN_FENCE_RE = re.compile(r"```.*\Z", re.DOTALL)
 # always contains this; an attachment / file-history-snapshot line usually
 # does not, and those are the bulk of a large transcript.
 _CLAUDE_PREFILTER = re.compile(r'"type"\s*:\s*"(?:user|assistant)"')
+#: G264: the record Claude Code writes when a session is named (`claude -n <name>`, `/rename`); the last one holds.
+_CLAUDE_TITLE = re.compile(r'"type"\s*:\s*"custom-title"')
+SESSION_NAME_MAX = 120
 
 @dataclass
 class Turn:
@@ -200,6 +245,14 @@ class Conversation:
     last_seen_at: str | None = None
     # G110 gate B2: the dropped middle, when the session cap was hit.
     gap: Gap | None = None
+    # G253 (ruling 92, `chat_marks`): who is talking, as counts and salted hashes, never words.
+    prompt_sources: dict = field(default_factory=dict)
+    prompt_marks: list = field(default_factory=list)
+    sent_marks: list = field(default_factory=list)
+    # G118 slice 3: every Cicada tool call seen, oldest first (``Call``); ids and enums, never words.
+    calls: list = field(default_factory=list)
+    # G264: the name the session was given (Claude Code's `-n` / `/rename`), an agent's own label: never a page.
+    session_name: str | None = None
 
 
 # --- cleaning ----------------------------------------------------------------
@@ -270,6 +323,18 @@ class _Builder:
         # (counted, never removed here — the person's words are kept).
         self.note_like_turns = 0
         self.gap: Gap | None = None
+        # G253 (`chat_marks`): each kept person turn's origin, a mark of each typed one, and a mark of each long text
+        # the agent passed to a tool. Hashed as read; the words are never held.
+        from api.services import chat_marks
+
+        self.session_name: str | None = None   # G264: set by a harness that records one
+        self.salt = chat_marks._salt(create=False)   # made by the capture that writes (`transcript_capture`)
+        self.prompt_sources: Counter = Counter()
+        self.prompt_marks: list[str] = []
+        self.sent_marks: dict[str, None] = {}
+        # G118 slice 3: what began the agent turn now running, and the Cicada calls made in it.
+        self.asked: tuple[Turn | None, str] = (None, "unknown")
+        self.calls: list[Call] = []
 
     # -- counting -------------------------------------------------------------
     def count_block(self, kind: str, n: int = 1) -> None:
@@ -279,9 +344,52 @@ class _Builder:
         self.dropped_messages[kind] += n
 
     # -- turns ------------------------------------------------------------------
-    def user(self, text: str, ts: str | None) -> None:
+    def user(self, text: str, ts: str | None, origin: str | None = None) -> None:
         self.boundary()
+        kept_before = len(self.turns)
         self._add("user", text, ts)
+        if len(self.turns) > kept_before:
+            self.asked = (self.turns[-1], origin or "typed")
+        if origin and len(self.turns) > kept_before:
+            from api.services import chat_marks
+
+            self.prompt_sources[origin] += 1
+            if origin == "typed" and len(self.prompt_marks) < chat_marks.PROMPT_CAP:
+                if (m := chat_marks.mark(text, self.salt)) is not None:
+                    self.prompt_marks.append(m)
+
+    def unkept(self, tags: set[str]) -> None:
+        """G118 slice 3: a person-role message that keeps no turn, by the harness tags it opened with: a background
+        task's notice starts a turn nobody asked for, a slash command is the person asking; anything else (a reminder,
+        a skill's expanded text) leaves the asker as it was."""
+        if tags & COMMAND_TAGS:
+            self.asked = (None, "command")
+        elif tags & UNASKED_TAGS:
+            self.asked = (None, "none")
+
+    def called(self, name: str, call_id) -> None:
+        """G118 slice 3: a tool call; a Cicada one with a well-formed id is remembered with what began its turn."""
+        tool = cicada_tool(name)
+        call = str(call_id or "")
+        if tool is None or not CALL_ID_RE.match(call):
+            return
+        turn, by = self.asked
+        self.calls.append(Call(call=call, tool=tool, turn=turn, by=by))
+        if len(self.calls) > CALLS_CAP:
+            del self.calls[0]
+
+    def sent(self, tool: str, payload) -> None:
+        """G253: the agent passed ``payload`` to ``tool``: keep only the marks of its long texts, newest last."""
+        from api.services import chat_marks
+
+        if self.salt is None:
+            return
+        for text in chat_marks.sent_texts(tool, payload):
+            if (m := chat_marks.mark(text, self.salt)) is not None:
+                self.sent_marks.pop(m, None)
+                self.sent_marks[m] = None
+        while len(self.sent_marks) > chat_marks.SENT_CAP:
+            self.sent_marks.pop(next(iter(self.sent_marks)))
 
     def assistant_text(self, text: str, ts: str | None, model=None, effort=None) -> None:
         if text and text.strip():
@@ -399,6 +507,11 @@ class _Builder:
             turns=self.turns,
             last_seen_at=self.last_seen_at,
             gap=self.gap,
+            prompt_sources=dict(self.prompt_sources),
+            prompt_marks=list(self.prompt_marks),
+            sent_marks=list(self.sent_marks),
+            calls=list(self.calls),
+            session_name=self.session_name,
             summary={
                 "kept": {"user": self.kept["user"], "assistant": self.kept["assistant"]},
                 "dropped_blocks": dict(self.dropped_blocks),
@@ -449,6 +562,9 @@ def extract_claude_code(
         if not raw:
             continue
         if not _CLAUDE_PREFILTER.search(raw):
+            if _CLAUDE_TITLE.search(raw) and isinstance(obj := _parse(raw, b), dict) and obj.get("type") == "custom-title":
+                name, _ = scrub_secrets(" ".join(str(obj.get("customTitle") or "").split())[:SESSION_NAME_MAX])
+                b.session_name = name or None   # a rename to nothing clears it
             b.count_msg("other_type")
             continue
         obj = _parse(raw, b)
@@ -486,19 +602,24 @@ def extract_claude_code(
                     b.count_block(k, n)
             kept: list[str] = []
             tagged = 0
+            tags: set[str] = set()
             for bk in blocks:
                 if bk.get("type") != "text":
                     continue
                 text = _SYSTEM_REMINDER_RE.sub("", str(bk.get("text") or ""))
-                if _first_tag(text) in CLAUDE_HARNESS_TAGS:
+                if (tag := _first_tag(text)) in CLAUDE_HARNESS_TAGS:
                     tagged += 1
+                    tags.add(tag)
                     continue
                 if text.strip():
                     kept.append(text)
             if not kept:
                 b.count_msg("harness_tag" if tagged else "empty")
+                b.unkept(tags)
                 continue
-            b.user("\n".join(kept), ts)
+            from api.services import chat_marks
+
+            b.user("\n".join(kept), ts, origin=chat_marks.origin_of(obj))
         else:
             if obj.get("isApiErrorMessage"):
                 b.count_msg("api_error")
@@ -516,6 +637,9 @@ def extract_claude_code(
                     b.assistant_text(str(bk.get("text") or ""), ts, model, effort)
                 elif k == "tool_use":
                     b.count_block("tool_use")
+                    # G253 (ruling 92): what the agent passed on, hashed at once (`chat_marks`); never kept as words.
+                    b.sent(str(bk.get("name") or ""), bk.get("input"))
+                    b.called(str(bk.get("name") or ""), bk.get("id"))
                     b.assistant_tool_call()
                 elif k in ("thinking", "redacted_thinking"):
                     b.count_block("thinking")
@@ -607,6 +731,86 @@ def extract_codex(
     return b.finish(session_id, cwd)
 
 
+# --- Antigravity ---------------------------------------------------------------
+
+#: The person's words inside an Antigravity ``USER_INPUT`` step: the agent wraps them in ``<USER_REQUEST>`` and adds
+#: its own blocks after (the local time, a settings change) — verified on agy 1.5.18, 2026-11-30.
+_AGY_REQUEST_RE = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.DOTALL)
+#: Steps that are the agent talking to itself or the harness talking to the model, never a turn and never a tool call:
+#: a hook's injected note (``SYSTEM_MESSAGE``, so Cicada's own note is never captured back, G110 gate C) among them.
+AGY_HARNESS_STEPS = frozenset({
+    "SYSTEM_MESSAGE", "EPHEMERAL_MESSAGE", "CONVERSATION_HISTORY", "CHECKPOINT", "KI_INSERTION", "DIRECTORY_RULES",
+    "KNOWLEDGE_ARTIFACTS", "RETRIEVE_MEMORY", "MEMORY", "ERROR_MESSAGE", "TASK_BOUNDARY", "DUMMY",
+})
+
+
+def _agy_request(content: str) -> str | None:
+    """What the person typed, from one ``USER_INPUT`` step: the ``<USER_REQUEST>`` blocks, joined. A step without one
+    is kept whole only when it opens with no tag at all (an older shape); one that opens with another tag is the
+    harness's, never the person's (losing a harness block is fine, inventing a person's words is not)."""
+    found = [m.strip() for m in _AGY_REQUEST_RE.findall(content)]
+    if found:
+        return "\n\n".join(t for t in found if t)
+    return content if _first_tag(content) is None else None
+
+
+def extract_antigravity(
+    lines: Iterable[str],
+    *,
+    keep_assistant: bool = True,
+    turn_cap: int | None = None,
+    session_cap: int | None = None,
+    tail_block: int | None = None,
+    host: str | None = None,
+) -> Conversation:
+    """One Antigravity conversation log (``brain/<id>/.system_generated/logs/transcript*.jsonl``, one step a line) →
+    the same conversation shape.
+
+    A step is ``{step_index, source, type, status, created_at, content}``, plus ``model`` and token counts on a model
+    step. ``USER_INPUT`` from ``USER_EXPLICIT`` is the person (its ``<USER_REQUEST>`` only); ``PLANNER_RESPONSE`` from
+    ``MODEL`` is the agent speaking, narration when it carries ``tool_calls``; every other step type the agent takes is a tool call (a command, a file view or
+    edit, a browser step, a sub-agent), which makes what it said before it narration (R4). The harness's own steps
+    (:data:`AGY_HARNESS_STEPS`) are counted and never a boundary. A ``USER_INPUT`` from any other source — a hook's
+    injected user message — is not the person speaking and is counted as a harness step."""
+    b = _Builder("antigravity", keep_assistant=keep_assistant, turn_cap=turn_cap or TURN_CAP_CHARS,
+                 session_cap=session_cap or SESSION_CAP_CHARS,  # read per call, so a test can pin a small cap
+                 tail_block=tail_block or TAIL_BLOCK_TURNS,
+                 first_cap=FIRST_USER_CAP_CHARS if turn_cap is None else (turn_cap or TURN_CAP_CHARS), host=host)
+    for raw in lines:
+        raw = raw.strip()
+        if not raw:
+            continue
+        obj = _parse(raw, b)
+        if obj is None:
+            continue
+        typ = str(obj.get("type") or "")
+        source = str(obj.get("source") or "")
+        content = obj.get("content") if isinstance(obj.get("content"), str) else ""
+        ts = str(obj.get("created_at") or "") or None
+        if typ == "USER_INPUT":
+            if source != "USER_EXPLICIT":
+                b.count_msg("harness_step")
+                continue
+            text = _agy_request(content)
+            if not text or not text.strip():
+                b.count_msg("harness_tag" if content.strip() else "empty")
+                continue
+            b.user(text, ts)
+        elif typ == "PLANNER_RESPONSE":
+            b.assistant_text(content, ts, obj.get("model"))
+            calls = obj.get("tool_calls")
+            if isinstance(calls, list) and calls:
+                # A reply that calls a tool is narration on the way to it (its result follows as its own step).
+                b.count_block("tool_call", len(calls))
+                b.assistant_tool_call()
+        elif typ in AGY_HARNESS_STEPS:
+            b.count_msg("harness_step")
+        else:
+            b.count_block(typ.lower() or "unknown")
+            b.assistant_tool_call()
+    return b.finish(None, None)
+
+
 def clean_turn(role: str, text: str, *, first: bool, ts: str | None = None,
                model: str | None = None, host: str | None = None) -> tuple[Turn | None, dict]:
     """One turn through the SAME cleaning a transcript turn gets — code fences
@@ -624,7 +828,7 @@ def clean_turn(role: str, text: str, *, first: bool, ts: str | None = None,
     return (b.turns[0] if b.turns else None), counts
 
 
-def window(turns: list[Turn], gap: Gap | None, *, session_cap: int = SESSION_CAP_CHARS,
+def window(turns: list[Turn], gap: Gap | None, *, session_cap: int | None = None,
            tail_block: int = TAIL_BLOCK_TURNS) -> tuple[list[Turn], Gap | None]:
     """Gate B2 for a session held turn by turn (``turn_capture``), where the
     dropped middle is gone and cannot be re-read. Without a gap this is
@@ -632,6 +836,7 @@ def window(turns: list[Turn], gap: Gap | None, *, session_cap: int = SESSION_CAP
     never move, the property B2 exists for — and the tail sheds its oldest turns
     a block at a time into the gap until it fits the tail share, never the
     latest turn."""
+    session_cap = session_cap or SESSION_CAP_CHARS   # read per call, like the extractors
     if gap is None:
         b = _Builder("posted", keep_assistant=True, turn_cap=TURN_CAP_CHARS, session_cap=session_cap,
                      tail_block=tail_block)
@@ -659,4 +864,6 @@ def extract(harness: str, lines: Iterable[str], **kw) -> Conversation:
         return extract_claude_code(lines, **kw)
     if harness == "codex":
         return extract_codex(lines, **kw)
+    if harness == "antigravity":
+        return extract_antigravity(lines, **kw)
     raise ValueError(f"unknown harness {harness!r} (known: {', '.join(HARNESSES)})")

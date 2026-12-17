@@ -20,6 +20,7 @@ Everything here is hermetically testable: ``resolve_llm_fn`` takes an injectable
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import inspect
 import os
@@ -58,11 +59,121 @@ def _default_sentence_transformer_factory():
     a release app has no torch (G182), and a bank on the bundled ONNX model must
     never need the import."""
     def factory(*args, **kwargs):
-        from sentence_transformers import SentenceTransformer
+        from api.services import coreml_embedder
 
-        return SentenceTransformer(*args, **kwargs)
+        return coreml_embedder.import_sentence_transformer()(*args, **kwargs)
 
     return factory
+
+
+# Sentence-transformers document embeds (index-oom-1207). A full build sent a bank's pages in one ``encode``: its
+# batches of 32 texts at the model's whole window (2,048 tokens for EmbeddingGemma 300m) took 8-22 GB of MPS
+# memory, and a 9-million-character page went whole through the tokenizer although the model reads its first
+# 2,048 tokens. The model now runs on the CPU (:func:`_load_st`) and these bound one call's working set.
+#: A batch holds at most this many token² (attention memory grows with the batch times its length squared): one
+#: text at a 2,048-token window, sixteen at 512, the usual 32 below 362.
+ST_BATCH_AREA = 2048 * 2048
+ST_MAX_BATCH = 32
+#: Texts between two releases of the GPU allocator's cache.
+ST_RELEASE_EVERY = 256
+#: A text longer than this many characters per window token is cut before tokenizing, once its cut tokenizes to
+#: more than the window (so the model reads the same tokens).
+ST_CLIP_CHARS_PER_TOKEN = 8
+_ST_CLIP_MARGIN = 16
+
+
+def _load_st(factory, source: str):
+    """A sentence-transformers model on the CPU (index-oom-1207). On Apple's GPU (MPS) memory grew with every new
+    batch shape and emptying the allocator's cache gave none of it back: a full build passed 22 GB of footprint, a
+    1,000-page embed 8.9 GB, and a backend that embeds a few hundred pages each Sleep batch kept growing until MPS
+    ran out. The CPU holds one bounded working set (measured 3.5 GB peak on the longest pages) for about 1.6x the
+    time on long pages; the vectors are the same. A factory that takes no ``device`` (a test's) gets the name."""
+    try:
+        return factory(source, device="cpu")
+    except TypeError:
+        return factory(source)
+
+
+def _st_window(st_model) -> int:
+    try:
+        return int(getattr(st_model, "max_seq_length", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _st_clip(text: str, tokenizer, window: int) -> str:
+    """``text`` cut to a prefix that still holds more than ``window`` tokens: the model truncates to its window, so
+    it reads the same tokens, and the tokenizer never walks megabytes it then throws away."""
+    if not window or tokenizer is None or len(text) <= window * ST_CLIP_CHARS_PER_TOKEN:
+        return text
+    cut = window * ST_CLIP_CHARS_PER_TOKEN
+    while cut < len(text):
+        ids = tokenizer(text[:cut], add_special_tokens=False, verbose=False)["input_ids"]
+        if len(ids) > window + _ST_CLIP_MARGIN:
+            return text[:cut]
+        cut *= 4
+    return text
+
+
+def _st_lengths(texts: list[str], tokenizer, window: int) -> list[int]:
+    """Each text's token count as the model will see it (at most ``window``); a character estimate without a
+    tokenizer."""
+    if tokenizer is not None:
+        try:
+            kwargs = {"truncation": True, "max_length": window} if window else {}
+            return [len(ids) for ids in tokenizer(texts, add_special_tokens=True, **kwargs)["input_ids"]]
+        except Exception:  # noqa: BLE001 — a tokenizer that can't count: the estimate below
+            pass
+    est = [len(t) // 4 + 2 for t in texts]
+    return [min(n, window) for n in est] if window else est
+
+
+def _st_release(st_model) -> None:
+    """Give the GPU allocator's cached blocks back to the system (MPS keeps freed memory until told)."""
+    kind = getattr(getattr(st_model, "device", None), "type", None)
+    if kind not in ("mps", "cuda"):
+        return
+    try:
+        import torch
+
+        (torch.mps if kind == "mps" else torch.cuda).empty_cache()
+    except Exception:  # noqa: BLE001 — releasing is best effort
+        pass
+
+
+def _st_documents(st_model, texts: list[str]) -> np.ndarray:
+    """Documents through sentence-transformers with a bounded working set: giant texts clipped to what the model
+    reads, longest first in batches of at most :data:`ST_BATCH_AREA` token², the GPU cache released every
+    :data:`ST_RELEASE_EVERY` texts and at the end. Same model, same vectors, in the caller's order."""
+    if not texts:
+        return np.asarray(st_model.encode_document(texts), dtype=np.float32)
+    window = _st_window(st_model)
+    tokenizer = getattr(st_model, "tokenizer", None)
+    if not callable(tokenizer):
+        tokenizer = None
+    clipped = [_st_clip(t, tokenizer, window) for t in texts]
+    lengths = _st_lengths(clipped, tokenizer, window)
+    order = sorted(range(len(texts)), key=lambda i: -lengths[i])
+    out: list[np.ndarray | None] = [None] * len(texts)
+    done = since_release = 0
+    try:
+        while done < len(order):
+            longest = max(1, lengths[order[done]])
+            size = max(1, min(ST_MAX_BATCH, ST_BATCH_AREA // (longest * longest)))
+            batch = order[done : done + size]
+            vectors = np.asarray(st_model.encode_document([clipped[i] for i in batch]), dtype=np.float32)
+            if vectors.ndim != 2 or vectors.shape[0] != len(batch):
+                raise ValueError(f"encode_document returned shape {vectors.shape} for {len(batch)} texts")
+            for i, vector in zip(batch, vectors):
+                out[i] = vector
+            done += len(batch)
+            since_release += len(batch)
+            if since_release >= ST_RELEASE_EVERY:
+                _st_release(st_model)
+                since_release = 0
+    finally:
+        _st_release(st_model)
+    return np.stack(out)
 
 
 def clear_embed_cache() -> None:
@@ -220,6 +331,18 @@ def _reasoning_off(extra_body) -> bool:
     return isinstance(reasoning, dict) and reasoning.get("enabled") is False
 
 
+_EFFORT_WORDS = frozenset({"low", "medium", "high"})
+
+
+def _reasoning_effort(extra_body) -> str | None:
+    """A level the caller named (``{"reasoning": {"effort": "medium"}}``, OpenRouter's own shape, so a key's call
+    carries it as is): the plan's ``--effort`` and a provider SDK's effort. Only ``low``/``medium``/``high``; anything
+    else is ignored. G257: Ask's loop steps ask for ``medium``, the level the retrieval bench measured."""
+    reasoning = extra_body.get("reasoning") if isinstance(extra_body, dict) else None
+    level = reasoning.get("effort") if isinstance(reasoning, dict) else None
+    return level if isinstance(level, str) and level in _EFFORT_WORDS else None
+
+
 def _claude_refs(envelope: dict, stream) -> dict:
     """R1 gap G: one spawn can be several upstream requests (Hermes' finding),
     so `num_turns` makes that visible; `api_key_source` is the CLI's own enum
@@ -300,13 +423,15 @@ def resolve_llm_fn(
     is_async: bool | None = None,
     runner: Callable[..., Any] | None = None,
     scope: str | None = None,
+    shape: str | None = None,
 ) -> LlmFn:
     """Resolve a model spec -> a callable bound to that model.
 
     Args:
         settings: source of the default model (``litellm_model``) and the
             optional OpenRouter attribution config.
-        model: explicit model id; defaults to ``settings.litellm_model``. Pass
+        model: explicit model id; defaults to ``settings.litellm_model``. A model the person chose for the role
+            ``stage`` plays (``engine_roles.model_for``) wins over it. Pass
             ``settings.effective_consolidation_model`` to target the
             consolidation override, or any ``openrouter/<id>`` to route through
             OpenRouter (litellm handles the routing from the prefix).
@@ -314,7 +439,12 @@ def resolve_llm_fn(
             ``litellm.completion``. Injected as a fake in tests so no network
             is touched.
         stage: label recorded on every emitted ``UsageEvent`` (e.g. ``"ask"``,
-            ``"extraction"``); defaults to ``"unknown"`` when not supplied.
+            ``"extraction"``); defaults to ``"unknown"`` when not supplied. It also picks the model tier and what the
+            call is metered against, and nothing else: it never makes an engine force an answer shape.
+        shape: the answer shape the caller parses, when a plan engine can be told it (``engine_schemas.SHAPES``:
+            ``"pair"``, ``"extraction"``, ``"quick_read"``). ``None`` (the default): the engine is only told to answer
+            JSON. A shape the caller does not state is never forced on it (2026-11-24: the same-name judge shared the
+            pair judge's label and was forced into the pair judge's answer on a plan).
         sink: ``Callable[[UsageEvent], None]`` receiving one event per call;
             defaults to ``telemetry.record`` (the on-disk ledger).
         bank: label recorded on the event; defaults to
@@ -365,6 +495,9 @@ def resolve_llm_fn(
         (default: the telemetry ledger) tagged with ``stage`` — the single
         interception point for the consumption dashboard.
     """
+    from api.services import engine_schemas
+
+    shape = engine_schemas.check_shape(shape)   # a typo at a call site fails here, never as a silent "no schema"
     no_engine_reason = str(getattr(settings, "no_engine_reason", "") or "").strip()
     if not no_engine_reason and str(getattr(settings, "llm_mode", "") or "").strip().lower() == "auto":
         # An UNRESOLVED Auto (a caller that never asked ``engine_select.resolve_settings``) used to read as byok here
@@ -387,12 +520,18 @@ def resolve_llm_fn(
             completion is not None and inspect.iscoroutinefunction(completion))
         return _refuse_async if wants_async else _refuse_sync
 
-    resolved_model = (model or settings.litellm_model).strip()
     # "auto" is resolved ONCE per Sleep cycle by ``engine_select`` (it has to
     # probe the connections registry, which is async and shells out). An
     # unresolved "auto" reaching this synchronous seam degrades to byok rather
     # than blocking a request thread on a subprocess probe.
     mode = (settings.llm_mode or "byok").strip().lower()
+    # Ruling 85: the model the person chose for the role this stage plays wins over the call site's own pick, on every
+    # engine family, here and nowhere else. "" (no choice, or a stage no choice routes) leaves every pick as it was. A
+    # local engine binds one model for every stage, so it has no roles.
+    from api.services import engine_roles
+
+    role_model = "" if mode == "local" else engine_roles.model_for(settings, stage)
+    resolved_model = (role_model or model or settings.litellm_model).strip()
     # R-E2: both plan engines are CLI rungs behind one seam — the Claude plan
     # (`claude -p`) and the ChatGPT plan (`codex exec`).
     # G49/G50: the person's own signed-in Cursor, OpenCode and Grok CLIs ride the same seam (`cli_engines`).
@@ -405,11 +544,8 @@ def resolve_llm_fn(
         # calling. `iscoroutinefunction(None)` below is False, same as
         # `iscoroutinefunction(litellm.completion)` would have been, so
         # leaving `completion` unset here changes no inferred behavior.
-        import litellm
-
-        from api.services import price_supplement
-
-        price_supplement.apply(litellm)
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         completion = litellm.completion
     if sink is None:
@@ -446,20 +582,20 @@ def resolve_llm_fn(
             engine_label, connection, billing = "claude-cli", "claude-plan", "subscription"
             # `litellm_model` ids mean nothing to `claude --model`; the rung has
             # its own model pair (settings.agent_model / agent_disambiguation_model).
-            argv_model = agent_engine.model_for_stage(settings, stage)
+            argv_model = role_model or agent_engine.model_for_stage(settings, stage)
         elif mode == "codex":
             from api.services import codex_engine
 
             # R-E2: the ChatGPT plan's own card and model pair. "" = no `-m`
             # (the plan's default, R-E17).
             engine_label, connection, billing = "codex-cli", "chatgpt-plan", "subscription"
-            argv_model = codex_engine.model_for_stage(settings, stage)
+            argv_model = role_model or codex_engine.model_for_stage(settings, stage)
         else:
             from api.services import cli_engines, engine_select
 
             engine_label = engine_select.ENGINE_LABELS[mode]
             connection, billing = engine_select.PLAN_ENGINES[engine_label]
-            argv_model = cli_engines.model_for_stage(settings, stage)
+            argv_model = role_model or cli_engines.model_for_stage(settings, stage)
     else:
         engine_label = direct.label if direct is not None else "litellm"
         connection, billing = telemetry.connection_for_model(resolved_model)
@@ -469,6 +605,17 @@ def resolve_llm_fn(
         from api.services import agent_engine
 
         return agent_engine.cycle_id_from_scope(scope or agent_engine.current_scope())
+
+    def _batched() -> bool:
+        """A Sleep call on a key, when the person chose batches (``anthropic_batch``). It waits on a batch, not on a
+        process of this machine, so it takes no permit of ``agent_max_concurrency``: the stage's own gate bounds it."""
+        return (direct is not None and bool(getattr(settings, "sleep_batch_api", False))
+                and agent_engine_cycle_id() is not None)
+
+    def _permit():
+        if _batched():
+            return contextlib.nullcontext()
+        return _agent_semaphore(getattr(settings, "agent_max_concurrency", 3))
 
     def _with_cycle(refs: dict | None) -> dict:
         """Tag a call with the Sleep cycle whose scope it runs in (contextvar,
@@ -492,9 +639,13 @@ def resolve_llm_fn(
         """The limit this call answers to: a read or a paid step of a drain on a key with one, else ``None``."""
         from api.services import sleep_drain
 
-        if billing != "usage" or stage not in sleep_spend.LINE_STAGES:
+        if billing != "usage":
             return None
-        return getattr(sleep_drain.drain_for(agent_engine_cycle_id()), "spend", None)
+        cycle_id = agent_engine_cycle_id()
+        # The tail's question steps carry labels the batches' filing shares (never refused there): their scope is held instead.
+        if stage not in sleep_spend.LINE_STAGES and not str(cycle_id or "").endswith(sleep_spend.QUESTIONS_SCOPE):
+            return None
+        return getattr(sleep_drain.drain_for(cycle_id), "spend", None)
 
     def _emit(resp, started: float, ok: bool, *, model_used: str | None = None,
               equiv_override: float | None = None, refs: dict | None = None) -> None:
@@ -598,7 +749,7 @@ def resolve_llm_fn(
         only its own), so a trip there would outlive the window it measured,
         until the backend restarts. Final review H1: a plain throttle still
         trips in any scope, so every caller that resolves a plan through
-        Settings → Intelligence runs in its own purging scope — Sleep
+        Settings → Sleep runs in its own purging scope — Sleep
         (``sleep:<id>``), each Ask call (``ask:<uuid>``) and each link
         backfill, tail or on-demand (``links:<uuid>``). What still lands in
         ``_unscoped`` reaches a plan only through an explicit
@@ -614,19 +765,23 @@ def resolve_llm_fn(
                 low = str(getattr(settings, "agent_low_effort", "low") or "").strip()
                 resp = direct.complete(
                     messages=messages, model=argv_model, stage=stage, want_json=response_format is not None,
-                    timeout=timeout, scope=resolved_scope, effort=low if reasoning_off and low else None,
-                    max_tokens=max_tokens, web_search=web_search)
+                    timeout=timeout, scope=resolved_scope,
+                    effort=reasoning_off if isinstance(reasoning_off, str) else (low if reasoning_off and low else None),
+                    max_tokens=max_tokens, web_search=web_search,
+                    schema=engine_schemas.API_SCHEMA_BY_SHAPE.get(shape or "") if response_format is not None
+                    else None, **({"batch": True} if _batched() else {}))
                 used = resp["model"]
                 equiv = None
                 refs = {}
             elif mode == "agent":
                 envelope = agent_engine.complete(
-                    messages=messages, model=argv_model, stage=stage,
+                    messages=messages, model=argv_model, stage=stage, shape=shape,
                     want_json=response_format is not None, timeout=timeout, runner=runner,
                     scope=resolved_scope,
                     policy=dataclasses.replace(
-                        agent_engine.CallPolicy.from_settings(settings, reasoning_off=reasoning_off),
-                        web_search=web_search),
+                        agent_engine.CallPolicy.from_settings(settings, reasoning_off=reasoning_off is True),
+                        web_search=web_search,
+                        **({"effort": reasoning_off} if isinstance(reasoning_off, str) else {})),
                     on_signals=lambda stream, stop: seen.update(stream=stream, stop=stop),
                 )
                 resp = agent_engine.response_shim(envelope, argv_model)
@@ -642,7 +797,7 @@ def resolve_llm_fn(
                 used = resp["model"]
                 equiv = agent_engine.equiv_cost_from_envelope(envelope)
                 refs = _claude_refs(envelope, seen.get("stream"))
-            elif mode in ("cursor", "opencode", "grok"):
+            elif mode in ("cursor", "opencode", "grok", "antigravity"):
                 from api.services import cli_engines
 
                 # G49/G50: one headless call on the person's own signed-in tool, through the same breaker scope,
@@ -663,7 +818,7 @@ def resolve_llm_fn(
                 # semaphore and ledger. Effort is every stage's `low`
                 # (R-E17), so `reasoning_off` has nothing further to lower.
                 parsed = codex_engine.complete(
-                    messages=messages, model=argv_model, stage=stage,
+                    messages=messages, model=argv_model, stage=stage, shape=shape,
                     want_json=response_format is not None, timeout=timeout, runner=runner,
                     scope=resolved_scope, effort=codex_engine.effort_for(settings),
                 )
@@ -730,7 +885,7 @@ def resolve_llm_fn(
                            web_search: bool = False, max_tokens: int | None = None):
         for attempt in range(2):
             try:
-                with _agent_semaphore(getattr(settings, "agent_max_concurrency", 3)), sleep_spend.turn(_spend_line()):
+                with _permit(), sleep_spend.turn(_spend_line()):
                     return _agent_invoke(messages, response_format, timeout, reasoning_off, web_search, max_tokens)
             except engine_errors.RETRYABLE as exc:
                 delay = _drain_retry_delay(attempt, exc)
@@ -760,7 +915,7 @@ def resolve_llm_fn(
         # so a waiting async caller parks a worker thread, never the event
         # loop, while still drawing from the ONE process-wide capacity pool.
         def _run_with_permit():
-            with _agent_semaphore(getattr(settings, "agent_max_concurrency", 3)), sleep_spend.turn(_spend_line()):
+            with _permit(), sleep_spend.turn(_spend_line()):
                 return _agent_invoke(messages, response_format, timeout, reasoning_off, web_search, max_tokens)
 
         for attempt in range(2):
@@ -790,7 +945,8 @@ def resolve_llm_fn(
                 parsed = None
             if parsed is not None and parsed > 0:
                 timeout = parsed
-        reasoning_off = _reasoning_off(kw.get("extra_body"))
+        # A named level (`_reasoning_effort`) rides the same argument as a word; "off" stays the bool it was.
+        reasoning_off = _reasoning_effort(kw.get("extra_body")) or _reasoning_off(kw.get("extra_body"))
         # The web lookup (owner ruling 2026-10-16): the plan's own search as the call's one tool. Only the
         # Claude plan has it here; the ChatGPT rung never gets a tool.
         web_search = bool(kw.get("web_search")) and (mode == "agent" or direct is not None)
@@ -972,14 +1128,15 @@ def resolve_embed_fn(
 
     # Local sentence-transformers (default: google/embeddinggemma-300m).
     if sentence_transformer_factory is None:
-        from sentence_transformers import SentenceTransformer
+        from api.services import coreml_embedder
 
-        sentence_transformer_factory = SentenceTransformer
-    st_model = sentence_transformer_factory(_local_source(model))
+        sentence_transformer_factory = coreml_embedder.import_sentence_transformer()
+    st_model = _load_st(sentence_transformer_factory, _local_source(model))
 
     def _local_embed(texts: list[str], *, is_query: bool = False) -> np.ndarray:
-        encode = st_model.encode_query if is_query else st_model.encode_document
-        return np.asarray(encode(texts), dtype=np.float32)
+        if is_query:
+            return np.asarray(st_model.encode_query(texts), dtype=np.float32)
+        return _st_documents(st_model, texts)
 
     return _local_embed, model
 
@@ -1126,13 +1283,14 @@ def resolve_embed_fn_for_model(
 
     # Local sentence-transformers (the recorded id is the ST model name).
     if sentence_transformer_factory is None:
-        from sentence_transformers import SentenceTransformer
+        from api.services import coreml_embedder
 
-        sentence_transformer_factory = SentenceTransformer
-    st_model = sentence_transformer_factory(_local_source(mid))
+        sentence_transformer_factory = coreml_embedder.import_sentence_transformer()
+    st_model = _load_st(sentence_transformer_factory, _local_source(mid))
 
     def _local_for_model(texts: list[str], *, is_query: bool = False) -> np.ndarray:
-        encode = st_model.encode_query if is_query else st_model.encode_document
-        return np.asarray(encode(texts), dtype=np.float32)
+        if is_query:
+            return np.asarray(st_model.encode_query(texts), dtype=np.float32)
+        return _st_documents(st_model, texts)
 
     return _local_for_model, mid

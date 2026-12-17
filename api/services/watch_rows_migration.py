@@ -30,6 +30,7 @@ from loguru import logger
 
 from api.services import (episode_ids, episode_staging, git_service, markdown_parser, watch_history,
                           write_admission)
+from api.services import private_store
 
 _MARKER = ".watch_rows_v1"
 TRIGGER = "maintenance/watch-rows"
@@ -67,7 +68,7 @@ def move_rows(memory_path) -> int:
     """Move one bank's watched rows — the person's ``--apply``, never automatic. Returns how many days moved; raises
     ``write_admission.SleepHolding`` while Sleep holds the pages (the route answers 409)."""
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     marker = memory_path / _MARKER
     if marker.exists() or not episodes_dir.is_dir():
         return 0
@@ -88,7 +89,7 @@ def move_rows(memory_path) -> int:
     except write_admission.SleepHolding:
         raise
     except Exception as exc:  # noqa: BLE001 — a migration never fails a start or a bank switch
-        logger.error(f"Watched-rows move failed — left as it was ({type(exc).__name__})")
+        logger.error(f"Watched-rows move failed, left as it was ({type(exc).__name__})")
         return 0
     marker.write_text("v1", encoding="utf-8")
     return days
@@ -96,7 +97,7 @@ def move_rows(memory_path) -> int:
 
 def _move(memory_path: Path, episodes_dir: Path) -> list[Path]:
     written: list[Path] = []
-    for path in sorted(episodes_dir.glob("*.md")):
+    for path in sorted(private_store.paths(episodes_dir, "*.md")):
         try:
             parsed = markdown_parser.parse(path)
         except Exception:  # noqa: BLE001 — an unreadable episode is left for its own reader to report
@@ -116,11 +117,11 @@ def _move(memory_path: Path, episodes_dir: Path) -> list[Path]:
 
 
 def _commit(memory_path: Path, written: list[Path]) -> None:
-    rel = sorted({str(p.relative_to(memory_path)) for p in written})
-    days = sum(1 for r in rel if r.startswith("episodes/"))
+    rel = sorted({p.relative_to(memory_path).as_posix() for p in written})
+    days = sum(1 for r in rel if r.startswith(private_store.REL_PREFIX))
     message = git_service.build_commit_message(
         f"Move watched rows {date.today().isoformat()}",
-        [f"episodes/: {days} watched day(s) keep their rows in sources/watched/ (trigger: {TRIGGER})"],
+        [f"{private_store.REL_PREFIX}: {days} watched day(s) keep their rows in sources/watched/ (trigger: {TRIGGER})"],
         authors=["cicada"],
     )
     git_service.commit_paths_sync(memory_path, message, rel)

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The consistency pass, round 2 (2026-10-20): the pages whose columns, add affordance, fields, fold and first-read
 /// state moved onto the shared components, light and dark, offscreen. Env-gated:
@@ -18,12 +19,6 @@ final class DesignConsistency2SnapshotTests: XCTestCase {
         CicadaTheme.uiScale = 1
         let out = URL(fileURLWithPath: dir)
 
-        let api = Snapshot2SkillsAPI()
-        api.page = try JSONDecoder().decode(SkillsPageData.self, from: Data(SkillsPageTests.payload.utf8))
-        let skills = SkillsPageModel(api: api, pollInterval: .milliseconds(1))
-        await skills.load()
-        let skillName = try XCTUnwrap(skills.data?.installed.first?.name)
-
         let refs = LooksTests.fixtures.map(\.0)
         let images = Dictionary(uniqueKeysWithValues: LooksTests.fixtures.map { ($0.0.id, $0.1) })
         let tile: (DesignRefSummary) -> AnyView = { ref in
@@ -36,11 +31,6 @@ final class DesignConsistency2SnapshotTests: XCTestCase {
             CicadaTheme.mode = mode
             let name = mode == .dark ? "dark" : "light"
             let page = CGSize(width: 1376, height: 800)
-
-            let skillsRoot = SkillsPageView(model: skills, tab: .constant(nil), selected: .constant(nil))
-            try snapshot(skillsRoot, size: page, mode: mode, to: out.appendingPathComponent("skills-root-\(name).png"))
-            let skillsOpen = SkillsPageView(model: skills, tab: .constant(nil), selected: .constant(skillName))
-            try snapshot(skillsOpen, size: page, mode: mode, to: out.appendingPathComponent("skills-open-\(name).png"))
 
             // Owner 2026-10-20 — the Looks page went; a page's looks sit on its card.
             let pageLooks = PageLooksBlock(refs: Array(refs.prefix(3)), unplaced: [], entityId: "alpha-project",
@@ -99,24 +89,4 @@ private final class Snapshot2HangingItemsAPI: ChannelItemsAPI {
         try await Task.sleep(for: .seconds(600))
         throw APIError.serverUnreachable
     }
-}
-
-private final class Snapshot2SkillsAPI: SkillsAPI, @unchecked Sendable {
-    var page = SkillsPageData()
-
-    func skillsPage() async throws -> SkillsPageData { page }
-    func checkSkillUpdates(auto: Bool) async throws {}
-    func previewSkill(source: String, choose: String?) async throws -> SkillPreview { SkillPreview() }
-    func installSkill(planId: String?, suggestion: String?, agents: [String], requestId: String?) async throws
-        -> SkillJob? { nil }
-    func updateSkill(_ name: String, requestId: String?) async throws -> SkillJob? { nil }
-    func updateAllSkills() async throws -> SkillJob? { nil }
-    func setSkill(_ name: String, agent: String, on: Bool, requestId: String?) async throws {}
-    func refreshSkill(_ name: String, requestId: String?) async throws {}
-    func removeSkill(_ name: String) async throws {}
-    func publishDraft(_ name: String, agents: [String]) async throws {}
-    func discardDraft(_ name: String) async throws {}
-    func dismissSkillRequest(_ id: String) async throws {}
-    func skillJob(_ id: String) async throws -> SkillJob { SkillJob(id: id, kind: "update", label: "x", state: "done") }
-    func setSkillKind(key: String, kind: String?) async throws {}
 }

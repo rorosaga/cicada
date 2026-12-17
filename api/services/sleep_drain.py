@@ -22,6 +22,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from api.services import machine_state
+
 from api.services import engine_errors
 
 #: Why a drain stopped before it read everything it froze. ``reserve`` is the
@@ -120,6 +122,22 @@ class DrainState:
     #: Whether the once-per-drain work (decay, page reads) has run.
     decay_ran: bool = False
     links_ran: bool = False
+    #: Cost lever 1 (`prose_owed`): pages committed batches left owed their prose since the last batch that wrote them
+    #: all; the finishing pass writes them once when the drain ends with any left.
+    prose_owed: int = 0
+    #: Ruling 80 (G246): the frozen ids that are background saves (``saved_order``) — read after everything else, and the
+    #: only ones whose being left over a line the person set finishes the run instead of pausing it. Private.
+    background_ids: frozenset = frozenset()
+    #: Ruling 80 (G246): of those, the old bulk material read on the engine's lighter model (``light_reads``), and that model
+    #: as the engine names it; empty and ``None`` when the option is off or the engine has no lighter model. Private ids.
+    light_ids: frozenset = frozenset()
+    light_model: str | None = None
+    #: The person's option, snapshotted when the run starts (``sleep_run_prefs.light_old_saves``); the run's engine copy for
+    #: those batches (``light_reads.Lighter``). Private.
+    light_reads_on: bool = False
+    lighter: object | None = None
+    #: The background saves a finished run left unread: back to the pile (``history_index.return_to_pile``).
+    returned_saves: list = field(default_factory=list)
     #: The bank this run is pinned to (a status read hides a lingering drain of another).
     memory_path: object | None = None
     #: Unprocessed episodes that were not in the frozen list — they arrived
@@ -131,6 +149,8 @@ class DrainState:
     first_run: bool = False                               # no earlier Sleep commit in this bank
     calls: int = 0                                        # engine calls made in this run; never decreases
     started_mono: float = field(default_factory=time.monotonic)
+    # G243: where the two machine clocks stood when this leg began, so the record can say how long the machine slept.
+    leg_mark: object = field(default_factory=machine_state.mark)
     paused_ms: int = 0                                    # time spent paused before this leg (carried across Continue)
     filed_ids: set[str] = field(default_factory=set)
     requeued_ids: set[str] = field(default_factory=set)   # read but not filed: failed, or stopped by the reserve
@@ -158,11 +178,17 @@ class DrainState:
     #: holding something already replaced. Folded into the run's summary; never a word.
     sensitive: dict[str, list[str]] = field(default_factory=dict)
     replaced_ids: set[str] = field(default_factory=set)
+    #: G104 slice 3 (T4): this leg's Corrections record (`corrections_record`), folded as each batch commits; ``None`` for none.
+    corrections: dict | None = None
     engine_label: str | None = None                       # the engine the run resolved once, and its model
     engine_model: str | None = None
     engine_shown: str | None = None                       # its model as the Sleep page shows one (`engine_select.shown_model`)
     guard: object | None = None                           # sleep_reserve.ReserveGuard, when a line is set
     spend: object | None = None                           # sleep_spend.SpendGuard, on a key with a limit
+    #: 2026-11-27: reading stopped at its line to leave the question steps their part of the limit (`sleep_spend.QUESTIONS_SHARE`),
+    #: and what those steps used in the tail, in counts: ``{"calls", "settled"}``.
+    questions_run: bool = False
+    question_steps: dict | None = None
     ended_mono: float | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
@@ -267,27 +293,41 @@ def _fill(ordered: list[str], size: int, sizes: dict[str, int] | None, max_bytes
     return out
 
 
-def batches_left(ids: list[str], size: int, sizes: dict[str, int] | None, max_bytes: int = BATCH_BYTES) -> int:
+def _one_model(ordered: list[str], light: frozenset[str]) -> list[str]:
+    """The head of ``ordered`` that one model reads (ruling 80): the leading run of ids that are all on the lighter model or
+    all off it, so a batch never holds both. With no lighter model in play, all of it."""
+    if not light or not ordered:
+        return ordered
+    first = ordered[0] in light
+    for n, i in enumerate(ordered):
+        if (i in light) != first:
+            return ordered[:n]
+    return ordered
+
+
+def batches_left(ids: list[str], size: int, sizes: dict[str, int] | None, max_bytes: int = BATCH_BYTES,
+                 light: frozenset[str] = frozenset()) -> int:
     """How many batches these ids make, read in this order. An estimate of the same rule, for "Batch 3 of 7"."""
     rest, n = list(ids), 0
     while rest:
-        rest = rest[len(_fill(rest, size, sizes, max_bytes)):]
+        rest = rest[len(_fill(_one_model(rest, light), size, sizes, max_bytes)):]
         n += 1
     return n
 
 
 def next_batch_retrying(frozen_ids: list[str], waiting: set[str], settled: set[str], size: int,
                         attempts: dict[str, int], *, sizes: dict[str, int] | None = None,
-                        max_bytes: int = BATCH_BYTES) -> tuple[list[str], int]:
+                        max_bytes: int = BATCH_BYTES, light: frozenset[str] = frozenset()) -> tuple[list[str], int]:
     """``next_batch`` with the retry rule: a conversation that failed for its own
     reasons goes first in the very next batch (its one more try), then the oldest
     frozen ids in queue order. ``sizes`` (episode file sizes by id): the batch is bounded by what it holds too
-    (:data:`BATCH_BYTES`); without them, by count alone."""
+    (:data:`BATCH_BYTES`); without them, by count alone. ``light`` (ruling 80): the ids read on the engine's lighter
+    model; a batch is read by one model, so it ends where the model changes."""
     todo = [i for i in frozen_ids if i not in settled and i in waiting]
     retries = [i for i in todo if attempts.get(i, 0) >= 1]
     rest = [i for i in todo if attempts.get(i, 0) < 1]
     ordered = retries + rest
-    batch = _fill(ordered, size, sizes, max_bytes)
+    batch = _fill(_one_model(ordered, light), size, sizes, max_bytes)
     return batch, len(ordered) - len(batch)
 
 
@@ -352,7 +392,8 @@ def _is_transport(exc: BaseException) -> bool:
     except Exception:  # pragma: no cover - httpx missing
         pass
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         if isinstance(exc, litellm.exceptions.APIConnectionError):
             return True
@@ -374,7 +415,8 @@ def _machine_can_explain(exc: BaseException) -> bool:
     except Exception:  # pragma: no cover
         pass
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         lx = litellm.exceptions
         return isinstance(exc, (lx.Timeout, lx.APIError, lx.ServiceUnavailableError, lx.InternalServerError))
@@ -462,7 +504,8 @@ def classify_episode(exc: BaseException) -> tuple[str, str | None]:
     if isinstance(exc, engine_errors.EngineRefused):
         return "content", "refused"
     try:   # the metered rung: a key, a model or a quota is the engine's trouble, never the conversation's
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         lx = litellm.exceptions
         if isinstance(exc, lx.Timeout):

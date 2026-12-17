@@ -41,12 +41,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
-import ipaddress
 import json
 import os
 import re
-import socket
 import struct
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -56,6 +53,7 @@ from urllib.parse import urljoin, urlparse
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import markdown_parser, net_guard, svg_raster
 from api.services.auth import cicada_home
 
@@ -158,7 +156,7 @@ def _meta_flock(bank: str):
     with handle:
         locked = True
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            oslock.flock(handle.fileno(), oslock.LOCK_EX)
         except OSError:
             locked = False
         try:
@@ -166,7 +164,7 @@ def _meta_flock(bank: str):
         finally:
             if locked:
                 try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                    oslock.flock(handle.fileno(), oslock.LOCK_UN)
                 except OSError:
                     pass
 
@@ -215,14 +213,9 @@ def bank_name(memory_path: Path) -> str:
 
 
 def _resolve_host(host: str) -> list[str]:
-    """Default resolver: every address ``host`` resolves to, via the system
-    resolver. An unresolvable host yields ``[]`` (treated as unsafe — a
-    fetcher must never proceed on a host it cannot verify)."""
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except OSError:
-        return []
-    return sorted({info[4][0] for info in infos})
+    """Default resolver: ``net_guard``'s, read at call time. An unresolvable host yields ``[]`` (unsafe: a fetcher
+    never proceeds on a host it cannot verify)."""
+    return net_guard._resolve_host(host)
 
 
 def _is_public_ip(ip_str: str) -> bool:
@@ -236,24 +229,9 @@ def _is_safe_url(url: str, *, resolver: Resolver) -> bool:
     public. Checked before the first request for a rung *and* before every
     redirect hop, so neither a crafted ladder value nor a legitimate public
     host's own redirect can steer a fetch at loopback/private/link-local/ULA/
-    unspecified/multicast/metadata addresses."""
-    try:
-        parsed = urlparse(url)
-    except ValueError:
-        return False
-    if parsed.scheme not in ("http", "https"):
-        return False
-    host = parsed.hostname
-    if not host:
-        return False
-    try:
-        literal = ipaddress.ip_address(host)
-    except ValueError:
-        literal = None
-    if literal is not None:
-        return _is_public_ip(str(literal))
-    addresses = resolver(host)
-    return bool(addresses) and all(_is_public_ip(addr) for addr in addresses)
+    unspecified/multicast/metadata addresses. One rule for the backend:
+    ``net_guard.is_fetchable_url`` (which also refuses control characters)."""
+    return net_guard.is_fetchable_url(url, resolver=resolver)
 
 
 # --- domain resolution ------------------------------------------------------
@@ -1126,7 +1104,7 @@ def _record_meta_sync(bank: str, entity_id: str, entry: dict) -> None:
     with handle:
         locked = True
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            oslock.flock(handle.fileno(), oslock.LOCK_EX)
         except OSError as exc:  # e.g. a filesystem without flock support
             locked = False
             logger.debug(f"flock unsupported for {lock_path}: {type(exc).__name__}: {exc}")
@@ -1137,7 +1115,7 @@ def _record_meta_sync(bank: str, entity_id: str, entry: dict) -> None:
         finally:
             if locked:
                 try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                    oslock.flock(handle.fileno(), oslock.LOCK_UN)
                 except OSError:
                     pass
 
@@ -1285,9 +1263,11 @@ def own_site_bank(bank: str) -> str:
 
 
 def own_site_domain(url: str) -> str | None:
-    """The one name a saved link's own icon is asked of: the registrable domain of the link's URL
-    (`reading_hosts.site_of`), when it is a public-looking domain and not a login-walled family — else None (the row
-    keeps its bundled family mark or its monogram, and nothing is asked)."""
+    """The one name a saved link's own icon is asked of, and cached under: the link's own host, ``www.`` stripped
+    (`reading_hosts.mark_key` — a subdomain is asked for ITS icon, as a browser tab does; owner 2026-11-23), when its
+    registrable domain is a public-looking domain and not a login-walled family — else None (the row keeps its
+    bundled family mark or its monogram, and nothing is asked). A subdomain with no icon of its own falls back to its
+    registrable domain's (`fetch_own_site_icon`)."""
     from api.services import reading_hosts
 
     site = reading_hosts.site_of(url or "")
@@ -1295,7 +1275,8 @@ def own_site_domain(url: str) -> str | None:
         return None
     if reading_hosts.is_walled(f"https://{site}/") or not reading_hosts.is_public_name(site):
         return None
-    return site
+    host = reading_hosts.mark_key(url or "") or site
+    return host if reading_hosts.is_public_name(host) else None
 
 
 def _sniff_ext(body: bytes) -> str | None:
@@ -1566,9 +1547,12 @@ class _Blocked(Exception):
     """The site said no (401/403/407/451): the whole discovery stops, nothing else is asked."""
 
 
-async def _discover(site: str, *, fetcher: Fetcher, resolver: Resolver | None) -> tuple[bytes, str, str | None] | None:
+async def _discover(start: str, *, fetcher: Fetcher, resolver: Resolver | None) -> tuple[bytes, str, str | None] | None:
+    """`start` is the host the discovery begins at — the saved link's own host (a subdomain asks its own homepage and
+    its own fixed paths); `site` is its registrable domain, the bound every same-site hop is checked against."""
     from api.services import reading_hosts
 
+    site = reading_hosts.site_of(start)
     tried: set[str] = set()
     asked: list[str] = []
     svgs: list[str] = []
@@ -1594,9 +1578,9 @@ async def _discover(site: str, *, fetcher: Fetcher, resolver: Resolver | None) -
         asked.append(url)
         return await fetcher(url)
 
-    host = site
-    page = await _follow(f"https://{site}/", homepage_hop, fetcher=counted, resolver=resolver)
-    if page is None and not asked and not site.startswith("www."):
+    host = start
+    page = await _follow(f"https://{start}/", homepage_hop, fetcher=counted, resolver=resolver)
+    if page is None and not asked and start == site and not site.startswith("www."):
         # Nothing was asked: the bare registrable domain has no public address of its own (some sites answer only on
         # their www. host). Ask www. once — the same site, its own SSRF check.
         page = await _follow(f"https://www.{site}/", homepage_hop, fetcher=counted, resolver=resolver)
@@ -1701,13 +1685,23 @@ async def fetch_own_site_icon(
         if not fetch_allowed():
             return None
         fetcher = _http_get
-    try:
-        found = await asyncio.wait_for(_discover(site, fetcher=fetcher, resolver=resolver), OWN_SITE_BUDGET_SECONDS)
-    except _Blocked:
-        return None
-    except asyncio.TimeoutError:
-        logger.debug("own-site icon discovery ran out of its time budget")
-        return None
+    from api.services import reading_hosts
+
+    # A subdomain is asked for its own icon first; only when it has none, its registrable domain's (the brand's icon
+    # most subdomains share). Each discovery has its own budget; a block from the site stops both.
+    apex = reading_hosts.site_of(site)
+    found = None
+    for start in dict.fromkeys((site, apex)):
+        try:
+            found = await asyncio.wait_for(_discover(start, fetcher=fetcher, resolver=resolver),
+                                           OWN_SITE_BUDGET_SECONDS)
+        except _Blocked:
+            return None
+        except asyncio.TimeoutError:
+            logger.debug("own-site icon discovery ran out of its time budget")
+            return None
+        if found is not None:
+            break
     if found is None or found[1] != "svg":
         return found
     # A sanitised SVG: drawn to a PNG out of process (`svg_raster`); only the PNG is ever cached or served.

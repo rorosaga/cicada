@@ -129,6 +129,42 @@ def claude_project_files() -> dict[str, str]:
             "projects/starter.json": one("p-3", "Starter", "Learn the basics.", "", starter=True)}
 
 
+def _artifact_meta(aid: str, versions: list[tuple[str, str, str]], active: str) -> str:
+    return json.dumps({"id": aid, "kind": "artifact", "owner_account": "acct-1", "visibility": "private",
+                       "updated_at": "2026-03-04T10:00:00.000000Z", "active_version": active,
+                       "versions": [{"id": vid, "title": title, "description": "A synthetic artifact.",
+                                     "created_at": when} for vid, title, when in versions]})
+
+
+def claude_frames(*, active_page: str = "1781000000-aa11") -> dict[str, str]:
+    """G190: the `frames` zip's measured shape (structure from a real export, every value synthetic). `a-1` is two
+    single-page versions whose ACTIVE one is not the last listed; `a-2` a typed folder version (its own `notes.md`, the
+    page drawn from it, a `project/` page, and the TYPE's runtime and reference guide, which are never its words);
+    `a-3` lists no version."""
+    page = ("<html><head><title>t</title><style>body{{}}</style></head><body><h1>{h}</h1><p>{p}</p>"
+            "<script>var token = 'x';</script><a href='https://example.com'>a link</a></body></html>")
+    files = [{"original_path": path, "exported_as": path, "sha256": "0" * 64, "size_bytes": 10, "mime_type": mime}
+             for path, mime in (("notes.md", "text/markdown"), ("notes.html", "text/html"),
+                                ("project/index.html", "text/html"), ("artifact-type/app.js", "text/javascript"),
+                                ("artifact-type/reference/guide.md", "text/markdown"))]
+    return {
+        "artifacts/a-1/artifact.json": _artifact_meta("a-1", [("1781000000-aa11", "alpha-project plan", "2026-03-01T09:00:00Z"),
+                                                              ("1781000100-bb22", "alpha-project plan v2", "2026-03-02T09:00:00Z")],
+                                                      active_page),
+        "artifacts/a-1/versions/1781000000-aa11.html": page.format(h="alpha-project plan", p="Ship the sync on Friday."),
+        "artifacts/a-1/versions/1781000100-bb22.html": page.format(h="alpha-project plan", p="Ship the sync on Monday."),
+        "artifacts/a-2/artifact.json": _artifact_meta("a-2", [("1781000200-cc33", "bob-example notes", "2026-03-03T09:00:00Z")],
+                                                      "1781000200-cc33"),
+        "artifacts/a-2/versions/1781000200-cc33.files.json": json.dumps({"files": files}),
+        "artifacts/a-2/versions/1781000200-cc33/notes.md": "## Decisions\n\nUse sqlite-vec for vectors.\n",
+        "artifacts/a-2/versions/1781000200-cc33/notes.html": page.format(h="Decisions", p="Use sqlite-vec for vectors."),
+        "artifacts/a-2/versions/1781000200-cc33/project/index.html": page.format(h="Decisions", p="Rendered copy."),
+        "artifacts/a-2/versions/1781000200-cc33/artifact-type/app.js": "console.log('runtime')",
+        "artifacts/a-2/versions/1781000200-cc33/artifact-type/reference/guide.md": "# How to write this type\n",
+        "artifacts/a-3/artifact.json": json.dumps({"id": "a-3", "kind": "artifact", "versions": []}),
+    }
+
+
 def claude_split_export() -> dict[str, bytes]:
     """The newer export's five zips (placeholder values): memories as one object
     with Claude's memory-tool files, artifacts in `frames`, account data alone."""
@@ -142,9 +178,7 @@ def claude_split_export() -> dict[str, bytes]:
         "conversations-000.zip": _zip({"conversations.json": json.dumps(claude_conversations(1))}),
         "projects-000.zip": _zip(claude_project_files()),
         "memories-000.zip": _zip({"memories/acct-1.json": json.dumps(memories)}),
-        "frames-000.zip": _zip({"artifacts/a-1/artifact.json": json.dumps({"id": "a-1", "kind": "html"}),
-                                "artifacts/a-1/versions/1-aa.html": "<html><a href='https://example.com'>x</a></html>",
-                                "artifacts/a-2/artifact.json": json.dumps({"id": "a-2", "kind": "html"})}),
+        "frames-000.zip": _zip(claude_frames()),
         "light_metadata-000.zip": _zip({"users.json": json.dumps([{"uuid": "u-1"}]),
                                         "login_history.json": json.dumps({"login_events": []})}),
     }
@@ -175,8 +209,12 @@ def chatgpt_split_export(n: int = 2) -> dict[str, bytes | str]:
     return files
 
 
+#: G190: a ChatGPT export's picture, as the export names it (every `file-<id>.dat` measured was a PNG or JPEG).
+CHATGPT_PICTURE = "file-Ab12Cd34Ef56.dat"
+
+
 def chatgpt_zip(n: int = 2) -> bytes:
-    return _zip(chatgpt_loose_files(n))
+    return _zip({**chatgpt_loose_files(n), CHATGPT_PICTURE: b"\x89PNG\r\n"})
 
 
 def gemini_takeout_zip() -> bytes:

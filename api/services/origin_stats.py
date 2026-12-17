@@ -18,6 +18,7 @@ but keyed on capture origin rather than authoring model.
 import copy
 from pathlib import Path
 
+from api.services import private_store
 from api.services import bank_index, episode_time
 
 UNKNOWN_ORIGIN = "unknown"
@@ -32,7 +33,7 @@ def aggregate_origins(memory_path: Path) -> list[dict]:
     """:func:`_aggregate`, remembered while neither folder moved (the stamps are the ``/origins`` ETag's own)."""
     memory_path = Path(memory_path)
     with bank_index.shared_scans():
-        key = (bank_index.dir_fingerprint(memory_path / "episodes"), bank_index.dir_fingerprint(memory_path / "entities"))
+        key = (bank_index.dir_fingerprint(private_store.folder(memory_path)), bank_index.dir_fingerprint(memory_path / "entities"))
         hit = _MEMO.get(str(memory_path))
         if hit is not None and hit[0] == key:
             return copy.deepcopy(hit[1])
@@ -49,8 +50,8 @@ def _aggregate(memory_path: Path) -> list[dict]:
     origin for a stable, deterministic order). Returns ``[]`` when the
     ``episodes/`` directory doesn't exist.
     """
-    episodes_dir = memory_path / "episodes"
-    if not episodes_dir.exists():
+    episodes_dir = private_store.folder(memory_path)
+    if not private_store.exists(episodes_dir):
         return []
 
     # episode id -> origin, and origin -> {episode_count, last_seen}

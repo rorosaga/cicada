@@ -316,7 +316,8 @@ def test_an_unmerged_reference_page_refuses_the_merge_and_keeps_every_index_stag
     blob = _git(bank, "rev-parse", f"HEAD:{rel}").strip()
     info = "".join(f"100644 {blob} {n}\t{rel}\n" for n in (1, 2, 3))
     subprocess.run(["git", "update-index", "--force-remove", "--", rel], cwd=bank, check=True)
-    subprocess.run(["git", "update-index", "--index-info"], cwd=bank, input=info, text=True, check=True)
+    # bytes, never text: on Windows a text pipe writes `\r\n` and the path would end in `\r`
+    subprocess.run(["git", "update-index", "--index-info"], cwd=bank, input=info.encode(), check=True)
     before_index, before, head = _index(bank), _files(bank), _head(bank)
 
     out = _sweep(bank)
@@ -330,7 +331,8 @@ def test_a_symlinked_winner_refuses_the_merge_and_leaves_link_and_target_alone(b
     target = bank / "target.md"
     target.write_bytes((bank / "entities" / "esa.md").read_bytes())
     (bank / "entities" / "esa.md").unlink()
-    os.symlink("../target.md", bank / "entities" / "esa.md")
+    link = os.path.join("..", "target.md")   # Windows resolves a link's relative target only with its own separator
+    os.symlink(link, bank / "entities" / "esa.md")
     _git(bank, "add", "-A")
     _git(bank, "commit", "-q", "-m", "link the winner")
     target_bytes, index, head = target.read_bytes(), _index(bank), _head(bank)
@@ -338,13 +340,14 @@ def test_a_symlinked_winner_refuses_the_merge_and_leaves_link_and_target_alone(b
     out = _sweep(bank)
 
     assert out["skipped_unsafe"] == [("esta", "esa")]
-    assert os.readlink(bank / "entities" / "esa.md") == "../target.md"
+    assert os.readlink(bank / "entities" / "esa.md") == link
     assert target.read_bytes() == target_bytes
     assert (bank / "entities" / "esta.md").exists()
     assert _index(bank) == index and _head(bank) == head
     assert _git(bank, "status", "--porcelain") == ""
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps no executable bit (git's core.filemode is off there)")
 def test_an_executable_loser_comes_back_with_its_mode_after_a_failed_commit(bank, monkeypatch):
     loser = bank / "entities" / "esta.md"
     loser.chmod(0o755)

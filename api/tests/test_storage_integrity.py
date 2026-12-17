@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import multiprocessing
 import os
-import stat
 import subprocess
 import sys
 import threading
@@ -21,6 +20,7 @@ import pytest
 from api.services import bank_index, episode_ids, markdown_parser, mcp_tools, sleep_cycle
 from api.services import episode_staging as st
 from api.services import transcript_capture as tc
+from api.tests._modes import has_mode
 
 SID = "11111111-2222-4333-8444-555555555555"
 
@@ -83,19 +83,19 @@ def test_a_rewrite_keeps_the_permission_bits(tmp_path):
     markdown_parser.write(page, {"id": "alpha-project"}, "One.")
     os.chmod(page, 0o640)
     markdown_parser.write(page, {"id": "alpha-project"}, "Two.")
-    assert stat.S_IMODE(page.stat().st_mode) == 0o640
+    assert has_mode(page, 0o640)
     assert markdown_parser.parse(page).body == "Two."
 
 
-def test_a_new_file_gets_the_umask_mode(tmp_path):
+def test_a_new_file_is_the_persons_alone_whatever_the_umask(tmp_path):
     old = os.umask(0o022)
     try:
         markdown_parser.write(tmp_path / "bob-example.md", {"id": "bob-example"}, "Body.")
         markdown_parser.write_new(tmp_path / "carol-example.md", {"id": "carol-example"}, "Body.")
     finally:
         os.umask(old)
-    assert stat.S_IMODE((tmp_path / "bob-example.md").stat().st_mode) == 0o644
-    assert stat.S_IMODE((tmp_path / "carol-example.md").stat().st_mode) == 0o644
+    assert has_mode((tmp_path / "bob-example.md"), 0o600)
+    assert has_mode((tmp_path / "carol-example.md"), 0o600)
 
 
 def test_a_symlinked_page_stays_a_symlink(tmp_path):
@@ -224,20 +224,25 @@ def test_independent_processes_mint_distinct_ids(bank):
     assert all(markdown_parser.parse(f).frontmatter["id"] == f.stem for f in files)
 
 
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+
+
 def test_the_episode_lock_excludes_another_process(bank):
     episodes = bank / "episodes"
     probe = (
-        "import fcntl, os, sys\n"
-        "fd = os.open(sys.argv[1], os.O_RDONLY)\n"
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[2])\n"
+        "from api.services import oslock\n"
+        "fd = oslock.open_dir(sys.argv[1])\n"
         "try:\n"
-        "    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB); print('acquired')\n"
+        "    oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB); print('acquired')\n"
         "except BlockingIOError:\n"
         "    print('blocked')\n"
     )
     with episode_ids.episode_lock(episodes):
         with episode_ids.episode_lock(episodes):  # re-entrant within a thread
-            held = subprocess.run([sys.executable, "-c", probe, str(episodes)], capture_output=True, text=True)
-    free = subprocess.run([sys.executable, "-c", probe, str(episodes)], capture_output=True, text=True)
+            held = subprocess.run([sys.executable, "-c", probe, str(episodes), _REPO_ROOT], capture_output=True, text=True)
+    free = subprocess.run([sys.executable, "-c", probe, str(episodes), _REPO_ROOT], capture_output=True, text=True)
     assert held.stdout.strip() == "blocked"
     assert free.stdout.strip() == "acquired"
 
@@ -318,3 +323,14 @@ def test_retirement_waits_for_another_holder_of_the_episode_lock(bank):
     worker.join(5)
     assert done.is_set()
     assert markdown_parser.parse(path).frontmatter["processed"] is False
+
+
+def test_an_agent_named_title_is_scrubbed_like_the_body(bank):
+    """Rail: every writer scrubs. ``cicada_save_episode`` scrubbed the body but stored the agent's title raw; a title is
+    scrubbed where every episode is created, with staging's title rule (a year stays). Neon's review, 2026-12-08."""
+    secret = "sk-ant-api03-" + "A1b2C3d4E5f6G7h8I9j0" * 4
+    ctx = mcp_tools.ToolContext(memory_path=lambda: bank, session_id="s", harness="codex")
+    mcp_tools.save_episode(ctx, "A synthetic agent note.", f"Advent of Code 2024 key {secret}")
+    ep = max((bank / "episodes").glob("ep_*.md"))
+    title = markdown_parser.parse(ep).frontmatter["title"]
+    assert secret not in title and "Advent of Code 2024" in title

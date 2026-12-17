@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G154 (round 4 decision 12) — the Mac's address book, read by the APP through the Contacts framework and posted to
 /// the backend, which enriches the person pages Cicada already has (never a new one, R-SR8).

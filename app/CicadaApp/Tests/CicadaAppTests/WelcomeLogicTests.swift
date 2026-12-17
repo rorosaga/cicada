@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I part b (design §4.1, R-IB11–R-IB13) — the Welcome's rules without a window.
 final class WelcomeLogicTests: XCTestCase {

@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 
 import pytest
 
 from api.services import sync_routes
 from api.services.sync_routes import Book, NoAnswer, Route, drive
+from api.tests._modes import has_mode
 
 LAN = Route("lan", "door", "192.168.1.20", 50001)
 TAIL = Route("tailnet", "door", "100.70.1.2", 50001)
@@ -46,9 +46,60 @@ def _attempt(up: set, log: list):
     return attempt
 
 
+NODE = Route("node", "door", "cicada-mac.tail-scale.ts.net", 50001)
+
+
 def test_the_order_is_lan_tailnet_configured_then_the_relay():
     assert [r.kind for r in sync_routes.order([RELAY, CONF, TAIL, LAN, LAN])] == ["lan", "tailnet", "configured",
                                                                                   "relay"]
+
+
+def test_ruling_51g_the_node_comes_first_then_the_door_configured_relay_and_the_queue(ledger):
+    """g2: tailnet → door → configured → relay → queue. The node's route is dialled by this computer's own node."""
+    assert [r.kind for r in sync_routes.order([RELAY, CONF, TAIL, LAN, NODE])] == [
+        "node", "lan", "tailnet", "configured", "relay"]
+    from api.services import tailnet_node
+
+    assert NODE.dial is tailnet_node.dial and LAN.dial is None and TAIL.dial is None
+    assert NODE.connect_s == sync_routes.NODE_CONNECT_S
+    clock = Clock()
+    book, log = Book(clock=clock), []
+    routes = sync_routes.order([RELAY, CONF, LAN, NODE])
+    assert drive(book, routes, _attempt({"node", "lan", "configured"}, log)) == "node" and log == ["node"]
+    log.clear()
+    clock.t += 1
+    assert drive(book, routes, _attempt({"lan"}, log)) == "lan" and log == ["node", "lan"]   # the home's node away
+    log.clear()
+    clock.t += sync_routes.DOWN_S
+    assert drive(book, routes, _attempt({"node", "lan"}, log)) == "node"              # back to the tailnet
+    log.clear()
+    clock.t += 1
+    with pytest.raises(NoAnswer):
+        drive(book, routes, _attempt(set(), log))                                   # nothing: the queue
+    assert [e.refs["route"] for e in ledger] == ["node", "lan", "node", "none"]
+
+
+def test_the_node_route_is_listed_only_when_this_computers_node_runs():
+    info = {"port": 50001, "key": "k", "lan": [], "tailnet": ["100.70.1.2"], "node": "Cicada-Mac.tail-scale.ts.net."}
+    kinds = lambda rs: [(r.kind, r.host, r.port) for r in rs]   # noqa: E731
+    assert kinds(sync_routes.door_routes(info, lan_ok=True, tailnet_ok=False, node_ok=False)) == []
+    assert kinds(sync_routes.door_routes(info, lan_ok=True, tailnet_ok=True, node_ok=True)) == [
+        ("node", "cicada-mac.tail-scale.ts.net", 50001), ("tailnet", "100.70.1.2", 50001)]
+
+
+@pytest.mark.parametrize("raw", ["100.70.1.2", "https://cicada-mac.ts.net", "cicada-mac", "a b.ts.net",
+                                 "cicada-mac.ts.net:443", "-x.ts.net", "x" * 64 + ".ts.net", None, 7, "fd7a::1"])
+def test_a_node_name_is_a_dotted_name_never_an_address_or_a_url(raw):
+    assert sync_routes.node_name(raw) is None
+    assert "node" not in (sync_routes._clean_door({"port": 50001, "node": raw}) or {})
+
+
+def test_a_learned_node_name_is_kept_and_dropped_when_the_home_stops_giving_it(ledger, tmp_path):
+    sync_routes.learn("home1", {"port": 50001, "key": "k", "lan": [], "tailnet": [], "node": "cicada-mac.t.ts.net"})
+    path = tmp_path / "cicada" / "sync" / "routes.json"
+    assert json.loads(path.read_text())["learned"]["home1"]["node"] == "cicada-mac.t.ts.net"
+    sync_routes.learn("home1", {"port": 50001, "key": "k", "lan": [], "tailnet": []})     # the home turned it off
+    assert "node" not in json.loads(path.read_text())["learned"]["home1"]
 
 
 def test_first_that_answers_wins_and_an_earlier_route_is_rechecked_every_minute(ledger):
@@ -143,4 +194,4 @@ def test_learned_routes_keep_only_private_addresses_in_a_private_file(ledger, tm
     data = json.loads(path.read_text())
     assert data["learned"]["dev1"]["lan"] == ["192.168.1.20"] and data["learned"]["dev1"]["tailnet"] == ["100.70.1.2"]
     assert "extra" not in data["learned"]["dev1"] and "dev2" not in data["learned"]
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    assert has_mode(path, 0o600)

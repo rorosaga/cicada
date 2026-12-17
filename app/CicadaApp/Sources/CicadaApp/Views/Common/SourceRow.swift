@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Round 4 (T-Sources) — the row every syncing source wears: bare mark, name and what it reads, what came in, and on
 /// the right what it is doing — "Syncing now" with an × (R-SR11), or "Last synced 2 minutes ago" (R-SR12). The row

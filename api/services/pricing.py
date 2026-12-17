@@ -42,7 +42,7 @@ def price_for(connection_id: str, plan: str | None, tier: str | None = None) -> 
         if tier in tiers:
             return table[f"{plan}-{tier}"], f"verified {PRICES_VERIFIED}"
         options = " or ".join(f"${table[f'{plan}-{t}']:.0f} ({t})" for t in tiers)
-        return None, f"{plan.capitalize()} is {options} — pick your tier"
+        return None, f"{plan.capitalize()} is {options}; pick your tier"
     if plan in table:
         return table[plan], f"verified {PRICES_VERIFIED}"
     if (connection_id, plan) in PLAN_NAMES:
@@ -81,13 +81,12 @@ def estimate_cost(
     if not model or (input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) == 0:
         return None
     if cost_fn is None:
-        import litellm
-
         from api.services import price_supplement
 
-        price_supplement.apply(litellm)
-
-        cost_fn = litellm.cost_per_token
+        direct = price_supplement.table_cost(model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens)
+        if direct is not None:
+            return direct
+        cost_fn = price_supplement.load_litellm().cost_per_token
     candidates = [model]
     if "/" in model:
         candidates.append(model.split("/", 1)[1])

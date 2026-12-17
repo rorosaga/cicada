@@ -24,6 +24,7 @@ from __future__ import annotations
 import bisect
 import json
 import os
+import sys
 import re
 import threading
 from collections import Counter, OrderedDict
@@ -39,7 +40,8 @@ from api.models.schemas import (
     TimelineFact, TimelineItem, TimelineParticipant, TimelineQuote, TimelineWindow,
 )
 from api.services import (
-    bank_index, claim_expiry, entity_body, episode_time, evidence, inbox_context, project_birth, project_ownership,
+    bank_index, claim_expiry, entity_body, episode_time, evidence, header_snapshot, inbox_context, project_birth,
+    project_ownership,
     project_sections, project_state, search_index, session_stats, turn_authorship, when,
 )
 from api.services.claim_reconciler import is_human
@@ -50,6 +52,7 @@ from api.services.claims import (
 from api.services.hub_builder import _one_line_summary
 from api.services.id_utils import sanitize_id
 from api.services.transclusion_resolver import claim_to_model
+from api.services import sensitive_titles
 
 # Bumped when a payload gains a field a client must see (the graph.NODE_SHAPE rule); rides both ETags.
 # g141-2 (T5): happenings, open threads and `milestone` chains join the payload.
@@ -88,7 +91,7 @@ GROUPS = (("People", ("person",)), ("Tools & infrastructure", ("tool", "director
           ("Ideas", ("concept", "skill")), ("Sub-projects", ("project",)), ("Places & organisations", ("location", "company")))
 _DUE_WORD = re.compile(r"\bdue\b", re.I)
 _ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-_HISTORY_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s*[:—–-]?\s*")
+_HISTORY_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s*[:\u2014–-]?\s*")
 _NODE = ("", "node")
 
 # Parsed claims per entity page, across requests, keyed on the `bank_index`
@@ -168,6 +171,28 @@ def _turn_times(f: bank_index.IndexedFile, text: Callable[[], str | None]) -> _T
                 _TURN_TIMES.clear()
             _TURN_TIMES[key] = (f.mtime_ns, f.size, value)
     return value
+
+
+def _turn_times_of(bank: str) -> dict[str, tuple]:
+    prefix = bank.rstrip(os.sep) + os.sep
+    listed = bank_index.listing(Path(bank), "episodes")   # only a conversation the bank still holds, as read
+    with _CLAIMS_LOCK:
+        return {k: v for k, v in _TURN_TIMES.items()
+                if k.startswith(prefix) and tuple(listed.get(os.path.basename(k)) or ()) == tuple(v[:2])}
+
+
+def _seed_turn_times(bank: str, data: dict) -> None:
+    """Back from `header_snapshot` after a restart. Safe as it stands: `_turn_times` uses an entry only at its stamp."""
+    prefix = bank.rstrip(os.sep) + os.sep
+    with _CLAIMS_LOCK:
+        for k, v in data.items():
+            if isinstance(k, str) and k.startswith(prefix) and isinstance(v, tuple) and len(v) == 3:
+                _TURN_TIMES.setdefault(k, v)
+
+
+# Speed 2026-12-04: kept across a restart (times and offsets only, never text).
+header_snapshot.keep("project_timeline.turn_times", _turn_times_of, _seed_turn_times,
+                     header_snapshot.code_mark(sys.modules[__name__], evidence))
 
 
 def _turn_ts(times: _TurnTimes | None, start: int) -> str | None:
@@ -775,10 +800,6 @@ def _header(bank: _Bank, eid: str) -> dict:
             "one_liner": project_ownership.first_line(desc)[:120] if desc else _one_liner(bank, eid)}
 
 
-def _repo_session_count(bank: _Bank, eid: str) -> int:
-    return len(bank.page_repo_sessions(eid, bank.fm(eid)))
-
-
 def _knowledge(memory_path: Path, fm: dict) -> list[ProjectKnowledge]:
     """The addendum: what a provider project carried — Claude's instructions as a span into the imported episode (shown
     only while the episode still holds those bytes), and its documents by name."""
@@ -1008,7 +1029,7 @@ def _conversation(bank: _Bank, ep: str) -> TimelineConversation | None:
         resumable = bool(sid) and bool(bank.transcript_exists(fm.get("project_dir"), sid))
     except Exception:  # noqa: BLE001 — a resumability probe never fails the read
         resumable = False
-    return TimelineConversation(id=cid, episode_id=ep, title=str(fm.get("title") or ""),
+    return TimelineConversation(id=cid, episode_id=ep, title=sensitive_titles.title_shown(str(fm.get("title") or ""), fm),
                                 origin=fm.get("origin"), harness=fm.get("harness"), resumable=resumable)
 
 
@@ -1111,7 +1132,7 @@ def _moments(bank: _Bank, root: str, tree: list[str], owner: str | None,
 
 def _due_name(claim: Claim, page_name: str) -> str:
     text = _ISO_DAY.sub(" ", _DUE_WORD.sub(" ", claim.text or ""))
-    text = re.sub(r"\s+", " ", text).strip(" ,;:-—–\t")
+    text = re.sub(r"\s+", " ", text).strip(" ,;:-\u2014–\t")
     return text or page_name
 
 

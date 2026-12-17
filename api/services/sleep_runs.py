@@ -74,6 +74,26 @@ def record_leg(memory_path: Path, ds, *, state: str, stop=None, reason: str | No
     sensitive = {**(prev.get("sensitive") if isinstance(prev.get("sensitive"), dict) else {}),
                  **(getattr(ds, "sensitive", None) or {})}
     replaced = sorted({*(prev.get("replaced_ids") or []), *(getattr(ds, "replaced_ids", None) or ())})
+    # G104 slice 3 (T4): a leg's Corrections add to the earlier legs' (a Continue is a fresh state), once: the base is
+    # what the run held when this leg began, so the several records one leg writes never count it twice.
+    from api.services import corrections_record
+
+    base = prev.get("corrections") if state == "running" else prev.get("corrections_base")
+    corrections = corrections_record.merge(base, getattr(ds, "corrections", None))
+    # G243: how long the machine slept while this run read (a stalled night explains itself), summed over its legs,
+    # and what Caffeinate's hold did. `slept_base` is what earlier legs slept, fixed when a leg begins.
+    slept_base = int(prev.get("slept_ms") or 0) if state == "running" else int(prev.get("slept_base") or 0)
+    slept_ms, awake = slept_base, prev.get("awake")
+    try:
+        from api.services import keep_awake, machine_state
+
+        slept_ms += int(machine_state.slept_s(getattr(ds, "leg_mark", None)) * 1000)
+        note = keep_awake.run_note(prev.get("started_at") or now)
+        if note:
+            awake = {**(awake if isinstance(awake, dict) else {}), **{k: v for k, v in note.items() if v is not None}}
+            awake["held"] = bool(note["held"] or (prev.get("awake") or {}).get("held"))
+    except Exception:  # noqa: BLE001 - the record never fails a run
+        pass
     summary = {
         "id": ds.drain_id,
         "started_by": ds.started_by,
@@ -96,7 +116,18 @@ def record_leg(memory_path: Path, ds, *, state: str, stop=None, reason: str | No
         # The scheduled time a catch-up run stood in for (aware ISO); a Continue's new leg keeps the first leg's.
         "catch_up_for": getattr(ds, "catch_up_for", None) or prev.get("catch_up_for"),
         "sensitive": sensitive,
+        "slept_ms": slept_ms,
+        "slept_base": slept_base,
+        **({"awake": awake} if awake else {}),
         "replaced_ids": replaced,
+        "corrections": corrections,
+        "corrections_base": base,
+        # 2026-11-27 (`sleep_spend.QUESTIONS_SHARE`): reading stopped at its line to leave the question steps room, and what
+        # they used in the tail, in counts (`note_question_steps`). Absent on a run that never did.
+        **({"questions_room": True} if getattr(ds, "questions_run", False) or prev.get("questions_room") else {}),
+        **({"question_steps": prev["question_steps"]} if isinstance(prev.get("question_steps"), dict) else {}),
+        # Ruling 85a: how the run's pages were written, light or main (`note_writer`). Absent before any page was.
+        **({"writer": prev["writer"]} if isinstance(prev.get("writer"), dict) else {}),
     }
     data["runs"][ds.drain_id] = summary
     if ds.drain_id in data["order"]:
@@ -104,6 +135,37 @@ def record_leg(memory_path: Path, ds, *, state: str, stop=None, reason: str | No
     data["order"].append(ds.drain_id)
     _save(memory_path, data)
     return summary
+
+
+def note_question_steps(memory_path: Path, run_id: str, *, calls: int, settled: int) -> None:
+    """What the tail's question steps used after reading stopped to leave them room: counts, summed over a run's legs.
+    Never raises past the caller's guard."""
+    data = load(memory_path)
+    run = data["runs"].get(run_id)
+    if not run:
+        return
+    prev = run.get("question_steps") if isinstance(run.get("question_steps"), dict) else {}
+    run["question_steps"] = {"calls": int(prev.get("calls") or 0) + int(calls),
+                             "settled": int(prev.get("settled") or 0) + int(settled)}
+    _save(memory_path, data)
+
+
+def note_writer(memory_path: Path, run_id: str, counts: dict) -> None:
+    """Ruling 85a (`writer_tier.Live`): one batch's pages by how they were written, summed over the run's batches and
+    legs: ``light`` kept from the light model, ``main`` written by the main model from the start, ``redone`` tried on
+    the light model and written again by the main one, with ``redone_why`` (``invalid``, ``check``, ``error``) counted.
+    Never raises past the caller's guard."""
+    data = load(memory_path)
+    run = data["runs"].get(run_id)
+    if not run:
+        return
+    prev = run.get("writer") if isinstance(run.get("writer"), dict) else {}
+    why = dict(prev.get("redone_why") or {})
+    for k, v in (counts.get("redone_why") or {}).items():
+        why[str(k)] = int(why.get(str(k)) or 0) + int(v)
+    run["writer"] = {**{k: int(prev.get(k) or 0) + int(counts.get(k) or 0) for k in ("light", "main", "redone")},
+                     "redone_why": why}
+    _save(memory_path, data)
 
 
 def close_open_pause(memory_path: Path, run_id: str) -> None:
@@ -120,11 +182,22 @@ def close_open_pause(memory_path: Path, run_id: str) -> None:
     _save(memory_path, data)
 
 
-def mark_restart_pause(memory_path: Path, run_id: str, *, paused_at_ts: float | None = None) -> None:
+#: The counts a run's sidecar carries after every batch (``sleep_paused.build``) -> the summary's own names.
+_SIDECAR_COUNTS = (("filed", "filed"), ("calls", "calls"), ("committed_batches", "committed_batches"),
+                   ("skipped", "skipped"), ("elapsed_ms", "read_ms"))
+
+
+def mark_restart_pause(memory_path: Path, run_id: str, *, paused_at_ts: float | None = None,
+                       record: dict | None = None) -> None:
     """A run that was reading when its process went away (``sleep_paused.recover_after_restart``):
     its summary becomes a paused run with one open ``restart`` pause from the moment it was
     recovered — the same moment Continue measures ``paused_ms`` from — so the run's detail never
-    shows 'running' for a run nothing is reading, or a pause time with no pause."""
+    shows 'running' for a run nothing is reading, or a pause time with no pause.
+
+    ``record`` is the run's sidecar. The summary is written when a leg begins and when it ends; a process that goes away
+    in between leaves the leg-start counts (a first leg: all zero) while the sidecar, written after every batch, holds
+    what was filed. Its counts are taken where they are higher, so a run that filed six batches and was then restarted
+    never reads as "0 filed" in Past sleeps (found 2026-11-30: two such runs)."""
     data = load(memory_path)
     run = data["runs"].get(run_id)
     if not run:
@@ -134,6 +207,16 @@ def mark_restart_pause(memory_path: Path, run_id: str, *, paused_at_ts: float | 
         pauses.append({"from": _iso(paused_at_ts), "to": None, "reason": "restart", "resets_at": None})
     run["pauses"] = pauses
     run["state"] = "paused"
+    if isinstance(record, dict) and record.get("run_id") == run_id:
+        for theirs, ours in _SIDECAR_COUNTS:
+            try:
+                run[ours] = max(int(run.get(ours) or 0), int(record.get(theirs) or 0))
+            except (TypeError, ValueError):
+                continue
+        run["batches"] = max(int(run.get("batches") or 0), int(run.get("committed_batches") or 0))
+        owner = record.get("owner_beliefs")
+        if isinstance(owner, dict) and owner:
+            run["owner"] = owner
     _save(memory_path, data)
 
 
@@ -161,4 +244,6 @@ def to_run_ref(summary: dict) -> dict:
         "read_ms": int(summary.get("read_ms") or 0), "paused_ms": int(summary.get("paused_ms") or 0),
         "catch_up_for": summary.get("catch_up_for"),
         "sensitive": sensitive_block(summary),
+        "slept_ms": int(summary.get("slept_ms") or 0),
+        "awake": summary.get("awake") if isinstance(summary.get("awake"), dict) else None,
     }

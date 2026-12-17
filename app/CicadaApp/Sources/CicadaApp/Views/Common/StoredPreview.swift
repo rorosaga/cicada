@@ -7,6 +7,8 @@ import SwiftUI
 /// that is not a path on Cicada's own API, a 404, or no path at all draws `placeholder`.
 struct StoredPreview<Placeholder: View>: View {
     let path: String?
+    /// Fill (a thumbnail's crop, the default) or fit (a saved picture shown whole).
+    var contentMode: ContentMode = .fill
     @ViewBuilder var placeholder: () -> Placeholder
 
     /// Optional: a preview hosted outside the app's Store (a test, an offscreen render) still draws its placeholder.
@@ -18,7 +20,7 @@ struct StoredPreview<Placeholder: View>: View {
     var body: some View {
         ZStack {
             if let image {
-                Image(nsImage: image).resizable().scaledToFill()
+                Image(nsImage: image).resizable().aspectRatio(contentMode: contentMode)
             } else {
                 placeholder()
             }

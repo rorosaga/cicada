@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G68 §2.4 — a walkthrough tile may only offer the vendors whose files its
 /// own "Choose file…" action can actually upload.

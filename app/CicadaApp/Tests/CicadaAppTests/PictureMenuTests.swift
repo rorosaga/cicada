@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// C11 / R-PE4, R-PE15 — what the picture menu offers for each source, in words.
 final class PictureMenuTests: XCTestCase {
@@ -46,7 +47,7 @@ final class PictureMenuTests: XCTestCase {
             XCTAssertFalse(text.contains("PictureActions.run"), path)
         }
         XCTAssertEqual(Copy.People.changeHelp("Bob Example", source: .upload),
-                       "Picture you added. Change the picture for Bob Example — or drop one here")
+                       "Picture you added. Change the picture for Bob Example, or drop one here")
         XCTAssertEqual(Copy.People.changeHelp("Bob Example", source: nil), Copy.People.changeHelp("Bob Example"))
     }
 

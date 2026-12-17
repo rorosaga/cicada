@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G71 §2 — guided credential entry for the two direct-API connectors. The
 /// panel never sees a credential value coming back: the backend reports only
@@ -28,6 +29,39 @@ final class ConnectorSetupTests: XCTestCase {
         XCTAssertTrue(status.fields[0].present)
         XCTAssertTrue(status.fields[1].secret)
         XCTAssertTrue(status.isOAuth)
+    }
+
+    /// G155: Gmail signs in on the person's own client, so its panel walks three steps (open Google, choose the
+    /// downloaded file, sign in) and only the current one is the primary. Nothing in it is typed.
+    func testAGoogleSignInTakesTheDownloadedFileBeforeTheSignIn() throws {
+        func status(clientNeeded: Bool, connected: Bool = false, how: String? = nil) throws -> ConnectorStatus {
+            let json = """
+            {"id": "gmail-api", "label": "Gmail", "connected": \(connected), "fields": [], "loginMode": "credentials",
+             "tier": 2, "appSignIn": true, "clientNeeded": \(clientNeeded),
+             "setupUrl": "https://console.cloud.google.com/auth/overview/personal?clientType=desktop"\(how.map { ", \"how\": \"\($0)\"" } ?? "")}
+            """.data(using: .utf8)!
+            return try JSONDecoder().decode(ConnectorStatus.self, from: json)
+        }
+        XCTAssertTrue(ConnectorSetupState.isGoogleClientFile("client_secret_123-abc.apps.googleusercontent.com.json"))
+        XCTAssertTrue(ConnectorSetupState.isGoogleClientFile("client_secret_123-abc.apps.googleusercontent.com (1).json"))
+        XCTAssertFalse(ConnectorSetupState.isGoogleClientFile("notes.json"))
+        XCTAssertFalse(ConnectorSetupState.isGoogleClientFile("client_secret.txt"))
+        let fresh = try status(clientNeeded: true)
+        XCTAssertEqual(fresh.setupUrl?.hasPrefix("https://console.cloud.google.com/"), true)
+        XCTAssertEqual(ConnectorSetupState.fileStep(fresh, opened: false), .open)
+        XCTAssertEqual(ConnectorSetupState.fileStep(fresh, opened: true), .choose)
+        let chosen = try status(clientNeeded: false)
+        XCTAssertEqual(ConnectorSetupState.fileStep(chosen, opened: false), .signIn)
+        XCTAssertEqual(ConnectorSetupState.action(chosen), .connect)
+        XCTAssertNil(ConnectorSetupState.fileStep(try status(clientNeeded: false, connected: true), opened: false))
+        let lapsed = try status(clientNeeded: false, how: "reconnect")
+        XCTAssertEqual(ConnectorSetupState.action(lapsed), .signInAgain)
+        // A connector with no file (Linear's sign-in) is untouched.
+        let linear = try JSONDecoder().decode(ConnectorStatus.self, from: """
+        {"id": "linear-api", "label": "Linear", "connected": false, "fields": [], "loginMode": "credentials",
+         "appSignIn": true}
+        """.data(using: .utf8)!)
+        XCTAssertNil(ConnectorSetupState.fileStep(linear, opened: false))
     }
 
     /// Ruling 47 tier 2: a token connector says what it reads and where the token comes from; an older backend's
@@ -120,12 +154,12 @@ final class ConnectorSetupTests: XCTestCase {
             ConnectorSetupState.syncSummary(
                 ConnectorSyncResult(status: "skipped", reason: "not connected",
                                     new: 0, seen: 0, error: nil)),
-            "Skipped — not connected")
+            "Skipped: not connected")
         XCTAssertEqual(
             ConnectorSetupState.syncSummary(
                 ConnectorSyncResult(status: "error", reason: nil, new: 0, seen: 0,
                                     error: "RuntimeError: 429 rate limited")),
-            "Sync failed — RuntimeError: 429 rate limited")
+            "Sync failed: RuntimeError: 429 rate limited")
     }
 
     /// M1 (final review): X's pay-per-use billing (`resourcesRead`) must
@@ -284,5 +318,36 @@ final class ConnectorSetupTests: XCTestCase {
         let api = APIClient(session: MockURLProtocol.makeSession())
         let result = try await api.authorizeConnector("pinterest")
         XCTAssertEqual(result.authorizeUrl, "https://www.pinterest.com/oauth/?x=1")
+    }
+
+    // MARK: - Choosing what a sign-in may read (owner 2026-11-09)
+
+    private func choosable(scope: String?, count: Int = 0) -> ConnectorStatus {
+        ConnectorStatus(id: "notion-api", label: "Notion", connected: true, fields: [], lastSync: nil, lastError: nil,
+                        detail: nil, loginMode: "credentials", chooses: true, scope: scope, scopeCount: count,
+                        chooseNoun: "pages and databases")
+    }
+
+    func testAFreshConnectionAsksBeforeAnythingIsReadAndAnOlderOneJustSaysWhatItReads() {
+        XCTAssertTrue(ConnectorScopeState.isPending(choosable(scope: "pending")))
+        XCTAssertFalse(ConnectorScopeState.isPending(choosable(scope: "everything")))
+        XCTAssertEqual(ConnectorScopeState.summaryLine(choosable(scope: "everything")), Copy.Connect.readingEverything)
+        XCTAssertEqual(ConnectorScopeState.summaryLine(choosable(scope: "chosen", count: 3)),
+                       Copy.Connect.readingChosen(3, noun: "pages and databases"))
+    }
+
+    func testAChosenListNeedsAnItemButEverythingNeedsNone() {
+        let item = ConnectorScopeItem(id: "a", title: "Ideas", kind: "database")
+        XCTAssertFalse(ConnectorScopeState.canSave(mode: "chosen", picked: []))
+        XCTAssertTrue(ConnectorScopeState.canSave(mode: "chosen", picked: [item]))
+        XCTAssertTrue(ConnectorScopeState.canSave(mode: "everything", picked: []))
+        XCTAssertEqual(ConnectorScopeState.toggled(ConnectorScopeState.toggled([], item), item), [])
+    }
+
+    func testPickedItemsLeadTheListAndAreNeverDoubled() {
+        let a = ConnectorScopeItem(id: "a", title: "Ideas", kind: "database")
+        let b = ConnectorScopeItem(id: "b", title: "Plans", kind: "page")
+        XCTAssertEqual(ConnectorScopeState.displayed(picked: [b], results: [a, b], query: "").map(\.id), ["b", "a"])
+        XCTAssertEqual(ConnectorScopeState.displayed(picked: [b], results: [a], query: "idea").map(\.id), ["a"])
     }
 }

@@ -3,6 +3,10 @@
 **Engine parity** (G237): `python -m benchmarks.engine_parity` runs the same synthetic conversations through the production
 drain on the plan and on a Claude key, and compares what each made. The key leg spends money and takes `--yes-spend` and a cap.
 
+**Consolidation** (G148, 2026-11-23): `python -m benchmarks.consolidation.run` scores what Sleep *wrote* per model —
+facts held, updates, attribution, people, pages, dates, integrity, and a judge's precision — on an invented person's
+two phases of conversations. See [`consolidation/README.md`](consolidation/README.md).
+
 **Start here for answer quality** (G148, 2026-10-17 — the method and the survey behind it are in
 [`docs/research/2026-10-17-memory-benchmarks.md`](../docs/research/2026-10-17-memory-benchmarks.md)):
 
@@ -10,6 +14,25 @@ drain on the plan and on a Claude key, and compares what each made. The key leg 
   Claude plan: sessions → episodes → Sleep → `cicada_ask` → the benchmark's own judge (Mem0's J for LoCoMo,
   LongMemEval's per-type prompts), with a full-context control, resumable, sliceable, cost measured in plan calls.
   `python -m benchmarks.public.run prepare|run|report --help`.
+  Retrieval paths (G257, 2026-12-04, [`docs/research/2026-12-04-agent-loop-retrieval.md`](../docs/research/2026-12-04-agent-loop-retrieval.md)):
+  `loop-raw|loop-pages|loop-both` (an agent calling Cicada's MCP tools in a loop, `agent_loop.py`, `--loop-model`,
+  `--loop-cap`), `turns-*` and `picker-*` (a cross-encoder reranker and an evidence picker over the turn search,
+  `retrieval_arms.py`), plus `search_gate.py` (does a turn need memory at all), `rerank_reach.py` (no model call)
+  and `plan_meter.py` (the weekly plan figure, read before and after a run).
+  Other memory systems on the same questions (2026-12-09, G269): `arena-openclaw|arena-hermes|arena-mem0` put
+  bettermemory's OpenClaw and Hermes presets and mem0 behind the same loop, model, cap and judge (`arena.py`; their
+  setup, pinned, in [`public/arena/README.md`](public/arena/README.md)).
+  One run cannot tell a gain from noise: the same commit flips 12 to 20 answers per 100. Run the arms together in
+  one `--paths` list (each question meets every arm in the same minutes), with `--loop-effort medium` (Ask's own
+  effort, or the arms run at another), several times, and read them with `repeats --runs <run> <run> ...`: each
+  path's mean and range, its flips, its gap to `ask-loop` within each run, and the questions it wins in most runs.
+  The question sets hold wrong right answers: 14 of LoCoMo-200 and 3 of LongMemEval-100, read blind and listed with their
+  turns in [`public/gold_changes/`](public/gold_changes/README.md) (2026-12-10, G274). `report` and `repeats` give the
+  score on the original gold first and on the corrected one second; a run made before that gets the second from
+  `python -m benchmarks.public.gold judge <run> ...`, with no new answer.
+  The judge each set is scored by is `judges.AGREED` (2026-12-10: LongMemEval three sonnet votes, LoCoMo one haiku vote).
+  `python -m benchmarks.public.second_judge <run> ...` judges a run's stored answers with it into a copy beside the run,
+  which `report`, `compare`, `repeats` and `gold judge` read as a run; show the published single-vote score with it.
 - `benchmarks/answer_eval.py` — **your own questions on your own bank**, graded against facts you write down
   (expected / forbidden / should abstain); the question file is gitignored (`benchmarks/*.local.*`), start from
   `benchmarks/answer_eval.example.yaml`. Each question is answered and judged `--repeats` times (default 3; one run
@@ -35,6 +58,7 @@ drain on the plan and on a Claude key, and compares what each made. The key leg 
 - `benchmarks/newuser/` — **a stranger's first two months**: an invented person through the real doors (ChatGPT and
   Claude.ai exports, Claude Code hooks, bookmarks, calendar), one Sleep on the plan at haiku, 25 questions over MCP
   stdio, graded and repeated. Run before each release; see its README.
+- `benchmarks/consolidation/*_battery.py` and the story replays take `--engine key|plan` (2026-11-24): the same cases on a Claude key (default) or on the signed-in plan, with a count of the replies the engine gave that a parser could not use; see `consolidation/README.md`.
 - `benchmarks/system/` — the whole-system integrity benchmark (synthetic, offline fake engine).
 - `benchmarks/recall_ab.py` — page-ranking A/B (finds the right page; does not grade the answer).
 

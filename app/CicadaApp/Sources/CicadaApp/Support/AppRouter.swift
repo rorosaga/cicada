@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SwiftUI
+import CicadaUI
 
 /// G126 R9 — the import hand-off (the Feed's, until it folded into Sleep). CLAUDE.md's Companion App section confirms
 /// "The app has no NotificationCenter-based cross-window messaging today";
@@ -19,7 +20,6 @@ final class AppRouter {
     var pendingTab: AppTab?
     /// Set with `pendingTab` when a key asked for the switch, so it lands in one frame (DR-60).
     var pendingTabByKey = false
-    var pendingAddSource: AddSourceTile?
     /// G117 — Settings → General's "Run setup again" hand-off. The panel's
     /// pages cannot flip `showFirstRun` on `ContentView` themselves (same
     /// reason `pendingTab` exists for G126 R9's import hand-off), so they stage a
@@ -62,16 +62,14 @@ final class AppRouter {
         byKey ? nil : CicadaMotion.columns(reduceMotion: reduceMotion)
     }
 
-    /// Sets both fields together — a `pendingAddSource` with no matching
-    /// tab-switch would stage a sheet nobody ever sees, since the Sleep page
-    /// only consumes it once it's actually on screen. The one-shot import's
-    /// door (⌘N, the `+` on Sleep's list row) lives on the Sleep page since
-    /// the Feed folded into it (2026-10-16).
+    /// A hand-off naming a tile (Settings' old Integrations rows, a walkthrough) opens that tile's source page on the
+    /// Sources page (G245, ruling 78: nothing is "added" any more — every source is on the page). A tile no source owns
+    /// opens the page itself.
     func routeToAddSource(_ tile: AddSourceTile) {
+        let entries = SourceCatalog.entries(browsers: [], wisprPresent: false, hexPresent: false, overview: [])
         closeSettings()
-        // G217 — the tile's entry in the one catalogue (the Sources page), which opens its flow.
         pendingTab = .sources
-        pendingAddSource = tile
+        pendingCatalogEntry = SourceCatalog.entry(for: tile, in: entries)?.id
         activateMainWindow()
     }
 
@@ -189,15 +187,24 @@ final class AppRouter {
         activateMainWindow()
     }
 
-    /// The Skills page (owner 2026-10-15) — the Skills page and a skill's detail hand off here: installing,
-    /// updating and sharing skills is that page's.
+    /// Where skills are managed: Clusters' Skills tab (owner 2026-12-14: no Skills page; skills are pages like any
+    /// other type). Installing, updating and sharing hand off here.
     func routeToSkills() {
         closeSettings()
-        pendingTab = .skills
+        pendingClustersType = .skill
+        pendingTab = .clusters
         activateMainWindow()
     }
 
-    /// Read-then-clear, for `consumeAddSource`'s double-firing reason (`onAppear` and `onChange` can both see it).
+    /// Read-then-clear, like `consumeClustersEntity`: Clusters opens on this type's tab.
+    var pendingClustersType: EntityType?
+
+    func consumeClustersType() -> EntityType? {
+        defer { pendingClustersType = nil }
+        return pendingClustersType
+    }
+
+    /// Read-then-clear, for the double-firing reason (`onAppear` and `onChange` can both see it).
     @discardableResult
     func consumeProject() -> String? {
         defer { pendingProject = nil }
@@ -253,7 +260,7 @@ final class AppRouter {
             Self.isMainWindow(identifier: $0.identifier?.rawValue, title: $0.title,
                               canBecomeKey: $0.canBecomeKey, isPanel: $0 is NSPanel)
         }
-        target?.makeKeyAndOrderFront(nil)
+        if let target { AppScreen.makeKeyAndOrderFront(target) }
         return target != nil
     }
 
@@ -300,6 +307,24 @@ final class AppRouter {
         activateMainWindow()
     }
 
+    // MARK: Ruling 98 — Delete, wherever a conversation shows
+
+    /// The Delete confirm `ContentView` presents (one sheet for every place a conversation shows: a page's sources, a
+    /// fact's citation, a search result, Chats, Sleep's waiting cards). Set by `requestDelete`.
+    var deleteRequest: ConversationDeleteRequest?
+    /// Counts the Deletes that went through, so a page showing what the conversation taught reads itself again.
+    private(set) var deletedSerial = 0
+
+    func requestDelete(_ request: ConversationDeleteRequest) {
+        var request = request
+        let inner = request.done
+        request.done = { [weak self] in
+            inner()
+            self?.deletedSerial &+= 1
+        }
+        deleteRequest = request
+    }
+
     // MARK: DR-33 — the Settings panel (R-DS21 … R-DS24)
 
     /// Whether the panel covers the main window. `ContentView` draws it; the shell goes inert
@@ -315,6 +340,12 @@ final class AppRouter {
         pendingSettings = SettingsRequest(section: section, row: row)
         settingsOpen = true
         return activateMainWindow()
+    }
+
+    /// The menu bar's *Settings…* (owner 2026-12-04): the panel, in a window opened first when none is (the app living
+    /// in the menu bar), as ⌘, does from the app menu.
+    func showSettings(_ section: SettingsSection? = nil, row: SettingsRowID? = nil) {
+        if !openSettings(section, row: row) { showMainWindow() }
     }
 
     /// D6 — a retired Settings page's new home: a row in the panel, or the sidebar page it became (Settings closes).
@@ -352,7 +383,16 @@ final class AppRouter {
     }
 
     /// Close Settings and show a sidebar page — Sources, Agents or Skills, where three retired Settings pages went.
+    /// The menu bar's way to a page: like `routeToPage`, but it opens the window when it was closed.
+    func showPage(_ tab: AppTab) {
+        if tab == .skills { pendingClustersType = .skill }   // owner 2026-12-14: Skills is a tab of Clusters now
+        closeSettings()
+        pendingTab = tab
+        showMainWindow()
+    }
+
     func routeToPage(_ tab: AppTab) {
+        if tab == .skills { pendingClustersType = .skill }   // owner 2026-12-14: Skills is a tab of Clusters now
         closeSettings()
         pendingTab = tab
         activateMainWindow()
@@ -363,7 +403,7 @@ final class AppRouter {
         pendingSettings = nil
     }
 
-    /// Read-then-clear, for the double-firing reason `consumeAddSource` states.
+    /// Read-then-clear, for the double-firing reason `consumeSourceDetail` states.
     @discardableResult
     func consumeSettings() -> SettingsRequest? {
         defer { pendingSettings = nil }
@@ -414,15 +454,6 @@ final class AppRouter {
         return pendingConversationQuery
     }
 
-    /// Reads then clears in one call so a caller (`SleepView.onAppear` AND
-    /// its `onChange(of: router.pendingAddSource)`, which can both fire for
-    /// the same hand-off) can never re-consume a stale tile.
-    @discardableResult
-    func consumeAddSource() -> AddSourceTile? {
-        defer { pendingAddSource = nil }
-        return pendingAddSource
-    }
-
     /// G139 — Settings → You → "Show on graph". Stages the entity with the
     /// tab switch, like the import hand-off; `ContentView` reveals it (G123).
     var pendingRevealEntity: String?
@@ -434,7 +465,7 @@ final class AppRouter {
         activateMainWindow()
     }
 
-    /// Read-then-clear, for the reason `consumeAddSource` is.
+    /// Read-then-clear, for the reason `consumeSourceDetail` is.
     @discardableResult
     func consumeRevealEntity() -> String? {
         defer { pendingRevealEntity = nil }
@@ -453,7 +484,28 @@ final class AppRouter {
         showMainWindow()
     }
 
-    /// Read-then-clear, for the same double-firing reason as `consumeAddSource`
+    /// G245 (plan 7, critic app2) — a list's first-use acknowledgement asked for by a caller outside the source's page:
+    /// the card's Connect, the notch's Yes. The notch's panel never becomes key and cannot hold the sheet, so the page
+    /// does: this stages the source's entry (like `routeToCatalogEntry`) and the consent, and the page raises the sheet
+    /// and clears it. Nothing is turned on until the sheet's own Turn on.
+    var pendingConsent: ReadingConsent?
+
+    func routeToConsent(_ consent: ReadingConsent) {
+        closeSettings()
+        pendingTab = .sources
+        pendingCatalogEntry = consent.entryId
+        pendingConsent = consent
+        showMainWindow()
+    }
+
+    /// Read-then-clear, for the same double-firing reason as `consumeSourceDetail`.
+    @discardableResult
+    func consumeConsent() -> ReadingConsent? {
+        defer { pendingConsent = nil }
+        return pendingConsent
+    }
+
+    /// Read-then-clear, for the same double-firing reason as `consumeSourceDetail`
     /// (`SourcesPageView.onAppear` and its `onChange` can both see one hand-off).
     @discardableResult
     func consumeSourceDetail() -> String? {

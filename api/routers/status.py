@@ -1,4 +1,5 @@
-import os
+import asyncio
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -23,8 +24,10 @@ from api.services import (
     bank_registry,
     embedding_health,
     env_overrides,
+    folder_list,
     git_service,
     inbox_service,
+    sleep_catch_up,
     sleep_cycle,
     sleep_debt,
     sleep_scheduler,
@@ -46,7 +49,7 @@ async def healthz(request: Request, settings: Settings = Depends(get_settings)):
     """Auth-free liveness probe for the installer / doctor.
 
     Reports counts, the *resolved* embedding mode (post auto-degrade), and
-    whether any LEANN index has been built so doctor can verify the offline
+    whether any vector index has been built so doctor can verify the offline
     path is active and the indexes exist without parsing logs.
 
     Every read happens off the event loop: two directory listings and two
@@ -76,7 +79,7 @@ def _health(version: str, settings: Settings, full: bool = True) -> HealthRespon
         memory_root=str(settings.memory_root),
         bank_id=_active_bank_id(settings),
         bank_ids=bank_registry.bank_ids(settings.memory_root),
-        leann_present=_leann_present(memory_path),
+        leann_present=_vector_index_present(memory_path),
         embedding_model=_embedding_model(memory_path, settings),
         embedding_problem=(embedding_health.problem(memory_path) or {}).get("kind"),
     )
@@ -99,15 +102,32 @@ def _embedding_model(memory_path: Path, settings: Settings) -> str | None:
         return None
 
 
+#: folder -> ((its inode, its modified time), its count of ``*.md``): a name added, removed or renamed moves both.
+_counts: dict[str, tuple[tuple[int, int], int]] = {}
+#: A folder changed this recently may change again within the same clock tick: its count is answered, not remembered.
+_SETTLED_NS = 2_000_000_000
+
+
 def _count_md(directory: Path) -> int:
-    """One listing, not a walk in Python: at 9,500 files a walk took most of a second while Sleep's thread held the GIL."""
+    """The folder's count of ``*.md``, listed again only after the folder changed: counting 31,000 names on every ask
+    took 92% of ``/healthz``'s time beside Sleep's threads (G238). One bulk listing (`folder_list`) when it is needed,
+    since ``os.listdir`` gives the interpreter lock up around every name."""
+    key = str(directory)
     try:
-        return sum(name.endswith(".md") for name in os.listdir(directory))
+        at = directory.stat()   # before the listing: a change during it shows as a newer time on the next ask
+        stamp = (at.st_ino, at.st_mtime_ns)
+        hit = _counts.get(key)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        count = len(folder_list.listed(key, (".md",)))
     except OSError:
         return 0
+    if time.time_ns() - at.st_mtime_ns > _SETTLED_NS:
+        _counts[key] = (stamp, count)
+    return count
 
 
-def _leann_present(memory_path: Path) -> bool:
+def _vector_index_present(memory_path: Path) -> bool:
     """True if a vector index has been built.
 
     Checks the sqlite-vec index first (``vector_index.db`` with recorded
@@ -152,6 +172,14 @@ async def _status(settings: Settings) -> StatusResponse:
     # bank scan. `last_cycle_at` is derived from `hours_since_last_cycle`
     # rather than exposing `sleep_debt`'s private cached datetime.
     debt = await sleep_debt.compute(settings.memory_path, settings)
+    # The rest reads small files (the schedule, the connections' prefs, the catch-up refusal): a worker thread, since
+    # the app asks this every few seconds and a read on the loop holds every other request (event_loop, 2026-12-06).
+    return await run_in_threadpool(_status_body, settings, state, (total, by_kind, unprocessed, last_ingested),
+                                   last_sleep, debt)
+
+
+def _status_body(settings: Settings, state, scan: tuple, last_sleep: str | None, debt) -> StatusResponse:
+    total, by_kind, unprocessed, last_ingested = scan
     last_cycle_at = (
         datetime.now() - timedelta(hours=debt.hours_since_last_cycle)
         if debt.hours_since_last_cycle is not None else None
@@ -178,6 +206,8 @@ async def _status(settings: Settings) -> StatusResponse:
             total_stages=state.total_stages,
             cycle_id=state.cycle_id,
             error=state.error,
+            notice=(None if state.status == "running" or state.error
+                    else sleep_catch_up.refusal(settings.memory_path)),
             writing=sleep_cycle.writing_of(state),
         ),
         inbox=StatusInbox(total=total, by_kind=by_kind),
@@ -265,12 +295,13 @@ async def _last_sleep_at(memory_path: Path) -> str | None:
     ``sync_service.git_head``) so ``git log`` only runs again once HEAD
     actually moves, instead of on every ``/status`` call.
     """
-    head = sync_service.git_head(memory_path)
+    head = await asyncio.to_thread(sync_service.git_head, memory_path)   # a file read: off the loop
     cache_key = f"{memory_path}:{head}"
     if cache_key in _last_sleep_cache:
         return _last_sleep_cache[cache_key]
 
-    history = await git_service.get_sleep_history(memory_path, limit=50)
+    # Only the subject and date are read here: no figures, no ledger join (loop_rest, 2026-12-07).
+    history = await git_service.get_sleep_history(memory_path, limit=50, entries_only=True)
     result = None
     for entry in history:
         if entry.message.lower().startswith("sleep cycle"):

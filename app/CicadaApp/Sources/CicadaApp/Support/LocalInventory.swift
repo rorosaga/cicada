@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import CicadaUI
 
 enum BrowserPresence: Equatable { case absent, blocked, off, on }
 

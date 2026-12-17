@@ -75,6 +75,6 @@ final class LocalSourcesSurfaceTests: XCTestCase {
         XCTAssertEqual(LocalSourceRowText.wisprLine(nil, settings: WisprFlowSettings()),
                        "Your meetings and notes from Wispr Flow on this Mac.")
         XCTAssertEqual(LocalSourceRowText.wisprLine(nil, settings: WisprFlowSettings(enabled: true)),
-                       "On — the first sync is on its way")
+                       "On. The first sync is on its way")
     }
 }

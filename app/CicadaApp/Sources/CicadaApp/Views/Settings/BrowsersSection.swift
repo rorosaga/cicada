@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Round 4 (C9; decisions 2 and 3) — the Sources page → Browsers: every browser on this Mac that Cicada can
 /// really sync, with its own icon, what it reads and when it last synced. A browser Cicada cannot sync is named once
@@ -162,17 +163,18 @@ struct SaveWhySwitchRow: View {
                             NeutralButton(title: Copy.SaveWhy.openFullDiskAccess, size: .compact) {
                                 NSWorkspace.shared.open(BrowserFileError.fullDiskAccessURL)
                             }
-                            TextButton(title: Copy.SaveWhy.checkAgain, help: Copy.SaveWhy.checkAgain) {
+                            TextButton(title: Copy.SaveWhy.checkAgain) {
                                 for channel in SaveWhySetup.channels(inventory: inventory)
                                 where watcher.state(for: channel) == .blocked { watcher.enable(channel) }
                             }
                         }
                     }
                 }
+                SiteSaveSwitches()
                 if muted > 0 {
                     HStack(spacing: CicadaTheme.spacingSM) {
                         caption(Copy.SaveWhy.mutedLine(muted))
-                        TextButton(title: Copy.SaveWhy.unmuteAll, help: Copy.SaveWhy.unmuteAll) {
+                        TextButton(title: Copy.SaveWhy.unmuteAll) {
                             prefs.mutedHosts = []
                             muted = 0
                         }
@@ -189,4 +191,66 @@ struct SaveWhySwitchRow: View {
             .foregroundStyle(CicadaTheme.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
     }
+}
+
+/// G221 — which sites' own save controls Cicada notices (X's Bookmark, Instagram's Save, GitHub's Star, TikTok's
+/// Favorite): one switch per site, per Mac, beside the bookmark question they extend. The notch offers the same
+/// connection when the person is on the site; this is where it is seen and undone. A missing Accessibility permission
+/// is named with its one click, never asked for by a prompt.
+struct SiteSaveSwitches: View {
+    @Environment(ConnectSuggestCenter.self) private var center: ConnectSuggestCenter?
+    /// Bumped after a switch is set, so the rows read the flag again.
+    @State private var version = 0
+    @State private var trusted = AXIsProcessTrusted()
+
+    /// The sites noticed: what was set, else on while the source is set up (`SiteSavePrefs.noticing`).
+    private var connected: Set<String> {
+        _ = version
+        return Set(SiteSavePrefs().noticed(status: { center?.status($0) }).map(\.key))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+            Text(Copy.SaveWhy.sitesLabel)
+                .font(CicadaTheme.captionFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+            HStack(spacing: CicadaTheme.spacingMD) {
+                ForEach(SiteSaveSite.all, id: \.key) { site in
+                    Toggle(isOn: Binding(get: { connected.contains(site.key) }, set: { on in
+                        SiteSavePrefs().setConnected(site.key, on)
+                        version += 1
+                        trusted = AXIsProcessTrusted()
+                        NotificationCenter.default.post(name: SiteSaveSwitches.changed, object: nil)
+                    })) {
+                        HStack(spacing: CicadaTheme.scaled(4)) {
+                            OriginMark(origin: site.origin, size: 14)
+                            Text(site.name).font(CicadaTheme.captionFont)
+                        }
+                    }
+                    .toggleStyle(.checkbox)
+                }
+            }
+            Text(Copy.SaveWhy.sitesReads)
+                .font(CicadaTheme.captionFont)
+                .foregroundStyle(CicadaTheme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !connected.isEmpty, !trusted {
+                HStack(spacing: CicadaTheme.spacingSM) {
+                    Text(Copy.SaveWhy.sitesNeedAccess)
+                        .font(CicadaTheme.captionFont)
+                        .foregroundStyle(CicadaTheme.textTertiary)
+                    NeutralButton(title: Copy.SaveWhy.openAccessibility, size: .compact) {
+                        NSWorkspace.shared.open(MacPermission.accessibility.settingsURL())
+                    }
+                }
+            }
+        }
+        .onAppear {
+            version += 1
+            trusted = AXIsProcessTrusted()
+        }
+    }
+
+    /// Posted when a site's switch changes here, so the watcher looks again at once.
+    static let changed = Notification.Name("cicada.siteSaves.changed")
 }

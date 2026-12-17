@@ -16,24 +16,28 @@ never raises to the caller.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import os
 import re
 import tempfile
+import unicodedata
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 from loguru import logger
 
 from api.services import (
-    bank_index, decay_policy, episode_ids, episode_scrub, episode_time, history_index, markdown_parser, net_guard,
-    saved_at, video_chapters, video_urls,
+    bank_index, decay_policy, episode_ids, episode_scrub, episode_time, evidence, history_index, markdown_parser,
+    net_guard, saved_at, saved_reading, video_chapters, video_urls,
 )
 from api.services.id_utils import folder_tags, page_lists, sanitize_id
+from api.services import private_store
 
 USER_AGENT = "Mozilla/5.0 (CicadaBot)"
 _TIMEOUT = 5.0
@@ -143,6 +147,14 @@ class RawItem:
     # creator, album, kind, milliseconds and URI. A row carrying it has origin ``spotify-history`` and every door
     # takes it off the save path (``listening_history.split``); it never becomes a saved link.
     play: dict | None = None
+    # G245: the post's OWN day, when a saved list showed one beside it (the person's agent reads it off the page); the
+    # save's own day stays ``added``. Written to the episode as ``posted`` (a bare ``YYYY-MM-DD``), never guessed.
+    posted: str | None = None
+    # Ruling 80 (G246): the door a save came through when it is one that says so — ``file``: a bookmarks, export or archive
+    # FILE the person gave (``parse_upload`` stamps it on every item it returns). Written to the episode as ``arrived_by``
+    # and read by one reader (``light_reads``: old bulk material is read on the engine's lightest model); a sync, a list
+    # read by the person's agent, a connector and a single save carry none.
+    arrived_by: str | None = None
 
 
 @dataclass
@@ -208,8 +220,41 @@ def _youtube_video_id(parsed) -> str | None:
     return None
 
 
-def normalize_url(url: str) -> str:
-    """Lowercase scheme+host, strip fragment + tracking params, collapse trailing slash.
+_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
+_UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+#: What a browser writes as an escape in a path: a space, a control or non-ASCII character, and ``"<>`{}``.
+_UNWRITABLE = re.compile(r'''[^\x21-\x7e]|["<>`{}]''')
+#: A link that has, or may take, more than one spelling (an ASCII link with none of these has one).
+_SPELLED = re.compile(r'''[%\s"<>`{}]''')
+
+
+def _one_path(path: str) -> str:
+    """One spelling of a path (RFC 3986 §6.2.2): an escape's hex in capitals, a needless escape read back, and what
+    cannot be written raw escaped as UTF-8, so a page's ``/café`` and a stored ``/caf%c3%a9`` are one link."""
+    def escape(found) -> str:
+        char = chr(int(found[1], 16))
+        return char if char in _UNRESERVED else "%" + found[1].upper()
+
+    return _UNWRITABLE.sub(lambda c: "".join(f"%{b:02X}" for b in c[0].encode("utf-8", "surrogatepass")),
+                           _ESCAPE.sub(escape, path))
+
+
+def _one_host(host: str) -> str:
+    """An international host in its ASCII (punycode) form, the one a browser stores."""
+    if "%" in host:
+        host = unquote(host).lower()
+    if host.isascii():
+        return host
+    # Label by label with ``punycode``: the stdlib's ``idna`` codec is the 2003 table (it reads ``ß`` as ``ss``).
+    return ".".join(label if label.isascii() else "xn--" + label.encode("punycode").decode("ascii")
+                    for label in unicodedata.normalize("NFC", host).split("."))
+
+
+def normalize_url(url: str, *, as_written: bool = False) -> str:
+    """Lowercase scheme+host, strip fragment + tracking params, collapse trailing slash, and give the host and path
+    their one spelling (:func:`_one_host`, :func:`_one_path`; the query is decoded already). This is a link's identity:
+    what "already saved" and "still on the list" both compare. ``as_written`` skips the spelling step — the identity
+    before 2026-12-08, only for matching a hash stored then (:func:`legacy_url_hash`).
 
     YouTube links canonicalize to ``https://www.youtube.com/watch?v=<id>`` so
     ``youtu.be/<id>``, ``/shorts/<id>`` and ``&t=``/``&list=`` variants dedup
@@ -242,6 +287,8 @@ def normalize_url(url: str) -> str:
     query = "&".join(f"{k}={v}" if v else k for k, v in kept)
 
     path = parsed.path.rstrip("/") or ""
+    if not as_written:
+        host, path = _one_host(host), _one_path(path)
     scheme = (parsed.scheme or "https").lower()
     out = f"{scheme}://{host}{path}"
     if query:
@@ -251,6 +298,11 @@ def normalize_url(url: str) -> str:
 
 def url_hash(url: str) -> str:
     return hashlib.sha256(normalize_url(url).encode()).hexdigest()[:12]
+
+
+def legacy_url_hash(url: str) -> str:
+    """:func:`url_hash` as it was for the link's own spelling, for a hash a file stored before there was one identity."""
+    return hashlib.sha256(normalize_url(url, as_written=True).encode("utf-8", "surrogatepass")).hexdigest()[:12]
 
 
 def _classify(url: str, from_bookmark_file: bool = False) -> str:
@@ -1666,12 +1718,34 @@ def is_feed_document(xml: str) -> bool:
 #: Export files that hold other people, never saves — refused by name even when
 #: dropped alone, where the generic URL-list parser would otherwise read them.
 _NOT_SAVES = {
-    "connections.csv": ("Connections.csv lists the people you are connected to, not things you saved — add it from "
+    "connections.csv": ("Connections.csv lists the people you are connected to, not things you saved. Add it from "
                         "LinkedIn → Connections instead."),
 }
 
 
+#: ``RawItem.arrived_by`` of a save that came out of a file the person gave (a bookmarks file, an export, an archive).
+FILE_DOOR = "file"
+
+
 def parse_upload(
+    content: bytes,
+    filename: str,
+    *,
+    include_history: bool = False,
+    warnings: list[str] | None = None,
+    stats: dict | None = None,
+) -> tuple[list[RawItem], str, bool]:
+    """:func:`_parse_upload`, every item stamped as one that arrived by a file (ruling 80, ``light_reads``). A feed's
+    items are no saves and are left as they were."""
+    items, label, from_bookmark_file = _parse_upload(
+        content, filename, include_history=include_history, warnings=warnings, stats=stats)
+    if label != "RSS Feed":
+        for item in items:
+            item.arrived_by = item.arrived_by or FILE_DOOR
+    return items, label, from_bookmark_file
+
+
+def _parse_upload(
     content: bytes,
     filename: str,
     *,
@@ -1986,7 +2060,7 @@ def describe_items(items: list[RawItem], label: str, warnings: list[str] | None 
     total = sum(counts.values())
     if total == 0 and not history_videos and not history_excluded:
         warnings.append(
-            f"Read this as {label} but found no saved links in it — if you dropped "
+            f"Read this as {label} but found no saved links in it. If you dropped "
             "an archive, unzip it and drop the individual export file instead."
         )
     # M3 (final review): mirror the SAME check `POST /sources/upload`'s
@@ -1999,7 +2073,7 @@ def describe_items(items: list[RawItem], label: str, warnings: list[str] | None 
     # Below the cap a large upload is imported `MAX_BATCH` at a time.
     if len(items) + len(history) > MAX_UPLOAD_ITEMS:
         warnings.append(
-            f"{len(items) + len(history):,} items exceeds the {MAX_UPLOAD_ITEMS:,}-item import cap — "
+            f"{len(items) + len(history):,} items exceeds the {MAX_UPLOAD_ITEMS:,}-item import cap. "
             "Confirm will reject this import; split the export into smaller "
             "files first."
         )
@@ -2113,7 +2187,10 @@ def _episode_body(
     if content_saved_at and content_saved_at != saved_date:
         lines.append(f"**Originally saved:** {content_saved_at}")
     if meta.description:
-        lines += ["", "## Description", meta.description]
+        # A line of a page's text that reads like a turn marker ("user: ...") is quoted, so it can never read as the
+        # person's own words (`evidence.quote_markers`, the attachment rule).
+        quoted = evidence.quote_markers(meta.description)
+        lines += ["", "## Description", quoted if quoted != "\n".join(meta.description.splitlines()) else meta.description]
     if reason:
         lines += ["", "## Saved because", reason]
     if note:
@@ -2129,10 +2206,15 @@ def _episode_body(
     return "\n".join(lines)
 
 
-def _entity_body(meta: MediaMeta, note: str | None, origin: str | None = None) -> str:
+def _entity_body(meta: MediaMeta, note: str | None, origin: str | None = None, url: str = "") -> str:
     # ROR-138: a feed item (RSS/Atom) was published to the person, never saved by them, so its page never says "Saved".
-    verb = "From a feed" if (origin or "").strip().lower() in episode_time.FEED_ORIGINS else f"Saved {meta.media_type}"
-    summary = f"{verb} — {meta.title}."
+    # The line says where it came from, never the title again (the heading has it) and never the store's word for its
+    # kind (owner 2026-12-01: no "Saved url — <title>").
+    host = (urlparse(url).hostname or "").removeprefix("www.") if url else ""
+    if (origin or "").strip().lower() in episode_time.FEED_ORIGINS:
+        summary = f"From a feed on {host}." if host else "From a feed."
+    else:
+        summary = f"Saved from {host}." if host else "Saved."
     lines = ["## Summary", summary]
     if meta.description:
         lines += ["", "## Description", meta.description]
@@ -2167,6 +2249,51 @@ def _saved_day(day: str | None, instant: str | None, moment: datetime | None) ->
     if day and _saved_moment(None, instant) is None:  # the moment came from the day alone
         return min(day, today)
     return episode_ids.id_day(moment)
+
+
+#: Ruling 80 (G246): is the save being written one of a bulk — an import, an export, a first whole read of a list —
+#: whose saves each wait their turn in the pile (``history_index.take_turns``) instead of Sleep's queue tonight? Set by
+#: the door that holds the batch (:func:`bulk_door`), read by :func:`write_media_episode`; asyncio and ``to_thread``
+#: copy it into the tasks they start.
+_BULK: "contextvars.ContextVar[bool]" = contextvars.ContextVar("media_bulk", default=False)
+
+
+@contextmanager
+def bulk_door(new_items: int):
+    """Inside it, every save written is one of a bulk when ``new_items`` (the saves this door is about to write, links
+    the index does not hold yet) is more than ``history_index.BULK_ITEMS``; a door nested in a bulk stays one."""
+    token = _BULK.set(_BULK.get() or new_items > history_index.BULK_ITEMS)
+    try:
+        yield
+    finally:
+        _BULK.reset(token)
+
+
+def count_new(items: list["RawItem"], idx: dict) -> int:
+    """How many of ``items`` the url index does not hold yet (distinct links): what a door counts to know it is a bulk."""
+    seen: set[str] = set()
+    for item in items:
+        if not item.url:
+            continue
+        h = url_hash(item.url)
+        if h in seen or existing_hash(item, idx) is not None:
+            continue
+        seen.add(h)
+    return len(seen)
+
+
+def is_bulk(rows: list, idx: dict) -> bool:
+    """Does a list pass hold more than ``history_index.BULK_ITEMS`` rows whose link the url index does not know yet? The
+    rows are an agent's, each ``{url, ...}``; a repeat read of a list the bank already holds is not a bulk."""
+    new = {url_hash(str(r["url"])) for r in rows if isinstance(r, dict) and isinstance(r.get("url"), str) and r["url"]}
+    return len(new - set(idx)) > history_index.BULK_ITEMS
+
+
+def _received_late(saved_moment: "datetime | None") -> bool:
+    """Is this save being received more than ``history_index.LATE_DAYS`` after the day it was saved?"""
+    if saved_moment is None:
+        return False
+    return (datetime.now(timezone.utc) - saved_moment).days > history_index.LATE_DAYS
 
 
 def write_media_episode(
@@ -2206,7 +2333,9 @@ def write_media_episode(
         # G140 Q-R10 — a save carrying a session id came from an agent.
         note_by_agent=bool((item.session_id or "").strip()),
     ), writer="media", bank=episodes_dir.parent.name)
-    content_hash = hashlib.sha256(normalize_url(item.url).encode()).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(normalize_url(item.url))
 
     frontmatter = {
         "id": episode_id,
@@ -2231,24 +2360,37 @@ def write_media_episode(
         frontmatter["added_at"] = validated_instant
     if published:
         frontmatter[episode_time.PUBLISHED_KEY] = published
+    if posted := saved_at.posted_day(item.posted):
+        frontmatter["posted"] = posted
     if item.origin:
         frontmatter["origin"] = item.origin
+    if item.arrived_by:
+        frontmatter["arrived_by"] = item.arrived_by
     if item.session_id:
         frontmatter["session_id"] = item.session_id
         if item.harness and item.harness != "unknown":
             frontmatter["harness"] = item.harness
         if item.project_dir:
             frontmatter["project_dir"] = item.project_dir
-    # Owner ruling 2026-10-18: a save from a platform's saved list (an export archive, the agent's Watch later read)
-    # stays in Saved with its metadata and is indexed, never read by a model. Ruling 62 (2026-11-04): so does every
-    # other bare save (a bookmark, a saved link, a feed item). A save's note or reason is always read: it is marked and
-    # queued like any conversation.
-    if history_index.is_index_only(frontmatter):
-        if item.note or item.reason:
-            frontmatter[history_index.NOTE_KEY] = True
-        else:
+    # Owner ruling 2026-10-18 (62, 2026-11-04) kept a save from a platform's saved list, a bookmark, a saved link,
+    # index-only. Ruling 80 (owner 2026-11-24, G246: "if i save it already has a reason"): Sleep reads a save, so what
+    # capture decides is only where it waits. One the person saves singly is written waiting (`processed: false`: Sleep
+    # reads it tonight); one of a bulk, or received long after it was saved, waits its turn in the pile (`processed:
+    # true, processed_by: index`, a few a day, `history_index.take_turns`); a title and a link on a site no page is read
+    # from holds nothing to read (`no-words`); a record another service keeps (his own repository, an open tab) is
+    # index-only as before. A save's note or reason is always read: it is marked and queued like any conversation.
+    if history_index.save_shaped(frontmatter) is not None and (item.note or item.reason):
+        frontmatter[history_index.NOTE_KEY] = True
+    else:
+        from api.services import link_enrichment
+
+        stamp = history_index.entry_stamp(
+            frontmatter, has_words=bool((meta.description or "").strip()),
+            walled=link_enrichment._excluded_media(item.url, meta.media_type),
+            bulk=_BULK.get(), late=_received_late(saved_moment))
+        if stamp is not None:
             frontmatter["processed"] = True
-            frontmatter["processed_by"] = history_index.INDEXED_BY
+            frontmatter["processed_by"] = stamp
     episode_id = episode_ids.create_episode(episodes_dir, frontmatter, body)
     return episode_id
 
@@ -2412,7 +2554,7 @@ def write_media_entity(
         # G166: the wall the save-time request hit, in the backfill's own keys.
         frontmatter["fetch_status"] = meta.fetch_status
         frontmatter["fetch_attempted_at"] = today.strftime("%Y-%m-%d")
-    body = _entity_body(meta, item.note, item.origin)
+    body = _entity_body(meta, item.note, item.origin, item.url)
     markdown_parser.write(entities_dir / f"{entity_id}.md", frontmatter, body)
 
 
@@ -2424,9 +2566,32 @@ def load_url_index(memory_path: Path) -> dict:
     if not idx_file.exists():
         return {}
     try:
-        return json.loads(idx_file.read_text(encoding="utf-8")) or {}
+        idx = json.loads(idx_file.read_text(encoding="utf-8")) or {}
     except Exception:
         return {}
+    _file_by_identity(idx)
+    return idx
+
+
+def _file_by_identity(idx: dict) -> None:
+    """A row filed under an older spelling of its link is also found by the link's identity, as an ``alias_of`` row
+    (kept by the next save of the index). Nothing is moved or removed."""
+    added: dict[str, dict] = {}
+    for key, entry in idx.items():
+        url = entry.get("url") if isinstance(entry, dict) else None
+        if not isinstance(url, str) or (url.isascii() and not _SPELLED.search(url)):
+            continue
+        h = url_hash(url)
+        if h not in idx:
+            added.setdefault(h, {"media_entity_id": entry.get("media_entity_id", ""), "url": url,
+                                 "alias_of": entry.get("alias_of") or key})
+    idx.update(added)
+
+
+def index_entry(idx: dict, h: str) -> dict | None:
+    """The page row ``h`` names, an ``alias_of`` row followed."""
+    entry = idx.get(_primary(idx, h))
+    return entry if isinstance(entry, dict) else None
 
 
 def save_url_index(memory_path: Path, idx: dict) -> None:
@@ -2483,11 +2648,13 @@ def write_note_episode(memory_path: Path, item: RawItem, existing: IngestResult)
     # R-N3 / R-LS6: scrubbed before hashing (the Telegram writer's order), so a
     # repeat of the same note still finds its episode and no secret is stored.
     note, scrubbed = episode_scrub.scrub(note)
-    content_hash = hashlib.sha256(f"{existing.media_entity_id}\x00{note}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{existing.media_entity_id}\x00{note}")
     for f in bank_index.files(memory_path, "episodes"):
         if f.frontmatter.get("content_hash") == content_hash:
             return f.stem, False
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     episode_id = episode_ids.next_episode_id(episodes_dir, datetime.now().strftime("%Y-%m-%d"))
     body, more = episode_scrub.scrub("\n".join([f"# Note on {existing.title}", "", f"**URL:** {item.url}", "",
@@ -2632,6 +2799,11 @@ async def prepare_one(item: RawItem, memory_path: Path, client, idx: dict,
     # no description of its own — enrichment's words always win.
     if item.preview and not (meta.description or "").strip():
         meta.description = item.preview
+    elif item.preview and (item.origin or "") in saved_reading.CONNECTOR_TEXT_ORIGINS \
+            and item.preview.strip() not in meta.description:
+        # G245: a connector's post text (a pin's own description) is the post's words, kept beside what the linked page
+        # says of itself — never dropped for it, and never the person's note (`saved_reading`).
+        meta.description = f"{item.preview.strip()}\n\n{meta.description.strip()}"
     return PreparedItem(item, meta, from_bookmark_file)
 
 
@@ -2661,6 +2833,29 @@ def add_collection(memory_path: Path, entity_id: str, folder: str | None) -> boo
     if not str(fm.get("folder") or "").strip():
         fm["folder"] = name
     markdown_parser.write(path, fm, parsed.body)
+    return True
+
+
+def give_channel(memory_path: Path, entity_id: str, channel: str | None) -> bool:
+    """A link already saved whose page names no author gains the one its list showed, in place and once
+    (``media.channel``, the field a video's channel and a feed's publication already use, which the words index
+    reads). A page that names one keeps it; a missing page or one that is not ``media`` changes nothing. The caller
+    holds what :func:`add_collection` asks for. Returns whether the page changed."""
+    from api.services import bank_index
+
+    name = (channel or "").strip()
+    if not name or not entity_id or "/" in entity_id:
+        return False
+    entry = bank_index.file(memory_path, "entities", f"{entity_id}.md")
+    held = entry.frontmatter.get("media") if entry is not None else None
+    if entry is None or entry.frontmatter.get("type") != "media" or not isinstance(held, dict) or held.get("channel"):
+        return False
+    path = memory_path / "entities" / f"{entity_id}.md"
+    parsed = markdown_parser.parse(path)
+    media = parsed.frontmatter.get("media")
+    if not isinstance(media, dict) or media.get("channel"):
+        return False
+    markdown_parser.write(path, {**parsed.frontmatter, "media": {**media, "channel": name}}, parsed.body)
     return True
 
 
@@ -2718,9 +2913,11 @@ async def append_collections(memory_path: Path, items: list[RawItem], idx: dict,
         return []
 
 
-def write_prepared(prepared: PreparedItem, memory_path: Path, idx: dict, *, append_list: bool = False) -> IngestResult:
+def write_prepared(prepared: PreparedItem, memory_path: Path, idx: dict, *, append_list: bool = False,
+                   bulk: bool = False) -> IngestResult:
     """The file half of :func:`ingest_one`: no network. ``idx`` is checked again — a link saved since it was
-    prepared is a duplicate (and one dropped since gets the offline metadata)."""
+    prepared is a duplicate (and one dropped since gets the offline metadata). ``bulk``: this save is one of a bulk (a
+    list pass over more than a few new rows, :func:`is_bulk`), which waits its turn in the pile (ruling 80)."""
     item, from_bookmark_file = prepared.item, prepared.from_bookmark_file
     h = url_hash(item.url)
     found = existing_hash(item, idx)
@@ -2752,9 +2949,13 @@ def write_prepared(prepared: PreparedItem, memory_path: Path, idx: dict, *, appe
 
     pageless = is_pageless(item)
     entity_id = "" if pageless else _media_entity_id(meta, item, memory_path / "entities")
-    episode_id = write_media_episode(
-        memory_path / "episodes", item, meta, entity_id
-    )
+    token = _BULK.set(_BULK.get() or bulk)
+    try:
+        episode_id = write_media_episode(
+            private_store.folder(memory_path), item, meta, entity_id
+        )
+    finally:
+        _BULK.reset(token)
     if not pageless:
         write_media_entity(memory_path / "entities", entity_id, item, meta, episode_id)
 
@@ -2897,9 +3098,10 @@ async def ingest_batch(
                     created += 1
                     if result.media_entity_id:   # a feed item is no page (`is_pageless`)
                         created_paths.append(f"entities/{result.media_entity_id}.md")
-                    created_paths.append(f"episodes/{result.episode_id}.md")
+                    created_paths.append(private_store.rel(result.episode_id))
 
-        await asyncio.gather(*(worker(it) for it in fresh))
+        with bulk_door(len(fresh)):
+            await asyncio.gather(*(worker(it) for it in fresh))
 
     save_url_index(memory_path, idx)
 
@@ -2932,10 +3134,12 @@ async def ingest_chunked(
     ``(created, duplicates)``."""
     created = duplicates = 0
     step = max(1, MAX_BATCH)
-    for start in range(0, len(items), step):
-        c, d = await ingest_batch(items[start:start + step], memory_path, from_bookmark_file=from_bookmark_file)
-        created += c
-        duplicates += d
+    # Ruling 80: the whole archive is one bulk, however its slices fall (a last slice of three is no single save).
+    with bulk_door(count_new(items, load_url_index(memory_path))):
+        for start in range(0, len(items), step):
+            c, d = await ingest_batch(items[start:start + step], memory_path, from_bookmark_file=from_bookmark_file)
+            created += c
+            duplicates += d
     return created, duplicates
 
 
@@ -2969,6 +3173,30 @@ async def _commit_media(
 
 
 # --- Sleep-cycle media edge injection (CRITIC FIX) ---
+
+
+def _pages_a_save_names(memory_path: Path, episode_id: str, targets: set[str]) -> set[str] | None:
+    """Of the pages ``targets``, the ones the saved item ``episode_id``'s own text states in full (an exact title or
+    alias, at most five: ``saved_reading.named_in_full``), or ``None`` when the episode is no saved item (a
+    conversation, a note), which keeps the rule it always had. An unreadable save names nothing."""
+    from api.services import saved_reading
+
+    entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
+    if entry is None or not saved_reading.applies(entry.frontmatter):
+        return None
+    try:
+        content = entry.body()
+    except Exception:  # noqa: BLE001 — a save that cannot be read names no page
+        return set()
+    pages: dict[str, tuple[str, list[str]]] = {}
+    for target in targets:
+        page = bank_index.file(memory_path, "entities", f"{target}.md")
+        if page is None:
+            continue
+        aliases = page.frontmatter.get("aliases")
+        pages[target] = (str(page.frontmatter.get("name") or ""),
+                         [str(a) for a in aliases if a] if isinstance(aliases, list) else [])
+    return set(saved_reading.named_in_full(content, pages))
 
 
 def inject_media_edges(memory_path: Path, changes: list[dict]) -> int:
@@ -3010,6 +3238,7 @@ def inject_media_edges(memory_path: Path, changes: list[dict]) -> int:
         return 0
 
     new_edges: list[dict] = []
+    named_by_save: dict[str, set[str] | None] = {}   # a save's episode -> the pages its own text states in full
     for filepath in entities_dir.glob("media-*.md"):
         parsed = markdown_parser.parse(filepath)
         fm = parsed.frontmatter or {}
@@ -3017,7 +3246,16 @@ def inject_media_edges(memory_path: Path, changes: list[dict]) -> int:
             continue
         media_id = filepath.stem
         for ep in fm.get("source_episodes") or []:
-            for target_id in episode_to_entities.get(ep, set()):
+            targets = episode_to_entities.get(ep, set())
+            if not targets:
+                continue
+            # Ruling 80 (e), G245: a save's page links to another page only where the save itself names that page in
+            # full, at most five — never to every name Sleep read in a post. Any other episode (a conversation about
+            # the link) is as before.
+            if ep not in named_by_save:
+                named_by_save[ep] = _pages_a_save_names(memory_path, ep, targets)
+            named = named_by_save[ep]
+            for target_id in sorted(targets if named is None else named):
                 if target_id == media_id:
                     continue
                 new_edges.append({

@@ -30,6 +30,12 @@
   <img src="docs/screenshots/home.png" alt="Cicada's Home page, on a synthetic demo bank" width="920" />
 </p>
 
+**Cicada is open-source memory for you and your AI agents.** It captures what you read, save, decide and talk about,
+consolidates it overnight into a git-versioned graph of plain markdown files on your Mac, and shares that graph with
+Claude Code, Codex, Cursor, ChatGPT, claude.ai and other agents over [MCP](https://modelcontextprotocol.io). Every fact
+points at the words it came from. There is no Cicada cloud and no account. It is MIT licensed and in beta. Site and
+longer answers: [cicada.rorosaga.com](https://cicada.rorosaga.com).
+
 ## Install
 
 On an Apple silicon Mac with macOS 14 or later:
@@ -191,25 +197,29 @@ any provider LiteLLM supports. A local model runs only if you choose one. Schedu
 
 ## Measured
 
-Cicada's retrieval is measured on two public benchmarks with the harness in [`benchmarks/public`](benchmarks/public).
-All figures below use one small model for both answers and grading, one run each, so a gap of a few questions is
-noise. Full tables, methods and the failures: [`docs/research/2026-11-06-memory-before-sleep.md`](docs/research/2026-11-06-memory-before-sleep.md).
+Early results from our own runs of two public benchmarks, set against other memory systems. The other systems ran behind
+the benchmark's own agent loop. Cicada ran as shipped, with its own. The model name and the judge were the same. Cicada
+is shown as a range and an average: the app's own version, 13 runs of LoCoMo and 10 of LongMemEval_S from 9 to 12 December
+2026, every complete one stored as of 14 December. The other memory systems were measured once, on 9 December 2026. The harness is in
+[`benchmarks/public`](benchmarks/public), and the home page of the site draws the same numbers.
 
-**LoCoMo**, 5 long conversations, 200 questions. Answered by `cicada_ask`.
+| | Cicada (`cicada_ask`, as shipped), runs on 9 to 12 Dec | Other memory systems, measured once on 9 Dec |
+|---|---|---|
+| **LoCoMo**: 200 questions about 5 long conversations, banks slept | 173 to 184 right (87 to 92%), average 177.1 | 177, 171 and 169 |
+| **LongMemEval_S**: 100 questions, nothing slept | 78 to 88 right, average 82.5 | 86 and 83 |
 
-| | Right |
-|---|---|
-| Nothing read by Sleep yet | 138 of 200 |
-| After Sleep | 159 of 200 |
-| Whole conversation in the prompt (control) | 167 of 200 |
-| No memory | 7 of 200 |
+The same Cicada code swung by up to 11 questions on LoCoMo between runs on different days, so a single run says less
+than the range does. We make no claim of being ahead on either benchmark. On LongMemEval_S Cicada's average is below
+both other systems.
 
-**LongMemEval_S**, 100 questions across every category, nothing slept: 80 right. With no memory 16 were right, and
-15 with another person's memory, almost all of them questions where the right answer is "I don't know".
+Older runs of the same benchmarks, which README versions before this one quoted (163 of 200 and 79 of 100), used a
+smaller model to answer and a different, earlier harness. They are not comparable with the table. Their notes:
+[`2026-11-09-why-full-context-wins-on-locomo.md`](docs/research/2026-11-09-why-full-context-wins-on-locomo.md),
+[`2026-11-06-memory-before-sleep.md`](docs/research/2026-11-06-memory-before-sleep.md).
 
 What this does not cover. LoCoMo banks hold 3 to 11 pages. The one larger test, 3,128 conversations, had only 33 pages.
-These are retrieval benchmarks, not a test of a real bank at its full size, and no figure compares Cicada with another
-product. The tool list's token cost, the languages tried (German, Arabic, Japanese, Chinese) and what was dropped are in the note.
+These are retrieval benchmarks, not a test of a real bank at its full size. The tool list's token cost, the languages
+tried (German, Arabic, Japanese, Chinese) and what was dropped are in the notes above.
 
 ## Privacy and where your data lives
 
@@ -244,6 +254,28 @@ third, and it is on the backlog.
 So memory has to be legible to an agent without ceremony. Markdown, git, typed claims and MCP all exist for that. Cicada
 started as a BSc capstone thesis at IE University and is now an open project with a larger goal: a port between a person's
 experience and the agents that will act on it.
+
+## Questions
+
+**Can ChatGPT and Claude Code share one memory?** Yes. Claude Code connects through a plugin and hooks. claude.ai and
+ChatGPT connect through the remote connector, which is off by default.
+
+**Where is the memory stored?** In a folder on your own disk, as markdown in a git repository. Search indexes are
+derived from the files and can be deleted.
+
+**Do I need an API key?** No. Sleep reads your conversations with an engine you choose: a signed-in Claude Code or Codex
+plan, or an API key you add.
+
+**What does Cicada run on?** The app needs an Apple silicon Mac with macOS 14 or later. A headless server runs on Linux
+with systemd, on x86_64 and arm64.
+
+**Is it a local-first MCP memory server?** Yes. The backend binds to `127.0.0.1`, the MCP server is local, and nothing
+syncs unless you set it up.
+
+More answers: [claude-code-memory](https://cicada.rorosaga.com/claude-code-memory),
+[local-memory-mcp-server](https://cicada.rorosaga.com/local-memory-mcp-server),
+[shared-agent-memory](https://cicada.rorosaga.com/shared-agent-memory),
+[faq](https://cicada.rorosaga.com/faq).
 
 ## Docs
 

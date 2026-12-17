@@ -355,7 +355,7 @@ def test_legacy_synthesis_never_drops_the_extractions_facts(tmp_path, monkeypatc
     async def fake(**kwargs):
         prompts.append(kwargs["messages"][-1]["content"])
         text = ("## Summary\nForge CI is a CI platform. Forge CI is a CI platform that also runs the release job."
-                if "EXISTING PAGE BODY" in prompts[-1] else json.dumps({"has_unresolvable_contradiction": False}))
+                if "EXISTING PAGE BODY" in prompts[-1] else "")
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=text))])
     monkeypatch.setattr(cr.litellm, "acompletion", fake)
     change = {"id": "forge-ci", "action": "update", "entity": incoming, "source_episodes": [EP_B]}
@@ -384,10 +384,10 @@ def test_a_reread_that_says_nothing_new_about_it_makes_no_call(tmp_path, monkeyp
         settings = Settings(_env_file=None, summary_synthesis_enabled=enabled)
         out = asyncio.run(cr.resolve_and_prune([dict(reread)], [existing], settings, decay=False))
         assert not calls and not any(c.get("synthesized_body") for c in out)
-    # A re-read that says something new about it still gets the merge and the contradiction check.
+    # A re-read that says something new about it still gets the merge (and no contradiction check, G98).
     news = dict(reread, entity={"name": "Forge CI", "description": "Forge CI moved to self-hosted runners."})
     asyncio.run(cr.resolve_and_prune([news], [existing], Settings(_env_file=None), decay=False))
-    assert len(calls) == 2
+    assert len(calls) == 1
 
 
 def test_synthesis_leaves_out_only_what_it_says_the_page_restates_and_shares_a_word_with(tmp_path):

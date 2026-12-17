@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import MapKit
 import SwiftUI
+import CicadaUI
 
 // Ruling 48 part 6 (owner 2026-10-28: "the cool looking macos maps… its already inside the mac"; part B, 2026-10-29).
 //
@@ -133,8 +134,8 @@ enum PlaceStill {
         let image = NSImage(size: shot.image.size)
         image.lockFocus()
         shot.image.draw(at: .zero, from: .zero, operation: .copy, fraction: 1)
-        let ink = request.dark ? NSColor.white : NSColor(white: 0.08, alpha: 1)
-        let paper = request.dark ? NSColor(white: 0.12, alpha: 0.92) : NSColor(white: 1, alpha: 0.92)
+        let ink = CicadaTheme.mapLabelInk(dark: request.dark)
+        let paper = CicadaTheme.mapLabelPaper(dark: request.dark)
         func label(_ text: String, at p: NSPoint, size: CGFloat, weight: NSFont.Weight) {
             let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: size, weight: weight),
                                                         .foregroundColor: ink]
@@ -324,6 +325,10 @@ struct PlaceMap: View {
     }
 
     private func read() async {
+        // The place is read after the first layout, never inside it: a `.task` the system starts at once (macOS 27
+        // begins its body as the view appears, in the layout pass) gives the pass back before it touches state or asks.
+        await Task.yield()
+        guard !Task.isCancelled else { return }
         phase = PlacePhase.initial(served)
         nearby = []
         still = nil

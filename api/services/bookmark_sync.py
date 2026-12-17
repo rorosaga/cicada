@@ -45,6 +45,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import bookmark_forget, bookmark_seen, episode_ids, markdown_parser, media_ingestor, saved_at
 from api.services.media_ingestor import RawItem
 
@@ -416,7 +417,8 @@ async def sync_bookmarks(
     for origin, items in _batches(chrome_data, safari_data, chromium):
         items = filter_by_folders(items, folders) if folders else items
         channel = CHANNEL_BY_ORIGIN[origin]
-        prev_entry = prev_seen.get(channel)
+        stored_entry = prev_seen.get(channel)
+        prev_entry = _by_identity(stored_entry, items)
         current_hashes = sorted({media_ingestor.url_hash(i.url) for i in items if i.url})
         refusal = _not_comparable(prev_entry, current_hashes, folders)
         created = duplicates = 0
@@ -461,13 +463,15 @@ async def sync_bookmarks(
             left = bookmark_seen.next_left(base, current_hashes, removed, at=at, held=set(idx))
             total_left += len(set(left) - set(base["left"]))
             wanted = {"folders": folders, "hashes": current_hashes, "newest_added": newest_added(items), "left": left}
-            if bookmark_seen.entry_unchanged(prev_entry, **wanted):
+            if bookmark_seen.entry_unchanged(stored_entry, **wanted):
                 continue   # nothing moved but the clock: no rewrite, no commit, no sources tick (perf 2026-10-24)
             bookmark_seen.write_channel_seen(memory_path, channel, at=at, **wanted)
             seen_touched = True
 
-    if retired_paths or seen_touched or revived_paths:
-        await _commit_removals(memory_path, retired_paths, seen_touched, revived_paths)
+    # Ruling 87: a bookmark gone from every browser that held it is a save off its list; one back in a browser is on it.
+    unsaved_paths = _settle_unsaved(memory_path) if seen_touched else []
+    if retired_paths or seen_touched or revived_paths or unsaved_paths:
+        await _commit_removals(memory_path, retired_paths, seen_touched, revived_paths, unsaved_paths)
 
     return {
         "new": total_new,
@@ -513,7 +517,7 @@ def fresh_preview(
                           "episode_id": "", "media_entity_id": "",
                           "added_at": saved_at.validate_instant(item.added_at), "resave": False})
         # G191 v3: a link held already but saved again — the early look asks about it like a new one.
-        prev_entry = prev_seen.get(channel)
+        prev_entry = _by_identity(prev_seen.get(channel), items)
         current = sorted({media_ingestor.url_hash(i.url) for i in items if i.url})
         comparable = _not_comparable(prev_entry, current, None) is None
         fresh.extend(_resaved(items, memory_path, origin=origin, channel=channel,
@@ -525,6 +529,21 @@ def fresh_preview(
 #: G191 — how many newly saved bookmarks a sync lists by name. The app asks only when exactly one is new, so a few is
 #: plenty to tell one from many; `fresh_total` carries the real count.
 FRESH_CAP = 3
+
+
+def _by_identity(entry: dict | None, items: list[RawItem]) -> dict | None:
+    """The channel's stored seen-set with the hashes of links this browser still holds in today's form. A set written
+    before a link had one identity holds its spelling's own hash, which would read as a removed bookmark."""
+    if not isinstance(entry, dict):
+        return entry
+    renamed = {old: new for old, new in ((media_ingestor.legacy_url_hash(i.url), media_ingestor.url_hash(i.url))
+                                         for i in items if i.url) if old != new}
+    if not renamed:
+        return entry
+    out = {**entry, "hashes": sorted({renamed.get(str(h), str(h)) for h in entry.get("hashes") or ()})}
+    if left := bookmark_seen.left_of(entry):
+        out["left"] = {renamed.get(h, h): at for h, at in left.items()}
+    return out
 
 
 def _unseen(items: list[RawItem], memory_path: Path) -> list[RawItem]:
@@ -651,14 +670,61 @@ def _revive(memory_path: Path, resaved: list[dict[str, Any]]) -> list[str]:
                 markdown_parser.write(path, parsed.frontmatter, parsed.body)
                 written.append(f"entities/{entity_id}.md")
         episode_id = str(item.get("episode_id") or "")
-        ep = memory_path / "episodes" / f"{episode_id}.md"
-        if episode_id and ep.is_file() and bookmark_forget.clear_removed(ep):
-            written.append(f"episodes/{episode_id}.md")
+        ep = private_store.path(memory_path, episode_id)
+        if episode_id and private_store.exists(ep) and bookmark_forget.clear_removed(ep):
+            written.append(private_store.rel(episode_id))
     return written
 
 
+def _settle_unsaved(memory_path: Path) -> list[str]:
+    """Ruling 87 (owner 2026-11-30: "unsaves must be captured"): what the seen-set's ``left`` map says, carried onto the
+    bookmark's own save. A link no browser holds any more (it left each one that had it) is marked as every unsave is
+    (``site_saves.mark_left``, with the moment it left the last of them): unread, it leaves the queue and the pile;
+    read, it keeps what was learned. A link back in a browser loses the mark and waits again where it waited. Only a
+    save a bookmark made (origin ``…-bookmark``): a link the person also saved in Cicada itself is still saved there.
+    Reads cached frontmatter and writes only an episode whose state changes; returns the paths that changed."""
+    from api.services import bank_index, history_index, site_saves
+
+    present = {str(h) for entry in bookmark_seen.read_seen(memory_path).values() if isinstance(entry, dict)
+               for h in entry.get("hashes") or ()}
+    left = bookmark_seen.left_by_hash(memory_path)
+    idx = media_ingestor.load_url_index(memory_path)
+    paths: list[str] = []
+
+    def is_bookmark(fm: dict) -> bool:
+        return str(fm.get("origin") or "").endswith("-bookmark") and history_index.save_shaped(fm) is not None
+
+    def in_a_browser(fm: dict) -> bool:
+        url = str(fm.get("url") or "")
+        return bool({media_ingestor.url_hash(url), media_ingestor.legacy_url_hash(url)} & present)
+
+    for h, marks in left.items():
+        row = idx.get(h)
+        if isinstance(row, dict) and row.get("alias_of"):
+            row = idx.get(row["alias_of"])
+        episode_id = str((row or {}).get("episode_id") or "") if isinstance(row, dict) else ""
+        held = bank_index.file(memory_path, "episodes", f"{episode_id}.md") if episode_id and "/" not in episode_id else None
+        if h in present or held is None or not is_bookmark(held.frontmatter or {}):
+            continue
+        fm = held.frontmatter or {}
+        if in_a_browser(fm):
+            continue   # another browser's set still holds it under an older hash
+        if history_index.unsaved_at(fm) and history_index.save_state(fm) not in ("waiting", "pile"):
+            continue   # already says so
+        if site_saves.mark_left(held.path, max(at for _, at in marks)):
+            paths.append(private_store.rel(held.path.stem))
+    for held in bank_index.files(memory_path, "episodes"):
+        fm = held.frontmatter or {}
+        if history_index.unsaved_at(fm) and is_bookmark(fm) and in_a_browser(fm):
+            if site_saves.clear_left(held.path):
+                paths.append(private_store.rel(held.path.stem))
+    if paths:
+        bank_index.invalidate(memory_path)
+    return paths
+
+
 async def _commit_removals(memory_path: Path, retired_paths: list[str], seen_touched: bool,
-                           revived_paths: list[str] | None = None) -> None:
+                           revived_paths: list[str] | None = None, unsaved_paths: list[str] | None = None) -> None:
     """Commit scoped to exactly the files this sync changed — a touched ``sources/bookmark_seen.json`` (G191 v4: the
     links that left a browser ride it), the pages a re-save brought back and the removal questions it retired — never
     ``git add -A`` (finding 1, G129 slice-2 final review), mirroring ``media_ingestor._commit_media``.
@@ -670,12 +736,15 @@ async def _commit_removals(memory_path: Path, retired_paths: list[str], seen_tou
     from api.services import git_service
 
     revived_paths = revived_paths or []
+    unsaved_paths = [p for p in sorted(set(unsaved_paths or [])) if p not in set(revived_paths)]
     # A retired question git never tracked has nothing to stage (`git add` refuses a pathspec that matches nothing).
     retired = [p for p in sorted(retired_paths) if await git_service.is_tracked(memory_path, p)]
-    paths = sorted(set(retired) | set(revived_paths)
+    paths = sorted(set(retired) | set(revived_paths) | set(unsaved_paths)
                    | ({"sources/bookmark_seen.json"} if seen_touched else set()))
     # G191 v3: a removed bookmark saved again is active again — bookkeeping the browser's file proved, no model.
     lines = [f"{p}: updated (trigger: sync/bookmark_resave)" for p in sorted(revived_paths)]
+    # Ruling 87: a bookmark gone from every browser (or back in one) says so on its own save.
+    lines += [f"{p}: updated (trigger: sync/bookmark_left)" for p in unsaved_paths]
     # G191 v4: a bookmark leaving the browser is a status on the seen-set, not a question.
     lines += [f"{p}: removed (trigger: sync/bookmark_left)" for p in retired]
     if seen_touched:

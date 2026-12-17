@@ -41,6 +41,8 @@ from xml.parsers import expat
 
 from loguru import logger
 
+from api.services import osproc
+
 #: The largest SVG this module will look at, before parsing (the brief's cap).
 MAX_SVG_BYTES = 64 * 1024
 #: Element nesting and element count caps, enforced while parsing (a hostile file never builds a big tree).
@@ -404,7 +406,11 @@ sys.stdout.buffer.flush()
 
 def _renderer_path() -> str | None:
     """The directory the renderer package is imported from in THIS interpreter, handed to the child (which runs `-I`
-    and so sees no environment). None when the renderer is not installed: every SVG is then a miss."""
+    and so sees no environment). None when the renderer is not installed: every SVG is then a miss. None on Windows
+    too (G187): the child's lock-down is POSIX resource limits (no new descriptor, a CPU cap), Windows has no like of
+    them, and an SVG from a site is never drawn without them."""
+    if osproc.WINDOWS:
+        return None
     spec = importlib.util.find_spec("resvg_py")
     if spec is None or not spec.origin:
         return None
@@ -452,7 +458,7 @@ async def rasterise(svg_text: str, *, timeout: float = RENDER_TIMEOUT_SECONDS, w
                 sys.executable, "-I", "-c", worker or _WORKER, renderer, str(math.ceil(timeout)),
                 str(RENDER_MEMORY_BYTES),
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                cwd=empty, env={}, start_new_session=True,
+                cwd=empty, env={}, **osproc.group(),
             )
         except OSError as exc:
             logger.debug(f"svg icon: renderer did not start: {type(exc).__name__}")

@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import stat
 import subprocess
 from pathlib import Path
 
@@ -16,6 +15,7 @@ import pytest
 
 from api.scripts import inbox_tidy_trace
 from api.services import bank_index, inbox_tend, markdown_parser, predicates, web_settle
+from api.tests._modes import has_mode
 
 DERIVED = ("search_index.db", "search_index.db-wal", "search_index.db-shm", "vector_index.db")
 
@@ -127,7 +127,7 @@ def test_the_trace_writes_nothing_to_the_bank_and_says_each_answer_in_a_0600_fil
                 {"verdict": "unsure", "confidence": 0.55, "reason": "too little on either page"})
     counts = _trace(memory, out, fn)
 
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert has_mode(out, 0o600)
     rows = _rows(out)
     assert set(rows) == {"inbox-001", "inbox-002", "inbox-003", "inbox-004", "inbox-005"}
     merge = rows["inbox-001"]
@@ -164,7 +164,7 @@ def test_the_trace_file_is_0600_even_over_an_open_file_and_never_inside_a_bank(m
     out.write_text("stale\n")
     os.chmod(out, 0o644)
     inbox_tidy_trace.TraceFile(out).close()
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600 and out.read_text() == ""
+    assert has_mode(out, 0o600) and out.read_text() == ""
 
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(tmp_path / "root"))
     inside = memory / "trace.jsonl"
@@ -293,7 +293,8 @@ def test_apply_refuses_a_forged_answer_to_a_name_question(memory):
     with a free ``answer`` and no quote — never; and not even as ``said_on_record`` without the person's own words."""
     from api.services import role_people
 
-    _entity(memory, "partner", type="person", name="Partner", status="active", **{role_people.UNNAMED_KEY: True})
+    _entity(memory, "partner", type="person", name="Partner", status="active", source_episodes=["ep_2026-01-01_001", "ep_2026-01-02_001"],
+            **{role_people.UNNAMED_KEY: True})
     _item(memory, "inbox-010", kind="clarification", asks="name", entity_id="partner", entity_name="Partner",
           question="What's the name of your partner?", options=[{"key": "decline", "label": "Rather not say"}])
     _commit(memory)
@@ -404,7 +405,8 @@ def test_apply_refuses_the_persons_words_that_do_not_say_the_name(memory):
     never names a relation-titled page, and the engine's own reading (`_answer_decision`) agrees."""
     from api.services import role_people
 
-    _entity(memory, "sister", type="person", name="Sister", status="active", **{role_people.UNNAMED_KEY: True})
+    _entity(memory, "sister", type="person", name="Sister", status="active", source_episodes=["ep_2026-01-01_001", "ep_2026-01-02_001"],
+            **{role_people.UNNAMED_KEY: True})
     _entity(memory, "carol-example", type="person", name="Carol Example", status="active")
     _item(memory, "inbox-011", kind="clarification", asks="name", entity_id="sister", entity_name="Sister",
           question="What's the name of your sister?", options=[{"key": "decline", "label": "Rather not say"}])
@@ -468,7 +470,8 @@ def test_apply_refuses_an_answer_made_only_of_filler_words(memory):
     """Re-review of #393: "the" is in every quote — a name or a free answer of fillers alone says nothing."""
     from api.services import role_people
 
-    _entity(memory, "sister", type="person", name="Sister", status="active", **{role_people.UNNAMED_KEY: True})
+    _entity(memory, "sister", type="person", name="Sister", status="active", source_episodes=["ep_2026-01-01_001", "ep_2026-01-02_001"],
+            **{role_people.UNNAMED_KEY: True})
     _item(memory, "inbox-013", kind="clarification", asks="name", entity_id="sister", entity_name="Sister",
           question="What's the name of your sister?", options=[{"key": "decline", "label": "Rather not say"}])
     _entity(memory, "example-gadget", type="tool", name="Example Gadget", status="active")

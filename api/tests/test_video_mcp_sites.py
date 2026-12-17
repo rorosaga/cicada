@@ -72,7 +72,7 @@ def test_claim_returns_the_queue_and_then_nothing(rig):
     # Ruling 34: each line carries its row's own lease token, ahead of the provider's title.
     for slug, key in (("00", keys[0]), ("01", keys[1])):
         line = next(l for l in out.splitlines() if url_of(slug) in l)
-        assert line.split(" — ", 1)[1].startswith(f"lease_token: {_raw_row(memory, key)['lease_token']} · ")
+        assert line.split(": ", 1)[1].startswith(f"lease_token: {_raw_row(memory, key)['lease_token']} · ")
     assert mcp_tools.video_claim(ctx) == "Nothing is waiting in the person's video queue."
 
 
@@ -101,7 +101,7 @@ def test_the_queue_tool_takes_no_lease_and_lists_what_waits(rig):
     mcp_tools.video_claim(ctx, limit=1)
     video_queue.put(memory, keys[1], "transcript")
     out = mcp_tools.video_queue_list(ctx)
-    assert "1 waiting, 1 picked up by an agent" in out and "picked up by claude-code" in out
+    assert "1 waiting, 1 picked up (each below names who)" in out and "picked up by Claude Code" in out
     assert "took no lease" in out
     assert _raw_row(memory, keys[1])["state"] == "queued"
 
@@ -413,4 +413,4 @@ def test_the_primer_stays_inside_its_budget(tmp_path, monkeypatch):
     # 17: G198 + natural questions; remote 12: ruling 32 (owner, 2026-10-19), a connection that can capture is asked
     # to relay every turn. 18 / 13: ruling 34, a video hand-back names its lease_token. The budget above and R12
     # (test_handshake_read_r12) still hold at 13.
-    assert handshake.CONTRACT_VERSION == 26 and handshake.REMOTE_CONTRACT_VERSION == 16  # 25 / 16: ruling 56; 24: ruling 57; 23: G227 split / merge / undo; 22 / 15: lean reads; 20 / 14: G61 "Where to check" (ruling 36 D5); 19: G200 A7
+    assert handshake.CONTRACT_VERSION == 32 and handshake.REMOTE_CONTRACT_VERSION == 23  # 32 / 23: a reminder offered; 31 / 22: a late relay's `earlier`; 30 / 21: ruling 112; 29 / 20: mcp_speed; 28 / 19: ruling 86 (c); 27 / 18: open decisions; 17: G110 slice 4 cicada_continue(query); 25 / 16: ruling 56; 24: ruling 57; 23: G227 split / merge / undo; 22 / 15: lean reads; 20 / 14: G61 "Where to check" (ruling 36 D5); 19: G200 A7

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // ROR-108 (owner 2026-11-05: "I'd rather have the channels and then a drop-down of all the things in those channels we're
 // getting") — the RSS page's content: every feed followed, each opening in place to what it brought in, newest first, a

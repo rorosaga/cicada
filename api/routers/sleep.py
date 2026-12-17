@@ -1,18 +1,28 @@
+import asyncio
+import logging
 import re
-from datetime import datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
+from loguru import logger as loguru_logger
+from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.models.schemas import (
+    EpisodeChat,
+    EpisodeMeetingBrief,
+    EpisodePostBrief,
     EpisodeQueueItem,
     ScheduleConfig,
     ScheduleResponse,
     SleepCancelResponse,
     SleepConsolidated,
     SleepCycleDetail,
+    SleepKept,
+    SleepKeptSource,
     SleepDebtResponse,
     SleepDrain,
+    SleepPageChange,
     SleepEndRunResponse,
     SleepEngineChoice,
     SleepEngineModelsRefresh,
@@ -23,6 +33,9 @@ from api.models.schemas import (
     SleepQueueItem,
     SleepQueueResponse,
     SleepRunDetail,
+    CaffeinateManualBody,
+    CaffeinateManualScreen,
+    CaffeinateStatus,
     SleepRunOptions,
     SleepRunOptionsUpdate,
     SleepStatusResponse,
@@ -30,16 +43,26 @@ from api.models.schemas import (
     SleepTriggerResponse,
 )
 from api.services import (
+    auth,
+    authorship,
+    post_card,
     bank_index,
     channel_items,
+    commit_changes,
     episode_copy,
+    episode_revision,
+    episode_waiting,
     folder_source,
     git_service,
     history_index,
     last_cycle,
+    meeting_transcripts,
     reading_hosts,
+    saved_words,
     sleep_autocontinue,
     sleep_consolidated,
+    sleep_cycle,
+    sleep_page_change,
     sleep_debt,
     sleep_drain,
     sleep_engine_prefs,
@@ -52,9 +75,12 @@ from api.services import (
     sleep_scheduler,
     sync_service,
 )
+from api.services import sleep_queue as sleep_queue_service
+from api.services import write_admission
+from api.routers.capture import refuse_capture_into_demo as _refuse_in_demo
 from api.services.connections.registry import get_registry
 from api.services.sleep_cycle import (
-    _derive_origin,
+    queue_origin,
     _episode_sort_key,
     cancelled_is_visible,
     configured_batch_size,
@@ -67,24 +93,31 @@ from api.services.sleep_cycle import (
     reserve_cycle,
     run,
 )
+from api.services import sensitive_titles
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def sleep_phone_stamp(request: Request, what: str) -> None:
+    """Ruling 102 (owner 2026-12-06): a paired phone may press Sleep's run buttons (`auth.CAPTURE_ROUTES`), and the run's
+    log says it did, with the phone's device id: the Mac's own handlers run unchanged, so this line is the stamp. Nothing
+    for the master token or a full device."""
+    from api.services.auth import request_device
+
+    device = request_device(request) if request is not None else None
+    if device is not None and getattr(device, "kind", None) == "capture":
+        loguru_logger.info("Sleep: {} from the phone (device {})", what, device.id)
+
+
 def active_drain(state, settings):
-    """The run's state for the active bank. ``_state.drain`` lingers after a run ends, and
-    a bank switch must not show one bank's run beside another's paused record."""
-    ds = state.drain
-    if ds is not None and getattr(ds, "memory_path", None) not in (None, settings.memory_path):
-        return None
-    return ds
+    """The run's state for the active bank (``sleep_queue.active_drain``)."""
+    return sleep_queue_service.active_drain(state, settings.memory_path)
 
 
 def paused_block(state, settings):
     """The paused run of the active bank from its sidecar (a ``stat``-keyed cache), or ``None``."""
-    if state.status == "running" and not getattr(state, "tail_only", False):
-        return None
-    wire = sleep_paused.to_wire(sleep_paused.get_paused(settings.memory_path))
+    wire = sleep_paused.to_wire(sleep_queue_service.paused_run(state, settings.memory_path))
     return SleepPaused(**wire) if wire else None
 
 
@@ -93,6 +126,7 @@ async def trigger_sleep(
     background_tasks: BackgroundTasks,
     body: SleepTriggerBody | None = None,
     settings: Settings = Depends(get_settings),
+    request: Request = None,   # the phone's stamp reads it; direct callers (tests) may leave it out
 ):
     """Start a run that reads everything waiting (TODO ruling 13).
 
@@ -101,6 +135,7 @@ async def trigger_sleep(
     counters carried); with no paused run it is a fresh run. The app's doors all route
     to the Sleep page while a run is paused; only the page's Continue sends this body."""
     state = get_sleep_state()
+    sleep_phone_stamp(request, "continue" if (body and body.continue_run) else "read now")
     if state.status == "running":
         return SleepTriggerResponse(
             status="already_running",
@@ -109,11 +144,11 @@ async def trigger_sleep(
         )
     from api.services import home_move
 
-    if home_move.writes_closed():
+    if home_move.sleep_closed():
         # G132 phase 2: Sleep runs on the home only, and this computer's memory is moving (or moved) away.
         raise HTTPException(status_code=409, detail=home_move.closed_text())
 
-    cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
     record = sleep_paused.get_paused(settings.memory_path) if (body and body.continue_run) else None
     # Devin PR #27 round 1, finding 2: reserve the slot SYNCHRONOUSLY,
     # before scheduling the background task — a FastAPI background task
@@ -140,11 +175,12 @@ async def trigger_sleep(
 
 
 @router.post("/sleep/run/end", response_model=SleepEndRunResponse)
-async def end_run(settings: Settings = Depends(get_settings)):
+async def end_run(settings: Settings = Depends(get_settings), request: Request = None):
     """End this run: forget the paused record. The queue is untouched — every conversation is
     still waiting, and a fresh Consolidate reads them. 409 while a run is reading."""
     if get_sleep_state().status == "running":
-        raise HTTPException(status_code=409, detail="A run is reading right now — pause it first.")
+        raise HTTPException(status_code=409, detail="A run is reading right now. Pause it first.")
+    sleep_phone_stamp(request, "end this run")
     record = sleep_paused.load(settings.memory_path)
     if not record:
         return SleepEndRunResponse(status="none", message="There is no paused run.")
@@ -159,11 +195,13 @@ async def retry_parked(
     background_tasks: BackgroundTasks,
     body: SleepParkedRetryBody | None = None,
     settings: Settings = Depends(get_settings),
+    request: Request = None,
 ):
     """Retry conversations that could not be read: unpark them and read exactly those in a
     run of their own (each gets its one more try, then parks again if it fails again). No ids
     means every parked one. 409 while a run is reading or paused — continue or end that first."""
     state = get_sleep_state()
+    sleep_phone_stamp(request, "retry")
     if state.status == "running":
         raise HTTPException(status_code=409, detail="A sleep run is already in progress.")
     if sleep_paused.exists(settings.memory_path):
@@ -173,14 +211,14 @@ async def retry_parked(
     if not want:
         return SleepTriggerResponse(status="nothing_parked", message="No conversation is parked.", cycle_id=None)
     sleep_parked.unpark(settings.memory_path, want)
-    cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
     reserve_cycle(cycle_id, drain=True)
     background_tasks.add_task(run, settings, cycle_id, user_triggered=True, drain=True, only_ids=want)
     return SleepTriggerResponse(status="started", message="Retrying parked conversations", cycle_id=cycle_id)
 
 
 @router.post("/sleep/cancel", response_model=SleepCancelResponse)
-async def cancel_sleep():
+async def cancel_sleep(request: Request = None):
     """Cooperative-cancel whatever cycle is currently running.
 
     Same "no 404/409, an honest 200 body" convention as ``/sleep/trigger``'s
@@ -195,6 +233,7 @@ async def cancel_sleep():
     read again next time (its reads were paid for and are lost); batches
     already filed stay filed.
     """
+    sleep_phone_stamp(request, "pause or cancel")
     was_running, cycle_id = request_cancel()
     if not was_running:
         return SleepCancelResponse(
@@ -206,7 +245,7 @@ async def cancel_sleep():
         return SleepCancelResponse(
             status="cancelling",
             message=(
-                "Cancellation requested — the batch in progress stops at its next "
+                "Cancellation requested. The batch in progress stops at its next "
                 "safe point, never mid-write. Batches already filed stay filed; "
                 "the batch still reading is dropped and read again next time, "
                 "and everything not yet read stays queued for the next Consolidate."
@@ -216,7 +255,7 @@ async def cancel_sleep():
     return SleepCancelResponse(
         status="cancelling",
         message=(
-            "Cancellation requested — the cycle stops at its next safe "
+            "Cancellation requested. The cycle stops at its next safe "
             "point, never mid-write. Nothing already captured is lost: any "
             "episodes not yet consolidated stay queued for the next cycle."
         ),
@@ -235,6 +274,17 @@ def _remembered_embedding_problem(state, settings: Settings) -> str | None:
     return embedding_health.sentence(problem["kind"]) if problem else None
 
 
+def _remembered_refusal(state, settings: Settings) -> dict | None:
+    """A scheduled run the write window refused before it read, said as a calm `notice` until a run reads — never as
+    `error`: nothing was read or used. It lives in the machine-local schedule stamps, so it survives a restart and an
+    idle morning (`sleep_catch_up.refusal`). A live run and a real error both come first."""
+    if state.status == "running" or state.error:
+        return None
+    from api.services import sleep_catch_up
+
+    return sleep_catch_up.refusal(settings.memory_path)
+
+
 def _tidy_running() -> bool:
     """The tidy (ruling 29) or the web-check sweep (2026-10-19) settling questions: an updater waits for either."""
     from api.services import inbox_tend, web_lookup
@@ -243,9 +293,21 @@ def _tidy_running() -> bool:
 
 
 @router.get("/sleep/status", response_model=SleepStatusResponse)
-async def sleep_status(settings: Settings = Depends(get_settings)):
+async def sleep_status(brief: bool = Query(False), settings: Settings = Depends(get_settings)):
     state = get_sleep_state()
+    if brief is True:   # a direct call (the suite) leaves the Query default object here
+        # The write gate's question ("does Sleep hold the pages?", `sleep_probe`) is the in-memory flag and nothing else.
+        # The full answer below walks the queue and reads git for the Sleep page's meters: ~1 s on a quiet machine and
+        # seconds under load, so a probe that waited on it read "too busy to say" while Sleep was idle (2026-12-05).
+        return JSONResponse({"status": state.status, "writing": is_writing(), "cycle_id": state.cycle_id})
     debt = await sleep_debt.compute(settings.memory_path, settings)
+    last_finished = await last_cycle.latest(settings.memory_path)
+    # The rest reads the drain's summary, the remembered refusal and index problem, and the pause record: small files,
+    # read in a worker thread, as the app asks this every few seconds and a read on the loop holds every other request.
+    return await run_in_threadpool(_sleep_status_body, state, settings, debt, last_finished)
+
+
+def _sleep_status_body(state, settings: Settings, debt, last_finished) -> SleepStatusResponse:
     ds = active_drain(state, settings)
 
     def counter(name: str) -> int:
@@ -259,6 +321,7 @@ async def sleep_status(settings: Settings = Depends(get_settings)):
         started_at=state.started_at,
         progress=state.progress,
         error=state.error,
+        notice=_remembered_refusal(state, settings),
         index_warning=state.index_warning or _remembered_embedding_problem(state, settings),
         stage=state.stage,
         total_stages=state.total_stages,
@@ -288,7 +351,7 @@ async def sleep_status(settings: Settings = Depends(get_settings)):
             ds, completed=state.stage, running=state.status == "running",
             unprocessed=debt.unprocessed_count)) if ds is not None else None,
         paused=paused_block(state, settings),
-        last_finished_cycle=await last_cycle.latest(settings.memory_path),
+        last_finished_cycle=last_finished,
         debt=SleepDebtResponse(
             unprocessed_count=debt.unprocessed_count,
             oldest_unprocessed_age_hours=debt.oldest_unprocessed_age_hours,
@@ -330,8 +393,8 @@ async def sleep_run_detail_route(drain_id: str, request: Request, response: Resp
         runs_stamp = f"{st.st_mtime_ns}:{st.st_size}"
     except OSError:
         pass
-    etag = sync_service.etag_for(settings.memory_path, "telemetry", "git_head", "sleep",
-                                 extra=f"run|{sleep_run_detail.SHAPE}|{drain_id}|{runs_stamp}")
+    etag = await sync_service.etag_for_async(settings.memory_path, "telemetry", "git_head", "sleep",
+                                             extra=f"run|{sleep_run_detail.SHAPE}|{drain_id}|{runs_stamp}")
     not_modified = sync_service.conditional(request, response, etag)
     if not_modified is not None:
         return not_modified
@@ -341,10 +404,14 @@ async def sleep_run_detail_route(drain_id: str, request: Request, response: Resp
     return detail
 
 
+#: A page id is a filename stem: no path, no flag, nothing git could read as an option.
+_PAGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}")
+
+
 def _items_etag(memory_path, key: str) -> str:
     """The items read git (the commits) and the bank's names (episodes, pages, questions), so all four move the tag."""
     return sync_service.etag_for(memory_path, "git_head", "entities", "episodes", "inbox", "telemetry",
-                                 extra=f"items|{sleep_consolidated.SHAPE}|{key}")
+                                 extra=f"items|{sleep_consolidated.SHAPE}|{commit_changes.VERSION}|{key}")
 
 
 @router.get("/sleep/runs/{drain_id}/items", response_model=SleepConsolidated)
@@ -355,15 +422,38 @@ async def sleep_run_items_route(drain_id: str, request: Request, response: Respo
     app keeps it in memory beside the run's detail and revalidates with the ETag."""
     if not drain_id.replace("_", "").replace("-", "").isalnum():
         raise HTTPException(status_code=404, detail="Not a run")
-    etag = _items_etag(settings.memory_path, f"run|{drain_id}")
+    etag = await run_in_threadpool(_items_etag, settings.memory_path, f"run|{drain_id}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     commits = sleep_consolidated.run_commits(settings.memory_path, drain_id)
     if not commits:
         raise HTTPException(status_code=404, detail="Not a run")
     start, end = sleep_consolidated.run_window(settings.memory_path, drain_id)
-    settles = await sleep_consolidated.settle_commits(settings.memory_path, start, end)
-    return await sleep_consolidated.build(settings.memory_path, commits, settles)
+    settles, steps = await sleep_consolidated.window(settings.memory_path, start, end)
+    return await sleep_consolidated.build(settings.memory_path, commits, settles, steps)
+
+
+@router.get("/sleep/runs/{drain_id}/pages/{entity_id}/change", response_model=SleepPageChange)
+async def sleep_run_page_change_route(drain_id: str, entity_id: str, request: Request, response: Response,
+                                      settings: Settings = Depends(get_settings)):
+    """What a run did to one page, ready to render (owner 2026-11-24): why it changed (the conversations that fed it,
+    else the step), its facts added, withdrawn and changed, its prose as the page's own blocks, the other changes in
+    words. 404 for a page no commit of the run touched — a page with only bookkeeping included in no list but reachable
+    by id (its `change` says `bookkeeping`). Not a Store domain; ETag with the items'."""
+    if not drain_id.replace("_", "").replace("-", "").isalnum() or not _PAGE_ID.fullmatch(entity_id):
+        raise HTTPException(status_code=404, detail="Not a run page")
+    etag = _items_etag(settings.memory_path, f"run|{drain_id}|page|{entity_id}")
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+    commits = sleep_consolidated.run_commits(settings.memory_path, drain_id)
+    if not commits:
+        raise HTTPException(status_code=404, detail="Not a run")
+    start, end = sleep_consolidated.run_window(settings.memory_path, drain_id)
+    settles, steps = await sleep_consolidated.window(settings.memory_path, start, end)
+    found = await sleep_page_change.build(settings.memory_path, commits, settles, steps, entity_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="The run did not touch that page")
+    return found
 
 
 @router.get("/sleep/history/{commit}/items", response_model=SleepConsolidated)
@@ -372,20 +462,36 @@ async def sleep_cycle_items_route(commit: str, request: Request, response: Respo
     """What one plain cycle consolidated — the same items as a run's, from its one commit."""
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit or ""):
         raise HTTPException(status_code=404, detail="Not a Sleep cycle commit")
-    etag = _items_etag(settings.memory_path, f"commit|{commit}")
+    etag = await run_in_threadpool(_items_etag, settings.memory_path, f"commit|{commit}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     detail = await git_service.get_sleep_cycle_detail(settings.memory_path, commit)
     if detail is None or detail.kind != "sleep":
         raise HTTPException(status_code=404, detail="Not a Sleep cycle commit")
     # The cycle's window: from when it began reading (its commit less its duration) to its commit, plus the grace.
-    try:
-        end_at = datetime.fromisoformat(detail.date)
-        start_at = end_at - timedelta(milliseconds=detail.duration_ms or 0)
-        settles = await sleep_consolidated.settle_commits(settings.memory_path, start_at.isoformat(), end_at.isoformat())
-    except ValueError:
-        settles = []
-    return await sleep_consolidated.build(settings.memory_path, [detail.commit_hash], settles)
+    start, end = sleep_consolidated.cycle_window(detail.date, detail.duration_ms)
+    settles, steps = await sleep_consolidated.window(settings.memory_path, start, end)
+    return await sleep_consolidated.build(settings.memory_path, [detail.commit_hash], settles, steps)
+
+
+@router.get("/sleep/history/{commit}/pages/{entity_id}/change", response_model=SleepPageChange)
+async def sleep_cycle_page_change_route(commit: str, entity_id: str, request: Request, response: Response,
+                                        settings: Settings = Depends(get_settings)):
+    """What one plain cycle did to one page — the same change as a run's, from its one commit."""
+    if not re.fullmatch(r"[0-9a-f]{7,40}", commit or "") or not _PAGE_ID.fullmatch(entity_id):
+        raise HTTPException(status_code=404, detail="Not a Sleep cycle commit")
+    etag = _items_etag(settings.memory_path, f"commit|{commit}|page|{entity_id}")
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+    detail = await git_service.get_sleep_cycle_detail(settings.memory_path, commit)
+    if detail is None or detail.kind != "sleep":
+        raise HTTPException(status_code=404, detail="Not a Sleep cycle commit")
+    start, end = sleep_consolidated.cycle_window(detail.date, detail.duration_ms)
+    settles, steps = await sleep_consolidated.window(settings.memory_path, start, end)
+    found = await sleep_page_change.build(settings.memory_path, [detail.commit_hash], settles, steps, entity_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="The cycle did not touch that page")
+    return found
 
 
 @router.get("/sleep/queue", response_model=SleepQueueResponse)
@@ -400,46 +506,24 @@ async def sleep_queue(
     ``waiting | reading | read | filed | could_not_be_read | parked`` and, for a failure, a
     reason enum and how many tries it has had. Frontmatter only (the bank index, never a body),
     bounded (``limit`` ≤ 200); the app refetches it when the run's counts move, not per tick."""
-    ds = active_drain(get_sleep_state(), settings)
-    parked = sleep_parked.valid(settings.memory_path)
-    frozen = set(ds.frozen_ids) if ds is not None else set()
-    in_batch = set(ds.live.ids) if ds is not None and not ds.batch_counted else set()
-    rows: list[SleepQueueItem] = []
-    kept = 0
-    for f in bank_index.files(settings.memory_path, "episodes"):
-        fm = f.frontmatter
-        ep_id = str(fm.get("id", f.stem))
-        processed = bool(fm.get("processed", False))
-        # Ruling 62: a save kept for lookup is no row and waits for nothing; the page's one line counts it.
-        if history_index.kind(fm) == "saved" and not fm.get("source_deleted_at"):
-            kept += 1
-            continue
-        if not processed and not history_index.waits_for_model(fm):
-            continue
-        if processed and (ds is None or ep_id not in ds.filed_ids):
-            continue
-        o = str(fm.get("origin") or _derive_origin(fm.get("source")))
-        st, reason, attempts = "waiting", None, 0
-        if ds is not None and (ep_id in frozen or ep_id in ds.filed_ids):
-            st, reason, attempts = sleep_drain.episode_state(ds, ep_id)
-        elif ep_id in parked:
-            st, reason, attempts = "parked", parked[ep_id].get("reason"), int(parked[ep_id].get("attempts") or 0)
-        if origin and o != origin:
-            continue
-        if state and st != state:
-            continue
-        rows.append(SleepQueueItem(
-            id=ep_id, timestamp=str(fm.get("timestamp", "") or ""), origin=o,
-            title=(str(fm["title"]) if fm.get("title") else None), state=st, reason=reason,
-            attempts=attempts,
-            batch=ds.live.index if (ds is not None and ep_id in in_batch) else None,
-        ))
-    rows.sort(key=lambda r: _episode_sort_key({"timestamp": r.timestamp, "id": r.id}))
-    return SleepQueueResponse(total=len(rows), offset=offset, items=rows[offset:offset + limit], kept=kept)
+    found, kept = await run_in_threadpool(sleep_queue_service.collect, settings.memory_path, origin=origin, state=state)
+    rows = [r.item for r in found]   # the one selection, shared with the phone's `GET /capture/queue`
+    return SleepQueueResponse(total=len(rows), waiting=len(sleep_queue_service.waiting(found)), offset=offset,
+                              items=rows[offset:offset + limit], kept=kept,
+                              kept_per_night=saved_words.per_night())
 
 
 #: Bumped when a row of `GET /sleep/episodes` gains a field or changes for the same files (folded into its ETag).
-EPISODES_SHAPE = "episodes-3"   # episodes-3: `device` (G212); episodes-2: `site` (owner 2026-10-20)
+#: episodes-5: `site` is the link's own host, not its registrable domain (owner 2026-11-23).
+#: episodes-6: `openKind` / `openValue` — where the original opens (owner 2026-11-23).
+#: episodes-12: `unsavedAt` — the save was taken off its list after saving (notch_posts, ruling 87).
+#: episodes-11: `post` — a saved post's compact card (G249, owner 2026-11-30).
+#: episodes-10: `device` is `null` for a conversation stamped with this computer's own id (it was a copy, then the home).
+#: episodes-9: `meeting` (call app, length, invitees) and a meeting's preview as its summary's plain words (owner
+#: 2026-11-23).
+#: episodes-7: `change` — new, updated or removed at its source (owner 2026-11-23).
+#: episodes-8: `chat` — the chat a sitting belongs to (owner 2026-11-23).
+EPISODES_SHAPE = "episodes-13"   # episodes-13: `waitingSince` (2026-12-02); episodes-4: a recorder's meetings group under it (`queue_origin`); episodes-3: `device` (G212); episodes-2: `site` (owner 2026-10-20)
 
 
 @router.get("/sleep/episodes", response_model=list[EpisodeQueueItem])
@@ -460,39 +544,122 @@ async def sleep_episodes(
     :data:`EPISODES_SHAPE`); not a Store domain — the app holds the rows and the tag in memory."""
     mp = settings.memory_path
     folders = sync_service.file_mtime(folder_source.registry_path(mp))
-    etag = sync_service.etag_for(mp, "episodes",
-                                 extra=f"{EPISODES_SHAPE}|{processed}|{offset}|{limit}|{folders:.6f}")
+    etag = await sync_service.etag_for_async(mp, "episodes",
+                                             extra=f"{EPISODES_SHAPE}|{processed}|{offset}|{limit}|{folders:.6f}")
     not_modified = sync_service.conditional(request, response, etag)
     if not_modified is not None:
         return not_modified
-    headers = episode_headers(mp, processed)
-    response.headers["X-Total-Count"] = str(len(headers))
-    window = headers[offset:offset + limit] if limit is not None else headers[offset:]
+
+    def build() -> tuple[int, list[EpisodeQueueItem]]:
+        headers = episode_headers(mp, processed)
+        window = headers[offset:offset + limit] if limit is not None else headers[offset:]
+        return len(headers), _episode_items(mp, window)   # a body read for every row sent: 200 ms for 3,500 (G238)
+
+    total, rows = await run_in_threadpool(build)
+    response.headers["X-Total-Count"] = str(total)
+    return rows
+
+
+def _episode_items(mp, window) -> list[EpisodeQueueItem]:
+    """One row per episode file in ``window`` (cached headers): the Waiting list's rows and the kept list's."""
     roots = episode_copy.folder_roots(mp)
+    own_device = episode_copy.own_device_id()
+    legacy = episode_waiting.legacy_reads(mp)
     items: list[EpisodeQueueItem] = []
     for ep in episode_rows(window):   # a file gone since the listing is skipped, never a 500
         body = ep["body"]
         fm = ep["frontmatter"]
         kind, value = episode_copy.copy_target(fm, body, roots)
+        opens = episode_copy.open_target(fm, body, roots)
+        facets = episode_copy.row_facets(fm, own_device)
         items.append(
             EpisodeQueueItem(
                 id=ep["id"],
                 timestamp=ep["timestamp"],
                 source=ep["source"],
                 origin=ep["origin"],
-                title=ep["title"],
-                preview=body.lstrip()[:200].strip(),
+                title=sensitive_titles.title_shown(ep["title"], fm),
+                preview=sensitive_titles.title_shown(meeting_transcripts.summary_plain(body) or body.lstrip()[:200].strip(), fm),
                 chars=len(body),
                 processed=ep["processed"],
                 processed_by=ep["processed_by"],
+                waiting_since=episode_waiting.waiting_since(
+                    fm, legacy, full=lambda i=ep["id"]: bank_index.with_turns(bank_index.file(mp, "episodes", f"{i}.md"))),
                 copy_kind=kind,
                 copy_value=value or ep["id"],
                 changed_at=episode_copy.changed_at(fm) or ep["timestamp"],
-                site=reading_hosts.mark_key(url) if (url := channel_items.saved_episode_url(fm)) else None,
-                device=str(fm.get("device") or "") or None,
+                site=facets["site"],
+                device=facets["device"],
+                open_kind=opens[0] if opens else None,
+                open_value=opens[1] if opens else None,
+                change=episode_revision.waiting_state(fm),
+                chat=EpisodeChat(**chat) if (chat := episode_copy.chat_of(fm)) else None,
+                meeting=EpisodeMeetingBrief(**facets["meeting"]) if facets["meeting"] else None,
+                post=_post_brief(mp, ep["id"], fm, body),
+                unsaved_at=history_index.unsaved_wire(fm),
             )
         )
     return items
+
+
+def _post_brief(mp, episode_id: str, fm: dict, body: str) -> EpisodePostBrief | None:
+    """G249: a saved post's compact card; None for every other episode, and never a failed row."""
+    if not authorship.is_saved(fm):
+        return None
+    try:
+        got = post_card.brief(mp, episode_id, fm, body)
+    except Exception:  # noqa: BLE001 - a row is drawn without its card rather than not at all
+        return None
+    return EpisodePostBrief(**got) if got else None
+
+
+#: Bumped when `GET /sleep/kept` changes shape for the same files (folded into its ETag).
+KEPT_SHAPE = "kept-1"
+
+
+@router.get("/sleep/kept", response_model=SleepKept)
+async def sleep_kept(
+    request: Request,
+    response: Response,
+    origin: str | None = Query(None, max_length=80),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(30, ge=1, le=100),
+    settings: Settings = Depends(get_settings),
+):
+    """The older saves Sleep has not read yet (ruling 80), in order (owner 2026-11-23: "it would be nice to see what was
+    kept ... in a nice orderly manner"): every save waiting its turn in the pile — Sleep reads about ``keptPerNight`` of
+    them a night, newest first, and one first when the person talks about it. ``sources`` is the whole breakdown, most
+    first, each with its newest item's time; with ``origin``, ``items`` is that source's page, newest first (``limit`` ≤
+    100) — the same rows the Waiting list draws. The same predicate as ``/sleep/queue``'s ``kept`` count, so the two
+    never disagree. Cached headers; a body is read only for the rows sent. Not a Store domain: ETag over ``episodes``."""
+    mp = settings.memory_path
+    folders = sync_service.file_mtime(folder_source.registry_path(mp))
+    etag = await sync_service.etag_for_async(
+        mp, "episodes", extra=f"{KEPT_SHAPE}|{EPISODES_SHAPE}|{origin}|{offset}|{limit}|{folders:.6f}")
+    not_modified = sync_service.conditional(request, response, etag)
+    if not_modified is not None:
+        return not_modified
+
+    def build() -> SleepKept:
+        by_origin: dict[str, list] = {}
+        for f in bank_index.files(mp, "episodes"):
+            fm = f.frontmatter
+            if history_index.save_state(fm) == "pile" and not fm.get("source_deleted_at"):
+                by_origin.setdefault(queue_origin(fm), []).append(f)
+
+        def stamp(f) -> tuple[str, str]:
+            return str(f.frontmatter.get("timestamp", "") or ""), str(f.frontmatter.get("id", f.stem))
+
+        sources = sorted((SleepKeptSource(origin=o, count=len(files), newest=max(stamp(f) for f in files)[0] or None)
+                          for o, files in by_origin.items()), key=lambda s: (-s.count, s.origin))
+        items: list[EpisodeQueueItem] = []
+        if origin:
+            files = sorted(by_origin.get(origin, []), key=stamp, reverse=True)
+            items = _episode_items(mp, files[offset:offset + limit])
+        return SleepKept(total=sum(s.count for s in sources), sources=sources, origin=origin or None, offset=offset,
+                         items=items)
+
+    return await run_in_threadpool(build)
 
 
 def _run_options_response(settings: Settings) -> SleepRunOptions:
@@ -507,6 +674,8 @@ def _run_options_response(settings: Settings) -> SleepRunOptions:
         spend_limit_usd=opts.spend_limit_usd,
         spend_limit_choices=list(sleep_spend.CHOICES),
         keep_awake=opts.keep_awake,
+        light_old_saves=opts.light_old_saves,
+        keep_awake_screen_off=opts.keep_awake_screen_off,
     )
 
 
@@ -517,8 +686,51 @@ async def get_run_options(settings: Settings = Depends(get_settings)):
     return _run_options_response(settings)
 
 
+@router.get("/sleep/caffeinate", response_model=CaffeinateStatus)
+async def get_caffeinate(settings: Settings = Depends(get_settings)):
+    """G243, Caffeinate: is this machine kept awake for Sleep, and if not, why. Read-only; the switch is ``keepAwake``
+    on ``/sleep/run-options``. Not a Store domain — no ETag. Reads the machine's power off the event loop."""
+    from api.services import keep_awake
+
+    return await asyncio.to_thread(keep_awake.snapshot, settings)
+
+
+@router.post("/caffeinate/manual", response_model=CaffeinateStatus)
+async def start_manual_keep_awake(body: CaffeinateManualBody, settings: Settings = Depends(get_settings)):
+    """The person's own keep-awake on THIS machine (owner 2026-11-30, from the menu bar): until turned off, 1 h, 4 h or
+    until tomorrow morning, the screen kept on or let turn off. Its own lease beside the Sleep hold. Local on a copy:
+    it keeps the machine it was asked on awake."""
+    from api.services import keep_awake
+
+    if body.for_ not in keep_awake.MANUAL_CHOICES:
+        raise HTTPException(status_code=422, detail=f"for must be one of {list(keep_awake.MANUAL_CHOICES)}")
+    if not keep_awake.available():
+        raise HTTPException(status_code=409, detail="This machine can't be kept awake")
+    await asyncio.to_thread(keep_awake.manual_start, body.for_, body.screen_on)
+    return await asyncio.to_thread(keep_awake.snapshot, settings)
+
+
+@router.put("/caffeinate/manual", response_model=CaffeinateStatus)
+async def change_manual_keep_awake(body: CaffeinateManualScreen, settings: Settings = Depends(get_settings)):
+    """Keep the screen on, or let it turn off, for the manual keep-awake already on (its end stays). 409 when off."""
+    from api.services import keep_awake
+
+    if await asyncio.to_thread(keep_awake.manual_set_screen, body.screen_on) is None:
+        raise HTTPException(status_code=409, detail="The keep-awake is off")
+    return await asyncio.to_thread(keep_awake.snapshot, settings)
+
+
+@router.delete("/caffeinate/manual", response_model=CaffeinateStatus)
+async def stop_manual_keep_awake(settings: Settings = Depends(get_settings)):
+    """Turn the manual keep-awake off now. Idempotent; the Sleep hold is left alone."""
+    from api.services import keep_awake
+
+    await asyncio.to_thread(keep_awake.manual_stop)
+    return await asyncio.to_thread(keep_awake.snapshot, settings)
+
+
 @router.put("/sleep/run-options", response_model=SleepRunOptions)
-async def put_run_options(body: SleepRunOptionsUpdate, settings: Settings = Depends(get_settings)):
+async def put_run_options(body: SleepRunOptionsUpdate, request: Request, settings: Settings = Depends(get_settings)):
     """Merge the fields sent; validate against the choice lists (422 otherwise). Never 409s: a
     run snapshots its options when it starts, so a change applies to the next start or Continue."""
     sent = body.model_fields_set
@@ -548,8 +760,24 @@ async def put_run_options(body: SleepRunOptionsUpdate, settings: Settings = Depe
         if body.keep_awake is None:
             raise HTTPException(status_code=422, detail="keepAwake must be true or false")
         changes["keep_awake"] = body.keep_awake
+    if "light_old_saves" in sent:
+        if body.light_old_saves is None:
+            raise HTTPException(status_code=422, detail="lightOldSaves must be true or false")
+        changes["light_old_saves"] = body.light_old_saves
+    if "keep_awake_screen_off" in sent:
+        if body.keep_awake_screen_off is None:
+            raise HTTPException(status_code=422, detail="keepAwakeScreenOff must be true or false")
+        changes["keep_awake_screen_off"] = body.keep_awake_screen_off
     if changes:
         sleep_run_prefs.write(get_registry(settings), **changes)
+        phone = auth.phone_device(request)
+        if phone is not None:
+            logger.info("sleep run options %s changed via phone %s", sorted(changes), phone.id)
+    if "keep_awake" in changes:
+        # Caffeinate: the switch takes effect now — off lets go at once, on holds if a run is reading or close.
+        from api.services import keep_awake
+
+        await asyncio.create_task(keep_awake.watch(settings))   # its own context: the watch unpins the bank
     return _run_options_response(settings)
 
 
@@ -582,6 +810,9 @@ async def put_schedule(
     settings: Settings = Depends(get_settings),
 ):
     sleep_scheduler.save_schedule(settings.memory_path, cfg)
+    phone = auth.phone_device(request)
+    if phone is not None:
+        logger.info("sleep schedule set to %s via phone %s", cfg.mode, phone.id)
     scheduler = getattr(request.app.state, "scheduler", None)
     if scheduler is not None:
         sleep_scheduler.register_job(scheduler, settings, cfg)
@@ -590,7 +821,7 @@ async def put_schedule(
 
 @router.get("/sleep/engine", response_model=SleepEngineResponse)
 async def get_sleep_engine(settings: Settings = Depends(get_settings)):
-    """G122 — Settings → Intelligence's engine & model picker: what's configured
+    """G122 — Settings → Sleep's engine & model picker: what's configured
     now, every candidate's live state, and both trigger-source previews
     (ruling 4 made visible, not hidden — see `SleepEnginePreviews`)."""
     return await sleep_engine_prefs.build_response(settings, get_registry(settings))
@@ -608,15 +839,68 @@ async def refresh_sleep_engine_models(body: SleepEngineModelsRefresh, settings: 
 
 
 @router.put("/sleep/engine", response_model=SleepEngineResponse)
-async def put_sleep_engine(body: SleepEngineChoice, settings: Settings = Depends(get_settings)):
+async def put_sleep_engine(body: SleepEngineChoice, request: Request, settings: Settings = Depends(get_settings)):
     """Validates and persists the choice, then re-reads through the same
     `build_response` a GET would use — the echoed body can never drift from
     what a follow-up GET reports."""
     reg = get_registry(settings)
+    phone = auth.phone_device(request)
+    if phone is not None:
+        # Phone parity slice 5 (DECISION 2): an engine already connected only; nothing that adds a key, a plan or spend.
+        refusal = sleep_engine_prefs.phone_choice_refusal(body, await sleep_engine_prefs.build_response(settings, reg))
+        if refusal:
+            raise HTTPException(status_code=403, detail=refusal)
+        logger.info("sleep engine set to %s via phone %s", body.mode, phone.id)
     pinned, source = sleep_engine_prefs.configured_choice(settings, reg)
     if source == "env" and body.mode != pinned:
         # CICADA_LLM_MODE in the environment outranks the stored choice, so a
         # write here would answer 200 and change nothing the person can see.
         raise HTTPException(status_code=409, detail=sleep_engine_prefs.env_pin_sentence(pinned))
+    if source == "env" and any(choice is not None and choice.model for choice in (body.roles or {}).values()):
+        # A role's model stored under an environment pin would be read by nothing: refused, never stored and ignored.
+        raise HTTPException(status_code=409, detail=sleep_engine_prefs.env_pin_sentence(pinned))
     sleep_engine_prefs.validate_and_write(body, reg)
     return await sleep_engine_prefs.build_response(settings, reg)
+
+
+
+def _sleep_busy() -> HTTPException:
+    return HTTPException(409, "Sleep is reading the memory; try again in a minute.")
+
+
+@router.get("/sleep/episodes/{episode_id}/forget")
+async def forget_waiting_preview(episode_id: str, settings: Settings = Depends(get_settings)) -> dict:
+    """Ruling 98: what Delete's second choice would also remove for this conversation — counts only, nothing written."""
+    from api.services import episode_forget
+
+    if "/" in episode_id or not (settings.memory_path / "episodes" / f"{episode_id}.md").is_file():
+        raise HTTPException(404, "No such conversation.")
+
+    def read() -> dict:
+        return episode_forget.summary(settings.memory_path, episode_forget.plan(settings.memory_path, [episode_id]))
+
+    return {"id": episode_id, **(await run_in_threadpool(read))}
+
+
+@router.delete("/sleep/episodes/{episode_id}", dependencies=[Depends(_refuse_in_demo)])
+@write_admission.route(refuse=_sleep_busy)
+async def delete_waiting_episode(episode_id: str, forget: bool = False,
+                                 settings: Settings = Depends(get_settings)) -> dict:
+    """Ruling 97 (owner 2026-12-03, "also in sleep queue"): the person's Delete of a conversation waiting in Sleep's
+    queue, after one confirm. Its words leave the bank (git keeps the older version) and it is never read.
+    ``forget=true`` (ruling 98) also removes what only it taught: one read before and waiting again taught something.
+    Counts only."""
+    from api.services import episode_delete
+
+    if "/" in episode_id or not (settings.memory_path / "episodes" / f"{episode_id}.md").is_file():
+        raise HTTPException(404, "No such conversation.")
+    def work() -> dict:
+        from api.services import recently_deleted
+
+        return recently_deleted.delete(settings.memory_path, [episode_id], forget=forget)
+
+    try:
+        out = await run_in_threadpool(work)
+    except episode_delete.DeleteRefused as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"id": episode_id, **out}

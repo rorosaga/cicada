@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Looks polish (owner, 2026-10-15: "clicking the pic should expand the view smoothly, like an overlay") — the enlarged
 /// screenshot. A click on a look's picture, in its grid tile or in the detail column, grows it from that thumbnail's

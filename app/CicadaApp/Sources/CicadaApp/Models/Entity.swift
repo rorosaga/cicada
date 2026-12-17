@@ -1,51 +1,7 @@
 import Foundation
+import CicadaUI
 
-enum EntityType: String, Codable, CaseIterable, Identifiable {
-    case person, project, company, concept, tool, deadline, skill, location
-    case media, hub, directory
-    // Catch-all for any type the backend emits that this build doesn't know
-    // yet (forward compat). Excluded from `selectableCases` so it never appears
-    // as a filter checkbox, but it keeps unknown nodes on the graph instead of
-    // dropping them when decoding fails.
-    case unknown
 
-    var id: String { rawValue }
-
-    /// Types a user can filter by in the UI. `unknown` is intentionally omitted —
-    /// it's an internal forward-compat bucket, not a real category.
-    static var selectableCases: [EntityType] {
-        allCases.filter { $0 != .unknown }
-    }
-
-    var label: String {
-        rawValue.capitalized
-    }
-
-    var icon: String {
-        switch self {
-        case .person: "person.fill"
-        case .project: "folder.fill"
-        case .company: "building.2.fill"
-        case .concept: "lightbulb.fill"
-        case .tool: "wrench.and.screwdriver.fill"
-        case .deadline: "calendar.badge.clock"
-        case .skill: "star.fill"
-        case .location: "mappin.circle.fill"
-        case .media: "photo.on.rectangle.angled"
-        case .hub: "circle.hexagongrid.fill"
-        case .directory: "folder.badge.gearshape"
-        case .unknown: "questionmark.circle"
-        }
-    }
-}
-
-enum EntityStatus: String, Codable, CaseIterable {
-    case active, decaying, archived, dropped
-
-    var label: String {
-        rawValue.capitalized
-    }
-}
 
 /// G66 — how fast a belief fades when it stops being mentioned.
 ///
@@ -62,10 +18,10 @@ enum DecayClass: String, Codable, CaseIterable, Identifiable {
     /// One-line "what this means" for the picker menu.
     var blurb: String {
         switch self {
-        case .evergreen: "Never fades. For artifacts — saved links, media — and anything you want kept."
+        case .evergreen: "Never fades. For artifacts (saved links, media) and anything you want kept."
         case .durable: "Fades slowly. For stable preferences, skills, long-lived concepts."
         case .active: "The default. Fades if it stops coming up."
-        case .volatile: "Expected to change within weeks — a role, a status, a current focus."
+        case .volatile: "Expected to change within weeks: a role, a status, a current focus."
         }
     }
 
@@ -89,19 +45,6 @@ enum DecayClass: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum HistoryChangeType: String, Codable {
-    case created, updated, statusChange, confidenceChange, relationAdded
-
-    var icon: String {
-        switch self {
-        case .created: "plus.circle.fill"
-        case .updated: "pencil.circle.fill"
-        case .statusChange: "arrow.triangle.2.circlepath"
-        case .confidenceChange: "chart.line.uptrend.xyaxis"
-        case .relationAdded: "link"
-        }
-    }
-}
 
 // One row of the backend's ordered unified diff (G69). `kind` is left as a raw
 // String rather than an enum on purpose: an unrecognised future kind decodes
@@ -214,6 +157,10 @@ struct EntityHistoryEntry: Identifiable, Codable {
     /// `undoable` — a merge or split the History tab offers to take back. nil / false from an older backend.
     var join: String?
     var undoable = false
+    /// G245 (arrival join): for a join of kind `arrival`, the full name Sleep joined to the page (read from the page's own alias).
+    var joinedAs: String?
+    /// G118 slice 3: the turn that asked for an agent's change, from its commit's `Cicada-Call:` (nil without).
+    var trace: WriteTrace?
 
     var dateValue: Date {
         let f = DateFormatter()
@@ -223,7 +170,7 @@ struct EntityHistoryEntry: Identifiable, Codable {
 
     enum CodingKeys: String, CodingKey {
         case date, changeType, description, author, authorKind, authorProvider, commitHash, diff, sessions, trigger, via
-        case at, bucket, summary, join, undoable
+        case at, bucket, summary, join, undoable, joinedAs, trace
     }
 
     init(from decoder: Decoder) throws {
@@ -244,6 +191,8 @@ struct EntityHistoryEntry: Identifiable, Codable {
         summary = (try? c.decodeIfPresent(HistorySummary.self, forKey: .summary)) ?? nil
         join = (try? c.decodeIfPresent(String.self, forKey: .join)) ?? nil
         undoable = (try? c.decodeIfPresent(Bool.self, forKey: .undoable)) ?? false
+        joinedAs = (try? c.decodeIfPresent(String.self, forKey: .joinedAs)) ?? nil
+        trace = (try? c.decodeIfPresent(WriteTrace.self, forKey: .trace)) ?? nil
     }
 
     init(
@@ -286,6 +235,7 @@ struct EntityHistoryEntry: Identifiable, Codable {
         try c.encode(at, forKey: .at)
         try c.encode(bucket, forKey: .bucket)
         try c.encodeIfPresent(summary, forKey: .summary)
+        try c.encodeIfPresent(trace, forKey: .trace)
     }
 }
 
@@ -756,6 +706,9 @@ struct MediaBlock: Codable, Equatable {
     var isBook: Bool { kind == "book" }
     /// G230 — a repository page (`github_repos.KIND`).
     var isRepository: Bool { kind == "repository" }
+    /// G246 (ruling 81) — a list's own small page (`media.kind: list`): it has no link of its own, and its block still
+    /// reaches the card.
+    var isList: Bool { kind == "list" }
 
     /// True when there's a real url to preview. A media entity whose frontmatter
     /// couldn't be parsed (empty url) shouldn't render a broken preview.
@@ -943,7 +896,7 @@ struct Entity: Identifiable, Codable {
         // Prefer the backend-surfaced `media` block; if absent (older backend
         // that drops the nested block), reconstruct it from the `media:` YAML
         // in `rawMarkdown` so previews still work. Skip for non-media entities.
-        if let decoded = try c.decodeIfPresent(MediaBlock.self, forKey: .media), decoded.hasURL || decoded.isFile {
+        if let decoded = try c.decodeIfPresent(MediaBlock.self, forKey: .media), decoded.hasURL || decoded.isFile || decoded.isList {
             media = decoded
         } else if type == .media {
             media = Entity.parseMediaFrontmatter(rawMarkdown)
@@ -1086,20 +1039,79 @@ struct GraphResponse: Codable, Sendable {
     // §3: distinct-observer roster so the observer filter bar can populate its
     // segments without a separate call. Optional/decode-tolerant.
     let observers: [String]
+    /// G246 (ruling 81) — how many saved posts the server draws as a row under their list instead of as a node. 0 from
+    /// an older backend and while the posts-as-rows switch is off, so nothing is said; Home says the number once
+    /// (`HiddenPostsNote`).
+    let hiddenPosts: Int
+    /// Owner 2026-11-25 — one bubble per list of saved things (`graph_bubbles` on the server). Only the graph's canvas
+    /// folds a bubble's members; every other reader of `nodes` sees every page. Empty from an older backend.
+    let bubbles: [GraphBubble]
 
-    enum CodingKeys: String, CodingKey { case nodes, links, observers }
+    enum CodingKeys: String, CodingKey { case nodes, links, observers, hiddenPosts, bubbles }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         nodes = try c.decodeIfPresent([GraphNode].self, forKey: .nodes) ?? []
         links = try c.decodeIfPresent([GraphEdge].self, forKey: .links) ?? []
         observers = try c.decodeIfPresent([String].self, forKey: .observers) ?? []
+        hiddenPosts = try c.decodeIfPresent(Int.self, forKey: .hiddenPosts) ?? 0
+        // One malformed bubble costs the bubbles, never the graph.
+        bubbles = (try? c.decodeIfPresent([GraphBubble].self, forKey: .bubbles)) ?? []
     }
 
-    init(nodes: [GraphNode] = [], links: [GraphEdge] = [], observers: [String] = []) {
+    init(nodes: [GraphNode] = [], links: [GraphEdge] = [], observers: [String] = [], hiddenPosts: Int = 0,
+         bubbles: [GraphBubble] = []) {
         self.nodes = nodes
         self.links = links
         self.observers = observers
+        self.hiddenPosts = hiddenPosts
+        self.bubbles = bubbles
+    }
+}
+
+/// A list of saved things drawn as one bubble (owner 2026-11-25): its members fold inside it on the canvas until the
+/// person opens it; `outside` are its pages that earned a place in the record, drawn as before and joined to it.
+struct GraphBubble: Codable, Sendable, Equatable {
+    struct Folder: Codable, Sendable, Equatable {
+        let key: String
+        let name: String
+        let members: [String]
+    }
+
+    let id: String
+    let key: String
+    let name: String
+    let site: String?
+    let mark: String?
+    let kindNoun: String
+    let count: Int
+    let pageId: String?
+    let members: [String]
+    let folders: [Folder]
+    let outside: [String]
+
+    enum CodingKeys: String, CodingKey { case id, key, name, site, mark, kindNoun, count, pageId, members, folders, outside }
+
+    init(id: String, key: String, name: String, site: String? = nil, mark: String? = nil, kindNoun: String = "pages",
+         count: Int? = nil, pageId: String? = nil, members: [String], folders: [Folder] = [], outside: [String] = []) {
+        self.id = id; self.key = key; self.name = name; self.site = site; self.mark = mark; self.kindNoun = kindNoun
+        self.count = count ?? members.count; self.pageId = pageId; self.members = members; self.folders = folders
+        self.outside = outside
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        key = try c.decodeIfPresent(String.self, forKey: .key) ?? id
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? key
+        site = try c.decodeIfPresent(String.self, forKey: .site)
+        mark = try c.decodeIfPresent(String.self, forKey: .mark)
+        kindNoun = try c.decodeIfPresent(String.self, forKey: .kindNoun) ?? "pages"
+        members = try c.decodeIfPresent([String].self, forKey: .members) ?? []
+        count = try c.decodeIfPresent(Int.self, forKey: .count) ?? members.count
+        pageId = try c.decodeIfPresent(String.self, forKey: .pageId)
+        folders = try c.decodeIfPresent([Folder].self, forKey: .folders) ?? []
+        outside = try c.decodeIfPresent([String].self, forKey: .outside) ?? []
     }
 }
 

@@ -27,7 +27,7 @@ final class PaperCardTests: XCTestCase {
                                highlightEnd: 1, file: "REFERENCES.md", heading: "Retrieval", edited: "2026-09-01",
                                kind: "assistant", episode: "ep_1", start: 0, end: 1, stale: false)
         XCTAssertEqual(PaperCardText.label(why), "Cited in alpha-project")
-        XCTAssertEqual(PaperCardText.whereLine(why), "REFERENCES.md › Retrieval · edited 2026-09-01 · written by an agent")
+        XCTAssertEqual(PaperCardText.whereLine(why), "REFERENCES.md › Retrieval · edited 2026-09-01 · written by an unknown agent")
         XCTAssertEqual(PaperCardText.contextHeading(source: "arxiv", asOf: "2026-09-23"), "Context (from arXiv, as of 2026-09-23)")
         XCTAssertEqual(PaperCardText.contextHeading(source: "crossref", asOf: nil), "Context (from Crossref)")
     }

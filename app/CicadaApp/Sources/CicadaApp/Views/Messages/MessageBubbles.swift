@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G179 (owner, 2026-10-15: "Messages in consolidation can show as little profile-picture bubbles stacked … show
 /// that one with its picture and the number of messages to consolidate") — the message conversations Sleep has not

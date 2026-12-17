@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G132 phase 3b — Settings → Devices' *Relay*, under *Advanced* (ruling 51f, owner D9: never a default; a folded card,
 /// DR-39's form exception, "Relay on" beside the label while folded with one set): the relay address (off by default; `PUT /sync/relay`), and on a computer
@@ -154,7 +155,7 @@ struct RelayPairSheet: View {
                     PairingQRImage(payload: created.qr.json)
                         .frame(width: CicadaTheme.scaled(168), height: CicadaTheme.scaled(168))
                         .padding(CicadaTheme.spacingSM)
-                        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(Color.white))
+                        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.qrGround))
                         .ringed(in: CicadaTheme.shape(CicadaTheme.cornerRadius))
                         .opacity(model.session?.state == "waiting" ? 1 : 0.3)
                         .accessibilityLabel(Copy.Relay.pairTitle)

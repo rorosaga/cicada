@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import stat
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +18,7 @@ from api.services import (
     agent_engine, engine_errors, json_parse, markdown_parser, sleep_cycle, sleep_drain, sleep_paused, sleep_parked,
 )
 from api.services.connections.base import CliResult
+from api.tests._modes import has_mode
 
 
 @pytest.fixture(autouse=True)
@@ -145,8 +145,8 @@ def test_the_parked_store_is_machine_local_0600_and_holds_no_titles(tmp_path):
 
     sleep_parked.park(memory, ids[0], "empty_answer", 2)
     store = sleep_local_path(memory)
-    assert store.is_file() and stat.S_IMODE(store.stat().st_mode) == 0o600
-    assert stat.S_IMODE(store.parent.stat().st_mode) == 0o700
+    assert store.is_file() and has_mode(store, 0o600)
+    assert has_mode(store.parent, 0o700)
     assert memory not in store.parents, "never inside a bank"
     text = store.read_text()
     assert "private conversation" not in text and "Episode" not in text, "ids and enums only"
@@ -292,7 +292,8 @@ def test_the_queue_serves_states_reasons_and_attempts_from_frontmatter_only(tmp_
     memory = seed_bank(tmp_path, ids)
     path = memory / "episodes" / f"{ids[0]}.md"
     parsed = markdown_parser.parse(path)
-    markdown_parser.write(path, {**parsed.frontmatter, "title": "A title"}, parsed.body)
+    # Filed by the run, so read (`processed`) — a filed id still waiting is one that went on since (2026-12-02).
+    markdown_parser.write(path, {**parsed.frontmatter, "title": "A title", "processed": True}, parsed.body)
     sleep_parked.park(memory, ids[5], "timed_out", 2)
     cfg = settings(memory, sleep_max_episodes_per_cycle=25)
 

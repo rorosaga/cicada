@@ -13,6 +13,7 @@ import contextlib
 import itertools
 import os
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -20,7 +21,8 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import markdown_parser
+from api.services import header_snapshot, markdown_parser, private_store
+from api.services.fresh_flight import FreshFlight
 
 parse_count = 0
 _lock = threading.Lock()
@@ -38,21 +40,28 @@ def _parse_guard(key: tuple[str, str]) -> threading.Lock:
         return _PARSE_GUARDS.setdefault(key, threading.Lock())
 
 
-@dataclass
+@dataclass(slots=True)
 class IndexedFile:
     """One file's cached header. ``frontmatter`` never holds an episode's ``turns`` sidecar (2026-10-16 perf: it was
-    ~90 % of the cache and of a cold scan's parse time); ``has_turns`` says the file has one, and :func:`with_turns`
-    reads it for the few readers that place a span in its turn."""
+    ~90 % of the cache and of a cold scan's parse time) nor an entity page's ``section_provenance`` (2026-12-09, Neon:
+    ~35% of a page header); ``has_turns`` says the file has a sidecar, and :func:`with_turns` reads it for the few
+    readers that place a span in its turn, :meth:`frontmatter_with_provenance` the block for a reader of one page's
+    prose. Slotted, with no per-entry ``__dict__``: a bank holds tens of thousands."""
     path: Path
     mtime_ns: int
     size: int
     frontmatter: dict = field(default_factory=dict)
     has_turns: bool = False
+    _stem: str = field(default="", init=False, repr=False, compare=False)
 
-    @cached_property
+    @property
     def stem(self) -> str:
-        # Cached: a read model keys every page and episode by it, per request (`Path.stem` is ~1 µs; 13k a request).
-        return self.path.stem
+        # Kept: a read model keys every page and episode by it, per request (`Path.stem` is ~1 µs; 13k a request).
+        s = self._stem
+        if not s:
+            s = self.path.stem
+            self._stem = s
+        return s
 
     def body(self) -> str:
         """The file's body as ``markdown_parser.parse`` returns it (a page's ledger folded in). The frontmatter this
@@ -60,13 +69,23 @@ class IndexedFile:
         time (2026-10-16 perf: a cold ``GET /graph`` parsed every page's frontmatter twice, ~0.9 s of 4.6 s at 4,701
         pages); a file that moved since it was listed is parsed whole, as before."""
         try:
-            content = self.path.read_text(encoding="utf-8")
+            content = private_store.read_text(self.path)
             st = os.stat(self.path)
         except OSError:
             return markdown_parser.parse(self.path).body
         if (st.st_mtime_ns, st.st_size) != (self.mtime_ns, self.size):
             return markdown_parser.parse(self.path).body
         return markdown_parser.body_of(self.path, content, self.frontmatter)
+
+    def frontmatter_with_provenance(self) -> dict:
+        """``frontmatter`` with the page's ``section_provenance``, which the cached header leaves out: read from the
+        file when it has one (a copy; the cached header stays lean), else ``frontmatter`` itself."""
+        try:
+            content = private_store.read_text(self.path)
+        except OSError:
+            content = ""
+        split = markdown_parser.split_frontmatter(content)
+        return markdown_parser.with_provenance(self.frontmatter, split[0] if split else "")
 
 
 #: (bank, subdir) -> the cache's generation: a number from one process-wide counter, taken anew whenever the folder's
@@ -89,16 +108,47 @@ def _bump(key: tuple[str, str]) -> None:
     _GEN[key] = next(_GEN_COUNTER)
 
 
-def invalidate(memory_path: Path | None = None) -> None:
+def invalidate(memory_path: Path | None = None, subdirs: tuple[str, ...] | None = None) -> None:
+    """Forget the cached headers of a bank (every bank with ``None``). ``subdirs`` forgets only those folders: a writer
+    that touched only ``inbox/`` (a Sleep settle that retires a question) leaves the ~20,000 page and conversation headers
+    cached, so the next reader does not parse them all again (G113, 2026-12-07: one full re-parse per settled question)."""
     with _lock:
         if memory_path is None:
             _cache.clear()
             for key in list(_GEN):
                 _bump(key)
         else:
-            for key in [k for k in _cache if k[0] == str(memory_path)]:
+            def mine(k: tuple[str, str]) -> bool:
+                return k[0] == str(memory_path) and (subdirs is None or k[1] in subdirs)
+
+            for key in [k for k in _cache if mine(k)]:
                 _cache.pop(key, None)
-            for key in [k for k in _GEN if k[0] == str(memory_path)]:
+            for key in [k for k in _GEN if mine(k)]:
+                _bump(key)
+
+
+def forget(memory_path: Path, rels) -> None:
+    """Forget only these files' cached headers (``"<subdir>/<name>"``, memory-relative) and move their folders to a new
+    generation: a writer that knows exactly what it wrote (a join) leaves the rest of an owner-scale folder cached, so
+    the next reader parses those files only, not the ~16,000 others (G132: 0.4 s of every join of a bring-in)."""
+    by_dir: dict[str, set[str]] = {}
+    for rel in rels or ():
+        sub, _, name = str(rel).partition("/")
+        if name and "/" not in name:
+            by_dir.setdefault(sub, set()).add(name)
+        else:
+            by_dir.setdefault(sub, set())
+    with _lock:
+        for sub, names in by_dir.items():
+            key = (str(memory_path), sub)
+            known = _cache.get(key)
+            if known is not None:
+                if names:
+                    for name in names:
+                        known.pop(name, None)
+                else:
+                    _cache.pop(key, None)
+            if key in _GEN:
                 _bump(key)
 
 
@@ -130,25 +180,87 @@ def _scan(directory: Path) -> dict[str, tuple[int, int]]:
     if memo is not None:
         key = str(directory)
         if key not in memo:
-            memo[key] = _scan_uncached(directory)
+            memo[key] = _scan_shared(directory)
         return memo[key]
-    return _scan_uncached(directory)
+    return _scan_shared(directory)
+
+
+#: Speed 2026-12-04: one walk of a folder at a time, shared by every caller that arrived before it started
+#: (`fresh_flight`). Twenty requests at once used to walk the same 11,000 files twenty times side by side.
+_SCANS: FreshFlight = FreshFlight()
+
+
+#: True while a read request runs (``local_writes.CountWrites`` sets it for GET, HEAD and OPTIONS): a folder the bank's
+#: watcher has seen no change in since a walk of it answers from that walk (:func:`_scan_shared`).
+READS_MAY_REUSE: contextvars.ContextVar[bool] = contextvars.ContextVar("cicada_reads_may_reuse", default=False)
+#: directory -> (its last listing, the watcher's token when that walk began, when it began). For read requests only.
+_WATCHED: dict[str, tuple[dict, tuple, float]] = {}
+
+
+def _watched_token(directory: Path) -> tuple | None:
+    """``(watcher generation, its change count, this process's write count)`` while a healthy watcher covers
+    ``directory`` and no Sleep run is under way; ``None`` otherwise (then every read walks, as before)."""
+    from api.services import bank_watch, local_writes
+    from api.services.sleep_cycle import get_sleep_state
+
+    watch = bank_watch.covering(directory)
+    if watch is None or getattr(get_sleep_state(), "status", "idle") == "running":
+        return None
+    return watch.generation, watch.seq, local_writes.current()
+
+
+def _scan_shared(directory: Path) -> dict[str, tuple[int, int]]:
+    """The folder's listing from a walk that started after the caller asked: as exact as walking it alone (the
+    caller's own write is in it), but concurrent callers share one walk. A walk that finds the same files as the one
+    before hands back that listing object, so everything keyed on a listing's identity (its fingerprint, the parse
+    cache's reconciliation) answers without hashing or comparing ~10,000 stamps again.
+
+    A read request (:data:`READS_MAY_REUSE`) answers from the last walk instead while the bank's watcher has reported
+    no change since that walk began, this process wrote nothing since (``local_writes``) and the walk is younger than
+    ``bank_watch.FALLBACK_S`` (event_loop, 2026-12-06): the app's polls stat-walked 12,000 conversations and 6,600 pages
+    several times a second, under the interpreter lock, for folders that had not moved, and the event loop starved.
+    The rule is the stream tick's (``sync_ticker.reusable_listings``): a change another process made reaches the
+    watcher within its debounce, and until then a read sees the folder as the walk did."""
+    key = str(directory)
+    token = _watched_token(directory) if READS_MAY_REUSE.get() else None
+    if token is not None:
+        from api.services import bank_watch
+
+        hit = _WATCHED.get(key)
+        if hit is not None and hit[1] == token and time.monotonic() - hit[2] < bank_watch.FALLBACK_S:
+            return hit[0]
+    began = time.monotonic()
+
+    def walk() -> dict[str, tuple[int, int]]:
+        return _same_as_before(key, _scan_uncached(directory))
+
+    listing = _SCANS.run(key, walk)[0]
+    if token is not None:
+        with _lock:
+            _WATCHED[key] = (listing, token, began)
+    return listing
+
+
+def _same_as_before(key: str, listing: dict[str, tuple[int, int]]) -> dict[str, tuple[int, int]]:
+    """``listing``, or the previous walk's listing when nothing (pages nor ledgers) moved between the two."""
+    with _lock:
+        seen = _LEDGERS.get(key) or []
+        if len(seen) >= 2 and seen[-1][0] is listing:
+            before, before_ledgers = seen[-2]
+            if before == listing and before_ledgers == seen[-1][1]:
+                seen.pop()
+                return before
+    return listing
 
 
 def _scan_uncached(directory: Path) -> dict[str, tuple[int, int]]:
+    """One listing of the folder, in bulk where the system can (``folder_list``: a ``stat`` a file waits for the
+    interpreter lock once a file, 22.8 s for 16,280 files beside one busy thread)."""
     out: dict[str, tuple[int, int]] = {}
     ledgers: dict[str, tuple[int, int]] = {}
     try:
-        with os.scandir(directory) as it:
-            for entry in it:
-                name = entry.name
-                if name.endswith(".md"):
-                    if entry.is_file():
-                        st = entry.stat()
-                        out[name] = (st.st_mtime_ns, st.st_size)
-                elif name.endswith(LEDGER_SUFFIX) and entry.is_file():
-                    st = entry.stat()
-                    ledgers[name] = (st.st_mtime_ns, st.st_size)
+        for name, stamp in private_store.listing(directory, (".md", LEDGER_SUFFIX)).items():
+            (out if name.endswith(".md") else ledgers)[name] = stamp
     except OSError:
         # Missing, a plain file, unreadable: an empty listing, never a raise into
         # /sync/version or an ETag (the old max-mtime stamp's contract).
@@ -183,6 +295,25 @@ def ledger_fingerprint(directory: Path) -> str:
         with _lock:
             ledgers = (_LEDGERS.get(str(directory)) or [({}, {})])[-1][1]
     return fingerprint((n, m, size) for n, (m, size) in ledgers.items()) if ledgers else ""
+
+
+def shared_files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
+    """:func:`files`' entries as the cache holds them (the SAME list object, generation after generation, while nothing
+    in the folder moved: never change it) and their generation. For a caller that keeps a result computed over the
+    folder and asks "is it still the folder I computed it from?" with an ``is`` and an ``==``."""
+    return _files(memory_path, subdir)
+
+
+#: (file, its stamp) already said in the log. A malformed file is never cached, so every read parses it again; the log
+#: hears of it once per version.
+_MALFORMED_SAID: set[tuple] = set()
+
+
+def _say_malformed(path: Path, stamp: tuple[int, int], exc: Exception) -> None:
+    said = (str(path), *stamp)
+    if said not in _MALFORMED_SAID:
+        _MALFORMED_SAID.add(said)
+        logger.warning(f"bank_index: skipping malformed {path}: {exc}")
 
 
 def files(memory_path: Path, subdir: str) -> list[IndexedFile]:
@@ -233,6 +364,7 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
     # file itself: 22 s to the first `/status` and 45 s to `/graph` on a 9,000-page memory, ~10 s of work alone.
     # The ones that wait find the cache filled and parse nothing.
     guard = _parse_guard(key) if len(to_parse) > _PARSE_GUARD_MIN else contextlib.nullcontext()
+    cold = len(to_parse) > _PARSE_GUARD_MIN
     with guard:
         if len(to_parse) > _PARSE_GUARD_MIN:
             with _lock:
@@ -242,9 +374,12 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
         for name, mtime_ns, size in to_parse:
             path = directory / name
             try:
-                fm, has_turns = markdown_parser.header(path)
+                # Speed 2026-12-04: a header the last run parsed at this very stamp is not parsed again
+                # (`header_snapshot`; a restart re-parsed ~21,000 headers, 17 s, on the owner's memory).
+                kept = header_snapshot.take(memory_path, subdir, name, mtime_ns, size) if cold else None
+                fm, has_turns = kept if kept is not None else markdown_parser.header(path, lean=True)
             except Exception as exc:  # malformed file: skip, never crash a caller
-                logger.warning(f"bank_index: skipping malformed {path}: {exc}")
+                _say_malformed(path, (mtime_ns, size), exc)
                 with _lock:
                     exact = False
                     stale = _cache.get(key)
@@ -288,6 +423,24 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
         return entries, gen
 
 
+def snapshot(memory_path: Path) -> tuple[tuple, dict[str, dict[str, tuple]]]:
+    """For ``header_snapshot``: the bank's folder generations and ``{subdir: {name: (mtime_ns, size, frontmatter,
+    has_turns)}}``. The frontmatter dicts are the cache's own (shared, never mutated by a reader)."""
+    bank = str(memory_path)
+    with _lock:
+        keys = sorted(k for k in _cache if k[0] == bank)
+        gens = tuple((k[1], _GEN.get(k)) for k in keys)
+        entries = {k[1]: {n: (f.mtime_ns, f.size, f.frontmatter, f.has_turns) for n, f in _cache[k].items()}
+                   for k in keys}
+    return gens, entries
+
+
+def banks() -> list[str]:
+    """Every bank this process has cached headers for."""
+    with _lock:
+        return sorted({k[0] for k in _cache})
+
+
 def derived(memory_path: Path, subdir: str, name: str, build):
     """``build(entries)`` over :func:`files`' entries for ``subdir``, kept until that folder's cached headers change —
     a per-folder index a read model would otherwise rebuild per request (e.g. ``channel_items``' episodes by origin:
@@ -305,6 +458,22 @@ def derived(memory_path: Path, subdir: str, name: str, build):
     return value
 
 
+def derived_over(memory_path: Path, subdirs: tuple[str, ...], name: str, build):
+    """:func:`derived` over several folders: ``build(*entries)`` (one list per folder, in order), kept until any of
+    those folders' cached headers change. For a read model that joins pages with episodes."""
+    parts = [_files(memory_path, d) for d in subdirs]
+    gens = tuple(gen for _entries, gen in parts)
+    slot = (str(memory_path), "+".join(subdirs), name)
+    with _lock:
+        hit = _DERIVED.get(slot)
+    if hit is not None and hit[0] == gens:
+        return hit[1]
+    value = build(*[entries for entries, _gen in parts])
+    with _lock:
+        _DERIVED[slot] = (gens, value)
+    return value
+
+
 def stamps(memory_path: Path, subdir: str, *, fresh: bool = False) -> dict[str, tuple[int, int]]:
     """``{filename: (mtime_ns, size)}`` for ``subdir``'s ``*.md`` files: one scandir, no parse.
 
@@ -314,7 +483,15 @@ def stamps(memory_path: Path, subdir: str, *, fresh: bool = False) -> dict[str, 
     a :func:`shared_scans` memo: a caller that compares the listing with state read LATER than the memo
     (the FTS index's stamps) must never hold a listing older than that state."""
     directory = Path(memory_path) / subdir
-    return dict(_scan_uncached(directory) if fresh else _scan(directory))
+    # `fresh` is still shared: a walk that started after this call is at least as new as anything read before it.
+    return dict(_scan_shared(directory) if fresh else _scan(directory))
+
+
+def listing(memory_path: Path, subdir: str) -> dict[str, tuple[int, int]]:
+    """:func:`stamps` without the copy: the listing itself (the one a :func:`shared_scans` block memoises, the SSE tick's
+    when seeded). A listing is never mutated once made, so a caller may keep it and compare it by identity; it must never
+    change it."""
+    return _scan(Path(memory_path) / subdir)
 
 
 def file(memory_path: Path, subdir: str, name: str) -> IndexedFile | None:
@@ -339,9 +516,9 @@ def file(memory_path: Path, subdir: str, name: str) -> IndexedFile | None:
         if hit is not None and (hit.mtime_ns, hit.size) == stamp:
             return hit
     try:
-        fm, has_turns = markdown_parser.header(path)   # the cache never holds the sidecar (`IndexedFile`)
+        fm, has_turns = markdown_parser.header(path, lean=True)   # the cache never holds the sidecar (`IndexedFile`)
     except Exception as exc:  # malformed file: skip, never crash a caller
-        logger.warning(f"bank_index: skipping malformed {path}: {exc}")
+        _say_malformed(path, stamp, exc)
         return None
     entry = IndexedFile(path=path, mtime_ns=stamp[0], size=stamp[1], frontmatter=fm, has_turns=has_turns)
     with _lock:

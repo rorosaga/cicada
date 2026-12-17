@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ROR-126 — after an export is uploaded, before anything becomes an episode: a start date and a tick per chat.
 /// One component for the intake preview and the Welcome's staged exports; it owns no state, every change goes through

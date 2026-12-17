@@ -9,7 +9,6 @@ here opens the real ``~/.codex``.
 from __future__ import annotations
 
 import asyncio
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +17,7 @@ import pytest
 
 from api import cli_setup
 from api.hooks import registry
-from api.services import agent_wiring
+from api.services import agent_wiring, osproc
 from api.services.connections import base
 
 REPO = Path("/R/cicada")
@@ -119,8 +118,8 @@ def test_codex_connect_carries_the_agents_md_step_until_the_block_is_there(home)
     row = _codex(_probe(home))
     assert row["agents_md"] == "off"
     step = row["connect"][-1]
-    assert step["step"] == "agents-md" and step["display"] == shlex.join(step["argv"])
-    assert step["argv"] == [PY, f"{REPO}/api/hooks/registry.py", "agents-md-install", "--settings",
+    assert step["step"] == "agents-md" and step["display"] == osproc.join(step["argv"])
+    assert step["argv"] == [PY, str(REPO / "api" / "hooks" / "registry.py"), "agents-md-install", "--settings",
                             str(_agents(home))]
     assert step["touches"] == ["~/.codex/AGENTS.md"]
     assert all(s["step"] != "agents-md" for s in next(a for a in _probe(home)["agents"]
@@ -138,7 +137,7 @@ def test_a_probe_that_timed_out_offers_no_block(home):
 def test_codexs_session_end_flush_asks_for_three_seconds(home):
     flush = _codex(_probe(home))["flush_on"]
     end = next(s for s in flush if "SessionEnd" in s["argv"])
-    assert end["argv"][-2:] == ["--timeout", "3"] and end["display"] == shlex.join(end["argv"])
+    assert end["argv"][-2:] == ["--timeout", "3"] and end["display"] == osproc.join(end["argv"])
     assert "--timeout" not in next(s for s in flush if "PreCompact" in s["argv"])["argv"]
     settings = home / ".codex" / "hooks.json"
     command = agent_wiring.hook_command(PY, REPO, "codex")
@@ -162,10 +161,10 @@ class _Ui(cli_setup.Ui):
 
 def test_cicada_setup_runs_the_block_for_a_codex_already_connected(home):
     """A Codex wired before the block reaches Cicada (`recall: on`); setup still runs what `connect` lists."""
-    registry_argv = [PY, f"{REPO}/api/hooks/registry.py", "agents-md-install", "--settings", str(_agents(home))]
+    registry_argv = [PY, str(REPO / "api" / "hooks" / "registry.py"), "agents-md-install", "--settings", str(_agents(home))]
     found = cli_setup.Found(server={"version": "x"}, agents=[
         {"id": "codex", "installed": True, "recall": "on",
-         "connect": [{"step": "agents-md", "display": shlex.join(registry_argv), "argv": registry_argv}]}])
+         "connect": [{"step": "agents-md", "display": osproc.join(registry_argv), "argv": registry_argv}]}])
     ran: list[list[str]] = []
     assert cli_setup.connect_agents(found, _Ui(), lambda argv: ran.append(argv) or 0) == ["codex"]
     assert ran == [registry_argv]
@@ -202,6 +201,7 @@ def test_a_symlinked_file_reads_invalid_and_is_never_offered(home, tmp_path):
     assert row["agents_md"] == "invalid" and all(s["step"] != "agents-md" for s in row["connect"])
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="install.sh is the macOS and Linux installer; Windows runs install.ps1")
 def test_install_sh_reports_a_symlinked_file_and_goes_on(home, tmp_path):
     """install.sh's unconditional Codex step: the registry says why on stderr, install.sh warns and carries on under
     its own ``set -euo pipefail``, and the link and its target are untouched."""

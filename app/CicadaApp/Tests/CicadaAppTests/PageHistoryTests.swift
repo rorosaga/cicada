@@ -2,12 +2,13 @@ import XCTest
 import SwiftUI
 import MapKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Part B of the page redesign (ruling 48 parts 5, 6 and 14; DR-77): the History tab's rows from the backend's own
 /// `api/tests/fixtures/page_history.json`, its filters and words; the place map's phases and its rail (a private place
 /// is never looked up on its own; nothing on the card's first layout waits on the map).
 final class PageHistoryTests: XCTestCase {
-    private static func rows() throws -> [EntityHistoryEntry] {
+    static func rows() throws -> [EntityHistoryEntry] {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()

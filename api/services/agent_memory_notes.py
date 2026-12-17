@@ -270,6 +270,11 @@ def ingest(memory_path: Path, notes, *, harness: str, device: str | None, comple
     staged = episode_staging.stage(drafts, episodes_dir, deleted_source_ids=deleted, bank=memory_path.name)
     paths = list(staged.paths)
     linked = _link_sessions(memory_path, drafts, staged, paths)
+    if staged.created or staged.updated:
+        from api.services import working_rules
+
+        # G274: a session already running hears a rule another one just learned, once, at its next message.
+        working_rules.learned_from(memory_path, [memory_path / p for p in staged.paths])
     return {"notes": len(notes), "created": staged.created, "updated": staged.updated, "skipped": staged.skipped,
             "tombstoned": staged.tombstoned, "linked": linked, "paths": paths,
             "moved": len(staged.renamed_sources), "copies": copies}

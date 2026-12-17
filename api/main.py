@@ -9,8 +9,9 @@ import logging  # noqa: E402
 import sys  # noqa: E402
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from loguru import logger
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -25,6 +26,12 @@ from api.routers import (
     banks,
     books,
     capture,
+    chat_follow as chat_follow_routes,
+    chats as chats_routes,
+    recently_deleted as recently_deleted_routes,
+    backup as backup_routes,
+    reminders as reminders_routes,
+    storage as storage_routes,
     chat_sources,
     claims,
     clarifications,
@@ -33,8 +40,10 @@ from api.routers import (
     consumption,
     contributors,
     conversations,
+    decisions as decisions_routes,
     design,
     devices,
+    door,
     diagnostics,
     embeddings,
     explore,
@@ -49,32 +58,44 @@ from api.routers import (
     local_sources,
     maintenance,
     memory,
+    memory_import,
     nudges,
     origins,
     page_joins,
     projects,
     reading,
     remote,
+    rules,
     search,
     settings as settings_router,
     skills,
     videos,
     sleep,
+    save_keep,
+    saved_groups,
     sources,
     state,
     status,
     sync,
+    bring_in as bring_in_routes,
     sync_net as sync_net_routes,
     tools,
     traces,
     ways_in as ways_in_router,
+    web_ui,
 )
 from api.services import bank_binding, bank_registry, response_compression, search_index, sleep_refusal, sleep_scheduler
+from api.services import off_loop
+
+# loop_rest 2026-12-07: a big response is validated and encoded in a thread, never on the loop (`off_loop`).
+off_loop.install()
 from api.services import question_order, sensitive_hold
 from api.services import bank_index
 from api.services.providers import warm_query_embedder
 from api.services.auth import auth_enabled, get_token, require_token
 from api.services.bank_migrations import run_bank_migrations
+from api.services.connections import sealed_keys
+from api.services import private_store
 from api.version import __version__
 
 # --- Logging setup ---
@@ -82,7 +103,7 @@ from api.version import __version__
 logger.remove()
 logger.add(
     sys.stderr,
-    format="<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | <cyan>{name}</cyan> — <level>{message}</level>",
+    format="<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | <cyan>{name}</cyan>: <level>{message}</level>",
     level="INFO",
 )
 
@@ -109,7 +130,7 @@ _QUERY_PATHS = frozenset({"/search", "/conversations/recent"})
 #: or a credential (`code`: an OAuth landing's authorization code) is logged with its query cut, whatever route took
 #: it. A new route that takes a person's words names its parameter one of these (`test_main_access_log`'s gate walks
 #: every route's query parameters and refuses another word-like name).
-_REDACTED_PARAMS = frozenset({"q", "query", "focus", "code"})
+_REDACTED_PARAMS = frozenset({"q", "query", "focus", "code", "folder"})
 
 
 def _redacts(path: str, query: str) -> bool:
@@ -140,13 +161,16 @@ class _RedactQueryString(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(_RedactQueryString())
 
-# Suppress litellm's print() calls by redirecting verbose mode
-import litellm
-litellm.suppress_debug_info = True
-litellm.set_verbose = False
-from api.services import price_supplement  # noqa: E402 — G50/G215: rows the pinned table lacks, each with its basis
+# LiteLLM is loaded lazily on first metered/non-Claude-SDK call (`price_supplement.load_litellm`), saving ~150 MB
+# and ~3-5 s of start-up footprint on idle backends and plan-only installs.
+def __getattr__(name: str):
+    if name == "litellm":
+        from api.services import price_supplement
 
-price_supplement.apply(litellm)
+        mod = price_supplement.load_litellm()
+        globals()["litellm"] = mod
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 #: How long shutdown waits for admitted writes still in flight (G183).
@@ -185,15 +209,35 @@ async def _replica_lifespan(app: FastAPI, settings):
     logger.info("This computer keeps a copy of a memory held elsewhere (replica mode)")
     app.state.scheduler = None
     asyncio.get_running_loop().create_task(_staged_warm(settings.memory_path))
+    from api.services import private_folder   # G276: a copy holds the same words as its home
+
+    private_folder.close(settings.memory_path)
+    asyncio.get_running_loop().create_task(private_folder.at_start(settings.memory_path))
     # G132 phase 3b: the relay link (when the person set a relay) before the follower, so its first ask can take
     # either path; the direct listener when CICADA_DEVICE_URL names this computer's private address.
     from api.services import sync_net
 
     await sync_net.on_start(app, settings)
     replica.start()
+    # G282: the one schedule a copy runs, and only while the home names this computer its backup place.
+    from api.services import backup
+
+    backup.start()
+    # B3 (2026-11-25): a session this computer's own hook kept while this backend was away goes on to the home without
+    # waiting for another session to end here.
+    from api.services import local_spool
+
+    local_spool.start()
+    # Ruling 51g g2: a copy runs its own tailnet node too, when the person turned it on here, so it reaches its home
+    # through the tailnet with no Tailscale app on either side (`sync_routes`' `node` route).
+    from api.services import tailnet_node
+
+    await asyncio.to_thread(tailnet_node.start, settings.port)
     try:
         yield
     finally:
+        await asyncio.to_thread(tailnet_node.stop)
+        await asyncio.to_thread(local_spool.stop)
         await asyncio.to_thread(replica.stop)
         await sync_net.on_stop()
         from api.services import bank_watch
@@ -203,26 +247,70 @@ async def _replica_lifespan(app: FastAPI, settings):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # loop_rest 2026-12-07: a thread parsing the bank hands the interpreter lock over every 1 ms, not every 5, so the
+    # loop is not starved while the restart's cold reads run side by side (`off_loop`).
+    off_loop.share_the_lock()
+    # The same day: a full garbage collection holds the lock 50 to 180 ms; while the caches fill they ran every few
+    # seconds and found nothing to free (`gc_tuning`).
+    from api.services import gc_tuning
+
+    gc_tuning.spread_full_collections()
+    # G278: a run on a scratch home never opens the account's own memory. Before anything is written.
+    from api.services import memory_place
+
+    memory_place.refuse_live(get_settings().memory_root)
+    # G281 slice 1: a memory in a format this Cicada doesn't know is never read nor written; every request but /healthz
+    # is answered with why (`private_store.refusal`, `MemoryRefused`). Before anything below reads or writes it.
+    if not private_store.armed():
+        private_store.install("note")   # a conversation reached outside the door is noted, by file and line
+    app.state.memory_refused = private_store.refusal(get_settings().memory_path)
+    if app.state.memory_refused:
+        logger.error(app.state.memory_refused)
+        yield
+        return
+    # G273: this backend's own log file (launchd's or the app's) keeps its last 2 MB once past 20 MB.
+    from api.services import agent_wiring, diagnostics, log_trim
+    from api.services.auth import cicada_home
+
+    trimmed = log_trim.trim_own_logs(diagnostics.log_dirs(cicada_home(), agent_wiring.REPO_ROOT))
+    if trimmed:
+        logger.info(f"Log trimmed at start: {', '.join(trimmed)} (last 2 MB kept beside it as .1)")
     settings = get_settings()
     settings_file.log_summary()
     if auth_enabled():
         get_token()  # generate the token file on first boot so clients can read it
     else:
-        logger.warning("CICADA_API_AUTH=off — the local API is UNAUTHENTICATED (dev/test only)")
+        logger.warning("CICADA_API_AUTH=off: the local API is UNAUTHENTICATED (dev/test only)")
 
     from api.services.connections import secrets as connection_secrets
 
+    connection_secrets.settle()      # G281: a switch a crash cut short, or a secrets.env written beside the sealed file
     loaded = connection_secrets.load_secrets()
     if loaded:
-        logger.info(f"Loaded {len(loaded)} provider key(s) from {connection_secrets.secrets_path()}")
+        logger.info(f"Loaded {len(loaded)} provider key(s) from {connection_secrets.location()}")
+    if connection_secrets.locked():
+        logger.warning("The saved keys are sealed and can't be opened yet; trying again in the background")
+        connection_secrets.keep_trying()
 
     from api.services import replica_guard, runtime_layout
+
+    # G278: a memory whose folder moved since the last start keeps what Cicada keeps beside it (what was deleted, what
+    # each device was sent, where each source was read up to). Before anything below reads or writes one of those.
+    memory_place.at_start(settings.memory_root)
 
     # G132 phase 2: a hand-off cut short is finished (or a move that never committed its record undone) before this
     # backend reads which part it plays — the home or a replica — so it never starts half one and half the other.
     from api.services import home_move
 
     home_move.finish_at_start()
+    # G132 bring-in: a merge a crash cut short is finished (or taken back) before the doors open; its window keeps
+    # them closed meanwhile, so it runs beside the start.
+    from api.services import bring_in_apply
+
+    if bring_in_apply.window() is not None:
+        import threading
+
+        threading.Thread(target=bring_in_apply.resume_at_start, name="bring-in-resume", daemon=True).start()
     if runtime_layout.mode_conflict():
         logger.warning(runtime_layout.mode_conflict())
     # The mode this backend runs in is the one it started in: `replica_of` written or removed while it runs changes
@@ -241,6 +329,10 @@ async def lifespan(app: FastAPI):
     from api.services import replica as _replica
 
     _replica.leave_copy(settings.memory_root)
+    # Ruling 84: a harness session a backend that is gone left running dies with this start (recorded by process group).
+    from api.services import harness_agent
+
+    asyncio.get_running_loop().run_in_executor(None, harness_agent.reap_orphans)
 
     # The query embedder is preloaded (so the first /search request doesn't pay the model-load cost) by `_staged_warm`,
     # after the page headers: never awaited here, and `warm_query_embedder` swallows its own errors.
@@ -260,7 +352,14 @@ async def lifespan(app: FastAPI):
     from api.services import media_pages
 
     media_pages.start_sync(settings.memory_path, delay_s=media_pages.SETTLE_S)
+    # The small page of each list of saved posts (G246, ruling 81): made once a list holds something, in the background;
+    # a no-op until `saved_posts.HIDE_POSTS` is on, on a replica and on a demo bank.
+    from api.services import list_pages
 
+    list_pages.start_sync(settings.memory_path, delay_s=list_pages.SETTLE_S)
+    # A save named by its words that is still held outside the bank (noticed while Sleep held the pages, or by a build
+    # that kept such saves out until their list was read) is written as the save it is (G221, ruling 77e).
+    sources.land_held_saves_soon(settings, delay_s=20.0)
     logger.info(f"Memory path: {settings.memory_path}")
     logger.info(f"LLM model: {settings.litellm_model}")
 
@@ -276,6 +375,12 @@ async def lifespan(app: FastAPI):
     # never clobbered).
     git_existed = (settings.memory_path / ".git").exists()
     bank_registry.scaffold_bank(settings.memory_path)
+    # G276: the whole memory root (every bank, the registry, the trash) is the person's alone. The top folder now, what
+    # is inside it in the background: a memory made before this is upgraded here, never by hand.
+    from api.services import private_folder
+
+    private_folder.close(settings.memory_root)
+    asyncio.get_running_loop().create_task(private_folder.at_start(settings.memory_root))
     if not git_existed and (settings.memory_path / ".git").exists():
         logger.info("Initialized git repo in memory directory")
 
@@ -283,6 +388,7 @@ async def lifespan(app: FastAPI):
     # path). Resolution is unchanged; never raises into boot. After the scaffold, so a legacy root's fresh git repo
     # already exists to keep banks.yaml out of the bank's history.
     bank_registry.ensure_bank_ids(settings.memory_root)
+    memory_place.at_start(settings.memory_root)   # G278: a bank that had no id until now is noted too
 
     # The one-shot per-bank migrations (legacy nudges -> inbox/, duplicate open
     # question collapse, decay-class backfill). Each is marker-guarded and never
@@ -316,6 +422,12 @@ async def lifespan(app: FastAPI):
     # serves the frontmatter fallback and says `indexState: building`).
     # G235 (sensitive hold) and ruling 70 (question order) warm in the same staged pass.
     asyncio.get_running_loop().create_task(_staged_warm(settings.memory_path))
+    # Ruling 98 (2): Recently Deleted empties by itself 30 days after a deletion (and an emptying a stop cut short
+    # carries on), outside Sleep's window.
+    from api.services import hard_delete
+
+    asyncio.get_running_loop().create_task(hard_delete.schedule(lambda: get_settings().memory_path,
+                                                                         lambda: get_settings().memory_root))
 
     entities_count = len(list((settings.memory_path / "entities").glob("*.md")))
     episodes_count = len(list((settings.memory_path / "episodes").glob("*.md")))
@@ -329,18 +441,43 @@ async def lifespan(app: FastAPI):
     cfg = sleep_scheduler.load_schedule(settings.memory_path)
     sleep_scheduler.register_job(scheduler, settings, cfg)
     app.state.scheduler = scheduler
+    # G243, Caffeinate: once a minute, and only while the person's switch is on, hold this machine awake for a Sleep
+    # that is reading, close or owed. Every hold expires by itself.
+    from api.services import keep_awake
+
+    keep_awake.register(scheduler, settings)
     # G218 — activity traces' retention (30 days for the timeline, 7 for screenshots) holds even while traces are off
     # and nothing syncs: once now, then hourly. Creates nothing when traces were never on; never raises.
     from api.services import trace_store
 
     asyncio.get_running_loop().run_in_executor(None, trace_store.sweep_if_present)
     scheduler.add_job(trace_store.sweep_if_present, "interval", hours=1, id="traces-sweep", replace_existing=True)
+    # G76 (2026-12-05): every update brings Cicada's agent skill up to this version, in the agents' folders where
+    # Cicada already put it (never a new copy, never one it did not write). Off the event loop; never raises.
+    from api.services import agent_skill
+
+    asyncio.get_running_loop().run_in_executor(None, agent_skill.refresh_at_start)
     # Ruling 47 tier 2: the connected official-API sources (Notion) sync on their own, every few hours —
     # behind CICADA_ALLOW_CONNECTOR_FETCH, never while Sleep holds the pages, nothing at all until one is connected.
     from api.services.connectors import tier2
 
     scheduler.add_job(tier2.scheduled_sync, "interval", hours=tier2.SCHEDULE_HOURS, id="connectors-tier2",
                       replace_existing=True)
+    # G245 (track C1): RSS feeds, calendar feeds and the saved-content connectors (Reddit, Pinterest, X) used to be polled
+    # only at the end of a Sleep run — never with Sleep on manual. Their own job, every few hours, behind the same
+    # gates as before, yielding to a Sleep that is writing (`source_polls`).
+    from api.services import source_polls
+
+    scheduler.add_job(source_polls.scheduled_poll, "interval", hours=source_polls.SCHEDULE_HOURS, id="source-polls",
+                      replace_existing=True)
+    # G251: a followed chat ends when the time the person granted has passed, or once they unticked it elsewhere; hourly.
+    from api.services import chat_follow
+
+    scheduler.add_job(chat_follow.scheduled_tend, "interval", hours=1, id="chat-follow-tend", replace_existing=True)
+    # Owner 2026-12-01: an agent's open decision closes when its time is up; hourly.
+    from api.services import decisions
+
+    scheduler.add_job(decisions.scheduled_tend, "interval", hours=1, id="decisions-tend", replace_existing=True)
     # Sleep page v5: the opt-in continue-after-reset (TODO ruling 15) needs the scheduler, and a
     # paused run that had armed it re-arms after a restart (its sidecar says when).
     from api.services import sleep_autocontinue
@@ -372,13 +509,50 @@ async def lifespan(app: FastAPI):
 
     await sync_net.on_start(app, settings)
 
-    from api.services import gc_tuning
+    # B3 (2026-11-25): a session this computer's own hook kept while this backend was away (a restart) is written now, a
+    # few seconds after the start and then every minute while one waits — not when another session happens to end. Last,
+    # so the bank is scaffolded and migrated before anything is written into it.
+    from api.services import local_spool
+
+    local_spool.start()
+
+    # G149, ruling 86 (a): a prompt's note is built in a process of its own, so the backend's other work never eats its
+    # 300 ms (`hook_worker`). The hook falls back to this backend's route while it is not there.
+    from api.services import hook_worker
+
+    hook_worker.start()
+
+    from api.services import gc_tuning, stack_dump
+
+    # `kill -USR1 <pid>` writes every thread's Python stack to this log, even while the event loop spins (`stack_dump`).
+    stack_dump.install()
+    # 2026-12-04: a loop that stops answering for 90 s writes its stacks and exits, so launchd starts it again
+    # (`loop_watchdog`; the live backend once listened for 47 minutes and answered nothing).
+    from api.services import loop_watchdog
+
+    loop_watchdog.start()
+
+    # Speed 2026-12-04: the parsed page headers are kept across a restart (`header_snapshot`).
+    from api.services import header_snapshot
+
+    header_snapshot.start_saver()
 
     gc_tuning.freeze_after_start()
+
+    # Ruling 51g: Cicada's own tailnet node, when the person turned it on (never started unasked).
+    from api.services import tailnet_node
+
+    await asyncio.to_thread(tailnet_node.start, settings.port)
 
     try:
         yield
     finally:
+        await hook_worker.stop()
+        await asyncio.to_thread(tailnet_node.stop)
+        loop_watchdog.stop()
+        header_snapshot.stop_saver()
+        await asyncio.to_thread(header_snapshot.save_all, force=True)
+        await asyncio.to_thread(local_spool.stop)
         home_move.stop_peer_watch()
         replica_guard.thaw()
         await sync_net.on_stop()
@@ -415,6 +589,38 @@ LOCAL_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
 # G177 — every "Sleep holds the pages" refusal carries a stable `code` beside its sentence (`sleep_refusal`).
 app.add_exception_handler(sleep_refusal.SleepWriting, sleep_refusal.handler)
 app.add_exception_handler(bank_binding.BankMismatch, bank_binding.handler)
+
+
+@app.exception_handler(sealed_keys.KeysLocked)
+@app.exception_handler(sealed_keys.CantSeal)
+async def keys_sealed(_request: Request, exc: Exception) -> JSONResponse:
+    """G281: a key that could not be saved, or a switch that did not happen, in the sentence the store gave."""
+    return JSONResponse(status_code=409, content={"code": "keys_sealed", "detail": str(exc)})
+
+
+@app.exception_handler(private_store.UnknownFormat)
+async def memory_format(_request: Request, exc: Exception) -> JSONResponse:
+    """G281 slice 1: a memory this Cicada can't read is never read as empty; the sentence the door gave."""
+    return JSONResponse(status_code=409, content={"code": private_store.UnknownFormat.code, "detail": str(exc)})
+
+
+class MemoryRefused:
+    """G281 slice 1: a backend that started on a memory it can't read answers every request but ``/healthz`` with
+    why, pages too: nothing in that memory is read or written by this version."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send) -> None:
+        words = getattr(scope["app"].state, "memory_refused", None) if scope["type"] == "http" else None
+        if words and scope.get("path") != "/healthz":
+            body = {"code": private_store.UnknownFormat.code, "detail": words}
+            await JSONResponse(status_code=409, content=body)(scope, receive, send)
+            return
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(MemoryRefused)
 
 # Backend hunt (2026-10-16): a path segment longer than any file name is a 404, and the two routes that took a whole
 # body before bounding it refuse one past their ceiling as it arrives (`request_limits`).
@@ -456,6 +662,7 @@ app.include_router(page_joins.router, tags=["entities"])
 app.include_router(claims.router, tags=["claims"])
 app.include_router(projects.router, tags=["projects"])
 app.include_router(backlog.router, tags=["backlog"])
+app.include_router(reminders_routes.router, tags=["reminders"])   # G272: the phone app alerts from this list
 app.include_router(design.router, tags=["design"])
 app.include_router(files.router, tags=["files"])
 app.include_router(episodes.router, tags=["episodes"])
@@ -464,14 +671,24 @@ app.include_router(origins.router, tags=["origins"])
 app.include_router(sleep.router, tags=["sleep"])
 app.include_router(conversations.router, tags=["conversations"])
 app.include_router(intake.router, tags=["intake"])
+app.include_router(memory_import.router, tags=["memory-import"])
 app.include_router(agents.router, tags=["agents"])
 app.include_router(agent_methods.router, tags=["agent-methods"])
 app.include_router(sources.router, tags=["sources"])
+app.include_router(save_keep.router, tags=["sources"])
+app.include_router(saved_groups.router, tags=["sources"])
+app.include_router(rules.router, tags=["memory"])
 app.include_router(state.router, tags=["state"])
 app.include_router(banks.router, tags=["banks"])
 app.include_router(settings_router.router, tags=["settings"])
 app.include_router(local_sources.router, tags=["local-sources"])
 app.include_router(chat_sources.router, tags=["chat-sources"])
+app.include_router(chat_follow_routes.router, tags=["chat-follow"])
+app.include_router(decisions_routes.router, tags=["decisions"])
+app.include_router(chats_routes.router, tags=["chats"])
+app.include_router(recently_deleted_routes.router, tags=["recently-deleted"])
+app.include_router(backup_routes.router, tags=["backup"])
+app.include_router(storage_routes.router, tags=["storage"])
 app.include_router(traces.router, tags=["traces"])
 app.include_router(capture.router, tags=["capture"])
 app.include_router(books.router, tags=["books"])
@@ -482,6 +699,7 @@ app.include_router(maintenance.router, tags=["maintenance"])
 app.include_router(memory.router, tags=["memory"])
 app.include_router(connections.router, tags=["connections"])
 app.include_router(sync.router, tags=["sync"])
+app.include_router(bring_in_routes.router, tags=["sync"])
 app.include_router(sync_net_routes.router, tags=["sync"])
 app.include_router(consumption.router, tags=["consumption"])
 app.include_router(reading.router, tags=["reading"])
@@ -492,6 +710,9 @@ app.include_router(explore.router, tags=["explore"])
 app.include_router(export_requests.router, tags=["export-requests"])
 app.include_router(embeddings.router, tags=["embeddings"])
 app.include_router(devices.router, tags=["devices"])
+app.include_router(door.router, tags=["devices"])   # G279: the sealed door inside HTTPS, for a paired phone
 app.include_router(diagnostics.router, tags=["diagnostics"])
 app.include_router(tools.router, tags=["tools"])
 app.include_router(agent_api.router, tags=["agent-api"])
+# G187: the web UI (chat, search, pages) for a machine with no Mac app; static files, open paths (`routers/web_ui`).
+app.include_router(web_ui.router, tags=["web-ui"])

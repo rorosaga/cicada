@@ -1,0 +1,142 @@
+# G182 — what a downloader gets, checked on a clean Mac before a release is published. Publishes nothing.
+#
+# A push to `ci/first-launch` takes the two newest green dry runs of release.yml (`ci/release-dry-run`) whose versions
+# differ: the newer is the build to ship, the older stands for a copy already installed. On a throwaway runner it
+# 1. unzips the newer build as a browser download (quarantined) and asks Gatekeeper about it: `spctl` must say
+#    "Notarized Developer ID" of CICADA_TEAM_ID, and `stapler validate` must pass, so it opens offline;
+# 2. opens it the first time and waits for its own backend's /healthz to report the version;
+# 3. runs the updater's own code on the two real builds (UpdateRealBuildTests): the installed one stages the newer
+#    one of its team, and refuses the same build re-signed by nobody.
+# The dry runs must have been notarized (the Developer ID secrets set); a rehearsal build fails step 1.
+#
+# A push to `ci/published-check` checks the PUBLISHED release instead: the build to ship is downloaded from the live
+# website's own "Download for macOS" link (it must be the same bytes as the latest release's zip), the installed copy
+# is the newest dry run of an older version, and the updater test runs live: that copy's own checker asks GitHub, is
+# offered the latest release and downloads it.
+name: Release first launch
+
+on:
+  push:
+    branches: ["ci/first-launch", "ci/published-check"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-first-launch
+  cancel-in-progress: false
+
+jobs:
+  first-launch:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CICADA_TEAM_ID: ${{ vars.CICADA_TEAM_ID }}
+      PUBLISHED: ${{ github.ref_name == 'ci/published-check' && '1' || '0' }}
+      SITE: https://cicada.rorosaga.com/
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The two newest dry runs
+        run: |
+          set -euo pipefail
+          [ -n "$CICADA_TEAM_ID" ] || { echo "✗ CICADA_TEAM_ID is not set"; exit 1; }
+          older() { python3 -c 'import sys; a, b = (tuple(map(int, v.split("."))) for v in sys.argv[1:]); sys.exit(a >= b)' "$1" "$2"; }
+          to_id=""; from_id=""
+          if [ "$PUBLISHED" = 1 ]; then
+            # The build to ship, as a visitor gets it: the website's own link, then the latest release's files.
+            mkdir -p "$RUNNER_TEMP/to"
+            curl -fsSL -o "$RUNNER_TEMP/site.html" "$SITE"
+            link="$(grep -oE 'href="[^"]*Cicada-macos-arm64\.zip"' "$RUNNER_TEMP/site.html" | sed -n '1s/^href="\(.*\)"$/\1/p' || true)"
+            [ -n "$link" ] || { echo "✗ the website has no Download for macOS link"; exit 1; }
+            echo "website link: $link"
+            curl -fsSL -o "$RUNNER_TEMP/to/Cicada-macos-arm64.zip" "$link"
+            gh release download -R "$GITHUB_REPOSITORY" -p latest.json -p 'Cicada-[0-9]*.zip' -D "$RUNNER_TEMP/to"
+            to_v="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$RUNNER_TEMP/to/latest.json")"
+            cmp "$RUNNER_TEMP/to/Cicada-macos-arm64.zip" "$RUNNER_TEMP/to/Cicada-$to_v.zip" \
+              || { echo "✗ the website's download is not the latest release's zip"; exit 1; }
+            echo "UPDATE_LIVE=1" >> "$GITHUB_ENV"
+            to_id=published; to_name="the published Cicada $to_v"
+          fi
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --branch ci/release-dry-run \
+                        --status success -L 30 --json databaseId -q '.[].databaseId'); do
+            name="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" \
+              -q '[.artifacts[] | select(.expired | not) | select(.name | test("^Cicada-[0-9.]+-build[0-9]+$")) | .name][0] // ""')"
+            [ -n "$name" ] || continue
+            v="${name#Cicada-}"; v="${v%-build*}"
+            if [ -z "$to_id" ]; then to_id=$id; to_name=$name; to_v=$v; continue; fi
+            if older "$v" "$to_v"; then from_id=$id; from_name=$name; break; fi
+          done
+          [ -n "$to_id" ] || { echo "✗ no green dry run with its build"; exit 1; }
+          [ -n "$from_id" ] || { echo "✗ no green dry run of an older version than $to_v"; exit 1; }
+          echo "ship:      $to_name (run $to_id)"
+          echo "installed: $from_name (run $from_id)"
+          [ "$to_id" = published ] || gh run download -R "$GITHUB_REPOSITORY" "$to_id" -n "$to_name" -D "$RUNNER_TEMP/to"
+          gh run download -R "$GITHUB_REPOSITORY" "$from_id" -n "$from_name" -D "$RUNNER_TEMP/from"
+          for side in to from; do
+            zip="$RUNNER_TEMP/$side/Cicada-macos-arm64.zip"
+            # As a browser leaves it: the download and everything unpacked from it carry the quarantine flag.
+            xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$zip"
+            mkdir -p "$RUNNER_TEMP/$side/app"
+            ditto -x -k "$zip" "$RUNNER_TEMP/$side/app"
+            xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$RUNNER_TEMP/$side/app/Cicada.app"
+          done
+          echo "SHIP_VERSION=$to_v" >> "$GITHUB_ENV"
+
+      - name: Gatekeeper accepts the download
+        run: |
+          set -euo pipefail
+          for side in to from; do
+            app="$RUNNER_TEMP/$side/app/Cicada.app"
+            xattr -p com.apple.quarantine "$app"
+            out="$(spctl -a -vv -t exec "$app" 2>&1)"; echo "$out"
+            grep -q "^$app: accepted" <<<"$out" || { echo "✗ Gatekeeper refused $side"; exit 1; }
+            grep -q "source=Notarized Developer ID" <<<"$out" || { echo "✗ $side is not notarized"; exit 1; }
+            grep -q "($CICADA_TEAM_ID)\$" <<<"$out" || { echo "✗ $side is not signed by the release team"; exit 1; }
+            xcrun stapler validate "$app"
+            codesign --verify --strict --deep "$app"
+          done
+          syspolicy_check distribution "$RUNNER_TEMP/to/app/Cicada.app" || true
+
+      - name: The first launch
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/to/app/Cicada.app"
+          mkdir -p ~/Applications && ditto "$app" ~/Applications/Cicada.app
+          # The first-open question macOS asks of any downloaded app needs a click, which a runner cannot give; the
+          # install line's curl leaves no flag either. Gatekeeper's own verdict was the step before.
+          xattr -dr com.apple.quarantine ~/Applications/Cicada.app
+          open -g ~/Applications/Cicada.app
+          for i in $(seq 1 90); do
+            if curl -fs http://127.0.0.1:8000/healthz -o "$RUNNER_TEMP/health.json"; then break; fi
+            sleep 2
+          done
+          pgrep -x CicadaApp > /dev/null || { echo "✗ the app did not stay open"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null; exit 1; }
+          [ -s "$RUNNER_TEMP/health.json" ] || { echo "✗ its backend never answered"; tail -50 ~/.cicada/logs/backend.log 2>/dev/null; exit 1; }
+          cat "$RUNNER_TEMP/health.json"; echo
+          got="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$RUNNER_TEMP/health.json")"
+          [ "$got" = "$SHIP_VERSION" ] || { echo "✗ /healthz reports $got, the build is $SHIP_VERSION"; exit 1; }
+          # A first launch runs the backend as the app's own child; the background service comes later.
+          launchctl print "gui/$(id -u)/com.cicada.backend" 2>/dev/null | grep -E 'state|program' | head -3 \
+            || echo "no background service yet: the backend runs as the app's child"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          screencapture -x "$RUNNER_TEMP/evidence/first-launch.png" || true
+          pkill -x CicadaApp || true
+
+      - name: The installed build takes the new one, of its own team only
+        run: |
+          cd app/CicadaApp
+          CICADA_UPDATE_TEST_LIVE="${UPDATE_LIVE:-0}" \
+          CICADA_UPDATE_TEST_FROM="$RUNNER_TEMP/from/app/Cicada.app" CICADA_UPDATE_TEST_TO="$RUNNER_TEMP/to" \
+            swift test --filter UpdateRealBuildTests 2>&1 | tail -30
+          exit "${PIPESTATUS[0]}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-launch-evidence
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 14
+          if-no-files-found: ignore

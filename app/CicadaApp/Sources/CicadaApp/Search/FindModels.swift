@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The ⌘K palette's vocabulary (G136; round-3 design §3.3). Pure values: the
 /// instant tier (`QuickIndex`), the server tier (`FindServerRows`), the merge
@@ -36,7 +37,7 @@ enum FindGroupID: Int, CaseIterable, Comparable, Sendable {
         case .ask: ""
         case .topHit: "Top hit"
         case .recent: "Recent"
-        case .entities: "Entities"
+        case .entities: "Pages"
         case .conversations: "Conversations"
         case .beliefs: "Beliefs"
         case .sources: "Sources & papers"

@@ -35,7 +35,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
-from api.services import episode_ids, episode_scrub, episode_staging, history_index
+from api.services import episode_ids, episode_scrub, episode_staging, history_index, private_store
 from api.services.media_ingestor import RawItem
 
 PLATFORM = "spotify"
@@ -259,12 +259,12 @@ def render(day: date, rows: list[dict]) -> str:
     total_ms = sum(int(r.get("ms") or 0) for r in rows)
     n = len(rows)
     lines = [f"# Listened on {PLATFORM_NAME} · {day.strftime('%A')} {day.isoformat()}", "",
-             f"{n} play{'s' if n != 1 else ''}, about {_minutes(total_ms)} min, on {PLATFORM_NAME} this day — what "
+             f"{n} play{'s' if n != 1 else ''}, about {_minutes(total_ms)} min, on {PLATFORM_NAME} this day, what "
              "was played, not something saved.", ""]
     for _key, plays in groups.items():
         first = plays[0]
         clocks = ", ".join(datetime.fromisoformat(str(r["at"])).astimezone().strftime("%H:%M") for r in plays[:12])
-        by = f" — {first['by']}" if first.get("by") else ""
+        by = f", {first['by']}" if first.get("by") else ""
         album = f" ({first['album']})" if first.get("album") and first.get("kind") == "music" else ""
         kind = "" if first.get("kind") == "music" else f" · {first.get('kind')}"
         ms = sum(int(r.get("ms") or 0) for r in plays)
@@ -298,7 +298,7 @@ def record(memory_path: Path, plays: Iterable[Play], *, bank: str | None = None)
         result.kept += 1
     if not groups:
         return result
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     days = sorted(groups)
     for start in range(0, len(days), DAYS_PER_STEP):
@@ -345,7 +345,7 @@ def record(memory_path: Path, plays: Iterable[Play], *, bank: str | None = None)
             staged = episode_staging.stage(drafts, episodes_dir, bank=bank)
             for day, rows in rows_by_day.items():
                 if _write_rows(memory_path, day, rows):
-                    result.paths.append(str(rows_path(memory_path, day).relative_to(Path(memory_path))))
+                    result.paths.append(rows_path(memory_path, day).relative_to(Path(memory_path)).as_posix())
         for verdict in staged.verdicts:
             if verdict == "created":
                 result.days_created += 1
@@ -371,6 +371,71 @@ async def import_history(memory_path: Path, rows: list[RawItem], *, trigger: str
         await folder_source.commit_paths_for(memory_path, result.paths, subject="Listening history", trigger=trigger,
                                              author=author)
     return result
+
+
+#: Spotify's Mac app (owner 2026-12-09, "make Spotify work properly": listening as it happens, not only a download that
+#: takes up to 30 days). The APP reads Spotify's own ``com.spotify.client.PlaybackStateChanged`` notification on this
+#: Mac after the person turns it on, and posts each finished play here; the backend keeps it in the same day as the
+#: download's plays, so a play the download later brings meets this one by its key (kind, name, the minute it ended).
+MAC_MAX_PLAYS = 500
+#: A play the app held while the backend was away may be posted late; older than this, or ended in the future past
+#: this much clock drift, it is not a play the app saw.
+MAC_MAX_AGE = timedelta(days=30)
+MAC_CLOCK_SKEW = timedelta(minutes=10)
+#: The longest single play kept as told (a long audiobook chapter or podcast); more is the app's clock, not listening.
+MAC_MAX_MS = 6 * 60 * 60 * 1000
+_MAC_URI = ("spotify:track:", "spotify:episode:")
+
+
+class PayloadError(ValueError):
+    """A sync the backend refuses whole (422)."""
+
+
+def mac_plays(rows: Iterable[dict], *, now: datetime | None = None) -> tuple[list[Play], int]:
+    """``(plays, ignored)``: the app's posted plays, each checked on its own. A row with no name, no time, a time out
+    of range, or a kind this module does not keep is ignored, never guessed. A URI is kept only when it names a track
+    or an episode (an ad, a local file or anything else carries none)."""
+    now = now or datetime.now(timezone.utc)
+    plays: list[Play] = []
+    ignored = 0
+    for row in rows:
+        try:
+            at = datetime.fromisoformat(str(row.get("ended_at") or "").replace("Z", "+00:00"))
+        except ValueError:
+            at = None
+        title = " ".join(str(row.get("title") or "").split())
+        kind = str(row.get("kind") or "music")
+        if (at is None or at.tzinfo is None or not title or kind not in KINDS
+                or not (now - MAC_MAX_AGE <= at <= now + MAC_CLOCK_SKEW)):
+            ignored += 1
+            continue
+        try:
+            ms = max(0, min(int(row.get("ms") or 0), MAC_MAX_MS))
+        except (TypeError, ValueError):
+            ms = 0
+        uri = str(row.get("uri") or "").strip()
+        if not uri.startswith(_MAC_URI) or len(uri) > 80:
+            uri = ""
+        plays.append(Play(at=at.astimezone(timezone.utc), title=title, by=str(row.get("by") or ""),
+                          album=str(row.get("album") or ""), kind=kind, ms=ms, uri=uri))
+    return plays, ignored
+
+
+def days_held(memory_path: Path) -> int:
+    """How many listening days memory holds (every door's), the Sources row's count."""
+    return sum(1 for _ in Path(memory_path).joinpath(*ROWS_DIR).glob("*.json"))
+
+
+def sync_mac(memory_path: Path, rows: list[dict], *, bank: str | None = None,
+             now: datetime | None = None) -> dict:
+    """The Mac app's finished plays into their days. Writes files only; the caller commits ``paths``."""
+    if len(rows) > MAC_MAX_PLAYS:
+        raise PayloadError(f"at most {MAC_MAX_PLAYS} plays per sync. Send them in batches")
+    plays, ignored = mac_plays(rows, now=now)
+    result = record(memory_path, plays, bank=bank)
+    return {"received": len(rows), "kept": result.kept, "ignored": ignored, "added": result.added,
+            "days": days_held(memory_path), "days_created": result.days_created,
+            "days_updated": result.days_updated, "days_unchanged": result.days_unchanged, "paths": result.paths}
 
 
 def summary(result: RecordResult) -> str:

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G141 PJ-5 — the Projects wire, camelCase as `api/models/schemas.py` serialises it (`ProjectsResponse` :1193,
 // `ProjectTimeline` :1199, `ProjectWriteResponse` :1247). Every field decodes leniently — a missing or mistyped key

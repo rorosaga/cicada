@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-E4 / R-E25 — every decision the Settings → Engines engine row makes.
 final class EngineOptionTests: XCTestCase {

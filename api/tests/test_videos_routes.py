@@ -13,11 +13,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _video_fixtures import add_video, add_watch_episode, bank_with_videos, held, url_of
+from api.tests import _clock
 from api import config, main
 from api.routers import videos as videos_router
 from api.services import bank_index, demo_guard, sync_service, video_prompt, video_queue, video_state
 
-NOW = datetime.now(timezone.utc).replace(hour=14, minute=0, second=0, microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(hour=14, minute=0, second=0, microsecond=0)
 
 
 @pytest.fixture

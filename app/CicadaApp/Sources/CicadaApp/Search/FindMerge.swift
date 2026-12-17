@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Design §3.2's merge rule, as pure functions: local rows render first; server
 /// rows dedupe against them by `(kind, id)` and APPEND in their group; rows
@@ -31,13 +32,27 @@ enum FindMerge {
         return results
     }
 
-    static func append(_ server: [FindRow], totals: [FindGroupID: FindCount], to results: FindResults) -> FindResults {
+    static func append(_ server: [FindRow], totals: [FindGroupID: FindCount], to results: FindResults,
+                       top: FindRowKey? = nil) -> FindResults {
         var out = results
         var seen = out.keys
+        var arrived: Set<FindRowKey> = []
         for row in server where seen.insert(row.key).inserted {
             out.groups[row.group, default: []].append(row)
+            arrived.insert(row.key)
         }
         for (group, count) in totals { out.serverCounts[group] = count }
+        // G259: the server's answer to a described saved thing becomes the top hit, only when the local tier gave none
+        // and only for a row this pass brought (a row already shown never moves, §3.2).
+        if out.topHit == nil, let top, arrived.contains(top),
+           let group = out.groups.first(where: { $0.value.contains { $0.key == top } })?.key,
+           var hit = out.groups[group]?.first(where: { $0.key == top }) {
+            out.groups[group]?.removeAll { $0.key == top }
+            if out.groups[group]?.isEmpty == true { out.groups[group] = nil }
+            out.topHitGroup = group
+            hit.group = .topHit
+            out.topHit = hit
+        }
         return out
     }
 }
@@ -111,16 +126,17 @@ enum FindRowText {
         }
     }
 
-    static func accessibilityLabel(_ row: FindRow) -> String {
-        // DR-56 — VoiceOver hears the same clean words the row shows, never `user:` or `**`.
-        let quote = row.snippet.map { ExcerptText.stripMarkup($0, keepLines: false).text }
+    static func accessibilityLabel(_ row: FindRow, links: PageLinkIndex = .empty) -> String {
+        // DR-56 — VoiceOver hears the same clean words the row shows, never `user:`, `**` or a link's brackets.
+        let quote = row.snippet.map { PageLine.plain($0, links: links, excerpt: true) }
             .map { snippet in row.speaker.map { "\($0): \(snippet)" } ?? snippet }
-        return [kindLabel(row), row.title, row.qualifier, row.detail, row.history, quote]
+        return [kindLabel(row), PageLine.plain(row.title, links: links), row.qualifier,
+                row.detail.map { PageLine.plain($0, links: links) }, row.history, quote]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    static func announcement(_ row: FindRow, position: Int, of total: Int) -> String {
-        "\(kindLabel(row)), \(row.title), \(position) of \(total)"
+    static func announcement(_ row: FindRow, position: Int, of total: Int, links: PageLinkIndex = .empty) -> String {
+        "\(kindLabel(row)), \(PageLine.plain(row.title, links: links)), \(position) of \(total)"
     }
 
     /// The footer line, announced to VoiceOver as it updates. The number is

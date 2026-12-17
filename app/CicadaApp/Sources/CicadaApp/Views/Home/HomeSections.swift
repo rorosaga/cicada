@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Today / Needs you / Last read (design §6.3, R-IB9). Thin renderers over
 /// `HomeFigures`: every number here is computed there and table-tested, so a
@@ -208,7 +209,7 @@ struct QuietLink: View {
             .modifier(InlineLinkTarget(hovering: hovering))
         }
         .buttonStyle(.cicadaPlain)
-        .help(help ?? title)
+        .help(Tooltip.extra(help, label: title) ?? "")
         .onHover { hovering = $0 }
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
     }
@@ -218,7 +219,7 @@ struct QuietLink: View {
 /// unknown, never guessed (R-A14).
 private struct HomeUnknown: View {
     var body: some View {
-        Text(verbatim: "—")
+        Text(verbatim: "Not yet")
             .font(CicadaTheme.bodyFont)
             .foregroundStyle(CicadaTheme.textSecondary)
             .help(Copy.homeLoading)
@@ -247,12 +248,12 @@ struct TodaySection: View {
 
     var body: some View {
         let figures = HomeFigures.today(store.sourcesOverview.value, today: today)
-        if empty && awaySync?.view == nil {
+        if empty && (awaySync?.view).map(AwaySyncWords.saysNothing) ?? true {
             HomeBlock(title: Copy.homeToday, emptyNote: Copy.homeTodayNothingYet) { EmptyView() }
         } else {
             HomePulse {
                 statLine(figures)
-                if let sync = awaySync?.view { syncing(sync) }
+                if let sync = awaySync?.view, !AwaySyncWords.saysNothing(sync) { syncing(sync) }
             }
         }
     }
@@ -402,6 +403,8 @@ struct NeedsYouSection: View {
     var answerIsPrimary = true
     let openPage: (String) -> Void
     let startCatchup: ([String]) -> Void
+    /// Item 1 — *Answer* opens the chat on the lead question (the lead first, then the rest of the queue).
+    var startAnswer: ([String]) -> Void = { _ in }
 
     @Environment(Store.self) private var store
     @Environment(AppRouter.self) private var router
@@ -417,8 +420,8 @@ struct NeedsYouSection: View {
                              total: figures.total, catchUp: figures.catchUp, pages: figures.catchUpPages,
                              answerIsPrimary: answerIsPrimary, openPage: openPage, startCatchup: startCatchup,
                              open: {
-                                 router.pendingInboxItem = lead.id
-                                 selectedTab = .inbox
+                                 // The lead first, then the rest of what Catch me up would ask.
+                                 startAnswer([lead.id] + figures.catchUp.filter { $0 != lead.id })
                              })
         } else {
             // Only the list's own kinds wait (an agent's request, the link review): the list says what they are.
@@ -438,7 +441,8 @@ struct NeedsYouSection: View {
 /// *Answer* is the page's one accent primary (DR-5 (2), DR-40; neutral while Getting started's read pill is up) opening
 /// the question in the Inbox's list, where the rest wait; *Catch me up* is a compact neutral button beside it. The
 /// page's name, its age and "N more on this page" are the question's hover and accessibility hint, not a second line of
-/// small grey type, and *All N questions* is gone (Answer lands in the list).
+/// small grey type, and *All N questions* is gone (Answer lands in the list). The one exception, owner 2026-11-25
+/// (DESIGN_RULES §9): "Asked 13 days ago by Sleep's duplicate check" is drawn, one quiet line under the question.
 struct LeadQuestionCard: View {
     let row: HomeQuestions.Row
     /// The page has something to draw (`HomeQuestions.reservesPicture`): with none, the card has no slot for it and its
@@ -452,12 +456,15 @@ struct LeadQuestionCard: View {
     let startCatchup: ([String]) -> Void
     let open: () -> Void
 
+    @Environment(Store.self) private var store: Store?
+
     /// The question's hover and, for a reader with no pointer, its hint: what it is, the reason, the page, the age, how
     /// many more wait.
     private var help: String {
-        var lines: [String?] = [Copy.Catchup.answerHelp + " · " + row.kind.label, row.reason]
+        var lines: [String?] = [row.kind.label,
+                                row.reason.map { PageLine.plain($0, links: store.links) }]
         if !row.entityId.isEmpty { lines.append(row.entityName) }
-        if row.age != "—" { lines.append(row.ageHelp) }
+        if !row.age.isEmpty { lines.append(row.ageHelp) }
         if total > 1 { lines.append(Copy.Catchup.allQuestions(total)) }
         return lines.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
     }
@@ -473,30 +480,35 @@ struct LeadQuestionCard: View {
                 .help(Copy.Catchup.openPage(row.entityName))
             }
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(14)) {
-                Button(action: open) {
-                    // 15 pt medium: under the field's 17 pt, so the field leads and this is what it asks. Balanced, so
-                    // the lines come out even whatever the string (no word left alone on the last line).
-                    BalancedLines {
-                        Text(row.question)
-                            .font(CicadaTheme.font(size: 15, weight: .medium))
-                            .foregroundStyle(CicadaTheme.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                    Button(action: open) {
+                        // 15 pt medium: under the field's 17 pt, so the field leads and this is what it asks. Balanced, so
+                        // the lines come out even whatever the string (no word left alone on the last line).
+                        BalancedLines {
+                            PageLineText(row.question)
+                                .font(CicadaTheme.font(size: 15, weight: .medium))
+                                .foregroundStyle(CicadaTheme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.cicadaPlain)
+                    .help(help)
+                    .accessibilityHint(help)
+                    .accessibilityAddTraits(.isHeader)
+                    if let asked = row.asked {
+                        AskedByText(text: asked, help: row.askedHelp, wraps: true)
+                    }
                 }
-                .buttonStyle(.cicadaPlain)
-                .help(help)
-                .accessibilityHint(help)
-                .accessibilityAddTraits(.isHeader)
 
                 HStack(spacing: CicadaTheme.scaled(12)) {
                     if answerIsPrimary {
-                        PrimaryActionButton(title: Copy.Catchup.answer, help: help, action: open)
+                        PrimaryActionButton(title: Copy.Catchup.answer, action: open)
                             .controlSize(.large)
                     } else {
-                        NeutralButton(title: Copy.Catchup.answer, help: help, action: open)
+                        NeutralButton(title: Copy.Catchup.answer, action: open)
                     }
                     if !catchUp.isEmpty {
                         NeutralButton(title: Copy.Catchup.title, leading: AnyView(WormFace(mood: .idle, size: 18)), size: .compact,
@@ -506,15 +518,14 @@ struct LeadQuestionCard: View {
                     }
                     Spacer(minLength: 0)
                 }
+                .pillButtons()   // DR-85: a primary's action row
             }
         }
         .padding(CicadaTheme.scaled(HomeLayout.leadInset))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // Round 5 — three steps, by weight: the ground, this card one step up in dark (`bgFocus`, with the resting ring)
-        // and the field above it a step more, so the layers separate and the field still leads (DR-9: a ring, no shadow).
-        .background(CicadaTheme.shape(CicadaTheme.cornerRadius)
-            .fill(CicadaTheme.mode == .dark ? CicadaTheme.bgFocus : Color.clear))
-        .ringed(.resting, in: CicadaTheme.shape(CicadaTheme.cornerRadius))
+        // Round 5 — three steps, by weight: the ground, this card one step up (`bgFocus`, with the resting ring) and the
+        // field above it a step more, so the layers separate and the field still leads (DR-9: a ring, no shadow). Since
+        // 2026-11-23 it is the app's one soft card (`softCard`), light mode included.
+        .softCard(inset: .none, fillsWidth: true)
         .accessibilityElement(children: .contain)
     }
 }
@@ -620,12 +631,14 @@ struct LastReadSegment: View {
         let when = HomeFigures.when(entry.date) ?? String(entry.date.prefix(10))
         let shownWhen = joinsStatusLine ? HomeFigures.withoutToday(when) : when
         let line = HomeFigures.lastReadLine(entry)
+        // The figure shows the time, so the label and the hover say only what changed (not "Today 6:11 PM" twice).
+        let changes = line.hasPrefix(when + " · ") ? String(line.dropFirst(when.count + 3)) : line
         // The count says it in words, no pictures: "4 pages updated", its dot spaced and inked like the status line's others.
         let touched = chips.shown.count + chips.more
         return HStack(spacing: CicadaTheme.scaled(HomeLayout.statGap)) {
             lastReadLink(figure: shownWhen, lead: Copy.homeLastReadShort,
-                         label: Copy.homeLastReadShort + " " + when + ": " + line,
-                         help: Copy.homeLastReadHelp + " · " + line)
+                         label: Copy.homeLastReadShort + " " + when + ": " + changes,
+                         help: Copy.homeLastReadHelp + " · " + changes)
             if touched > 0 {
                 Text(Copy.Inbox.dot).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textTertiary)
                     .accessibilityHidden(true)

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G132 phase 3b — Settings → Devices' relay: the address rule the backend enforces, the six digits as both screens
 /// show them, when a pairing is over, the QR's payload (v2, sorted keys, the backend's own field names), and the words.

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// EventKit's reminders, faked: what macOS answers, the lists and reminders it holds, a change feed the test drives,
 /// and an optional gate that holds a read open so a test can press Disconnect in the middle of it. No macOS prompt is
@@ -67,7 +68,7 @@ final class FakeRemindersAPI: RemindersSyncAPI {
 final class RemindersReaderTests: XCTestCase {
     private let now = ISO8601DateFormatter().date(from: "2026-10-23T08:00:00Z")!
 
-    private func defaults() -> UserDefaults { UserDefaults(suiteName: "reminders-\(UUID())")! }
+    private func defaults() -> UserDefaults { TestDefaults.suite("reminders-\(UUID())")! }
 
     private func reader(_ store: FakeRemindersStore, _ api: FakeRemindersAPI, _ defaults: UserDefaults,
                         debounce: Duration = .seconds(10)) -> RemindersReader {
@@ -320,9 +321,9 @@ final class RemindersReaderTests: XCTestCase {
         XCTAssertEqual(IntegrationCategory.of(channelId: "reminders-local"), .feedsAndCalendars)
     }
 
-    func testNotionIsAnExportRowAndItsPreviewSpeaksInPages() {
+    func testNotionIsAnAccountRowAndItsPreviewSpeaksInPages() {
         let entry = SourceCatalog.fixed.first { $0.id == "notion" }!
-        XCTAssertEqual(entry.group, .exports)
+        XCTAssertEqual(entry.group, .accounts, "plan 3.2: Notion leaves the file group")
         let imported = SourceChannel(id: "notion", label: "Notion export", connected: true, count: 5)
         XCTAssertEqual(SourceCatalog.status(for: entry, channels: [imported], overview: [], readableSites: []),
                        .connected)
@@ -337,5 +338,18 @@ final class RemindersReaderTests: XCTestCase {
         XCTAssertEqual(IntakeSummary.sourcesName(origin: "notion-export"), "Notion")
         let decoded = try? JSONDecoder().decode(IntakeCounts.self, from: Data(#"{"pages":2,"rows":3}"#.utf8))
         XCTAssertEqual(decoded, IntakeCounts(pages: 2, rows: 3))
+    }
+
+    /// G190: a Claude export's artifacts are counted in the preview, and an older backend's counts still decode.
+    func testAClaudeExportsArtifactsAreCounted() {
+        var p = IntakePreview()
+        p.chatFiles = [URL(fileURLWithPath: "/tmp/frames-000.zip")]
+        p.vendor = "claude"
+        p.counts = IntakeCounts(artifacts: 2)
+        XCTAssertEqual(IntakeSummary.countsLine(p, locale: Locale(identifier: "en_US")), "2 artifacts Claude made")
+        p.counts = IntakeCounts(artifacts: 1)
+        XCTAssertEqual(IntakeSummary.countsLine(p, locale: Locale(identifier: "en_US")), "1 artifact Claude made")
+        let decoded = try? JSONDecoder().decode(IntakeCounts.self, from: Data(#"{"artifacts":3}"#.utf8))
+        XCTAssertEqual(decoded?.artifacts, 3)
     }
 }

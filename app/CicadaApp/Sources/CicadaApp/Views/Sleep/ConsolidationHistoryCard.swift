@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Pure presentation for one `SleepHistoryEntry` (G125 R4/R5) — how long a
 /// cycle took, its one-line summary, and its git-short date, each a static
@@ -14,7 +15,7 @@ enum SleepHistoryPresentation {
     /// under-report a cycle that ran 61.7 minutes as "1 h 1 m" instead of
     /// "1 h 2 m".
     static func durationText(ms: Int?) -> String {
-        guard let ms, ms >= 0 else { return "—" }
+        guard let ms, ms >= 0 else { return "Unknown" }
         let totalSeconds = ms / 1000
         if totalSeconds < 60 {
             return "\(totalSeconds) s"
@@ -135,10 +136,10 @@ enum SleepHistoryPresentation {
         return f.string(from: date)
     }
 
-    /// `—`, never a fabricated midnight, for a value that carries no time
+    /// Empty, never a fabricated midnight, for a value that carries no time
     /// (R-A14): a legacy `--date=short` row genuinely does not know the hour.
     static func timeText(_ iso: String, timeZone: TimeZone = .current) -> String {
-        guard iso.contains("T"), let date = parsed(iso) else { return "—" }
+        guard iso.contains("T"), let date = parsed(iso) else { return "" }
         let f = DateFormatter()
         f.dateFormat = "h:mm a"
         f.timeZone = timeZone
@@ -154,11 +155,13 @@ enum SleepHistoryPresentation {
     }
 }
 
-/// "PAST NIGHTS" (G125 R4/R12) — the Sleep page's history, newest first, one card per consolidation (owner
-/// 2026-10-26: "Just say: this consolidation ran at this time and it included this thing, with a dropdown"). A run that
-/// read in batches is one card (`PastNightItem.group`), a plain cycle one card; a decay pass and an inbox resolution
-/// are not consolidations and get none (`RunCardModel.cards`). Opening a card asks the caller (`onToggle`) to flip its
-/// open state and fetch its items, and its run's or commit's detail — this view never fetches on its own.
+/// Past sleeps (G125 R4/R12) — the Sleep page's history, newest first, one card per consolidation (owner 2026-10-26:
+/// "Just say: this consolidation ran at this time and it included this thing, with a dropdown"), in the Queue's column
+/// and its source-card chrome (owner 2026-11-24). A run that read in batches is one card (`PastNightItem.group`), a plain
+/// cycle one card; a decay pass and an inbox resolution are not consolidations and get none (`RunCardModel.cards`).
+/// Opening a card asks the caller (`onToggle`) to flip its open state and fetch its items, and its run's or commit's
+/// detail — this view never fetches on its own. With a machine selected only the runs that read something from it are
+/// listed (their items decide, so every card's items are asked for once while the filter is on).
 struct ConsolidationHistoryCard: View {
     let entries: [SleepHistoryEntry]
     let details: [String: SleepCycleDetail]
@@ -170,32 +173,85 @@ struct ConsolidationHistoryCard: View {
     var itemsFailed: Set<SleepConsolidatedKey> = []
     let onToggle: (RunCardModel) -> Void
     var onSelectEntity: ((String) -> Void)?
-    /// A card on screen asks for its items once (`SleepViewModel.loadConsolidated`): they carry its question count.
+    /// A card on screen asks for its items once (`SleepViewModel.loadConsolidated`): they carry its marks and pages.
     var onLoadItems: (SleepConsolidatedKey) -> Void = { _ in }
+    /// The machine the page is narrowed to (`MachineStatus.id`; "server" is this server's own), its name, and every
+    /// machine; nil for every machine.
+    var machineId: String? = nil
+    var machineName: String? = nil
+    var machines: [MachineStatus] = []
+    /// Renders seed the open card's filter and open page.
+    var initialFilter: SleepConsolidated.Change? = nil
+    var initiallyOpenPage: String? = nil
 
     var body: some View {
-        let cards = RunCardModel.cards(entries, details: runDetails, items: items)
-        // Say it once (owner 2026-10-19): what no card recorded is said on the section's label, not on every card.
+        let cards = RunCardModel.cards(entries, details: runDetails)
+        let listed = Self.listed(cards, items: items, machineId: machineId, itemsFailed: itemsFailed)
+        // Say it once (owner 2026-10-19): what no card recorded is not said on every card.
         let layout = PastNightsLayout(entries)
-        SleepDetailsSection(title: layout.title) {
+        Group {
             if cards.isEmpty {
-                Text("Nothing consolidated yet.")
+                Text(Copy.RunCard.nothingYet)
                     .font(CicadaTheme.bodyFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .padding(.horizontal, CicadaTheme.scaled(10))
                     .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
+            } else if listed.isEmpty, machineName != nil, !Self.settled(cards, items: items, itemsFailed: itemsFailed) {
+                // The filter is waiting on its cards' items: say so, never draw nothing.
+                Text(Copy.RunCard.loading)
+                    .font(CicadaTheme.bodyFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .padding(.horizontal, CicadaTheme.scaled(10))
+                    .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
+            } else if listed.isEmpty, let machineName {
+                Text(Copy.RunCard.nothingFrom(machineName))
+                    .font(CicadaTheme.bodyFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .padding(.horizontal, CicadaTheme.scaled(10))
+                    .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
             } else {
-                LazyVStack(alignment: .leading, spacing: CicadaTheme.scaled(10)) {
-                    ForEach(cards) { card in
+                LazyVStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                    ForEach(listed) { card in
                         RunCardView(card: card, isOpen: isOpen(card), items: items[card.key],
                                     itemsFailed: itemsFailed.contains(card.key), runDetail: runDetail(card),
                                     cycleDetail: details[card.members[0].commitHash],
                                     showsUsage: !layout.usageSaidOnce,
                                     onToggle: { onToggle(card) }, onSelectEntity: onSelectEntity,
-                                    onAppear: { if items[card.key] == nil { onLoadItems(card.key) } })
+                                    onAppear: { if items[card.key] == nil { onLoadItems(card.key) } },
+                                    machineId: machineId, machines: machines,
+                                    initialFilter: initialFilter, initiallyOpenPage: initiallyOpenPage)
                     }
                 }
             }
+        }
+        // A filter needs every card's items to decide whether it read from the machine: ask for every card without items
+        // when the filter or the set of cards changes (a run that finishes while it is on is asked for too), never per row.
+        .task(id: LoadKey(machineId: machineId, cards: cards.map(\.key))) {
+            guard machineId != nil else { return }
+            for card in cards where items[card.key] == nil { onLoadItems(card.key) }
+        }
+    }
+
+    private struct LoadKey: Hashable {
+        let machineId: String?
+        let cards: [SleepConsolidatedKey]
+    }
+
+    /// Whether every card's items have arrived or failed (a filter can then say there is nothing, truthfully).
+    static func settled(_ cards: [RunCardModel], items: [SleepConsolidatedKey: SleepConsolidated],
+                        itemsFailed: Set<SleepConsolidatedKey>) -> Bool {
+        cards.allSatisfy { items[$0.key] != nil || itemsFailed.contains($0.key) }
+    }
+
+    /// The cards to draw: all of them, or with a machine selected those whose items say they read from it. A card whose
+    /// items have not arrived is not listed yet; one whose items failed is listed, saying "Not recorded", because the
+    /// answer is unknown and a card that cannot be checked is not one that read nothing — and its appearing asks again.
+    static func listed(_ cards: [RunCardModel], items: [SleepConsolidatedKey: SleepConsolidated], machineId: String?,
+                       itemsFailed: Set<SleepConsolidatedKey> = []) -> [RunCardModel] {
+        guard machineId != nil else { return cards }
+        return cards.filter { card in
+            if let loaded = items[card.key] { return RunItemsModel.hasConversations(loaded, machineId: machineId) }
+            return itemsFailed.contains(card.key)
         }
     }
 
@@ -215,7 +271,7 @@ struct ConsolidationHistoryCard: View {
     static func rowAccessibilityLabel(_ entry: SleepHistoryEntry) -> String {
         var parts = [SleepHistoryPresentation.dateText(entry.date)]
         let time = SleepHistoryPresentation.timeText(entry.date)
-        if time != "—" { parts.append(time) }
+        if !time.isEmpty { parts.append(time) }
         parts.append(SleepHistoryPresentation.summaryLine(entry))
         if let pill = SleepHistoryPresentation.enginePill(entry) { parts.append(pill) }
         return parts.joined(separator: ", ")
@@ -294,10 +350,9 @@ struct CycleUsageBlock: View {
     }
 }
 
-/// Say it once (owner 2026-10-19) — what Past nights draws once instead of on every row: the day on its first row
-/// only (the rows under it are the same day), and, when no row recorded its usage or its time, one note on the
-/// section's label ("Past nights · usage and time not recorded") instead of "Usage not recorded" and "—" on each.
-/// Pure, so the rule is tested without a view.
+/// Say it once (owner 2026-10-19) — what Past sleeps draws once instead of on every row: the day on its first row
+/// only, and, when no row recorded its usage or its time, no "Usage not recorded" and "—" on each card (the section's
+/// label that used to say it once left the page, 2026-11-24). Pure, so the rule is tested without a view.
 struct PastNightsLayout {
     let items: [PastNightItem]
     /// The items that draw their day: the first of each day, newest first.
@@ -326,14 +381,5 @@ struct PastNightsLayout {
         let cycles = entries.filter { $0.kind == "sleep" }
         usageSaidOnce = cycles.count > 1 && cycles.allSatisfy { $0.usageSummary == nil }
         durationSaidOnce = cycles.count > 1 && cycles.allSatisfy { $0.durationMs == nil }
-    }
-
-    var title: String {
-        switch (usageSaidOnce, durationSaidOnce) {
-        case (true, true): Eyebrow.text(Copy.SleepUsage.pastNights, Copy.SleepUsage.usageAndTimeNotRecorded)
-        case (true, false): Eyebrow.text(Copy.SleepUsage.pastNights, Copy.SleepUsage.usageNotRecordedNote)
-        case (false, true): Eyebrow.text(Copy.SleepUsage.pastNights, Copy.SleepUsage.timeNotRecordedNote)
-        case (false, false): Copy.SleepUsage.pastNights
-        }
     }
 }

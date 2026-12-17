@@ -1,5 +1,7 @@
 # EVOLVED-CICADA
 
+> **Design candidate, not the decision.** The chosen architecture is [`d2-architecture-final.md`](../d2-architecture-final.md) (G19).
+
 A conservative, incremental redesign of Cicada's knowledge model that keeps every existing
 markdown entity page, every git commit, and the sqlite-vec retrieval index exactly where they
 are — and layers four additions on top: (1) a first-class **claim/belief** layer with

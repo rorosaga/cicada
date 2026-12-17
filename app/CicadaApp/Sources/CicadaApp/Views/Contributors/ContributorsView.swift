@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // M3 (backlog A2): "which model authored which belief" — repo-wide attribution
 // parsed from Cicada-Author commit trailers.
@@ -125,7 +126,7 @@ struct ContributorDrillDown: View {
                 HStack(spacing: CicadaTheme.spacingXS) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(CicadaTheme.diffRemoved)
-                    Text("Couldn't load these commits — tap to retry")
+                    Text("Couldn't load these commits. Click to retry")
                         .font(CicadaTheme.captionFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
                 }

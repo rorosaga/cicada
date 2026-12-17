@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Shared filter state for the Graph and Topics tabs. Owned by
 /// ``GraphViewModel`` so both surfaces read/write the same filter — Topics no
@@ -77,7 +78,7 @@ struct GraphFilter: Equatable {
 }
 
 /// A search hit returned by `GET /search` (or composed locally from the loaded
-/// graph when the LEANN endpoint isn't shipped yet).
+/// graph when the vector-index endpoint isn't shipped yet).
 struct GraphSearchHit: Identifiable, Codable {
     let id: String
     let name: String

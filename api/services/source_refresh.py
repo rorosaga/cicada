@@ -46,7 +46,6 @@ and the person's cadence under ``recheck_days``. Every write is a page's frontma
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -61,8 +60,10 @@ from typing import Awaitable, Callable
 
 from loguru import logger
 
+from api.services import oslock
 from api.services import bank_index, episode_ids, episode_scrub, fact_sources, git_service, markdown_parser, \
     page_lock, reading_hosts
+from api.services import write_trace
 
 ORIGIN = "source-refresh"          # a re-check's claims (`origin`) and its episodes (`source`)
 TRIGGER = "sleep/source-refresh"
@@ -189,8 +190,13 @@ def checker(source: dict) -> str | None:
 
 
 def tracked(source: dict) -> bool:
-    """Re-checked at all: the person's own, one they took, or one Cicada's own read confirmed — never an "Only I
-    know" note, never an agent's unconfirmed proposal."""
+    """Re-checked at all: the person's own, one they took, one Cicada adopted (ruling 90), or one Cicada's own read
+    confirmed — never an "Only I know" note, never a held proposal, never an adopted saved link (a reference whose
+    read is already in the bank, ``source_proposals.UNVISITED``)."""
+    from api.services import source_proposals
+
+    if str(source.get(fact_sources.ADOPTED) or "") in source_proposals.UNVISITED:
+        return False
     return fact_sources.trusted(source) and not source.get("only_me") and checker(source) is not None
 
 
@@ -363,11 +369,11 @@ def _locked(memory_path: Path):
     target = queue_path(memory_path)
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with open(target.with_name(target.name + ".lock"), "a+") as lock:
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        oslock.flock(lock.fileno(), oslock.LOCK_EX)
         try:
             yield target
         finally:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            oslock.flock(lock.fileno(), oslock.LOCK_UN)
 
 
 def _read(target: Path) -> dict:
@@ -707,7 +713,7 @@ def fold(memory_path: Path, claims: list, *, entity_id: str, name: str, predicat
             valid_to=captured if closed else None, recorded_at=today,
             source_episodes=[episode_id] if episode_id else [], authored_by=author, origin=ORIGIN,
             session_id=session_id, session_ids=[session_id] if session_id else [], evidence=list(evidence),
-            recorded_ts=recorded_ts)
+            recorded_ts=recorded_ts, call=write_trace.call_for(recorded_ts))
 
     def order(c) -> str:
         said = said_on(c, untimed)
@@ -826,7 +832,9 @@ def _write_episode(memory_path: Path, *, entity_id: str, name: str, ref: str, pr
         f"Re-checked {host} for {_words(predicate)} on {captured}."
     head = f"attachment [{host}]: as {label} read it on {captured}"
     body = "\n".join([f"assistant: {summary}", "", head, *[f"> {q}" for q in quotes]])
-    content_hash = hashlib.sha256(f"{entity_id}\x00{ref}\x00{captured}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{entity_id}\x00{ref}\x00{captured}\x00{body}")
     existing = next((f.stem for f in bank_index.files(memory_path, "episodes")
                      if (f.frontmatter or {}).get("content_hash") == content_hash
                      and (f.frontmatter or {}).get("source") == ORIGIN), None)
@@ -888,7 +896,7 @@ def _ask(memory_path: Path, *, entity_id: str, name: str, predicate: str, existi
         "created_date": date.today().isoformat(),
         "options": [f"Keep {existing.object} ({when})",
                     (f"It ended ({host}, {captured})" if ending else f"Update to {new.object} ({host}, {captured})"),
-                    "Both true — different context"],
+                    "Both true: different context"],
         "predicate": predicate, "question": f"Which is current for {name}'s {_words(predicate)}?",
         "allow_other": False, "allow_defer": True, "claim_id": new.id, "existing_claim_id": existing.id,
         "source_episode": episode_id, "trigger": TRIGGER,

@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-135 — the graph's hover card: what it says for each kind of page, when it opens, where it sits, and that it is
 /// instant at the owner's scale (the numbers print; the bounds are loose on purpose).

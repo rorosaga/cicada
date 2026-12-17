@@ -27,6 +27,9 @@ enum AppTab: String, CaseIterable {
     case clusters = "Clusters"
     /// The Skills page (owner, 2026-10-15) — ⌘4 since the Sleep redesign (owner, 2026-10-16, ⌘ map A): it took the
     /// retired Feed's cell, so nothing else moves (DR-22). Its raw value never moved, so a stored selection restores.
+    /// **Gone as a page (owner 2026-12-14):** "the skills page can just be deleted and we can see skills in the
+    /// cluster page instead like any other type of entity". The case stays so ⌘4 stays unused and no other digit
+    /// moves; it draws no cell and lands on Clusters, whose Skills tab holds what the page did.
     case skills = "Skills"
     case sleep = "Sleep"
     case inbox = "Inbox"
@@ -42,6 +45,13 @@ enum AppTab: String, CaseIterable {
     /// Appended, the tenth page, so no shortcut moves (DR-22) and it has no ⌘ digit (`RailItem.keyDigit`). Shown only
     /// while traces are on or were ever on (`TracesPageVisibility`); otherwise Sources keeps the switch.
     case traces = "Traces"
+    /// G253 (owner 2026-12-01, ruling 92) — the person's chats from every provider in one list, their own first and
+    /// agents' folded, with the decisions waiting on them on top. Appended so no shortcut moves (DR-22); no ⌘ digit.
+    /// The second way in: agents raise what waits on the person in conversation first.
+    case chats = "Chats"
+    /// Ruling 98 (owner 2026-12-04) — Recently Deleted, drawn at the sidebar's foot above the gear as Photos has it, not
+    /// among the pages: no ⌘ digit, not in ⌘K's "Go to" rows (`onRail` is false). Appended so no shortcut moves (DR-22).
+    case recentlyDeleted = "Recently Deleted"
 
     /// Decodes a persisted selection, mapping every retired tab to whichever
     /// page inherited its content. Anything unrecognised falls back to Home.
@@ -71,6 +81,8 @@ enum AppTab: String, CaseIterable {
         case .skills: "puzzlepiece.extension"
         case .agents: "powerplug"   // looks pass 2026-10-23: `cable.connector` is a solid glyph among outlines (DR-53)
         case .traces: "timeline.selection"
+        case .chats: "bubble.left.and.bubble.right"
+        case .recentlyDeleted: "trash"
         }
     }
 
@@ -85,7 +97,7 @@ extension AppTab {
     /// Feed folded into it (2026-10-16): a saved item's detail sits beside its list, the Reader beside both.
     var hostsOwnReader: Bool {
         switch self {
-        case .inbox, .clusters, .sleep, .sources, .projects, .skills: true
+        case .inbox, .clusters, .sleep, .sources, .projects: true
         default: false
         }
     }
@@ -101,30 +113,53 @@ enum PageSwitches {
     /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail (its questions live on Home and on each page). DR-73's
     /// flag for this screen: `true` brings its cell and ⌘6 back; nothing else reads it.
     static let inboxOnRail = false
+    /// Owner 2026-12-03: "also id hide the chats page for now, i dont want it loading in the app right now, maybe keep
+    /// the code but lets not use it". Off: no rail cell, no ⌘K row, and a stored selection or hand-off lands on Home
+    /// (`AppTab.landing`), so `ChatsPage` is never built and `GET /chats` is never asked. Capture is untouched; Delete
+    /// stays on Sleep's queue. `true` brings the page back; nothing else changes.
+    static let chatsPage = false
 }
 
 extension AppTab {
     /// The rail's cells and ⌘K's "Go to" rows, in `allCases` order — so a hidden page leaves its ⌘ digit unused
     /// rather than moving another page's (DR-22).
-    static func shown(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage) -> [AppTab] {
-        allCases.filter { $0.onRail && $0.landing(tracesPage: tracesPage, projectsPage: projectsPage) == $0 }
+    static func shown(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage,
+                      chatsPage: Bool = PageSwitches.chatsPage) -> [AppTab] {
+        allCases.filter {
+            $0.onRail && $0.landing(tracesPage: tracesPage, projectsPage: projectsPage, chatsPage: chatsPage) == $0
+        }
     }
 
     /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail: its questions live on Home and on each page, and the
     /// full grouped list is a Home sub-view ("All N questions", Esc back). The page stays a destination — ⌘K, the menu
     /// bar, a notification and Home's own links still land on it — but it draws no cell, and ⌘6 is left unused (DR-22:
     /// no other digit moves).
-    var onRail: Bool { self != .inbox || PageSwitches.inboxOnRail }
+    ///
+    /// G260 S4 (owner 2026-12-05: "the clusters and graph page can be merged") — Clusters is a view of the Graph page
+    /// now (Graph | Clusters | Map | Grid): it draws no cell, reads as the Graph cell, and keeps ⌘3 (`RailItem`), so no
+    /// digit moves (DR-22) and a hand on ⌘3 still lands there.
+    var onRail: Bool {
+        self != .recentlyDeleted && self != .clusters && self != .skills && (self != .inbox || PageSwitches.inboxOnRail)
+    }
 
-    /// The rail cell that reads as selected while this page shows: the Inbox is Home's sub-view, so Home's cell.
-    var railCell: AppTab { onRail ? self : .home }
+    /// The rail cell that reads as selected while this page shows: the Inbox is Home's sub-view, so Home's cell; Clusters is
+    /// a view of the Graph page, so Graph's.
+    /// Recently Deleted keeps its own, at the foot.
+    var railCell: AppTab {
+        if self == .clusters || self == .skills { return .graph }   // G260 S4: a view of the Graph page
+        return onRail || self == .recentlyDeleted ? self : .home
+    }
 
     /// Where a selection of this page lands: itself, or — for a hidden page — the page that holds its content now
-    /// (Projects → Clusters, where project pages still are; Traces → Sources, where its switch is).
-    func landing(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage) -> AppTab {
+    /// (Projects → Clusters, where project pages still are; Traces → Sources, where its switch is; Chats → Home, since
+    /// nothing else holds its list).
+    func landing(tracesPage: Bool, projectsPage: Bool = PageSwitches.projectsPage,
+                 chatsPage: Bool = PageSwitches.chatsPage) -> AppTab {
         switch self {
+        case .skills: .clusters   // owner 2026-12-14: skills are pages in Clusters now
         case .projects where !projectsPage: .clusters
         case .traces where !tracesPage: .sources
+        case .chats where !chatsPage: .home
         default: self
         }
     }

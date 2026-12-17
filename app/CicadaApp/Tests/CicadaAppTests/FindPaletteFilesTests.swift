@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Files in the app (2026-10-29) — the find palette's Files group: a recording's words with where in it, a video's
 /// kept frame with its own thumbnail or no mark at all, asked only by the hybrid pass, never a "More…" that fetches
@@ -90,7 +91,7 @@ final class FindPaletteFilesTests: XCTestCase {
     }
 
     func testAnAddedFileIsOpenedWhereThisMacLastSawItAndAMovedOneSaysSo() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "files-places-\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(TestDefaults.suite("files-places-\(UUID().uuidString)"))
         let places = MediaFilePlaces(defaults: defaults)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("memo-\(UUID().uuidString).m4a")
         try Data("x".utf8).write(to: file)

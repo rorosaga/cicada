@@ -4,7 +4,7 @@ their own browser so the agent can read a page — as one Inbox kind, ``agent_re
 **Where:** ``$CICADA_HOME/agent_requests/<bank>.json``, machine-wide and never in a bank, beside the reading asks it
 grows from (``reading_asks``' precedent: a login wall is stored and shown at once, with no bank write, no commit and no
 Sleep gate). Two kinds of process write it (the backend and each stdio MCP server), so every write is
-read-modify-write under an ``fcntl.flock`` and lands by temp file plus ``os.replace``. Its mtime folds into the
+read-modify-write under an ``oslock.flock`` and lands by temp file plus ``os.replace``. Its mtime folds into the
 ``inbox`` sync component, so the app's Inbox refreshes over SSE the moment a request lands.
 
 **A row** is ``{id, kind, agent, site, reason, created_at, url_hash?, via?}``: ``agent`` is a catalog way id
@@ -20,7 +20,6 @@ it); it never asks the agent to sign in — the agent is told to stop and move o
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -30,6 +29,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from api.services import oslock
 from api.services import agent_catalog, episode_scrub
 from api.services.auth import cicada_home
 
@@ -86,11 +86,11 @@ def _locked(memory_path: Path):
     path = _path(memory_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.parent / f".{path.name}.lock", "a+") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        oslock.flock(lock, oslock.LOCK_EX)
         try:
             yield path
         finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+            oslock.flock(lock, oslock.LOCK_UN)
 
 
 def _write(path: Path, rows: list[dict]) -> None:
@@ -161,12 +161,12 @@ def is_request_id(item_id: str) -> bool:
 
 def _agent_label(agent: str, via: str | None = None) -> str:
     """The agent's name for the surface it asked from. A way that is two products (Claude Desktop here, claude.ai on
-    the web and phone) is named only when the row says which; an older row that does not is "An agent", never the
+    the web and phone) is named only when the row says which; an older row that does not is "An unknown agent", never the
     other product's name (ruling 39, 2026-10-24)."""
     way = agent_catalog.way(agent)
     if way is None or agent == agent_catalog.OTHER:
-        return "An agent"
-    return way.name_for(via) or "An agent"
+        return "An unknown agent"   # ruling 106: said to be unknown, never "An agent"
+    return way.name_for(via) or "An unknown agent"
 
 
 def notification(row: dict) -> dict:
@@ -203,7 +203,7 @@ def resolve(memory_path: Path, request_id: str, action: str) -> dict | None:
     """The person's tap. ``done`` lifts the site's sign-in pause so the agent tries again; ``dismiss`` only closes
     the request. ``None`` when there is no such open request. Never a bank write."""
     if action not in ACTIONS:
-        raise ValueError(f"An agent request takes optionKey 'done' or 'dismiss' — got {action!r}.")
+        raise ValueError(f"An agent request takes optionKey 'done' or 'dismiss'; got {action!r}.")
     with _locked(memory_path) as path:
         rows = _read(path)
         row = next((r for r in rows if r.get("id") == request_id), None)

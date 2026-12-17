@@ -15,6 +15,15 @@ from api.services.claims import Evidence
 
 FIELD = 'section_provenance'
 INPUTS = '_section_inputs'  # transient, never serialized into a page
+#: Transient, never serialized: ``{a Key Fact the writer did not add or dropped: the text that already says it in full}``
+#: (`fact_fold`). Its source rows move onto the holder, as an `extends` fold's do.
+FOLDS = fact_policy.FOLDS_KEY
+
+
+def _holds(text: str, holder: str) -> bool:
+    """``text`` is the fact a fold named as the holder, or says it word for word and then more (an `extends` fold took
+    the holder's place in the same write)."""
+    return text == holder or fact_policy.extends(text, holder)
 TITLES = {'summary': 'Summary', 'article': 'Article', 'key_facts': 'Key Facts', 'history': 'History',
           'links': 'Links', 'open_questions': 'Open Questions'}
 _CODES = {'user': 'u', 'assistant': 'a', 'page': 'p', 'reasoning': 'r', 'speaker': 's', 'media': 'm'}
@@ -22,6 +31,7 @@ _KINDS = {v: k for k, v in _CODES.items()}
 _HASH = re.compile(r'[0-9a-f]{12}')
 _DOC = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,199}')
 _ROW = re.compile(r'(s\d+):(-?\d+):(-?\d+):([uaprsm])')
+_SOURCE_KEY = re.compile(r's\d+')
 _HEADING = re.compile(r'^##\s+(.+?)\s*$')
 _FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})(.*)$')
 _BULLET = re.compile(r'^[-*+]\s+')
@@ -164,12 +174,21 @@ def unavailable_sections(body: str, stored_sections=()) -> set[str]:
     return ({title} if title else set()) | (set(stored_sections) - fragments.keys())
 
 
+def _refuse_left_out(raw) -> None:
+    """A lean ``bank_index`` header's stand-in (the test suite's ``markdown_parser.LEAN_GUARD``) is never "no record"."""
+    from api.services.markdown_parser import LEFT_OUT
+
+    if raw is LEFT_OUT:
+        LEFT_OUT._refuse()
+
+
 def decode(raw) -> dict | None:
     """Decode schema 1, rejecting malformed coordinates, unsafe IDs and kinds.
 
     Scalars use `guard s0:start:end:kind ...`; source scalars use `id hash`.
     Unknown top-level fields are allowed and preserved by refresh.
     """
+    _refuse_left_out(raw)
     if not isinstance(raw, dict) or type(raw.get('v')) is not int or raw['v'] != 1:
         return None
     try:
@@ -211,25 +230,59 @@ def decode(raw) -> dict | None:
         return None
 
 
-def encode(records: dict) -> dict:
-    sources, source_keys, sections = {}, {}, {}
+def _previous_keys(previous) -> dict:
+    """``{(doc, hash): key}`` of a stored record's source table, for :func:`encode` to keep; empty when unreadable."""
+    _refuse_left_out(previous)
+    table = previous.get('sources') if isinstance(previous, dict) else None
+    keys = {}
+    if isinstance(table, dict):
+        for key, value in table.items():
+            if isinstance(key, str) and _SOURCE_KEY.fullmatch(key) and isinstance(value, str):
+                doc, _, hash_ = value.partition(' ')
+                keys.setdefault((doc, hash_), key)
+    return keys
+
+
+def encode(records: dict, previous=None) -> dict:
+    """The stored form of ``records``. ``previous`` (the record this one replaces, as stored): a source still cited keeps
+    its key there; a new source takes a key no longer cited (lowest first: a revised conversation's new body takes its
+    old body's key, so its rows read as before), then the next number. One fact added or dropped thus rewrites its own
+    rows, not every row after it (a page of 340 sources renumbered 190 of them for 4 new, 2026-12-07). The source table
+    is in key order. Readers resolve keys through the table only (:func:`decode`), so the numbers carry no meaning."""
+    pairs: list = []
+    for items in records.values():
+        for _guard, evs in items.values():
+            for ev in evs:
+                if (ev.episode, ev.hash) not in pairs:
+                    pairs.append((ev.episode, ev.hash))
+    in_use = set(pairs)
+    kept = {pair: key for pair, key in _previous_keys(previous).items() if pair in in_use}
+    held = {int(key[1:]) for key in _previous_keys(previous).values()}
+    free = sorted(held - {int(key[1:]) for key in kept.values()})
+    next_n = max(held) + 1 if held else 0
+    source_keys = dict(kept)
+    for pair in pairs:
+        if pair not in source_keys:
+            if free:
+                source_keys[pair] = f's{free.pop(0)}'
+            else:
+                source_keys[pair] = f's{next_n}'
+                next_n += 1
+    sections = {}
     for section, items in records.items():
         stored = {}
         for key, (guard, evs) in items.items():
             tokens = []
             for ev in evs:
-                pair = (ev.episode, ev.hash)
-                if pair not in source_keys:
-                    skey = f's{len(sources)}'
-                    source_keys[pair] = skey
-                    sources[skey] = f'{ev.episode} {ev.hash}'
-                token = f'{source_keys[pair]}:{ev.start}:{ev.end}:{_CODES[ev.kind]}'
+                token = f'{source_keys[(ev.episode, ev.hash)]}:{ev.start}:{ev.end}:{_CODES[ev.kind]}'
                 if token not in tokens:
                     tokens.append(token)
             if tokens:
                 stored[key] = ' '.join([guard, *tokens])
         if stored:
             sections[section] = stored
+    sources = {skey: f'{pair[0]} {pair[1]}'
+               for pair, skey in sorted(source_keys.items(), key=lambda kv: int(kv[1][1:]))}
     return {'v': 1, 'sources': sources, 'sections': sections}
 
 
@@ -284,6 +337,7 @@ def merge_selected(base: dict, incoming: dict, selected: dict, *, split: bool = 
             key = entity_body._normalize_fact(record['text'])
             for ev in record['evidence']:
                 orientations.setdefault(key, {}).setdefault(tuple(sorted(ev.items())), ev)
+    extended = fact_policy.Extended(by_text)
     records = {}
     for field in ('summary', 'description', 'key_facts'):
         values = selected.get(field) or []
@@ -297,9 +351,14 @@ def merge_selected(base: dict, incoming: dict, selected: dict, *, split: bool = 
                 rows = dict(by_text.get(text) or {})
                 if field == 'key_facts':
                     # A fact folded into this one (`fact_policy.extends`) brings its source rows with it.
-                    for other, other_rows in by_text.items():
-                        if other != text and fact_policy.extends(text, other):
-                            for key, ev in other_rows.items():
+                    for other in extended.by(text):
+                        if other != text:
+                            for key, ev in by_text[other].items():
+                                rows.setdefault(key, ev)
+                    # ... and so does a fact the judge found this one already says (`fact_fold`).
+                    for other, holder in (incoming.get(FOLDS) or {}).items():
+                        if other != text and _holds(text, holder):
+                            for key, ev in (by_text.get(other) or {}).items():
                                 rows.setdefault(key, ev)
                     if not rows and split and text:
                         # A sentence cut off a summary that lost the merge carries that summary's rows.
@@ -350,6 +409,7 @@ def refresh(frontmatter: dict, original_body: str, body: str, entity: dict, *, s
                 value = Evidence(**ev)
                 if value not in entry[1]:
                     entry[1].append(value)
+    judged = entity.get(FOLDS) or {}
     decoded = decoded or {}
     unavailable = unavailable_sections(original_body, decoded) | unavailable_sections(body, decoded)
     records = {section: items for section, items in decoded.items() if section in unavailable}
@@ -376,7 +436,8 @@ def refresh(frontmatter: dict, original_body: str, body: str, entity: dict, *, s
                 if value and value[0] == item.text_hash:
                     evs.extend(ev for ev in value[1] if ev not in evs)
             for key, text in folded:
-                if fact_policy.extends(item.text, text):
+                if fact_policy.extends(item.text, text) or (
+                        text in judged and _holds(item.text, judged[text])):
                     for candidates in (old, incoming):
                         value = candidates.get(section, {}).get(key)
                         if value and value[0] == evidence.body_hash(text):
@@ -385,7 +446,7 @@ def refresh(frontmatter: dict, original_body: str, body: str, entity: dict, *, s
                 records.setdefault(section, {})[item.key] = (item.text_hash, evs)
     if records or raw is not None:
         extras = {k: v for k, v in (raw or {}).items() if k not in ('v', 'sources', 'sections')}
-        frontmatter[FIELD] = {**extras, **encode(records)}
+        frontmatter[FIELD] = {**extras, **encode(records, raw)}
 
 
 def remap(frontmatter: dict, body: str, move) -> int:
@@ -418,5 +479,5 @@ def remap(frontmatter: dict, body: str, move) -> int:
         records[section] = out
     if changed:
         extras = {k: v for k, v in raw.items() if k not in ('v', 'sources', 'sections')}
-        frontmatter[FIELD] = {**extras, **encode(records)}
+        frontmatter[FIELD] = {**extras, **encode(records, raw)}
     return changed

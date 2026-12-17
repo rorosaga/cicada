@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings → General (G130 R8, re-laid for G139): Appearance (now with
 /// System, R-O4), Text size (a direct binding onto `CicadaTheme.uiScale`, so
@@ -31,6 +32,7 @@ import SwiftUI
 struct SettingsGeneralView: View {
     @AppStorage(ThemeStore.defaultsKey) private var appearanceRaw: String = AppearancePreference.defaultChoice.rawValue
     @AppStorage(MenuBarPreference.defaultsKey) private var showsMenuBar = true
+    @AppStorage(NotchSwitch.key) private var notchPanels = true
     @Environment(Store.self) private var store
     @Environment(LoginItemService.self) private var loginItems
     @Environment(BackendAgentService.self) private var backendAgent
@@ -71,17 +73,34 @@ struct SettingsGeneralView: View {
                         .padding(.top, CicadaTheme.scaled(2))
                 }
                 SettingsDivider()
+                // G261 (DR-83) — one theme for dark and one for light, Rex's way; Appearance above says which shows.
+                SettingsRow(.theme, title: Copy.theme) {
+                    EmptyView()
+                } below: {
+                    ThemePicker()
+                        .padding(.top, CicadaTheme.scaled(2))
+                }
+                SettingsDivider()
                 SettingsRow(.textSize, title: Copy.textSize) {
                     // Round 4 (ROR-118): the readout ends on the card's trailing edge, like every switch below it;
                     // "Actual size" (only while the size is not 100%) sits in the free space to the slider's left,
                     // so it never moves the slider under the pointer.
                     HStack(spacing: CicadaTheme.spacingSM) {
+                        // Item 3 (app-fixes-1109): the reset sits in the row's flow, its place kept at 100% (hidden, never
+                        // removed), so the slider never moves under the pointer and nothing overlaps it; the slider
+                        // gives way to a narrow panel (DR-63) instead of running out of it.
+                        NeutralButton(title: Copy.actualSize, size: .compact) { CicadaTheme.resetZoom() }
+                            .fixedSize()
+                            .opacity(CicadaTheme.uiScale != 1.0 ? 1 : 0)
+                            .allowsHitTesting(CicadaTheme.uiScale != 1.0)
+                            .accessibilityHidden(CicadaTheme.uiScale == 1.0)
                         Text("A")
                             .font(CicadaTheme.font(size: 13, weight: .semibold))
                             .foregroundStyle(CicadaTheme.textPrimary)
                             .accessibilityHidden(true)
                         Slider(value: scale, in: ThemeStore.scaleRange, step: ThemeStore.scaleStep)
-                            .frame(width: CicadaTheme.scaled(220))
+                            .frame(minWidth: CicadaTheme.scaled(80), idealWidth: CicadaTheme.scaled(220),
+                                   maxWidth: CicadaTheme.scaled(220))
                         Text("A")
                             .font(CicadaTheme.font(size: 20, weight: .semibold))
                             .foregroundStyle(CicadaTheme.textPrimary)
@@ -90,13 +109,6 @@ struct SettingsGeneralView: View {
                             .font(CicadaTheme.font(size: 15, weight: .medium).monospacedDigit())
                             .foregroundStyle(CicadaTheme.textPrimary)
                             .frame(width: CicadaTheme.scaled(52), alignment: .trailing)
-                    }
-                    .overlay(alignment: .leading) {
-                        if CicadaTheme.uiScale != 1.0 {
-                            NeutralButton(title: Copy.actualSize, size: .compact) { CicadaTheme.resetZoom() }
-                                .fixedSize()
-                                .alignmentGuide(.leading) { $0[.trailing] + CicadaTheme.spacingMD }
-                        }
                     }
                 }
             }
@@ -120,6 +132,14 @@ struct SettingsGeneralView: View {
                     Toggle(Copy.showInMenuBar, isOn: $showsMenuBar)
                         .toggleStyle(.switch)
                         .labelsHidden()
+                }
+                // Owner 2026-12-03 — one switch for every panel the notch opens on its own (`NotchSwitch`).
+                SettingsDivider()
+                SettingsRow(.notchPanels, title: Copy.notchPanels) {
+                    Toggle(Copy.notchPanels, isOn: $notchPanels)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .help(Copy.notchPanelsHelp)
                 }
                 // G231 — the notch's connect suggestion, and the apps the person said No to.
                 ConnectSuggestSettingRow()
@@ -164,6 +184,8 @@ struct SettingsGeneralView: View {
                 SettingsDivider()
                 SettingsDemoTourGroup()
             }
+            // G268 — the trial or the licence; renders nothing in a build without licensing (every build today).
+            LicenceCard()
             // G182 — the version a tester reports; the backend's only when it differs (an updated app beside a
             // background service still running the old one). Plain text, monospaced digits (DR-21). An update that
             // couldn't be installed while Cicada was closed is said here, once, for this session (phase 5). Round 1:

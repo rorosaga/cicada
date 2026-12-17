@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Ruling 48 (1), (2) — a page's own questions strip (owner 2026-10-28: the questions live on Home and on each page).
 /// At most one question shows, "1 of N", with the arrows to step through the rest: the question in plain words, its
@@ -22,6 +23,7 @@ struct PageQuestionsStrip: View {
                 HStack(spacing: CicadaTheme.spacingXS) {
                     SectionLabel(Copy.Catchup.stripTitle(i + 1, of: questions.count))
                     Spacer(minLength: CicadaTheme.spacingSM)
+                    AskedByLine(item: item)
                     if questions.count > 1 {
                         IconButton(systemName: "chevron.left", help: Copy.Catchup.previous) {
                             index = (i - 1 + questions.count) % questions.count
@@ -31,12 +33,12 @@ struct PageQuestionsStrip: View {
                         }
                     }
                 }
-                Text(item.askText)
+                PageLineText(item.askText)
                     .font(CicadaTheme.detailBodyFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let reason = item.askReason, !reason.isEmpty {
-                    Text(reason)
+                    PageLineText(reason)
                         .font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -45,9 +47,9 @@ struct PageQuestionsStrip: View {
                     ForEach(CatchupAnswers.chips(item, open: store.visibleInbox).filter { $0.role != .skip }) { chip in
                         switch chip.role {
                         case .answer:
-                            NeutralButton(title: chip.label, size: .compact) { answer(item, chip) }
+                            NeutralButton(title: PageLine.plain(chip.label, links: store.links), size: .compact) { answer(item, chip) }
                         case .notNow, .skip:
-                            TextButton(title: chip.label) { answer(item, chip) }
+                            TextButton(title: PageLine.plain(chip.label, links: store.links)) { answer(item, chip) }
                         }
                     }
                     TextButton(title: Copy.Catchup.openFull) { openInList(item.id) }

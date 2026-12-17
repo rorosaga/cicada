@@ -39,7 +39,7 @@ import os
 import threading
 from pathlib import Path
 
-from api.services import entity_picture, logo_service
+from api.services import entity_picture, logo_service, private_store
 
 DIR = "messages"
 META_FILENAME = "meta.json"
@@ -110,13 +110,13 @@ B64_MAX = 4 * ((MAX_BYTES + 2) // 3)
 
 def _decode(raw) -> tuple[bytes, str]:
     if len(str(raw)) > B64_MAX:
-        raise PayloadError("a shared photo is at most 256 KB — the app shrinks it first")
+        raise PayloadError("a shared photo is at most 256 KB. The app shrinks it first")
     try:
         data = base64.b64decode(str(raw), validate=True)
     except (binascii.Error, ValueError):
         raise PayloadError("a photo is base64 PNG or JPEG bytes")
     if len(data) > MAX_BYTES:
-        raise PayloadError("a shared photo is at most 256 KB — the app shrinks it first")
+        raise PayloadError("a shared photo is at most 256 KB. The app shrinks it first")
     try:
         return data, entity_picture.validate_upload(data)
     except entity_picture.InvalidPicture as exc:
@@ -226,7 +226,7 @@ def links(memory_path: Path) -> dict[str, dict]:
 
     key = (json.dumps(meta, sort_keys=True), mtime(messages_source.settings_path(memory_path)),
            *(mtime(chat_live.settings_path(memory_path, s)) for s in (whatsapp_source.SPEC, telegram_source.SPEC)),
-           bank_index.dir_fingerprint(memory_path / "episodes"), bank_index.dir_fingerprint(memory_path / "entities"))
+           bank_index.dir_fingerprint(private_store.folder(memory_path)), bank_index.dir_fingerprint(memory_path / "entities"))
     memo = _MEMO.get(str(memory_path))
     if memo is not None and memo[0] == key:
         return dict(memo[1])

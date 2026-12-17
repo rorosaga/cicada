@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Round 4 (R-SR13) — Safari's source page, grouped the way Safari keeps things: the Reading List newest saved first,
 /// then Favorites (the `BookmarksBar`, its folders included), then everything else — each item once, none hidden by

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z, Z1 — every number and state the Sleep page draws (design §9),
 /// resolved once from fixtures. The SSE-over-REST precedence the Store has
@@ -133,7 +134,7 @@ final class SleepPageModelTests: XCTestCase {
         let loud = resolve(status: try status(#"{"status":"idle","error":"boom","indexWarning":"w","cancelled":true,"episodesQueued":9,"episodesTotal":4}"#))
         XCTAssertEqual(loud.cycleError, "boom"); XCTAssertEqual(loud.indexWarning, "w")
         XCTAssertTrue(loud.cancelled); XCTAssertTrue(loud.capped)
-        XCTAssertEqual(loud.pips.first, .failed, "the strip freezes where the failure happened (P15)")
+        XCTAssertNotNil(loud.stoppedStage, "the run object says where the failure happened")
     }
 
     /// Z-P3 — an inbox resolution commit is not a cycle, and neither is a

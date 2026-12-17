@@ -56,7 +56,7 @@ final class BookwormStateTests: XCTestCase {
         XCTAssertEqual(mood, .happy, "0 waiting → no badge, however full the inbox")
         XCTAssertEqual(mood.badgeCount, 0)
         XCTAssertEqual(BookwormOverlays.grid(for: mood), BookwormOverlays.blank(), "no badge pixels at 0")
-        XCTAssertEqual(MenuBarManager.toolTip(for: .curious(count: 12)), "Cicada — 12 conversations waiting for Sleep")
+        XCTAssertEqual(MenuBarManager.toolTip(for: .curious(count: 12)), "Cicada: 12 conversations waiting for Sleep")
     }
 
     /// An older backend (and an older on-disk cache) sends no `readable`: its `unprocessed` is the nearest count.

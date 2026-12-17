@@ -62,7 +62,6 @@ import asyncio
 import base64
 import json
 import re
-import shlex
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -73,7 +72,7 @@ from urllib.parse import quote
 import yaml
 
 from api.hooks import registry as hook_registry
-from api.services import agent_catalog, harness_integrations, runtime_layout
+from api.services import agent_catalog, harness_integrations, osproc, runtime_layout
 from api.services.connections import base
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -103,8 +102,8 @@ class Agent:
 #: The owner: "Gemini isn't a relevant provider for us right now. More relevant are Hermes and other personal agents."
 #: G217: the labels and folders come from the one table (``agent_catalog``); this tuple only fixes the Skills page's
 #: order, which predates the table.
-_SKILL_AGENT_ORDER = ("claude-code", "codex", "cursor", "opencode", "hermes", "openclaw", "gemini-cli")
-_SKILL_LABELS = {"gemini-cli": "Gemini CLI"}   # the Skills page's name, kept (the table says "Gemini CLI / Antigravity")
+_SKILL_AGENT_ORDER = agent_catalog.SKILL_AGENT_ORDER
+_SKILL_LABELS = {"gemini-cli": "Gemini CLI"}   # the Skills page's name
 AGENTS: tuple[Agent, ...] = tuple(
     Agent(w.id, _SKILL_LABELS.get(w.id, w.label), w.home, w.skills, w.reads)
     for w in (agent_catalog.way(i) for i in _SKILL_AGENT_ORDER))
@@ -138,8 +137,11 @@ def venv_python(repo: Path = REPO_ROOT) -> str:
     if runtime_layout.is_release():
         # G182 — a release app has no venv; its interpreter is reached through the launcher.
         return runtime_layout.launcher("cicada-python")
-    candidate = repo / "api" / ".venv" / "bin" / "python"
-    return str(candidate) if candidate.exists() else sys.executable
+    # A Windows venv keeps its interpreter in Scripts/python.exe (install.ps1's $Py, G187).
+    for candidate in (repo / "api" / ".venv" / "bin" / "python", repo / "api" / ".venv" / "Scripts" / "python.exe"):
+        if candidate.exists():
+            return str(candidate)
+    return sys.executable
 
 
 def hook_command(python: str, repo: Path, harness: str) -> str:
@@ -149,7 +151,7 @@ def hook_command(python: str, repo: Path, harness: str) -> str:
 
 
 def _step(step: str, argv: list[str], touches: list[str]) -> dict:
-    return {"step": step, "display": shlex.join(argv), "argv": argv, "touches": touches}
+    return {"step": step, "display": osproc.join(argv), "argv": argv, "touches": touches}
 
 
 def mcp_step(h: Harness, binary: str, *, memory_root: Path, repo: Path, python: str) -> dict:
@@ -416,7 +418,7 @@ def config_prompt(product: str, where: str, key: str, spec: dict) -> str:
     """C5's promises, for an agent that edits a file instead of running a
     command: what to add, where, change nothing else, nothing is uploaded."""
     return (f"Please connect Cicada, the memory app on this Mac, to {product}. Add one MCP server named cicada "
-            f"to your own settings — {where}, at {key} — and change nothing else. It runs:\n\n"
+            f"to your own settings ({where}, at {key}) and change nothing else. It runs:\n\n"
             f"{server_lines(spec)}\n\n"
             "It lets you read and add to my memory. If Cicada is already there, that's fine. This uploads nothing: "
             "my memory stays on this computer. Then tell me in one sentence whether it worked.")
@@ -446,8 +448,8 @@ def generic_prompt(spec: dict) -> str:
 # Round 4 C8 (R-AG19): cloud agents reach this Mac only through the G135 connector.
 # From anywhere is a group on Settings → Devices (G139; its own row until the Hyrum audit's B1), not a part
 # of Agents — the step names the page and the group the person will actually find.
-REACH_STEP = ("In Cicada's Settings, open Devices, then Apps outside this machine, and turn it on. It needs a tunnel you run, like "
-              "Tailscale Funnel or ngrok.")
+REACH_STEP = ("In Cicada's Settings, open Devices, then Claude and ChatGPT, and follow its steps. It gives this Mac a public "
+              "address through Tailscale, or uses one of your own.")
 REMOTE_SETUPS: dict[str, tuple[str, str, str]] = {
     # id: (title, product, the link step)
     "claude": ("Connect Claude on the web", "Claude",
@@ -515,7 +517,7 @@ def setup(harness: str, *, home: Path, memory_root: Path, repo: Path = REPO_ROOT
     if harness in REMOTE_SETUPS:
         title, product, link_step = REMOTE_SETUPS[harness]
         return {"harness": harness, "kind": "remote", "title": title, "display": [REACH_STEP, link_step],
-                "note": (f"{product} saves to your memory only when you or it asks — it has no automatic save. "
+                "note": (f"{product} saves to your memory only when you or it asks. It has no automatic save. "
                          "It reaches this Mac while this Mac is awake and online.")}
     return None
 
@@ -705,5 +707,6 @@ async def probe(*, home: Path, memory_root: Path, repo: Path = REPO_ROOT, python
     rows = [{**row, **autorecall_fields(by_id[row["id"]], home=home, repo=repo, python=python)}
             if row["installed"] and row.get("capabilities", {}).get("via") != "plugin" else row for row in rows]
     return {"agents": [*rows, *(_config_agent(a, home, resolve, python=python, repo=repo) for a in CONFIG_AGENT_BINARIES),
-                       *(adapter.wiring(home=home, repo=repo, python=python) for adapter in harness_integrations.LOCAL.values())], "python": python,
+                       *(adapter.wiring(home=home, repo=repo, python=python, memory_root=memory_root)
+                         for adapter in harness_integrations.LOCAL.values())], "python": python,
             "repo": str(repo), "memory": str(memory_root)}

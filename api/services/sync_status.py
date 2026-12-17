@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from api.services import sleep_cycle, sleep_drain, sleep_paused
+from api.services import sleep_cycle, sleep_drain, sleep_queue
 from api.services.sleep_cycle import progress_pct
 
 
@@ -21,14 +21,11 @@ def sleep_event(state, debt, memory_path: Path) -> tuple[tuple, dict]:
     # Sleep page v5: the run of THIS bank only (a lingering one of another is hidden), the
     # paused record from its stat-keyed cache, and the drain's compact block with the live
     # arrival count from the debt this tick already computed — no directory scan per tick.
-    ds = state.drain
-    if ds is not None and getattr(ds, "memory_path", None) not in (None, memory_path):
-        ds = None
+    ds = sleep_queue.active_drain(state, memory_path)
     drain_sse = sleep_drain.to_sse(ds, debt.unprocessed_count)
     # G177 — the write window the app's controls follow; it flips between batches with no status change.
     writing = sleep_cycle.writing_of(state)
-    paused = (None if state.status == "running" and not getattr(state, "tail_only", False)
-              else sleep_paused.get_paused(memory_path))
+    paused = sleep_queue.paused_run(state, memory_path)
     paused_sse = ({
         "runId": paused.get("run_id"), "reason": paused.get("reason"),
         "engineKind": (paused.get("engine_kind") or "needs_fix") if paused.get("reason") == "engine" else None,

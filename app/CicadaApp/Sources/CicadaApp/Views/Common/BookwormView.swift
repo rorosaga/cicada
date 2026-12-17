@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The in-app mascot on the shared sprite clock. State and response precedence remain the matrix's.
 struct BookwormView: View {
@@ -58,7 +59,7 @@ struct BookwormView: View {
             .background { if snapshotDate == nil { WindowVisibilityReader { windowVisible = $0 } } }
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isImage)
-            .accessibilityLabel("\(state.title) — \(state.detail)")
+            .accessibilityLabel("\(state.title): \(state.detail)")
             if let caption {
                 Text(caption).font(captionFont).foregroundStyle(captionColor)
             }

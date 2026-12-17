@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import UserNotifications
+import CicadaUI
 
 /// G205 — an agent's request reaches the person as a Mac notification, once per request, in the backend's own words
 /// (`request.notification`: title, body, the page to open). Permission is asked only when the first request arrives,

@@ -231,7 +231,7 @@ def test_nothing_connected_is_refused_before_a_call(tmp_path, monkeypatch, capsy
 
 def test_a_metered_key_is_refused_without_the_flag_and_used_with_it(tmp_path, monkeypatch, capsys):
     bank = _bank(tmp_path)
-    _resolves_to(monkeypatch, "byok", "no Sleep engine chosen — using the configured API model")
+    _resolves_to(monkeypatch, "byok", "no Sleep engine chosen: using the configured API model")
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-not-a-key")
     monkeypatch.setenv("CICADA_LITELLM_MODEL", "gpt-5.4-nano")
     monkeypatch.delenv("CICADA_CONSOLIDATION_MODEL", raising=False)

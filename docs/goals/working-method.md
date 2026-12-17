@@ -30,7 +30,7 @@ list is what a reviewer checks:
 6. **The orchestrator verifies again** before merging: `make test-crucial` and the touched files, by hand, with the
    real numbers quoted in the PR. The full suites run once before each release.
 7. **Docs move with the code.** The area's doc in `docs/architecture/` for how a subsystem works (updated in the
-   same PR that makes it wrong), `CLAUDE.md` only when a *rail* changes — one or two lines pointing at the doc; it is
+   same PR that makes it wrong), `docs/architecture/rails.md` only when a *rail* changes — one or two lines pointing at the doc; it is
    loaded into every session and `test_claude_md_size.py` fails above 60,000 characters (2026-10-01: it had grown to
    203,000 by carrying every feature's detail) — the `G` row marked shipped with what stays open, `TODO.md` for state.
    A stale handoff is worse than none, because it is trusted.
@@ -39,6 +39,7 @@ list is what a reviewer checks:
 
 | Suite | Command | Expected |
 |---|---|---|
+| Changed | `make test-changed` | **0 failures** in what it chose; a branch's own selection, so no fixed count (`--explain`) |
 | Crucial tier | `make test-crucial` | **0 failures** — 247 backend tests in ~16 s, 47 Swift tests in ~4 s (+ build), 2026-10-19 |
 | Dev CI | `.github/workflows/dev-ci.yml` (`make test-crucial-backend`, then the whole backend suite in six shards, on `ubuntu-latest`) | **0 failures** — crucial ~2 min; whole suite 16,500+ tests, slowest shard ~9 min with the venv, 2026-11-06. `swift-lint` takes 4-7 min on a PR, so a PR waits ~2 min longer than before |
 | Bench tier | `make test-bench` | 12 tests, ~50 s, 2026-10-19: **1 known failure**, `test_projects_bench.py` (the 2,500-page project list's p95 is ~230 ms against its 80 ms budget; it was an unrun `CICADA_BENCH=1` opt-in until the marker). Run on a quiet machine. Every budget is CPU time with the wall under 4×, timed with the heap frozen out of the collector (`api/tests/_bench.py`: `measure`, `Timer`, `frozen`), so it holds inside the full suite too (2026-10-29) |
@@ -77,25 +78,44 @@ main checkout's interpreter (`~/code/cicada/api/.venv/bin/python -m pytest`) fai
 ### Test tiers (owner 2026-10-19: "only crucial stuff")
 
 The Mac is shared, and the full suites cost ~22 min (10,065 backend tests, measured file by file 2026-10-19) plus
-~3.5 min of Swift. So the work runs in three tiers, plus the benchmarks:
+~3.5 min of Swift; by 2026-11-24 the backend had grown to 18,505 tests and ~60 min of test time (niced, on a busy Mac,
+test by test). So the work runs in tiers, plus the benchmarks:
 
-- **Every change:** the test files of the modules it touched plus their direct callers (grep for the imports), and
-  `make test-crucial`. Never the whole backend suite, never `swift test` unfiltered — `swift test --filter
-  '\.(ClassA|ClassB)/'`. Niced (`nice -n 10`), one run at a time, no parallel suites.
-- **Daily / before a PR:** `make test-crucial` — the tests that guard CLAUDE.md's rails, ~20 s of tests in all.
+- **Every change:** `make test-changed` (owner 2026-11-24: "when developing features only relevant tests run").
+  `api/tests/_affected.py` reads the diff against `origin/dev` (committed, staged, unstaged, untracked) and runs, niced:
+  the test files that use a function, class or constant the diff touched (or a caller's that uses it, one hop), the
+  tests that call a changed route through the app or name a changed file in a string, the repository-wide gates
+  (`GATES`, ~30 s) when backend Python moved, the Swift classes that name a changed type plus every `*Lint*` class, and
+  the graph JS tests when the graph moved. The backend files run on up to 4 processes with a 300 s timeout per test,
+  so a hang names its test. `--explain` prints why each file was chosen; `SLOW=1` adds the `slow`
+  tests of the chosen files, and `BENCH=1` runs their `bench` tests afterwards, one at a time, 900 s each. It replaces grepping for importers by hand. Measured on the 40 merges before
+  2026-11-24: one changed source file chooses a median of 42 test files (~3 min of test time, niced on a busy Mac,
+  against ~45 min for the default suite); a whole feature branch a median of 136 (~12 min), most of it the tests that
+  run Sleep end to end, which any change inside `sleep_cycle` can break. Its blind spot is a test that drives a
+  subprocess (`_stdio_server`, a hook, a second backend): CI's crucial tier on the PR and the whole suite on the push to
+  `dev` still catch those. Never the whole backend suite, never `swift test` unfiltered. One run at a time.
+- **Daily / before a PR:** `make test-crucial` — the tests that guard the rails (`docs/architecture/rails.md`), ~20 s of tests in all.
   The lists are `api/tests/crucial.txt` (the `crucial` pytest marker is put on what it names, so `pytest -m crucial`
   selects the same set) and `app/CicadaApp/Tests/crucial-tests.txt` (joined into one `--filter` regex), each grouped
   by the rail a test guards. `test_crucial_tier.py` fails when a line names a test that no longer exists, and pins the
   rails that are numbers (the 1,800-token handshake, the ToS rail's 4 s / 512 KB).
-- **Before a release:** `make test` — every backend and Swift test, benchmarks included (`-o addopts=""`), once, by
-  the coordinator.
+- **Before a release:** `make test` — every backend and Swift test but the benchmarks (`-m 'not bench'`, as CI's
+  shards), once, by the coordinator; `make test-bench` on a quiet machine apart (2026-12-04: under a full suite's load
+  the `bench` stopwatches hung or failed by design).
 - **Benchmarks (`bench` marker):** a wall-clock budget (search, the SessionStart route, hook recall, the project list,
   the inbox at the owner's scale, a slow registry) or a benchmark-harness run. They flake on a busy Mac, so
-  `api/pyproject.toml`'s addopts (`-m 'not bench'`) leaves them out of every default run, a bare `pytest` on their
+  `api/pyproject.toml`'s addopts (`-m 'not bench'`) leaves them out of every default run, CI and `make test`, a bare `pytest` on their
   file included; `make test-bench` (`-m bench`) runs them alone on a quiet machine. A later `-m` replaces the addopts,
   so `-m crucial` selects exactly the crucial list, and `conftest.py` refuses a crucial line that names a `bench` test:
   a rail's guard asserts behaviour, never a stopwatch. A new wall-clock assertion is `@pytest.mark.bench` (the old
   `CICADA_BENCH=1` opt-in is gone).
+- **Slow runs (`slow` marker, 2026-11-24):** a test that takes 5 s or more — mostly two or three real backends syncing
+  (`*_three_machines`, `*_two_machines`, the relay and the door), and the demo bank built whole. 53 tests, a quarter
+  of the suite's time (14.7 of ~60 min, measured test by test 2026-11-24). The addopts leave them out of every default
+  run with `bench`; CI's six shards pass `-m 'not bench'`, so every push to `dev` still runs them; `make test-slow`
+  runs them alone and `make test` runs them with everything. A crucial line wins: `-m crucial` selects its test
+  whatever else it carries, so the two slow crucial tests carry no `slow` marker. Mark a new test `slow` when it
+  measures 5 s or more on the Mac.
 
 **Keeping the suite cheap (suite cuts, 2026-10-19).** A test that needs the demo scenario takes
 `_demo_scenario.demo(tmp_path, …)`: a copy of a template built once per process for those flags (only the determinism
@@ -103,7 +123,7 @@ tests call `build`). An expensive fixture bank is built once per module and copi
 `_template`). A fake HTTP server polls at 10 ms (`serve_forever(poll_interval=0.01)`): the default 0.5 s is paid on
 every `shutdown()`. Checks that mirror each other across connectors, registries or writers are one parametrized test.
 
-**Joining the tier.** A test joins when it is the strongest guard of a rail CLAUDE.md states and no listed test already
+**Joining the tier.** A test joins when it is the strongest guard of a rail `rails.md` states and no listed test already
 guards it — one strong test per rail, not a file's worth. A new rail adds its line in the same PR. A test leaves only
 with the rail. Speed is a tiebreak, never the reason.
 
@@ -118,7 +138,7 @@ Sleep cycle (Claude plan, haiku), the CLI and a second copy of the app (a per-ru
 feature with its recipe. `--checkout <path>` runs another worktree's branch. Use it instead of driving the person's
 app or backend.
 
-**The whole suite on CI (2026-11-06).** A merge of two PRs put an `UnboundLocalError` on `dev` that 27 tests could see, and
+**PRs wait on the quick checks only (owner 2026-11-09):** "cut down on useless tests … simple things take so long now". `backend-shard` runs on a push to `dev` only; a PR waits on the crucial tier (which holds the route inventories and the rails) and `swift-lint`. A red `dev` push is fixed by the next PR. **The whole suite on CI (2026-11-06).** A merge of two PRs put an `UnboundLocalError` on `dev` that 27 tests could see, and
 no CI job ran any of them. `backend-shard` now runs every backend test file except the `bench` budgets, on every push and PR,
 split by `api/tests/_ci_shard.py`. The shard split is by file size, a cheap guess at time. Selecting tests by what a PR changed
 was tried and dropped: on the last 40 merges it ran a median of ~80 of 830 files and still couldn't see two PRs' interaction;

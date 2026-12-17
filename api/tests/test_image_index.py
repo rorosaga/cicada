@@ -498,3 +498,66 @@ def test_a_look_the_design_board_already_embedded_is_reused_not_embedded_twice(b
     pic.sha = "e" * 64
     image_index.refresh(bank, (picture_embed, onnx_embedder.PREFERRED_ID), pictures=[pic])
     assert CALLS == [1], "a stale stamp or other bytes embed as usual"
+
+
+# --------------------------------------------------------------------------- one row per key (5 Dec)
+
+
+def _keys(bank, gen="images"):
+    conn = sqlite3.connect(bank / "vector_index.db")
+    try:
+        return [k for (k,) in conn.execute(f"SELECT key FROM meta_{gen}")]
+    finally:
+        conn.close()
+
+
+def test_a_writer_with_an_old_snapshot_never_stores_a_key_twice(bank, tmp_path):
+    """Two refreshes (two processes) once diffed against the same old snapshot and both wrote the same pictures:
+    585 keys held twice on one bank. A write replaces every row the table holds for its key now."""
+    from api.services import vector_index
+
+    pics = _pictures(tmp_path / "pics", _board(tmp_path))
+    image_index.refresh(bank, EMBEDDER, pictures=pics)
+    wanted = {p.key: (p, image_index._sha(p.path)[:32]) for p in pics}
+    rows = [(k, picture_vec(wanted[k][0].path.read_bytes())) for k in list(wanted)[:5]]
+    conn = image_index._connect(bank)
+    try:   # the second writer: its snapshot ("have") was taken before the first one wrote anything
+        image_index._write(conn, bank, "images", rows, wanted, {}, "test/pictures:16", "fp-test", vector_index._blob)
+    finally:
+        conn.close()
+    keys = _keys(bank)
+    assert len(keys) == len(set(keys)) == 12
+
+
+def test_a_refresh_heals_a_table_that_holds_a_key_twice(bank, tmp_path):
+    pics = _pictures(tmp_path / "pics", _board(tmp_path))
+    image_index.refresh(bank, EMBEDDER, pictures=pics)
+    conn = image_index._connect(bank)   # an index written before the fix: drop the guard, double three keys
+    conn.execute(f"DROP INDEX {image_index._key_index('images')}")
+    for rowid, text, meta, key, h in conn.execute("SELECT rowid, text, metadata, key, hash FROM meta_images "
+                                                  "ORDER BY rowid LIMIT 3").fetchall():
+        vec = conn.execute("SELECT embedding FROM vec_images WHERE rowid = ?", (rowid,)).fetchone()[0]
+        cur = conn.execute("INSERT INTO meta_images(text, metadata, key, hash) VALUES (?, ?, ?, ?)", (text, meta, key, h))
+        conn.execute("INSERT INTO vec_images(rowid, embedding) VALUES (?, ?)", (cur.lastrowid, vec))
+    conn.commit()
+    conn.close()
+    assert len(_keys(bank)) == 15
+    got = image_index.refresh(bank, EMBEDDER, pictures=pics)
+    assert got["deduplicated"] == 3 and got["embedded"] == 0 and got["total"] == 12
+    keys = _keys(bank)
+    assert len(keys) == len(set(keys)) == 12
+    found = [r["key"] for r in image_index.search(bank, "red", top_k=12, embed_fn=text_embed)]
+    assert found and len(found) == len(set(found)), "search never answers one picture twice"
+    conn = sqlite3.connect(bank / "vector_index.db")
+    with pytest.raises(sqlite3.IntegrityError):   # held to one row per key from now on
+        conn.execute("INSERT INTO meta_images(text, metadata, key, hash) VALUES ('t', '{}', ?, 'h')", (keys[0],))
+    conn.close()
+
+
+def test_a_refresh_while_another_process_refreshes_writes_nothing(bank, tmp_path):
+    pics = _pictures(tmp_path / "pics", _board(tmp_path))
+    with image_index._refreshing(bank) as mine:   # the other process's hold (flock is per open file)
+        assert mine
+        got = image_index.refresh(bank, EMBEDDER, pictures=pics)
+    assert got["busy"] == 1 and got["embedded"] == 0 and CALLS == []
+    assert image_index.refresh(bank, EMBEDDER, pictures=pics)["embedded"] == 12, "free again once it lets go"

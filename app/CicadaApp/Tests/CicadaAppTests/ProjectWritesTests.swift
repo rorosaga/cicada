@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-PP19…R-PP21 — every Projects write is a `Mutation`: painted where the answer is known, rolled back in words, and
 /// never a relative word sent as a value.
@@ -64,17 +65,17 @@ final class ProjectWritesTests: XCTestCase {
         XCTAssertEqual(api.writes.last, "logProjectHappening:rover-arm-project:done:nil")
         XCTAssertEqual(ProjectLogWords.confirmation("Rover Arm Project", answer: try XCTUnwrap(write.result), sentDay: false,
                                                     today: ProjectFixtures.today, locale: us),
-                       "Logged on Rover Arm Project for Sep 22 (yesterday) — dated from your words")
+                       "Logged on Rover Arm Project for Sep 22 (yesterday): dated from your words")
         XCTAssertEqual(ProjectLogWords.confirmation("Rover Arm Project",
                                                     answer: ProjectWriteResponse(action: "created", claimId: "c",
                                                                                  day: "2026-09-20", dateBasis: "person"),
                                                     sentDay: true, today: ProjectFixtures.today, locale: us),
-                       "Logged on Rover Arm Project for Sep 20 (3 days ago) — the day you picked")
+                       "Logged on Rover Arm Project for Sep 20 (3 days ago): the day you picked")
         XCTAssertEqual(ProjectLogWords.confirmation("Rover Arm Project",
                                                     answer: ProjectWriteResponse(action: "created", claimId: "c",
                                                                                  day: "2026-09-23", dateBasis: "person"),
                                                     sentDay: false, today: ProjectFixtures.today, locale: us),
-                       "Logged on Rover Arm Project for Sep 23 (today) — no day in your words, so today")
+                       "Logged on Rover Arm Project for Sep 23 (today): no day in your words, so today")
     }
 
     /// DR-54 — only a 409's or a 422's sentence is shown as the server wrote it; a 400's or a 404's names ids.
@@ -162,7 +163,7 @@ final class ProjectWritesTests: XCTestCase {
         XCTAssertEqual(ProjectLogWords.undoableClaim(ProjectWriteResponse(action: "written", claimId: "clm_new")), "clm_new")
         XCTAssertNil(ProjectLogWords.undoableClaim(ProjectWriteResponse(action: "reinforced", claimId: "clm_old")))
         XCTAssertNil(ProjectLogWords.undoableClaim(ProjectWriteResponse(action: "written")))
-        XCTAssertEqual(Copy.Projects.alreadyNoted("Rover Arm Project"), "Already on Rover Arm Project — noted")
+        XCTAssertEqual(Copy.Projects.alreadyNoted("Rover Arm Project"), "Already on Rover Arm Project, noted")
     }
 
     /// Final review — the story shows the owner's events that name the project, but a write reaches only the tree

@@ -60,7 +60,8 @@ class Row:
     mcp_only: str | None = None
     #: Where the command runs: ``bank`` — in this process over the pinned bank (ruling 21); ``backend`` — through
     #: the running backend's HTTP API, because it acts on state the backend owns (`api/cli_app.py`); ``both`` —
-    #: `import`, whose platform-export branch runs here and whose chat-export branch goes to the backend.
+    #: `import`, whose platform-export branch runs here and whose chat-export branch goes to the backend; ``local`` —
+    #: in this process, over no memory at all (`skill`: Cicada's agent skill in this machine's agents).
     via: str = "bank"
     #: Acts as the person (recorded as `Cicada-Author: user`, spends on their engine, or downloads on their
     #: command): refused from a shell that names an agent's session. A row that only reads unless given a flag
@@ -121,8 +122,8 @@ ROWS: tuple[Row, ...] = (
                  Option("--line-numbers", "bool", "Prefix each line with its number.")), exposed=True, api_op="page"),
     Row(("project",), "cicada_project", "Where one project stands.",
         (_p("project"), _f("since"), _f("tz")), exposed=True),
-    Row(("continue",), "cicada_continue", "Where the work in this folder stopped.",
-        (_f("session"), _f("before")), exposed=True),
+    Row(("continue",), "cicada_continue", "Where the work in this folder stopped; --query finds one elsewhere by topic.",
+        (_f("session"), _f("before"), _f("query")), exposed=True),
     Row(("save",), "cicada_save_episode", "Stage a note for the next Sleep (content `-` reads stdin).",
         (_p("content"), _f("title")), mutates=True, exposed=True, api_op="save_note"),
     Row(("handshake",), "cicada_handshake", "The contract and the current state, for an agent arriving cold.",
@@ -131,10 +132,15 @@ ROWS: tuple[Row, ...] = (
     Row(("ask",), "cicada_ask", "Answer a direct question from memory, with citations.",
         (_p("query"), _f("top_k", "int"))),
     Row(("timeline",), "cicada_timeline", "What changed in memory, day by day.", (_f("since"),), exposed=True),
+    # G245 (ruling 78 (c)): the person's connections by date, from the directory outside every bank (the home's, on a copy).
+    Row(("linkedin", "connections"), "cicada_linkedin_connections",
+        "Who the person connected with on LinkedIn, newest first, in a date range.",
+        (_f("since"), _f("until"), _f("limit", "int")), exposed=True, replica="home"),
     Row(("hub",), "cicada_open_hub", "A topic index page.", (_p("hub"),)),
     Row(("perspective",), "cicada_get_perspective", "Beliefs about one subject, by observer.",
         (_p("subject"), _f("observer"), _f("context"), _f("history", "bool"))),
-    Row(("source", "list"), "cicada_sources", "Where a page's facts can be checked.", (_p("entity_id"),)),
+    Row(("source", "list"), "cicada_sources", "Where a page's facts can be checked.",
+        (_p("entity_id"), _f("from_turn", "int"), _f("to_turn", "int"))),
     Row(("source", "add"), "cicada_add_source", "Record where a fact can be checked.",
         (_p("subject"), _p("ref"), _f("predicate"), _f("access"), _f("kind"), _f("entity"), _f("inferred", "bool"),
          _f("evidence", "json")), mutates=True),
@@ -191,12 +197,26 @@ ROWS: tuple[Row, ...] = (
         (_p("project"), _p("title"), _p("description"), _f("triage"), _f("paid", "bool")), mutates=True),
     Row(("backlog", "note"), "cicada_add_backlog_note", "Add a finding to a backlog item.",
         (_p("item"), _p("note"), _f("status")), mutates=True),
+    # G272 (ruling 108): a reminder the person asked for, and today's list.
+    Row(("remind",), "cicada_remind", "Record a reminder the person asked for, or close or move one.",
+        (_f("what"), _f("when"), _f("quote"), _f("repeat"), _f("held_by"), _f("close"), _f("outcome"), _f("move"),
+         _f("every"), _f("until"), _f("count", "int"), _f("anchor"), _f("ends_on_done", "bool"), _f("at")),
+        mutates=True),
+    Row(("reminders",), "cicada_reminders", "The person's reminders due today or overdue.",
+        (_f("include"), _f("you"))),
     Row(("design", "save"), "cicada_save_design", "Save a look the person likes: a screenshot, its link, the note.",
         (_p("note"), _f("url"), _f("image_path"), _f("image_base64"), _f("title"), _f("snippets", "json"),
-         _f("tags", "list", flag_name="tag"), _f("region", "json"), _f("tokens", "json"), _f("subject")),
+         _f("tags", "list", flag_name="tag"), _f("region", "json"), _f("tokens", "json"), _f("subject"),
+         _f("projects", "list", flag_name="project"), _f("reading", "json"),
+         _f("more_image_paths", "list", flag_name="more-image-path"),
+         _f("more_images_base64", "list", flag_name="more-image-base64")),
         mutates=True),
     Row(("design", "search"), "cicada_design_search", "The person's saved looks, by words or by a picture.",
-        (_f("query"), _f("image_path"), _f("image_base64"), _f("limit", "int"))),
+        (_f("query"), _f("technique"), _f("feels"), _f("stance"), _f("image_path"), _f("image_base64"),
+         _f("limit", "int"))),
+    # G260 S3: saves that look like one save, by its picture else its words (not a command yet, like design search).
+    Row(("saved", "like"), "cicada_find_saved", "Saves from every source: those like one save, or found by words or a picture.",
+        (_f("like"), _f("query"), _f("image_path"), _f("image_base64"), _f("k", "int"))),
     Row(("books", "add"), "cicada_add_book", "Add a book the person asked for, by ISBN (--preview shows the edition first).",
         (_p("isbn"), _f("preview", "bool")), mutates=True),
     # The Skills page (2026-10-15): an agent reads, asks and drafts; installing is the person's (`skills add`).
@@ -223,6 +243,22 @@ ROWS: tuple[Row, ...] = (
         (_f("limit", "int"), _f("release", "json")), mutates=True),
     Row(("export", "requests"), "cicada_export_requests", "Chat exports the person asked their agent to request.",
         (_f("done", "json"),), mutates=True),
+    Row(("decision", "ask"), "cicada_ask_decision", "Put a decision to the person, or close one you asked.",
+        (_f("question"), _f("options", "list", flag_name="option"), _f("recommend"), _f("why"),
+         _f("expires_in_hours", "float"), _f("close"), _f("outcome")), mutates=True),
+    Row(("conversation", "search"), "cicada_search_conversations",
+        "Search the stored conversations turn by turn (ranked hits with id, turn, date, source, speaker).",
+        (_p("query"), _f("since"), _f("until"), _f("source"), _f("speaker"), _f("limit", "int")), exposed=True),
+    Row(("conversation", "forget"), "cicada_forget", "Ask the person to delete conversations and forget what they taught.",
+        (_p("conversations", "list"), _f("forget", "bool")), mutates=True),
+    Row(("chat", "follow"), "cicada_follow_chat", "Ask the person to let Cicada follow their chat with someone.",
+        (_p("person"), _p("source"), _p("reason")), mutates=True),
+    # G252: an agent reads the person's GitHub through their connection; the token and its renewal are the home
+    # backend's, so the call always runs there.
+    Row(("github", "read"), "cicada_github", "Read the person's GitHub: repositories, a folder, a file, issues, pull "
+        "requests.", (_p("op"), _f("repo"), _f("path"), _f("ref"), _f("number", "int"), _f("state"), _f("page", "int"),
+         _f("script")),
+        replica="home"),
     # G166 exploring (2026-10-14): proposed spellings, not exposed yet; the start is never a CLI door (D5, ruling 21a).
     Row(("explore", "queue"), "cicada_explore_queue", "Saved sites the person asked to have explored.",
         (_f("limit", "int"),), replica="home"),
@@ -236,7 +272,8 @@ ROWS: tuple[Row, ...] = (
          _f("robots", "json"), _f("section", "json"), _f("design", "json")), mutates=True),
     Row(("explore", "map"), "cicada_site_map", "The pages found and opened on an explored site.", (_f("site"),)),
     Row(("capture-turns",), "cicada_capture_turns", "Keep a hookless app's chat, turn by turn.",
-        (_p("message"), _p("conversation"), _f("previous_reply"), _f("project")), mutates=True,
+        (_p("message"), _p("conversation"), _f("previous_reply"), _f("earlier", "json"), _f("project")),
+        mutates=True,
         mcp_only="a turn is relayed by the app that had the conversation; a shell has none (ruling 57)"),
     Row(("explore", "start"), "cicada_explore_start", "Start exploring the person's saved sites.",
         (_f("scope"), _f("origins", "list", flag_name="origin"), _f("look", "list")), mutates=True,
@@ -248,25 +285,32 @@ ROWS: tuple[Row, ...] = (
     Row(("source", "refresh-record"), "cicada_record_refresh", "Record what a tracked source says now.",
         (_p("entity_id"), _p("source"), _p("lease_token"), _p("outcome"), _f("predicate"), _f("value"),
          _f("ended", "json"), _f("quotes", "json"), _f("captured_at"), _f("summary"), _f("via")), mutates=True),
-    Row(("read", "queue"), "cicada_reading_queue", "Pages the person asked to have read.", (_f("limit", "int"),),
-        replica="home"),
+    Row(("read", "queue"), "cicada_reading_queue", "Pages the person asked to have read.",
+        (_f("limit", "int"), _f("unattended", "bool")), replica="home"),
+    # G245 (owner 2026-11-24, answer 6): the one shell line for the person's own scheduler. Prints; starts nothing.
+    _app(("read", "daily"), "Print one shell line that runs your AI app on the lists that are due (for your own "
+                            "cron or launchd); --prompt prints the words alone, --program names another app's command. "
+                            "Cicada starts and schedules nothing.",
+         options=(Option("--prompt", "bool", "Print the words alone, for an app that takes them another way."),
+                  Option("--program", "str", "The command that takes the words as its one argument (default: "
+                                             "claude -p)."))),
     # G71 (2026-10-16): a proposed spelling, not exposed — the agent reads the lists in the person's browser.
     Row(("read", "youtube"), "cicada_record_youtube_list", "Record what the person's YouTube list showed.",
-        (_p("list"), _p("outcome"), _f("videos", "json"), _f("via")), mutates=True),
+        (_p("list"), _p("outcome"), _f("videos", "json"), _f("via"), _f("playlist_names", "list")), mutates=True),
     # G206 (2026-10-22): a proposed spelling, not exposed — the agent reads the lists in the person's browser.
     Row(("read", "saved"), "cicada_record_saved_list", "Record what the person's saved list on a site showed.",
-        (_p("platform"), _p("outcome"), _f("items", "json"), _f("via"), _f("handle"), _f("profile_url")),
-        mutates=True),
+        (_p("platform"), _p("outcome"), _f("items", "json"), _f("via"), _f("handle"), _f("profile_url"),
+         _f("continues", "bool"), _f("folder"), _f("folder_names", "list"), _f("reached_end", "bool")), mutates=True),
     # G89 (2026-11-04): a proposed spelling, not exposed — the agent reads the lists in the person's browser.
     Row(("read", "substack"), "cicada_record_substack_list", "Record what the person's Substack list showed.",
-        (_p("list"), _p("outcome"), _f("items", "json"), _f("via")), mutates=True),
+        (_p("list"), _p("outcome"), _f("items", "json"), _f("via"), _f("reached_end", "bool")), mutates=True),
     # 2026-10-16 (the linkedin-people skill): a proposed spelling, not exposed — the agent reads in the person's browser.
     Row(("read", "profile"), "cicada_record_profile", "Record what one person's LinkedIn profile shows now.",
         (_p("entity_id"), _p("url"), _p("outcome"), _f("company"), _f("position"), _f("quotes", "json"),
          _f("summary"), _f("via")), mutates=True),
     Row(("read", "record"), "cicada_record_read", "Record what a page read found.",
         (_p("url"), _p("outcome"), _f("summary"), _f("excerpts", "json"), _f("via"), _f("note"), _f("title"),
-         _f("facts", "json")),
+         _f("facts", "json"), _f("author"), _f("posted")),
         mutates=True),
     Row(("repo",), "cicada_repo_context", "Live git context for a repository Cicada knows about.",
         (_f("entity_id"), _f("path"))),
@@ -294,6 +338,10 @@ ROWS: tuple[Row, ...] = (
     # Coverage (vision items 1-2, 2026-10-28): counts and enums only; --ids adds a few page ids per bucket.
     _app(("coverage", "pictures"), "How many pages show a picture, by type and rung, and why the rest do not.",
          (_f("ids", "bool"), _f("archived", "bool"))),
+    _app(("coverage", "saves"), "How many saves have a picture on this Mac, by where they were saved, and why the "
+         "rest do not.", (_f("ids", "bool"), _f("archived", "bool"))),
+    _app(("saved", "tiles"), "Keep the tiles a saved list showed as those saves' pictures: a JSON file of "
+         "[{url, file}], read here and sent to the backend.", (_p("manifest"),), via="backend", mutates=True),
     _app(("coverage", "sources"), "Which write paths put the sources on pages, and which pages have none.",
          (_f("ids", "bool"), _f("archived", "bool"))),
     # The inbox.
@@ -311,11 +359,14 @@ ROWS: tuple[Row, ...] = (
     _app(("sleep", "schedule"), "When Sleep runs on its own; --mode manual|daily|interval, --at HH:MM, --every HOURS; "
                                 "--use-plan on|off lets scheduled runs use your plan.",
          (_f("mode"), _f("at"), _f("every", "int"), _f("use_plan")), via="backend", mutates=True, person=True),
-    _app(("sleep", "engine"), "Which engine and model Sleep reads with; --mode and --model change it.",
-         (_f("mode"), _f("model")), via="backend", mutates=True, person=True),
-    _app(("sleep", "options"), "How Sleep reads: batch size, continue after a plan reset, the reserve, a key's spending limit.",
-         (_f("batch_size", "int"), _f("continue_after_reset"), _f("reserve"), _f("spend_limit")), via="backend", mutates=True,
-         person=True),
+    _app(("sleep", "engine"), "Which engine and model Sleep reads with; --mode and --model change it. --writer MODEL and "
+                              "--researcher MODEL give page writing and web lookups a model of their own on the same "
+                              "engine (`reader` goes back to the main model).",
+         (_f("mode"), _f("model"), _f("writer"), _f("researcher")), via="backend", mutates=True, person=True),
+    _app(("sleep", "options"), "How Sleep reads: batch size, continue after a plan reset, the reserve, a key's spending limit, "
+                               "--light-old-saves on|off (old bookmarks and saves out of a file read on the engine's lightest model).",
+         (_f("batch_size", "int"), _f("continue_after_reset"), _f("reserve"), _f("spend_limit"), _f("light_old_saves")),
+         via="backend", mutates=True, person=True),
     _app(("sleep", "history"), "Past Sleep runs, newest first.", (_f("limit", "int"),)),
     # The search index and model.
     # Speed 2026-10-29: the watched days' rows out of their frontmatter — a dry run, then the person's --apply.
@@ -332,6 +383,10 @@ ROWS: tuple[Row, ...] = (
     _app(("projects", "new"), "Start a project of your own: a name and a description.",
          (_p("project"), _f("description")), via="backend", mutates=True, person=True),
     # Sources and imports.
+    # G244 (ruling 76): an agent's own shell edit of a watched file, declared so the change is its contribution.
+    _app(("source-edit",), "Record that you (an agent) edited this file of a watched folder, so the words you changed "
+                           "are marked as your contribution: your harness, model and session.",
+         (_p("file"),), via="backend", mutates=True),
     _app(("feed", "list"), "The RSS/Atom feeds this memory follows."),
     _app(("feed", "add"), "Follow an RSS/Atom feed.", (_p("url"), _f("tag", "list")), via="backend", mutates=True),
     _app(("feed", "remove"), "Stop following a feed.", (_p("url"),), via="backend", mutates=True),
@@ -364,14 +419,34 @@ ROWS: tuple[Row, ...] = (
     _app(("github", "project"), "Link one of your repositories to a project (--project; --remove unlinks it, and "
                                 "nothing links it back automatically), or start a new project from it.",
          (_p("full_name"), _f("project"), _f("remove", "bool")), via="backend", mutates=True, person=True),
+    # G252 (owner 2026-11-30): the jobs agents may run on THIS computer — off unless the person turns one on here.
+    _app(("jobs", "status"), "Which jobs agents may run on this computer (tests), their limits and today's use.",
+         via="backend"),
+    _app(("jobs", "on"), "Let agents run a kind of job here (`test`: a repository's own tests, sandboxed, no secrets, "
+                         "network to package registries only).", (_p("kind"),), via="backend", mutates=True,
+         person=True),
+    _app(("jobs", "off"), "Stop letting agents run a kind of job here; a running one is stopped at once.", (_p("kind"),),
+         via="backend", mutates=True, person=True),
+    _app(("github", "access"), "What agents read of your GitHub through Cicada, newest first (30 days kept; "
+                               "never what was read).", (_f("limit", "int"),), via="backend"),
     # Settings and engines.
     _app(("numbers", "switch"), "Whether Cicada keeps a number you give for someone (ruling 55): --state on or "
                                 "off changes it, on this Mac; every process here reads the same answer.",
          (_f("state"),), via="backend", mutates=True, person=True),
     _app(("numbers", "new-vault"), "Start a new private number file when the one you have can't be used; the old one is "
                                    "kept aside. Refused while yours works.", via="backend", mutates=True, person=True),
+    # G274: the standing rules every session is shown, from the agents' notes and the person's own block.
+    _app(("rules", "list"), "The rules every agent's session starts with, each with its day and the notes it comes from.",
+         via="backend"),
+    _app(("rules", "change"), "Put a rule in your own words, by the id `rules list` gives it.",
+         (_p("rule"), _p("text")), via="backend", mutates=True, person=True),
+    _app(("rules", "remove"), "Take a rule away, by its id; the same notes never make it again.", (_p("rule"),),
+         via="backend", mutates=True, person=True),
     _app(("settings", "owner"), "Who the person is (--name, --handle, --email change it).",
          (_f("name"), _f("handle"), _f("email")), via="backend", mutates=True, person=True),
+    # Ruling 84 (2026-11-26): the folders Cicada's own agent may read. Readable here; the person's switches are the app's.
+    _app(("agent", "folders"), "The folders Cicada's own agent may read, each on or off and why (changed in the app's "
+                               "Settings, never from a shell).", via="backend"),
     _app(("engine", "list"), "The engines and plans Cicada can read with, whether each is ready, and what runs "
                              "Sleep you start and scheduled Sleep.", via="backend"),
     # Ruling 4b (owner, 2026-10-16): sign in to a plan on THIS machine through its own CLI's sign-in.
@@ -417,6 +492,16 @@ ROWS: tuple[Row, ...] = (
          (_p("skill"),), via="backend", mutates=True, person=True),
     _app(("skills", "publish"), "Publish a skill an agent drafted to the agents you name.",
          (_p("skill"), _f("agent", "list")), via="backend", mutates=True, person=True),
+    # G76 (owner 2026-12-05, after `rex skill`): Cicada's own agent skill, generated from this table and the contract,
+    # and its place in every agent on this machine. Runs here (`local`): it needs no memory and no backend, and reads
+    # this shell's CLAUDE_CONFIG_DIR / CODEX_HOME. `setup` and `remove` change the person's agents: theirs alone.
+    _app(("skill", "status"), "Whether each agent on this machine has Cicada's skill, and Cicada's hooks.", via="local"),
+    _app(("skill", "setup"), "Put Cicada's skill into every agent on this machine (--agent to choose one; --dry-run "
+                             "shows first; --force replaces a cicada skill Cicada did not install).",
+         (_f("agent", "list"), _f("dry_run", "bool"), _f("force", "bool")), via="local", mutates=True, person=True),
+    _app(("skill", "remove"), "Take Cicada's skill out of the agents it was put in.",
+         (_f("agent", "list"), _f("dry_run", "bool")), via="local", mutates=True, person=True),
+    _app(("skill", "show"), "Print the skill Cicada gives agents, generated from this version.", via="local"),
     # G181 phase 2 (owner ruling 1, 2026-10-16): the person's other devices, each with its own token. Run on the
     # server: only its own token may issue or revoke one, never a device's.
     _app(("device", "add"), "Issue a token for another of your devices (shown once; only its hash is kept).",
@@ -433,10 +518,38 @@ ROWS: tuple[Row, ...] = (
     _app(("home", "take-over"), "Make this computer the home when the last one is lost: says how far behind this "
          "copy is first, then asks (--yes --behind N confirms the N it showed).",
          (_f("yes", "bool"), _f("behind", "int")), via="backend", mutates=True, person=True),
+    # G132 slice "bring-in" (ruling 51a's added sentence): the plan of bringing a second home's memory into this one.
+    # Read-only on both banks, no model: per-item answers in a folder outside every bank (`bring_in.plan`).
+    _app(("home", "bring-in"), "Plan bringing another memory (a bundle or a bank folder) into this one: what is new, "
+         "already here, the same page, kept apart. --plan only for now; nothing is written.",
+         (_p("source"), _f("plan", "bool"), _f("bank_id"), _f("sha")), via="bank"),
+    # G132 slice "bring-in" 4: the same steps the review sheet takes, through the home's routes (`/sync/bring-in`).
+    _app(("home", "bring-in-device"), "Plan bringing in the memory of another of your devices (by its name or id): "
+         "it closes its memory and sends it; nothing is written here yet.", (_p("device"),), via="backend",
+         mutates=True, person=True),
+    _app(("home", "bring-in-apply"), "Bring in a planned memory (its merge id); the other device then keeps a copy "
+         "of this one.", (_p("merge_id"),), via="backend", mutates=True, person=True),
+    _app(("home", "bring-in-undo"), "Take a bring-in back (30 days); the other device is a home again.",
+         (_p("merge_id"),), via="backend", mutates=True, person=True),
+    # G282 (owner 2026-12-14): dated versions on one of the person's own computers; off by default.
+    _app(("backup", "status"), "Where your memory is backed up, the last good backup and the versions kept.",
+         via="backend"),
+    _app(("backup", "on"), "Keep dated backups on another of your computers (by its name or id).", (_p("device"),),
+         via="backend", mutates=True, person=True),
+    _app(("backup", "off"), "Stop backing up; the versions already kept stay where they are.", via="backend",
+         mutates=True, person=True),
+    _app(("backup", "now"), "Back up now instead of waiting for the night.", via="backend", mutates=True,
+         person=True),
+    _app(("backup", "restore"), "Restore a version (its stamp from `backup status`) as a new memory beside this one; "
+         "on the backup computer, --to writes a plain memory folder there.",
+         (_p("version"), _f("memory"), _f("to")), via="backend", mutates=True, person=True),
     # G212 (2026-10-22): a one-time code a new device trades once for its own token (`POST /pair`).
-    _app(("device", "pair"), "Show a one-time code (and its QR payload) a new device trades for its own token "
-         "(--kind capture for a phone, the default; full for a computer).",
+    _app(("device", "pair"), "Pair a phone or another computer: a QR to scan, or an address and a one-time code "
+         "to type (--kind capture for a phone, the default; full for a computer).",
          (_f("url"), _f("kind")), via="backend", mutates=True, person=True),
+    # G187 (2026-12-09): the web UI — chat, search and pages in a browser — and the one-time code that browser types.
+    _app(("ui",), "The web UI's address (chat, search and pages in a browser) and a one-time code to type there.",
+         via="backend", mutates=True, person=True),
     # G213 (2026-10-22): a token for an agent that speaks HTTP, not MCP, and the paragraph to give it.
     _app(("agent", "add"), "Make a token for a personal agent on the HTTP agent API, and the paragraph to give it.",
          (_p("agent_name"), _f("scope", "list"), _f("days", "int"), _f("url")), via="backend", mutates=True,
@@ -448,6 +561,48 @@ ROWS: tuple[Row, ...] = (
     _app(("agent", "revoke"), "Revoke an agent's token at once.", (_p("agent_id"),), via="backend", mutates=True,
          person=True),
 )
+
+
+#: What a command group is about, in `cicada --help` and when its name is typed alone; its verbs follow it.
+GROUP_ABOUT = {
+    "agent": "Personal agents that use Cicada over HTTP",
+    "backup": "Dated backups on another of your computers",
+    "bank": "Your memories",
+    "connector": "Sources Cicada reads with your sign-in",
+    "conversation": "Your stored conversations",
+    "coverage": "How complete pictures and sources are",
+    "device": "Your phone and other computers",
+    "engine": "The models Cicada can use",
+    "feed": "Feeds Cicada follows",
+    "funnel": "The public address for cloud AI apps",
+    "github": "Your GitHub repositories",
+    "home": "Which computer keeps the memory",
+    "inbox": "Questions waiting for you",
+    "index": "The search index",
+    "jobs": "Cicada's background work",
+    "linkedin": "Your LinkedIn connections",
+    "maintenance": "Upkeep of the memory folder",
+    "numbers": "Phone numbers, kept outside the pages",
+    "page": "One page: its history, how it fades, merge and split",
+    "picture": "A page's picture",
+    "projects": "Your projects",
+    "read": "Cicada's daily reading, for your own schedule",
+    "rules": "The standing rules your agents start with",
+    "saved": "Pictures of what you saved",
+    "settings": "Your name and profile",
+    "skill": "Cicada's own skill in your agents",
+    "skills": "Every agent skill on this computer (the Skills page)",
+    "sleep": "Sleep, which turns conversations into pages",
+}
+
+
+def group_verbs(group: str) -> list[Row]:
+    return [r for r in exposed() if len(r.command) == 2 and r.command[0] == group]
+
+
+def group_help(group: str) -> str:
+    """"Your phone and other computers: add, list, revoke, pair"."""
+    return f"{GROUP_ABOUT.get(group, group.capitalize())}: {', '.join(r.command[1] for r in group_verbs(group))}"
 
 
 class Placeholder(str):
@@ -543,15 +698,21 @@ def skill_block() -> str:
     return "\n".join(lines)
 
 
-def write_skill_block(path) -> None:
-    """Rewrite the generated block between the markers in ``path`` (SKILL.md)."""
+def write_skill_block(path) -> bool:
+    """Rewrite every generated block in ``path`` (a committed SKILL.md): this table's command-line block and, since
+    G76, the contract and tool index (`agent_skill.render`). True when the file changed. A developer's step
+    (`agent_skill.write_committed`), never an agent's folder: those are `skill_store`'s alone."""
     from pathlib import Path
+
+    from api.services import agent_skill
 
     p = Path(path)
     text = p.read_text(encoding="utf-8")
-    start = text.index(SKILL_BEGIN) + len(SKILL_BEGIN) + 1
-    end = text.index(SKILL_END)
-    p.write_text(text[:start] + skill_block() + text[end:], encoding="utf-8")
+    rendered = agent_skill.render(text)
+    if rendered == text:
+        return False
+    p.write_text(rendered, encoding="utf-8")
+    return True
 
 
 def rows() -> tuple[Row, ...]:

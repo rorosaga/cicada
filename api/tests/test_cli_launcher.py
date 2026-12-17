@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 import subprocess
 
+import pytest
+
 from _cli import REPO, cli_env, envelope
 from _synthetic_bank import _bank
 from api.version import __version__
@@ -17,6 +19,8 @@ LAUNCHER = REPO / "scripts" / "cicada"
 
 
 def _run(cmd, args, env, cwd):
+    if os.name == "nt":   # G187: install.ps1 writes `cicada.cmd` there
+        pytest.skip("scripts/cicada is the Mac and Linux checkout's sh launcher")
     return subprocess.run([str(cmd), *args], env=env, cwd=str(cwd), capture_output=True, text=True, timeout=120)
 
 

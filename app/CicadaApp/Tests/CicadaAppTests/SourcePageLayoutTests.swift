@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The standard source page (owner 2026-11-04; DESIGN_RULES §9 2026-11-04): its pure parts, and the source guards that
 /// keep every source page on it.
@@ -22,10 +23,6 @@ final class SourcePageLayoutTests: XCTestCase {
         let browser = SourceWayIn.browser(on: true) { _ in }
         XCTAssertEqual(browser.icon, .symbol("globe"))
         XCTAssertEqual(browser.title, Copy.SourceLayout.readInBrowser)
-        // "Import a file" wears the source's own mark on a file — never another company's mark.
-        let file = SourceWayIn.importFile(origin: "spotify-saved") {}
-        XCTAssertEqual(file.icon, .file("spotify-saved"))
-        XCTAssertEqual(file.title, Copy.SourceLayout.importFile)
     }
 
     // MARK: - Review of #593

@@ -111,7 +111,7 @@ class ReplicaRouting:
                     # G132 phase 2: the home is moving (or moved): nothing is admitted here. A device's outbox and the
                     # hooks' spool keep a 503 and send it again — to the new home, once they follow it.
                     if _authorized(scope) or _device_authorized(scope):
-                        await _json(send, 503, {"code": "home_moving", "detail": home_move.closed_text()})
+                        await _json(send, 503, {"code": home_move.closed_code(), "detail": home_move.closed_text()})
                         return
                 return await _admitted(self.app, scope, receive, send)
         return await self.app(scope, receive, send)
@@ -129,6 +129,8 @@ class ReplicaRouting:
                 await _sleep_status(scope, send)
                 return True
             return False
+        if method == "POST" and scope.get("path") == "/capture/transcript":
+            return await _transcript_gateway(scope, receive, send)
         template = _template(scope)
         if template is None:
             return False           # no such route: FastAPI's own 404/405
@@ -145,6 +147,31 @@ class ReplicaRouting:
             return True
         await _forward(scope, receive, send, queue=cls == replica_routes.CAPTURE)
         return True
+
+
+async def _transcript_gateway(scope, receive, send) -> bool:
+    """B3: a hook that posts a transcript path to this copy's own backend (it did not know it runs on a copy) is not
+    refused: this backend reads the one transcript the harness root allows and keeps the session for the home
+    (``replica_gateway``). Answers 200 ``queued``; 400 with the reason when no session was read."""
+    from api.services import replica_gateway
+
+    if not _authorized(scope):
+        await _json(send, 401, {"detail": "missing or invalid bearer token"})
+        return True
+    raw = await _read_body(receive, 1024 * 1024)
+    if raw is None:
+        await _json(send, 413, {"detail": "too large"})
+        return True
+    try:
+        answer = await asyncio.to_thread(replica_gateway.keep_session, raw)
+    except replica_gateway.Refused as exc:
+        await _json(send, 400, {"detail": exc.reason})
+        return True
+    except OSError:
+        await _json(send, 503, {"code": "unreadable", "detail": "the transcript could not be read here"})
+        return True
+    await _json(send, 200, answer)
+    return True
 
 
 #: What a home that is handing off still answers: the hand-off's own routes, the device registry, cancelling Sleep, and
@@ -179,6 +206,10 @@ async def _admitted(app, scope, receive, send) -> None:
     # Changes to the memory only: never the tool door (it keeps its own), a hand-off, Sleep's controls or devices.
     template = None if path == "/tools/call" or path.startswith(_NOT_JOURNALED) else _template(scope)
     journal = template is not None and replica_routes.classify(scope["method"], template) == replica_routes.FORWARD
+    if journal:
+        from api.services import admitted_log
+
+        journal = admitted_log.offered_route(scope["method"], template)   # never buffer a body it won't keep
     if not journal:
         return await app(scope, receive, _with_seq(scope, send))
     from api.config import get_settings

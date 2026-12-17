@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from _sync_home import auth
 from _synthetic_bank import _bank
+from api.tests._modes import has_mode
 
 REPO = Path(__file__).resolve().parents[2]
 SID = "11111111-2222-4333-8444-555555555555"
@@ -86,7 +87,7 @@ def test_the_environment_closes_a_settings_file_that_says_on(tmp_path, monkeypat
     assert not (tmp_path / "home" / "sync").exists()
     sync_publish.set_enabled(True)
     assert sync_publish.enabled() and sync_publish.source() == "settings"
-    assert oct((tmp_path / "home" / "sync" / "settings.json").stat().st_mode & 0o777) == "0o600"
+    assert has_mode((tmp_path / "home" / "sync" / "settings.json"), 0o600)
     monkeypatch.setenv("CICADA_SYNC_PUBLISH", "off")
     assert not sync_publish.enabled() and sync_publish.source() == "env"
 

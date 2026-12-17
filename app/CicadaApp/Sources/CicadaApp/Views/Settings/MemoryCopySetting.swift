@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G132 phase 1 (ruling 51a/d) — Settings → Devices' *One memory on your computers*: on the computer that holds the
 /// memory, *Share this memory with my other computers* (`/sync/publish`); on another, *Keep a full copy here*

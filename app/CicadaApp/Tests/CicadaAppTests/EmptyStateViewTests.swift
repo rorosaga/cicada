@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G117 — every empty-state message is one sentence a person can read at a
 /// glance (the same ≤60-char rule G125 R8 applies to the Sleep bubble).
@@ -52,7 +53,7 @@ final class EmptyStateViewTests: XCTestCase {
     func testEmptyStateWordsSayEachThingOnce() {
         XCTAssertFalse(Copy.emptyGraphMessage.hasPrefix("Nothing here yet"))
         XCTAssertFalse(Copy.Skills.emptyInstalledMessage.contains("below"), "nothing is below it on Installed")
-        XCTAssertTrue(Copy.Skills.emptyInstalledMessage.contains(Copy.Skills.discover))
+        XCTAssertTrue(Copy.Skills.emptyInstalledMessage.lowercased().contains(Copy.Skills.suggested.lowercased()))
         XCTAssertFalse(Copy.banksDetail.contains("Graph page"), "DR-24: banks switch in the search bar's menu")
     }
 }

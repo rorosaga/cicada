@@ -77,6 +77,7 @@ class Rig:
     def __init__(self):
         self.extract_batches: list[list[str]] = []     # the ids each Stage 1 call got
         self.prune_calls: list[dict] = []              # the kwargs resolve_and_prune got
+        self.prose_calls: list[str | None] = []        # the `prose` mode each resolve_and_prune got (lever 1)
         self.pipeline_calls: list[dict] = []           # ... run_claim_pipeline
         self.link_calls = 0                            # Stage 5.57's enrich_media_links
         self.question_refreshes = 0                    # inbox_questions.refresh_open_questions
@@ -154,6 +155,7 @@ def install(monkeypatch, *, engine_label: str | None = None) -> Rig:
     async def spy_prune(resolved, existing, settings_, **kw):
         # What the once-per-drain switch did — the progress and cancel hooks are not what these tests are about.
         rig.prune_calls.append({k: v for k, v in kw.items() if k == "decay"})
+        rig.prose_calls.append(kw.get("prose"))
         return await real_prune(resolved, existing, settings_, **kw)
 
     def spy_pipeline(*a, **kw):

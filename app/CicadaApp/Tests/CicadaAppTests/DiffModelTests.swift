@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G67 — the pure diff model behind the shared `DiffView`. Everything the view
 /// renders (order, gutter glyphs, coloring bucket, the truncation notice) is

@@ -12,7 +12,7 @@ final class BookwormViewTests: XCTestCase {
         let element = try XCTUnwrap(artFrame.range(of: ".accessibilityElement(children: .ignore)"),
                                   "the shared frame must expose an element even for decorative or missing art")
         let image = try XCTUnwrap(artFrame.range(of: ".accessibilityAddTraits(.isImage)"))
-        let label = try XCTUnwrap(artFrame.range(of: ".accessibilityLabel(\"\\(state.title) — \\(state.detail)\")"))
+        let label = try XCTUnwrap(artFrame.range(of: ".accessibilityLabel(\"\\(state.title): \\(state.detail)\")"))
         XCTAssertLessThan(visibility.lowerBound, element.lowerBound)
         XCTAssertLessThan(element.lowerBound, image.lowerBound)
         XCTAssertLessThan(image.lowerBound, label.lowerBound)
@@ -38,6 +38,6 @@ final class BookwormViewTests: XCTestCase {
         XCTAssertTrue(text.contains("BookwormArt.clip(state, look: look, cover: cover, set: size.set, lighting: lighting, lampLit: lampLit, mascot: mascot)"))
         XCTAssertTrue(text.contains("WindowVisibilityReader"))
         XCTAssertTrue(text.contains("SceneRunPolicy.isPaused"))
-        XCTAssertTrue(text.contains(".accessibilityLabel(\"\\(state.title) — \\(state.detail)\")"))
+        XCTAssertTrue(text.contains(".accessibilityLabel(\"\\(state.title): \\(state.detail)\")"))
     }
 }

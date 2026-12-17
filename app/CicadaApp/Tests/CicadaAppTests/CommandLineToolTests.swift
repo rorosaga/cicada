@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G180 unit 3 (TODO ruling 21) — Settings → General's *Install the command-line tool*: one link,
 /// `~/.local/bin/cicada`, no admin. The target follows the runtime (a release's stable launcher, a developer

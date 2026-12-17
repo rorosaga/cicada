@@ -95,9 +95,15 @@ class ClarificationManager:
 
             if merge_rejections.is_rejected(self.memory_path, sanitize_id(entity_name), second):
                 logger.info(
-                    "clarification: merge pair (%s, %s) was rejected by the user — not re-proposing",
+                    "clarification: merge pair (%s, %s) was rejected by the user, not re-proposing",
                     entity_name, second,
                 )
+                return None
+            own = self.memory_path / "entities" / f"{sanitize_id(entity_name)}.md"
+            if not own.is_file() and merge_rejections.said_same(self.memory_path, entity_name) == second:
+                # 2026-12-10 (G274): the person already said they are one; the "yes" holds as the "no" above does. A name
+                # that has a page of its own again is still asked about: two pages are there to join.
+                logger.info("clarification: the person already said this pair is one, not proposing")
                 return None
             from api.services import pending_store
 
@@ -110,7 +116,7 @@ class ClarificationManager:
 
             if (not str(suggested_classification or "").lower().startswith("person")
                     and entity_relations.known(self.memory_path, sanitize_id(entity_name), second)):
-                logger.info("clarification: merge pair already related on the record — not proposing")
+                logger.info("clarification: merge pair already related on the record, not proposing")
                 return None
             # Owner 2026-11-04 (`pair_evidence`): the owner's page is never paired with another person without the
             # person's own words naming themselves so; two people are asked about only on a conversation that names
@@ -120,7 +126,7 @@ class ClarificationManager:
             person = (str(suggested_classification or "").lower().startswith("person")
                       or pair_evidence._is_person_page(self.memory_path, second))
             if person and pair_evidence.answered_by_check(self.memory_path, sanitize_id(entity_name), second):
-                logger.info("clarification: a check already answered who this handle is — not proposing")
+                logger.info("clarification: a check already answered who this handle is, not proposing")
                 return None
             verdict = pair_evidence.judge(
                 self.memory_path, a_id=sanitize_id(entity_name), a_name=entity_name, b_id=second,
@@ -134,12 +140,33 @@ class ClarificationManager:
                 source_episode = verdict.episode
                 source_episode_timestamp = pair_evidence.episode_timestamp(self.memory_path, verdict.episode)
             suggested_confidence = verdict.guess
+        if not is_duplicate:
+            from api.services import inbox_tend
+
+            if inbox_tend.known_already(self.memory_path, {"entity_id": sanitize_id(entity_name), "entity_name": entity_name}):
+                logger.info("clarification: the record already says who this is, not asking")
+                return None
         open_path = find_open(self.memory_path, kind, sanitize_id(entity_name), second)
         if open_path is None and is_duplicate and same_title and len(same_title) >= 2:
             # G227 (owner 2026-10-29): one question per mention, never one per pair — a mention already asked about
             # through another of the pages that share its name is the same question.
             open_path = next((p for p in (find_open(self.memory_path, kind, sanitize_id(entity_name), str(pid))
                                           for pid in same_title if str(pid) != second) if p is not None), None)
+        which: list[str] = []
+        if (is_duplicate and not (same_title and len(same_title) >= 2)
+                and not (isinstance(heard_in, dict) and heard_in.get("mention") and heard_in.get("page"))
+                and resolve_entity_file(self.memory_path, sanitize_id(entity_name)) is None):
+            # Ruling 83 (2026-11-26): a mention that could be two or more known pages is asked once, as "were you talking about
+            # A or B?" — born so, never as one pairwise question the nightly rewrite (`which_one.tend`) has to convert. Only for a
+            # held mention with no page of its own (as `which_one_reader.case_for` takes it): a question about two PAGES (a
+            # nickname's page against a full name's, `role_people.ask_same`) is the pairwise question it always was.
+            from api.services import which_one
+
+            which = which_one.candidates_for(self.memory_path, entity_name, [second] if second else [])
+            if second and second not in which:
+                which = []   # the page the question is about is not one it may offer (faded, not on disk yet): it keeps its form
+            if which and open_path is None:
+                open_path = which_one.open_question(self.memory_path, entity_name)   # the one open is the question
         if open_path is None and why_asked and not is_duplicate:
             # G239: one question a name, whatever the mention's own wording made of its type.
             open_path = self._open_question(sanitize_id(entity_name))
@@ -198,6 +225,10 @@ class ClarificationManager:
                     from api.services import same_name
 
                     frontmatter["title"] = f"Is this {same_name.label(self.memory_path, target_id, entity_name)}?"
+        if which:
+            from api.services import which_one
+
+            frontmatter.update(which_one.fields(self.memory_path, entity_name, which))
         if source_episode_timestamp:
             frontmatter["source_episode_timestamp"] = str(source_episode_timestamp)
         if why_asked and not is_duplicate:
@@ -310,14 +341,9 @@ class ClarificationManager:
         return None
 
     def _next_id(self) -> str:
-        max_num = 0
-        # A settled question (``inbox/settled/``) keeps its number for its undo.
-        for filepath in [*self.dir.glob("inbox-*.md"), *(self.dir / "settled").glob("inbox-*.md")]:
-            try:
-                max_num = max(max_num, int(filepath.stem.split("-")[-1]))
-            except ValueError:
-                continue
-        return f"inbox-{max_num + 1:03d}"
+        from api.services.inbox_generator import _next_inbox_num   # the one allocator (settled and decided numbers kept)
+
+        return f"inbox-{_next_inbox_num(self.dir):03d}"
 
 
 def _same_mention(left: str, right: str) -> bool:

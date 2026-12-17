@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Which control presented the lamp's popover (Z-P25) — one popover, two
 /// anchors: the lamp art and its text twin, the whisper line.
@@ -41,7 +42,7 @@ func lampAccessibilityLabel(lampLit: Bool, scheduleText: String, nextRunText: St
 struct LampPopover: View {
     @Environment(SleepViewModel.self) private var sleepVM
     /// R-HS12 — the engine line reads the chooser's echo first, so a switch in the engine menu or
-    /// Settings → Intelligence shows here at once.
+    /// Settings → Sleep shows here at once.
     @Environment(SleepEngineViewModel.self) private var engineVM
     let page: SleepPageModel
 
@@ -69,7 +70,7 @@ struct LampPopover: View {
                 .font(CicadaTheme.captionFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 // R-A14 — "Next run —" is a value with a reason.
-                .help(page.nextRunText.hasSuffix("—") ? Copy.nextRunUnknownReason : "")
+                .help(page.nextRunText == Copy.nextRunUnknown ? Copy.nextRunUnknownReason : "")
             if let line = lampEngineLine(preview: SleepEnginePreviewSource.current(chooser: engineVM.response,
                                                                                    page: sleepVM.enginePreview),
                                              lampLit: page.lampLit) {
@@ -88,7 +89,6 @@ struct LampPopover: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            keepAwakeRow
             if sleepVM.lampWriteFailed {
                 Text(Copy.scheduleWriteFailed)
                     .font(CicadaTheme.captionFont)
@@ -104,25 +104,6 @@ struct LampPopover: View {
         .padding(CicadaTheme.spacingLG)
         .frame(width: 360, alignment: .leading)
         .background(CicadaTheme.surface)
-    }
-
-    /// G243 — one machine-wide switch, off by default, beside the schedule; it holds an assertion only while a run
-    /// reads and changes nothing about what may run. Hidden until the reading options have loaded.
-    @ViewBuilder private var keepAwakeRow: some View {
-        if let options = sleepVM.runOptions {
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                Toggle(Copy.keepAwakeSwitch, isOn: Binding(
-                    get: { options.keepAwake },
-                    set: { on in sleepVM.bankTask { await sleepVM.updateRunOptions(.keepAwake(on)) } }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .font(CicadaTheme.font(size: 13, weight: .semibold))
-                Text(sleepVM.runOptionsWriteFailed ? Copy.keepAwakeWriteFailed : Copy.keepAwakeCaption)
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(sleepVM.runOptionsWriteFailed ? CicadaTheme.danger : CicadaTheme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Track I T5 — every sentence the intake prints, pure and locale-aware. The
 /// `+` sheet used to say "Imported N, skipped M" and drop G20's updated threads
@@ -90,6 +91,10 @@ enum IntakeSummary {
         }
         if p.counts.memories + p.counts.projects > 0 {
             parts.append("\(UsageFormat.count(p.counts.memories + p.counts.projects, locale: locale)) notes Claude kept")
+        }
+        if p.counts.artifacts > 0 {
+            let n = p.counts.artifacts
+            parts.append("\(UsageFormat.count(n, locale: locale)) \(n == 1 ? "artifact" : "artifacts") Claude made")
         }
         if p.counts.items > 0 { parts.append("\(UsageFormat.count(p.counts.items, locale: locale)) saved items") }
         if let range = rangeLine(from: p.dateFrom, to: p.dateTo, locale: locale) { parts.append(range) }

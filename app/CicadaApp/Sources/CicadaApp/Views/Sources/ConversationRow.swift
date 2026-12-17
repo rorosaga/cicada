@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One conversation row: title, harness badge, relative last-write time, a
 /// page count, and a named `Tag` per page that conversation touched. Reused

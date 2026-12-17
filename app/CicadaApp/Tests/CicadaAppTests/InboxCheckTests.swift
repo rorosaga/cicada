@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G61 S3 (shadow) — an agent's report on an inbox question decodes leniently, reads in words, and changes nothing.
 final class InboxCheckTests: XCTestCase {

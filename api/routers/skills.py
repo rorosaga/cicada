@@ -25,7 +25,8 @@ from starlette.concurrency import run_in_threadpool
 from api.config import Settings, get_settings
 from api.models.schemas import CamelModel
 from api.models.skill_schemas import RecommendedSkillsResponse
-from api.services import (skill_actions, skill_catalog, skill_inventory, skill_jobs, skill_sources, skill_store)
+from api.services import (skill_actions, skill_catalog, skill_inventory, skill_jobs, skill_pages, skill_sources,
+                          skill_store)
 
 router = APIRouter()
 
@@ -47,6 +48,18 @@ async def skills_page(settings: Settings = Depends(get_settings)) -> dict:
     payload = await skill_inventory.snapshot(bank=settings.memory_path)
     payload["jobs"] = skill_jobs.recent()
     return payload
+
+
+@router.post("/skills/pages")
+async def sync_pages(settings: Settings = Depends(get_settings)) -> dict:
+    """A page in the graph for every skill the person has (owner 2026-12-14: skills are pages like any other type),
+    in one commit. Idempotent: with every page there nothing is locked or written. Cicada's code writes them on the
+    person's Skills actions and when the app opens, never Sleep. ``busy`` means Sleep is writing: ask again later."""
+    snap = await skill_inventory.snapshot(bank=settings.memory_path, run_tools=False)
+    entries = skill_inventory.page_entries(snap, settings.memory_path)
+    result = await skill_pages.sync(settings.memory_path, entries)
+    return {"state": result.state, "created": list(result.created), "adopted": list(result.adopted),
+            "foreign": list(result.foreign)}
 
 
 class CheckBody(CamelModel):
@@ -168,6 +181,37 @@ async def refresh(name: str, body: NameBody | None = None) -> dict:
 async def remove(name: str) -> dict:
     try:
         return {"name": name, "removedFrom": await run_in_threadpool(skill_store.remove, name)}
+    except skill_store.StoreError as exc:
+        raise _refuse(exc) from None
+
+
+@router.get("/skills/{name}/text")
+async def text(name: str) -> dict:
+    """A skill's whole instructions, for the detail to render (the page's list carries only an excerpt)."""
+    try:
+        return {"name": name, "markdown": await run_in_threadpool(skill_store.skill_body, name)}
+    except skill_store.StoreError as exc:
+        raise HTTPException(404, detail=str(exc)) from None
+
+
+@router.post("/skills/{name}/archive")
+async def archive(name: str) -> dict:
+    """Take a skill out of every agent, every copy kept under ``$CICADA_HOME/skills-archive`` (owner 2026-12-01)."""
+    try:
+        return await run_in_threadpool(skill_store.archive, name)
+    except skill_store.StoreError as exc:
+        raise _refuse(exc) from None
+
+
+class RestoreBody(CamelModel):
+    id: str
+
+
+@router.post("/skills/archived/restore")
+async def restore(body: RestoreBody) -> dict:
+    """Put an archived skill back where every copy was. The id carries a slash (``<day>/<name>-<id>``): a body."""
+    try:
+        return await run_in_threadpool(skill_store.restore, body.id)
     except skill_store.StoreError as exc:
         raise _refuse(exc) from None
 

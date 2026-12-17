@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Network
 import dnssd
+import CicadaUI
 
 /// G132 ruling 51f, slice 1 — the app's side of the home-network door (network.md, "Discovery on the LAN"): Bonjour,
 /// the network hints and the Local Network ask. The backend is a launchd agent, so its own Bonjour would raise the

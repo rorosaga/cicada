@@ -18,6 +18,7 @@ inspector we ask people to turn off (`--inspect=false`); the person pastes it.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shlex
@@ -25,9 +26,10 @@ import shutil
 import socket
 import subprocess
 from dataclasses import dataclass, field, replace
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from api.remote import catalog
+from api.services import osproc
 
 TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -90,7 +92,8 @@ TUNNEL_BIN_DIRS: tuple[str, ...] = ("/opt/homebrew/bin", "/usr/local/bin", "~/bi
 
 
 def _is_executable(path: str) -> bool:
-    return os.path.isfile(path) and os.access(path, os.X_OK)
+    """A file this account may run; on Windows also ``path`` plus a ``PATHEXT`` ending (``ngrok.exe``)."""
+    return osproc.program(path) is not None
 
 
 def find_tool(name: str, *, which=shutil.which, exists=_is_executable) -> str | None:
@@ -101,7 +104,7 @@ def find_tool(name: str, *, which=shutil.which, exists=_is_executable) -> str | 
     for folder in TUNNEL_BIN_DIRS:
         candidate = os.path.join(os.path.expanduser(folder), name)
         if exists(candidate):
-            return candidate
+            return osproc.program(candidate) or candidate   # the file Windows runs: `ngrok.exe` for `ngrok` (G187)
     return None
 
 
@@ -237,6 +240,35 @@ class TailnetState:
     tailscale: str            # "missing" | "not-running" | "logged-out" | "stopped" | "running"
     dns_name: str | None = None
     version: str | None = None
+    #: The node's own capabilities, read the way the CLI's own check reads them (`funnel.go`, `verifyFunnelEnabled`):
+    #: ``https`` and ``funnel`` both granted. None when this client reports no capabilities at all.
+    funnel_allowed: bool | None = None
+    funnel_ports: tuple[int, ...] | None = None
+
+
+#: The capability that lists the public ports Funnel may use (`tailcfg.CapabilityFunnelPorts`), as ``<cap>?ports=a,b-c``.
+_FUNNEL_PORTS_CAP = "https://tailscale.com/cap/funnel-ports"
+
+
+def _funnel_caps(self_node: dict) -> tuple[bool | None, tuple[int, ...] | None]:
+    """Is Funnel allowed for this node, and on which ports? Read from ``Self.CapMap`` (else the older ``Capabilities``
+    list), never asked of the control server: the same two capabilities the CLI waits for before it opens anything."""
+    caps = self_node.get("CapMap")
+    names = list(caps) if isinstance(caps, dict) else [c for c in (self_node.get("Capabilities") or [])
+                                                        if isinstance(c, str)]
+    if not names:
+        return None, None
+    ports: set[int] = set()
+    for name in names:
+        if not str(name).startswith(_FUNNEL_PORTS_CAP + "?"):
+            continue
+        for part in parse_qs(urlparse(str(name)).query).get("ports", [""])[0].split(","):
+            low, _, high = part.strip().partition("-")
+            try:
+                ports.update(range(int(low), int(high or low) + 1))
+            except ValueError:
+                continue
+    return ("https" in names and "funnel" in names), (tuple(sorted(ports)) if ports else None)
 
 
 def tailnet_state(*, which=shutil.which, run=subprocess.run, exists=_is_executable) -> TailnetState:
@@ -260,8 +292,10 @@ def tailnet_state(*, which=shutil.which, run=subprocess.run, exists=_is_executab
         return TailnetState("stopped")
     if backend != "Running":
         return TailnetState("not-running")
-    name = str(_dict(_dict(status).get("Self")).get("DNSName") or "").rstrip(".")
-    return TailnetState("running", name or None, str(_dict(status).get("Version") or "") or None)
+    self_node = _dict(_dict(status).get("Self"))
+    name = str(self_node.get("DNSName") or "").rstrip(".")
+    allowed, ports = _funnel_caps(self_node)
+    return TailnetState("running", name or None, str(_dict(status).get("Version") or "") or None, allowed, ports)
 
 
 def guide(port: int, *, state: TailnetState | None = None, backend: TailnetBackend | None = None,
@@ -344,6 +378,18 @@ def self_check(url: str, *, version: str, bank_id: str | None, resolve=None, fet
     if data.get("version") != version or (bank_id and data.get("bankId") != bank_id):
         return done("other-cicada")
     return done(None)
+
+
+#: Pairing waits longer than the Devices page's check: a busy Cicada still answers, only later.
+PAIR_CHECK_TIMEOUT = 6.0
+
+
+def check_words(failed: str | None) -> str:
+    """Why an address is not offered to a new device, from :func:`self_check`'s step."""
+    return {"dns": "Its name was not found from this computer.",
+            "backend": "Tailscale answered there, but Cicada behind it did not.",
+            "not-cicada": "Something other than Cicada answers there.",
+            "other-cicada": "Another Cicada answers there."}.get(failed or "", "It did not answer from this computer.")
 
 
 # ── G212 amendment (owner 2026-10-29, "Yes, one click"): serve the backend to the tailnet from a click ─────────────
@@ -464,6 +510,9 @@ def run_serve(action: str, port: int, *, which=shutil.which, run=subprocess.run,
 #: the docs have always put it, 10000 only when the person's own mapping holds 443 (`headless.md` suggests one).
 FUNNEL_HTTPS_PORTS = (443, 10000)
 FUNNEL_TIMEOUT = 10.0
+#: With Funnel not yet allowed the CLI prints Tailscale's approve link at once and then waits for the approval: the
+#: link is what the click needs, so it is not kept waiting the full ten seconds for it.
+FUNNEL_APPROVE_TIMEOUT = 5.0
 FUNNEL_ACTIONS = ("on", "off")
 #: `--bg`, `--https` and `--set-path` on `tailscale funnel` arrived in 1.52; older spellings differ and are not guessed.
 FUNNEL_MIN_VERSION = (1, 52)
@@ -519,10 +568,27 @@ class FunnelState:
     stop_command: str | None = None
     mapped_url: str | None = None
     others: tuple[FunnelOther, ...] = ()
+    #: Does the tailnet let this node use Funnel yet? False: the click gets Tailscale's own approve link, once. None:
+    #: not known (no capabilities reported, or Tailscale not running).
+    allowed: bool | None = None
+    #: This machine's name already has a certificate in use (another HTTPS mapping on it, a tailnet-only one included),
+    #: so it is on the public certificate log already and turning Funnel on publishes nothing new.
+    name_public: bool = False
 
 
 def _configs(status: dict) -> list[dict]:
     return [status] + [v for v in _dict(status.get("Foreground")).values() if isinstance(v, dict)]
+
+
+def name_has_certificate(status: dict, dns_name: str | None) -> bool:
+    """Whether a mapping already serves HTTPS on this machine's own name: its certificate, and so the name, is then on
+    the public log already (the log is append-only, so a mapping turned off since still counts, but only one in place
+    now can be read)."""
+    name = str(dns_name or "").rstrip(".").lower()
+    if not name:
+        return False
+    return any(str(hostport).rpartition(":")[0].rstrip(".").lower() == name
+               for config in _configs(status) for hostport in _dict(config.get("Web")))
 
 
 def _hostport_port(hostport: str) -> str:
@@ -551,11 +617,34 @@ def port_accepts(port: int, *, timeout: float = 0.3) -> bool:
         try:
             with socket.create_connection((host, port), timeout=timeout):
                 return True
-        except (TimeoutError, ConnectionResetError, ConnectionAbortedError):
+        except TimeoutError:
+            # Windows answers a connect to a closed loopback port only after about 2 s of retries, so there a timeout
+            # is asked again of the port itself: can it be taken? (G187)
+            if os.name != "nt" or _bound_elsewhere(host, port):
+                return True
+        except (ConnectionResetError, ConnectionAbortedError):
             return True
         except OSError:
             continue
     return False
+
+
+def _bound_elsewhere(host: str, port: int) -> bool:
+    """Windows: does a program hold ``port`` on ``host``? An exclusive bind fails while any socket has it (a wildcard
+    bind too); an address this machine lacks (no ``::1``) holds nothing."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    try:
+        probe = socket.socket(family, socket.SOCK_STREAM)
+    except OSError:
+        return False
+    try:
+        probe.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR), 1)
+        probe.bind((host, port))
+        return False
+    except OSError as exc:
+        return getattr(exc, "winerror", None) in (10048, 10013) or exc.errno in (errno.EADDRINUSE, errno.EACCES)
+    finally:
+        probe.close()
 
 
 def _loopback_port(proxy: str) -> int | None:
@@ -676,7 +765,7 @@ def funnel_state(port: int, *, closed_ports: tuple[int, ...] = (), saved_url: st
         if _foreground_funnel(status, port):
             return FunnelState("terminal", _FUNNEL_WORDS["terminal"], mapped_url=url, others=others)
         return FunnelState("on", stop_command=funnel_stop_command(_https_port(url) or 443), mapped_url=url,
-                           others=others)
+                           others=others, allowed=True)
     free = next((p for p in FUNNEL_HTTPS_PORTS if not funnel_port_taken(status, p)), None)
     if free is None:
         return replace(_stopped_at("taken"), others=others)
@@ -684,7 +773,12 @@ def funnel_state(port: int, *, closed_ports: tuple[int, ...] = (), saved_url: st
         would_be = f"https://{state.dns_name}" + ("" if free == 443 else f":{free}")
         if saved_url.rstrip("/") != would_be:
             return replace(_stopped_at("address"), others=others)
-    return FunnelState("off", CERT_LOG_WORDS, command=funnel_command(free, port), others=others)
+    allowed = state.funnel_allowed
+    if allowed and state.funnel_ports is not None and free not in state.funnel_ports:
+        allowed = False
+    published = name_has_certificate(status, state.dns_name)
+    return FunnelState("off", None if published else CERT_LOG_WORDS, command=funnel_command(free, port), others=others,
+                       allowed=allowed, name_public=published)
 
 
 #: What the public address reaches when the listener is down, asked of the port (`port_accepts`), never assumed.
@@ -706,7 +800,8 @@ def funnel_wire(state: FunnelState, *, answers: bool | None = None, listener_up:
                    "Set, not answering yet. The first time can take up to 10 minutes.")
     return {"step": state.step, "message": message, "command": state.command, "stopCommand": state.stop_command,
             "url": state.mapped_url if state.step == "on" and answers is True else None, "answers": answers,
-            "otherProgram": other_program, "fixUrl": fix_url,
+            "otherProgram": other_program, "fixUrl": fix_url, "allowed": state.allowed,
+            "namePublic": state.name_public,
             "others": [{"url": o.url, "port": o.local_port, "message": o.message, "command": o.command, "kind": o.kind}
                        for o in state.others]}
 
@@ -788,8 +883,9 @@ def run_funnel(action: str, port: int, *, shown: str | None = None, listener_up:
         https_port = _https_port(before.mapped_url) or 443
         argv, command = funnel_stop_argv(tailscale, https_port), before.stop_command
     out, err, timed_out = "", "", False
+    timeout = FUNNEL_APPROVE_TIMEOUT if action == "on" and before.allowed is False else FUNNEL_TIMEOUT
     try:
-        done = run(argv, capture_output=True, text=True, timeout=FUNNEL_TIMEOUT, check=False, stdin=subprocess.DEVNULL)
+        done = run(argv, capture_output=True, text=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL)
         out, err = _text(done.stdout), _text(done.stderr)
     except subprocess.TimeoutExpired as exc:
         out, err, timed_out = _text(exc.stdout), _text(exc.stderr), True
@@ -806,5 +902,6 @@ def run_funnel(action: str, port: int, *, shown: str | None = None, listener_up:
         return {"ok": True, "message": None, "fixUrl": None, "ran": command, "state": after}
     message, fix = _funnel_failure(out, err, command)
     if timed_out and fix is None and message.startswith("Tailscale did not do it"):
-        message = f"Tailscale did not answer within 10 seconds. Run this in a terminal: {command}"
+        within = "10 seconds" if timeout == FUNNEL_TIMEOUT else "5 seconds"
+        message = f"Tailscale did not answer within {within}. Run this in a terminal: {command}"
     return {"ok": False, "message": message, "fixUrl": fix, "ran": command, "state": after}

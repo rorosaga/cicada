@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 
 import pytest
 
@@ -70,37 +69,31 @@ def test_stage_5s_bank_wide_steps_run_off_the_event_loop(tmp_path, monkeypatch):
 
 
 def test_the_loop_answers_while_stage_5_writes(tmp_path, monkeypatch):
-    """The symptom itself: a slow Stage 5 step no longer stalls everything else the loop serves."""
+    """The symptom itself: a slow Stage 5 step no longer stalls everything else the loop serves. The step is held
+    until the loop runs a callback for it, which it can only do if the step is not on the loop. No wall-clock budget:
+    a measured stall also counted the machine's own load, and failed a full run."""
     memory = seed_bank(tmp_path, episode_ids(2))
     install(monkeypatch)
     from api.services import hub_builder
 
     real = hub_builder.regenerate_hubs_and_index
+    loop: list[asyncio.AbstractEventLoop] = []
+    answered: list[bool] = []
 
-    def slow_hubs(*a, **kw):
-        time.sleep(0.6)   # stands in for a whole-bank read on a large bank
+    def held_hubs(*a, **kw):
+        beat = threading.Event()
+        loop[0].call_soon_threadsafe(beat.set)
+        answered.append(beat.wait(30))      # only a failing run waits this out
         return real(*a, **kw)
 
-    monkeypatch.setattr(hub_builder, "regenerate_hubs_and_index", slow_hubs)
-    worst = [0.0]
-    done = asyncio.Event()
-
-    async def heartbeat():
-        while not done.is_set():
-            t0 = time.monotonic()
-            await asyncio.sleep(0.02)
-            worst[0] = max(worst[0], time.monotonic() - t0 - 0.02)
+    monkeypatch.setattr(hub_builder, "regenerate_hubs_and_index", held_hubs)
 
     async def go():
-        beat = asyncio.create_task(heartbeat())
-        try:
-            await sleep_cycle.run(settings(memory), "sleep_beat", user_triggered=True, drain=True)
-        finally:
-            done.set()
-            await beat
+        loop.append(asyncio.get_running_loop())
+        await sleep_cycle.run(settings(memory), "sleep_beat", user_triggered=True, drain=True)
 
     asyncio.run(go())
-    assert worst[0] < 0.4, f"the event loop stalled {worst[0]:.2f}s"
+    assert answered and all(answered), "the event loop could not answer while Stage 5 wrote"
 
 
 def test_name_tokens_is_memoised_and_immutable():

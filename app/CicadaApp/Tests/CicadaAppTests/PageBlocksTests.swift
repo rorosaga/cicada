@@ -42,8 +42,8 @@ final class PageBlocksTests: XCTestCase {
         XCTAssertEqual(b.ongoing.map(\.claimId), ["c-planned", "c-ongoing"])
         XCTAssertEqual(b.ongoingTotal, 2)
         XCTAssertEqual(b.looks.first?.palette, ["#112233", "#F4F1EA"])
-        XCTAssertEqual(b.sources?.total, 4)
-        XCTAssertEqual(Set(b.sources?.items?.map(\.state) ?? []), ["unchecked", "proposed", "checked", "stale"])
+        XCTAssertEqual(b.sources?.total, 3)   // ruling 90: a held link is never sent as a row
+        XCTAssertEqual(Set(b.sources?.items?.map(\.state) ?? []), ["unchecked", "checked", "stale"])
         XCTAssertEqual(b.history?.bySleep, 2)
         XCTAssertEqual(b.history?.contributors?.first?.author, "claude-haiku-4-5")
         // Ruling 48 (16) — the article's markers, numbered sources and References' counts.
@@ -53,6 +53,10 @@ final class PageBlocksTests: XCTestCase {
         XCTAssertEqual(c.refs.first?.title, "Studio plan")
         XCTAssertEqual(c.refs[1].correspondent, "Bob Example")
         XCTAssertEqual([c.total, c.conversations, c.web, c.pages], [3, 2, 1, 0])
+        // blocks-7 (owner 2026-11-23): every reference's mark rides, so a passage's cluster never needs a References line.
+        XCTAssertEqual(c.markKeys, ["claude-code", "messages", "web"])
+        XCTAssertEqual(c.refMarks, [0, 1, 2])
+        XCTAssertEqual((1...3).map { c.markKey(forRef: $0) }, ["claude-code", "messages", "web"])
         XCTAssertTrue(c.beliefs.isEmpty)
     }
 

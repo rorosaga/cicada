@@ -12,27 +12,32 @@ and the G149 recall hooks' read,
 """
 
 import asyncio
+import contextlib
+import dataclasses
 import os
+import re
 import secrets as _secrets_mod
 import time
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from loguru import logger
 from pydantic import BaseModel, Field, model_validator
 
 from api.config import Settings, get_settings
 from api.services import (
     agent_memory_notes, awake_read, bank_registry, continuity_sessions, demo_guard, episode_ids, harness_integrations,
-    hook_recall, write_admission,
+    hook_recall, search_index, write_admission,
 )
 from api.services.telegram_capture import (
     TELEGRAM_WEBHOOK_SECRET_ENV,
     ensure_webhook_secret,
     ingest_telegram_update,
 )
-from api.services import turn_capture as turn_capture_mod
+from api.services import turn_capture as turn_capture_mod, private_store
 from api.services.transcript_capture import capture_posted, capture_transcript
+from api.services import reminder_hook
+from api.services import sensitive_titles
 
 router = APIRouter()
 
@@ -135,12 +140,12 @@ async def capture_telegram(
             if provisioned:
                 logger.info(
                     f"Auto-provisioned {TELEGRAM_WEBHOOK_SECRET_ENV} and registered it with "
-                    "Telegram's setWebhook — every request from here on is verified."
+                    "Telegram's setWebhook: every request from here on is verified."
                 )
             else:
                 logger.warning(
                     f"POST /capture/telegram has no {TELEGRAM_WEBHOOK_SECRET_ENV} configured, "
-                    f"and auto-provisioning it failed ({detail}) — any caller who can reach "
+                    f"and auto-provisioning it failed ({detail}): any caller who can reach "
                     "this URL can write to memory until a secret_token is registered."
                 )
 
@@ -209,9 +214,10 @@ def _after_write(memory_path, target, req, settings):
     for one that answered ``accepted``: name a demo redirect in the log and queue the awake read."""
     def landed(result) -> None:
         if target is not None and target.redirected_from:
-            logger.info(f"capture: the demo bank is open — saved the {req.harness} session into '{target.name}'")
+            logger.info(f"capture: the demo bank is open: saved the {req.harness} session into '{target.name}'")
         awake_read.after_capture(memory_path, result.episode_id, status=result.status, settings=settings,
                                  hook_event=req.hook_event)
+        awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251
     return landed
 
 
@@ -232,7 +238,7 @@ class TranscriptCaptureRequest(BaseModel):
     Snake_case on purpose: the sender is a stdlib
     script, not the app."""
 
-    harness: Literal["claude-code", "codex"]
+    harness: Literal["claude-code", "codex", "antigravity"]
     session_id: str
     transcript_path: str
     cwd: str | None = None
@@ -247,6 +253,38 @@ class TranscriptCaptureRequest(BaseModel):
     # G228, additive: the app that launched the harness (T3 Code), read by the hook from its own ancestors. Free text
     # on the wire — an unknown value is dropped by the writer, never a refused capture.
     host: str | None = Field(default=None, max_length=32)
+
+
+def transcript_job(req: "TranscriptCaptureRequest", settings: Settings):
+    """The one writer of a ``/capture/transcript`` request, as ``(target, memory_path, work, landed)``: the bank a capture
+    goes to now (the demo is never one, R-CS12), the blocking write (``work()`` returns a ``CaptureResult``) and the step
+    after a write that was not refused (``landed(result)``). The route runs it behind :func:`answer_within`; the
+    backend's own spool drain (``local_spool``) runs it in a worker thread, so a session the hook kept while this backend
+    was away is written by the same function the live request is, not a second way to open a transcript."""
+    target = bank_registry.capture_bank(settings.memory_root)
+    # No real bank to fall back to: the service is handed the demo path and
+    # refuses it unread, so the refusal lands in the ledger like any other.
+    memory_path = target.path if target is not None else settings.memory_path
+
+    def _capture():
+        return capture_transcript(
+            memory_path,
+            harness=req.harness,
+            session_id=req.session_id,
+            transcript_path=req.transcript_path,
+            cwd=req.cwd,
+            keep_assistant=settings.capture_assistant_replies,
+            bank=memory_path.name,
+            effort=req.effort,
+            hook_event=req.hook_event,
+            workspace=req.workspace,
+            host=req.host,
+            # G110: the continuity registry's every-bank guard needs the root and
+            # every configured bank — resolved once, off the event loop.
+            bank_paths=continuity_sessions.bank_paths_for(settings.memory_root),
+        )
+
+    return target, memory_path, _capture, _after_write(memory_path, target, req, settings)
 
 
 @router.post("/capture/transcript")
@@ -274,29 +312,7 @@ async def capture_transcript_endpoint(
     bank to choose, ``409`` and nothing is read. Every Stop re-captures the
     whole session, so the first reply after switching back saves it in full.
     """
-    target = bank_registry.capture_bank(settings.memory_root)
-    # No real bank to fall back to: the service is handed the demo path and
-    # refuses it unread, so the refusal lands in the ledger like any other.
-    memory_path = target.path if target is not None else settings.memory_path
-    def _capture():
-        return capture_transcript(
-            memory_path,
-            harness=req.harness,
-            session_id=req.session_id,
-            transcript_path=req.transcript_path,
-            cwd=req.cwd,
-            keep_assistant=settings.capture_assistant_replies,
-            bank=memory_path.name,
-            effort=req.effort,
-            hook_event=req.hook_event,
-            workspace=req.workspace,
-            host=req.host,
-            # G110: the continuity registry's every-bank guard needs the root and
-            # every configured bank — resolved once, off the event loop.
-            bank_paths=continuity_sessions.bank_paths_for(settings.memory_root),
-        )
-
-    _landed = _after_write(memory_path, target, req, settings)
+    target, memory_path, _capture, _landed = transcript_job(req, settings)
     result = await answer_within(_capture, _landed)
     if result is None:
         return accepted(bank=target.name if target is not None else None,
@@ -321,7 +337,7 @@ class SessionCaptureRequest(BaseModel):
     """A harness session read on the machine where it lives, by Cicada's own extractor (G181 phase 2, owner ruling
     2): what the extractor kept, never a path. Snake_case: the sender is the Stop hook."""
 
-    harness: Literal["claude-code", "codex"]
+    harness: Literal["claude-code", "codex", "antigravity"]
     session_id: str = Field(..., min_length=1, max_length=200)
     conversation: dict
     transcript_bytes: int = Field(..., ge=0)
@@ -340,6 +356,9 @@ class SessionCaptureRequest(BaseModel):
     bank_id: str | None = Field(None, max_length=128)
     #: G228, additive: the app that launched the harness on the client (an unknown value is dropped).
     host: str | None = Field(None, max_length=32)
+    #: B3, additive: what else this device still holds and has not sent (``{waiting, held, rejected}``, counts only),
+    #: said with every post it makes so the home can tell a quiet machine from one that cannot reach it.
+    unsent: dict | None = None
 
 
 def _filed_in(settings: Settings, target, claimed: str | None) -> str | None:
@@ -369,6 +388,13 @@ async def capture_session_endpoint(req: SessionCaptureRequest, request: Request,
     filed = _filed_in(settings, target, req.bank_id)
     memory_path = target.path if target is not None else settings.memory_path
     device = getattr(request.state, "device", None)
+    if device is not None and req.unsent is not None:
+        from api.services import device_unsent
+
+        try:
+            await asyncio.to_thread(device_unsent.record, device.id, req.unsent)
+        except Exception as exc:  # noqa: BLE001 — a count is never worth a refused capture
+            logger.info(f"capture: unsent counts not kept ({type(exc).__name__})")
 
     def _capture():
         return capture_posted(
@@ -456,9 +482,10 @@ async def capture_turn_endpoint(req: TurnCaptureRequest, request: Request,
             raise HTTPException(status_code=409, detail=demo_guard.HOOK_REFUSAL)
         raise HTTPException(status_code=400, detail=result.reason)
     if target.redirected_from:
-        logger.info(f"capture: the demo bank is open — saved the {req.harness} turn into '{target.name}'")
+        logger.info(f"capture: the demo bank is open: saved the {req.harness} turn into '{target.name}'")
     awake_read.after_capture(memory_path, result.episode_id, status=result.status, settings=settings,
                              hook_event=req.hook_event)
+    awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251
     return {"status": result.status, "episodeId": result.episode_id, "turnsUser": result.turns_user,
             "turnsAssistant": result.turns_assistant, "bank": target.name, "bankId": filed,
             "redirectedFrom": target.redirected_from}
@@ -502,33 +529,123 @@ async def hook_context_endpoint(req: HookContextRequest, settings: Settings = De
     ``refuse_capture_into_demo``: it writes nothing, and it reads the bank a
     capture would write into (``bank_registry.capture_bank``), the real bank
     left most recently while the demo is open, nothing when there is none
-    (R-H16). The work runs off the event loop under a hard budget, 300 ms for a
+    (R-H16). One write rides it (G272): a "remind me" the person typed is filed
+    by a no-model rule into that same capture bank after the note is built,
+    and committed after the answer (``reminder_hook``). The work runs off the event loop under a hard budget, 300 ms for a
     prompt and 800 ms for the primer; past it the answer is ``timeout`` with no
     note (R-H6). The session's window is updated only when an answer actually
     came back (R-H7). Nothing here logs the prompt: a failure is logged by its
-    class name alone (K9, R-H10)."""
+    class name alone (K9, R-H10).
+
+    A hook on this machine asks the backend's own recall process first (``hook_server``, its own interpreter and event
+    loop, so the app's polling and the captures never eat the budget); this route is the door it falls back to, and the
+    one a hook on another machine uses."""
+    return await hook_context_answer(req, settings.memory_root)
+
+
+async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_catch_up: bool = False) -> dict:
+    """The body of ``POST /capture/hook-context``, shared by the backend's route and the recall process
+    (``api.hook_server``). ``defer_catch_up``: a stale index is caught up only after the answer is built, never beside
+    it (the recall process, whose one job is this answer)."""
     started = time.perf_counter()
     arrived = episode_ids.utc_now_iso()   # G110: the event's own time, before any work
     source = req.source if isinstance(req.source, str) and req.source in hook_recall.SESSION_SOURCES else None
     budget = hook_recall.PRIMER_BUDGET_S if req.event == "session_start" else hook_recall.PROMPT_BUDGET_S
-    deadline = time.monotonic() + budget
+    # The note aims a little before the wait gives up: its answer still has to come back from the thread to this loop.
+    deadline = time.monotonic() + budget - hook_recall.HANDOFF_S
     bank = None
+    deferred: list = []
+    ready = hook_recall.Ready()
+    sent = False
     try:
-        result, bank = await asyncio.wait_for(asyncio.to_thread(
-            hook_recall.respond, settings.memory_root, event=req.event, harness=req.harness,
-            session_id=req.session_id, prompt=req.prompt or "", deadline=deadline, cwd=req.cwd, source=source,
-            start=arrived, workspace=req.workspace), timeout=budget)
-        if req.event == "user_prompt_submit":
-            hook_recall.RECENT.remember(req.session_id, result.injected)
+        with (search_index.deferring_catch_up() if defer_catch_up else contextlib.nullcontext([])) as deferred:
+            result, bank = await asyncio.wait_for(asyncio.to_thread(
+                hook_recall.respond, memory_root, event=req.event, harness=req.harness,
+                session_id=req.session_id, prompt=req.prompt or "", deadline=deadline, cwd=req.cwd, source=source,
+                start=arrived, workspace=req.workspace, ready=ready), timeout=budget)
+        sent = True
     except TimeoutError:
-        result = hook_recall.Injection.none("timeout")
+        # The budget ran out: the part of the note already whole goes out (its pages, or a session's primer), else nothing.
+        held = ready.note
+        result, bank = (held, ready.bank) if held is not None else (hook_recall.Injection.none("timeout"), bank)
+        if ready.registry is not None:
+            result = dataclasses.replace(result, registry=ready.registry)
+        sent = held is not None
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message or a traceback
         logger.warning(f"hook-context: failed ({type(exc).__name__})")
         result = hook_recall.Injection.none("error")
+    if sent and req.event == "user_prompt_submit":
+        hook_recall.RECENT.remember(req.session_id, result.injected)
+        # Ruling 86 (f): a question counts as carried only once the note reached the session, within the budget.
+        hook_recall.ASKED.remember(req.session_id, result.inbox_id)
+        if result.rule:
+            hook_recall.RULES_TOLD.remember(req.session_id, result.rule)
     latency_ms = int((time.perf_counter() - started) * 1000)
-    hook_recall.record(req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank)
-    return {"additionalContext": result.text, "injected": list(result.injected),
+    hook_recall.record(req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank,
+                       ready=ready)
+    if bank and result.injected:
+        # The Writer shadow (`lazy_articles`): a page the hook put in a prompt, its own column (ids only).
+        from api.services import lazy_articles
+
+        await asyncio.to_thread(lazy_articles.note_hook, bank_registry.bank_dir(memory_root, bank),
+                                list(result.injected))
+    note = result.text
+    if req.event == "user_prompt_submit" and reminder_hook.maybe_ask(req.prompt or ""):
+        # G272: the person's "remind me" in the message they typed, filed by the rule with no model; the note says it
+        # back so the agent can. Its commit runs after the answer, never inside the budget.
+        filed = await asyncio.to_thread(reminder_hook.file_from_prompt, memory_root, req.prompt or "",
+                                        harness=req.harness, session_id=req.session_id)
+        if filed is not None:
+            note = f"{note}\n\n{filed.note}" if note else filed.note
+            asyncio.get_running_loop().run_in_executor(None, reminder_hook.commit, filed)
+    if req.event == "user_prompt_submit" and sent:
+        # Ruling 108 (3), amended 2026-12-15: a reminder made in this harness that is due and not marked done gets one
+        # line, once per occurrence, so the agent can log it when the person says they did it. Never an alert.
+        due = await asyncio.to_thread(reminder_hook.due_line, memory_root, req.prompt or "", harness=req.harness,
+                                      session_id=req.session_id)
+        if due:
+            note = f"{note}\n\n{due}" if note else due
+    if deferred:
+        # After the answer is built: a walk that late can only slow the next message if it comes within ~0.2 s.
+        asyncio.get_running_loop().call_soon(search_index.catch_up, list(deferred))
+    return {"additionalContext": note, "injected": list(result.injected),
             "reason": result.reason, "latencyMs": latency_ms, "shown": hook_recall.shown_line(result)}
+
+
+class HookEmbedRequest(BaseModel):
+    model: str = Field(..., min_length=1, max_length=200)
+    texts: list[str] = Field(..., min_length=1, max_length=64)
+    is_query: bool = False
+
+
+@router.post("/capture/hook-embed")
+async def hook_embed_endpoint(req: HookEmbedRequest, authorization: str | None = Header(None)):
+    """The recall process's meaning (``api.hook_server``): vectors for a prompt (R-H4's page order, the topic leg,
+    ruling 86 (d)'s questions) or for the open questions it keeps, from the search model this backend already holds.
+    Never a model load and never a hosted embedding API (``providers.warm_local_embed_fn``): ``vectors: null`` then, and
+    the recall process keeps its word order. The backend's own token only; the texts are never logged or kept."""
+    import hmac
+
+    import numpy as np
+
+    from api.services import auth, providers
+
+    if auth.auth_enabled() and not hmac.compare_digest(auth.credential(authorization), auth.get_token()):
+        raise HTTPException(status_code=403, detail="The backend's own token only.")
+    texts = [str(t)[:2000] for t in req.texts]
+
+    def work():
+        embed = providers.warm_local_embed_fn(req.model)
+        if embed is None:
+            return None
+        return np.asarray(embed(texts, is_query=req.is_query), dtype=np.float32).tolist()
+
+    try:
+        vectors = await asyncio.to_thread(work)
+    except Exception as exc:  # noqa: BLE001 — K9: the class only; the caller keeps its word order
+        logger.warning(f"hook-embed: failed ({type(exc).__name__})")
+        vectors = None
+    return {"vectors": vectors}
 
 
 # ── Ruling 43 (owner 2026-10-27): an agent's own memory notes ──────────────────────────────────────────────────────
@@ -598,6 +715,61 @@ async def capture_agent_memory(req: AgentMemoryRequest, request: Request, settin
     return {"status": "ok", "bank": memory_path.name, **report}
 
 
+class SourceEditRequest(BaseModel):
+    """G244 (ruling 76): an agent edited a file of a watched folder. What the agent's own process observed — the folder it
+    matched (``GET /sources/folders``), the file's relative path, the sha256 of the bytes it left, who it is — never the
+    file's words, and a path the backend never opens. Snake_case: the sender is a stdlib hook (or ``cicada source-edit``).
+    Every value is checked by ``source_edits.clean``; a bad one is a ``refused`` answer with an enum reason, not a 422."""
+
+    folder_id: str = Field(..., max_length=128)
+    relpath: str = Field(..., max_length=1024)
+    sha256: str = Field(..., max_length=128)
+    harness: str = Field(..., max_length=64)
+    session_id: str | None = Field(None, max_length=256)
+    #: The harness's own transcript for this session, to read the model and effort of its last turn from — only one
+    #: ``transcript_capture.validate_transcript_path`` accepts is opened; any other is ignored, never an error.
+    transcript_path: str | None = Field(None, max_length=4096)
+    #: The tool that made the edit (``Edit``, ``Write``, ``cli``): a short label, dropped when it is not one.
+    tool: str | None = Field(None, max_length=64)
+    #: When the edit was made (UTC ISO); absent, unreadable or in the future is now.
+    at: str | None = Field(None, max_length=64)
+
+
+@router.post("/capture/source-edit", dependencies=[Depends(refuse_capture_into_demo)])
+@write_admission.route()   # held, never refused: a record is a few labels, the attach is frontmatter only
+async def capture_source_edit(req: SourceEditRequest, settings: Settings = Depends(get_settings)):
+    """G244 (ruling 76): record that an agent edited a source file, so the words it changed are marked as its
+    contribution — its harness, model and effort, session and time — instead of reading as the recorder's.
+
+    Matched by content, in either order (`source_edits`): the folder's episodes that already hold ``sha256`` carry the
+    contribution at once, in one commit under the agent as ``Cicada-Author`` and its session as ``Cicada-Session`` (a split
+    note's untouched sections excepted); otherwise the record waits seven days for the sync that stages those bytes.
+
+    ``200`` always, with ``{"status": "attached" | "held" | "refused", "episodes": [ids], "reason"?}``; ``reason`` is an
+    enum (``unknown_folder``, ``bad_sha``, ``bad_harness``, ``bad_session``, ``bad_relpath``, ``replica``; ``no_change``
+    on an ``attached`` that had no word to mark). 409 while a demo bank is open. The backend never opens ``relpath``."""
+    from api.services import folder_source, runtime_layout, source_edits
+
+    memory_path = settings.memory_path
+    if runtime_layout.is_replica():
+        return {"status": "refused", "episodes": [], "reason": "replica"}
+    try:
+        edit = source_edits.clean(memory_path, folder_id=req.folder_id, relpath=req.relpath, sha256=req.sha256,
+                                  harness=req.harness, session_id=req.session_id, tool=req.tool, at=req.at)
+    except source_edits.Refused as refusal:
+        logger.info(f"capture: a source edit was refused: {refusal.reason}")
+        return {"status": "refused", "episodes": [], "reason": refusal.reason}
+    out = await asyncio.to_thread(source_edits.receive, memory_path, edit, req.transcript_path)
+    if out.paths:
+        await folder_source.commit_paths_for(memory_path, out.paths, subject="Agent edit of a source",
+                                             trigger="folder/source-edit", author=edit.harness, session=edit.session)
+    logger.info(f"capture: a source edit by {edit.harness} {out.status} ({len(out.episodes)} episode(s))")
+    body = {"status": out.status, "episodes": out.episodes}
+    if out.reason:
+        body["reason"] = out.reason
+    return body
+
+
 # ── G212 (owner 2026-10-22): a paired phone's captures ─────────────────────────────────────────────────────────────
 # A phone paired as `capture` (`device_tokens.KINDS`) reaches only `/sources/save` (a link and its note), the note and
 # file routes below, and its own recent captures (`auth.CAPTURE_ROUTES`). The writes take any token; the list is a
@@ -620,6 +792,10 @@ class NoteCaptureRequest(BaseModel):
     #: is ever sent); recorded as ``note_kind: voice`` so a reader knows the words are a transcript. ``text`` (the
     #: default) records nothing, so a typed note's episode is unchanged.
     kind: Literal["text", "voice"] = "text"
+    #: When a paired phone wrote the note (aware ISO): its outbox may hold the note for days, and "decay counts from when
+    #: it was said". Bounded by ``saved_at.capture_instant``: a time that is naive, in the future or before the phone was
+    #: paired is ignored and the arrival time stands. An older Mac ignores the field.
+    at: str | None = Field(None, max_length=64)
 
 
 @router.post("/capture/note", dependencies=[Depends(refuse_capture_into_demo)])
@@ -633,7 +809,7 @@ async def capture_note(req: NoteCaptureRequest, request: Request, settings: Sett
     from datetime import datetime, timezone
     from pathlib import Path
 
-    from api.services import episode_staging, idempotency, when as when_mod
+    from api.services import episode_staging, idempotency, saved_at, when as when_mod
 
     if not req.text.strip():
         raise HTTPException(status_code=400, detail="The note is empty.")
@@ -646,6 +822,9 @@ async def capture_note(req: NoteCaptureRequest, request: Request, settings: Sett
 
     async def work():
         now = datetime.now(timezone.utc)
+        said = saved_at.capture_instant(req.at, not_before=getattr(device, "created_at", None), now=now)
+        if said:   # the phone's own time: the turn, the timestamp and the id day all say when it was said
+            now = datetime.fromisoformat(said)
         instant = when_mod.utc_z(now)
         origin = "phone" if device is not None and device.kind == "capture" else "note"
         draft = episode_staging.EpisodeDraft(
@@ -654,7 +833,7 @@ async def capture_note(req: NoteCaptureRequest, request: Request, settings: Sett
             turns=[episode_staging.Turn(text=req.text, speaker="user", ts=instant)], writer="note",
             extra={"note_kind": "voice"} if req.kind == "voice" else {})
         result = await asyncio.to_thread(
-            lambda: episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name))
+            lambda: episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name))
         status = "created" if result.created else ("updated" if result.updated else "unchanged")
         return 200, {"status": status, "episodeId": result.episode_ids.get(draft.source_id)}
 
@@ -669,6 +848,10 @@ async def capture_file(
     caption: str | None = Form(None, max_length=16_000),
     title: str | None = Form(None, max_length=200),
     id: str | None = Form(None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$"),
+    why: str | None = Form(None, max_length=4_000),
+    text: str | None = Form(None, max_length=64_000),
+    text_by: str | None = Form(None, max_length=40),
+    preview: UploadFile | None = File(None),
     settings: Settings = Depends(get_settings),
 ):
     """A photo (JPEG, PNG, HEIC), a PDF or a plain-text file the person shared from another of their devices, with an
@@ -680,12 +863,18 @@ async def capture_file(
     Sleep). The type is read from the bytes, never the client's word (415 otherwise); past 25 MB is 413. Capture
     (Awake): no Sleep gate, no model reads the file. ``device`` stamped; ``origin: phone`` from a capture-only phone,
     ``device-file`` from any other token. Identity: ``id``, else the ``Idempotency-Key``, else the file's own bytes
-    (the same file twice is kept once); ``Idempotency-Key`` makes a resend the first answer."""
+    (the same file twice is kept once); ``Idempotency-Key`` makes a resend the first answer.
+
+    **A picture is a save** (owner 2026-12-01, ``saved_images``): its episode is a saved item's (``origin:
+    saved-image``), read by Sleep like every save. A picture may also carry ``why`` (JSON ``{reasons?, text?, at?}``,
+    the link save's reason), ``text`` (the words the phone read from it on the device; the picture's words, never the
+    person's), ``text_by`` (who read them, a short key) and ``preview`` (a JPEG the phone made, kept beside the bytes
+    outside every bank). A PDF or a text file is as before."""
     import hashlib
     from datetime import datetime, timezone
     from pathlib import Path
 
-    from api.services import capture_files, episode_staging, idempotency, when as when_mod
+    from api.services import capture_files, episode_staging, idempotency, saved_images, when as when_mod
 
     data = await file.read(capture_files.MAX_BYTES + 1)
     try:
@@ -693,6 +882,16 @@ async def capture_file(
     except capture_files.Refused as refused:
         raise HTTPException(status_code=refused.status, detail=str(refused)) from None
     name = capture_files.clean_name(file.filename, accepted)
+    picture = accepted.kind == "image"
+    reason = picture_words = preview_bytes = None
+    if picture:
+        try:
+            reason = saved_images.parse_why(Path(settings.memory_path), why)
+            preview_bytes = saved_images.accept_preview(
+                await preview.read(saved_images.PREVIEW_MAX_BYTES + 1) if preview is not None else None)
+        except saved_images.PictureRefused as refused:
+            raise HTTPException(status_code=refused.status, detail=str(refused)) from None
+        picture_words = saved_images.clean_text(text)
     device = getattr(request.state, "device", None)
     who = device.id if device is not None else "server"
     key = idempotency.clean_key(request.headers.get(idempotency.HEADER))
@@ -704,6 +903,8 @@ async def capture_file(
         now = datetime.now(timezone.utc)
         instant = when_mod.utc_z(now)
         origin = "phone" if device is not None and device.kind == "capture" else "device-file"
+        if picture:
+            return await _save_picture(origin, now, instant)
         texts = capture_files.turn_texts(accepted, name, caption)
         attachment = {"kind": accepted.kind, "name": name, "size": accepted.size, "mime": accepted.mime}
         turns = [episode_staging.Turn(text=texts[0], speaker="user", ts=instant, extras={"attachments": [attachment]})]
@@ -715,15 +916,72 @@ async def capture_file(
 
         def write():
             capture_files.keep(memory_path, data, accepted)   # the bytes first: an episode never names a missing file
-            return episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name)
+            return episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name)
 
         result = await asyncio.to_thread(write)
         status = "created" if result.created else ("updated" if result.updated else "unchanged")
         return 200, {"status": status, "episodeId": result.episode_ids.get(draft.source_id),
                      "file": {"kind": file_record["kind"], "size": accepted.size, "sha256": accepted.sha256}}
 
+    async def _save_picture(origin: str, now, instant: str):
+        from api.services import saved_why
+
+        via = saved_why.VIA_PHONE if origin == "phone" else None
+        day = now.date().isoformat()
+        heading = (title or "").strip() or saved_images.default_title(accepted)
+        draft = episode_staging.EpisodeDraft(
+            title=heading, source_id=f"file:{who}:{ident}", timestamp=instant, original_date=day,
+            source=origin, origin=saved_images.ORIGIN, writer=saved_images.WRITER, save_entry="waiting",
+            body=saved_images.body(title=heading, name=name, saved_day=day, why=reason, said_at=instant,
+                                   caption=caption, text=picture_words or ""),
+            extra=saved_images.frontmatter(accepted=accepted, name=name, saved_day=day, why=reason, said_at=instant,
+                                           via=via, caption=caption, text=picture_words or "",
+                                           text_by=saved_images.text_reader(text_by),
+                                           preview=preview_bytes is not None))
+
+        def write():
+            capture_files.keep(memory_path, data, accepted)   # the bytes first: an episode never names a missing file
+            if preview_bytes is not None:
+                saved_images.keep_preview(memory_path, accepted.sha256, preview_bytes)
+            return episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name)
+
+        result = await asyncio.to_thread(write)
+        status = "created" if result.created else ("updated" if result.updated else "unchanged")
+        from api.services import image_index
+
+        image_index.start_refresh(memory_path, delay_s=image_index.SETTLE_S)   # found by meaning soon, never now
+        return 200, {"status": status, "episodeId": result.episode_ids.get(draft.source_id),
+                     "file": {"kind": file_record["kind"], "size": accepted.size, "sha256": accepted.sha256},
+                     "message": "Saved for the next Sleep" if status != "unchanged" else "Already saved"}
+
     _, body, _ = await idempotency.run_once(idempotency.scope_of(request), "/capture/file", key, work)
     return body
+
+
+@router.get("/capture/pictures/{episode_id}")
+async def saved_picture(episode_id: str, full: bool = Query(False), settings: Settings = Depends(get_settings)):
+    """A saved picture for the app to draw (``saved_images``): its preview, else the picture as sent; ``full`` asks for
+    the picture as sent. Read from the episode's own record (a hash and a type, never a path a request names), served
+    from the store outside every bank. 404 when the episode is no saved picture or its bytes are not on this Mac."""
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse
+
+    from api.services import bank_index, saved_images
+
+    if not episode_ids.EPISODE_STEM_RE.fullmatch(episode_id or ""):
+        raise HTTPException(status_code=404, detail="No such picture")
+    memory_path = Path(settings.memory_path)
+    entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
+    fm = dict(entry.frontmatter or {}) if entry is not None else {}
+    if not saved_images.is_saved_image(fm):
+        raise HTTPException(status_code=404, detail="No such picture")
+    path = (None if full else saved_images.stored_preview(memory_path, fm)) or saved_images.stored_original(memory_path, fm)
+    if path is None:
+        raise HTTPException(status_code=404, detail="This picture is not on this Mac")
+    mime = "image/jpeg" if path.name.endswith(saved_images.PREVIEW_EXT) else str((fm.get("file") or {}).get("mime") or "")
+    return FileResponse(path, media_type=mime or "application/octet-stream",
+                        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @router.get("/capture/mine")
@@ -738,10 +996,10 @@ async def my_captures(request: Request, settings: Settings = Depends(get_setting
     device = getattr(request.state, "device", None)
     if device is None:
         raise HTTPException(status_code=400, detail="Only a device's own token has captures to list.")
-    episodes_dir = Path(settings.memory_path) / "episodes"
+    episodes_dir = private_store.folder(settings.memory_path)
 
     def scan() -> list[dict]:
-        files = sorted(episodes_dir.glob("ep_*.md"), key=lambda p: p.name, reverse=True)[:MINE_SCAN]
+        files = sorted(private_store.paths(episodes_dir, "ep_*.md"), key=lambda p: p.name, reverse=True)[:MINE_SCAN]
         mine: list[dict] = []
         for path in files:
             try:
@@ -750,7 +1008,7 @@ async def my_captures(request: Request, settings: Settings = Depends(get_setting
                 continue
             if fm.get("device") != device.id:
                 continue
-            mine.append({"id": fm.get("id") or path.stem, "title": fm.get("title"),
+            mine.append({"id": fm.get("id") or path.stem, "title": sensitive_titles.title_shown(fm.get("title"), fm),
                          "timestamp": str(fm.get("timestamp") or ""), "processed": bool(fm.get("processed")),
                          "url": fm.get("url") or fm.get("source_url")})
             if len(mine) >= MINE_LIMIT:
@@ -759,6 +1017,268 @@ async def my_captures(request: Request, settings: Settings = Depends(get_setting
         return mine
 
     return {"captures": await asyncio.to_thread(scan)}
+
+
+#: What the phone's detail of its own capture carries of the capture's words (the person's own, sent from that phone).
+MINE_TEXT_MAX = 4_000
+#: The beliefs a capture taught, at most this many on the phone (current ones, newest pages first).
+MINE_CLAIMS_MAX = 30
+
+
+def _own_words(body: str) -> str:
+    """The person's own lines of a capture's body (``user:`` turns), never an assistant's or a fetched page's."""
+    out: list[str] = []
+    for line in (body or "").splitlines():
+        if line.startswith("user:"):
+            out.append(line[5:].strip())
+        elif out and line and not re.match(r"^[a-z_]+:", line):
+            out.append(line)
+    text = "\n".join(out).strip()
+    return text if len(text) <= MINE_TEXT_MAX else text[: MINE_TEXT_MAX - 1].rstrip() + "…"
+
+
+@router.delete("/capture/mine/{episode_id}", dependencies=[Depends(refuse_capture_into_demo)])
+@write_admission.route(refuse=lambda: HTTPException(409, "Sleep is reading the memory; try again in a minute."))
+async def delete_my_capture(episode_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """Ruling 97 (owner 2026-12-03, "also in sleep queue"): the phone's Delete of a capture it sent, after one confirm.
+    Its words leave the bank (git keeps the older version); waiting, it is never read; read, what Sleep taught stays.
+    **Only the asking device's own capture**: any other answers 404, as in :func:`my_capture`. Counts only."""
+    from pathlib import Path
+
+    from api.services import bank_index, episode_delete
+
+    device = getattr(request.state, "device", None)
+    if device is None:
+        raise HTTPException(status_code=400, detail="Only a device's own token has captures to delete.")
+    if not episode_ids.EPISODE_STEM_RE.fullmatch(episode_id or ""):
+        raise HTTPException(status_code=404, detail="No such capture")
+    memory_path = Path(settings.memory_path)
+    entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
+    fm = dict(entry.frontmatter or {}) if entry is not None else {}
+    if not fm or fm.get("device") != device.id or fm.get("deleted"):
+        raise HTTPException(status_code=404, detail="No such capture")
+    try:
+        from api.services import recently_deleted
+
+        out = await asyncio.to_thread(recently_deleted.delete, memory_path, [episode_id], forget=False,
+                                      by=f"device:{device.id}")
+    except episode_delete.DeleteRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"id": episode_id, **out}
+
+
+@router.get("/capture/mine/{episode_id}")
+async def my_capture(episode_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """One capture the asking device sent, in detail, for the phone's own detail view (2026-12-02): what it is, its
+    words, its reason, when and from which device, and where it stands: ``waiting`` for Sleep, ``read`` by Sleep, or
+    ``consolidated`` into pages, with those pages by name and the beliefs this capture taught them. **Only the asking
+    device's own capture**: any other episode answers 404, the same as one that does not exist, so a capture-only
+    token still reads nothing it did not send. Engine-free, writes nothing."""
+    from pathlib import Path
+
+    from api.services import bank_index, markdown_parser, picture_check, provenance, saved_images, saved_why
+
+    device = getattr(request.state, "device", None)
+    if device is None:
+        raise HTTPException(status_code=400, detail="Only a device's own token has captures to list.")
+    if not episode_ids.EPISODE_STEM_RE.fullmatch(episode_id or ""):
+        raise HTTPException(status_code=404, detail="No such capture")
+    memory_path = Path(settings.memory_path)
+
+    def read() -> dict | None:
+        entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
+        fm = dict(entry.frontmatter or {}) if entry is not None else {}
+        if not fm or fm.get("device") != device.id or fm.get("deleted"):
+            return None
+        try:
+            body = markdown_parser.parse(private_store.path(memory_path, episode_id), ledger=False).body or ""
+        except Exception:  # noqa: BLE001 - the header alone still answers
+            body = ""
+        records = saved_why.records_of(fm)
+        why = saved_why.wire(records[-1], added_at=None) if records else None
+        taught = provenance.episode_citations(memory_path, episode_id)
+        pages = [{"id": e.entity_id, "name": e.name, "type": e.type} for e in (taught.entities if taught else [])]
+        claims, seen = [], set()
+        for c in (taught.citations if taught else []):
+            if not getattr(c, "current", True) or c.claim_id in seen or not c.text:
+                continue
+            seen.add(c.claim_id)
+            claims.append({"id": c.claim_id, "text": c.text, "pageId": c.subject_id, "pageName": c.subject_name})
+            if len(claims) >= MINE_CLAIMS_MAX:
+                break
+        processed = bool(fm.get("processed"))
+        state = "consolidated" if processed and pages else ("read" if processed else "waiting")
+        return {"id": fm.get("id") or episode_id, "title": sensitive_titles.title_shown(fm.get("title"), fm),
+                "url": fm.get("url") or fm.get("source_url"), "origin": fm.get("origin") or fm.get("source"),
+                "kind": fm.get("note_kind") or ("picture" if saved_images.is_saved_image(fm) else None),
+                "timestamp": str(fm.get("timestamp") or ""), "deviceName": device.name,
+                "text": _own_words(body), "why": why, "state": state, "pages": pages, "claims": claims,
+                "look": picture_check.look_of(memory_path, episode_id) if saved_images.is_saved_image(fm) else None}
+
+    found = await asyncio.to_thread(read)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such capture")
+    return found
+
+
+#: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page as the Mac does, read-only. These bound
+#: what one page carries to a phone.
+PAGE_PROSE_MAX = 6_000
+PAGE_CLAIMS_MAX = 200
+PAGE_RELATED_MAX = 40
+
+
+@router.get("/capture/pages/{entity_id}")
+async def phone_page(entity_id: str, request: Request, settings: Settings = Depends(get_settings)):
+    """One page of the person's memory for a paired phone, read-only (ruling 95, 2026-12-02, which supersedes the
+    capture-only line of ruling 38 / G212 for reads): its name, type and prose, its current beliefs, Where to check
+    (the page's declared sources, as the Mac's card lists them) and its related pages by name. A merged-away id answers
+    the page it became. Writes nothing; a revoked phone's token is refused before this runs (``auth.require_token``),
+    so revoking the phone on the Mac ends its reading at once."""
+    from pathlib import Path
+
+    from api.routers.claims import _claims_response
+    from api.routers.entities import _sources_payload
+    from api.services import bank_index, markdown_parser
+    from api.services.claims import served_prose
+    from api.services.id_utils import resolve_entity_file
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,200}", entity_id or "") or entity_id.startswith("."):
+        raise HTTPException(status_code=404, detail="No such page")
+    memory_path = Path(settings.memory_path)
+
+    def read() -> dict | None:
+        page = resolve_entity_file(memory_path, entity_id)
+        if page is None or not page.exists():
+            from api.services import page_redirects
+
+            moved = page_redirects.resolve(memory_path, entity_id)
+            page = resolve_entity_file(memory_path, moved) if moved else None
+            if page is None or not page.exists():
+                return None
+        parsed = markdown_parser.parse(page)
+        fm = parsed.frontmatter or {}
+        pid = page.stem
+        prose = (served_prose(parsed.body)[0] or "").strip()
+        # The page's own "# Name" heading is the title the phone already draws.
+        prose = re.sub(r"\A#[ \t]+[^\n]*\n*", "", prose).strip()
+        if len(prose) > PAGE_PROSE_MAX:
+            prose = prose[: PAGE_PROSE_MAX - 1].rstrip() + "…"
+        beliefs = _claims_response(memory_path, pid, False, False, None).claims[:PAGE_CLAIMS_MAX]
+        sources = _sources_payload(memory_path, pid).sources
+        related = []
+        for rid in [str(r) for r in (fm.get("related") or []) if r][:PAGE_RELATED_MAX]:
+            entry = bank_index.file(memory_path, "entities", f"{rid}.md")
+            rfm = dict(entry.frontmatter or {}) if entry is not None else {}
+            if rfm:
+                related.append({"id": rid, "name": str(rfm.get("name") or rid), "type": rfm.get("type")})
+        return {
+            "id": pid, "name": str(fm.get("name") or pid), "type": fm.get("type"), "status": fm.get("status"),
+            "prose": prose,
+            "claims": [{"id": c.id, "text": c.text, "predicate": c.predicate or None, "context": c.context or None,
+                        "observer": c.observer, "validFrom": c.valid_from or None} for c in beliefs],
+            "whereToCheck": [{"ref": s.ref, "kind": s.kind, "label": getattr(s, "label", None) or s.ref,
+                              "linkKind": getattr(s, "link_kind", None), "proposed": bool(getattr(s, "proposed", False)),
+                              "entity": s.entity} for s in sources],
+            "related": related,
+        }
+
+    found = await asyncio.to_thread(read)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such page")
+    return found
+
+
+#: What the phone's Devices screen shows of each device: who it is and whether it is there. Never its keys, its setup,
+#: what it is reading or what it holds (`device_status` sends those to a full device).
+CAPTURE_DEVICE_FIELDS = ("id", "name", "icon", "role", "kind", "current", "connected", "linkState", "how",
+                         "lastSeenAt", "home", "keepsCopy", "revoked", "queue")
+
+
+@router.get("/capture/devices")
+async def capture_devices(request: Request, settings: Settings = Depends(get_settings)):
+    """The person's devices for a paired phone's read-only Devices screen (2026-12-02): this server, then each device
+    by the name the person gave it, with its dot, how it connects and when it was last seen; ``current`` marks the
+    asking phone. The same rows as ``GET /devices/status`` (one rule for connected), cut to
+    :data:`CAPTURE_DEVICE_FIELDS`. Revoking stays on the Mac."""
+    from api.services import device_status
+
+    device = getattr(request.state, "device", None)
+    snap = await asyncio.to_thread(device_status.snapshot, settings.memory_path,
+                                   asking_device=device.id if device is not None else None)
+    rows = [{k: row.get(k) for k in CAPTURE_DEVICE_FIELDS} for row in snap.get("devices") or []]
+    return {"devices": rows}
+
+
+@router.get("/capture/save-options")
+async def capture_save_options(settings: Settings = Depends(get_settings)):
+    """The save sheet's choices for a paired phone (2026-12-05, the taste ladder): the same body as
+    ``GET /sources/saved-why/options`` (the four reasons, the bank, and ``taste``: his own chips, ranked by code).
+    Read-only; the phone keeps it in its App Group so the share sheet never waits on the network."""
+    from api.services import saved_why
+
+    return await asyncio.to_thread(saved_why.options, settings.memory_path)
+
+
+def _device_names() -> dict[str | None, str]:
+    """Device id -> the name the person gave it; ``None`` is this computer (Settings > Devices name, else Computer Name)."""
+    from api.services import device_status, device_tokens
+
+    names: dict[str | None, str] = {None: device_status.machine_name()}
+    own = device_tokens.store().own()
+    if own is not None:
+        names[own.id] = names[None]
+    for d in device_tokens.store().list():
+        names[d.id] = d.name
+    return names
+
+
+#: A source key on the phone's wire is a short word (`phone`, `claude_code`, `hex`); anything longer is cut, never echoed whole.
+QUEUE_ORIGIN_MAX = 40
+
+
+@router.get("/capture/queue")
+async def capture_queue(request: Request, settings: Settings = Depends(get_settings)):
+    """What waits for tonight's Sleep, for a paired phone's read-only view (2026-11-30): the SAME rows and rules as
+    ``GET /sleep/queue`` (one selection, ``sleep_queue.collect``), told as counts per source — each with how many are
+    the asking device's own — plus the asking device's own waiting items (id, title, link, time, state), EVERY waiting
+    item by title (``items``: source, state, change marker, age, the sending device's name; ruling 101, owner 2026-12-06,
+    which supersedes the 30 Nov "counts only") and the older saves' count. **Another device's or source's item never
+    appears with a link, a preview or its text, and only the asking device's own opens by id.** Only what really waits: a row the run filed is done (`sleep_queue.waiting`), and each item's age is its
+    oldest unread part (`waitingSince`). Frontmatter only, never a body. A device token only: the server's own token has no captures of its own here."""
+    from api.models.schemas import CaptureQueueItem, CaptureQueueResponse, CaptureQueueSource, CaptureQueueWaiting
+    from api.services import saved_words, sleep_queue
+
+    device = getattr(request.state, "device", None)
+    if device is None:
+        raise HTTPException(status_code=400, detail="Only a device's own token has captures to list.")
+    rows, kept = await asyncio.to_thread(sleep_queue.collect, settings.memory_path)
+    # 2026-12-02: only what really waits (`sleep_queue.waiting`), the Mac's own rule: a finished run's filed rows linger
+    # with its drain state and were counted here ("59 waiting" beside the Mac's "9 to read").
+    rows = sleep_queue.waiting(rows)
+    names = await asyncio.to_thread(_device_names)
+    counts: dict[str, list[int]] = {}
+    mine: list[CaptureQueueItem] = []
+    items: list[CaptureQueueWaiting] = []
+    for row in rows:
+        origin = (row.item.origin or "unknown")[:QUEUE_ORIGIN_MAX]
+        items.append(CaptureQueueWaiting(
+            id=row.item.id, title=row.item.title, origin=origin, state=row.item.state, reason=row.item.reason,
+            attempts=row.item.attempts, change=row.change, waiting_since=row.item.waiting_since,
+            device=names.get(row.device_id, "Another device") if row.device_id else names[None]))
+        tally = counts.setdefault(origin, [0, 0])
+        tally[0] += 1
+        if row.device_id == device.id:
+            tally[1] += 1
+            mine.append(CaptureQueueItem(id=row.item.id, title=row.item.title, url=row.url,
+                                         timestamp=row.item.timestamp, state=row.item.state, origin=origin,
+                                         waiting_since=row.item.waiting_since))
+    sources = [CaptureQueueSource(origin=o, count=c, mine=m)
+               for o, (c, m) in sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[0]))]
+    mine.sort(key=lambda i: i.timestamp, reverse=True)
+    items.reverse()   # newest first, as the Mac's card lists them
+    return CaptureQueueResponse(total=len(rows), sources=sources, mine=mine, items=items, kept=kept,
+                                kept_per_night=saved_words.per_night())
 
 
 class OfferedEpisodeRequest(BaseModel):
@@ -782,3 +1302,75 @@ async def capture_offered(req: OfferedEpisodeRequest, settings: Settings = Depen
     if result.get("status") == "refused":
         raise HTTPException(status_code=422, detail=result.get("reason"))
     return result
+
+
+@router.get("/capture/privacy")
+async def capture_privacy():
+    """Settings › Privacy & data for a paired phone (phone parity slice 5, ruling 95: reads): the three outbound gates
+    (reaching connectors, feeds and logos) and whether the usage ledger is on, each from the function that enforces it
+    (``env_overrides.gates``, ``telemetry.enabled``). Booleans only: not ``/status``, which also counts the inbox and
+    names the connections, and never a path, a key or an environment name."""
+    from api.services import env_overrides, telemetry
+
+    gates = env_overrides.gates()
+    return {"connectorFetch": gates["connector_fetch"], "feedFetch": gates["feed_fetch"],
+            "logoFetch": gates["logo_fetch"], "telemetry": telemetry.enabled()}
+
+
+@router.get("/capture/sleep")
+async def capture_sleep(settings: Settings = Depends(get_settings)):
+    """Sleep's state for a paired phone's room and Queue (phone parity, 6 Dec; ruling 95: reads): whether it runs, its
+    stage, a paused, cancelled or failed run, the run's counts (read and total, per source, while it runs), when the
+    last cycle finished, whether the schedule is on (the lamp), what waits, Rested, and the worm's ``mood`` and the
+    window's ``sky`` worked out here (``sleep_mood``), so the phone never derives Sleep's state itself. Counts and
+    words only: no title, no item, no engine detail, no error text (``error`` is only whether the last cycle failed)."""
+    from api.services import last_cycle, sleep_debt, sleep_mood, sleep_paused, sleep_queue, sleep_scheduler
+    from api.services.sleep_cycle import cancelled_is_visible, get_sleep_state
+
+    state = get_sleep_state()
+    running = state.status == "running"
+    debt = await sleep_debt.compute(settings.memory_path, settings)
+    ds = sleep_queue.active_drain(state, settings.memory_path)
+    pause = sleep_paused.to_wire(sleep_queue.paused_run(state, settings.memory_path))
+    paused = bool(pause)
+    cancelled = cancelled_is_visible(state)
+    failed = bool(state.error)
+    finished = getattr(state, "finished_monotonic", None)
+    mood = sleep_mood.derive(
+        status=state.status, paused=paused, error=state.error, cancelled=cancelled,
+        run_stopped=ds is not None and ds.stop is not None,
+        finished_ago_s=None if finished is None else time.monotonic() - finished,
+        unprocessed=debt.unprocessed_count, rested_pct=debt.rested_pct,
+        hours_since_last_cycle=debt.hours_since_last_cycle)
+    run = None
+    if running:
+        per = [{"origin": (o or "unknown")[:QUEUE_ORIGIN_MAX], "read": min(int(state.read_by_origin.get(o, 0)), int(n)),
+                "total": int(n)}
+               for o, n in sorted(state.queue_by_origin.items(), key=lambda kv: (-kv[1], kv[0]))]
+        run = {"read": sum(p["read"] for p in per), "total": sum(p["total"] for p in per), "perSource": per}
+    latest = await last_cycle.latest(settings.memory_path)
+    schedule = await asyncio.to_thread(sleep_scheduler.load_schedule, settings.memory_path)
+    return {
+        "status": state.status,
+        "stage": sleep_mood.active_stage(state.stage) if running else None,
+        "paused": paused,
+        "cancelled": cancelled,
+        "error": failed,
+        "run": run,
+        "lastCycleAt": latest.date if latest is not None else None,
+        "scheduleOn": bool(schedule.enabled),
+        "unprocessed": debt.unprocessed_count,
+        "restedPercent": debt.rested_pct,
+        "mood": mood,
+        "sky": sleep_mood.sky(mood),
+        # 2026-12-06 (phone parity slice 3, ruling 102): what the phone's run buttons need, as the Mac's page reads it.
+        # `drain`: the running cycle reads everything waiting in batches (its one control is Pause, else Cancel);
+        # `cancelling`: a stop is already asked and waits for the next safe point; `canContinue`: a paused run can be
+        # continued (false for an engine that needs a fix).
+        "drain": running and bool(getattr(state, "drain_run", False)),
+        "cancelling": running and bool(getattr(state, "cancel_requested", False)),
+        "canContinue": paused and bool(pause.get("can_continue", True)),
+        # `continueWaits`: a weekly plan limit's reset is still ahead, so Continue waits for it (the Mac's same rule).
+        "continueWaits": paused and pause.get("reason") == "plan_weekly"
+        and isinstance(pause.get("resets_at"), (int, float)) and float(pause["resets_at"]) > time.time(),
+    }

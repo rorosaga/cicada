@@ -132,6 +132,27 @@ def union(existing: list[str], incoming: list[str], *, extend_existing: bool = F
     return items, folded + len(existing) + len(kept) - len(items)
 
 
+#: The key a write's fields carry the judged folds under (`fact_fold`): ``{dropped text: the text holding it}``.
+FOLDS_KEY = "_fact_folds"
+
+
+def drop_folded(items: list[str], folds: dict[str, str]) -> list[str]:
+    """``items`` without each one a judged fold sent to a holder (`fact_fold`: ``{dropped text: holder text}``), when the
+    holder is still among them — itself, or a longer item that extends it (an `extends` fold took its place). An item
+    whose holder is gone stays: nothing is dropped on a holder that is not there."""
+    if not folds:
+        return list(items)
+    keyed = {normalized(k): v for k, v in folds.items()}
+    out = []
+    for item in items:
+        holder = keyed.get(normalized(item))
+        if holder is not None and any(other is not item and (restates(other, holder) or extends(other, holder))
+                                      for other in items):
+            continue
+        out.append(item)
+    return out
+
+
 # --------------------------------------------------------------------------- sentences
 
 _ABBREVIATIONS = frozenset("e.g i.e etc vs mr mrs ms dr st jr sr inc ltd co no approx dept est fig u.s u.k a.m p.m "
@@ -302,7 +323,7 @@ def standalone(text: str, names=()) -> list[str]:
 # leading date phrase), and the other goes on past a clause boundary — "Rolling admissions" inside "Rolling admissions
 # with no deadline, …". Never inside a word or a number ("Acme" in "Acme's competitor", "200" in "200,000"), never past
 # "or", "but", "than", "until" or "to" (they change what the head says), never a dated item into an undated one.
-_CLAUSE = re.compile(r"^(?:[,;:.!?]\s|\s[-–—]\s|\s\(|\s(?:with|which|who|whose|where|including|via|through)\s)")
+_CLAUSE = re.compile(r"^(?:[,;:.!?]\s|\s[-–\u2014]\s|\s\(|\s(?:with|which|who|whose|where|including|via|through)\s)")
 
 
 @lru_cache(maxsize=65536)
@@ -337,6 +358,33 @@ def extends(longer: str, shorter: str) -> bool:
     if _undated(a) == a and _undated(b) != b:
         heads.append(_undated(b))  # "In April 2026, X …" keeps everything an undated "X" said
     return any(head.startswith(a) and _CLAUSE.match(head[len(a):]) for head in heads)
+
+
+class Extended:
+    """The ones of ``texts`` a longer text :func:`extends`, found by lookup. Asked of every pair, a page of 12,500 Key
+    Facts took 157 million calls and 80 s to write, the interpreter lock held throughout (2026-12-11): an extended text
+    ends where a clause begins in the longer one, so only those few beginnings can be it."""
+
+    def __init__(self, texts) -> None:
+        self._at: dict[str, list[tuple[int, str]]] = {}
+        for i, text in enumerate(texts):
+            surface = _surface(text)
+            if surface:
+                self._at.setdefault(surface, []).append((i, text))
+
+    def by(self, longer: str) -> list[str]:
+        """Every text ``longer`` extends, in the order they were given."""
+        whole = _surface(longer)
+        undated = _undated(whole)
+        found: dict[int, str] = {}
+        for head in {whole, undated}:
+            for end in range(1, len(head)):
+                if head[end] not in ",;:.!? " or not _CLAUSE.match(head[end:]):
+                    continue
+                for i, text in self._at.get(head[:end], ()):
+                    if extends(longer, text):   # the rule itself decides (a dated text never folds into an undated one)
+                        found[i] = text
+        return [found[i] for i in sorted(found)]
 
 
 def fold_extensions(existing: list[str], incoming: list[str], *, extend_existing: bool = True

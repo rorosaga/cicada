@@ -26,6 +26,9 @@ from __future__ import annotations
 
 import math
 import re
+import threading
+import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
@@ -34,6 +37,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import authorship, evidence, question_intent, text_fold
+from api.services import sensitive_titles
 
 MAX_EPISODES = 8
 MAX_EXCERPTS = 10
@@ -161,8 +165,10 @@ def _clip(text: str, at: int | None, limit: int) -> str:
 
 def _who(turn, fm: dict, owner_name: str | None) -> str:
     if turn.marker is None and authorship.agent_saved(fm):
-        # Ruling 50: an agent's saved note (its turns are `assistant`), under the label Ask always gave it.
-        return "an agent's saved note (not the person's own words)"
+        # Ruling 50: an agent's saved note (its turns are `assistant`); ruling 106: by the agent's name.
+        from api.services import agent_name
+
+        return f"{agent_name.possessive(agent_name.of_episode(fm))} saved note (not the person's own words)"
     if turn.role == "user":
         return f"{owner_name} (the person this memory belongs to)" if owner_name else "the person this memory belongs to"
     if turn.role == "assistant":
@@ -171,7 +177,7 @@ def _who(turn, fm: dict, owner_name: str | None) -> str:
         from api.services import episode_actor
 
         actor = episode_actor.actor(fm, ids=False)
-        return f"{actor} — the assistant, not the person" if actor else "the assistant (an AI agent, not the person)"
+        return f"{actor}, the assistant, not the person" if actor else "the assistant (an unknown agent, not the person)"
     if turn.role == "speaker":
         label = (turn.marker or "").split(":", 1)[-1].strip() or "someone else"
         corr = fm.get("correspondent") if isinstance(fm.get("correspondent"), dict) else {}
@@ -288,7 +294,7 @@ def _take(candidates: list[tuple], docs: dict[str, tuple], terms: set[str], owne
         said = local_day(turn.ts or fm.get("timestamp"))
         day = said.isoformat() if said is not None else episode_day(ep)
         excerpt = Excerpt(episode=ep, day=day, who=_who(turn, fm, owner_name), text=text_shown,
-                          order=(day, ep, i), title=str(fm.get("title") or "").strip(),
+                          order=(day, ep, i), title=sensitive_titles.title_shown(str(fm.get("title") or "").strip(), fm),
                           stamp=str(turn.ts or fm.get("timestamp") or "") or day, unread=unread, role=turn.role)
         taken.add((ep, i))
         used += len(clipped)
@@ -375,6 +381,12 @@ def shown_turns(excerpts: list[Excerpt]) -> set[tuple[str, int]]:
     return {(e.episode, i) for e in excerpts for i in (e.order[2], *e.shown)}
 
 
+def lines_chars(excerpts: list[Excerpt]) -> int:
+    """The characters of the turns ``excerpts`` show: what they take of the window the lines share (pages are not
+    lines and never count against it)."""
+    return sum(len(e.text) for e in excerpts)
+
+
 # --------------------------------------------------------------------------------------------------------------- #
 # The search leg: what was said where no page points (2026-10-19), and which of it is current (2026-10-19, depth)
 # --------------------------------------------------------------------------------------------------------------- #
@@ -395,9 +407,11 @@ ENUM_EXCERPT_CHARS = 300
 ENUM_CHARS = 3600
 #: What Ask reads of the search leg, for every question in every language (2026-11-06, G148): no shape decides it, since the
 #: shapes are word lists. Twice as much as one fact takes; measured in `mcp.md`. A caller with a budget of its own (recall) passes its own.
-ASK_WINDOW_EPISODES = 8
-ASK_WINDOW_EXCERPTS = 12
-ASK_WINDOW_CHARS = 6_000
+ASK_WINDOW_EPISODES = 12
+ASK_WINDOW_EXCERPTS = 24
+ASK_WINDOW_CHARS = 12_000
+#: Ask only: how many of the vector leg's best conversations show their best turn by meaning (recall keeps 4).
+ASK_MEANING_EPISODES = 8
 #: A count or a list about one speaker ("how many … have I …", "what books has <name> read"): another speaker's turn
 #: counts this share of its words' weight — the other side of a chat repeats the words ("did you enjoy the wedding?")
 #: but never did the thing.
@@ -1090,16 +1104,15 @@ def _lexical(memory_path: Path, terms: set[str], *, common_share: float = COMMON
     bits = search_index.ROW_BITS
     with search_index.Reader(memory_path) as reader:
         conn = reader.conn
-        refs: dict[int, str] = {}
-        for doc_id, ref, meta in conn.execute("SELECT id, ref, meta FROM docs WHERE kind = 'episode'"):
-            if '"index_only": true' not in (meta or ""):
-                refs[int(doc_id)] = str(ref)
+        refs: dict[int, str] = {int(doc_id): str(ref) for doc_id, ref in search_index.rows_at_once(
+            conn, "id, ref", "SELECT id, ref FROM docs WHERE kind = 'episode' "
+            "AND instr(coalesce(meta, ''), '\"index_only\": true') = 0")}
         n = len(refs)
         rows_by_term: dict[str, set[int]] = {}
         weights: dict[str, float] = {}
         for t in sorted(terms):
-            rows = {int(r) for (r,) in conn.execute(
-                f"SELECT rowid FROM pas WHERE pas MATCH ? LIMIT {DF_CAP}", (f'"{t}"*',)) if (int(r) >> bits) in refs}
+            rows = {r for r in search_index.rowids_at_once(
+                conn, f"SELECT rowid FROM pas WHERE pas MATCH ? LIMIT {DF_CAP}", (f'"{t}"*',)) if (r >> bits) in refs}
             df = len({r >> bits for r in rows})
             if df and df <= max(common_share * n, COMMON_FLOOR):
                 weights[t] = math.log((n + 1) / (df + 0.5))
@@ -1152,14 +1165,14 @@ def rare_word_conversations(memory_path: Path, query: str, k: int) -> list[tuple
         bits = search_index.ROW_BITS
         with search_index.Reader(memory_path) as reader:
             conn = reader.conn
-            n = int(conn.execute("SELECT count(*) FROM pas").fetchone()[0])
+            n = search_index.row_count(conn, "pas")
             weights: dict[str, float] = {}
             rows: dict[str, set[int]] = {}
             # One row past "common" is enough to know; a small bank has no common word (a share of 40 passages is 2).
             cap = min(RECALL_DF_CAP, int(max(RECALL_COMMON_SHARE * n, RECALL_COMMON_FLOOR)) + 1)
             for t in terms:
-                found = {int(r) for (r,) in conn.execute(
-                    "SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?", (f'"{t}"*', cap))}
+                found = set(search_index.rowids_at_once(
+                    conn, "SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?", (f'"{t}"*', cap)))
                 if found and len(found) < cap:
                     weights[t] = math.log((n + 1) / (len(found) + 0.5))
                     rows[t] = found
@@ -1214,17 +1227,72 @@ def _held_near(folded: str, pattern, need: int) -> set[str]:
     return best if len(best) >= need else set()
 
 
+#: The unread conversations' parsed turns, per file and its stat (G149, 2026-12-07): a transcript's frontmatter (its turns
+#: sidecar) is most of a parse, 2-20 ms each and up to :data:`UNREAD_POOL` per message, 100-235 ms of a 300 ms note under
+#: load. A conversation waiting for Sleep rarely changes, so the recall process, which lives long, parses each once.
+#: Bounded by the characters held; least recently used goes first.
+_UNREAD_DOCS: "OrderedDict[str, tuple[tuple[int, int], tuple[dict, str, tuple] | None]]" = OrderedDict()
+_UNREAD_DOCS_CHARS = [0]
+_UNREAD_DOCS_LOCK = threading.Lock()
+UNREAD_DOCS_MAX_CHARS = 32_000_000
+
+
+def _unread_doc(memory_path: Path, ep: str) -> tuple[dict, str, tuple] | None:
+    """``(frontmatter, text, the person's own turns short enough to quote)`` of one conversation, from
+    :data:`_UNREAD_DOCS` while its file is unchanged. ``None`` as :func:`evidence.source_document` gives it."""
+    path = evidence.source_path(memory_path, ep)
+    if path is None:
+        return None
+    try:
+        st = path.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+    key = str(path)
+    with _UNREAD_DOCS_LOCK:
+        hit = _UNREAD_DOCS.get(key)
+        if hit is not None and hit[0] == stamp:
+            _UNREAD_DOCS.move_to_end(key)
+            return hit[1]
+    doc = evidence.source_document(memory_path, ep)
+    value = None
+    if doc is not None:
+        fm, text = doc
+        own = tuple(turn for turn in evidence.turns(text, stamps=evidence.turn_stamps(fm), override=authorship.of(fm),
+                                                    gaps=evidence.gap_ranges(fm, text))
+                    if turn.role == "user" and turn.end - turn.content_start <= UNREAD_TURN_CHARS)
+        value = (fm, text, own)
+    size = len(value[1]) if value is not None else 0
+    with _UNREAD_DOCS_LOCK:
+        old = _UNREAD_DOCS.pop(key, None)
+        if old is not None and old[1] is not None:
+            _UNREAD_DOCS_CHARS[0] -= len(old[1][1])
+        if size <= UNREAD_DOCS_MAX_CHARS // 4:
+            _UNREAD_DOCS[key] = (stamp, value)
+            _UNREAD_DOCS_CHARS[0] += size
+            while _UNREAD_DOCS_CHARS[0] > UNREAD_DOCS_MAX_CHARS and _UNREAD_DOCS:
+                _k, (_s, gone) = _UNREAD_DOCS.popitem(last=False)
+                if gone is not None:
+                    _UNREAD_DOCS_CHARS[0] -= len(gone[1])
+    return value
+
+
 def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[str] = frozenset(),
-                    session_id: str | None = None, pool: int = 12) -> list[tuple[str, object, dict, str]]:
+                    session_id: str | None = None, pool: int = 12, until: float | None = None,
+                    clock=time.monotonic) -> list[tuple[str, object, dict, str]]:
     """``[(episode id, turn, frontmatter, text)]``: what the person themselves said in a conversation Sleep has not read
     yet, about what ``query`` says (G207, 2026-11-06, the hook's leg): their own turn holding its rare words close
     together, at most one per conversation, best first, at most ``k``. The other side of a chat repeats a message's
     words but never did the thing; a long paste says every word somewhere. Never this session's own conversation, an
-    index-only record or a save with no reason. Engine-free; never raises; the query is never logged."""
+    index-only record or a save with no reason. Engine-free; never raises; the query is never logged.
+
+    ``until`` (a ``clock()`` value, the hook's): past it the leg gives up and answers ``[]`` — one word query per word
+    of the message and a parse per conversation took ~330 ms for a 2,500-character message on the owner-sized bank,
+    and a leg added below a note must never cost the note itself."""
     from api.services import history_index, search_index
 
     terms = sorted(search_terms(query))
-    if len(terms) < 2:
+    if len(terms) < 2 or (until is not None and clock() >= until):
         return []
     try:
         if search_index.ensure_fresh(memory_path) not in ("ready", "stale"):
@@ -1235,13 +1303,15 @@ def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[
             if not unread:
                 return []
             conn = reader.conn
-            n = int(conn.execute("SELECT count(*) FROM pas").fetchone()[0])
+            n = search_index.row_count(conn, "pas")
             cap = min(RECALL_DF_CAP, int(max(UNREAD_COMMON_SHARE * n, RECALL_COMMON_FLOOR)) + 1)
             weights: dict[str, float] = {}
             docs_of: dict[str, set[int]] = {}
             for t in terms:
-                found = [int(r) for (r,) in conn.execute("SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?",
-                                                         (f'"{t}"*', cap))]
+                if until is not None and clock() >= until:
+                    return []
+                found = search_index.rowids_at_once(conn, "SELECT rowid FROM pas WHERE pas MATCH ? LIMIT ?",
+                                                    (f'"{t}"*', cap))
                 if found and len(found) < cap:
                     weights[t] = math.log((n + 1) / (len(found) + 0.5))
                     docs_of[t] = {r >> bits for r in found if (r >> bits) in unread}
@@ -1259,22 +1329,21 @@ def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[
         pattern = text_fold.term_pattern(weights)
         found_turns: list[tuple[float, str, object, dict, str]] = []
         for d in order:
+            if until is not None and clock() >= until:
+                return []
             ep = unread[d]
             if ep in recent:
                 continue
-            doc = evidence.source_document(memory_path, ep)
+            doc = _unread_doc(memory_path, ep)
             if doc is None:
                 continue
-            fm, text = doc
+            fm, text, own_turns = doc
             if fm.get("processed") or history_index.is_index_only(fm):
                 continue
             if session_id and str(fm.get("session_id") or "") == session_id:
                 continue
             best: tuple[float, object] | None = None
-            for turn in evidence.turns(text, stamps=evidence.turn_stamps(fm), override=authorship.of(fm),
-                                       gaps=evidence.gap_ranges(fm, text)):
-                if turn.role != "user" or turn.end - turn.content_start > UNREAD_TURN_CHARS:
-                    continue
+            for turn in own_turns:
                 held = _held_near(text_fold.fold(text[turn.content_start:turn.end]), pattern, need)
                 score = sum(weights[t] for t in held)
                 if held and score >= UNREAD_MIN_COVER * total and (best is None or score > best[0]):
@@ -1541,7 +1610,7 @@ LANGUAGE_PASSAGES = 3
 MEANING_EXTRA_EXCERPTS = 2
 MEANING_EXTRA_CHARS = 800
 #: Ask, with room in the prompt: at most this many characters by meaning, a line for each of these.
-MEANING_FILL_CHARS = 3000
+MEANING_FILL_CHARS = 4000
 MEANING_LINE_CHARS = 500
 #: The same for a request for advice (2026-11-06): LongMemEval_S preference, answer turns in the prompt 4 → 8 of 14.
 ADVICE_EXTRA_EXCERPTS = 6
@@ -1744,8 +1813,7 @@ def _search_words(memory_path: Path, question: str, *, terms: set[str] | None = 
                                                                        if ep not in first}
     advice = question_intent.asks_advice(indexer, question)
     similar = None
-    if indexer is not None and (shape == SHAPE_ENUMERATE or meaning or asks_inference(question)
-                                or asks_implied(question) or advice):
+    if indexer is not None:
         similar = _similarity(indexer, question, MEANING_TEXTS if meaning else SIMILAR_TEXTS)
     by = ({"meaning": meaning, "adds": not meaning, "passages": passages, "record_lang": record_lang,
            "advice": advice, "turn_similar": _similarity(indexer, _without(question, common), MEANING_TURNS)
@@ -1822,10 +1890,11 @@ def _search_words(memory_path: Path, question: str, *, terms: set[str] | None = 
 
 
 def _meaning_budget(question: str, found: Searched, room: int | None, used: int) -> tuple[int, int]:
-    """``(lines, characters)`` the meaning leg adds beside the words. With ``room``, in any language, what the prompt has
-    left, so a memory Sleep has read, or words that filled the window, cost nothing: unslept LoCoMo 123 → 134 of 200 when
-    it isn't limited by pages, while slept stayed 159 at 9% more tokens. A question not in English keeps its few lines,
-    since its words find less (#693)."""
+    """``(lines, characters)`` the meaning leg adds beside the words. With ``room``, in any language, what the window
+    still has for lines (the caller counts the lines already shown, never the pages: 2026-11-23, a slept memory's pages
+    alone were over the window, so the room was always negative and this leg added nothing there — the questions that
+    need several conversations' lines, none sharing the question's words, never got them). A question not in English
+    keeps its few lines, since its words find less (#693)."""
     if found.advice:
         return ADVICE_EXTRA_EXCERPTS, ADVICE_EXTRA_CHARS
     fixed = (MEANING_EXTRA_EXCERPTS, MEANING_EXTRA_CHARS)
@@ -1841,14 +1910,15 @@ def _meaning_budget(question: str, found: Searched, room: int | None, used: int)
 def window_limits() -> dict:
     """``gather_search``'s limits for Ask."""
     return {"max_episodes": ASK_WINDOW_EPISODES, "max_excerpts": ASK_WINDOW_EXCERPTS, "total_chars": ASK_WINDOW_CHARS,
-            "person_first": True}
+            "person_first": True, "meaning_episodes": ASK_MEANING_EPISODES}
 
 
 def gather_search(memory_path: Path, question: str, found: Searched, *, owner_name: str | None = None,
                   taken: set[tuple[str, int]] | None = None, max_episodes: int = SEARCH_EPISODES,
                   max_excerpts: int = SEARCH_EXCERPTS, total_chars: int = SEARCH_CHARS,
                   deep: dict | None = None, excerpt_chars: int = EXCERPT_CHARS,
-                  person_first: bool = False, meaning_room: int | None = None) -> list[Excerpt]:
+                  person_first: bool = False, meaning_room: int | None = None,
+                  meaning_episodes: int = MEANING_EPISODES) -> list[Excerpt]:
     """The turns of the best :func:`search` conversations that hold the question's words, the rarer words counting
     more, oldest first. A conversation kept for its day (the newest on the subject, a day the question names) shows
     its best turn before the others fill the budget by score, so the one that settled the subject is never crowded out.
@@ -1966,7 +2036,7 @@ def gather_search(memory_path: Path, question: str, found: Searched, *, owner_na
         shown_eps = {e.episode for e in chosen}
         near_docs: dict[str, tuple] = {}
         firsts: dict[str, tuple] = {}
-        for c in _meaning_turns(memory_path, found, near_docs, shown):
+        for c in _meaning_turns(memory_path, found, near_docs, shown, episodes=meaning_episodes):
             firsts.setdefault(c[3], c)
         extra = sorted(firsts.values(), key=lambda c: (c[3] in shown_eps, c[1]))
         lines, chars = _meaning_budget(question, found, meaning_room, sum(len(e.text) for e in chosen))
@@ -2109,7 +2179,8 @@ def _name_terms(turn, fm: dict, owner_name: str | None) -> set[str]:
     return set()
 
 
-def _meaning_turns(memory_path: Path, found: Searched, docs: dict, taken: set[tuple[str, int]]) -> list[tuple]:
+def _meaning_turns(memory_path: Path, found: Searched, docs: dict, taken: set[tuple[str, int]],
+                   episodes: int = MEANING_EPISODES) -> list[tuple]:
     """``(score, rank, turn index, episode, turn, None)`` for the turns inside the :data:`MEANING_PASSAGES` nearest
     passages of each of the first :data:`MEANING_EPISODES` conversations the vector leg found (``found.passages``),
     best first: by their nearness to the question (``found.turn_similar``, one batch), else in the passage's order. A
@@ -2119,7 +2190,7 @@ def _meaning_turns(memory_path: Path, found: Searched, docs: dict, taken: set[tu
     from api.services import history_index
 
     rows: list[tuple] = []
-    for rank, (ep, passages) in enumerate(list(found.passages.items())[:MEANING_EPISODES]):
+    for rank, (ep, passages) in enumerate(list(found.passages.items())[:episodes]):
         doc = evidence.source_document(memory_path, ep)
         if doc is None:
             continue

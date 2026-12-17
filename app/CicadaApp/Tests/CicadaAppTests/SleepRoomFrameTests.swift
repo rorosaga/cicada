@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The Sleep room after #305 (2026-10-16). Out of its card, the room showed what the card had hidden: the painted art
 /// (a 110-column backdrop) stopped two thirds across the 160-column lattice, and the pile stood on bare page ground
@@ -102,8 +103,8 @@ final class SleepRoomEdgeTests: XCTestCase {
 
     func test_theRoomsFloorIsOpaqueToItsLastRow() throws {
         let suite = "com.cicada.room-edge.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try XCTUnwrap(TestDefaults.suite(suite))
+        defer { defaults.removePersistentDomain(forName: TestDefaults.path(suite)) }
         defaults.set(SceneryMode.choose.rawValue, forKey: SceneryMode.defaultsKey)
         for time in ["day", "night"] {
             defaults.set(time, forKey: ManualScenery.timeKey)
@@ -160,9 +161,9 @@ final class SleepRoomGroupTests: XCTestCase {
     /// Owner QA 2026-10-17 (amends R-Z5's reserved tail line): the headline reserves no empty line under it. A line
     /// with no tail is exactly the lead's height; a tail adds one line and no more.
     func test_aLineWithNoTailIsTheLeadAlone() throws {
-        let bare = SentenceLine(lead: "1 to read — overdue.", numeral: "1", qualifier: "overdue", tone: .warning)
+        let bare = SentenceLine(lead: "1 to read, overdue.", numeral: "1", qualifier: "overdue", tone: .warning)
         var tailed = bare
-        tailed.tail = "The lamp is off — I read when you ask."
+        tailed.tail = "The lamp is off. I read when you ask."
         tailed.action = .openLamp
         let none = try slotHeight(bare)
         let lead = try size(Text("1 to read").font(CicadaTheme.displayFont(size: RoomSentenceView.leadSize)), width: 760).height

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The consistency pass (2026-10-20, §9; DR-39, DR-40, DR-43, DR-53, DR-74; round 2: DR-48, DR-75, DR-76, §5.3): one component per thing, so the pages
 /// cannot drift apart again. Before it, sixteen folds drew their chevron at five sizes, two ways, Skills' and Looks' side columns set their titles
@@ -13,7 +14,7 @@ final class DesignConsistencyLintTests: XCTestCase {
     }
 
     private func viewSources() throws -> [URL] {
-        try ThemeTokenTests.swiftSources().filter { $0.path.contains("/Views/") }
+        try ThemeTokenTests.swiftSources().filter { ($0.path.contains("/Views/") || $0.path.contains("/CicadaUI/Common/")) }
     }
 
     /// DR-39 / DR-53 — every fold draws `DisclosureChevron` (or `DisclosureHeader`, or `DisclosureButton` for a fold
@@ -69,7 +70,7 @@ final class DesignConsistencyLintTests: XCTestCase {
             }
         }
         XCTAssertEqual(bars, [], "a first read's skeleton is ListSkeleton")
-        for page in ["SkillsPage.swift", "InboxPage.swift"] {
+        for page in ["InboxPage.swift"] {
             let file = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == page })
             let text = try String(contentsOf: file, encoding: .utf8)
             XCTAssertTrue(text.contains("ListErrorCard("), "\(page): a failed first read offers Retry (ListErrorCard)")
@@ -80,10 +81,14 @@ final class DesignConsistencyLintTests: XCTestCase {
     /// sit over a page (capture, intake, connections); a page itself uses NeutralButton or PrimaryActionButton.
     func testNoPageUsesTheNativeBorderedButton() throws {
         let sheetDirs = ["/Views/Settings/", "/Views/Capture/Sheets/", "/Views/Intake/", "/Views/Connections/"]
+        // D5 (owner 2026-12-03): the shared kinds are system buttons inside; a page reaches them only through these.
+        let kinds = ["/CicadaUI/Common/NeutralButton.swift", "/Views/Onboarding/OnboardingParts.swift"]
         var offenders: [String] = []
-        for file in try viewSources() where !sheetDirs.contains(where: { file.path.contains($0) }) {
+        for file in try viewSources()
+        where !sheetDirs.contains(where: { file.path.contains($0) }) && !kinds.contains(where: { file.path.hasSuffix($0) }) {
             for (n, line) in try lines(file)
-            where line.contains(".buttonStyle(.bordered)") || line.contains(".buttonStyle(.borderedProminent)") {
+            where line.contains(".buttonStyle(.bordered)") || line.contains(".buttonStyle(.borderedProminent)")
+                || line.contains(".prominentPillStyle()") || line.contains(".borderedButton(") {
                 offenders.append("\(file.lastPathComponent):\(n)")
             }
         }
@@ -118,6 +123,8 @@ extension DesignConsistencyLintTests {
             "MascotSettings.swift": "a Settings picker tile resting on bgFocus",
             "ScenerySettings.swift": "a Settings picker tile resting on bgFocus",
             "LinkCards.swift": "a link card resting on bgFocus",
+            "PageLinkChip.swift": "an inline link chip resting on bgFocus, not a list row (owner 2026-11-23)",
+            "PageCards.swift": "a Related or References card resting on bgFocus, not a list row (owner 2026-11-23)",
             "ProjectSentence.swift": "a story row: bgFocus and the strong ring while selected, grows in place (Projects v2)",
             "EngineChooser.swift": "a Settings engine card resting on surface",
             "SleepRunDetails.swift": "a parked item's resting emphasis, not a hover",
@@ -137,10 +144,11 @@ extension DesignConsistencyLintTests {
                       "ListRowSurface draws the shared fill too")
     }
 
-    /// DR-75 — a page's way to add is `PageAddButton` in its eyebrow; a bare `+` is the Sleep tab row's alone (R-DL14).
+    /// DR-75 — a page's way to add is `PageAddButton` in its eyebrow (the Sleep tab row's `+` left, owner 2026-11-23).
+    /// G245 (ruling 78, owner 2026-11-24): Sources is no longer an adopter — every source is on its page, so it has no
+    /// add at all, and its header's one button is *Check connections*.
     func testAPageAddsThroughOneLabelledButton() throws {
         let allowed: [String: String] = [
-            "SleepTabRow.swift": "R-DL14: the one-shot import's door and ⌘N's only home",
             "GraphControlGroup.swift": "zoom in, not an add",
         ]
         var bare: [String] = []
@@ -150,24 +158,22 @@ extension DesignConsistencyLintTests {
             }
         }
         XCTAssertEqual(bare, [], "DR-75: add with PageAddButton")
-        // Skills joined on 2026-10-20 (owner: "align the top row with every other page"); Looks went to its pages.
-        for page in ["SourcesPageView.swift", "SkillsPage.swift"] {
+        // Skills joined on 2026-10-20 (owner: "align the top row with every other page"); its Add a skill is the
+        // Clusters Skills tab's now (2026-12-14); Looks went to its pages.
+        for page in ["ClustersPage.swift"] {
             let file = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == page })
             XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("PageAddButton("), page)
         }
-    }
-
-    /// §5.3 — Skills sits on the shared progressive columns (list → detail → Reader), with no fixed side column of its
-    /// own, and hosts its own Reader (Looks did too until it went to its pages, 2026-10-20).
-    func testSkillsUsesTheProgressiveColumns() throws {
-        for page in ["SkillsPage.swift"] {
+        // Sources left the list (ruling 78): neither its page nor its root may grow an add back.
+        for page in ["SourcesPageView.swift", "SourcesColumns.swift", "SourcesRootView.swift"] {
             let file = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == page })
             let text = try String(contentsOf: file, encoding: .utf8)
-            XCTAssertTrue(text.contains("ProgressiveColumns("), "\(page): the shared columns")
-            XCTAssertTrue(text.contains("listKeys("), "\(page): the list pages' keys (DR-68)")
-            XCTAssertFalse(text.contains("detailWidth"), "\(page): no fixed-width side column")
+            XCTAssertFalse(text.contains("PageAddButton("), "\(page): every source is on the page, nothing is added")
+            XCTAssertFalse(text.contains("SourceAddOverlay"), page)
         }
-        XCTAssertTrue(AppTab.skills.hostsOwnReader)
+        let sources = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == "SourcesPageView.swift" })
+        XCTAssertTrue(try String(contentsOf: sources, encoding: .utf8).contains("checkButton("),
+                      "the header's one button")
     }
 
     /// DR-76 — a field on a page, a column or a page's own sheet is `cicadaField`; the native rounded field stays in
@@ -232,20 +238,6 @@ extension DesignConsistencyLintTests {
         XCTAssertEqual(CicadaField.promptInk, CicadaTheme.textTertiary, "the prompt is the tertiary step (DR-2)")
         CicadaTheme.mode = .dark
         XCTAssertNotEqual(CicadaField.ring(focused: true), CicadaField.ring(focused: false))
-    }
-
-    /// DR-68 — after ⏎ steps into a skill or a look, its detail holds the list's keys (↑/↓ swap in place, Esc closes
-    /// the rightmost): review of #377 found Looks' ⏎ moved focus to a detail that could not take it, so every key died.
-    func testTheDetailTakesTheKeysAfterReturn() throws {
-        for page in ["SkillsPage.swift"] {
-            let file = try XCTUnwrap(try viewSources().first { $0.lastPathComponent == page })
-            let text = try String(contentsOf: file, encoding: .utf8)
-            let start = try XCTUnwrap(text.range(of: "} detail: { plan in"), page)
-            let end = try XCTUnwrap(text.range(of: ".focused($focus, equals: .detail)", range: start.upperBound..<text.endIndex),
-                                    page)
-            XCTAssertTrue(text[start.upperBound..<end.lowerBound].contains(".listKeys("),
-                          "\(page): the detail is focusable and takes ↑/↓ · Esc before it is a focus target")
-        }
     }
 
     /// DR-43 — Sources' lists read in words over the still skeleton, never a spinner.

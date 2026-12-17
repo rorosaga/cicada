@@ -95,7 +95,7 @@ def backend_problem() -> str | None:
     return {
         SLOW: f"the backend did not answer within {PROBE_TIMEOUT_S:g} s ({PROBE_TRIES} tries), so Sleep could not be "
               "confirmed idle",
-        UNREACHABLE: f"the backend is not reachable ({PROBE_TRIES} tries) — it may be stopped or restarting, so Sleep "
+        UNREACHABLE: f"the backend is not reachable ({PROBE_TRIES} tries), it may be stopped or restarting, so Sleep "
                      "could not be confirmed idle",
         UNREADABLE: "the backend's answer could not be read (an auth or server error), so Sleep could not be "
                     "confirmed idle",

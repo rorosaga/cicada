@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-import re
+import os
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -13,9 +13,9 @@ from tqdm import tqdm
 from api.config import Settings
 from api.models.schemas import DecayClass
 from api.services import (
-    alias_policy, decay_policy, decay_tuning, engine_errors, entity_article, entity_body, entity_types, episode_time,
-    fact_sources, json_parse, markdown_parser, page_edits, project_birth, role_people, section_provenance, source_dates,
-    wrong_aliases,
+    alias_policy, decay_held, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
+    episode_time, fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
+    lazy_articles, prose_owed, role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
 )
 from api.services.providers import resolve_llm_fn
 
@@ -28,9 +28,9 @@ def _litellm():
     first recall paid for a library no read uses. ``conflict_resolver.litellm`` still names the module
     (:func:`__getattr__`), so patching ``conflict_resolver.litellm.acompletion`` patches what every call
     here reads."""
-    import litellm
+    from api.services import price_supplement
 
-    return litellm
+    return price_supplement.load_litellm()
 
 
 def __getattr__(name: str):
@@ -69,25 +69,27 @@ async def resolve_and_prune(
     decay: bool = True,
     cancel_check=None,
     progress_callback=None,
-    revised: dict[str, frozenset[str]] | None = None,
+    fact_judge=None,
+    prose: str = "all",
 ) -> list[dict]:
     """Apply conflict resolution and temporal decay to all entities.
 
-    ``revised`` (G104 slice 2): ``{episode id: the words its edit took away}`` (`revision_prose.changes_of`) for the
-    conversations this batch read again as revisions of themselves. The contradiction check is still asked; a
-    contradiction it finds is filed unless the old side is only the revised conversation's own removed words
-    (:func:`_answered_by_revision`) — then the source corrected itself (the claim layer closes the old value without a
-    question, #581, and Stage 5.58 rewrites the passages that said it, `revision_prose`).
+    ``prose`` (cost lever 1, `prose_owed`): when the article writer is called. ``"all"`` (a plain cycle, a drain's
+    finishing pass) writes this batch's pages and every page still owed its prose from earlier batches or an earlier
+    run; ``"defer"`` (a drain's batch on the person's model) gives a page the writer would be called for the
+    deterministic merge instead and stamps it owed, unless the Writer's light tier writes it now; ``"own"`` (a batch
+    on the lighter model) writes this batch's pages and leaves the owed ones to a pass on the person's model.
 
-    The synthesis and contradiction calls — the long, paid part of this stage — overlap
-    across pages, at most ``agent_max_concurrency`` calls at once (1 is one call after
-    another; a plan engine is further held to the same number process-wide by the
-    provider permit). First every page's write call (article or synthesis), then the
-    contradiction checks, ``CONTRADICTION_BATCH`` pages a call in the pages' order
-    (`_check_pages`); every result is applied in the pages' order once all are in, so
-    ``changes`` does not depend on the concurrency (``_overlap_pages``). An engine error
-    stops new calls, waits out the ones in flight and is raised as it was (the earliest
-    write's, else the earliest check's).
+    ``fact_judge`` (G148, `fact_fold`): Sleep's small judge as ``prompt -> dict`` (`fact_fold.judge_for`). A page whose
+    update brings a fact no bullet equals or extends gets one call (and one check) asking which bullet already says it
+    in full; what a code check confirms is not added again. ``None`` makes no call and the page merges as before.
+
+    The write calls (article or synthesis), the long, paid part of this stage, overlap across pages, at most
+    ``agent_max_concurrency`` calls at once (1 is one call after another; a plan engine is further held to the same
+    number process-wide by the provider permit); every result is applied in the pages' order once all are in, so
+    ``changes`` does not depend on the concurrency (``_overlap_pages``). An engine error stops new calls, waits out
+    the ones in flight and is raised as it was (the earliest write's). No question is raised here (G98, 2026-12-06):
+    a disagreement about a fact is the claim layer's, on its claims.
 
     ``cancel_check`` (Sleep page v5, a pause must be able to land here): polled before
     each call starts. Once it says stop, no further page is asked about, the
@@ -111,19 +113,39 @@ async def resolve_and_prune(
     can inject a pace without writing the file.
     """
     changes: list[dict] = list(resolved)
-    # G194 A1: the day the synthesis and contradiction prompts call today — the decay pass's reference day below.
+    # A link in new text is written under the page's own name (`link_names`): before any call reads the text, so the
+    # article writer and the fact union all see one spelling of one page.
+    # On a worker thread, like everything here that grows with the bank or with one page (2026-12-11, G238).
+    def _own_names():
+        names = link_names.Names(existing)
+        return names, link_names.rewrite_changes(resolved, names)
+
+    names, linked = await asyncio.to_thread(_own_names)
+    if linked:
+        logger.info(f"Stage 3: {linked} link(s) in new text written under the page's own name")
+    # G194 A1: the day the synthesis prompt calls today — the decay pass's reference day below.
     cycle_day = (now or datetime.now()).date().isoformat()
 
     # IDs of entities referenced in this cycle
     referenced_ids = {r["id"] for r in resolved}
 
-    # Synthesize updates and detect contradictions on update branches
+    # Synthesize updates on update branches
     existing_by_id = {e["id"]: e for e in existing}
     update_changes = [c for c in resolved if c.get("action") == "update"]
-    context = _article_context(existing, settings, cycle_day) if getattr(settings, "page_articles_enabled", False) else None
-    # A new page with enough to say gets its article as it is created (`_create_job`), not a mention later.
-    create_jobs = [job for job in (_create_job(c, context) for c in resolved if c.get("action") == "create")
-                   if job is not None] if context is not None else []
+    if fact_judge is not None:
+        await _fold_facts(update_changes, existing_by_id, fact_judge, settings, names, cancel_check=cancel_check)
+    # None of the per-page decisions calls a model, and one of them can be seconds of work: building the article
+    # writer's inputs for a hub page parses its whole record (8.4 s for a page of ~9,000 claims, measured 2026-11-26).
+    # They run on a worker thread, one at a time and in order, so the event loop keeps answering (G238).
+    context = (await asyncio.to_thread(_article_context, existing, settings, cycle_day)
+               if getattr(settings, "page_articles_enabled", False) else None)
+
+    def _create_jobs() -> list[dict]:
+        # A new page with enough to say gets its article as it is created (`_create_job`), not a mention later.
+        return [job for job in (_create_job(c, context) for c in resolved if c.get("action") == "create")
+                if job is not None]
+
+    create_jobs = await asyncio.to_thread(_create_jobs) if context is not None else []
     progress = tqdm(
         total=len(update_changes) + len(create_jobs),
         desc="Stage 3: synth",
@@ -133,20 +155,84 @@ async def resolve_and_prune(
         leave=True,
         disable=len(update_changes) == 0,
     )
-    conflicts_found = 0
+    owed_changes: list[dict] = []
+    # G256 step 3 (ruling 70 amended 2026-12-09): an article waits for a read. ``None``: nothing waits (lazy off, articles off, or the
+    # read counter off for this bank).
+    night = date.fromisoformat(cycle_day)
+    reads = (await asyncio.to_thread(lazy_articles.live_reads, getattr(settings, "memory_path", None), night)
+             if context is not None and getattr(settings, "page_articles_lazy", False) else None)
+    owed_waiting: list[str] = []
+    if prose == prose_owed.ALL:
+        # Every page an earlier batch (or run) left owed its prose gets its one write now: with this batch's own
+        # update when it has one, else a change of its own that carries nothing new (`action: prose`).
+        updating = {c["id"]: c for c in update_changes}
+        for page in existing:
+            if not prose_owed.owed(page.get("frontmatter")):
+                continue
+            if lazy_articles.waits(page["id"], reads, night):
+                # Still unread: it stays owed, stamp and all, with no call (an update this batch merges and extends it).
+                if page["id"] not in referenced_ids:
+                    owed_waiting.append(page["id"])
+                continue
+            if page["id"] in updating:
+                updating[page["id"]]["prose_owed_write"] = True
+            elif page["id"] not in referenced_ids:
+                owed_changes.append({"id": page["id"], "action": "prose", "entity": {}, "source_episode": "",
+                                     "trigger": "sleep/prose", "prose_owed_write": True,
+                                     "learned_on": cycle_day})
     rereads = 0
-    total_pages = len(update_changes) + len(create_jobs)
+    total_pages = len(update_changes) + len(create_jobs) + len(owed_changes)
     if progress_callback is not None:
         progress_callback(0, total_pages)
     # The per-page decisions that need no model call run first, in order: whether the page is asked about at
     # all and with what. Only the calls overlap (`_overlap_pages`); every result is applied below in this order.
     jobs: list[dict] = list(create_jobs)
-    for change in update_changes:
-        job = _page_job(change, existing_by_id, settings, context)
+    for change in [*update_changes, *owed_changes]:
+        job = await asyncio.to_thread(_page_job, change, existing_by_id, settings, context)
         if job == "reread":
             rereads += 1
         elif job is not None:
             jobs.append(job)
+    # An owed page that gets no write after all (edited by hand since, its articles switched off): owed no more.
+    asked = {id(job["change"]) for job in jobs}
+    changes.extend(c for c in owed_changes if id(c) not in asked)
+
+    # Ruling 85a: the Writer's light tier writes a page only saves touched on the light model, checked by code and
+    # redone on the main model when it fails (`writer_tier.Live`). With it off, a night the person armed measures it in
+    # shadow instead: the main model's write is the page's, the light one is checked and thrown away.
+    live = writer_tier.Live.start(settings, existing_by_id, existing)
+    shadow = None if live is not None else writer_tier.Shadow.start(settings, existing_by_id, existing)
+    for tiering in (live, shadow):
+        if tiering is not None:
+            tiering.note(resolved, _change_source_episodes)
+    deferred = 0
+    if prose == prose_owed.DEFER and jobs:
+        kept = []
+        for job in jobs:
+            if job.get("article") and not _light_now(live, job):
+                # Written once, in the drain's finishing pass: the merge keeps all it says until then.
+                job["change"][prose_owed.KEY] = {"days": list(job.get("change_days") or [])}
+                deferred += 1
+            else:
+                kept.append(job)
+        jobs = kept
+    # The Writer shadow (`lazy_articles`): the pages the Writer would be called for, and which a "write only when read"
+    # rule skips. Ids only, outside the bank. Logged before the live rule drops any, so its seven nights keep
+    # measuring how often a page that waited is read soon after.
+    shadowed = jobs + [{"change": {"id": pid, "action": "update"}, "article": True} for pid in owed_waiting]
+    if shadowed:
+        await asyncio.to_thread(lazy_articles.log_night, getattr(settings, "memory_path", None), shadowed,
+                                night=night)
+    if reads is not None and jobs:
+        kept = []
+        for job in jobs:
+            if job.get("article") and lazy_articles.waits(str(job["change"]["id"]), reads, night):
+                # The merge keeps all it says now; the lead and Article are written once someone reads the page.
+                job["change"].pop("prose_owed_write", None)
+                job["change"][prose_owed.KEY] = {"days": list(job.get("change_days") or []), "waits": True}
+            else:
+                kept.append(job)
+        jobs = kept
     finished = total_pages - len(jobs)
     progress.update(finished)
     if progress_callback is not None and finished:
@@ -162,64 +248,54 @@ async def resolve_and_prune(
     concurrency = max(1, int(getattr(settings, "agent_max_concurrency", 1) or 1))
 
     async def write(job: dict):
-        synthesized = await _decide_page(job, settings, cycle_day)
-        if not job["new_desc"]:
-            _page_done()   # no contradiction check: the page is done
+        if live is not None:
+            synthesized = await live.write(
+                job, sources=_change_source_episodes(job["change"]),
+                write_main=lambda: _decide_page(job, settings, cycle_day),
+                write_light=lambda light: _decide_page(job, light, cycle_day, stage=writer_tier.STAGE),
+                compose=lambda result: _composed(job, result, existing_by_id))
+        else:
+            synthesized = await _decide_page(job, settings, cycle_day)
+        if shadow is not None and not job.get("no_rewrite") and not (cancel_check is not None and cancel_check()):
+            await shadow.compare(
+                job, synthesized, sources=_change_source_episodes(job["change"]),
+                write_light=lambda light: _decide_page(job, light, cycle_day, stage=writer_tier.STAGE),
+                compose=lambda result: _composed(job, result, existing_by_id))
+        _page_done()
         return synthesized
 
     decided = await _overlap_pages(jobs, write, concurrency=concurrency, cancel_check=cancel_check)
-    # The contradiction checks, `CONTRADICTION_BATCH` pages a call, the pages in their order (2026-10-20): each
-    # page's check reads only its page as it was before the stage and its own update, never a write, so it waits
-    # for no synthesis; a group is a function of the jobs' order alone, so every concurrency asks the same calls.
-    asked = [index for index, job in enumerate(jobs) if index in decided and job["new_desc"]]
-    groups = [asked[k:k + CONTRADICTION_BATCH] for k in range(0, len(asked), CONTRADICTION_BATCH)]
-
-    async def check(group: list[int]) -> list[dict | None]:
-        found = await _check_pages([jobs[index] for index in group], settings, cycle_day)
-        for _ in group:
-            _page_done()
-        return found
-
-    checked = await _overlap_pages(groups, check, concurrency=concurrency, cancel_check=cancel_check)
-    contradictions = {index: found for g, group in enumerate(groups) if g in checked
-                      for index, found in zip(group, checked[g])}
+    for tiering in (live, shadow):
+        if tiering is not None:
+            tiering.close()
+    # G98 (2026-12-06): no question is raised from comparing a page's prose with an update's summary. Two descriptions
+    # of one page are not two facts: a state that moved on is the newer one (the writer keeps the older in the
+    # history), two facets are both kept, and a description about a different thing is a join error, not a choice.
+    # Their options were labels the model coined, carrying no claim, so neither the person's answer nor Sleep's tend
+    # could tie them to the record, and they only piled up (293 of 360 open conflicts on the owner's bank). A real
+    # disagreement about a fact is raised by the claim layer, on the claims themselves (`claim_reconciler`).
     for index, job in enumerate(jobs):
         if index not in decided:
             continue  # a cancel stopped before this page; the caller discards the partial result
-        change, synthesized, contradiction = job["change"], decided[index], contradictions.get(index)
+        change, synthesized = job["change"], decided[index]
+        change["prose_attempted"] = True   # owed no more, whatever the answer: a write that failed is not retried
+        if change.get("action") == "prose":
+            changes.append(change)
         if isinstance(synthesized, dict):
             change["article"] = synthesized   # the article writer's lead and sections (`entity_article.payload`)
         elif synthesized:
             change["synthesized_body"] = synthesized
             if job["section_aware"]:
                 change['section_aware_synthesis'] = True
-        if (contradiction and contradiction.get("has_unresolvable_contradiction") and revised
-                and _answered_by_revision(change, contradiction, revised, existing_by_id, settings)):
-            logger.info("Stage 3: a contradiction the edited conversation itself resolved — not asked (G104)")
-            contradiction = None
-        if contradiction and contradiction.get("has_unresolvable_contradiction"):
-            conflicts_found += 1
-            progress.set_postfix_str(f"conflicts={conflicts_found}", refresh=False)
-            today_str = str(date.today())
-            built = build_entity_question(job["entity_name"], contradiction, today_str)
-            changes.append({
-                "id": change["id"],
-                "action": "conflict_nudge",
-                "entity": job["new_entity"],
-                "conflict_context": contradiction.get("contradiction", ""),
-                "predicate": "description",
-                "question": built["question"],
-                "options": built["options"],
-                "allow_other": True,
-                "allow_defer": True,
-                "source_episode": change.get("source_episode", ""),
-                "trigger": "sleep/conflict_resolution",
-            })
 
     progress.close()
+    if deferred:
+        logger.info(f"Stage 3: {deferred} page(s) merged now and written once when the run finishes")
+    if owed_changes:
+        logger.info(f"Stage 3: {len(owed_changes)} page(s) owed their prose from earlier batches")
     if rereads:
         logger.info(f"Stage 3: {rereads} page(s) re-read from conversations they already credit, saying nothing new "
-                    "about what they are — merged without a call")
+                    "about what they are, merged without a call")
     if progress_callback is not None and not (cancel_check is not None and cancel_check()):
         progress_callback(total_pages, total_pages)
 
@@ -262,9 +338,19 @@ async def resolve_and_prune(
         # A memory export entry is no mention (`episode_time`): it settles nothing.
         if decay and not change.get("untimed"):
             change["settle"] = params
+    if decay:
+        changes.extend(await asyncio.to_thread(_decay_pass, existing, referenced_ids, settings, params, now))
+    return changes
+
+
+def _decay_pass(existing: list[dict], referenced_ids: set[str], settings: Settings, params: dict,
+                now: datetime) -> list[dict]:
+    """The decay of every page this cycle did not reference, as changes in the pages' order: reads only."""
+    changes: list[dict] = []
+    alpha, floor, tuning = params["alpha"], params["floor"], params["tuning"]
     # A memory export entry is no week a page came up in (`episode_time`), here as on the card.
-    untimed = episode_time.untimed_ids(getattr(settings, "memory_path", None)) if decay else frozenset()
-    decay_candidates = [e for e in existing if e["id"] not in referenced_ids] if decay else []
+    untimed = episode_time.untimed_ids(getattr(settings, "memory_path", None))
+    decay_candidates = [e for e in existing if e["id"] not in referenced_ids]
     decay_progress = tqdm(
         total=len(decay_candidates),
         desc="Stage 3: decay",
@@ -275,7 +361,7 @@ async def resolve_and_prune(
         disable=len(decay_candidates) == 0,
     )
     faded_by_age = 0
-    for entity_data in (existing if decay else ()):
+    for entity_data in existing:
         entity_id = entity_data["id"]
         if entity_id in referenced_ids:
             continue
@@ -359,6 +445,9 @@ async def resolve_and_prune(
                 "source_episode": "",
                 "trigger": "sleep/decay",
                 "decayed_through": decay_today,
+                # G118 slice 4: the rule's own why, with its numbers, kept on the page it archives.
+                "why": decision_why.archive_rule(last_said=fm.get("last_referenced"), confidence=new_confidence,
+                                                 threshold=settings.archive_threshold, at=decay_today),
                 **mark,
             })
         elif new_confidence < settings.decay_nudge_threshold:
@@ -390,8 +479,46 @@ async def resolve_and_prune(
     decay_progress.close()
     if faded_by_age:
         logger.info(f"Stage 3: {faded_by_age} page(s) faded by the age of what they came from, below "
-                    f"{settings.decay_nudge_threshold} or archived — no question asked")
+                    f"{settings.decay_nudge_threshold} or archived, no question asked")
     return changes
+
+
+def _light_now(live, job: dict) -> bool:
+    """The Writer's light tier would write this page (`writer_tier.Live`): written in its own batch, at the light
+    model's price, rather than owed to the person's model."""
+    if live is None:
+        return False
+    try:
+        return live.tier_of(job, _change_source_episodes(job["change"]))[0] == writer_tier.LIGHT
+    except Exception:  # noqa: BLE001 - a page that cannot be tiered is owed, like any other
+        return False
+
+
+async def _fold_facts(updates: list[dict], existing_by_id: dict[str, dict], judge, settings: Settings,
+                      names: "link_names.Names", *, cancel_check=None) -> None:
+    """The fact fold's step (`fact_fold`): one ask and one check per page that gains a fact no bullet equals, at most
+    ``agent_max_concurrency`` at once, before any page's article or summary call reads its facts. Each page's answer is
+    recorded on its change; a page the step did not reach (a cap, a cancel, a failed call) merges as it always has."""
+    owner = None
+    try:
+        from api.services import owner_identity
+        owner = owner_identity.owner_name(getattr(settings, "memory_path", None), settings)
+    except Exception:  # noqa: BLE001 - a missing owner costs the owner's name in the allowed words, never the step
+        owner = None
+    # Each new fact is held against every Key Fact its page has: seconds for a page of 12,500 (G238).
+    wanted = await asyncio.to_thread(fact_fold.asks, updates, existing_by_id, names=names, owner=owner)
+    if not wanted:
+        return
+
+    async def run(item):
+        return await asyncio.to_thread(fact_fold.decide, item[1], judge)
+
+    concurrency = max(1, int(getattr(settings, "agent_max_concurrency", 1) or 1))
+    decided = await _overlap_pages(wanted, run, concurrency=concurrency, cancel_check=cancel_check)
+    folded = sum(fact_fold.apply(wanted[i][0], found, getattr(judge, "model", None))
+                 for i, found in decided.items())
+    logger.info(f"Stage 3: {len(wanted)} page(s) asked which new facts a bullet already says in full, "
+                f"{folded} fact(s) folded")
 
 
 def _article_context(existing: list[dict], settings: Settings, today: str, memory_path=None) -> dict:
@@ -414,6 +541,7 @@ def _article_context(existing: list[dict], settings: Settings, today: str, memor
     except Exception:  # noqa: BLE001 - a missing owner costs the name, never the article
         owner = None
     return {"known": known, "names": names, "people": people, "owner": owner, "today": today,
+            "spellings": link_names.Names(existing),
             "max_chars": int(getattr(settings, "page_article_max_input_chars", 60000) or 60000),
             "min_material": int(getattr(settings, "page_article_min_material", entity_article.MIN_MATERIAL)
                                 or entity_article.MIN_MATERIAL)}
@@ -422,8 +550,11 @@ def _article_context(existing: list[dict], settings: Settings, today: str, memor
 _LINK = __import__("re").compile(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]")
 
 
-def _linkable(original_body: str, record: dict, names: dict[str, str], known: set[str]) -> list[str]:
-    """The pages this one already links to — in its prose, its Related block, its claims — by display name."""
+def _linkable(original_body: str, record: dict, names: dict[str, str], known: set[str],
+              spellings: "link_names.Names | None" = None) -> list[str]:
+    """The pages this one already links to — in its prose, its Related block, its claims — by display name: one name
+    a page, whichever spelling a link used (``spellings``), so the writer is never offered a page's alias beside its
+    name as if they were two pages."""
     from api.services.claims import parse_claims
 
     found = set(_LINK.findall(original_body or ""))
@@ -432,6 +563,8 @@ def _linkable(original_body: str, record: dict, names: dict[str, str], known: se
         found |= {names.get(c.object, "") for c in parse_claims(original_body or "") if c.object_kind == "node"}
     except Exception:  # noqa: BLE001
         pass
+    if spellings is not None:
+        found = {spellings.canonical(n) or n for n in found if n}
     lowered = {k.lower() for k in known}
     return sorted(n for n in found if n and n.strip().lower() in lowered)
 
@@ -445,11 +578,16 @@ def _article_job(change: dict, existing_entity: dict, new_entity: dict, context:
     entity_type = new_entity.get("type") or fm.get("type", "concept")
     name = str(fm.get("name") or new_entity.get("name") or change["id"])
     fields = {k: new_entity.get(k) or [] for k in ("key_facts", "history_entries", "links", "open_questions")}
+    fields[fact_policy.FOLDS_KEY] = new_entity.get(fact_policy.FOLDS_KEY) or {}
     record = entity_article.record_sections(strip_claims_block(original), str(entity_type), fields)
+    spellings = context.get("spellings")
+    scope = spellings.scope(str(change.get("id") or "") or None) if spellings is not None else None
     inputs = entity_article.build(
         name=name, entity_type=str(entity_type), frontmatter=fm, original_body=original, record=record,
-        incoming=new_entity, today=context["today"], update_days=_change_dates(change), owner=context["owner"],
-        linkable=_linkable(original, record, context["names"], context["known"]))
+        incoming=new_entity, today=context["today"],
+        update_days=sorted({*prose_owed.days(fm), *_change_dates(change)}), owner=context["owner"],
+        linkable=_linkable(original, record, context["names"], context["known"], scope),
+        same_page=scope, owed_said=prose_owed.said_hashes(fm))
     # A hub page's record (the owner's: thousands of activity claims) is more than one prompt holds: the writer gets
     # its strongest inputs (`entity_article.fit`); the record below the article keeps every one.
     inputs = entity_article.fit(inputs, max_chars=context["max_chars"], people=context.get("people") or ())
@@ -484,23 +622,27 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
     page_sections = entity_body.parse_sections(_strip_claims(existing_entity.get("body", "")))
     has_article = entity_article.stamped(fm0, page_sections)
     if article_context is not None or has_article:
-        # The contradiction check reads what the update says about the thing: Stage 1 fills `summary` (an older
-        # payload, `description`), so an article page's check does not depend on which one it filled.
+        # What the update says about the thing: Stage 1 fills `summary` (an older payload, `description`).
         new_desc = _entity_summary(new_entity)
+    owed_write = bool(change.get("prose_owed_write"))
+    if owed_write and (article_context is None or str(fm0.get("status") or "active") == "dropped"):
+        return None   # articles switched off since, or the person dropped the page: it keeps its merge
     if article_context is not None:
         if _is_human_edited(fm0, page_sections):
             return None
-        if not (_entity_summary(new_entity) or new_history or any(
+        if not owed_write and not (_entity_summary(new_entity) or new_history or any(
                 new_entity.get(k) for k in ("key_facts", "links", "open_questions"))):
             return None
         sources = set(_change_source_episodes(change))
-        if (sources and not sources - set(fm0.get("source_episodes") or [])
+        if (not owed_write and sources and not sources - set(fm0.get("source_episodes") or [])
                 and not entity_body.adds_anything(existing_entity.get("body", ""), _entity_summary(new_entity),
                                                   new_entity.get("key_facts") or [])):
             return "reread"
         writer = _article_job(change, existing_entity, new_entity, article_context)
         over_budget = writer is None
-        if writer is not None and not entity_article.worth_writing(
+        if owed_write and writer is None:
+            return None   # over the writer's budget now: the page keeps its merge
+        if writer is not None and not owed_write and not entity_article.worth_writing(
                 fm0, sources, writer["inputs"], min_material=article_context.get("min_material")):
             writer = None
         if writer is None and not has_article and not (over_budget and entity_article.eligible(fm0, sources)):
@@ -508,9 +650,9 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         if writer is None and not has_article:
             article_context = None   # over budget, never written: today's path below
         else:
+            if writer is None:
+                return None   # an article page or a stub: the deterministic merge, no call (G98: no contradiction call)
             change_days = _change_dates(change)
-            if writer is None and not new_desc:
-                return None
             return {
                 "change": change, "new_entity": new_entity, "new_desc": new_desc, "new_history": new_history,
                 "section_aware": False, "existing_body": existing_entity.get("body", ""),
@@ -518,7 +660,7 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
                 "entity_name": new_entity.get("name") or fm0.get("name", entity_id),
                 "page_said": _extract_date_string(fm0.get("last_referenced")), "change_days": change_days,
                 "source_reference_date": _latest_change_date(change) or (change_days[-1] if change_days else None),
-                "article": writer, "no_rewrite": writer is None,
+                "article": writer, "no_rewrite": False,
             }
     section_aware = getattr(settings, 'summary_synthesis_enabled', False)
     if section_aware:
@@ -540,6 +682,8 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         # every summary sentence and fact is one the page already holds: nothing to rewrite or re-check.
         # A re-read that brings anything else still gets both calls.
         return "reread"
+    if has_article:
+        return None   # a stamped Article outside the writer: the deterministic merge, no call (G98)
     change_days = _change_dates(change)
     return {
         "change": change,
@@ -554,7 +698,7 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         "change_days": change_days,
         # The prompt's fallback line may use a day recovered from an id; the stored fields never do.
         "source_reference_date": _latest_change_date(change) or (change_days[-1] if change_days else None),
-        "no_rewrite": has_article,
+        "no_rewrite": False,
     }
 
 
@@ -588,15 +732,57 @@ def _strip_claims(body: str) -> str:
     return strip_claims_block(body or "")
 
 
-async def _write_article(job: dict, settings: Settings) -> dict | None:
+def _new_fields(frontmatter: dict, entity_id: str, new_entity: dict) -> dict:
+    """What an update brings, as Stage 5 hands it to the page's composers."""
+    return {
+        'name': frontmatter.get('name', entity_id),
+        'type': frontmatter.get('type', 'concept'),
+        "summary": _entity_summary(new_entity),
+        "key_facts": new_entity.get("key_facts", []) or [],
+        "history_entries": new_entity.get("history_entries", []) or [],
+        "links": new_entity.get("links", []) or [],
+        "open_questions": new_entity.get("open_questions", []) or [],
+        fact_policy.FOLDS_KEY: new_entity.get(fact_policy.FOLDS_KEY) or {},
+    }
+
+
+def _composed(job: dict, result, existing_by_id: dict) -> str | None:
+    """The page prose Stage 5 would write from one write's ``result`` (an article payload or a synthesized body), by
+    the same composers and with no write: what `writer_tier.check` compares against the page as it stands. A new
+    page's article is composed from an empty page, as its create branch does."""
+    if not result:
+        return None
+    change, new_entity = job["change"], job["new_entity"]
+    page = existing_by_id.get(change["id"]) or {}
+    fm = page.get("frontmatter") or {}
+    prose_body = _strip_claims(page.get("body") or "")
+    if isinstance(result, dict):
+        if change.get("action") == "create":
+            fields = {k: new_entity.get(k, []) or [] for k in ("key_facts", "history_entries", "links", "open_questions")}
+            sections = entity_article.compose("", str(job["entity_type"]), fields, result)
+        else:
+            sections = entity_article.compose(prose_body, str(fm.get("type", "concept")),
+                                              _new_fields(fm, change["id"], new_entity),
+                                              page_edits.correct_article(fm, result))
+        return entity_body.render_sections(sections)
+    if job.get("section_aware"):
+        return _strip_claims(str(result))
+    sections = entity_body.adopt_rewrite(
+        entity_body.upgrade_legacy_to_v2(prose_body, str(fm.get("type", "concept"))),
+        entity_body.parse_sections(_strip_claims(str(result))))
+    return entity_body.render_sections(
+        entity_body.merge_sections_fallback(sections, {**_new_fields(fm, change["id"], new_entity), 'summary': ''}))
+
+
+async def _write_article(job: dict, settings: Settings, *, stage: str = "merge") -> dict | None:
     """The article writer's one call (`entity_article`): ``entity_article.payload`` for Stage 5, or ``None`` when
     the answer is not a valid article (the page keeps the deterministic merge, no retry)."""
     writer = job["article"]
     completion = _litellm().acompletion
     llm_fn = resolve_llm_fn(settings, model=settings.effective_consolidation_model, completion=completion,
-                            stage="merge")
+                            stage=stage)
     response = await llm_fn(messages=entity_article.messages(writer["prompt"]),
-                            response_format={"type": "json_object"})
+                            response_format={"type": "json_object"}, extra_body=MERGE_EXTRA_BODY)
     raw = json_parse.parse_json_object(response.choices[0].message.content)
     written = entity_article.parse(raw, writer["inputs"], name=writer["name"], aliases=writer["aliases"],
                                    known=writer["known"])
@@ -616,14 +802,15 @@ async def _write_article(job: dict, settings: Settings) -> dict | None:
     return entity_article.payload(writer["inputs"], written, name=writer["name"], aliases=writer["aliases"])
 
 
-async def _decide_page(job: dict, settings: Settings, cycle_day: str) -> str | dict | None:
+async def _decide_page(job: dict, settings: Settings, cycle_day: str, *, stage: str = "merge") -> str | dict | None:
     """One page's write call — the article, the synthesis, or none (a stub): the synthesized body or article, or
-    ``None``. Writes nothing and touches no other page. Its contradiction check is `_check_pages`'."""
+    ``None``. Writes nothing and touches no other page. ``stage`` labels
+    the call (``writer_tier.STAGE`` for the light tier's shadow write)."""
     entity_id = job["change"]["id"]
     synthesized = None
     try:
         if job.get("article"):
-            synthesized = await _write_article(job, settings)
+            synthesized = await _write_article(job, settings, stage=stage)
         elif job.get("no_rewrite"):
             synthesized = None   # an article page or a stub: the deterministic merge
         else:
@@ -639,6 +826,7 @@ async def _decide_page(job: dict, settings: Settings, cycle_day: str) -> str | d
                 source_dates_seen=job["change_days"],
                 today=cycle_day,
                 new_fields=job["new_entity"] if job["section_aware"] else None,
+                stage=stage,
             )
     except engine_errors.EngineError:
         # G74(a), M2: an ENGINE failure is not "nothing to synthesize" —
@@ -650,30 +838,6 @@ async def _decide_page(job: dict, settings: Settings, cycle_day: str) -> str | d
     except Exception as e:
         logger.debug(f"Synthesis failed for {entity_id}: {e}")
     return synthesized
-
-
-#: How many pages one contradiction call checks (2026-10-20). One call per updated page with a summary was ~110 of
-#: a 14-conversation night's ~574 calls; each page is still judged on its own page and its own update, in a
-#: numbered block, and answered in its own result. A lone page keeps the one-page prompt byte for byte.
-CONTRADICTION_BATCH = 5
-
-
-async def _check_pages(jobs: list[dict], settings: Settings, cycle_day: str) -> list[dict | None]:
-    """The contradiction check for ``jobs`` (each with a description), one call: a payload or ``None`` per page,
-    in order. An engine failure propagates (never "no contradiction"); an unreadable answer is ``None`` for each
-    page it covers, as one page's unreadable answer always was."""
-    items = [dict(entity_name=job["entity_name"], existing_body=job["existing_body"], new_description=job["new_desc"],
-                  existing_as_of=job["page_said"], new_as_of=job["change_days"]) for job in jobs]
-    try:
-        if len(items) == 1:
-            return [await _detect_contradiction(**items[0], settings=settings, today=cycle_day)]
-        return await _detect_contradictions(items, settings, today=cycle_day)
-    except engine_errors.EngineError:
-        # Same reasoning as the synthesis branch: an engine failure must not be read as "no contradiction found".
-        raise
-    except Exception as e:
-        logger.debug(f"Contradiction check failed for {', '.join(j['change']['id'] for j in jobs)}: {e}")
-        return [None] * len(jobs)
 
 
 async def _overlap_pages(jobs: list, run, *, concurrency: int, cancel_check=None, on_done=None) -> dict[int, object]:
@@ -719,12 +883,15 @@ async def _overlap_pages(jobs: list, run, *, concurrency: int, cancel_check=None
     return results
 
 
-def _new_aliases(memory_path, page_id: str, aliases) -> list[str]:
-    """Sleep's NEW aliases for a page: no reference (`alias_policy`), and never the name of another page the record
+def _new_aliases(memory_path, page_id: str, aliases, own_type: str = "") -> list[str]:
+    """Sleep's NEW aliases for a page: no reference (`alias_policy`), never the name of another page the record
     already holds as a different or related thing (`wrong_aliases.names_other_thing`, 2026-10-29) — that name is
-    the other thing's, and an alias of it would raise "same as?" between the two on every batch."""
+    the other thing's, and an alias of it would raise "same as?" between the two on every batch — and never the title
+    of another live page of a thing that is not a person (`wrong_aliases.title_of_other_page`: a title outranks an
+    alias, the birth half of G21's alias collisions). Both halves apply to a page being born as to one updated."""
     return [a for a in alias_policy.keep(aliases)
-            if not wrong_aliases.names_other_thing(memory_path, page_id, a)]
+            if not wrong_aliases.names_other_thing(memory_path, page_id, a)
+            and not wrong_aliases.title_of_other_page(memory_path, page_id, a, own_type)]
 
 
 def apply_changes(changes: list[dict], memory_path) -> None:
@@ -745,6 +912,9 @@ def apply_changes(changes: list[dict], memory_path) -> None:
     # was most of a Sleep batch on a 2,000-page bank.
     edges_by_entity: dict[str, list[dict]] | None = None
     untimed_ids: frozenset[str] | None = None   # the bank's memory-export ids, read on the first settle
+    linkedin = None   # the kept LinkedIn connections, read on the first person born (`linkedin_people.Attacher`)
+    follows = None    # the kept followed accounts, read on the first page of a type they attach to (`follows_people.Attacher`)
+    decay_hold = None  # the decay state held off pages left unwritten (`decay_held`), on the first decay change
     for change in changes:
         write_progress.update(1)
         entity_id = change["id"]
@@ -758,15 +928,15 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             last_referenced = _latest_change_date(change) or created_date
             # The closed type set, held again where the page is born (`entity_types`): a pending line or a payload
             # read before the extraction rail existed may still carry `organization`.
-            entity_type = entity_types.in_set(entity.get("type"))
+            entity_type = declared_type = entity_types.in_set(entity.get("type"))
             if entity_type == "project":
                 # Ruling 56: Sleep never makes a project, whatever a merged payload ended up saying.
                 entity_type = project_birth.FALLBACK_TYPE
                 change[project_birth.PROPOSED_KEY] = "project"
             # Stage-1 may PROPOSE a class; `agent_class` re-applies the rail here
-            # so an `evergreen` that slipped past extraction can never be written.
+            # so an `evergreen` that slipped past extraction can never be written, nor a `volatile` person or company.
             decay_class = (
-                decay_policy.agent_class(entity.get("decay_class"))
+                decay_policy.agent_class(entity.get("decay_class"), declared_type)
                 or decay_policy.default_class_for(entity_type)
             )
             frontmatter = {
@@ -789,7 +959,7 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 "tags": entity.get("tags", []) or [],
                 # A reference ("the lock", "my app") is not a name: kept, it would draw this page to every judge
                 # call those common words recur in (`alias_policy`).
-                "aliases": _new_aliases(memory_path, entity_id, entity.get("aliases", []) or []),
+                "aliases": _new_aliases(memory_path, entity_id, entity.get("aliases", []) or [], entity_type),
                 "related": [],
                 "version": 1,
                 "layout_version": 2,
@@ -845,9 +1015,44 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 )
                 section_provenance.refresh(frontmatter, "", body,
                     _selected_page_inputs(entity, entity_body.parse_sections(body)))
+                if change.get(prose_owed.KEY):
+                    # Its article is written once, when the run finishes (`prose_owed`).
+                    held = prose_owed.held_sentences(
+                        _entity_summary(entity), entity_body.parse_sections(body).get("Key Facts", ""),
+                        [frontmatter["name"]], before=entity_body._bullets_block(list(entity.get("key_facts") or [])))
+                    prose_owed.mark(frontmatter, since=learned, update_days=change[prose_owed.KEY].get("days"),
+                                    said_texts=held)
             if change.get("settle"):
                 untimed_ids = _untimed_once(untimed_ids, memory_path)
                 _settle(frontmatter, change["settle"], untimed_ids)
+            if entity_type == "person":
+                # G245 (ruling 78, owner 2026-11-24): the person gets the page, never the connection — the kept LinkedIn
+                # connection that matches the person being born attaches in this same write, not at the night's tail.
+                # Refusals (a same-name doubt, two connections or two pages of one name) write nothing.
+                from api.services import linkedin_people
+
+                try:
+                    linkedin = linkedin or linkedin_people.Attacher(memory_path)
+                    # A page one full-name mention of a connection made takes the link only as a proposal (`entity_resolver`'s
+                    # `LINKEDIN_MENTION_KEY`); every other birth records the match as it is.
+                    frontmatter, body = linkedin.attach(
+                        frontmatter, body, entity_id,
+                        how=linkedin_people.MATCH_ALIAS if change.get("linkedin_mention") else None)
+                except Exception as exc:  # noqa: BLE001 — the page is still born; the tail's rematch retries
+                    logger.warning(f"Stage 5: a LinkedIn connection was not attached ({type(exc).__name__})")
+            from api.services import follows_people
+
+            if entity_type in follows_people.ATTACH_TYPES:
+                # Ruling 79 (b): a followed account attaches to a page being born (a person, organisation or tool), never
+                # the reason one is made; a name alone is only a proposed link. The tail's rematch retries.
+                try:
+                    follows = follows or follows_people.Attacher(memory_path)
+                    frontmatter, body = follows.attach(frontmatter, body, entity_id)
+                except Exception as exc:  # noqa: BLE001 — the page is still born
+                    logger.warning(f"Stage 5: a followed account was not attached ({type(exc).__name__})")
+            # G118: a name Stage 2's judge joined onto this new page keeps the judge's own why, and its model.
+            for row in decision_why.join_rows(change, learned):
+                decision_why.add_to_page(frontmatter, row)
             markdown_parser.write(filepath, frontmatter, body)
 
         elif action == "update" and filepath.exists():
@@ -885,6 +1090,7 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                     status = str(fm.get("status", "active"))
                     if status in ("decaying", "archived"):
                         fm["status"] = "active"
+                        _clear_correction_archive(fm)   # a real mention reopens a page a correction archived
                     # An evergreen page never decays, so an active one stays where it is; a decaying or archived
                     # one (hand-archived, or settled before it became evergreen) is revived as before (G66 §1.6).
                     if status in ("decaying", "archived") or (status == "active" and not evergreen):
@@ -923,7 +1129,8 @@ def apply_changes(changes: list[dict], memory_path) -> None:
 
             # Merge new aliases
             # Only Sleep's NEW aliases are filtered: what the page already lists (a hand-added one too) stays.
-            new_aliases = _new_aliases(memory_path, entity_id, new_entity.get("aliases", []) or [])
+            new_aliases = _new_aliases(memory_path, entity_id, new_entity.get("aliases", []) or [],
+                                       str(parsed.frontmatter.get("type") or ""))
             # 2026-10-29: never another live page's own name (a crossed alias; `alias_policy.names_another_page`).
             new_aliases = [a for a in new_aliases if not alias_policy.names_another_page(a, entity_id, entities_dir)]
             # G198: an alias an edit removed stays removed (`aliases_removed`, like `sources_removed`).
@@ -952,15 +1159,7 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             human_edited = _is_human_edited(parsed.frontmatter, raw_sections)
 
             synthesized_body = change.get("synthesized_body")
-            new_fields = {
-                'name': parsed.frontmatter.get('name', entity_id),
-                'type': parsed.frontmatter.get('type', 'concept'),
-                "summary": _entity_summary(new_entity),
-                "key_facts": new_entity.get("key_facts", []) or [],
-                "history_entries": new_entity.get("history_entries", []) or [],
-                "links": new_entity.get("links", []) or [],
-                "open_questions": new_entity.get("open_questions", []) or [],
-            }
+            new_fields = _new_fields(parsed.frontmatter, entity_id, new_entity)
             # G198: the writer's article with the page's pinned corrections in, records and all.
             article = page_edits.correct_article(parsed.frontmatter, change.get("article"))
             if article and not human_edited:
@@ -1005,6 +1204,17 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             # wrote, so Sleep never puts the old words back (Related is rebuilt below and left alone).
             sections = page_edits.apply_corrections_to_sections(parsed.frontmatter, sections)
             parsed.frontmatter["layout_version"] = 2
+            if change.get(prose_owed.KEY) and not article and not human_edited:
+                # Merged now, its prose written once when the run finishes (`prose_owed`): the summary's sentences
+                # this merge put in Key Facts are what the writer will be given as said.
+                held = prose_owed.held_sentences(
+                    new_fields["summary"], sections.get("Key Facts", ""), [new_fields["name"]],
+                    before=entity_body.upgrade_legacy_to_v2(
+                        prose_body, str(parsed.frontmatter.get("type", "concept"))).get("Key Facts", ""))
+                prose_owed.mark(parsed.frontmatter, since=learned, update_days=change[prose_owed.KEY].get("days"),
+                                said_texts=held)
+            elif change.get("prose_attempted") or change.get("prose_owed_write"):
+                prose_owed.clear(parsed.frontmatter)
 
             # Related reconciler — rebuild the ## Related block from the
             # related slug list + graph_edges.yaml so wikilinks stay in sync.
@@ -1028,6 +1238,12 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 entity_article.stamp(parsed.frontmatter, entity_body.parse_sections(strip_claims_block(final_body)),
                                      written=change.get("learned_on") or str(date.today()))
             section_provenance.refresh(parsed.frontmatter, original_body, final_body, selected)
+            # G118 slice 4: a bullet the fact fold took off the page keeps why, and which model judged it.
+            for row in fact_fold.page_rows(change, original_body, final_body):
+                decision_why.add_to_page(parsed.frontmatter, row)
+            # ... and a name Stage 2's judge joined onto it keeps the judge's own why, and its model.
+            for row in decision_why.join_rows(change, learned):
+                decision_why.add_to_page(parsed.frontmatter, row)
             if lift and change.get("decay_params") and parsed.frontmatter.get(decay_policy.FADED_BY_AGE_KEY):
                 untimed_ids = _untimed_once(untimed_ids, memory_path)
                 _lift_to_repeat_floor(parsed.frontmatter, change["decay_params"], untimed_ids)
@@ -1036,10 +1252,49 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 _settle(parsed.frontmatter, change["settle"], untimed_ids)
             markdown_parser.write(filepath, parsed.frontmatter, final_body)
 
-        elif action in ("decay", "decay_nudge", "archive") and filepath.exists():
+        elif action == "prose" and filepath.exists():
+            # A page owed its prose from an earlier batch or run (`prose_owed`), written once: its record as it
+            # stands, the written lead and Article over it. Nothing was said today, so no mention, source or clock
+            # moves; the page is owed no more whatever the answer was.
+            from api.services.claims import preserve_claims_blocks, strip_claims_block
+
             parsed = markdown_parser.parse(filepath)
+            fm = parsed.frontmatter
+            original_body = parsed.body
+            prose_body = strip_claims_block(original_body)
+            article = page_edits.correct_article(fm, change.get("article"))
+            if article and not _is_human_edited(fm, entity_body.parse_sections(prose_body)):
+                sections = entity_article.compose(prose_body, str(fm.get("type", "concept")),
+                                                  _new_fields(fm, entity_id, {}), article)
+                sections = page_edits.apply_corrections_to_sections(fm, sections)
+                fm["layout_version"] = 2
+                if edges_by_entity is None:
+                    edges_by_entity = _edges_by_entity(memory_path)
+                related_block = _reconcile_related(entity_id, fm, memory_path, edges_by_entity)
+                if related_block:
+                    sections["Related"] = related_block
+                else:
+                    sections.pop("Related", None)
+                final_body = preserve_claims_blocks(original_body, entity_body.render_sections(sections))
+                selected = _selected_page_inputs({}, sections, fm, original_body)
+                selected[section_provenance.INPUTS] = list(selected.get(section_provenance.INPUTS) or []) + list(
+                    article.get("records") or [])
+                entity_article.stamp(fm, entity_body.parse_sections(strip_claims_block(final_body)),
+                                     written=change.get("learned_on") or str(date.today()))
+                section_provenance.refresh(fm, original_body, final_body, selected)
+                fm["version"] = fm.get("version", 1) + 1
+            else:
+                final_body = original_body
+            prose_owed.clear(fm)
+            markdown_parser.write(filepath, fm, final_body)
+
+        elif action in ("decay", "decay_nudge", "archive") and filepath.exists():
+            parsed = markdown_parser.parse(filepath, held=False)
+            on_page = dict(parsed.frontmatter)
             parsed.frontmatter["confidence"] = change.get("new_confidence", 0.0)
             if "new_status" in change:
+                if change["new_status"] == "archived" and parsed.frontmatter.get("status") != "archived":
+                    decision_why.add_to_page(parsed.frontmatter, change.get("why"))
                 parsed.frontmatter["status"] = change["new_status"]
             # G85 §2 / Wave-1 1.1: stamp the watermark so the NEXT decay pass
             # charges only the interval elapsed since today, not the whole
@@ -1051,9 +1306,31 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 parsed.frontmatter[decay_policy.FADED_BY_AGE_KEY] = change[decay_policy.FADED_BY_AGE_KEY]
             for key in change.get("clear") or ():
                 parsed.frontmatter.pop(key, None)
+            if decay_hold is None:
+                decay_hold = decay_held.Pending(memory_path)
+            if action == "decay" and _only_held(on_page, parsed.frontmatter):
+                # Nothing a reader is shown moved (G171, 2026-12-08): the page is not written; its exact state is held
+                # in `decay_held`, which every parse folds back in.
+                decay_hold.held(entity_id, on_page, parsed.frontmatter)
+                change["held"] = True
+                continue
             markdown_parser.write(filepath, parsed.frontmatter, parsed.body)
+            decay_hold.written(entity_id)
 
+    if decay_hold is not None:
+        decay_hold.save()
     write_progress.close()
+
+
+def _only_held(on_page: dict, frontmatter: dict) -> bool:
+    """A decay change a page need not be written for: only its confidence and watermark differ from the file, and the
+    confidence still shows the percent the file's does, on the same side of every line (``decay_held.holdable``)."""
+    rest = ("confidence", "decayed_through")
+    if decay_held.number(on_page.get("confidence")) is None:
+        return False
+    if {k: v for k, v in on_page.items() if k not in rest} != {k: v for k, v in frontmatter.items() if k not in rest}:
+        return False
+    return decay_held.holdable(on_page.get("confidence"), frontmatter.get("confidence"))
 
 
 # ---------- Helpers ----------
@@ -1135,6 +1412,14 @@ def _placed_on_time(fm: dict, params: dict, untimed: frozenset[str]) -> dict | N
     return out
 
 
+def _clear_correction_archive(fm: dict) -> None:
+    """G104 slice 3 (T3): a page whose conversation was corrected and was archived for it (`revision_cascade`) that a later
+    real mention brings back is no longer archived by that correction: its stamp and ``removed_at`` go."""
+    if fm.get("status") != "archived" and isinstance(fm.get("archived_by"), dict):
+        fm.pop("archived_by", None)
+        fm.pop("removed_at", None)
+
+
 def _revive_on_time(fm: dict, said: str, params: dict, untimed: frozenset[str]) -> None:
     """A conversation said before the page's watermark and read late counts as if Cicada had read it the day it was
     said (owner 2026-10-16): revived that day to ``RECOVERY_CONFIDENCE`` and charged the silence since
@@ -1165,6 +1450,7 @@ def _revive_on_time(fm: dict, said: str, params: dict, untimed: frozenset[str]) 
     landed = "active" if lifted >= params["nudge"] else "decaying" if lifted >= params["archive"] else "archived"
     if _STATUS_RANK[landed] > _STATUS_RANK[status]:
         fm["status"] = landed
+        _clear_correction_archive(fm)
     if lifted >= params["nudge"]:
         fm.pop(decay_policy.FADED_BY_AGE_KEY, None)   # back above the line on the person's words: asked like any page
     elif decay_policy.heard_late(said, params["today"]):
@@ -1202,6 +1488,9 @@ def _settle(fm: dict, params: dict, untimed: frozenset[str]) -> None:
         fm.setdefault(decay_policy.FADED_BY_AGE_KEY, params["today"])   # fades quietly from here
     fm["decayed_through"] = owed.watermark.isoformat()
     if confidence < params["archive"]:
+        decision_why.add_to_page(fm, decision_why.archive_rule(
+            last_said=fm.get("last_referenced"), confidence=confidence, threshold=params["archive"],
+            at=params["today"]))
         fm["status"] = "archived"
     elif confidence < params["nudge"]:
         fm["status"] = "decaying"
@@ -1238,6 +1527,7 @@ def _selected_page_inputs(entity: dict, sections: dict[str, str],
             {section_provenance.INPUTS: old_records}, {}, selected)
     selected[section_provenance.INPUTS] = list(selected[section_provenance.INPUTS]) + _split_fact_inputs(
         entity, selected, old_records, original_body)
+    selected[section_provenance.FOLDS] = dict(entity.get(section_provenance.FOLDS) or {})
     return selected
 
 
@@ -1314,10 +1604,13 @@ def _edges_by_entity(memory_path) -> dict[str, list[dict]]:
 
 
 def _reconcile_related(entity_id: str, frontmatter: dict, memory_path, edges_by_entity: dict[str, list[dict]],
-                       own_claims: list | None = None) -> str:
+                       own_claims: list | None = None, reads: dict | None = None) -> str:
     """Rebuild the ``## Related`` block from `related` slugs + graph_edges.yaml.
 
     ``own_claims``: the page's claims as about to be written (the claim pipeline's); by default, as on disk.
+    ``reads``: a pass's own memo of what each linked page gave (name, type, fence claims), keyed on the file's stamp, so
+    a pass that refreshes many pages reads each neighbour once per version of it (the claim pipeline's decay batch:
+    ~1,400 refreshes reading ~10,000 neighbour fences, 2026-12-07). Read only, never edited.
 
     Related is a derived view — graph_edges.yaml is canonical, read once per write pass (:func:`_edges_by_entity`).
     Display names are read only for the ids actually referenced, so per-entity cost stays proportional to its degree.
@@ -1339,18 +1632,17 @@ def _reconcile_related(entity_id: str, frontmatter: dict, memory_path, edges_by_
         if not filepath.exists():
             continue
         try:
-            parsed_ref = markdown_parser.parse(filepath, ledger=False)
-            fm = parsed_ref.frontmatter or {}
-            id_to_name[ref] = str(fm.get("name", ref.replace("-", " ").title()))
-            id_to_type[ref] = str(fm.get("type") or "")
+            name, kind, ref_claims = _linked_page(filepath, ref, ref in mirrored_from, reads)
+            id_to_name[ref] = name
+            id_to_type[ref] = kind
             if ref in mirrored_from:   # an inbound edge's claims are on the page it starts from
-                claims_by_page[ref] = _page_claims(parsed_ref.body)
+                claims_by_page[ref] = ref_claims
         except Exception:
             continue
     own = entities_dir / f"{entity_id}.md"
     try:
         claims_by_page[entity_id] = (list(own_claims) if own_claims is not None
-                                     else _page_claims(markdown_parser.parse(own).body) if own.exists() else [])
+                                     else _claims_of(own) if own.exists() else [])
     except Exception:  # noqa: BLE001 - an unreadable page labels its links as the edges say
         claims_by_page[entity_id] = []
 
@@ -1366,22 +1658,53 @@ def _reconcile_related(entity_id: str, frontmatter: dict, memory_path, edges_by_
     return entity_body.render_related(related_slugs, edges, id_to_name, id_to_type, normalize)
 
 
-_RELATED_SECTION = re.compile(r"^## Related[ \t]*\n(?P<block>.*?)(?=^## |^```claims[ \t]*$|\Z)", re.M | re.S)
-
-
 def refresh_related(entity_id: str, frontmatter: dict, body: str, memory_path, edges_by_entity: dict[str, list[dict]],
-                    claims: list) -> str:
+                    claims: list, *, reads: dict | None = None) -> str:
     """``body`` with its ``## Related`` block named by ``claims`` — the claim pipeline's write, after Stage 3 closed or
     opened a belief (2026-10-23): the page's Related is rebuilt at Stage 5, before this batch's claims exist, so a job
     left or a tool dropped would read as current until the page's next write. Every other byte is kept; a page with no
     Related section, or a block that would come out empty, is left as it is."""
-    match = _RELATED_SECTION.search(body)
+    from api.services.hub_pages import RELATED_SECTION_RE
+
+    match = RELATED_SECTION_RE.search(body)
     if match is None:
         return body
-    block = _reconcile_related(entity_id, frontmatter, memory_path, edges_by_entity, own_claims=claims)
+    block = _reconcile_related(entity_id, frontmatter, memory_path, edges_by_entity, own_claims=claims, reads=reads)
     if not block.strip() or block.strip() == match.group("block").strip():
         return body
     return body[:match.start("block")] + block.strip("\n") + "\n\n" + body[match.end("block"):].lstrip("\n")
+
+
+def _linked_page(filepath: Path, ref: str, with_claims: bool, reads: dict | None) -> tuple[str, str, list | None]:
+    """A linked page's display name, type and (when asked) its claims, as on disk now: every claim, its ledger's too
+    (``claim_reads.page_claims``). The fence alone moved with every write that spilled a page's oldest lines into its
+    ledger, so a label changed night to night with no fact changed (#1327's replay, 13 Dec)."""
+    key = stamp = None
+    if reads is not None:
+        try:
+            st = filepath.stat()
+            key, stamp = os.fspath(filepath), (st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            key = None
+        hit = reads.get(key) if key is not None else None
+        if hit is not None and hit[0] == stamp and (hit[3] is not None or not with_claims):
+            return hit[1], hit[2], hit[3]
+    fm = markdown_parser.parse(filepath, ledger=False).frontmatter or {}   # the name and type: the header alone
+    name, kind = str(fm.get("name", ref.replace("-", " ").title())), str(fm.get("type") or "")
+    found = _claims_of(filepath) if with_claims else None
+    if key is not None:
+        reads[key] = (stamp, name, kind, found)
+    return name, kind, found
+
+
+def _claims_of(filepath: Path) -> list:
+    """Every claim of the page at ``filepath``, its ledger's included; ``[]`` for a page that cannot be read."""
+    from api.services import claim_reads
+
+    try:
+        return claim_reads.page_claims(filepath) or []
+    except Exception:  # noqa: BLE001 - a page that cannot be read says nothing about a link
+        return []
 
 
 def _page_claims(body: str) -> list:
@@ -1470,120 +1793,6 @@ def related_edges(entity_id: str, edges: list[dict], claims_by_page: dict[str, l
     return current + ended
 
 
-def _compose_entity_body(description: str, history_entries: list[dict]) -> str:
-    """Assemble an entity page body from description + history entries."""
-    parts: list[str] = []
-    if description.strip():
-        parts.append(description.strip())
-
-    if history_entries:
-        lines = ["## History"]
-        # Sort by date when possible
-        def _sort_key(entry):
-            return str(entry.get("date", ""))
-        for entry in sorted(history_entries, key=_sort_key):
-            event_date = str(entry.get("date", "")).strip()
-            event = str(entry.get("event", "")).strip()
-            if not event:
-                continue
-            if event_date:
-                lines.append(f"- {event_date}: {event}")
-            else:
-                lines.append(f"- {event}")
-        if len(lines) > 1:
-            parts.append("\n".join(lines))
-
-    return "\n\n".join(parts).strip()
-
-
-def _fallback_merge_body(
-    existing_body: str, new_description: str, new_history_entries: list[dict]
-) -> str:
-    """Non-LLM merge used when synthesis is disabled or fails."""
-    body = existing_body
-
-    new_desc = (new_description or "").strip()
-    if new_desc and len(new_desc) > 50 and new_desc not in body:
-        # Insert before any ## History section so prose stays grouped.
-        if "## History" in body:
-            head, _, tail = body.partition("## History")
-            body = f"{head.rstrip()}\n\n{new_desc}\n\n## History{tail}"
-        else:
-            body = f"{body.rstrip()}\n\n{new_desc}"
-
-    if new_history_entries:
-        body = _merge_history_entries(body, new_history_entries)
-
-    return body.strip()
-
-
-def _merge_history_entries(body: str, new_entries: list[dict]) -> str:
-    """Append new history entries to the body's ## History section."""
-    new_lines: list[str] = []
-    for entry in new_entries:
-        event_date = str(entry.get("date", "")).strip()
-        event = str(entry.get("event", "")).strip()
-        if not event:
-            continue
-        line = f"- {event_date}: {event}" if event_date else f"- {event}"
-        if line in body:
-            continue
-        new_lines.append(line)
-
-    if not new_lines:
-        return body
-
-    if "## History" in body:
-        return body.rstrip() + "\n" + "\n".join(new_lines) + "\n"
-
-    return body.rstrip() + "\n\n## History\n" + "\n".join(new_lines) + "\n"
-
-
-def _answered_by_revision(change: dict, contradiction: dict, revised: dict, existing_by_id: dict, settings) -> bool:
-    """G104 slice 2 (review of #589, B1): the contradiction is the edited conversation correcting itself — the old
-    side's words are words this batch's revision of one of the update's own conversations took away, and NOTHING else
-    the page rests on still says them: no other conversation in the page's ``source_episodes`` (their text), no claim
-    on the page in the person's own words or citing another conversation, no line the person fixed or rewrote (a
-    pinned ``corrections`` row, hand-written prose). Anything unreadable counts as saying them: the question is asked."""
-    from api.services import claim_reconciler, claims as claims_mod, entity_body, evidence, page_edits
-    from api.services.revision_prose import tokens
-
-    sources = set(_change_source_episodes(change))
-    own = {ep: revised[ep] for ep in sources if ep in revised}
-    if not own:
-        return False
-    gone = set().union(*own.values())
-    labels = []
-    for option in contradiction.get("options") or []:
-        label = option.get("label") if isinstance(option, dict) else option
-        if isinstance(label, str) and label.strip():
-            labels.append(label)
-    old_words = set().union(*(tokens(label) & gone for label in labels)) if labels else set()
-    if not old_words:
-        return False      # the old side is not something the revision removed
-    page = existing_by_id.get(change.get("id")) or {}
-    fm, body = page.get("frontmatter") or {}, page.get("body") or ""
-    if entity_body.has_human_prose(fm, entity_body.parse_sections(claims_mod.strip_claims_block(body))):
-        return False
-    if any(old_words & (tokens(row.get("new", "")) | tokens(row.get("old", ""))) for row in page_edits.corrections(fm)):
-        return False
-    memory_path = getattr(settings, "memory_path", None)
-    for ep in {str(e) for e in fm.get("source_episodes") or [] if e} - own.keys():
-        text = evidence.source_text(memory_path, ep) if memory_path else None
-        if text is None or tokens(text) & old_words:
-            return False
-    try:
-        page_claims = claims_mod.parse_claims(body)
-    except Exception:  # noqa: BLE001 - claims that cannot be read may say anything
-        return False
-    for claim in page_claims:
-        if claim.valid_to is None and tokens(f"{claim.text} {claim.object}") & old_words:
-            others = {e.episode for e in claim.evidence} | set(claim.source_episodes or [])
-            if claim_reconciler.is_human(claim) or others - own.keys():
-                return False
-    return True
-
-
 def _change_source_episodes(change: dict) -> list[str]:
     episodes = list(change.get("source_episodes", []) or [])
     fallback = change.get("source_episode", "")
@@ -1670,10 +1879,10 @@ def _max_date(left: str | None, right: str | None) -> str | None:
 _SYNTHESIS_RULES = """You are updating an entity page in a personal knowledge graph. The page reads like a short wiki article about this thing as it figures in the person's life. Code keeps every section of the page as it is except two: you write the page's new Summary and the History lines the new information adds.
 
 INSTRUCTIONS:
-1. `summary`: one paragraph, 1-3 sentences, at most 600 characters: what it is, what it is to the person (built it, uses it, works with them, is deciding about it) and where it stands as of the latest dated information. Introduce the thing once: never a second sentence that says again what it is. Resolve contradictions by preferring the information with the LATER DATE (under DATES) — not whichever was read last. When the new information is dated earlier than the existing page, it never replaces the page's later statements. Details belong in the page's Key Facts, not in the summary.
+1. `summary`: one paragraph, 1-3 sentences, at most 600 characters: what it is, what it is to the person (built it, uses it, works with them, is deciding about it) and where it stands as of the latest dated information. Introduce the thing once: never a second sentence that says again what it is. Resolve contradictions by preferring the information with the LATER DATE (under DATES), not whichever was read last. When the new information is dated earlier than the existing page, it never replaces the page's later statements. Details belong in the page's Key Facts, not in the summary.
 2. `history`: the new dated entries, each one line "YYYY-MM-DD: what happened", in chronological order. Never an entry the existing page's History already says, in any words. If a new fact contradicts an older fact, the summary takes the latest dated state and the earlier fact becomes a history entry (e.g., "2026-03-15: Previously used Postgres, switched to SQLite"). An empty list when nothing new happened.
 3. Keep a wikilink ([[Entity Name]]) exactly as the existing body writes it when you name that thing.
-4. Preserve specific details — dates, names, numbers.
+4. Preserve specific details: dates, names, numbers.
 5. If the new information implies a change over time but the extraction did not provide an explicit dated history entry, you may use the source episode date as the fallback date for that change.
 6. Write as of when things were said, never as of today. A statement known only from conversations dated more than 90 days before today names its month and year ("In February 2025, …") and is never presented as current. Plans, intentions and states of mind ("considering", "planning", "interested in", "wants", "hopes") always name the month and year they were stated. Keep every date already written on the page. Never write "currently", "now", "recently", "this week" or "soon".
 
@@ -1711,6 +1920,13 @@ def _owner_line(name: str | None) -> str:
     )
 
 
+#: A page write's reasoning (the article, the orientation summary, the older synthesis): off, as Stage 1's reading and
+#: Stage 2's judges (``entity_resolver``), which the plan turns into ``--effort low`` and a key into effort low (R-E11).
+#: Without it the model thought at its own default level: 2,080 output tokens a write on Sonnet, the larger part of
+#: them reasoning, and page writes were half of Sleep's spend (token run, 2026-12-06).
+MERGE_EXTRA_BODY = {"reasoning": {"enabled": False}}
+
+
 async def _synthesize_entity_update(
     entity_name: str,
     entity_type: str,
@@ -1724,6 +1940,7 @@ async def _synthesize_entity_update(
     source_dates_seen: list[str] | None = None,
     today: str | None = None,
     new_fields: dict | None = None,
+    stage: str = "merge",
 ) -> str | None:
     """Call the LLM to merge an existing entity body with new extraction info.
 
@@ -1752,8 +1969,8 @@ async def _synthesize_entity_update(
             return None
         completion = _litellm().acompletion
         llm_fn = resolve_llm_fn(settings, model=settings.effective_consolidation_model,
-                                completion=completion, stage='merge')
-        response = await llm_fn(messages=[{'role': 'user', 'content': prompt}])
+                                completion=completion, stage=stage)
+        response = await llm_fn(messages=[{'role': 'user', 'content': prompt}], extra_body=MERGE_EXTRA_BODY)
         try:
             result = json.loads(response.choices[0].message.content or '')
         except (ValueError, TypeError):
@@ -1799,11 +2016,12 @@ async def _synthesize_entity_update(
     completion = _litellm().acompletion
     llm_fn = resolve_llm_fn(
         settings, model=settings.effective_consolidation_model,
-        completion=completion, stage="merge",
+        completion=completion, stage=stage,
     )
     response = await llm_fn(
         messages=[{"role": "system", "content": _SYNTHESIS_RULES}, {"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
+        extra_body=MERGE_EXTRA_BODY,
     )
     body = _body_from_answer(response.choices[0].message.content or "", existing_body)
     if not body:
@@ -1854,200 +2072,3 @@ def _body_from_answer(raw: str, existing_body: str) -> str | None:
     sections = entity_body.adopt_rewrite(sections, {"Summary": summary,
                                                     "History": entity_body._bullets_block(lines)})
     return entity_body.render_sections(sections) or None
-
-
-# Track P R9 — every example in here is a neutral placeholder, never a name.
-# This is a module constant built at import, so there is no bank to resolve one
-# from; and interpolating a real owner would prime the extractor with a person
-# who has nothing to do with the entity it is judging — on a shared or demo
-# bank, with somebody else's name.
-# The contradiction check in two messages (2026-10-16 perf), as `_SYNTHESIS_RULES`: the fixed definition and answer
-# shape as the system message, today and the two descriptions as the user message.
-_CONTRADICTION_RULES = """You are checking whether two descriptions of the same entity contain an unresolvable contradiction.
-
-A contradiction is unresolvable when newer information alone does not make it obvious which statement is currently true. For example: two different stacks mentioned across two conversations with no date cue, or two different roles for the same person.
-
-"Newer" means said on a later date (below), not read later: a description from an earlier conversation does not replace a later one, and two statements made months apart can both have been true at their own dates.
-
-A measured quantity that naturally changes over time (a metric, a count, a score, a balance) is never a contradiction, even when two values carry the same date: it is an update, and the page's history keeps the earlier value.
-
-Respond with JSON only:
-{
-  "has_unresolvable_contradiction": true | false,
-  "contradiction": "one-sentence description of the contradiction, or empty",
-  "question": "ONE short question, asked directly to the person this memory belongs to: 'you', never 'I' and never their name (e.g. 'Where do you work now?'). Empty when there is no contradiction.",
-  "options": [
-    {"label": "what the existing statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"},
-    {"label": "what the new statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"},
-    {"label": "Both are true (different contexts)", "description": "Keep both, each tagged with its context"}
-  ]
-}
-
-If there is no contradiction, set has_unresolvable_contradiction to false, question to "", and options to []."""
-
-_CONTRADICTION_INPUT = """TODAY: {today}
-
-ENTITY: {entity_name}
-
-EXISTING DESCRIPTION (last mentioned in a conversation dated {existing_as_of}):
-{existing_body}
-
-NEW DESCRIPTION (from conversation(s) dated {new_as_of}):
-{new_description}"""
-
-
-_BOTH_OPTION = {
-    "key": "both",
-    "label": "Both are true (different contexts)",
-    "description": "Keep both claims, each tagged with its context",
-    "claim_id": None,
-}
-
-
-def build_entity_question(entity_name: str, raw: dict | None, today: str) -> dict:
-    """Normalize an LLM contradiction payload into the G60 question object.
-
-    The entity path has no claims behind its options (it compares page bodies),
-    so every option carries ``claim_id: None`` and the item keys on the literal
-    predicate ``"description"``. A missing/blank ``question`` or a flat
-    ``options: [str]`` payload degrades to the deterministic template rather
-    than producing a card with no question — under-specifying is safe here.
-    """
-    from api.services import predicates
-
-    raw = raw or {}
-    question = str(raw.get("question", "") or "").strip()
-    if not question:
-        question = predicates.predicate_question("description", entity_name)
-
-    options: list[dict] = []
-    for key, item in zip(("a", "b"), raw.get("options") or []):
-        if isinstance(item, dict):
-            label = str(item.get("label", "") or "").strip()
-            description = str(item.get("description", "") or "").strip()
-        else:
-            label = str(item).strip()
-            description = ""
-        if not label or label == _BOTH_OPTION["label"]:
-            continue
-        options.append({
-            "key": key,
-            "label": label,
-            "description": description or f"Described on the page as of {today}",
-            "claim_id": None,
-            "observed_at": today,
-            "last_referenced": today,
-        })
-
-    options.append(dict(_BOTH_OPTION))
-    return {"question": question, "options": options}
-
-
-# The same check over several pages in one call (2026-10-20): the definition and the answer shape once, as the system
-# message (every line of `_CONTRADICTION_RULES`' definition kept, in order); each page's two descriptions in its own
-# numbered block of the user message.
-_CONTRADICTIONS_RULES = """You are checking, for each entity below, whether its two descriptions contain an unresolvable contradiction. Judge every entity on its own: nothing said about one entity bears on another.
-
-A contradiction is unresolvable when newer information alone does not make it obvious which statement is currently true. For example: two different stacks mentioned across two conversations with no date cue, or two different roles for the same person.
-
-"Newer" means said on a later date (below), not read later: a description from an earlier conversation does not replace a later one, and two statements made months apart can both have been true at their own dates.
-
-A measured quantity that naturally changes over time (a metric, a count, a score, a balance) is never a contradiction, even when two values carry the same date: it is an update, and the page's history keeps the earlier value.
-
-Respond with JSON only, one result for every entity, in the order given:
-{
-  "results": [
-    {
-      "entity": 1,
-      "has_unresolvable_contradiction": true | false,
-      "contradiction": "one-sentence description of the contradiction, or empty",
-      "question": "ONE short question, asked directly to the person this memory belongs to: 'you', never 'I' and never their name (e.g. 'Where do you work now?'). Empty when there is no contradiction.",
-      "options": [
-        {"label": "what the existing statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"},
-        {"label": "what the new statement says, 1-4 words", "description": "one short clause: what it says and when; never the words existing, new, description, record or claim"},
-        {"label": "Both are true (different contexts)", "description": "Keep both, each tagged with its context"}
-      ]
-    }
-  ]
-}
-
-For an entity with no contradiction, set has_unresolvable_contradiction to false, question to "", and options to []."""
-
-_CONTRADICTIONS_ENTITY = """ENTITY {index}: {entity_name}
-
-EXISTING DESCRIPTION (last mentioned in a conversation dated {existing_as_of}):
-{existing_body}
-
-NEW DESCRIPTION (from conversation(s) dated {new_as_of}):
-{new_description}"""
-
-
-def _contradiction_results(parsed: dict, count: int) -> list[dict | None]:
-    """Each entity's result from a batch answer, lined up by `json_parse.numbered_rows` (the numbers exactly 1..n, or
-    no numbers and exactly n rows). An answer that does not line up is ``None`` for every entity — no question, as an
-    unreadable one-page answer; never a contradiction filed against the wrong page."""
-    rows = json_parse.numbered_rows(parsed.get("results") if isinstance(parsed, dict) else None, count, "entity")
-    return [None] * count if rows is None else list(rows)
-
-
-async def _detect_contradictions(items: list[dict], settings: Settings, *, today: str | None = None) -> list[dict | None]:
-    """`_detect_contradiction` for several pages in one call: a payload (or ``None``) per item, in order. Each item
-    carries that function's ``entity_name``, ``existing_body``, ``new_description``, ``existing_as_of`` and
-    ``new_as_of``, cut the same way."""
-    from api.services.claims import strip_claims_block
-
-    blocks = [_CONTRADICTIONS_ENTITY.format(
-        index=number, entity_name=item["entity_name"],
-        existing_body=strip_claims_block(item["existing_body"])[:4000],
-        new_description=(item["new_description"] or "")[:2000],
-        existing_as_of=source_dates.describe(item.get("existing_as_of")),
-        new_as_of=_days_line(item.get("new_as_of") or [])) for number, item in enumerate(items, start=1)]
-    prompt = f"TODAY: {source_dates.describe(today or date.today())}\n\n" + "\n\n".join(blocks)
-    completion = _litellm().acompletion
-    llm_fn = resolve_llm_fn(
-        settings, model=settings.effective_consolidation_model,
-        completion=completion, stage="conflict",
-    )
-    response = await llm_fn(
-        messages=[{"role": "system", "content": _CONTRADICTIONS_RULES},
-                  {"role": "user", "content": prompt}],
-        response_format={"type": "json_object"},
-    )
-    return _contradiction_results(json_parse.parse_json_object(response.choices[0].message.content), len(items))
-
-
-async def _detect_contradiction(
-    entity_name: str,
-    existing_body: str,
-    new_description: str,
-    settings: Settings,
-    *,
-    existing_as_of: str | None = None,
-    new_as_of: list[str] | None = None,
-    today: str | None = None,
-) -> dict | None:
-    """Call the LLM to check whether existing and new descriptions contradict.
-
-    G194 A1: both descriptions carry the day they were said, and the prompt carries today."""
-    from api.services.claims import strip_claims_block
-
-    prompt = _CONTRADICTION_INPUT.format(
-        entity_name=entity_name,
-        existing_body=strip_claims_block(existing_body)[:4000],
-        new_description=new_description[:2000],
-        today=source_dates.describe(today or date.today()),
-        existing_as_of=source_dates.describe(existing_as_of),
-        new_as_of=_days_line(new_as_of or []),
-    )
-    completion = _litellm().acompletion
-    llm_fn = resolve_llm_fn(
-        settings, model=settings.effective_consolidation_model,
-        completion=completion, stage="conflict",
-    )
-    response = await llm_fn(
-        messages=[{"role": "system", "content": _CONTRADICTION_RULES},
-                  {"role": "user", "content": prompt}],
-        response_format={"type": "json_object"},
-    )
-    raw = response.choices[0].message.content
-    return json_parse.parse_json_object(raw)

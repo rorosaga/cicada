@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import date as _date, datetime, timedelta, timezone
 from pathlib import Path
 
-from api.services import bank_index, episode_time, folder_source
+from api.services import bank_index, episode_time, folder_source, meeting_transcripts, saved_words
 
 # G134: meetings and dictation are their own section, VOICE & MEETINGS (R-LS25).
 # G39/G233: books — Apple Books, a Goodreads export, a scanned ISBN — are their own section, READING.
@@ -86,6 +86,8 @@ CATALOG: tuple[SourceSpec, ...] = (
     # conversations.py — the Gemini Takeout importer; its channel row counts
     # `gemini-export` (Track I).
     SourceSpec("chat-export:gemini", "Gemini export", "harness", "gemini-export", ("gemini-export",), "chat-export:gemini"),
+    # memory_import (owner 2026-12-01): a memory another AI app gave when the person prompted it, pasted in.
+    SourceSpec("ai-memory", "AI memory", "harness", "ai-memory", ("ai-memory",), None),
     SourceSpec("chrome-bookmarks", "Chrome bookmarks", "browser", "chrome-bookmark", ("chrome-bookmark",), "chrome-bookmarks"),
     SourceSpec("safari-bookmarks", "Safari bookmarks", "browser", "safari-bookmark", ("safari-bookmark",), "safari-bookmarks"),
     SourceSpec("safari-tabs", "Safari iCloud tabs", "browser", "safari-tab", ("safari-tab",), "safari-tabs"),
@@ -100,7 +102,7 @@ CATALOG: tuple[SourceSpec, ...] = (
     SourceSpec("pinterest", "Pinterest", "social", "pinterest", ("pinterest", "pinterest-saved"), "pinterest"),
     SourceSpec("reddit", "Reddit", "social", "reddit-saved", ("reddit-saved",), "reddit"),
     # `x-likes`: the X archive's like.js (saved_exports); bookmarks come from the connector.
-    SourceSpec("x", "X", "social", "x-bookmarks", ("x-bookmarks", "x-likes"), "x"),
+    SourceSpec("x", "X", "social", "x-bookmarks", ("x-bookmarks", "x-likes", "x-reposts"), "x"),
     SourceSpec("instagram", "Instagram", "social", "instagram-saved", ("instagram-saved",), None),
     SourceSpec("youtube", "YouTube", "social", "youtube-playlist", ("youtube-playlist",), None),
     # G71 (2026-10-16): `youtube-history` — the day episodes of what was watched (Takeout, Chrome, the agent). Its own
@@ -140,12 +142,29 @@ CATALOG: tuple[SourceSpec, ...] = (
     # so `import`, never a saving door (`inbox_tend.saved_origin` reads `browser`/`social`/`feed` as saved text).
     SourceSpec("reminders-local", "Apple Reminders", "import", "reminders-local", ("reminders-local",),
                "reminders-local"),
+    # G155: the threads of the Mail accounts the person ticked (the app reads Mail through AppleScript).
+    SourceSpec("apple-mail", "Mail", "messaging", "apple-mail", ("apple-mail",), "apple-mail"),
     SourceSpec("notion", "Notion", "import", "notion-export", ("notion-export",), "notion"),
     # Ruling 47 tier 2: the pages shared with the person's own Notion connection, live — its own row beside the
     # export's, so each says what came in its way.
     SourceSpec("notion-api", "Notion (live)", "import", "notion-export", ("notion-api",), "notion-api"),
     # ROR-115: the issues the person created or holds in Linear and their comments, live through a sign-in.
     SourceSpec("linear-api", "Linear", "import", "linear-api", ("linear-api",), "linear-api"),
+    # 2026-12-01: the tasks assigned to the person in ClickUp and their comments, live through a sign-in.
+    SourceSpec("clickup-api", "ClickUp", "import", "clickup-api", ("clickup-api",), "clickup-api"),
+    # 2026-12-01: the person's Fireflies meetings, live through a sign-in.
+    SourceSpec("fireflies-api", "Fireflies", "import", "fireflies-api", ("fireflies-api",), "fireflies-api"),
+    SourceSpec("otter-api", "Otter", "import", "otter-api", ("otter-api",), "otter-api"),
+    SourceSpec("read-ai-api", "Read AI", "import", "read-ai-api", ("read-ai-api",), "read-ai-api"),
+    SourceSpec("wispr-flow-api", "Wispr Flow", "import", "wispr-flow-api", ("wispr-flow-api",), "wispr-flow-api"),
+    SourceSpec("circleback-api", "Circleback", "import", "circleback-api", ("circleback-api",), "circleback-api"),
+    SourceSpec("granola-api", "Granola", "import", "granola-api", ("granola-api",), "granola-api"),
+    # G155: the mail he sent, the threads he answered and the received mail that looked important, through a sign-in.
+    SourceSpec("gmail-api", "Gmail", "import", "gmail-api", ("gmail-api",), "gmail-api"),
+    # G155: the events on the person's Google calendars, through the same Google sign-in as Gmail.
+    SourceSpec("google-calendar", "Google Calendar", "import", "google-calendar", ("google-calendar",), "google-calendar"),
+    # G155: the Google Docs the person owns or edited lately, through the same Google sign-in.
+    SourceSpec("google-drive", "Google Docs", "import", "google-drive", ("google-drive",), "google-drive"),
     # G230: the person's GitHub — the repositories they starred (saves, each a page) and the ones they own (offered).
     SourceSpec("github", "GitHub", "social", "github", ("github-starred", "github-owned", "github-added"), "github"),
     SourceSpec("files", "Files & links", "import", "bookmark", ("saved-link",), "files"),
@@ -155,6 +174,8 @@ CATALOG: tuple[SourceSpec, ...] = (
     SourceSpec("device-notes", "Notes from your devices", "import", "note", ("note",), None),
     # G91 (ruling 38): a photo or file sent to `/capture/file` by a device that is not a capture-only phone (`phone`).
     SourceSpec("device-files", "Files from your devices", "import", "note", ("device-file",), None),
+    # 2026-12-01: a screenshot or photo saved from the phone's share sheet with a reason (`saved_images`).
+    SourceSpec("saved-images", "Saved pictures", "import", "phone", ("saved-image",), None),
 )
 #: Sources v3 (owner 2026-10-19): "where did my stuff come from" — the sources whose items the person saved on purpose
 #: (a bookmark, a saved post, a pin, a Watch later, a link they pasted) are `saved`; everything Cicada captures on its
@@ -163,7 +184,7 @@ CATALOG: tuple[SourceSpec, ...] = (
 SAVED_SOURCES = frozenset({
     "chrome-bookmarks", "safari-bookmarks", "brave-bookmarks", "vivaldi-bookmarks", "comet-bookmarks", "dia-bookmarks",
     "pinterest", "reddit", "x", "instagram", "youtube", "linkedin", "tiktok", "files", "spotify", "github",
-    "substack", "goodreads",
+    "substack", "goodreads", "saved-images",
 })
 INTENTS = ("saved", "captured")
 #: Folded into `/sources/overview`'s ETag: bump it when the body changes for the same bank files (v3: `intent`;
@@ -173,8 +194,11 @@ INTENTS = ("saved", "captured")
 #: v11: Spotify's library and listening, G32; v12: Readwise removed by owner direction, 2026-11-03; v13: GitHub, G230;
 #: v14: Substack's saves and reading days, G89; v15: Telegram chats labelled "Telegram", the bot feed
 #: "Telegram bot", 2026-11-04; v16: Apple Books, Goodreads and book scans, the Reading kind, G39/G233; v17: `kept`,
-#: ruling 62; v18: the publications followed, on their own row out of RSS's, G89).
-SHAPE = "overview-v18"
+#: ruling 62; v18: the publications followed, on their own row out of RSS's, G89; v19: a recorder's meeting folder
+#: carries the recorder's mark, 2026-11-23). A new catalog row whose items are new files needs no new shape (Saved pictures, 2026-12-01).
+#: Ruling 80 added `keptPerNight` and changed `kept` to the pile of older saves not read yet with no new shape: the name
+#: is another client's to read.
+SHAPE = "overview-v19"
 
 #: Sources v4 (owner 2026-10-19: "I don't understand how Sleep is also a source on the page"). A check record is the
 #: episode Cicada writes as the citation for a question a check settled — `web_settle` (a web lookup Sleep or an agent
@@ -239,10 +263,13 @@ HARNESS_LABELS = {
     "chatgpt": "ChatGPT",
     "perplexity": "Perplexity",
     "grok": "Grok",                     # round 4 R-AG7
+    "gemini-web": "Gemini",             # owner 2026-12-02
+    "muse": "Muse",                     # owner 2026-12-09
     "claude-code-remote": "Claude Code (remote)",
     "codex-remote": "Codex (remote)",
     "vscode": "GitHub Copilot",
     "gemini-cli": "Gemini CLI",
+    "antigravity": "Antigravity",
     "remote-app": "Other remote app",
     "agent-api": "Agents over HTTP",   # G213: an agent token's episodes (`catalog.API_HARNESS`)
     "unknown": "Other agents",
@@ -290,7 +317,7 @@ def row_key(fm: dict) -> str | None:
     return source_key(fm)
 
 
-def _new_state(key: str, labels: dict[str, str] | None = None) -> dict:
+def _new_state(key: str, labels: dict[str, str] | None = None, marks: dict[str, str] | None = None) -> dict:
     if key.startswith("harness:"):
         harness = key.split(":", 1)[1]
         label, kind, mark, origins, channel = (
@@ -302,7 +329,7 @@ def _new_state(key: str, labels: dict[str, str] | None = None) -> dict:
     elif folder_source.folder_id_of(key) is not None:
         known = (labels or {})
         label, kind, mark, origins, channel = (
-            known.get(key, "Folder (removed)"), "import", "folder", [folder_source.ORIGIN],
+            known.get(key, "Folder (removed)"), "import", (marks or {}).get(key, "folder"), [folder_source.ORIGIN],
             key if key in known else None)
         harness = None
     else:
@@ -314,8 +341,9 @@ def _new_state(key: str, labels: dict[str, str] | None = None) -> dict:
         # Sources v4 — this source's episodes still waiting for Sleep's read (`history_index.waits_for_model`, the
         # rule Sleep's own queue count uses), so the detail's "Consolidate now · N waiting" is the server's number.
         "waiting": 0,
-        # Ruling 62: this source's saves kept for lookup, unread until the person talks about one.
-        "kept": 0,
+        # Ruling 80: this source's older saves Sleep has not read yet (the pile); ``kept_per_night`` is how many Sleep
+        # reads a night (``saved_words.per_night``, set where the row is made), 0 until it has any.
+        "kept": 0, "kept_per_night": 0,
         "faces": [], "faces_more": 0,
         # Sparse ISO-UTC-day -> captures that day (R-A16); a silent day has no
         # key, so a gap can never be read as a zero the backend asserted.
@@ -358,6 +386,10 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
     episode_key: dict[str, str] = {}
     labels = {folder_source.channel_for(f): str(f.get("label") or "Folder")
               for f in folder_source.list_folders(memory_path)}
+    # A meeting folder set up for a known recorder wears that recorder's mark (the app draws its icon from the Mac and
+    # falls back to the folder's glyph where it is not installed), never a generic folder's.
+    marks = {folder_source.channel_for(f): str(f["recorder"]) for f in folder_source.list_folders(memory_path)
+             if folder_source.is_meetings(f) and f.get("recorder") in meeting_transcripts.RECORDERS}
     today = today or datetime.now(timezone.utc).date()
     window_start = (today - timedelta(days=ACTIVITY_DAYS - 1)).isoformat()
     window_end = today.isoformat()
@@ -378,12 +410,13 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
                              or pageless_feed.get(str(fm.get("id") or f.stem)) == channel_items.SUBSTACK_FEEDS):
             key = channel_items.SUBSTACK_FEEDS
         episode_key[str(fm.get("id") or f.stem)] = key
-        state = states.setdefault(key, _new_state(key, labels))
+        state = states.setdefault(key, _new_state(key, labels, marks))
         state["episodes"] += 1
         if history_index.waits_for_model(fm):
             state["waiting"] += 1
-        elif history_index.kind(fm) == "saved" and not fm.get("source_deleted_at"):
+        elif history_index.save_state(fm) == "pile" and not fm.get("source_deleted_at"):
             state["kept"] += 1
+            state["kept_per_night"] = saved_words.per_night()
         if key in FACE_CHAT_SOURCES and fm.get("conversation") and not fm.get("source_deleted_at"):
             _note_chat(chats.setdefault(key, {}), fm)
         conversation = str(fm.get("session_id") or fm.get("source_id") or "").strip()
@@ -414,6 +447,7 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
     # Sources v3 (review of #347): a saved source with no channel counts what its list lists — its live saved media
     # pages (`channel_items` lists them by these origins) — never its episodes, so a history day can never read "saved".
     saved_media: dict[str, int] = {}
+    owner_of: dict[str, str] = {}     # the page ids those counts hold, so a post is counted once (Track 3, below)
     for f in bank_index.files(memory_path, "entities"):
         fm = f.frontmatter
         entity_id = str(fm.get("id") or f.stem)
@@ -421,6 +455,7 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
         owner = _ORIGIN_TO_ID.get(origin)
         if (fm.get("type") == "media" and owner in _SAVED_LIST_ROWS and not is_hidden(fm)):
             saved_media[owner] = saved_media.get(owner, 0) + 1
+            owner_of[entity_id] = owner
         # Nil-origin OR `saved-link`: the writers stamp an origin now, but every
         # link saved before they did carries none, and both are the same card.
         # F6: skipping the hidden ones is what keeps this count equal to the
@@ -437,7 +472,7 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
         spec = _BY_ID.get(cid)
         if spec is None and cid not in labels:
             continue
-        state = states.setdefault(cid, _new_state(cid, labels))
+        state = states.setdefault(cid, _new_state(cid, labels, marks))
         if spec is not None and spec.id == "files":
             # Items AND connected follow the set the page renders: a bank
             # holding only imported bookmarks has no Files & links evidence
@@ -462,8 +497,21 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
             state["last_activity_at"] = last_sync
 
     for key, count in saved_media.items():
-        state = states.setdefault(key, _new_state(key, labels))
+        state = states.setdefault(key, _new_state(key, labels, marks))
         state["items"] = count
+
+    # G246 (ruling 81, Track 3): a saved source with no channel also holds the site's posts saved another way, which its
+    # origin does not own: its card counts what its page lists, each post once (a post its origin owns is counted above).
+    # A source with a channel keeps its connector's own count. Nothing is added while the posts-as-rows switch is off.
+    from api.services import saved_posts, source_streams
+
+    if saved_posts.HIDE_POSTS:
+        for key, ids in source_streams.another_way(memory_path).items():
+            if key not in _SAVED_LIST_ROWS:
+                continue
+            added = sum(1 for page in ids if owner_of.get(page) != key)
+            if added:
+                states.setdefault(key, _new_state(key, labels, marks))["items"] += added
 
     # Sources v4 — the faces a row shows: the newest first, at most `MAX_FACES`, and how many more there are.
     photos = _chat_photos(memory_path) if chats else {}

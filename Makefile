@@ -9,16 +9,18 @@ ABLATIONS ?= default promotion_1 promotion_3 decay_aggressive decay_loose
 
 INSTALL_FLAGS ?=
 
-.PHONY: help test test-bench test-crucial test-crucial-backend test-crucial-swift install cli doctor signing-identity embedding-model embedding-model-gemma2 embedding-model-vision app run-app install-app release-app release release-pr dev login-item no-login-item backfill-structural rebuild-episodes table1 table3 table3-sleep table3-sleep-smoke ablation ablation-smoke eval all-safe all-full
+.PHONY: help enclave tailnet test-tailnet test test-changed test-slow test-bench test-crucial test-crucial-backend test-crucial-swift install cli doctor signing-identity embedding-model embedding-model-gemma2 embedding-model-vision app run-app install-app release-app release release-pr dev login-item no-login-item backfill-structural rebuild-episodes table1 table3 table3-sleep table3-sleep-smoke ablation ablation-smoke eval all-safe all-full
 
 help:
 	@printf '%s\n' \
 	  'Targets:' \
 	  '  make install               # plug-and-play install (install.sh)' \
 	  '  make doctor                # health checks (scripts/doctor.sh)' \
+	  '  make test-changed          # while building: only the tests this branch can break (SLOW=1 adds `slow`, BENCH=1 `bench`)' \
 	  '  make test-crucial          # the daily tier: the tests that guard the rails (~2 min backend + Swift)' \
-	  '  make test                  # every backend and Swift test, benchmarks included (before a release)' \
+	  '  make test                  # every backend and Swift test but the benchmarks (before a release)' \
 	  '  make test-bench            # the wall-clock budgets alone (the `bench` marker; quiet machine)' \
+	  '  make test-slow             # the multi-machine and demo-bank runs alone (the `slow` marker)' \
 	  '  make embedding-model       # fetch the on-device search model the release app ships (~130 MB, once)' \
 	  '  make embedding-model-gemma2 # EmbeddingGemma 2 on the Neural Engine, macOS 15+ (~585 MB + ~90 s, once)' \
 	  '  make embedding-model-vision # its image encoder, to search saved looks by picture (~309 MB, once)' \
@@ -31,7 +33,7 @@ help:
 	  '  make login-item            # add Cicada to macOS Login Items (opt-in)' \
 	  '  make no-login-item         # remove Cicada from macOS Login Items' \
 	  '  make backfill-structural MEMORY=/path/to/memory  # structural entity backfill' \
-	  '  make rebuild-episodes      # rebuild episode LEANN index in live memory' \
+	  '  make rebuild-episodes      # rebuild the episode vector index in MEMORY' \
 	  '  make table1                # run Table 1 using QUESTIONS=$(QUESTIONS)' \
 	  '  make table3                # static metrics + recall latency using QUERIES=$(QUERIES)' \
 	  '  make table3-sleep          # full Table 3 including fresh sleep-cycle timing' \
@@ -55,8 +57,35 @@ install:
 # The test tiers (owner 2026-10-19, docs/goals/working-method.md). `test-crucial` is the daily tier: the tests that guard
 # CLAUDE.md's rails, listed in api/tests/crucial.txt and app/CicadaApp/Tests/crucial-tests.txt, niced so a shared Mac
 # stays usable. `test` is every test, run once before a release. The suite gives itself its own HOME and CICADA_HOME.
-# The default pytest run leaves out the `bench` marker (api/pyproject.toml's addopts: wall-clock budgets flake on a busy
-# Mac); `test-bench` runs only those, and `test` clears the addopts so it runs them too.
+# The default pytest run leaves out the `bench` and `slow` markers (api/pyproject.toml's addopts: wall-clock budgets
+# flake on a busy Mac; a `slow` test takes 5 s or more, most of them several backends talking); `test-bench` and
+# `test-slow` run only those; CI's shards and `test` pass `-m 'not bench'`, so they run `slow` and never `bench`, whose
+# stopwatches hang or fail under a full suite's load (`test-bench` alone, on a quiet machine).
+# `test-changed` (owner 2026-11-24) runs what this branch can break, chosen by api/tests/_affected.py from the diff
+# against origin/dev: the tests that use a changed function, its callers', the routes and files it names, the gates.
+# pytest runs on up to 4 processes with a 300 s timeout per test, so a hang names its test; `SLOW=1` adds `slow`,
+# `BENCH=1` runs the chosen files' `bench` tests afterwards, one at a time with 900 s each.
+# The helper that keeps the saved keys behind this Mac's Secure Enclave (G281), found by `connections/enclave.py`.
+enclave:
+	mkdir -p enclave/bin && xcrun swiftc -O -target arm64-apple-macos14 -o enclave/bin/cicada-enclave enclave/main.swift
+
+# Cicada's embedded Tailscale node (ruling 51g): tailnet/bin/cicada-tailnet, found by the backend's tailnet_node.
+# Ruling 51g: log upload, the peer API and router port mapping are compiled out (tailnet/build-tags).
+TAILNET_TAGS := $(shell cat tailnet/build-tags)
+
+tailnet:
+	cd tailnet && CGO_ENABLED=0 go build -tags $(TAILNET_TAGS) -trimpath -ldflags="-s -w" -o bin/cicada-tailnet .
+
+# Its tests run on Tailscale's in-memory control server: a scratch tailnet, never the person's.
+test-tailnet:
+	cd tailnet && go vet -tags $(TAILNET_TAGS) ./... && go test -tags $(TAILNET_TAGS) -count=1 ./...
+
+test-changed:
+	$(PYTHON) api/tests/_affected.py --run $(if $(SLOW),--slow) $(if $(BENCH),--bench)
+
+test-slow:
+	nice -n 10 $(PYTHON) -m pytest -m slow -q -p no:cacheprovider api/tests
+
 test-crucial: test-crucial-backend test-crucial-swift
 
 test-crucial-backend:
@@ -69,7 +98,7 @@ test-bench:
 	nice -n 10 $(PYTHON) -m pytest -m bench -q -p no:cacheprovider api/tests
 
 test:
-	nice -n 10 $(PYTHON) -m pytest -o addopts="" -q -p no:cacheprovider api/tests
+	nice -n 10 $(PYTHON) -m pytest -m 'not bench' -q -p no:cacheprovider api/tests
 	cd app/CicadaApp && nice -n 10 swift test
 
 # G180 — link ~/.local/bin/cicada to this checkout's `scripts/cicada` (no admin; never replaces a working link).
@@ -164,8 +193,10 @@ backfill-structural:
 	fi
 	$(PYTHON) -m scripts.backfill_entity_pages --memory $(MEMORY) --structural
 
+# The episode vector index (sqlite-vec). benchmarks.rebuild_leann went with LEANN (5e8c5281c), which left this
+# target and all-safe/all-full failing on a missing module (G19).
 rebuild-episodes:
-	$(PYTHON) -m benchmarks.rebuild_leann --only episodes --memory $(MEMORY)
+	$(PYTHON) -c 'import sys; from pathlib import Path; from api.services.vector_index import SqliteVecIndexer; print(SqliteVecIndexer(Path(sys.argv[1])).index_episodes(), "episodes indexed")' '$(MEMORY)'
 
 table1:
 	$(PYTHON) -m benchmarks.run_table1 \

@@ -41,7 +41,7 @@ final class WormAnswersTests: XCTestCase {
 
     func test_theLampOffRungPointsAtTheLamp() {
         let rung = wormAnswers(ctx(.reading) { $0.lampLit = false; $0.nextRunWhen = nil })[1]
-        XCTAssertEqual(rung.lead, "The lamp is off — I read when you ask.")
+        XCTAssertEqual(rung.lead, "The lamp is off. I read when you ask.")
         XCTAssertEqual(rung.action, .openLamp)
     }
 
@@ -77,7 +77,7 @@ final class WormAnswersTests: XCTestCase {
         XCTAssertEqual(error.map(\.lead), ["Reading stopped.", "It ran on Ollama (on this Mac).",
                                            "Last time I read 12 conversations."])
         XCTAssertEqual(error[0].action, .openDetails(.lastCycle))
-        XCTAssertEqual(error[0].tail, "See what needs a fix in Past reads, then try again.")
+        XCTAssertEqual(error[0].tail, "See what needs a fix in Past sleeps, then try again.")
         XCTAssertEqual(wormAnswers(ctx(.awake)).map(\.lead), ["I haven't heard from Cicada yet."])
     }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The entity card's decisions, pure (Direction D, DS-3a; DESIGN_RULES §10 Entity card). The views render these;
 /// `EntityHeaderTests`, `EntityContentTests` and `EntityTabsContentTests` pin them.
@@ -33,6 +34,12 @@ struct BeliefKey: Hashable, Identifiable {
 }
 
 enum EntityHeaderWords {
+    /// A list's own page (a list of saved things, `media.kind: list`) is a container, not a belief: "Active · fairly
+    /// confident" says nothing about it, so its header carries no status line (2026-11-26).
+    static func saysStatus(of entity: Entity) -> Bool {
+        !(entity.media?.isList ?? false)
+    }
+
     /// R-DG14 — the mock's four steps; 0.85 and up is "very confident".
     static func confidence(_ value: Double) -> String {
         switch value {
@@ -240,7 +247,7 @@ enum FactSourceWords {
     static func line(_ s: EntitySource, locale: Locale = .autoupdatingCurrent) -> Line {
         let who = addedBy(s.addedBy)
         let words = EntityDates.shortDay(s.addedAt, locale: locale).map { "\(who.words) · \($0)" } ?? who.words
-        let rawShown = who.origin != nil || who.words != Copy.Graph.foundByAnAgent
+        let rawShown = who.origin != nil || who.words != Copy.Graph.foundBy(AgentName.unknown)
         // G154 (R-SR16) — a Contacts card is named as one; its `addressbook://` id is only ever in the tooltip.
         let shown = s.ref.hasPrefix("addressbook://") ? Copy.contactsCardRef : s.ref
         return Line(ref: shown, isLink: s.url != nil, forFact: forFact(s.predicate),
@@ -290,10 +297,11 @@ enum FactSourceWords {
         let who = raw.trimmingCharacters(in: .whitespaces)
         if who.isEmpty || who == "user" { return (Copy.Graph.addedByYou, nil) }
         if who == ContributorIdentity.systemAuthor { return (Copy.Graph.foundByCicada, nil) }
-        if who != "unknown", OriginIconography.logoName(for: who) != nil || OriginIconography.appBundleId(for: who) != nil {
-            return (Copy.Graph.addedBy(OriginIconography.label(for: who)), who)
-        }
-        return (Copy.Graph.foundByAnAgent, nil)
+        // Ruling 106: a harness or app the app knows is named, with its mark when it has one. A model id or a
+        // placeholder does not say which agent it was, and the words say so (the raw id stays in the help, DR-54).
+        let marked = OriginIconography.logoName(for: who) != nil || OriginIconography.appBundleId(for: who) != nil
+        guard let name = AgentName.addedByLabel(who) else { return (Copy.Graph.foundBy(AgentName.unknown), nil) }
+        return (Copy.Graph.addedBy(name), marked ? who : nil)
     }
 
     static func note(accepted: Bool?, onlyMe: Bool?) -> String? {
@@ -353,13 +361,13 @@ enum DetailsWords {
         case .evergreen: "Never"
         case .durable: "Slowly"
         case .active: "If it stops coming up"
-        case .volatile: "Quickly — it's expected to change"
+        case .volatile: "Quickly, it's expected to change"
         }
     }
 
     /// DR-58 — the day, then the age phrase the inbox uses.
     static func lastMentioned(_ iso: String, now: Date, locale: Locale = .autoupdatingCurrent) -> String {
-        guard let day = EntityDates.day(iso, locale: locale) else { return "—" }
+        guard let day = EntityDates.day(iso, locale: locale) else { return "Unknown" }
         return "\(day) · \(InboxAge.phrase(days: InboxAge.days(since: iso, now: now)))"
     }
 
@@ -446,6 +454,12 @@ enum HistoryConversation {
         case none
         case open(episode: String)
         case choose
+    }
+
+    /// Ruling 98: the conversations a history row's change came from that are in this bank, once each, which Delete
+    /// may be offered on.
+    static func episodes(sessions: [String], openEpisode: [String: String]) -> [String] {
+        ConversationDeleteRequest.deletable(sessions.map { openEpisode[$0] })
     }
 
     static func action(sessions: [String], openEpisode: [String: String]) -> Action {

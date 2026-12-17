@@ -75,7 +75,7 @@ enum EntityProse {
     /// have no open claim to write a sentence from; the card hides it (R-FX11).
     static func isPlaceholderSummary(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .range(of: #"^[^\n]+ — created via agentic write\.$"#, options: .regularExpression) != nil
+            .range(of: #"^[^\n]+ \x{2014} created via agentic write\.$"#, options: .regularExpression) != nil
     }
 
     /// R-FX11 — a full page (never the graph-node stub, whose body is a

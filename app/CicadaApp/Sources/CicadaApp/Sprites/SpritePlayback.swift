@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import CicadaUI
 
 /// ImageRenderer cannot draw native visibility probes. Snapshot hooks hold key frames without mounting probes.
 private struct SpriteSnapshotDateKey: EnvironmentKey { static let defaultValue: Date? = nil }

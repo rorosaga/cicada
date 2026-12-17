@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G67/G69 — the shared commit-diff renderer.
 //
@@ -247,7 +248,7 @@ struct DiffView: View {
                 .onPreferenceChange(DiffContentWidthKey.self) { contentWidth = $0 }
 
                 if model.truncated {
-                    Text("Diff clipped — this commit changed more than we show here.")
+                    Text("Diff clipped. This commit changed more than we show here.")
                         .font(CicadaTheme.captionFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
                         .padding(.horizontal, CicadaTheme.spacingSM)
@@ -377,7 +378,7 @@ struct DiffView: View {
             HStack(spacing: CicadaTheme.spacingXS) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(CicadaTheme.diffRemoved)
-                Text("Couldn't load this diff — tap to retry")
+                Text("Couldn't load this diff. Click to retry")
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
             }

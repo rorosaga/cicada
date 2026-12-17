@@ -1,103 +1,11 @@
 import Foundation
 import SwiftUI
+import CicadaUI
 
-/// Discriminator for a unified inbox item. Matches `InboxKind` in
-/// `api/models/schemas.py` (wire values are snake_case for `merge_suggestion`).
-enum InboxKind: String, Codable {
-    case decay, conflict, clarification
-    case mergeSuggestion = "merge_suggestion"
-    // G113 slice 3: Sleep has written both kinds for months
-    // (`inbox_generator.py`'s `divergence_nudge`/`normalization_audit`
-    // branches); the API only just started decoding them (`InboxKind` in
-    // `api/models/schemas.py`) instead of dropping the item and warning.
-    case divergence
-    case normalization
-    // G129 slice 2: a bookmark removed from the browser — keep it or archive
-    // the media entity it named.
-    case removal
-    // G141 PJ-6: a quiet thread or a passed milestone — "How did it go?".
-    // Sleep's tail writes it; before this case it decoded as `.unknown` and
-    // wore the "Update available" label, which reads as a software update.
-    case followup
-    // G198: an agent's change to a page's words or aliases, waiting for the person (the agent is not on their list
-    // of agents that edit pages directly). Options `apply` / `dismiss` come from the server; `body` previews it.
-    case pageEdit = "page_edit"
-    // G205: an agent asking the person to do something only they can (today: sign in to a site so it can read a page).
-    // Drawn as a small card above the questions, never as a question row; sent as a Mac notification once.
-    case agentRequest = "agent_request"
-    // G235: the one review of what may be sensitive. Drawn as a card above the questions, the person's alone.
-    case sensitive
-    // Forward-compat fallback (matches `EntityType`/`Epistemic`/`SourceTrust`'s
-    // existing pattern in this codebase). Before this, an unrecognized raw
-    // value threw `DecodingError.dataCorrupted` out of `InboxItem.init(from:)`,
-    // which propagates out of `[InboxItem]`'s array decode and drops EVERY
-    // pending item, not just the one this build has never heard of — `removal`
-    // is what exposed the gap, but any future kind hits the same failure
-    // without this case.
-    case unknown
 
-    init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = InboxKind(rawValue: raw) ?? .unknown
-    }
-
-    /// A kind in a person's words (inbox v2, owner 2026-10-26: "I don't really get … possible duplicates and stuff"):
-    /// the tabs, the glyph's help and VoiceOver. "Decay", "Clarification", "Divergence" and "Predicate fold" were the
-    /// pipeline's names; the wire values above never change.
-    var label: String {
-        switch self {
-        case .decay: "Fading"
-        case .conflict: "Conflict"
-        case .clarification: "Question"
-        case .mergeSuggestion: "Possible duplicate"
-        case .divergence: "Disagreement"
-        case .normalization: "Wording"
-        case .removal: "Removed bookmark"
-        case .followup: "Follow-up"
-        case .pageEdit: "Page edit"
-        case .agentRequest: "Agent request"
-        case .sensitive: "May be sensitive"
-        case .unknown: "Update available"
-        }
-    }
-
-    /// The heading of a kind's group in the Inbox (inbox v2): what the questions under it are, plural.
-    var groupTitle: String {
-        switch self {
-        case .decay: "Fading pages"
-        case .conflict: "Conflicts"
-        case .clarification: "Questions"
-        case .mergeSuggestion: "Possible duplicates"
-        case .divergence: "Disagreements with an agent"
-        case .normalization: "Wording to check"
-        case .removal: "Removed bookmarks"
-        case .followup: "Follow-ups"
-        case .pageEdit: "Proposed page edits"
-        case .agentRequest: "Agent requests"
-        case .sensitive: "May be sensitive"
-        case .unknown: "Other questions"
-        }
-    }
-
-    /// Leading-icon SF Symbol per kind.
-    var icon: String {
-        switch self {
-        case .decay: "clock.arrow.circlepath"
-        case .conflict: "exclamationmark.triangle"
-        case .clarification: "questionmark.circle"
-        case .mergeSuggestion: "arrow.triangle.merge"
-        case .divergence: "arrow.triangle.branch"
-        case .normalization: "arrow.triangle.merge"
-        case .removal: "bookmark.slash"
-        case .followup: "arrow.uturn.backward.circle"
-        case .pageEdit: "pencil"
-        case .agentRequest: "person.crop.circle.badge.questionmark"
-        case .sensitive: "lock"
-        case .unknown: "questionmark.circle"
-        }
-    }
-
-    var color: Color { CicadaTheme.inboxColor(for: self) }
+/// `GET /inbox/unreadable`: the open questions whose file the inbox cannot show. Only the number is said.
+struct UnreadableQuestions: Codable, Equatable {
+    let count: Int
 }
 
 /// What input the card's action row needs. Matches `RequiredInput` in the API.
@@ -168,14 +76,69 @@ extension InboxOption: Codable {
     }
 }
 
+/// One turn of a conversation excerpt (`InboxCauseTurn`): `EpisodeTurn`'s shape, its offsets into the cause's `excerpt`,
+/// and which edge of it was cut (a long turn is cut at a sentence, never mid-word, and the card says so).
+struct InboxCauseTurn: Codable, Hashable {
+    var index: Int
+    var start: Int
+    var contentStart: Int
+    var end: Int
+    var role: String = "user"
+    var marker: String?
+    var speaker: String?
+    var ts: String?
+    var speakerKind: String?
+    var cutBefore = false
+    var cutAfter = false
+
+    init(index: Int, start: Int, contentStart: Int, end: Int, role: String = "user", marker: String? = nil,
+         speaker: String? = nil, ts: String? = nil, speakerKind: String? = nil,
+         cutBefore: Bool = false, cutAfter: Bool = false) {
+        self.index = index
+        self.start = start
+        self.contentStart = contentStart
+        self.end = end
+        self.role = role
+        self.marker = marker
+        self.speaker = speaker
+        self.ts = ts
+        self.speakerKind = speakerKind
+        self.cutBefore = cutBefore
+        self.cutAfter = cutAfter
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case index, start, contentStart, end, role, marker, speaker, ts, speakerKind, cutBefore, cutAfter
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try c.decodeIfPresent(Int.self, forKey: .index) ?? 0
+        start = try c.decodeIfPresent(Int.self, forKey: .start) ?? 0
+        contentStart = try c.decodeIfPresent(Int.self, forKey: .contentStart) ?? start
+        end = try c.decodeIfPresent(Int.self, forKey: .end) ?? start
+        role = try c.decodeIfPresent(String.self, forKey: .role) ?? "user"
+        marker = (try? c.decodeIfPresent(String.self, forKey: .marker)) ?? nil
+        speaker = (try? c.decodeIfPresent(String.self, forKey: .speaker)) ?? nil
+        ts = (try? c.decodeIfPresent(String.self, forKey: .ts)) ?? nil
+        speakerKind = (try? c.decodeIfPresent(String.self, forKey: .speakerKind)) ?? nil
+        cutBefore = (try? c.decodeIfPresent(Bool.self, forKey: .cutBefore)) ?? false
+        cutAfter = (try? c.decodeIfPresent(Bool.self, forKey: .cutAfter)) ?? false
+    }
+}
+
 /// Why an item exists (G97): the conversation and sentence that raised it,
 /// resolved server-side at read. `mentionOffsets` index the EXCERPT as
-/// Unicode-scalar offsets (Python `str` indices); `start`/`end` are the
-/// EXCERPT WINDOW's absolute offsets into the episode body
-/// (`inbox_context.excerpt_around` — G118 slice 2 corrected this comment,
-/// which used to call them the mention's), so the mention itself sits at
-/// `start + mentionOffsets[0]` (R-PB16). `tier == "none"` carries the literal
-/// `[ no source recorded ]` in `excerpt` — shown, never hidden.
+/// Unicode-scalar offsets (Python `str` indices); for a plain excerpt `start`/`end` are the
+/// EXCERPT WINDOW's absolute offsets into the episode body (G118 slice 2),
+/// so the mention itself sits at `start + mentionOffsets[0]` (R-PB16). A
+/// conversation's excerpt (owner 2026-11-24) is whole turns stitched together
+/// (`turns` says where each begins and who spoke it): it has no origin in the
+/// episode, `start`/`end` are nil, and `focus` is where the mention is in the
+/// episode's own text (what "Show in conversation" lands on). `cutBefore` /
+/// `cutAfter` say more words come before / after the excerpt. `tier == "none"`
+/// carries the literal `[ no source recorded ]` in `excerpt` — shown, never hidden.
+/// Every field after `spanKind` is new with `cause2`: a snapshot stored before it decodes with the defaults.
 struct InboxCause: Codable, Hashable {
     var episodeId: String?
     var timestamp: String?
@@ -189,10 +152,21 @@ struct InboxCause: Codable, Hashable {
     var end: Int?
     var tier: String = "none"
     var spanKind: String = "derived"
+    var turns: [InboxCauseTurn] = []
+    var cutBefore = false
+    var cutAfter = false
+    var source: String?
+    var correspondent: String?
+    /// What the Reader's rows read from the document to say who spoke (`EpisodeText.relay` / `.meeting`): a relayed
+    /// person's turn is "relayed by <app>", never the agent's name, and a meeting names every run. Nil for any other.
+    var relay: EpisodeRelay?
+    var meeting: EpisodeMeeting?
+    var focus: [Int]?
 
     enum CodingKeys: String, CodingKey {
         case episodeId, timestamp, conversationId, harness, origin, conversationTitle
         case excerpt, mentionOffsets, start, end, tier, spanKind
+        case turns, cutBefore, cutAfter, source, correspondent, relay, meeting, focus
     }
 
     init(from decoder: Decoder) throws {
@@ -209,6 +183,14 @@ struct InboxCause: Codable, Hashable {
         end = try c.decodeIfPresent(Int.self, forKey: .end)
         tier = try c.decodeIfPresent(String.self, forKey: .tier) ?? "none"
         spanKind = try c.decodeIfPresent(String.self, forKey: .spanKind) ?? "derived"
+        turns = (try? c.decodeIfPresent([InboxCauseTurn].self, forKey: .turns)) ?? []
+        cutBefore = (try? c.decodeIfPresent(Bool.self, forKey: .cutBefore)) ?? false
+        cutAfter = (try? c.decodeIfPresent(Bool.self, forKey: .cutAfter)) ?? false
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil
+        correspondent = (try? c.decodeIfPresent(String.self, forKey: .correspondent)) ?? nil
+        relay = (try? c.decodeIfPresent(EpisodeRelay.self, forKey: .relay)) ?? nil
+        meeting = (try? c.decodeIfPresent(EpisodeMeeting.self, forKey: .meeting)) ?? nil
+        focus = (try? c.decodeIfPresent([Int].self, forKey: .focus)) ?? nil
     }
 }
 
@@ -248,6 +230,60 @@ struct InboxSubject: Codable, Equatable {
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
         conversations = try c.decodeIfPresent(Int.self, forKey: .conversations) ?? 0
         lastSaid = try c.decodeIfPresent(String.self, forKey: .lastSaid)
+    }
+}
+
+/// Who asked a question (`question_origin` on the server, derived at read from the question's own file): the step in
+/// words (`by`, "Sleep's duplicate check"), whether a model was called for it (`how`: rule, model, agent or check), and,
+/// for an agent's proposal, the harness the record names. Every field optional, so a newer server's extra step or an
+/// older cache still decodes; the card says nothing it does not know (`InboxAskedLine`).
+/// G253 — a `decision` item's own record (`decisions.wire`): who asked, why, when it ends, its state. nil elsewhere.
+struct DecisionInfo: Codable, Equatable {
+    struct Asker: Codable, Equatable {
+        var author: String?
+        var harness: String?
+        var app: String?
+        var title: String?
+    }
+    var why: String?
+    var expiresAt: String?
+    var hoursLeft: Int?
+    var askedBy: Asker?
+    var state: String?
+
+    /// Who asked, in the card's words (ruling 106): the agent by name ("Claude Code"), then the name the asker gave
+    /// its session when it gave one ("Claude Code · alpha-agent"); "An unknown agent" when the record names none.
+    /// DR-54: an app or harness id reads as its name, never the raw id.
+    var askerName: String {
+        let id = [askedBy?.harness, askedBy?.app, askedBy?.author].compactMap { $0 }.first(where: AgentName.known)
+        let title = (askedBy?.title ?? "").trimmingCharacters(in: .whitespaces)
+        guard let id else { return title.isEmpty ? AgentName.cap(AgentName.unknown) : title }
+        let name = AgentName.name(harness: id)
+        return title.isEmpty || title == name ? name : "\(name) · \(title)"
+    }
+    /// The mark the card draws (an origin id `SourceLogoTile` knows).
+    var askerOrigin: String { askedBy?.harness ?? askedBy?.app ?? "other" }
+}
+
+struct InboxAskedBy: Codable, Equatable {
+    var step: String?
+    var how: String?
+    var by: String?
+    var agent: String?
+
+    init(step: String? = nil, how: String? = nil, by: String? = nil, agent: String? = nil) {
+        self.step = step
+        self.how = how
+        self.by = by
+        self.agent = agent
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        step = (try? c.decodeIfPresent(String.self, forKey: .step)) ?? nil
+        how = (try? c.decodeIfPresent(String.self, forKey: .how)) ?? nil
+        by = (try? c.decodeIfPresent(String.self, forKey: .by)) ?? nil
+        agent = (try? c.decodeIfPresent(String.self, forKey: .agent)) ?? nil
     }
 }
 
@@ -456,6 +492,8 @@ struct InboxItem: Identifiable, Codable {
     /// and a fold's two names. Derived by the server at read; optional, so an older server or cache still decodes.
     var subject: InboxSubject? = nil
     var fold: InboxFold? = nil
+    /// A merge question's other page, so the chat can say both pages side by side (`CatchupContext`).
+    var otherSubject: InboxSubject? = nil
     /// G205 — an `agent_request`'s agent, site, reason and notification words. Lenient; nil on every other kind.
     var request: AgentRequestInfo? = nil
     /// G61 "Where to check" — the links waiting (`asks: "sources"`), and whether this is the ONE grouped review.
@@ -482,6 +520,18 @@ struct InboxItem: Identifiable, Codable {
     /// Ruling 70 — this question's place in the list the server served (0 first), derived there from the expected change
     /// in what gets read. It carries no magnitude and is never compared with `priority`; nil from an older server.
     var orderIndex: Int? = nil
+    /// 2026-11-24 — who asked, for the card's one quiet line (`InboxAskedLine`); the day is `createdDate`. nil when the
+    /// record says nothing (and from an older server or cache): the line then says only when, or nothing.
+    var askedBy: InboxAskedBy? = nil
+    /// G251 — a `chat_follow` question: which chat service it is about (`whatsapp`, `imessage`, `telegram`: the notch and
+    /// the card draw that service's logo) and the sentence behind its "?". nil on every other kind, and from an older
+    /// server or cache.
+    var chatSource: String? = nil
+    var details: String? = nil
+    /// The Yes button's own title: "Follow", or "Follow, they agreed" for Telegram, whose consent stays explicit in it.
+    var yesLabel: String? = nil
+    /// G253 — a `decision` item's record. nil on every other kind and from an older server.
+    var decision: DecisionInfo? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, kind, requiredInput, status, priority
@@ -492,7 +542,8 @@ struct InboxItem: Identifiable, Codable {
         case extractorConfidence, extractorModel, recommendedKey, informational, checks
         case subject, fold, request, rows, review, spokenQuestion, spokenReason, sensitiveRows, replaced
         case chain, chainQuestion, chainReason, chainPairs
-        case entityDisplayName, mergeTargetDisplayName, sameTitle, orderIndex
+        case entityDisplayName, mergeTargetDisplayName, sameTitle, orderIndex, otherSubject, askedBy, chatSource, details, yesLabel
+        case decision
     }
 
     init(from decoder: Decoder) throws {
@@ -563,12 +614,20 @@ struct InboxItem: Identifiable, Codable {
         mergeTargetDisplayName = (try? c.decodeIfPresent(String.self, forKey: .mergeTargetDisplayName)) ?? nil
         sameTitle = (try? c.decodeIfPresent([String].self, forKey: .sameTitle)) ?? nil
         orderIndex = (try? c.decodeIfPresent(Int.self, forKey: .orderIndex)) ?? nil
+        otherSubject = (try? c.decodeIfPresent(InboxSubject.self, forKey: .otherSubject)) ?? nil
+        askedBy = (try? c.decodeIfPresent(InboxAskedBy.self, forKey: .askedBy)) ?? nil
+        chatSource = (try? c.decodeIfPresent(String.self, forKey: .chatSource)) ?? nil
+        details = (try? c.decodeIfPresent(String.self, forKey: .details)) ?? nil
+        yesLabel = (try? c.decodeIfPresent(String.self, forKey: .yesLabel)) ?? nil
+        decision = (try? c.decodeIfPresent(DecisionInfo.self, forKey: .decision)) ?? nil
     }
 
     /// G61 — the one grouped "Confirm N links" review, drawn as its own card above the questions.
     var isWhereToCheckReview: Bool { asks == "sources" && review && !(rows ?? []).isEmpty }
-    /// Drawn above the questions, never as a question row (G205 agent requests, the G61 grouped review).
-    var isTopCard: Bool { kind == .agentRequest || kind == .sensitive || isWhereToCheckReview }
+    /// Drawn above the questions, never as a question row (G205 agent requests, the G61 grouped review, G251's chat to follow).
+    var isTopCard: Bool {
+        kind == .agentRequest || kind == .groupSuggestion || kind == .sensitive || kind == .chatFollow || kind == .decision || isWhereToCheckReview
+    }
 
     /// Display name for the card header, falling back to the title when no
     /// entity name is attached (pure clarification with no entity yet).
@@ -646,6 +705,13 @@ extension InboxCause {
     /// opens its conversation at the top; tier `none` has nothing to open.
     func readerTarget(subjectId: String?) -> ReaderTarget? {
         guard tier != "none", let episodeId, !episodeId.isEmpty else { return nil }
+        // A conversation's excerpt is whole turns stitched together, so it has no origin in the episode: the server
+        // says where the mention is (`focus`). A plain excerpt still sits at `start + mentionOffsets[0]`.
+        if let focus, focus.count == 2, focus[0] >= 0, focus[1] > focus[0] {
+            return ReaderTarget(episode: episodeId,
+                                focus: .span(start: focus[0], end: focus[1], hash: nil, derived: spanKind != "asserted"),
+                                subjectId: subjectId, knownTitle: conversationTitle, knownHarness: harness)
+        }
         if let start, let pair = mentionOffsets.first, pair.count == 2, pair[0] >= 0, pair[1] > pair[0] {
             return ReaderTarget(episode: episodeId,
                                 focus: .span(start: start + pair[0], end: start + pair[1], hash: nil,

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - Past nights, one row per run (Sleep page v5, A8)
 
@@ -67,10 +68,17 @@ enum RunPresentation {
         guard ref.startedBy == "schedule", let missed = ref.catchUpFor, let start = ref.startedAt else { return nil }
         let at = SleepHistoryPresentation.timeText(start, timeZone: timeZone)
         var missedText = SleepHistoryPresentation.timeText(missed, timeZone: timeZone)
-        guard missedText != "—", at != "—" else { return nil }
+        guard !missedText.isEmpty, !at.isEmpty else { return nil }
         let day = SleepHistoryPresentation.dateText(missed, timeZone: timeZone)
         if day != SleepHistoryPresentation.dateText(start, timeZone: timeZone) { missedText = "\(day), \(missedText)" }
         return Copy.SleepV5.catchUpLine(missed: missedText, at: at, failed: ref.state == "failed")
+    }
+
+    /// "This Mac slept for 6 h 12 m during this run. Caffeinate was off." — why a run took a night. `nil` under a
+    /// minute asleep: a lid closed for a moment explains nothing.
+    static func asleep(_ ref: SleepRunRef) -> String? {
+        guard ref.sleptMs >= 60_000, let slept = duration(ref.sleptMs) else { return nil }
+        return Copy.SleepV5.asleepLine(slept: slept, held: ref.awake?.held, blocked: ref.awake?.blocked)
     }
 
     /// The batches table's first column: "Batch 5 · 9 filed · 16 not filed".
@@ -104,6 +112,7 @@ struct RunDetailBlock: View {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                 usage(detail)
                 pages(detail)
+                CorrectionsSection(runId: detail.id, corrections: detail.corrections, onSelectEntity: onSelectEntity)
                 batches(detail)
             }
         } else {
@@ -180,6 +189,15 @@ struct RunDetailBlock: View {
             Text(Copy.SleepV5.pagesSummary(created: pages.created, ownerTouched: pages.ownerTouched))
                 .font(CicadaTheme.metaFont)
                 .foregroundStyle(CicadaTheme.textTertiary)
+        }
+        // Ruling 85a: which model wrote the run's pages, the lighter one only for pages saves alone touched.
+        if let w = detail.writer, let line = Copy.SleepV5.writerLine(light: w.light, main: w.main, redone: w.redone) {
+            Text(line)
+                .font(CicadaTheme.metaFont)
+                .monospacedDigit()
+                .foregroundStyle(CicadaTheme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(Copy.SleepV5.writerHelp)
         }
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// A place on Earth, in decimal degrees (north and east positive).
 struct GeoPoint: Equatable, Sendable {

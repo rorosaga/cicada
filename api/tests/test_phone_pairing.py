@@ -55,7 +55,7 @@ def test_a_phone_pairs_as_capture_only_by_default_and_reaches_only_its_routes(se
     client, master, _ = server
     made, device, token = _pair(client, master)
     assert made["kind"] == "capture" and device["kind"] == "capture"
-    assert set(made["qr"]) == {"v", "url", "code"}          # the payload the phone app decodes, unchanged
+    assert set(made["qr"]) == {"v", "url", "code", "home"}          # what the phone app decodes; `home` is G279's
     for method, path in (("GET", "/graph"), ("GET", "/devices"), ("GET", "/devices/status"), ("GET", "/status"),
                          ("POST", "/tools/call"), ("POST", "/ask"), ("GET", "/agent-api/tokens")):
         assert client.request(method, path, headers=_auth(token), json={}).status_code == 403, path
@@ -126,6 +126,7 @@ def test_the_pairing_fills_the_url_from_the_serve_and_says_what_to_run_without_o
     client, master, _ = server
     monkeypatch.setattr(reach, "tailnet_backend",
                         lambda port, **kw: reach.TailnetBackend("running", "https://mac.example.ts.net:8443"))
+    monkeypatch.setattr(reach, "self_check", lambda url, **kw: {"ok": True, "failed": None, "ms": 9})
     made = client.post("/devices/pairing", json={}, headers=_auth(master)).json()
     assert made["qr"]["url"] == "https://mac.example.ts.net:8443" and made["reach"]["serveCommand"] is None
     monkeypatch.setattr(reach, "tailnet_backend", lambda port, **kw: reach.TailnetBackend("running", None, True))
@@ -189,6 +190,127 @@ def test_a_resent_link_with_a_note_writes_no_second_note(server, monkeypatch):
     assert any(fm.get("device") == device["id"] for fm in _episodes(memory).values())
 
 
+def _at_once(send, n=4):
+    """``n`` copies of one request in flight together, as the phone's share sheet and its app's outbox can send one
+    item at once (cicada-app sync drill, 2026-12-05). One TestClient, so one event loop, as under uvicorn."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    gate = Barrier(n)
+
+    def one(_):
+        gate.wait()
+        return send()
+
+    with ThreadPoolExecutor(n) as pool:
+        return list(pool.map(one, range(n)))
+
+
+def _slow_lookups(monkeypatch):
+    """Each key lookup takes a moment, so the copies are all inside the door before any has written."""
+    import time
+
+    from api.services import idempotency
+
+    real = idempotency._lookup
+
+    def slow(*a, **kw):
+        time.sleep(0.05)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(idempotency, "_lookup", slow)
+
+
+def test_a_note_sent_at_once_by_the_share_sheet_and_the_app_is_one_note(server, monkeypatch):
+    client, master, memory = server
+    _, _, token = _pair(client, master)
+    _slow_lookups(monkeypatch)
+    before = set(_episodes(memory))
+    headers = {**_auth(token), "Idempotency-Key": "sheet-item-1"}
+    answers = _at_once(lambda: client.post("/capture/note", json={"text": "Shared twice at once.", "id": "sheet-item-1"},
+                                           headers=headers))
+    assert {a.status_code for a in answers} == {200}
+    assert len({json.dumps(a.json(), sort_keys=True) for a in answers}) == 1
+    assert len(set(_episodes(memory)) - before) == 1
+
+
+def test_a_link_with_a_note_sent_at_once_twice_is_one_link_and_one_note(server, monkeypatch):
+    from api.services import media_ingestor
+
+    async def offline_prepare(item, memory_path, client, idx):   # no network: the title is the URL's own
+        return await real_prepare(item, memory_path, None, idx)
+
+    real_prepare = media_ingestor.prepare_one
+    monkeypatch.setattr(media_ingestor, "prepare_one", offline_prepare)
+    monkeypatch.setattr(media_ingestor, "fetch_metadata", None, raising=False)
+    client, master, memory = server
+    _, _, token = _pair(client, master)
+    _slow_lookups(monkeypatch)
+    before = set(_episodes(memory))
+    headers = {**_auth(token), "Idempotency-Key": "sheet-item-2"}
+    body = {"url": "https://example.com/shared-at-once", "note": "for alpha",
+            "why": {"reasons": ["someday"], "at": "2026-12-01T08:00:00Z"}}
+    answers = _at_once(lambda: client.post("/sources/save", json=body, headers=headers))
+    assert {a.status_code for a in answers} == {200}, [a.text for a in answers]
+    assert len({json.dumps(a.json(), sort_keys=True) for a in answers}) == 1
+    assert len(set(_episodes(memory)) - before) == 1   # no second link and no second "Note on …"
+
+
+def test_a_link_saved_from_the_phone_carries_its_reason(server, monkeypatch):
+    """G91 (2026-11-30): the reason is one request with the save — the link's own `saved_why` record, marked as said
+    on the phone, dated when the person saved it (an outbox may hold it for days), and never also kept as a note."""
+    from datetime import datetime, timedelta, timezone
+
+    from api.services import media_ingestor
+
+    async def offline_prepare(item, memory_path, client, idx):
+        meta = media_ingestor.MediaMeta(title="Alpha notes", description="", site="example.com", media_type="article")
+        return media_ingestor.PreparedItem(item, meta)
+
+    monkeypatch.setattr(media_ingestor, "prepare_one", offline_prepare)
+    client, master, memory = server
+    _, _, token = _pair(client, master)
+    said = (datetime.now(timezone.utc) - timedelta(days=3)).replace(microsecond=0).isoformat()
+    body = {"url": "https://example.com/alpha-reason", "note": "for alpha",
+            "why": {"reasons": ["read_later"], "text": "for alpha", "at": said}}
+    headers = {**_auth(token), "Idempotency-Key": "phone-item-why"}
+    first = client.post("/sources/save", json=body, headers=headers)
+    assert first.status_code == 200, first.text
+    record = first.json()["savedWhy"]
+    assert record["reasons"] == ["read_later"] and record["text"] == "for alpha" and record["via"] == "phone"
+    episode = memory / "episodes" / f"{first.json()['episodeId']}.md"
+    parsed = markdown_parser.parse(episode)
+    assert parsed.frontmatter["saved_why"]["at"] == said and parsed.frontmatter["timestamp"] == said
+    assert parsed.frontmatter["processed"] is False
+    text = episode.read_text()
+    assert "## User note" not in text and text.split("## Why it was saved")[1].count("for alpha") == 1
+    assert f"Said {said}.\n" in text   # said as it was saved: one time, never "about a bookmark saved" the same second
+    # The same item again is the first answer; the same link later, with another reason, keeps both, and no note.
+    assert client.post("/sources/save", json=body, headers=headers).json() == first.json()
+    before = set(_episodes(memory))
+    later = client.post("/sources/save", json={"url": body["url"], "why": {"text": "also for beta"}},
+                        headers={**_auth(token), "Idempotency-Key": "phone-item-why-2"})
+    assert later.status_code == 200 and later.json()["message"] == "Already saved. Your reason was kept"
+    assert set(_episodes(memory)) == before
+    assert len(markdown_parser.parse(episode).frontmatter["saved_why_earlier"]) == 1
+    # A reason of taps alone leaves a note a note (the phone sends words past the reason's cap that way).
+    tapped = client.post("/sources/save", headers=_auth(token), json={
+        "url": "https://example.com/alpha-long", "note": "long words", "why": {"reasons": ["design"]}})
+    assert tapped.status_code == 200 and tapped.json()["savedWhy"]["text"] is None
+    assert "## User note\nlong words" in (memory / "episodes" / f"{tapped.json()['episodeId']}.md").read_text()
+    before = set(_episodes(memory))
+    # Nothing to say, an unknown reason and a time still to come are refused before anything is written.
+    for why in ({}, {"reasons": ["nope"]}, {"text": "x", "at": "2999-01-01T00:00:00+00:00"}):
+        refused = client.post("/sources/save", json={"url": "https://example.com/alpha-refused", "why": why},
+                              headers=_auth(token))
+        assert refused.status_code == 422, refused.text
+    assert set(_episodes(memory)) == before
+    # The master token's save (the Mac's own paste field) is not "the phone".
+    mac = client.post("/sources/save", json={"url": "https://example.com/alpha-mac", "why": {"text": "mine"}},
+                      headers=_auth(master))
+    assert mac.status_code == 200 and mac.json()["savedWhy"].get("via") is None
+
+
 def test_keys_are_per_sender_and_live_outside_the_bank(server, tmp_path):
     client, master, memory = server
     _, _, token = _pair(client, master)
@@ -204,10 +326,8 @@ def test_a_replay_after_a_bank_switch_runs_in_the_bank_now_open(tmp_path, monkey
     """Keys are scoped by bank too: the same key after a switch never answers with the other bank's episode id."""
     from api import config
     from api.main import app
-    from api.routers import devices as devices_router
     from api.services import bank_registry
 
-    monkeypatch.setattr(devices_router, "_WRONG_CODES", None)  # the /pair bucket is process-wide: an earlier test's 429
     root = tmp_path / "bank-root"
     root.mkdir()
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(root))

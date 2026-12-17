@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G161 (the owner, 2026-09-28: "out of the 229 notes for example, see which ones it detected … a small list that
 /// opens below each thing") — what a source brought in, by name, under its row: a "What came in" disclosure,

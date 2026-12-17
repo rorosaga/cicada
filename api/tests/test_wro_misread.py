@@ -261,7 +261,7 @@ def test_an_org_lead_is_asked_as_a_possible_duplicate_never_merged():
 
     entity_resolver._create_lead_clarification(Clarifier(), lead, index, {"name": "Alpha Life"})
     assert asked[0]["uncertainty_type"] == "Possible duplicate of Alpha Lab"
-    assert asked[0]["suggested_classification"].startswith("company — could refer to the same thing as")
+    assert asked[0]["suggested_classification"].startswith("company: could refer to the same thing as")
     assert "already lists" in asked[0]["source_context"]
 
 

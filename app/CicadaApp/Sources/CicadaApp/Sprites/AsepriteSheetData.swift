@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import CicadaUI
 
 /// Aseprite json-array data: inclusive tag ranges, top-left rectangles, milliseconds and frame-keyed slices.
 struct AsepriteSheetData: Decodable, Equatable {

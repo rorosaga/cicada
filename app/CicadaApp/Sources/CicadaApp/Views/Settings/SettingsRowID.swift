@@ -10,8 +10,13 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     init(rawValue: String) { self.rawValue = rawValue }
     init(_ rawValue: String) { self.rawValue = rawValue }
 
+    // Storage (owner 2026-12-05): the total and bar, and Recently Deleted's link; each category is `storage:<id>`
+    // and each bank `storageBank:<name>`.
+    static let storageTotal = SettingsRowID("storageTotal")
+    static let storageRecentlyDeleted = SettingsRowID("storageRecentlyDeleted")
     // General (Task 1)
     static let appearance = SettingsRowID("appearance")
+    static let theme = SettingsRowID("theme")
     static let textSize = SettingsRowID("textSize")
     static let runSetup = SettingsRowID("runSetup")
     // General → the app's version (G182)
@@ -24,6 +29,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let openAtLogin = SettingsRowID("openAtLogin")
     // General → Startup → Show in menu bar (round-4 decision 6, R-HO16)
     static let showInMenuBar = SettingsRowID("showInMenuBar")
+    // General → Startup → Notch panels (owner 2026-12-03): one switch for every panel the notch opens on its own
+    static let notchPanels = SettingsRowID("notchPanels")
     // General → Startup → Suggest connecting apps (G231): the notch's connect suggestion, and its No list
     static let connectSuggest = SettingsRowID("connectSuggest")
     static let backgroundService = SettingsRowID("backgroundService")
@@ -32,13 +39,23 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     // Devices (G181 phase 3): the server this app uses (in Where your memory lives), and the person's devices
     static let devicesConnection = SettingsRowID("devicesConnection")
     static let devicesList = SettingsRowID("devicesList")
+    // Devices → Tailscale (ruling 51g, the card after Rex's, owner 2026-12-05)
+    static let tailscale = SettingsRowID("tailscale")
     // Devices → One memory on your computers (G132 phase 1): share this memory, keep a full copy here
     static let memoryShare = SettingsRowID("memoryShare")
     static let memoryCopy = SettingsRowID("memoryCopy")
     // Devices → Relay (G132 phase 3b): the relay address (off), pairing and joining through it
     static let relay = SettingsRowID("relay")
+    // Devices → Back up to another computer (G282): the computer chosen, the last backup, restore
+    static let backupPlace = SettingsRowID("backupPlace")
+    // Devices → Back up off this Mac (G92, ruling 51h): the interest row, in Where your memory lives
+    static let offMacBackup = SettingsRowID("offMacBackup")
     // Agents → Command-line tool (G180, TODO ruling 21; on General's Setup card until the Hyrum audit's B11)
     static let commandLineTool = SettingsRowID("commandLineTool")
+    // Agents → Agent skill (G76, 2026-12-05): Cicada's own skill in this Mac's agents (`cicada skill`)
+    static let agentSkillSetup = SettingsRowID("agentSkillSetup")
+    // Agents → Browser for agents (ROR-162, G250)
+    static let agentBrowser = SettingsRowID("agentBrowser")
     // General → Getting to know Cicada (G152, G117 round 4)
     static let guidedTour = SettingsRowID("guidedTour")
     static let demoMemory = SettingsRowID("demoMemory")
@@ -79,6 +96,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     // Reading the web (G166): the master switch, the hand-off prompt, how the agent reads, the sites that need a browser
     static let readingAgent = SettingsRowID("readingAgent")
     static let readingPrompt = SettingsRowID("reading:prompt")
+    /// G245 (2026-11-24): the one shell line for the person's own scheduler.
+    static let readingDaily = SettingsRowID("reading:daily")
     // G166 exploring (D2 amended): explore in the signed-in session, or a private context
     static let readingExploreSignedIn = SettingsRowID("readingExploreSignedIn")
     static let readingNeverExplore = SettingsRowID("readingNeverExplore")
@@ -102,19 +121,26 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let ownerPhoto = SettingsRowID("ownerPhoto")
     static let ownerProfiles = SettingsRowID("ownerProfiles")
     // Privacy & data (Task 6)
+    /// G275: the app lock.
+    static let appLock = SettingsRowID("appLock")
     static let memoryLocation = SettingsRowID("memoryLocation")
     static let banks = SettingsRowID("banks")
     static let bankExport = SettingsRowID("bankExport")
     static let bankDelete = SettingsRowID("bankDelete")
+    /// Ruling 98: a way to Recently Deleted that does not need the sidebar.
+    static let recentlyDeleted = SettingsRowID("recentlyDeleted")
     static let telemetry = SettingsRowID("telemetry")
     static let outboundConnectors = SettingsRowID("outboundConnectors")
     static let outboundFeeds = SettingsRowID("outboundFeeds")
     static let outboundLogos = SettingsRowID("outboundLogos")
     static let credentials = SettingsRowID("credentials")
+    static let sealKeys = SettingsRowID("sealKeys")
     static let remoteAccess = SettingsRowID("remoteAccess")
     static let transcripts = SettingsRowID("transcripts")
     /// Ruling 43: the agents' own memory notes, one switch per memory.
     static let agentNotes = SettingsRowID("agentNotes")
+    /// Ruling 84 (2026-11-26): the folders Cicada's own agent may read, the person's choice.
+    static let agentReadFolders = SettingsRowID("agentReadFolders")
     // Privacy & data → Permissions (owner 2026-11-03): onboarding's Permissions rows, the same component
     static let permissions = SettingsRowID("permissions")
     // Search & files (owner, 2026-10-14): the folder list and the two consent rows. Search version, Rebuild search,

@@ -41,20 +41,91 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
-from api.models.schemas import SourceSpan, SourceSpanGroup, SourceSpans, SpanAt
-from api.services import authorship, bank_index, evidence, markdown_parser
+from api.models.schemas import SourceCorrection, SourceSpan, SourceSpanGroup, SourceSpans, SpanAt
+from api.services import authorship, bank_index, episode_ids, evidence, markdown_parser
 from api.services.claims import Claim, is_current, is_event, is_record, parse_claims, current_day
 
 CURRENT, GROWN, STALE, DERIVED, HELD, UNLOCATED = "current", "grown", "stale", "derived", "held", "unlocated"
 #: Rides each route's ETag ``extra``: what these fields mean moved.
-SHAPE = "spans1"
+SHAPE = "spans3"   # spans3: a span of words an agent edited carries ``corrected_by`` (G244)
 
 #: What a source is, for the words a citation opens it with and for the layout that draws it.
 CONVERSATION, NOTE, MEETING, BOOK, SAVE, PAGE, WEB, VIDEO, ITEM = (
     "conversation", "note", "meeting", "book", "save", "page", "web", "video", "item")
 _NOTE_ORIGINS = frozenset({"apple-notes", "folder"})
-_ITEM_ORIGINS = frozenset({"rss", "calendar", "calendar-local"})
+_ITEM_ORIGINS = frozenset({"rss", "calendar", "calendar-local", "google-calendar"})
 _PAGE_READ = "page-read"   # `page_read.SOURCE`
+
+
+def removed_at(fm: dict | None) -> str | None:
+    """G104 slice 3: the day the source this document came from was removed (``source_deleted_at``, the tombstone
+    ``episode_staging`` stamps), or ``None``. A tombstone keeps the words and every claim they taught; this is only the
+    one derived fact a citation says about them, read each time and never written to a page."""
+    from api.services import episode_delete
+
+    if (deleted := episode_delete.deleted_at(fm)) is not None:
+        return deleted   # ruling 97: the person deleted it; its words are gone, what it taught stays
+    at = (fm or {}).get("source_deleted_at")
+    if not at:
+        return None
+    day = episode_ids.local_day(at)   # ruling 34: the person's day, never the stamp's UTC one
+    return day.isoformat() if day is not None else str(at)[:10] or None
+
+
+def deleted(fm: dict | None) -> bool:
+    """Ruling 97: the person deleted this conversation (its words are gone), as against a source that went (kept)."""
+    from api.services import episode_delete
+
+    return episode_delete.is_deleted(fm)
+
+
+def contributions(fm: dict | None) -> list[dict]:
+    """The agent edits an episode carries (``episode_staging.CONTRIBUTIONS_KEY``), newest first; tolerant of a hand-edited
+    file."""
+    rows = (fm or {}).get("contributions")
+    return [c for c in rows if isinstance(c, dict) and c.get("harness")] if isinstance(rows, list) else []
+
+
+def _correction(c: dict) -> SourceCorrection:
+    return SourceCorrection(harness=str(c["harness"]), model=str(c["model"]) if c.get("model") else None,
+                            at=str(c["at"]) if c.get("at") else None)
+
+
+def edited_by(fm: dict | None) -> SourceCorrection | None:
+    """Who last edited this source file, at the episode level: the newest contribution, whether or not the body has moved
+    on since (G244, ruling 76). ``None`` when no agent did."""
+    rows = contributions(fm)
+    return _correction(rows[0]) if rows else None
+
+
+def editor_words(who) -> str:
+    """``claude-code · <model>`` — one editor as a person or an agent reads it (``who``: a :class:`SourceCorrection` or its
+    wire dict)."""
+    get = who.get if isinstance(who, dict) else lambda k: getattr(who, k, None)
+    return " · ".join(str(x) for x in (get("harness"), get("model")) if x)
+
+
+def corrected_by(fm: dict | None, start: int, end: int) -> SourceCorrection | None:
+    """The one decision behind ``SourceSpan.corrected_by``: the contribution whose edit made the episode's CURRENT body
+    (``content_hash`` equal) and whose changed ranges the span overlaps. A body that moved on since marks no span (the
+    episode-level :func:`edited_by` stays). Derived on read, never stored."""
+    digest = (fm or {}).get("content_hash")
+    if not digest:
+        return None
+    for c in contributions(fm):
+        if c.get("content_hash") != digest:
+            continue
+        for r in c.get("ranges") or []:
+            if isinstance(r, (list, tuple)) and len(r) == 2 and start < r[1] and r[0] < end:
+                return _correction(c)
+    return None
+
+
+def removed_sentence(day: str, *, deleted: bool = False) -> str:
+    """The single wording, on every door that says it (``cicada_sources``, ``cicada_recall_detail``)."""
+    if deleted:
+        return f"Deleted by the person on {day}; its words are gone and what it taught is kept."
+    return f"Removed from its source on {day}; kept as evidence."
 
 
 def kind_of(doc_id: str, fm: dict | None) -> str:
@@ -87,10 +158,32 @@ def kind_of(doc_id: str, fm: dict | None) -> str:
 
 # ---- what may not be drawn (G235) -------------------------------------------------------------------------------------
 
-_HELD_CAP = 256
+#: 2026-12-04: 256 held fewer conversations than the owner's inbox cites (423 to 800 cards), so a cold build kept only
+#: the last few; an entry is a key and a few offsets.
+_HELD_CAP = 8192
 _held_lock = threading.Lock()
 #: (document, body hash, what the person left) -> the confident hits' offsets. Offsets only, never a value (ruling 60).
 _HELD: OrderedDict[tuple, tuple[tuple[int, int], ...]] = OrderedDict()
+
+
+def _held_of(bank: str) -> dict:
+    """For `header_snapshot`: this bank's conversations' held offsets (ids, hashes and offsets, never a value)."""
+    try:
+        ids = {name[:-3] for name in bank_index.listing(Path(bank), "episodes")}
+    except Exception:  # noqa: BLE001
+        return {}
+    with _held_lock:
+        return {k: v for k, v in _HELD.items() if k[0] in ids}
+
+
+def _seed_held(bank: str, data: dict) -> None:
+    """Back after a restart. Safe as it stands: an entry is keyed on its conversation's body hash."""
+    with _held_lock:
+        for key, ranges in data.items():
+            if isinstance(key, tuple) and len(key) == 3 and isinstance(ranges, tuple) and key not in _HELD:
+                _HELD[key] = ranges
+        while len(_HELD) > _HELD_CAP:
+            _HELD.popitem(last=False)
 
 
 def forget() -> None:
@@ -145,6 +238,9 @@ class Source:
     override: str | None
     gaps: tuple
     held: tuple
+    #: G104 slice 3: the source behind this document was removed. A boolean beside ``status``, never a status: the
+    #: tombstoned words and hash are still here, so what the offsets say is unchanged.
+    removed: bool = False
 
     @classmethod
     def of(cls, doc_id: str, fm: dict | None, text: str) -> "Source":
@@ -153,7 +249,8 @@ class Source:
         override = authorship.of(fm) if is_episode else None
         gaps = evidence.gap_ranges(fm, text) if is_episode else ()
         return cls(doc_id, fm, text, is_episode, override, gaps,
-                   held_ranges(doc_id, fm, text, override=override, gaps=gaps))
+                   held_ranges(doc_id, fm, text, override=override, gaps=gaps),
+                   removed=is_episode and removed_at(fm) is not None)
 
     @classmethod
     def open(cls, memory_path: Path | None, doc_id: str) -> "Source | None":
@@ -180,18 +277,21 @@ class Source:
              claim_id: str | None = None, current: bool = True) -> SourceSpan:
         """The wire shape of a stored span. Only what may be drawn carries an ``at``."""
         status = self.status(start, end, hash)
+        drawn = status in (CURRENT, GROWN)
         return SourceSpan(source=self.id, status=status, kind=kind, hash=hash or "", claim_id=claim_id, current=current,
-                          at=SpanAt(start=start, end=end) if status in (CURRENT, GROWN) else None)
+                          at=SpanAt(start=start, end=end) if drawn else None, source_removed=self.removed,
+                          corrected_by=corrected_by(self.fm, start, end) if drawn and self.is_episode else None)
 
     def derived(self, start: int, end: int) -> SourceSpan:
         """A name match found at read (R-PB9). A secret is not a name, but the same door holds it."""
         status = HELD if overlaps_held(start, end, self.held) else DERIVED
         return SourceSpan(source=self.id, status=status, kind="derived",
-                          at=SpanAt(start=start, end=end) if status == DERIVED else None)
+                          at=SpanAt(start=start, end=end) if status == DERIVED else None, source_removed=self.removed)
 
     def nothing(self, kind: str = "reasoning", *, claim_id: str | None = None, current: bool = True) -> SourceSpan:
         """A citation with nothing to locate: it opens the source."""
-        return SourceSpan(source=self.id, status=UNLOCATED, kind=kind, claim_id=claim_id, current=current)
+        return SourceSpan(source=self.id, status=UNLOCATED, kind=kind, claim_id=claim_id, current=current,
+                          source_removed=self.removed)
 
 
 # ---- which pages cite which source ------------------------------------------------------------------------------------
@@ -333,3 +433,17 @@ def for_source(memory_path: Path, doc_id: str) -> SourceSpans | None:
     groups.sort(key=lambda g: (g.spans[0].at is None, g.spans[0].at.start if g.spans[0].at else 0, g.page))
     return SourceSpans(source=doc_id, source_kind=kind_of(doc_id, source.fm), hash=evidence.body_hash(source.text),
                        length=len(source.text), groups=groups)
+
+
+def _keep_across_restarts() -> None:
+    """Speed 2026-12-04: a restart ran the sensitive-text finder over every conversation the inbox cites again (a third
+    of a cold inbox build). Kept in `header_snapshot`, only while this module and the finders are the code that made it."""
+    import sys
+
+    from api.services import header_snapshot, sensitive_flags, sensitive_text
+
+    header_snapshot.keep("source_spans.held", _held_of, _seed_held,
+                         header_snapshot.code_mark(sys.modules[__name__], sensitive_text, sensitive_flags, evidence))
+
+
+_keep_across_restarts()

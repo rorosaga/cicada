@@ -55,7 +55,7 @@ def test_build_carries_contract_state_and_capabilities(tmp_path):
     assert "in your own words" in text and "quote=<their exact words>" in text and 'mode="list"' in text
     assert "skip=true" in text and "Never guess an answer" in text
     assert "Recommended option" not in text and "quote the Cause" not in text
-    assert handshake.CONTRACT_VERSION == 26, ("G140 named its tools (3), bridge lines joined (G138, 4), then G141 named "
+    assert handshake.CONTRACT_VERSION == 32, ("32: a reminder offered. 31: a late relay sends `earlier`. 30: ruling 112, no decision raised off its topic. 29: mcp_speed, the desktop relay rides the lookup's step. 28: ruling 86 (c). 27: open decisions on the Now line. G140 named its tools (3), bridge lines joined (G138, 4), then G141 named "
                                              "cicada_project (5) and cicada_note_progress (6); G149 item 8 (the "
                                              "From Cicada note) and G150's backlog tools both took 7 on parallel "
                                              "branches, so the merge moves past both (8, R-H13); G166's reading "
@@ -265,8 +265,8 @@ def test_the_now_view_splits_standing_from_current(tmp_path):
                              today=TODAY, now=NOW, repo_resolver=_ok_repo)
     state = state_dictionary.read_state(memory)
     text = handshake.build(state, variant="generic", bank="memory", tz="Europe/Madrid")
-    standing, current = text.split("### Standing — changes rarely", 1)[1].split("### Current — in motion", 1)
-    assert "`bob-example` — Bob Example is a synthetic fixture" in standing
+    standing, current = text.split("### Standing: changes rarely", 1)[1].split("### Current: in motion", 1)
+    assert "`bob-example`: Bob Example is a synthetic fixture" in standing
     assert "Their timezone: Europe/Madrid." in standing
     assert "How to work with me: Prefers concise summaries over long reports." in standing
     assert "`local-first`" in standing and "`exam-week`" in current and "`alpha-project`" in current
@@ -281,7 +281,7 @@ def test_a_v1_state_file_still_renders():
              "inbox": {}, "projects": [], "people": [], "conversations": [],
              "preferences": [{"id": "p", "name": "P", "one_liner": "Short replies."}]}
     text = handshake.build(state, variant="generic", bank="memory")
-    assert "How to work with me: Short replies." in text and "### Current — in motion" in text
+    assert "How to work with me: Short replies." in text and "### Current: in motion" in text
 
 
 def test_the_primer_gives_up_current_rows_before_the_working_agreements():

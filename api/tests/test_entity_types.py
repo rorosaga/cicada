@@ -84,7 +84,7 @@ def test_an_inbox_answer_that_creates_a_page_holds_the_set(tmp_path):
     (tmp_path / "inbox").mkdir(parents=True)
     item = tmp_path / "inbox" / "inbox-001.md"
     markdown_parser.write(item, {
-        "kind": "clarification", "required_input": "text", "status": "pending", "priority": 0.5,
+        "kind": "clarification", "required_input": "freetext", "status": "pending", "priority": 0.5,
         "entity_id": "acme-example", "entity_name": "Acme Example", "entity_mention": "Acme Example",
         "uncertainty_type": "who_is_this", "title": "What is Acme Example?", "created_date": "2026-01-01",
         "suggested_classification": "organization — a synthetic fixture", "suggested_confidence": 0.5,

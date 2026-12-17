@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// R-PP17 — an entity's card as the Projects page's third column, the Reader's slot: DS-3a's `EntityDetailCard` as it
 /// is, in its `.column` style (the card draws its own column edge), with the "go deeper, then come back" trail Clusters
@@ -9,6 +10,9 @@ struct ProjectEntityColumn: View {
     let openProject: (String) -> Void
     let onClose: () -> Void
     let onEscape: () -> Void
+    /// G260 S3 — Sources › Saved and Graph › Grid: the card's Look-alikes row, a click opening that save. Nil
+    /// elsewhere (no row).
+    var openLookAlike: ((String) -> Void)? = nil
 
     @Environment(GraphViewModel.self) private var graphVM
     @State private var fullEntity: Entity?
@@ -26,7 +30,7 @@ struct ProjectEntityColumn: View {
                         .padding(.top, CicadaTheme.spacingSM)
                 }
                 EntityDetailCard(entity: entity, showsCloseButton: true, navigation: cardNavigation, style: .column,
-                                 onClose: onClose, onEscape: onEscape)
+                                 onClose: onClose, onEscape: onEscape, openLookAlike: openLookAlike)
                     .id(entity.id)
             } else {
                 ListSkeleton(message: Copy.Projects.readingCard).padding(CicadaTheme.spacingXL)

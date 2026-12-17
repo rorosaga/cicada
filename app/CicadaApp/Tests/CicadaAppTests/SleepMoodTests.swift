@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G106 amendment: the Sleep debt model's pure Swift-side logic —
 /// SSE-vs-REST resolution, mood derivation, and the bracket-text/color
@@ -259,18 +260,18 @@ final class SleepMoodTests: XCTestCase {
 
     func test_bracketText_hungry_withEpisodesQueued() {
         let debt = debtView(unprocessedCount: 30)
-        XCTAssertEqual(sleepDebtBracketText(.hungry, debt: debt), "[ 30 conversations behind — overdue ]")
+        XCTAssertEqual(sleepDebtBracketText(.hungry, debt: debt), "[ 30 conversations behind, overdue ]")
     }
 
     func test_bracketText_hungry_withNoEpisodesButLongGap() {
         let debt = debtView(unprocessedCount: 0)
         XCTAssertEqual(sleepDebtBracketText(.hungry, debt: debt),
-                       "[ overdue — hasn't consolidated in a while ]")
+                       "[ overdue, hasn't consolidated in a while ]")
     }
 
     func test_bracketText_hungry_withNilDebt() {
         XCTAssertEqual(sleepDebtBracketText(.hungry, debt: nil),
-                       "[ overdue — hasn't consolidated in a while ]")
+                       "[ overdue, hasn't consolidated in a while ]")
     }
 
     func test_bracketText_error() {

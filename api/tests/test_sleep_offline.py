@@ -206,7 +206,7 @@ def test_a_signed_out_engine_after_a_sleep_still_needs_a_fix(tmp_path, monkeypat
     monkeypatch.setattr(entity_extractor, "extract", real_extract)
 
     async def complete(*, messages, **kw):
-        raise engine_errors.EngineUnavailable("Claude Code is signed out — run `claude auth login`.")
+        raise engine_errors.EngineUnavailable("Claude Code is signed out. Run `claude auth login`.")
 
     monkeypatch.setattr(providers, "resolve_llm_fn", lambda *a, **kw: complete)
     run(memory)
@@ -226,7 +226,7 @@ def test_a_stage_one_engine_failure_freezes_the_strip_on_read(tmp_path, monkeypa
     monkeypatch.setattr(entity_extractor, "extract", real_extract)
 
     async def complete(*, messages, **kw):
-        raise engine_errors.EngineUnavailable("Claude Code is signed out — run `claude auth login`.")
+        raise engine_errors.EngineUnavailable("Claude Code is signed out. Run `claude auth login`.")
 
     monkeypatch.setattr(providers, "resolve_llm_fn", lambda *a, **kw: complete)
     run(memory)

@@ -260,7 +260,7 @@ def test_verify_stamps_a_confirmed_site_and_it_draws_a_mark(tmp_path):
 
 def test_verify_outcomes_follow_d1(tmp_path):
     def run(identity, **kw):
-        memory = _site_bank(tmp_path / f"{identity.status}-{len(identity.excerpt)}-{kw.get('n', 0)}",
+        memory = _site_bank(tmp_path / f"{identity.status.replace(':', '_')}-{len(identity.excerpt)}-{kw.get('n', 0)}",
                             sources=[_proposed(by="agent", **{k: v for k, v in kw.items() if k != "n"})])
         asyncio.run(site_sources.verify(memory, fetch_fn=Fetcher(default=identity)))
         return _fm(memory)

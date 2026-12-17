@@ -166,3 +166,23 @@ def dimensions(data: bytes) -> tuple[int, int] | None:
             return _probe(sips, src, tmp)
     except DecodeError:
         return None
+
+
+def shrink_jpeg(data: bytes, max_side: int, *, quality: int = 82) -> bytes | None:
+    """The picture as a JPEG of at most ``max_side`` a side (aspect kept, never enlarged), through the same child
+    ``sips`` over a temporary file this process wrote; None when it cannot be made (the caller keeps the original).
+    For a picture an engine is shown (a saved look's screenshot, ``design_reading``)."""
+    if sniff(data) is None:
+        return None
+    try:
+        sips = _sips()
+    except Exception:  # noqa: BLE001 — no decoder here: the caller keeps the original
+        return None
+    with tempfile.TemporaryDirectory(prefix="cicada-img-") as tmp:
+        src, out = Path(tmp) / "in", Path(tmp) / "out.jpg"
+        src.write_bytes(data)
+        done = _run([sips, "-s", "format", "jpeg", "-s", "formatOptions", str(int(quality)),
+                     "-Z", str(max(16, int(max_side))), str(src), "--out", str(out)], tmp)
+        if done.returncode != 0 or not out.is_file():
+            return None
+        return out.read_bytes()

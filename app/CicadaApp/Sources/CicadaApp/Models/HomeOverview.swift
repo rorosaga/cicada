@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G132 phase 2 (ruling 51a) — `GET /sync/home`: the device that runs consolidation (the home, which also orders every
 /// change — one concept), with its Sleep state, and every other device with whether it is online and how far behind
@@ -140,6 +141,18 @@ enum HomeStrip {
     /// already under way.
     static func offersMove(_ device: HomeOverview.Device, in overview: HomeOverview) -> Bool {
         device.canBeHome && !overview.isMoving && overview.role != "left" && overview.role != "superseded"
+    }
+
+    /// The devices that can take the home right now, in the list's order.
+    static func movable(_ overview: HomeOverview, isMoving: Bool) -> [HomeOverview.Device] {
+        isMoving ? [] : overview.devices.filter { offersMove($0, in: overview) }
+    }
+
+    /// Whether the strip has anything to draw once the chips say the rest: a device to move the home to, a take-over,
+    /// or a line in words.
+    static func hasNews(_ overview: HomeOverview, movingLine: String?, problem: String?, isMoving: Bool) -> Bool {
+        !movable(overview, isMoving: isMoving).isEmpty || overview.takeOver?.possible == true
+            || !lines(overview, movingLine: movingLine, problem: problem).isEmpty
     }
 
     /// The lines the backend wrote in words, in order: moving, a take-over offer, what was set aside, a note.

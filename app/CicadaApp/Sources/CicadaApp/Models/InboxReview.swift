@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The quick review (owner 2026-10-19): one kind at a time — "Fading pages · 49" — then one card at a time with the
 /// same answers in the same place and one key each. The pure half lives here so the queue, the answers, the keys,

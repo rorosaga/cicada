@@ -91,7 +91,7 @@ def test_saving_an_x_post_with_no_fetch_titles_it_by_its_author(reading):
 
 def test_off_by_default_needs_the_sheet_and_counts_only_while_agent_reading_is_on(tmp_path, monkeypatch):
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    assert reading_settings.snapshot()["savedLists"] == {"x": False, "instagram": False, "linkedin": False, "reddit": False, "pinterest": False, "tiktok": False, "spotify": False, "goodreads": False}
+    assert reading_settings.snapshot()["savedLists"] == {"x": False, "x-likes": False, "x-reposts": False, "x-following": False, "instagram": False, "instagram-likes": False, "linkedin": False, "linkedin-connections": False, "reddit": False, "reddit-upvoted": False, "pinterest": False, "tiktok": False, "spotify": False, "goodreads": False}
     with pytest.raises(reading_settings.SettingsError):
         reading_settings.update(saved_lists_={"x": True})                     # no "I understand" yet
     with pytest.raises(reading_settings.SettingsError):
@@ -131,7 +131,11 @@ def test_nothing_is_offered_until_a_list_is_on_then_one_site_at_a_time(reading):
     _record(server, "x", items=[{"url": POST_A, "author": "alice_example", "text": "Notes on indexes"}])
     assert saved_lists.due(memory) == ["linkedin"]
     later = datetime.now(timezone.utc) + saved_lists.CADENCE + timedelta(minutes=1)
-    assert saved_lists.due(memory, now=later) == ["x"]
+    # G245: the list never read still goes before the one read a day ago (the first key in table order no longer wins) ...
+    assert saved_lists.due(memory, now=later) == ["linkedin"]
+    saved_lists.note(memory, "linkedin", "read", items=1, now=later)
+    # ... and once both were read, the one read longest ago is next.
+    assert saved_lists.due(memory, now=later + saved_lists.CADENCE + timedelta(minutes=1)) == ["x"]
 
 
 def test_the_day_bound_stops_the_offer_and_the_record(reading, monkeypatch):
@@ -223,8 +227,8 @@ def test_a_read_saves_each_post_indexed_never_read_and_one_already_saved_is_neve
     episode = markdown_parser.parse(memory / "episodes" / f"{entry['episode_id']}.md")
     fm = episode.frontmatter
     assert fm["origin"] == "x-bookmarks" and fm["folder"] == "Bookmarks"
-    assert fm["processed"] is True and fm["processed_by"] == history_index.INDEXED_BY   # ruling 30
-    assert history_index.kind(fm) == "list" and not fm.get(history_index.NOTE_KEY)
+    assert fm["processed"] is False and "processed_by" not in fm   # ruling 80: one post is read tonight, as the author's words
+    assert history_index.save_state(fm) == "waiting" and not fm.get(history_index.NOTE_KEY)
     # The other spellings of the post are aliases: a later paste of any of them is the same row.
     idx = media_ingestor.load_url_index(memory)
     assert media_ingestor.existing_hash(media_ingestor.RawItem(url="https://x.com/i/web/status/1000000000000000001"),
@@ -243,7 +247,8 @@ def test_instagram_and_linkedin_posts_save_under_their_own_lists(reading):
     entry, page = _page_of(memory, IG_A)
     assert page.frontmatter["name"] == "Post by carol-example"
     ep = markdown_parser.parse(memory / "episodes" / f"{entry['episode_id']}.md").frontmatter
-    assert ep["origin"] == "instagram-saved" and ep["processed_by"] == history_index.INDEXED_BY
+    # A post with no words and a login-walled link has nothing to read (ruling 80); its page is kept, found by title.
+    assert ep["origin"] == "instagram-saved" and ep["processed_by"] == history_index.NO_WORDS_BY
     _record(server, "linkedin", items=[{"url": LI_A, "text": "A note on retrieval"}])
     entry, _ = _page_of(memory, LI_A)
     ep = markdown_parser.parse(memory / "episodes" / f"{entry['episode_id']}.md").frontmatter
@@ -346,3 +351,31 @@ def test_an_empty_list_is_recorded_as_read_empty_not_as_a_failure(reading):
     last = saved_lists.last(memory, "x")
     assert last["outcome"] == "read" and last["items"] == 0 and last.get("read_at")
     assert saved_lists.status(memory)["lists"]["x"]["state"] == "read"
+
+
+def test_a_saved_post_keeps_who_posted_it_and_one_kept_before_gains_it(reading):
+    """Measured 2026-11-24 on a list of 76: a post that showed words lost its author (it only ever titled a post
+    with none), and a LinkedIn link names nobody. The author is the save's channel; a save kept before gains it on
+    the next read of its list, once, and a page that already names one keeps it."""
+    server, memory = reading
+    _on("x")
+    # POST_B was kept before the author was stored; POST_A is new.
+    OLD = "https://x.com/i/web/status/1000000000000000002"
+    idx = media_ingestor.load_url_index(memory)
+    media_ingestor.write_prepared(media_ingestor.PreparedItem(
+        media_ingestor.RawItem(url=OLD, title="An older save", folder="Bookmarks", origin="x-bookmarks",
+                               defer_enrich=True), None), memory, idx)
+    media_ingestor.save_url_index(memory, idx)
+    assert not _page_of(memory, OLD)[1].frontmatter["media"].get("channel")
+
+    rows = [{"url": POST_A, "author": "alice_example", "text": "Notes on indexes"},
+            {"url": POST_B, "author": "bob_example", "text": "An older save"}]
+    _record(server, "x", items=rows)
+    entry, page = _page_of(memory, POST_A)
+    assert page.frontmatter["media"]["channel"] == "@alice_example"
+    assert "**Channel:** @alice_example" in (memory / "episodes" / f"{entry['episode_id']}.md").read_text()
+    assert _page_of(memory, OLD)[1].frontmatter["media"]["channel"] == "@bob_example"
+    # Read again under another name: the page keeps the one it holds, and nothing is rewritten.
+    before = (memory / "entities" / f"{_page_of(memory, OLD)[0]['media_entity_id']}.md").read_text()
+    _record(server, "x", items=[{"url": POST_B, "author": "carol_example", "text": "An older save"}], continues=True)
+    assert (memory / "entities" / f"{_page_of(memory, OLD)[0]['media_entity_id']}.md").read_text() == before

@@ -121,6 +121,10 @@ class Evidence:
         )
 
 
+#: What a close is made of: a write to either voids ``Claim.closed_by_revision`` (G104, review 4 F3).
+_CLOSE_FIELDS = frozenset({"valid_to", "superseded_by"})
+
+
 @dataclass
 class Claim:
     """A single perspectival, bi-temporal belief.
@@ -205,10 +209,27 @@ class Claim:
     # captured turn the write happened in; a reinforce moves neither (R4B-5).
     # Omitted from the YAML when unset (R7's reason).
     recorded_ts: str | None = None
+    # G118 slice 3 (trigger traces): the harness's own id for the tool call that wrote this claim (Claude Code's
+    # ``toolu_…``, sent as the call's ``_meta``), stamped beside ``recorded_ts`` by the same seam and by nothing else
+    # (`write_trace.call_for`). The capture of that session maps it to the person turn that began the agent's turn
+    # (`write_trace.resolve`); an id, never words. A reinforce moves it no more than ``recorded_ts``. Omitted when unset.
+    call: str | None = None
     # G148 follow-up — a claim a Sleep prose rewrite dropped and `claim_recovery` put back AS HISTORY: the commit that
     # removed it and the writer that restored it. Such a claim is always closed. Omitted when unset (R7's reason).
     recovered_from: str | None = None
     recovered_by: str | None = None
+    # G104 (review 4 F3, 2026-11-26): the conversation whose edit closed this claim — written only by the revision rules'
+    # closes (`claim_reconciler._close_by_revision`, `episode_revision.settle`), after the close. It names THIS close:
+    # any later write to ``valid_to`` or ``superseded_by`` (a reopen, a person's pick, an agent's, a merge's re-link)
+    # drops it (:meth:`__setattr__`), and an open claim never carries it (:meth:`from_dict`). Read by
+    # `claim_reconciler._edited_back` alone. Omitted when unset (R7's reason).
+    closed_by_revision: str | None = None
+    # G104 shape 3 (2026-12-06): the day the person's own answer to a question kept this claim over another (a pick in
+    # the inbox, or "keep" / "update" on a divergence), written by `inbox_service` and by nothing else; never Sleep's
+    # settle. The revision rules never replace or withdraw a claim that carries it (`revision_pairs.won_elsewhere`,
+    # `claim_reconciler._place_claim`, `episode_revision.settle`): an edit of the conversation it came from asks
+    # instead, or leaves it standing. Omitted when unset (R7's reason).
+    picked: str | None = None
     # Owner 2026-10-09: the day its own age (proven silence, heard late) took it below the decay-question line — it
     # then fades quietly, never asked about, until restated (`decay_policy.FADED_BY_AGE_KEY`). Omitted when unset.
     faded_by_age: str | None = None
@@ -221,6 +242,29 @@ class Claim:
     # ``turn_extras``, so the reaction is the claim's evidence by turn id. It moved the confidence, never the observer.
     # Omitted when empty.
     reactions: list[dict] = field(default_factory=list)
+    # ROR-129 (owner 2026-11-06): a fact has its own relevance apart from its page. ``decay_class`` is the fact's own
+    # class (``evergreen|durable|active|volatile``), proposed by the extraction model in any language or set by the
+    # person's "keep this fact"; ``class_by`` is ``model`` or ``user`` — a person's word is never replaced by a model's.
+    # Both omitted when unset: a fact with none uses its page's class (`decay_policy.fact_multiplier`).
+    decay_class: str | None = None
+    class_by: str | None = None
+    # G118 slice 4 (2026-12-07): why Sleep closed this claim, and who decided — ``decision_why``'s shape,
+    # ``{why, by, at, rule?, engine?}``: the judging model's own one line (or an engine-free rule's sentence) and its model
+    # id. The model's words, never the person's: no reader that settles, counts or extracts reads it. Written after the
+    # close by the writer that closed it; like ``closed_by_revision`` it names THIS close, so a later write to
+    # ``valid_to`` / ``superseded_by`` drops it, and an open claim never carries it. Omitted when unset (R7's reason).
+    closed_why: dict | None = None
+    # G132 bring-in (ruling 109): ``<bank id>/<old id>`` on a claim a second home brought in whose id this bank already
+    # used, so it was re-minted ``clm_<day>_m<digest>``; the old id stays findable. Never changes; omitted when unset.
+    merged_from: str | None = None
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # The mark describes the close it was written with: a write to the close voids it, whoever writes.
+        if name in _CLOSE_FIELDS:
+            for mark in ("closed_by_revision", "closed_why"):
+                if self.__dict__.get(mark) is not None:
+                    object.__setattr__(self, mark, None)
+        object.__setattr__(self, name, value)
 
     def all_session_ids(self) -> list[str]:
         """Every session that has written or reinforced this claim, deduped,
@@ -254,7 +298,8 @@ class Claim:
         data["participants"] = clean_participants(data.get("participants"))
         if not data["participants"]:
             data.pop("participants", None)
-        for key in ("recorded_ts", "recovered_from", "recovered_by", "faded_by_age"):
+        for key in ("recorded_ts", "call", "recovered_from", "recovered_by", "closed_by_revision", "picked",
+                    "faded_by_age", "decay_class", "class_by", "closed_why", "merged_from"):
             if data.get(key) is None:
                 data.pop(key, None)
         if not data.get("read_late"):
@@ -300,11 +345,21 @@ class Claim:
             participants=clean_participants(data.get("participants")),
             date_basis=_opt_str(data.get("date_basis")),
             recorded_ts=_opt_str(data.get("recorded_ts")),
+            call=_opt_str(data.get("call")),
             recovered_from=_opt_str(data.get("recovered_from")),
             recovered_by=_opt_str(data.get("recovered_by")),
+            # Only ever on a closed claim: one read open (a hand edit reopened it) carries no close to describe.
+            closed_by_revision=(_opt_str(data.get("closed_by_revision"))
+                                if _opt_str(data.get("valid_to")) or _opt_str(data.get("superseded_by")) else None),
+            picked=_opt_str(data.get("picked")),
+            closed_why=(_closed_why(data.get("closed_why"))
+                        if _opt_str(data.get("valid_to")) or _opt_str(data.get("superseded_by")) else None),
             faded_by_age=_opt_str(data.get("faded_by_age")),
+            decay_class=_fact_class_text(data.get("decay_class")),
+            class_by=_class_by_text(data.get("class_by")),
             read_late=_read_late(data.get("read_late")),
             reactions=clean_reactions(data.get("reactions")),
+            merged_from=_opt_str(data.get("merged_from")),
         )
 
 
@@ -378,11 +433,22 @@ def is_current(claim, *, now: date | None = None) -> bool:
     An entry ``claim_recovery`` put back is history by its marker alone (G148),
     even if a hand edit cleared its ``valid_to``.
     """
-    if _field(claim, "valid_to") is not None or _field(claim, "superseded_by") or _field(claim, "recovered_by"):
+    return in_window(current_window(claim), now=now)
+
+
+def current_window(claim) -> tuple[bool, date | None, date | None]:
+    """``(closed, began, end)``: what :func:`is_current` reads of a claim, so a caller that keeps it per page version
+    (``graph_builder``) asks the same question on a later day without the claim (speed 2026-12-04)."""
+    closed = bool(_field(claim, "valid_to") is not None or _field(claim, "superseded_by") or _field(claim, "recovered_by"))
+    return closed, _day(_field(claim, "valid_from")), _day(stated_end(claim))
+
+
+def in_window(window: tuple[bool, date | None, date | None], *, now: date | None = None) -> bool:
+    """:func:`is_current` over a :func:`current_window`."""
+    closed, began, end = window
+    if closed:
         return False
     today = now or current_day()
-    began = _day(_field(claim, "valid_from"))
-    end = _day(stated_end(claim))
     return (began is None or began <= today) and (end is None or today <= end)
 
 
@@ -475,6 +541,46 @@ def same_value_attribute(a: str, b: str) -> bool:
     return group is not None and group == value_attribute_group(b)
 
 
+def route_values_to_their_thing(incoming: list, existing_by_subject: dict[str, list]) -> list[tuple[str, str, str]]:
+    """A stated value moves to the page of the thing it measures, when it names that thing and the page already holds
+    the same attribute (G148, 2026-11-23). The extractor reads each conversation alone: "my half marathon goal is now
+    1:45" lands on the person as "half marathon goal time", while the race's own page holds "goal finish time: under
+    1:50" — two subjects, so the newer never closed the older (`benchmarks/consolidation` U2, 4 of 6 runs).
+
+    For each incoming value claim, the words its attribute has beyond another page's open value attribute must all be
+    words of that page's id, and what is left must be the same attribute (`same_value_attribute`). Exactly one page and
+    one value may match, else nothing moves. The claim takes that page as subject and that value's predicate, so Stage
+    3 replaces it there. Mutates ``incoming``; returns ``(claim id, from, to)`` for each move."""
+    def words(slug: str) -> frozenset[str]:
+        return value_key(VALUE_PREFIX + (slug or ""))
+
+    moved: list[tuple[str, str, str]] = []
+    for new in incoming:
+        if not is_value_claim(new) or getattr(new, "valid_to", None) or getattr(new, "superseded_by", None):
+            continue
+        k_new = value_key(new.predicate)
+        hits = []
+        for subject, claims in existing_by_subject.items():
+            if subject == new.subject:
+                continue
+            page_words = words(subject)
+            for old in claims:
+                if not is_value_claim(old) or old.valid_to or old.superseded_by:
+                    continue
+                k_old = value_key(old.predicate)
+                extra = k_new - k_old
+                rest = k_new - extra
+                if (extra and extra <= page_words and len(rest) >= 1
+                        and same_value_attribute(VALUE_PREFIX + "-".join(sorted(rest)), old.predicate)
+                        and len(rest) >= min(2, len(k_old))):
+                    hits.append((subject, old))
+        if len({s for s, _ in hits}) == 1 and len(hits) == 1:
+            subject, old = hits[0]
+            moved.append((new.id, new.subject, subject))
+            new.subject, new.predicate = subject, old.predicate
+    return moved
+
+
 def is_event(claim) -> bool:
     """The one test the history readers call (R-PJ3), like `is_record`. An
     event is NOT a record: it stays in FTS and in citations, where it reads as
@@ -544,6 +650,36 @@ def clean_participants(raw) -> list[dict]:
             continue
         out.append({k: str(item[k]) for k in PARTICIPANT_KEYS if item.get(k) not in (None, "")})
     return out
+
+
+_FACT_CLASSES = ("evergreen", "durable", "active", "volatile")
+
+
+def _fact_class_text(value) -> str | None:
+    """A fact's own class as stored, or ``None`` for anything outside the four (a bad value is dropped, never raised)."""
+    text = str(value or "").strip().lower()
+    return text if text in _FACT_CLASSES else None
+
+
+def _class_by_text(value) -> str | None:
+    text = str(value or "").strip().lower()
+    return text if text in ("model", "user") else None
+
+
+#: ROR-129: a fact below this reads as older on its page (dimmed, in an "older" fold). It is never closed or hidden.
+FADED_BELOW = 0.2
+
+
+def is_faded(claim: "Claim") -> bool:
+    """A current fact that has faded to where its page folds it away (ROR-129). A kept or evergreen fact never is, and
+    an event is dated history, not a belief that fades. Presentation only: Ask, recall and agents read it as before."""
+    return (not is_event(claim) and claim.decay_class != "evergreen" and claim.confidence < FADED_BELOW)
+
+
+def _closed_why(value: Any) -> dict | None:
+    from api.services import decision_why
+
+    return decision_why.read(value)
 
 
 def _opt_str(value: Any) -> str | None:

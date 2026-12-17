@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import os
-import stat
 
 import pytest
 from fastapi.testclient import TestClient
 
 from api import config, main
 from api.services import auth
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def test_cicada_home_is_created_private(home):
     path = auth.cicada_home()
     assert path == home
     assert path.is_dir()
-    assert stat.S_IMODE(path.stat().st_mode) == 0o700
+    assert has_mode(path, 0o700)
 
 
 def test_get_token_generates_once_and_persists(home):
@@ -35,7 +35,7 @@ def test_get_token_generates_once_and_persists(home):
     assert first == second and len(first) >= 32
     token_file = home / auth.TOKEN_FILE_NAME
     assert token_file.read_text().strip() == first
-    assert stat.S_IMODE(token_file.stat().st_mode) == 0o600
+    assert has_mode(token_file, 0o600)
 
 
 def test_env_token_overrides_file(home, monkeypatch):

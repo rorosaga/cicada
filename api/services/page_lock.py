@@ -50,6 +50,10 @@ def page_lock(memory_path) -> Iterator[None]:
     if not _dir(memory_path).is_dir():
         yield   # no bank, nothing to race on — and never a directory made by a lock
         return
+    if not dir_lock_held(_dir(memory_path)):
+        from api.services import git_service
+
+        git_service.lock_order_violation(memory_path, "the page lock")
     with dir_lock(_dir(memory_path)):
         yield
 

@@ -1,0 +1,9 @@
+/* The shell's waiting page: graphite tokens as the web UI's (DESIGN_RULES §3), the system face. */
+:root { color-scheme: light dark; --bg: #F7F7F5; --text: #6A6B70; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111213; --text: #8D8F94; } }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif; }
+main { height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center;
+  padding: 24px; }
+.mark { width: 64px; height: 64px; background: url("icon.png") center / contain no-repeat; }
+p { margin: 0; max-width: 360px; }

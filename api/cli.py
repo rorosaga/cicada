@@ -34,6 +34,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass, field
@@ -50,7 +51,9 @@ ROOT_KEYS = ("CICADA_MEMORY_PATH", "CICADA_MEMORY_ROOT")
 #: Keys the bootstrap decides itself: no config file may set them.
 CONTROL_KEYS = ROOT_KEYS + ("LITELLM_MODE", *LITELLM_PINNED)
 DEFAULT_ROOT = "~/cicada/memory"
-HEALTH_TIMEOUT_S = 1.0
+#: Windows refuses a connection to a closed local port only after about 2 s (it retries the connect), so a shorter wait
+#: there reads a stopped backend as one that did not answer (G187).
+HEALTH_TIMEOUT_S = 4.0 if os.name == "nt" else 1.0
 
 
 class BootstrapError(Exception):
@@ -340,7 +343,7 @@ def _waiting_lines(captures: dict, *, client: bool) -> list[str]:
         lines.append(f"Waiting to be sent to this server: {n} capture{'s' if n != 1 else ''}")
     for host, n in sorted((captures.get("elsewhere") or {}).items()):
         where = f"another server ({host})" if host else "a server this machine no longer names"
-        lines.append(f"Waiting for {where}: {n} capture{'s' if n != 1 else ''} — kept, sent only there")
+        lines.append(f"Waiting for {where}: {n} capture{'s' if n != 1 else ''} (kept, sent only there)")
     return lines
 
 
@@ -420,6 +423,10 @@ def cmd_status(boot: Boot, args) -> Result:
     else:
         lines.append("Backend: not running" if backend["state"] == "backend_down" else "Backend: no answer")
     lines.append(f"Search index: {data['index']['vector']}")
+    from api.services import hook_recall
+
+    data["session_starts"] = hook_recall.session_starts()     # G274: an empty one was invisible for two months
+    lines += hook_recall.session_start_lines()
     data["captures"] = _waiting_captures(None)     # D3 (G202): left waiting for a server this machine used to use
     lines += _waiting_lines(data["captures"], client=False)
     lines.append(f"cicada {__version__} ({boot.distribution})")
@@ -433,9 +440,10 @@ def cmd_commands(boot: Boot | None, args) -> Result:
     app = [c for c in catalog if c["command"] in app_names]
     later = [c for c in catalog if not c["exposed"]]
     width = max(len(c["command"]) for c in catalog) + 2
+    tools = max(len(c["mirrors"] or "") for c in catalog) + 2
 
     def line(c):
-        return f"  {c['command']:<{width}}{(c['mirrors'] or '(CLI only)'):<26}{c['summary']}"
+        return f"  {c['command']:<{width}}{(c['mirrors'] or '(CLI only)'):<{tools}}{c['summary']}"
 
     def app_line(c):
         marks = ", ".join(m for m, on in (("needs the app's backend", c["via"] == "backend"),
@@ -539,13 +547,15 @@ def cmd_continue(boot: Boot, args) -> Result:
 
     ident = _identity()
     if boot.client:
-        reply = _door(boot, "cicada_continue", {"session": args.session, "before": args.before},
+        reply = _door(boot, "cicada_continue", {"session": args.session, "before": args.before,
+                                                     "query": getattr(args, "query", None)},
                       {"cwd": _project_dir(boot)})
         return _typed(reply, warnings=_root_warnings(boot))
     # Whatever the harness gave — possibly nothing: the shared body still applies the current-conversation
     # rules for an unknown identity (#229), exactly as for cicada_continue.
     reply = local_tools.continue_text(boot.pin.path, root=boot.root, cwd=_project_dir(boot),
                                       identity=(ident.harness, ident.session_id), session=args.session,
+                                      query=getattr(args, "query", None),
                                       before=args.before, spelling=_continue_spelling())
     return _typed(reply, warnings=_root_warnings(boot))
 
@@ -777,7 +787,7 @@ ON_SERVER_TEXT = ("This command reads the memory folder, and this shell is a cli
 #: G181 phase 2: what a client shell runs, through the server's own routes — the tool mirrors (the tool door) and
 #: the read of the bank list; every `backend` command already goes to the backend's routes.
 CLIENT_DOOR_COMMANDS = frozenset({"recall", "get", "project", "continue", "save", "handshake", "timeline",
-                                  "skills list", "skills propose", "skills create", "page merge", "page split", "page undo",
+                                  "linkedin connections", "skills list", "skills propose", "skills create", "page merge", "page split", "page undo",
                                   "status", "commands",
                                   "bank list", "import"})
 
@@ -812,14 +822,46 @@ COMMANDS: dict[str, Callable] = {"recall": cmd_recall, "get": cmd_get, "project"
                                  "page merge": _page_join("cicada_merge_pages"),
                                  "page split": _page_join("cicada_split_page"),
                                  "page undo": _page_join("cicada_undo_join")}
-_NO_BOOT = {"commands"}
+#: Commands that open no memory: `skill` (G76) works in any shell, even one that may not read the memory folder.
+_NO_BOOT = {"commands", "skill status", "skill setup", "skill remove", "skill show"}
 
 
 # --- parsing ------------------------------------------------------------------------------------
 
+#: Words people try that no spelling leads to a command from.
+_MEANT = {"doctor": "status", "login": "setup", "pair": "device pair", "start": "setup"}
+
+
+def _unknown_word(message: str) -> str | None:
+    """argparse names every choice it has (some forty); a person needs the one they meant."""
+    import difflib
+    import re
+
+    found = re.match(r"argument (COMMAND|VERB): invalid choice: '(.*)' \(choose from (.*)\)$", message, re.S)
+    if not found:
+        return None
+    kind, word, choices = found[1], found[2], [c.strip().strip("'") for c in found[3].split(",")]
+    if kind == "VERB":
+        return f"no '{word}' here; there is: {', '.join(choices)}"
+    near = [_MEANT[word]] if word in _MEANT else difflib.get_close_matches(word.split(" ")[0], choices, n=3, cutoff=0.7)
+    return f"no command '{word}'" + (f"; did you mean {' or '.join(near)}?" if near else "")
+
+
+def _group_text(group: str) -> str:
+    """A group typed with no verb: what it holds, one line each, within a phone's terminal."""
+    from api.cli_pair import wrap
+
+    columns = shutil.get_terminal_size((80, 24)).columns
+    lines = [f"`cicada {group}` needs one more word. {cli_map.GROUP_ABOUT.get(group, group.capitalize())}:"]
+    for row in cli_map.group_verbs(group):
+        lines += [f"  cicada {' '.join(row.command)}",
+                  wrap(row.summary, columns, indent="      ", limit=76)]
+    return "\n".join(lines)
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
-        raise UsageError(message)
+        raise UsageError(_unknown_word(message) or message)
 
     def exit(self, status=0, message=None):
         if status:
@@ -876,7 +918,8 @@ def _add_arguments(sub: argparse.ArgumentParser, row: cli_map.Row) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="cicada", allow_abbrev=False,
                      description="Cicada's memory from a shell: the same memory as the MCP tools. "
-                                 "`cicada commands` lists every command and the tool it mirrors.")
+                                 "`cicada commands` lists every command and the tool it mirrors.",
+                     epilog="Start with: `cicada status`, `cicada setup`, `cicada device pair`, `cicada ui`.")
     _globals(parser, top=True)
     parser.add_argument("--version", action="store_true", help="Print the version.")
     subs = parser.add_subparsers(dest="command", metavar="COMMAND", parser_class=_Parser)
@@ -887,7 +930,8 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             group, verb = row.command
             if group not in groups:
-                gp = subs.add_parser(group, help=f"{group} commands", allow_abbrev=False)
+                words = cli_map.group_help(group)
+                gp = subs.add_parser(group, help=words, description=words, allow_abbrev=False)
                 _globals(gp, top=False)
                 groups[group] = gp.add_subparsers(dest="verb", metavar="VERB", parser_class=_Parser)
             sub = groups[group].add_parser(verb, help=row.summary, description=row.summary, allow_abbrev=False)
@@ -1022,6 +1066,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.command:
             raise UsageError("a command is required (try `cicada --help`)")
         command = " ".join(w for w in (args.command, getattr(args, "verb", None)) if w)
+        if command not in COMMANDS and cli_map.group_verbs(command):
+            raise UsageError(_group_text(command))
         _validate(command, args)
     except UsageError as exc:
         if as_json:

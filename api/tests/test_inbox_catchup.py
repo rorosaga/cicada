@@ -8,12 +8,15 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from api.tests import _clock
 from api import config, main
 from api.services import (bank_index, git_service, inbox_catchup, inbox_questions, inbox_service, inbox_tend,
                           inbox_wording, markdown_parser, mcp_tools, page_use, sleep_cycle, still_questions)
 from api.services.claims import Claim, parse_claims, write_claims
 
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 OWNER = "owner-example"
 
 
@@ -182,6 +185,26 @@ def test_the_wording_never_changes_the_stored_question_or_its_keys(bank):
 
 
 # --------------------------------------------------------------------------- S5: still questions
+
+
+def test_a_long_term_fact_asks_about_itself_never_its_page_ror_129(bank):
+    """A fact the model judged long-term (`decay_class: durable`) and a year unsaid is asked about as that fact, in any
+    language and whatever its predicate; a person's own class, a recent one and a non-durable one are not."""
+    owner_claims(bank, [
+        claim("c-long", "tiene-un-titulo-de", "ingeniero", said=d(-500), kind="literal",
+              decay_class="durable", class_by="model"),
+        claim("c-kept", "tiene-un-titulo-de", "arquitecto", said=d(-500), kind="literal",
+              decay_class="durable", class_by="user"),
+        claim("c-new", "tiene-un-titulo-de", "medico", said=d(-30), kind="literal", decay_class="durable", class_by="model"),
+        claim("c-act", "tiene-un-titulo-de", "abogado", said=d(-500), kind="literal", decay_class="active", class_by="model"),
+    ])
+    found = still_questions.candidates(bank, TODAY)
+    assert [c.claim_id for c in found] == ["c-long"] and found[0].family == "long_term"
+    report = still_questions.propose(bank, TODAY, budget=inbox_catchup.Budget())
+    fm = markdown_parser.parse(bank / report.written[0]).frontmatter
+    assert fm["kind"] == "conflict" and fm["asks"] == "still" and fm["claim_id"] == "c-long"
+    assert fm["question"].startswith("Is this still true:") and "ingeniero" in fm["question"]
+    assert [o["key"] for o in fm["options"]] == ["a", "neither"]
 
 
 def test_a_quiet_interest_and_a_quiet_role_are_asked_once_within_the_budget(bank):
@@ -506,7 +529,7 @@ def test_the_remote_schema_does_not_offer_catch_up():
     from api.remote import tools as remote_tools
 
     tool = remote_tools.REMOTE_TOOLS["cicada_check_nudges"]
-    assert tool["inputSchema"]["properties"]["mode"]["enum"] == ["ask", "list"]
+    assert tool["inputSchema"]["properties"]["mode"]["enum"] == ["ask", "decisions", "list"]   # G253: no catch-up
 
 
 def test_a_bool_flag_is_spelled_bare_so_the_line_runs():

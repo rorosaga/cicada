@@ -84,6 +84,44 @@ def test_missing_or_fabricated_quote_records_reasoning_never_a_faked_span(monkey
         assert r["evidence"][0]["hash"] == evidence.body_hash(BODY)  # doc known -> hash kept
 
 
+def _spans_before(content: str) -> list[tuple[int, int]]:
+    """``_chunk_spans`` as it was before it stopped at the chunk that reaches the end."""
+    if len(content) <= ex.CHUNK_SIZE:
+        return [(0, len(content))]
+    spans, start = [], 0
+    while start < len(content):
+        end = start + ex.CHUNK_SIZE
+        if end < len(content):
+            newline_pos = content.rfind("\n", end - 200, end)
+            if newline_pos > start:
+                end = newline_pos + 1
+        spans.append((start, end))
+        start = end - ex.CHUNK_OVERLAP
+    return spans
+
+
+def test_no_chunk_holds_only_the_tail_already_read():
+    two = ex.CHUNK_SIZE * 2 - ex.CHUNK_OVERLAP   # where the second chunk ends, with no newline to break at
+    for length in (two - ex.CHUNK_OVERLAP + 1, two):
+        assert len(_spans_before("x" * length)) == 3
+        assert ex._chunk_spans("x" * length) == [(0, ex.CHUNK_SIZE), (ex.CHUNK_SIZE - ex.CHUNK_OVERLAP, two)]
+    assert len(ex._chunk_spans("x" * (two + 1))) == 3   # one new character is still read
+
+
+def test_every_other_chunk_boundary_is_where_it_was():
+    lines = ("user: a line of forty-odd characters, again.\n" * 1000)
+    dropped = 0
+    for text in ("x" * 45_000, lines):
+        for length in [*range(11_900, 45_000, 53), 12_000, 12_001, 23_000, 23_001, 23_500, 23_501]:
+            body = text[:length]
+            old, new = _spans_before(body), ex._chunk_spans(body)
+            repeat = len(old) > 1 and old[-2][1] >= length   # the one before had already reached the end
+            assert new == (old[:-1] if repeat else old), length
+            assert new[-1][1] >= length and all(b[0] < a[1] for a, b in zip(new, new[1:])), length
+            dropped += repeat
+    assert dropped
+
+
 def test_chunked_episode_offsets_are_into_the_whole_body_not_the_chunk(monkeypatch):
     # Two chunks: the quote sits deep in chunk 2 (and also, as bait, at the very top).
     filler = ("user: filler line about nothing in particular.\n" * 400)

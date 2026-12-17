@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// What a link is, as one glyph (G61 `linkKind`): a person's page never shows a third-party logo (G159), so every
 /// chip and review row wears this instead, and only a trusted site on a non-person page its own icon.
@@ -37,14 +38,16 @@ enum LinkWords {
         return Words(label: words.isEmpty ? ref : words, kind: linkKind ?? "website")
     }
 
-    /// The first path segment of an x.com / twitter.com link, when there is one.
+    /// The first path segment of an x.com / twitter.com link, when it names an account: not a page of the site (`/i/web/...`,
+    /// `/home`, `/search`), which the person's profile chip never calls "@i" (G245).
     static func xHandle(_ ref: String) -> String? {
         guard let url = URL(string: ref), let raw = url.host?.lowercased() else { return nil }
         let host = raw.hasPrefix("www.") ? String(raw.dropFirst(4)) : raw
         guard xHosts.contains(host) else { return nil }
         let first = url.path.split(separator: "/").first.map(String.init) ?? ""
         let handle = first.hasPrefix("@") ? String(first.dropFirst()) : first
-        return handle.isEmpty ? nil : handle
+        guard !handle.isEmpty, !(PersonSiteLink.reservedSegments["x"] ?? []).contains(handle.lowercased()) else { return nil }
+        return handle
     }
 }
 
@@ -55,14 +58,22 @@ struct InboxTopCards: View {
     let requests: [InboxItem]
     let reviews: [InboxItem]
     var sensitive: [InboxItem] = []
+    var chatFollow: [InboxItem] = []
+    var groupSuggestions: [InboxItem] = []
+    var decisions: [InboxItem] = []
     let answer: (InboxItem, QuestionResolution) -> Void
     var openPage: (String) -> Void = { _ in }
 
     @State private var notifier = AgentRequestNotifier.shared
 
     var body: some View {
-        if !requests.isEmpty || !reviews.isEmpty || !sensitive.isEmpty {
+        if !requests.isEmpty || !reviews.isEmpty || !sensitive.isEmpty || !chatFollow.isEmpty || !decisions.isEmpty
+            || !groupSuggestions.isEmpty {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                // G253: an agent waits on each, and each ends; the soonest first, as the server serves them.
+                ForEach(decisions) { item in
+                    DecisionCard(item: item, answer: answer)
+                }
                 ForEach(requests) { item in
                     AgentRequestCard(item: item, answer: answer)
                 }
@@ -75,6 +86,12 @@ struct InboxTopCards: View {
                         }
                     }
                     .padding(.horizontal, CicadaTheme.scaled(10))
+                }
+                ForEach(groupSuggestions) { item in
+                    GroupSuggestionCard(item: item, answer: answer)
+                }
+                ForEach(chatFollow) { item in
+                    ChatFollowCard(item: item)
                 }
                 ForEach(sensitive) { item in
                     SensitiveReviewCard(item: item)
@@ -99,7 +116,8 @@ struct AgentRequestCard: View {
         HStack(alignment: .top, spacing: CicadaTheme.scaled(12)) {
             SourceLogoTile(origin: request?.agent ?? "other", logo: request?.logo)
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(3)) {
-                Text(Copy.AgentRequests.title(site: request?.site))
+                Text(Copy.AgentRequests.title(site: request?.site, agent: AgentName.cap(AgentName.name(
+                    harness: AgentName.known(request?.agentName) ? request?.agentName : request?.agent))))
                     .font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary)
                 Text(Eyebrow.text(request?.agentName ?? item.displayName, request?.reason ?? ""))
                     .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
@@ -154,8 +172,10 @@ struct WhereToCheckReviewCard: View {
         let pages = WhereToCheckWords.byPage(rows)
         if !pages.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text(item.askText)
+                PageLineText(item.askText)
                     .font(CicadaTheme.metaMediumFont).foregroundStyle(CicadaTheme.textPrimary)
+                AskedByLine(item: item, wraps: true)
+                    .padding(.top, CicadaTheme.scaled(2))
                 Text(Copy.WhereToCheck.explainer)
                     .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -178,7 +198,7 @@ struct WhereToCheckReviewCard: View {
             .background(CicadaTheme.bgFocus, in: CicadaTheme.shape(CicadaTheme.cornerRadius))
             .ringed(in: CicadaTheme.shape(CicadaTheme.cornerRadius))
             .sheet(isPresented: $showAll) {
-                FullListSheet(title: item.askText) {
+                FullListSheet(title: PageLine.plain(item.askText, links: store.linkIndex)) {
                     ForEach(WhereToCheckWords.byPage(rows)) { page in pageView(page) }
                 }
                 .environment(store)

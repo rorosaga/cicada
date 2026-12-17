@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Protocol
 
 from api.models.schemas import ConnectionKind, ConnectionStatus, LoginSession
+from api.services import osproc
 from api.services.auth import cicada_home
 
 #: Provider keys Cicada itself manages (hot-loaded from ``secrets.env`` for
@@ -59,8 +60,9 @@ _ALSO_STRIPPED = ("CLAUDE_CODE_RETRY_WATCHDOG", "CODEX_HOME")
 #: G49/G50 — the plan engines that run the person's own Cursor, OpenCode and Grok sign-ins (``cli_engines``): a key in
 #: the environment would move Cursor off its login (cursor.com/docs/cli/reference/authentication), and an inline
 #: OpenCode config could loosen the deny-all permission Cicada sets for its own calls. (``XAI_API_KEY`` is already in
-#: ``MANAGED_KEY_ENV``.)
-CLI_ENGINE_OVERRIDE_ENV = ("CURSOR_API_KEY", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_PERMISSION")
+#: ``MANAGED_KEY_ENV``.) Ruling 91: a Google key never rides an Antigravity call either (``GEMINI_API_KEY`` is managed).
+CLI_ENGINE_OVERRIDE_ENV = ("CURSOR_API_KEY", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG", "OPENCODE_PERMISSION",
+                           "GOOGLE_API_KEY")
 
 #: Ruling 47 tier 2 and G71: the tokens of the person's ingestion connectors (``api/services/connectors``). No engine
 #: child needs one, and a model with tools must never hold a key to the person's Notion, Readwise or Reddit; pinned to
@@ -75,6 +77,23 @@ CONNECTOR_SECRET_ENV = ("PINTEREST_APP_ID", "PINTEREST_APP_SECRET", "PINTEREST_A
                         "CICADA_REDDIT_ACCOUNT", "CICADA_REDDIT_AUTH",
                         "CICADA_LINEAR_TOKEN", "CICADA_LINEAR_REFRESH_TOKEN", "CICADA_LINEAR_TOKEN_EXPIRES",
                         "CICADA_LINEAR_CLIENT_ID", "CICADA_LINEAR_AUTH",
+                        "CICADA_CLICKUP_TOKEN", "CICADA_CLICKUP_REFRESH_TOKEN", "CICADA_CLICKUP_TOKEN_EXPIRES",
+                        "CICADA_CLICKUP_CLIENT_ID", "CICADA_CLICKUP_AUTH",
+                        "CICADA_FIREFLIES_TOKEN", "CICADA_FIREFLIES_REFRESH_TOKEN", "CICADA_FIREFLIES_TOKEN_EXPIRES",
+                        "CICADA_FIREFLIES_CLIENT_ID", "CICADA_FIREFLIES_AUTH",
+                        "CICADA_OTTER_TOKEN", "CICADA_OTTER_REFRESH_TOKEN", "CICADA_OTTER_TOKEN_EXPIRES",
+                        "CICADA_OTTER_CLIENT_ID", "CICADA_OTTER_AUTH",
+                        "CICADA_READ_AI_TOKEN", "CICADA_READ_AI_REFRESH_TOKEN", "CICADA_READ_AI_TOKEN_EXPIRES",
+                        "CICADA_READ_AI_CLIENT_ID", "CICADA_READ_AI_AUTH",
+                        "CICADA_WISPR_FLOW_TOKEN", "CICADA_WISPR_FLOW_REFRESH_TOKEN", "CICADA_WISPR_FLOW_TOKEN_EXPIRES",
+                        "CICADA_WISPR_FLOW_CLIENT_ID", "CICADA_WISPR_FLOW_AUTH",
+                        "CICADA_CIRCLEBACK_TOKEN", "CICADA_CIRCLEBACK_REFRESH_TOKEN", "CICADA_CIRCLEBACK_TOKEN_EXPIRES",
+                        "CICADA_CIRCLEBACK_CLIENT_ID", "CICADA_CIRCLEBACK_AUTH",
+                        "CICADA_GRANOLA_TOKEN", "CICADA_GRANOLA_REFRESH_TOKEN", "CICADA_GRANOLA_TOKEN_EXPIRES",
+                        "CICADA_GRANOLA_CLIENT_ID", "CICADA_GRANOLA_AUTH",
+                        "CICADA_GOOGLE_CLIENT_ID", "CICADA_GOOGLE_CLIENT_SECRET", "CICADA_GOOGLE_TOKEN",
+                        "CICADA_GOOGLE_REFRESH_TOKEN", "CICADA_GOOGLE_TOKEN_EXPIRES", "CICADA_GOOGLE_SCOPES",
+                        "CICADA_GOOGLE_EMAIL", "CICADA_GOOGLE_AUTH", "CICADA_GOOGLE_SERVICES",
                         "CICADA_GOOGLE_BOOKS_KEY")
 
 #: Cicada's own credentials: the backend's master API token (``auth``) and the Telegram bot's token and webhook
@@ -154,9 +173,10 @@ def bundled_tool(name: str) -> str | None:
     if not where:
         return None
     for inside in entry[1]:
-        candidate = os.path.join(where, inside)
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+        candidate = os.path.join(where, *inside.split("/"))
+        found = osproc.program(candidate)
+        if found:
+            return found
     return None
 
 
@@ -174,15 +194,15 @@ def resolve_binary(name: str) -> str | None:
     override = os.environ.get(f"CICADA_{name.upper().replace('-', '_')}_CLI")
     if override and os.path.isfile(os.path.expanduser(override)):
         return os.path.expanduser(override)
-    if os.sep in name:
+    if os.sep in name or (os.altsep and os.altsep in name):
         return name if os.path.exists(name) else None
     found = shutil.which(name)
     if found:
         return found
     for d in _CLI_FALLBACK_DIRS:
-        candidate = os.path.join(os.path.expanduser(d), name)
-        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-            return candidate
+        found = osproc.program(os.path.join(os.path.expanduser(d), name))
+        if found:
+            return found
     return bundled_tool(name)
 
 
@@ -227,8 +247,44 @@ def override_note(kind: str) -> str | None:
     them = "it" if len(names) == 1 else "them"
     return (
         f"This Mac's environment sets {', '.join(names)}, which would take {tool} off "
-        f"your {plan} — Cicada removes {them} for its own calls, so Sleep stays on your plan."
+        f"your {plan}. Cicada removes {them} for its own calls, so Sleep stays on your plan."
     )
+
+
+#: Claude Code puts a local file's content into the prompt wherever the text says ``@<path>``, tools off or not, so words
+#: from a page or a chat could name a file of the person's and have it sent. Both documented switches
+#: (code.claude.com/docs/en/env-vars) ride every child: the first sends a mention as plain text; the second (2.1.299 and
+#: later) covers mentions alone, should the first ever narrow. The tools with no such switch: ``cli_engines.plain_mentions``.
+NO_FILE_MENTIONS_ENV = {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1", "CLAUDE_CODE_DISABLE_FILE_MENTIONS": "1"}
+
+
+#: Claude Code reads a prompt that starts with ``/`` as one of its own commands (``/context``, ``/init``) and runs it with no
+#: model call, and it has no environment switch for that: the flag below on every print-mode child, and a newline before
+#: any text that starts with a slash (:func:`plain_slash`), for the flag alone refuses such a text instead of sending it.
+NO_SLASH_COMMANDS_FLAG = "--disable-slash-commands"
+
+
+def plain_slash(text: str) -> str:
+    """``text`` that Claude Code will send as words: a newline first when it starts with ``/``, so a command named by
+    outside text (a saved page, a message) is not run. Any other text is returned as it is."""
+    return "\n" + text if text.lstrip().startswith("/") else text
+
+
+def is_claude_print(argv: list[str]) -> bool:
+    """True for a ``claude -p`` run: the logical name (before it resolves to a path) is ``claude``, in print mode."""
+    return bool(argv) and Path(argv[0]).name == "claude" and ("-p" in argv or "--print" in argv)
+
+
+def guard_claude_print(argv: list[str], stdin: str | None) -> tuple[list[str], str | None]:
+    """The one place a ``claude -p`` child is made safe from a leading slash, so no caller can skip it: the flag, and a
+    plain-text stdin made :func:`plain_slash` (a stream-json one is made so by its builder, before it is wrapped)."""
+    if not is_claude_print(argv):
+        return argv, stdin
+    if NO_SLASH_COMMANDS_FLAG not in argv:
+        argv = [argv[0], NO_SLASH_COMMANDS_FLAG, *argv[1:]]
+    if stdin is not None and "--input-format" not in argv:
+        stdin = plain_slash(stdin)
+    return argv, stdin
 
 
 def scrubbed_env(name: str | None = None) -> dict[str, str]:
@@ -239,13 +295,15 @@ def scrubbed_env(name: str | None = None) -> dict[str, str]:
     captured back into the bank as episodes (R8). ``CICADA_RECALL=off`` too
     (2026-10-23): capture and recall are separate switches now, and a spawn is
     silent on both — Sleep's own model calls must never get the person's memory
-    injected by a SessionStart or UserPromptSubmit hook. ``name`` is the binary's
+    injected by a SessionStart or UserPromptSubmit hook. :data:`NO_FILE_MENTIONS_ENV`
+    too: no text Cicada sends can make the CLI attach a local file. ``name`` is the binary's
     logical name (``argv[0]`` before resolution); a ``codex`` child also gets
     ``CODEX_HOME`` = Cicada's own home, so no call site can forget it.
     """
     env = {k: v for k, v in os.environ.items() if k not in SCRUBBED_ENV_KEYS}
     env["CICADA_CAPTURE"] = "off"
     env["CICADA_RECALL"] = "off"
+    env.update(NO_FILE_MENTIONS_ENV)
     # Review of #494: a harness Cicada spawns may still start the person's MCP servers (Cursor has no run-wide switch;
     # Grok always loads its own config.toml's). Cicada's own server, started under this marker, answers with no
     # instructions, no tools and no "agent reached Cicada" row (`mcp/server.py`).
@@ -275,6 +333,7 @@ async def run_cli(
     """
     if not argv:
         return CliResult(127, "", "empty argv")
+    argv, stdin = guard_claude_print(argv, stdin)
     # Built from the LOGICAL name, before argv[0] becomes a resolved path, so
     # a `codex` child always lands in Cicada's own home (R-E5/R-E7).
     env = scrubbed_env(argv[0])
@@ -284,6 +343,9 @@ async def run_cli(
     if resolved is None:
         return CliResult(127, "", f"{argv[0]}: not found")
     argv = resolved
+    refused = osproc.batch_refusal(argv)
+    if refused:
+        return CliResult(126, "", refused)
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -326,6 +388,7 @@ def run_cli_sync(
     """
     if not argv:
         return CliResult(127, "", "empty argv")
+    argv, stdin = guard_claude_print(argv, stdin)
     env = scrubbed_env(argv[0])
     if env_overrides:
         env.update(env_overrides)
@@ -333,6 +396,9 @@ def run_cli_sync(
     if resolved is None:
         return CliResult(127, "", f"{argv[0]}: not found")
     argv = resolved
+    refused = osproc.batch_refusal(argv)
+    if refused:
+        return CliResult(126, "", refused)
     kwargs: dict = {
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,

@@ -8,8 +8,10 @@ import pytest
 
 from benchmarks.system.runner import REPO, prepare_paths
 
-#: The benchmark harness end to end (~7 s): the `bench` tier (`make test-bench`, and `make test` before a release).
-pytestmark = pytest.mark.bench
+#: The benchmark harness end to end (~12 s). `slow`, not `bench`: its checks are structural, not a wall-clock budget, so
+#: dev's CI shards run it. As `bench` nothing ran it, and its history check read #679's (2026-11-07) intended change
+#: to `runs-on` as lost history for weeks.
+pytestmark = pytest.mark.slow
 
 
 def test_small_preset_runs_production_pipeline_offline(tmp_path):

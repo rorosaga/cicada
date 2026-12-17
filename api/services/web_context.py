@@ -66,6 +66,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
+from api.services import agent_name
 from api.services import bank_index, page_relevance, promotion, text_fold, web_settle
 
 STAGE = "web_context"
@@ -84,7 +85,7 @@ STANDARD_USE = 4
 #: are the person's own.
 SCOPE_TYPES = frozenset({"person", "company", "tool", "location", "concept"})
 #: Personal channels: a conversation from one of these makes a person someone the owner knows.
-PERSONAL_SOURCES = frozenset({"imessage", "messages", "email", "gmail", "whatsapp", "telegram-chats", "contacts", "linkedin"})
+PERSONAL_SOURCES = frozenset({"imessage", "messages", "email", "gmail", "apple-mail", "whatsapp", "telegram-chats", "contacts", "linkedin"})
 #: Acquaintance on the record (coordinator rule 2026-10-27): a relation, or a sentence naming the owner, that says the
 #: two know each other — met, talked or messaged, friend, family, partner, colleague or classmate, a contact, invited
 #: by, interviewed by, a shared chat, taught or supervised. Being inspired by, reading, watching, quoting, citing,
@@ -541,13 +542,13 @@ async def verdict(memory_path: Path, page: Page, facts: web_settle.BankFacts, me
     return w
 
 
-_PUBLIC_ITEMS: dict[str, tuple[int, dict[str, str], date]] = {}
+_PUBLIC_ITEMS: dict[str, tuple[tuple[int, int, int], dict[str, str], date]] = {}
 _QID = re.compile(r"Q[1-9][0-9]{0,11}")
 
 
 def public_items(memory_path: Path) -> dict[str, str]:
     """``{page id: Wikidata item}`` for every page the full public test (ruling 44) last called public by an
-    encyclopedia match — read from the memo outside every bank, no network, memoized on the memo's mtime. The
+    encyclopedia match — read from the memo outside every bank, no network, memoized on the memo file's stamp. The
     public-figure portrait's one input (`person_photo`, owner 2026-10-28, C): such a person passed the local test AND
     matched exactly one human with an encyclopedia article; one that later fails the local test leaves it
     (:func:`verdict`). The caller still checks the page is a person."""
@@ -558,9 +559,12 @@ def public_items(memory_path: Path) -> dict[str, str]:
     home = Path(os.environ.get("CICADA_HOME") or str(Path.home() / ".cicada")).expanduser()
     path = home / "web_context" / f"{Path(memory_path).name}.json"
     try:
-        mtime = path.stat().st_mtime_ns
+        st = path.stat()
     except OSError:
         return {}
+    # The file's identity too, not its mtime alone: Windows' file times move in ~15 ms steps, so two saves in one step
+    # share an mtime (G187); each save replaces the file, so its inode is new.
+    mtime = (st.st_ino, st.st_mtime_ns, st.st_size)
     hit = _PUBLIC_ITEMS.get(str(path))
     if hit is not None and hit[0] == mtime and hit[2] == date.today():
         return hit[1]
@@ -754,7 +758,7 @@ def build_messages(page: Page, depth: str, facts: web_settle.BankFacts) -> list[
         lines.append("The person's own notes about this subject (only for telling which result is the one meant):")
         lines.append("  " + web_settle.clean_context_line(desc, facts, keep=keep))
     if page.world:
-        lines.append("Facts on file — for each, give the same predicate with what the results say NOW: the same value "
+        lines.append("Facts on file: for each, give the same predicate with what the results say NOW: the same value "
                  "when it is still true, the new value when it changed (a person who left an organisation: where "
                  "they work now):")
         for c in page.world[:8]:
@@ -1022,7 +1026,7 @@ def apply(memory_path: Path, page: Page, found: list[Fact], *, checker: str, ori
     rows = [f for f in found if any(c.predicate == f.predicate and c.value == f.value for c in to_write)]
     ending = [f for f in rows if f.ended]
     rows = [f for f in rows if not f.ended]
-    label = checker if checker and checker != "agent" else "an agent"
+    label = agent_name.name(checker)
     episode_id = _write_episode(memory_path, page, rows + ending, label, origin)
     from api.services.web_settle import _evidence_for
 

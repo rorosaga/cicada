@@ -25,6 +25,7 @@ from api.models.schemas import (
     BankImportResponse,
     BankInfo,
     BankListResponse,
+    BankOrderRequest,
     BankRenameRequest,
     BankTrashResponse,
 )
@@ -44,7 +45,7 @@ def _refuse_switch_during_drain() -> None:
 
     state = sleep_cycle.get_sleep_state()
     if state.status == "running" and state.drain_run:
-        raise HTTPException(409, "Cicada is reading — stop it first, or wait for it to finish, then switch.")
+        raise HTTPException(409, "Cicada is reading. Stop it first, or wait for it to finish, then switch.")
 
 
 #: Bumped when a `/banks` row gains a field (G139: `legacy`). The ETag's inputs
@@ -66,7 +67,7 @@ async def list_banks(
     registry_mtime = file_mtime(root / "banks.yaml")
     registry = bank_registry.load_registry(root)
     # The listing's body includes each bank's live entity_count/episode_count
-    # (bank_registry.list_banks -> _count(bank_dir(...), "entities"/"episodes")),
+    # (bank_registry.list_banks -> _count(bank_dir(...), entities and conversations)),
     # so the ETag must cover those per-bank counts too -- not just banks.yaml's
     # own mtime -- or a 304 would hide a changed count.
     parts = [_BANKS_BODY_SHAPE, str(registry_mtime)]
@@ -106,6 +107,20 @@ async def create_bank(
     )
 
 
+@router.post("/banks/order", response_model=BankListResponse)
+async def order_banks(
+    req: BankOrderRequest,
+    settings: Settings = Depends(get_settings),
+) -> BankListResponse:
+    """Arrange the memory switcher (drag to reorder). Only the order changes: no bank is switched, moved or written."""
+    await run_in_threadpool(bank_registry.reorder_banks, settings.memory_root, req.names)
+    data = bank_registry.list_banks(settings.memory_root)
+    return BankListResponse(
+        banks=[BankInfo(**b) for b in data["banks"]],
+        active=data["active"],
+    )
+
+
 def _follow_schedule(request: Request, settings: Settings) -> None:
     """The scheduled Sleep job follows the bank now active: its trigger is that bank's own schedule, never the one
     left behind (`sleep_scheduler.follow_active_bank`)."""
@@ -136,6 +151,9 @@ async def activate_bank(
     # A first activate of a big bank rewrites hundreds of pages + git — keep it
     # off the event loop like every other blocking route in this codebase.
     await run_in_threadpool(run_bank_migrations, bank_registry.bank_dir(settings.memory_root, name))
+    from api.services import memory_place
+
+    await run_in_threadpool(memory_place.at_start, settings.memory_root)   # G278: a bank made since the start is noted
     # G136: warm the newly active bank's search index off the request — the
     # switch returns at once; /search serves the fallback until it lands.
     search_index.warm_in_background(bank_registry.bank_dir(settings.memory_root, name))
@@ -180,6 +198,7 @@ async def rename_bank(
         _refuse_switch_during_drain()   # renaming the bank a run is reading moves its directory
     legacy = bool(((bank_registry.load_registry(settings.memory_root).get("banks") or {}).get(name) or {})
                   .get("legacy"))
+    old_dir = bank_registry.bank_dir(settings.memory_root, name)
     try:
         slug = bank_registry.rename_bank(settings.memory_root, name, req.new_name)
     except ValueError as e:
@@ -195,9 +214,13 @@ async def rename_bank(
     if not legacy and slug != name:
         # The people directory (kept LinkedIn connections, Contacts' waiting cards) is keyed by the bank's folder, which a
         # non-legacy rename moves.
-        from api.services import people_directory
+        from api.services import memory_place, people_directory, saved_posts
 
         people_directory.rename(name, slug)
+        saved_posts.forget(old_dir)   # G246: records derived from its files are keyed by where it lived
+        # G278: so is what Cicada keeps beside it (deletions, sync, cursors), and that goes with it.
+        await run_in_threadpool(memory_place.moved, settings.memory_root, old_dir,
+                                bank_registry.bank_dir(settings.memory_root, slug))
     logger.info(f"Renamed bank '{name}' -> '{slug}'")
     data = bank_registry.list_banks(settings.memory_root)
     return BankListResponse(
@@ -219,33 +242,21 @@ async def delete_bank(name: str, settings: Settings = Depends(get_settings)) -> 
     from api.services import sleep_cycle
 
     if sleep_cycle.get_sleep_state().status == "running":
-        raise HTTPException(409, "A Sleep cycle is running — delete when it finishes.")
+        raise HTTPException(409, "A Sleep cycle is running. Delete when it finishes.")
+    from api.services import bank_trash
+
     root = settings.memory_root
-    # The bank's id, read first: the trash drops its registry record, and its read counter (`page_reads`, outside every
-    # bank, ruling 70) is named by it.
-    counter_id = await run_in_threadpool(bank_registry.bank_id, root, name)
     try:
-        dst = await run_in_threadpool(bank_registry.trash_bank, root, name)
+        dst = await run_in_threadpool(bank_trash.trash, root, name)
     except bank_registry.UnknownBank as exc:
         raise HTTPException(404, str(exc))
     except bank_registry.BankInUse:
-        raise HTTPException(409, "Switch to another bank first — the one you're using can't be moved.")
+        raise HTTPException(409, "Switch to another bank first. The one you're using can't be moved.")
     except bank_registry.LegacyBankInPlace:
         raise HTTPException(409, "This bank is your memory folder itself, so it can't be moved to the trash from here.")
     except ValueError as exc:
         # The same bank already sits in the trash under this second's stamp.
         raise HTTPException(409, str(exc))
-    # The bank's people directory (kept LinkedIn connections, Contacts' waiting cards — outside every bank) goes with
-    # it: names never outlive their bank.
-    from api.services import people_directory, phone_numbers
-
-    # Ruling 55: the numbers wait in the trash beside the bank, gone when the trash is emptied.
-    phone_numbers.park_for_trash(name, dst)
-    people_directory.forget(name)
-    # Which pages the person read is theirs: it goes with the bank (also its -wal and -shm), never waits in the trash.
-    from api.services import page_reads
-
-    page_reads.forget_bank(counter_id)
     logger.info(f"Moved bank '{name}' to the trash")
     data = bank_registry.list_banks(root)
     return BankTrashResponse(
@@ -260,20 +271,61 @@ async def export_bank(name: str, settings: Settings = Depends(get_settings)):
     """Zip a bank for the person to keep (G139, R-O20). 409 while a Sleep cycle
     runs: a copy taken mid-cycle could hold a half-written page. The archive
     lives in `$CICADA_HOME/exports/` only for the length of the response."""
-    from api.services import sleep_cycle
-    from api.services.auth import cicada_home
-
-    if sleep_cycle.get_sleep_state().status == "running":
-        raise HTTPException(409, "A Sleep cycle is running — export when it finishes.")
-    try:
-        path = await run_in_threadpool(
-            bank_registry.export_zip, settings.memory_root, name, cicada_home() / "exports"
-        )
-    except bank_registry.UnknownBank as exc:
-        raise HTTPException(404, str(exc))
+    path = await _export_zip(name, settings)
     return FileResponse(
         path,
         media_type="application/zip",
+        filename=path.name,
+        background=BackgroundTask(path.unlink, missing_ok=True),
+    )
+
+
+async def _export_zip(name: str, settings: Settings, password: str | None = None):
+    """The export's file, for the length of the response: the zip, or with a password only ever the protected one."""
+    from api.services import sealed_export, sleep_cycle
+    from api.services.auth import cicada_home
+
+    def make():
+        root, folder = settings.memory_root, cicada_home() / "exports"
+        if password is None:
+            return bank_registry.export_zip(root, name, folder)
+        out = bank_registry.export_path(root, name, folder, suffix=sealed_export.SUFFIX)
+        return sealed_export.seal(lambda pipe: bank_registry.write_zip(root, name, pipe), out, password)
+
+    if sleep_cycle.get_sleep_state().status == "running":
+        raise HTTPException(409, "A Sleep cycle is running. Export when it finishes.")
+    try:
+        return await run_in_threadpool(make)
+    except bank_registry.UnknownBank as exc:
+        raise HTTPException(404, str(exc))
+
+
+@router.post("/banks/{name}/export")
+async def export_bank_sealed(name: str, request: Request, settings: Settings = Depends(get_settings)):
+    """The same zip as a password-protected ``age`` file (ruling 111d, ``sealed_export``): ``{"password": "…"}`` in,
+    the ``.zip.age`` out. The password is asked for on this computer only: a request from another device is 403, so it
+    never crosses a network. The body is read by hand, because a model's 422 answer repeats what it was sent."""
+    from api.services import agent_seen, sealed_export
+    from api.services.auth import request_device
+
+    device = request_device(request)
+    if device is not None or agent_seen.how_from_request(
+            peer=request.client.host if request.client else None, headers=request.headers, device=False) != "local":
+        raise HTTPException(403, "Make a password-protected export on the computer that keeps this memory.")
+    try:
+        body = await request.json()
+        password = sealed_export.clean_password(body.get("password") if isinstance(body, dict) else None)
+    except sealed_export.SealError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except ValueError:
+        raise HTTPException(400, sealed_export.TOO_SHORT) from None
+    try:
+        path = await _export_zip(name, settings, password)
+    except sealed_export.SealError as exc:
+        raise HTTPException(500 if str(exc) == sealed_export.FAILED else 409, str(exc)) from None
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
         filename=path.name,
         background=BackgroundTask(path.unlink, missing_ok=True),
     )
@@ -309,7 +361,7 @@ async def create_demo_bank(request: Request, settings: Settings = Depends(get_se
         return await _activated(root, "demo", request, settings)
     try:
         slug = bank_registry.create_bank(
-            root, "demo", "Synthetic demo bank — try Cicada risk-free.", seed_owner=False)
+            root, "demo", "Synthetic demo bank. Try Cicada risk-free.", seed_owner=False)
     except ValueError as e:
         raise HTTPException(409, str(e))
     # Deferred: `demo_bank` pulls in `agentic_write` (fuzzy matching, claim

@@ -147,8 +147,25 @@ def run_dir(args) -> Path:
     return path
 
 
+def contained(run: dict) -> None:
+    """The run's memory, its banks and its homes really are in the run dir. A link is how they would not be: a copy of
+    the person's old memory path copies the link left there, and the "copy" is their live memory."""
+    if not run.get("run_dir") or "CICADA_MEMORY_PATH" not in run["env"]:
+        return   # `selftest`'s stand-in run: it starts nothing on a memory
+    rdir = Path(run["run_dir"]).resolve()
+    memory = Path(run["env"]["CICADA_MEMORY_PATH"])
+    banks = memory / "banks"
+    for path in (memory, Path(run["env"]["CICADA_HOME"]), Path(run["env"]["HOME"]),
+                 *(banks.iterdir() if banks.is_dir() else ())):
+        if not path.resolve().is_relative_to(rdir):
+            die(f"{path} leads outside this run (a link?): it could be the person's own memory. Copy the bank's folder "
+                "itself into the run")
+
+
 def load(args) -> dict:
-    return json.loads((run_dir(args) / "run.json").read_text())
+    run = json.loads((run_dir(args) / "run.json").read_text())
+    contained(run)
+    return run
 
 
 def save(run: dict) -> None:
@@ -203,6 +220,7 @@ def mask_plan_token(rdir: Path, evid: Path) -> int:
 def env_for(run: dict, *, extra: dict | None = None) -> dict:
     """The one environment every process of a run gets. Nothing from the caller's shell leaks through except PATH,
     the temp dir, the locale and the user name; never the plan token (see PLAN_TOKEN_VAR)."""
+    contained(run)
     base = {k: os.environ[k] for k in ("PATH", "TMPDIR", "LANG", "LC_ALL", "TERM", "USER", "LOGNAME")
             if k in os.environ}
     base.update(run["env"])
@@ -305,8 +323,10 @@ def stop_role(run: dict, role: str) -> None:
 LAUNCH_ENV_PREFIXES = ("CICADA_AWAKE_",)
 #: The network switches a run may open, each only to "on", only for what is in the scratch bank: the connector gate for a
 #: proof of what Sleep itself fetches (the settling step, ruling 54), the logo gate to see a book's cover (it is a media
-#: preview). The feed gate stays off.
-LAUNCH_ENV_EXACT = {"CICADA_ALLOW_CONNECTOR_FETCH": "on", "CICADA_ALLOW_LOGO_FETCH": "on"}
+#: preview). The feed gate stays off. Ruling 51g: a self-signed certificate for Cicada's tailnet node, which the node and
+#: the backend allow only with a scratch control server on this computer (`tailnet/cmd/scratch-control`).
+LAUNCH_ENV_EXACT = {"CICADA_ALLOW_CONNECTOR_FETCH": "on", "CICADA_ALLOW_LOGO_FETCH": "on",
+                    "CICADA_TAILNET_SCRATCH_TLS": "1"}
 
 
 def launch_env(pairs: list[str] | None) -> dict:
@@ -345,7 +365,7 @@ def cmd_launch(args) -> None:
     RUN_ROOT.mkdir(parents=True, exist_ok=True)
     rdir = RUN_ROOT.resolve() / run_id
     evid = Path(args.evidence or os.environ.get("CICADA_VERIFY_EVIDENCE")
-                or REAL_HOME / "cicada-verify-evidence" / run_id).expanduser().resolve()
+                or REAL_HOME / "code/cicada-work/verify-evidence" / run_id).expanduser().resolve()
     if evid.is_relative_to(rdir):
         die(f"--evidence {evid} is inside the run dir, which cleanup deletes")
     try:
@@ -757,7 +777,11 @@ def cmd_mcp(args) -> None:
     elif args.verb == "call":
         if not args.tool:
             die("mcp call needs a tool name")
-        reqs = [{"method": "tools/call", "params": {"name": args.tool, "arguments": json.loads(args.arguments or "{}")}}]
+        params = {"name": args.tool, "arguments": json.loads(args.arguments or "{}")}
+        if args.tool_use_id:
+            # G118 slice 3: what Claude Code sends with each call, so the write carries a trace to its turn.
+            params["_meta"] = {"claudecode/toolUseId": args.tool_use_id}
+        reqs = [{"method": "tools/call", "params": params}]
     else:
         reqs = []
     name = args.save or f"mcp/{now_id()}-{args.tool or args.verb}.jsonl"
@@ -923,9 +947,12 @@ def app_launch(run: dict, args) -> None:
     marker.write_text(dt.datetime.now().isoformat())
     log = open(Path(run["run_dir"]) / "logs/app.log", "ab")
     env = env_for(run, extra={"CFFIXED_USER_HOME": run["env"]["HOME"]})
-    proc = subprocess.Popen([str(exe)], cwd=run["run_dir"], env=env, stdout=log, stderr=subprocess.STDOUT,
+    # A verify copy starts behind the person's work (2026-12-05): the app's `background` launch kind takes no focus;
+    # `vh` drives it in the background; nothing here brings it forward.
+    argv = [str(exe), "-CicadaLaunchKind", "background"]
+    proc = subprocess.Popen(argv, cwd=run["run_dir"], env=env, stdout=log, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
-    run["pids"]["app"] = {"pid": proc.pid, "marker": str(exe), "argv": [str(exe)]}
+    run["pids"]["app"] = {"pid": proc.pid, "marker": str(exe), "argv": argv}
     save(run)
 
     def refuse(why: str) -> None:
@@ -1110,7 +1137,7 @@ def selftest_guards() -> list[tuple]:
     for rel, want in ((".cicada/api_token", True), ("cicada/memory/x.md", True),
                       ("Library/Application Support/Cicada/cache/x.json", True),
                       ("Library/Application Support/com.rorosaga.cicada.app/x", True),
-                      ("cicada-harness-run-2026-10-22/x.png", False), ("cicada-verify-evidence/x", False),
+                      ("cicada-harness-run-2026-10-22/x.png", False), ("code/cicada-work/verify-evidence/x", False),
                       ("Library/Application Support/CicadaOther/x", False)):
         rows.append((is_real_state(str(REAL_HOME / rel)) == want, f"leak check ~/{rel}", "flagged" if want else "ignored",
                      ""))
@@ -1255,7 +1282,7 @@ def main() -> None:
     s = sub.add_parser("launch", help="start a backend on scratch state and wait until it is usable")
     s.add_argument("--run-id")
     s.add_argument("--checkout", help="the Cicada checkout to run (default: the one holding the current directory)")
-    s.add_argument("--evidence", help="evidence dir (default: $CICADA_VERIFY_EVIDENCE, else ~/cicada-verify-evidence/<id>)")
+    s.add_argument("--evidence", help="evidence dir (default: $CICADA_VERIFY_EVIDENCE, else ~/code/cicada-work/verify-evidence/<id>)")
     s.add_argument("--port", type=int)
     s.add_argument("--timeout", type=float, default=120)
     s.add_argument("--search-model", action="store_true",
@@ -1263,7 +1290,7 @@ def main() -> None:
     s.add_argument("--no-owner", action="store_true",
                    help=f"leave the owner unnamed (default: named {PLACEHOLDER_OWNER!r})")
     s.add_argument("--env", action="append", metavar="KEY=VALUE",
-                   help="a feature switch for the backend (CICADA_AWAKE_*, CICADA_ALLOW_CONNECTOR_FETCH=on or CICADA_ALLOW_LOGO_FETCH=on)")
+                   help="a feature switch for the backend (CICADA_AWAKE_*, CICADA_ALLOW_CONNECTOR_FETCH=on, CICADA_ALLOW_LOGO_FETCH=on or CICADA_TAILNET_SCRATCH_TLS=1)")
     s.set_defaults(fn=cmd_launch)
 
     s = sub.add_parser("doctor", parents=[run_opt], help="read-only: is this run worth driving?")
@@ -1314,6 +1341,7 @@ def main() -> None:
     s.add_argument("--timeout", type=float, default=120, help="seconds to wait for each answer")
     s.add_argument("--client", help="the clientInfo name to connect as, with no session in the environment")
     s.add_argument("--claude-code-session", help="with --client: the session id Claude Code injects")
+    s.add_argument("--tool-use-id", help="call: the tool-call id Claude Code sends as _meta claudecode/toolUseId (G118 traces)")
     s.set_defaults(fn=cmd_mcp)
 
     s = sub.add_parser("cli", parents=[run_opt],

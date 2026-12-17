@@ -19,6 +19,7 @@ from _synthetic_bank import _bank
 from api import config, main
 from api.services import (bank_index, demo_guard, markdown_parser, media_ingestor, saved_exports, sync_state,
                           watch_history)
+from api.tests._app_source import app_source
 
 ROOT = Path(__file__).resolve().parents[2]
 VID_A, VID_B, VID_C = "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"
@@ -233,7 +234,7 @@ def test_one_episode_per_day_a_reread_writes_nothing_and_a_rewatch_adds_its_time
     assert day.frontmatter["processed_by"] == "index"
     assert day.frontmatter["id"].startswith("ep_2026-10-14_")
     assert day.frontmatter["videos"] == 1 and watch_history.stored_rows(memory, day.frontmatter)[0]["times"] == ["2026-10-14T09:14:03+00:00"]
-    assert "- 09:14 · Bridge design, part one — alice-example · https://www.youtube.com/watch?v=" in day.body
+    assert "- 09:14 · Bridge design, part one: alice-example · https://www.youtube.com/watch?v=" in day.body
     again = watch_history.record(memory, [_w(VID_A, at="2026-10-14T09:14:03Z")])
     assert (again.days_unchanged, again.added, again.paths) == (1, 0, [])
     rewatch = watch_history.record(memory, [_w(VID_A, at="2026-10-14T21:00Z")])
@@ -373,7 +374,7 @@ def test_the_chrome_route_refuses_what_it_cannot_trust(client, monkeypatch):
 
 # --- the app's query, on a synthetic Chrome History database -------------------------------------------------------
 
-READER = ROOT / "app/CicadaApp/Sources/CicadaApp/Services/WatchHistory/ChromeWatchHistoryReader.swift"
+READER = app_source("Services/WatchHistory/ChromeWatchHistoryReader.swift")
 
 
 def _app_sql() -> str:

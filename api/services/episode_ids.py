@@ -29,7 +29,6 @@ read-modify-write of an existing episode, Sleep's retirement included.
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 import re
@@ -39,7 +38,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
-from api.services import markdown_parser
+from api.services import oslock
+from api.services import markdown_parser, private_store
 
 # Anchored so the stem `ep_2026-09-01_001` matches and `ep_2026-09-01_x`,
 # `sleep_2026-09-01_001` or a stem with its `.md` still attached do not. The
@@ -47,6 +47,9 @@ from api.services import markdown_parser
 # and a bank that has minted its thousandth same-day episode (`_1000`) must
 # keep counting rather than restart at `_001` and overwrite.
 EPISODE_ID_RE: re.Pattern[str] = re.compile(r"^ep_(\d{4}-\d{2}-\d{2})_(\d+)$")
+#: Any episode file name an agent or a route may name (minted ids, imports' and revisions' suffixes): one name in
+#: ``episodes/``, never a path. Use ``fullmatch``.
+EPISODE_STEM_RE: re.Pattern[str] = re.compile(r"ep_[A-Za-z0-9._-]{1,200}")
 
 
 def parse_episode_id(stem: str) -> tuple[str, int] | None:
@@ -70,7 +73,7 @@ def max_suffix_by_date(episodes_dir: Path) -> dict[str, int]:
     result: dict[str, int] = {}
     if not episodes_dir.is_dir():
         return result
-    for filepath in episodes_dir.glob("ep_*.md"):
+    for filepath in private_store.paths(episodes_dir, "ep_*.md"):
         parsed = parse_episode_id(filepath.stem)
         if parsed is None:
             continue
@@ -91,7 +94,7 @@ def next_episode_id(episodes_dir: Path, ep_date: str) -> str:
     """
     max_num = 0
     if episodes_dir.is_dir():
-        for filepath in episodes_dir.glob(f"ep_{ep_date}_*.md"):
+        for filepath in private_store.paths(episodes_dir, f"ep_{ep_date}_*.md"):
             parsed = parse_episode_id(filepath.stem)
             if parsed is not None and parsed[0] == ep_date:
                 max_num = max(max_num, parsed[1])
@@ -121,6 +124,12 @@ def create_episode(episodes_dir: Path, frontmatter: dict, body: str) -> str:
     when Cicada received it (:func:`stamp_received`), beside ``timestamp``, the item's own date."""
     episode_id = str(frontmatter["id"])
     parsed = parse_episode_id(episode_id)
+    # Rail: every writer scrubs. The title is stored beside the body, and an agent names it (`cicada_save_episode`
+    # passed one through raw): named secret shapes leave it here for every writer, as staging's ``stored_title`` does.
+    if isinstance(frontmatter.get("title"), str):
+        from api.services import episode_scrub
+
+        frontmatter["title"] = episode_scrub.scrub_value(frontmatter["title"], key="title")[0]
     # G181 phase 3: a new episode written while serving a device's request says which device it came from.
     from api.services import device_context
 
@@ -204,9 +213,9 @@ def dir_lock(directory: Path) -> Iterator[None]:
     with rlock:
         depth, fd = _HELD.get(key, (0, -1))
         if depth == 0:
-            fd = os.open(key, os.O_RDONLY)
+            fd = oslock.open_dir(key)
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                oslock.flock(fd, oslock.LOCK_EX)
             except BaseException:
                 os.close(fd)
                 raise
@@ -218,7 +227,7 @@ def dir_lock(directory: Path) -> Iterator[None]:
             if depth == 1:
                 del _HELD[key]
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
+                    oslock.flock(fd, oslock.LOCK_UN)
                 finally:
                     os.close(fd)
             else:

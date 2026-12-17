@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G132 phase 2 (ruling 51a; owner 2026-10-29: "Sleep page on the app should show the selected device running
 /// consolidation and you should be able to easily switch") — the Sleep page's strip of the memory's home: who runs

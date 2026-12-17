@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 // Sources → Reading on the standard source page (`SourcePageLayout`, DESIGN_RULES §9 2026-11-04). DR-5 (one primary),
 // DR-38 (said once), DR-52 (the installed app's own icon; Apple's marks are never committed), DR-59 (one line).
@@ -160,6 +161,8 @@ struct BookCoverThumb: View {
     var reservesSlot = true
     /// Space after the picture, only once it is drawn.
     var trailing: CGFloat = 0
+    /// The page's head asks ahead of the rows (`SourcePictureStore.image(priority:)`).
+    var priority = false
 
     @Environment(Store.self) private var store: Store?
     @State private var image: NSImage?
@@ -184,7 +187,7 @@ struct BookCoverThumb: View {
         .accessibilityHidden(true)
         .task(id: "\(store?.bank ?? "")|\(path ?? "")") {
             guard let path else { image = nil; return }
-            image = await SourcePictureStore.shared.image(path: path, bank: store?.bank ?? "")
+            image = await SourcePictureStore.shared.image(path: path, bank: store?.bank ?? "", priority: priority)
         }
     }
 }
@@ -198,7 +201,11 @@ struct BookPageHead: View {
     let cover: String?
     /// ROR-138: a list row draws its cover from `/entities/<id>/preview`, so the head asks the same place when the
     /// page itself named none (it draws nothing on a 404, `reservesSlot: false`).
-    private var coverPath: String { cover ?? "/entities/\(entityId)/preview" }
+    /// `open=1` — the page the person opened asks through its own slots, never behind the list rows' first fetches.
+    private var coverPath: String {
+        let path = cover ?? "/entities/\(entityId)/preview"
+        return path + (path.contains("?") ? "&" : "?") + "open=1"
+    }
     /// The page's markdown: its `## Summary` is the description the box under the head draws.
     var markdown: String = ""
     let changed: () -> Void
@@ -218,7 +225,7 @@ struct BookPageHead: View {
 
     private var head: some View {
         HStack(alignment: .top, spacing: 0) {
-            BookCoverThumb(path: coverPath, points: 168, reservesSlot: false, trailing: CicadaTheme.spacingLG)
+            BookCoverThumb(path: coverPath, points: 168, reservesSlot: false, trailing: CicadaTheme.spacingLG, priority: true)
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                 if let subtitle = card?.subtitle {
                     Text(subtitle).font(CicadaTheme.detailBodyFont).foregroundStyle(CicadaTheme.textSecondary)
@@ -244,6 +251,10 @@ struct BookPageHead: View {
                     }
                 }
                 BookStatusLine(entityId: entityId, changed: changed)
+                // A title with no author cannot be matched exactly (ruling 71), so it is not guessed: said once, in words.
+                if let card, card.authors.isEmpty, EntityHeaderWords.bookDescription(markdown) == nil {
+                    Text(Copy.bookNoAuthor).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                }
                 if let subjects = card?.subjects, !subjects.isEmpty {
                     Text(subjects.joined(separator: " · ")).font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
@@ -304,8 +315,7 @@ struct BookDescriptionBox: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(CicadaTheme.spacingMD)
-        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
-        .ringed(.resting, in: CicadaTheme.shape(CicadaTheme.cornerRadius))
+        .softCard(shape: .block, inset: .none)
     }
 }
 
@@ -355,81 +365,15 @@ struct BookStatusLine: View {
 }
 
 /// G233 — Goodreads has no open API since 2020. The way in is the person's own agent reading their shelves in their own
-/// browser (ROR-128; the books wait in `GoodreadsWaitingList` for the person's pick), and, quietly after it, the
-/// person's own "Export Library" file: *Import a file* (where the file comes from on its hover), then what it holds in
-/// counts beside *Import*.
+/// browser (ROR-128; the books wait in `GoodreadsWaitingList` for the person's pick). G245 (ruling 78 (g), owner
+/// 2026-11-24): there is no file import on this page — the stream's own row is the switch.
 struct GoodreadsSlot: View {
-    /// ROR-128 (owner 2026-11-06: "the browser should be there before exporting a file"): the person's own agent reads
-    /// their shelves in their browser — the page's *Read through your browser* switch comes first, the file after it.
+    /// The page's *Read through your browser* switch while the backend names no streams; with them, the Reads row is it.
     var browserWay: SourceWayIn?
-    @Environment(Store.self) private var store
-    @State private var picking = false
-    @State private var file: (data: Data, name: String)?
-    @State private var preview: GoodreadsPreview?
-    @State private var line: BooksRowText.Line?
-    @State private var busy = false
 
     var body: some View {
-        SourceConnectArea(primary: nil, line: line?.text, lineIsAttention: line?.isProblem ?? false,
-                          ways: (browserWay.map { [$0] } ?? []) + [chooseWay]) {
+        SourceConnectArea(primary: nil, ways: browserWay.map { [$0] } ?? []) {
             GoodreadsWaitingList()
-            if let preview, !preview.items.isEmpty {
-                BookChoiceList(items: preview.items.map {
-                    BookChoiceItem(id: $0.id, title: $0.title, author: $0.author,
-                                   cover: $0.isbn.isEmpty ? nil : .isbn($0.isbn))
-                }, busy: busy) { ids in Task { await runImport(ids: ids) } }
-            } else if preview != nil {
-                PrimaryActionButton(title: Copy.goodreadsImport) { Task { await runImport(ids: nil) } }
-                    .disabled(busy).fixedSize()
-            }
-        }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .plainText]) { result in
-            guard case .success(let url) = result else { return }
-            Task { await choose(url) }
-        }
-    }
-
-    private var chooseWay: SourceWayIn {
-        var way = SourceWayIn.importFile(origin: "goodreads", help: SourceCatalog.exportHow("goodreads")) {
-            picking = true
-        }
-        way.isDisabled = busy
-        return way
-    }
-
-    private func choose(_ url: URL) async {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        preview = nil
-        guard let data = try? Data(contentsOf: url) else {
-            line = .init(text: Copy.goodreadsFailed, isProblem: true)
-            return
-        }
-        busy = true
-        line = .init(text: Copy.goodreadsReading)
-        defer { busy = false }
-        do {
-            let p = try await APIClient.shared.previewGoodreads(data: data, filename: url.lastPathComponent)
-            file = (data, url.lastPathComponent)
-            preview = p
-            line = .init(text: BooksRowText.goodreadsPreview(p))
-        } catch {
-            line = .init(text: Copy.goodreadsFailed, isProblem: true)
-        }
-    }
-
-    private func runImport(ids: Set<String>?) async {
-        guard let file else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let result = try await APIClient.shared.importGoodreads(data: file.data, filename: file.name,
-                                                              ids: ids.map { Array($0).sorted() })
-            line = .init(text: Copy.goodreadsImported(result.books))
-            preview = nil
-            await store.refresh([.channels, .sources, .sourcesOverview, .status])
-        } catch {
-            line = .init(text: Copy.goodreadsFailed, isProblem: true)
         }
     }
 }

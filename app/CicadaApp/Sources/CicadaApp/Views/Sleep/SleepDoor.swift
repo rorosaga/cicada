@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Sleep page v5 — what every door that is not the Sleep page says (the new rule, owner 2026-09-30): each one
 /// starts the same run over everything waiting, and while a run is paused each one points to the Sleep page,
@@ -40,6 +41,6 @@ struct SleepDoor: Equatable {
     var readNowCaption: String? {
         if isPaused { return Copy.SleepV5.pausedDoorCaption }
         guard let readable, readable > 0 else { return nil }
-        return Copy.SleepV5.readNowCaption(waiting: readable, batchSize: batchSize)
+        return Copy.SleepV5.readNowCaption(waiting: readable)
     }
 }

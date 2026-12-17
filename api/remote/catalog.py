@@ -23,7 +23,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-SCOPES = ("search", "read", "record", "sources", "answer", "ask")
+SCOPES = ("search", "read", "record", "sources", "answer", "ask", "reminders")
 DEFAULT_SCOPES = frozenset({"search", "read", "record"})
 
 TOOL_SCOPE: dict[str, str | None] = {
@@ -65,26 +65,51 @@ TOOL_SCOPE: dict[str, str | None] = {
     "cicada_merge_pages": "record",
     "cicada_split_page": "record",
     "cicada_undo_join": "record",
+    # Owner 2026-12-01: an agent's open decision for the person; the app asking is the app's own write.
+    "cicada_ask_decision": "record",
     # Ruling 32 (owner 2026-10-19): a hookless app (claude.ai, ChatGPT, their phone apps) relays each turn. Ruling 57
     # adds the Claude desktop app's local connection; every other stdio client has a hook (G105) and is not offered it.
     "cicada_capture_turns": "record",
     "cicada_sources": "sources",
+    # G257 (2026-12-04): the stored conversations searched turn by turn — the person's verbatim words, so `sources`.
+    "cicada_search_conversations": "sources",
+    # Owner 2026-12-01 ("pick up the same conversation … on my claude desktop app or claude ai"): G110 slice 4 decided.
+    # A Claude Code, Codex or Antigravity session is read by its id or found by topic; it returns the person's verbatim
+    # words, so it sits with `cicada_sources` under `sources`. No folder is matched and no current conversation guessed.
+    "cicada_continue": "sources",
     "cicada_resolve_inbox": "answer",
     "cicada_ask": "ask",
+    # G272 (ruling 108): an always-on assistant reads today's reminders, the person's own asks, as a source beside its
+    # own memory. Its own scope, off by default, so a connector can be granted this list and nothing else: the words
+    # that asked are the person's, and `sources` would open every conversation.
+    "cicada_reminders": "reminders",
+    # G272: filing, closing or moving one the person asked for is a write like a backlog item: the app's, never theirs.
+    "cicada_remind": "record",
 }
-# G110 slice 1a: `cicada_continue` reads the person's verbatim words for a folder
-# the caller names; slice 4 (G135) decides whether and under which scope it goes remote.
 # Design taste (2026-10-14): the two board tools are stdio-only in their first slice — `image_path` reads a file the
 # local agent saved, and which scope a remote picture belongs under is the owner's open question.
 # G198: page edits are stdio and command line only in their first slice — the trust list names local harnesses, and
 # whether a remote app may ever edit a page is the owner's open question.
-NEVER_REMOTE = frozenset({"cicada_pending", "cicada_mark_processed", "cicada_repo_context", "cicada_continue",
+NEVER_REMOTE = frozenset({"cicada_pending", "cicada_mark_processed", "cicada_repo_context",
                           "cicada_save_design", "cicada_design_search", "cicada_edit_page",
+                          # G260 S3: look-alikes are read off the person's pictures; which remote scope covers a
+                          # picture is the owner's open question (the design tools' reason).
+                          "cicada_find_saved",
                           # G166 exploring (2026-10-14): stdio only in slice 1 — the record reads image files the agent
                           # saved, and a run starts only from the person in a local conversation (D5: never remote).
                           "cicada_explore_queue", "cicada_explore_claim", "cicada_record_capture",
                           # ROR-126: the person's own agent in their own browser — a local agent's job, like the explore seat.
                           "cicada_export_requests",
+                          # G251: asking to read the person's chat with someone — a local agent's ask only.
+                          "cicada_follow_chat",
+                          # Ruling 98 (D): asking to delete conversations — a local agent's ask only.
+                          "cicada_forget",
+                          # G252: reading the person's GitHub through their connection — local agents in its first
+                          # slice; which remote scope may read a private repository's code is the owner's to decide.
+                          "cicada_github",
+                          # G245 (ruling 78 (c), 2026-11-24): the person's LinkedIn connections by name and date — a
+                          # local agent's read of a directory that lives outside every bank on this Mac; never remote.
+                          "cicada_linkedin_connections",
                           "cicada_explore_start", "cicada_site_map",
                           # G61, ruling 26: a tracked source's re-check reads in the person's own browser session —
                           # a local agent's job; a remote one is the owner's open question.
@@ -108,10 +133,11 @@ WRITE_TOOLS = frozenset({"cicada_save_episode", "cicada_capture_turns", "cicada_
                          "cicada_note_progress", "cicada_add_backlog_item", "cicada_add_backlog_note",
                          "cicada_video_claim", "cicada_create_project", "cicada_link_conversation",
                          "cicada_link_entity", "cicada_add_influence", "cicada_merge_pages", "cicada_split_page",
-                         "cicada_undo_join"})
+                         "cicada_undo_join", "cicada_ask_decision", "cicada_remind"})
 READ_TOOLS = frozenset({"cicada_recall", "cicada_open_hub", "cicada_recall_detail", "cicada_get_perspective",
                         "cicada_check_nudges", "cicada_timeline", "cicada_project", "cicada_sources",
-                        "cicada_ask", "cicada_backlog", "cicada_reading_queue", "cicada_video_queue"})
+                        "cicada_ask", "cicada_backlog", "cicada_reading_queue", "cicada_video_queue",
+                        "cicada_continue", "cicada_search_conversations", "cicada_reminders"})
 
 TOKEN_RE = re.compile(r"^cic_rc_([a-z0-9]{8})_([A-Za-z0-9_-]{43})$")
 #: G213: an agent token — a connector row made for an agent that speaks HTTP, not MCP (`auth == "api"`). It opens the
@@ -146,6 +172,12 @@ APPS: dict[str, RemoteApp] = {a.id: a for a in (
     RemoteApp("cursor", "Cursor", "cursor", "header"),
     RemoteApp("vscode", "GitHub Copilot", "vscode", "header"),   # in VS Code (owner, 2026-10-26)
     RemoteApp("gemini-cli", "Gemini CLI", "gemini-cli", "header"),
+    # Owner 2026-12-02: the Gemini app on the web adds a custom app by its address and signs in by DCR, so it is never
+    # verified; the person names it Gemini when they approve its code (``OAuthServer.approve(app=)``).
+    RemoteApp("gemini", "Gemini", "gemini-web", "link"),
+    # Owner 2026-12-09: Muse (Meta's agent app) adds a server by a chat request and signs in as a registered client, so
+    # it is never verified; the person names it Muse when they approve its code, like Gemini. Harness ``muse``.
+    RemoteApp("muse", "Muse", "muse", "both"),
     RemoteApp("other", "Other app", "remote-app", "both"),
 )}
 
@@ -180,6 +212,8 @@ class Connector:
     #: in through Cicada's authorization server and holds short-lived access and rotating refresh tokens), or ``api``
     #: (G213: a shown-once ``cic_api_`` secret for an agent that speaks HTTP; it opens `/v1` only).
     auth: str = "link"
+    #: Ruling 103: the paired phone that approved this sign-in (its device id), or None when the Mac did.
+    approved_device: str | None = None
 
     @property
     def harness(self) -> str:

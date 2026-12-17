@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// DS-2 — every sentence the Inbox's columns say, in one place (DR-59: sentence case, plain verbs,
 /// no "!", no bare "%", no ids — DR-54). Its own file for the reason `Copy+Provenance.swift` gives:
@@ -34,11 +35,21 @@ extension Copy {
             case .followup: "Plans that went quiet or passed their date. Say how they went."
             case .pageEdit: "Changes an agent proposed to a page's words. Apply each one, or dismiss it."
             case .agentRequest: "Things an agent needs you to do."
+            case .groupSuggestion: "Groups for what you saved, in your words. Nothing is sorted until you make them yours."
+            case .groupQuestion: "A group Sleep noticed you might want. Make it yours, or leave it."
             case .sensitive: "Conversations that may hold a password, a card or an ID number."
+            case .chatFollow: "Chats you were talking about, if Cicada may read them while they matter."
+            case .decision: "Agents waiting on your call. Each closes when you answer, here or with any agent, or when it ends."
             case .unknown: "Questions from a newer version of Cicada."
             }
         }
         static func pageQuestions(_ n: Int) -> String { "\(UsageFormat.count(n)) questions" }
+
+        /// What the inbox holds and cannot show, under the questions (`GET /inbox/unreadable`).
+        static func unreadable(_ n: Int) -> String {
+            n == 1 ? "1 question can\u{2019}t be shown: its file can\u{2019}t be read."
+                : "\(UsageFormat.count(n)) questions can\u{2019}t be shown: their files can\u{2019}t be read."
+        }
 
         // "Settled by a check" (owner ruling 2026-10-16): questions a web lookup or the person's agent answered.
         static let settledTitle = "Settled by a check"
@@ -48,7 +59,7 @@ extension Copy {
         static func settledMeta(_ host: String, _ when: String, _ who: String) -> String {
             "\(settledFrom(host, when)) · \(who)"
         }
-        static func settledAnswer(_ name: String, _ answer: String) -> String { "\(name) — \(answer)" }
+        static func settledAnswer(_ name: String, _ answer: String) -> String { "\(name): \(answer)" }
         static func settledQuote(_ quote: String) -> String { "\u{201C}\(quote)\u{201D}" }
         static let settledByAgent = "your agent looked it up"
         static let settledBySleep = "looked up while reading your memory"
@@ -66,7 +77,7 @@ extension Copy {
             reason.isEmpty ? when : "\(reason) · \(when)"
         }
         static let settledSleepUndoHelp = "Put the question back and take back what Sleep changed for it"
-        static let settledSleepUndoFailed = "That couldn't be undone — the page changed since. Answer the question there instead."
+        static let settledSleepUndoFailed = "That couldn't be undone. The page changed since. Answer the question there instead."
         static let settledTrackFailed = "That page couldn't be added as a source."
 
         // The Undo row (R-DI5)
@@ -81,7 +92,6 @@ extension Copy {
         static let merged = "Merged"
         static let archived = "Archived"
         static let undo = "Undo"
-        static let undoHelp = "Undo (⌘Z)"
         /// R-DI3 — another client moved the active bank inside the window.
         static let answerNotSaved = "Your last answer wasn't saved because the memory bank changed. It's still in the inbox."
 
@@ -103,7 +113,7 @@ extension Copy {
         static let answerNeedsText = "Type an answer first"
         static let mergeNeedsTarget = "Name the existing entity first"
         static func pressKey(_ n: Int) -> String { "Press \(n)" }
-        static let notNowSevenDays = "Not now — ask again in 7 days"
+        static let notNowSevenDays = "Not now, ask again in 7 days"
         static let notNowHelp = "Ask again in 7 days (L)"
         static let close = "Close (Esc)"
         static let showConversationHelp = "Open the conversation beside this question"
@@ -160,7 +170,7 @@ extension Copy {
         static let dot = "·"
         /// VoiceOver hears the kind, the question, and whether it is the one open beside the list.
         static func rowAccessibility(kind: String, question: String, open: Bool) -> String {
-            (open ? "Open: " : "") + kind + " — " + question
+            (open ? "Open: " : "") + kind + ": " + question
         }
         static let checking = "Checking what needs you…"
         static let loadFailed = "Couldn't load the inbox"
@@ -179,12 +189,11 @@ extension Copy.Inbox {
     /// Merge's sentence is what the backend's merge does (`inbox_service._resolve_clarification`): the name becomes
     /// another name of the existing page, and a page of its own folds into it.
     enum Duplicate {
-        static let newName = "Name from a conversation"
         static let existingPage = "Existing page"
         /// The page the person typed under "Something else" — what Merge will now use (review of #481).
         static let typedPage = "Page you named"
         static let noSuchPage = "No page by this name. Merge needs an existing page."
-        static let noPageYet = "No page yet — only mentioned in a conversation."
+        static let noPageYet = "No page yet. Only mentioned in a conversation."
         static let noSummary = "No summary yet."
         static func mergeNames(_ mention: String, _ existing: String) -> String {
             "Merge files \u{201C}\(mention)\u{201D} under \(existing) as another name for it."
@@ -192,8 +201,6 @@ extension Copy.Inbox {
         static func mergeFolds(_ mention: String, _ existing: String) -> String {
             "Merge folds \u{201C}\(mention)\u{201D} into \(existing): its facts, links and mentions move there, and its name stays as another name."
         }
-        static let keepWords = "Keep separate, and Cicada won't suggest this pair again."
-        static let undoWords = "Each answer can be undone for a few seconds after."
         static let noTarget = "Cicada didn't say which page this could be. Name it below."
         static let somethingElse = "Something else"
         static let somethingElseHelp = "Describe it instead, merge with a different page, or keep the other name"
@@ -230,7 +237,7 @@ extension Copy.Inbox {
         static let end = "End review"
         static let endHelp = "Back to all questions (Esc). Skipped questions stay there."
         static let openInInbox = "Open in Inbox"
-        static let openInInboxHelp = "Answer this one in its full card — another answer, not now, the conversation"
+        static let openInInboxHelp = "Answer this one in its full card: another answer, not now, the conversation"
         static let skip = "Skip"
         static let skipHelp = "Leave it with your questions and go to the next one (S)"
         static let undo = "Undo"
@@ -238,7 +245,7 @@ extension Copy.Inbox {
 
         // Decay
         static let keep = "Keep"
-        static let keepDetail = "Still relevant — it stays active"
+        static let keepDetail = "Still relevant, it stays active"
         static let letFade = "Let fade"
         static let letFadeDetail = "Archived; it comes back the next time it's mentioned"
         static func lastSaid(day: String?, age: String?) -> String {
@@ -290,8 +297,35 @@ extension Copy.Inbox {
         static func finishedDetail(answered: Int, skipped: Int) -> String {
             let a = "\(UsageFormat.count(answered)) answered"
             guard skipped > 0 else { return "\(a)." }
-            return "\(a), \(UsageFormat.count(skipped)) skipped — skipped questions stay with the rest."
+            return "\(a), \(UsageFormat.count(skipped)) skipped. Skipped questions stay with the rest."
         }
         static let backToInbox = "Back to the Inbox"
+    }
+}
+
+extension Copy.Inbox {
+    /// 2026-11-24 (owner, DESIGN_RULES §9): the one quiet line that says who asked a question and when. The step is
+    /// said by what it does (the server's words, `question_origin.STEPS`), never by a provider or a model: a model's
+    /// name stays where provenance already shows it (a claim's author, the card's own guess line).
+    enum AskedBy {
+        /// "Asked 13 days ago by Sleep's duplicate check" — `when` is `InboxAge.phrase` ("13 days ago", "yesterday").
+        static func line(_ when: String, by: String?) -> String {
+            guard let by, !by.isEmpty else { return "Asked \(when)" }
+            return "Asked \(when) by \(by)"
+        }
+        /// The hover: what kind of asker it was, so a person can weigh the question (UX principle 2). One sentence per
+        /// `how` (`question_origin.HOWS`). `agent` is the proposing agent by name (`InboxAskedLine.by`, ruling 106).
+        static func how(_ how: String?, agent: String? = nil) -> String? {
+            switch how {
+            case "rule": "A rule found this from what Cicada already holds. No model read anything for it."
+            case "model": "A model read a conversation and raised this."
+            case "agent": "\(AgentName.cap(agent ?? AgentName.unknown)) proposed this through Cicada's tools."
+            case "check": "Found by re-checking a source."
+            default: nil
+            }
+        }
+        /// The first asking in full, for the hover (DR-58: a stored day never shows raw).
+        static func onDay(_ full: String) -> String { "Asked on \(full)" }
+        static func seenAgain(_ full: String) -> String { "Seen again on \(full)" }
     }
 }

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Looks v2 (2026-10-15) — whose words a note is, the page's type and colour roles on the wire, the strip that no
 /// longer hides the ink, and "Save its look". Synthetic only; a fake API, nothing reaches a backend or the clipboard.
@@ -32,7 +33,7 @@ final class LooksV2Tests: XCTestCase {
     func testAnOlderServersAgentSaveIsStillNotThePersonsWords() {
         let rest = DesignRefSummary(id: "c", addedBy: "user", via: "agent", notePreview: "Noted while browsing.")
         XCTAssertEqual(rest.noteBy, "agent")
-        XCTAssertEqual(LooksNote.heading(rest), "Noted by an agent")
+        XCTAssertEqual(LooksNote.heading(rest), "Noted by an unknown agent")   // ruling 106
         XCTAssertEqual(DesignRefSummary(id: "d", addedBy: "claude-code", via: "explore").noteBy, "user",
                        "an explore Look's note is the person's saved reason")
     }

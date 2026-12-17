@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-L6/R8 — who wrote your memory, rendered honestly: Cicada's own
 /// maintenance is labelled as such, a model with a bundled mark wears it, and

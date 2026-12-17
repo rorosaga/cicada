@@ -18,7 +18,7 @@ import re
 import sys
 
 PINNED_FLAGS = (
-    "-p", "--output-format", "stream-json", "--verbose", "--safe-mode",
+    "-p", "--output-format", "stream-json", "--verbose", "--safe-mode", "--disable-slash-commands",
     "--strict-mcp-config", "--tools", "", "--setting-sources", "",
     "--no-session-persistence",
 )

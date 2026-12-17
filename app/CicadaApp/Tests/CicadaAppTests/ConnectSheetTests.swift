@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The connect sheets' shape (DESIGN_RULES §9, 2026-10-29): the country picker's values, the one-time code's filter,
 /// one primary per connector step, and the Telegram sheet's single "Done" only once connected.
@@ -167,6 +168,7 @@ final class ConnectSheetTests: XCTestCase {
         XCTAssertEqual(panel.components(separatedBy: "Copy.Connect.done").count - 1, 1)
         XCTAssertFalse(panel.contains("ChatSheetFooter"))
         XCTAssertFalse(panel.contains(".borderedProminent"))
+        XCTAssertFalse(panel.contains(".prominentPillStyle()"))
         let connected = try XCTUnwrap(panel.range(of: "private var connectedStep"))
         let signIn = try XCTUnwrap(panel.range(of: "private var signInStep"))
         let done = try XCTUnwrap(panel.range(of: "Copy.Connect.done"))

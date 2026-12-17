@@ -36,7 +36,23 @@ EXEMPT = {
     "api/services/inbox_service.py": "a resolver: closes the claims a question names",
     "api/services/entity_merge.py": "a merge: carries every claim — events and records too — unchanged but its subject",
     "api/services/linkedin_people.py": "writes its own external:linkedin claims; reads only works-at/role/connected-on",
+    "api/services/follows_people.py": "writes its own external:<site> followed-on claims; reads only that predicate, closing it when the account is gone",
+    "api/services/same_name_tend.py": "reads what each conversation said about a name (G148): skips only a claim a later "
+                                      "one superseded (`valid_to` with `superseded_by`); an event has no `superseded_by`, "
+                                      "so a done happening is still what that conversation said — nothing here ranks by state",
+    "api/services/value_sweep.py": "current-only: reads and closes only OPEN `value-of-` literal claims (`value_alignment._open_value`: "
+                                   "no valid_to, no superseded_by); an event's predicate is never one",
+    "api/services/arrival_join_write.py": "a writer: its undo closes, by id, only the claims its own join wrote (the LinkedIn "
+                                          "observer's works-at/role/connected-on, `linkedin_people`); no event is among them",
     "api/services/entity_relations.py": "current-only: `known` reads open claims (valid_to unset) of relation predicates (RECORD_PREDICATES); no event has one",
+    "api/services/which_one_reader.py": "current-only: reads a candidate page's OPEN claims (valid_to and superseded_by unset) for the "
+                                        "employers and projects it links to, which tell candidates apart (ruling 83); a done happening is "
+                                        "born closed, so none is among them, and nothing here ranks or settles by a claim's state",
+    "api/services/fact_keep.py": "a writer: marks ONE open claim (valid_to unset) by id as the person's keep (ruling 94); "
+                                 "a done happening is born closed, so it is never one, and nothing here ranks by state",
+    "api/services/question_revisit.py": "current-only: lists a page's OPEN claims (valid_to unset) as the lines shown to the reader "
+                                        "of a question (ruling 82); a done happening is born closed, so none is among them, "
+                                        "and nothing here ranks or settles by a claim's state",
 }
 HISTORY_READERS = ("api/services/mcp_tools.py", "api/routers/claims.py", "api/services/provenance.py",
                    "api/services/search_service.py", "api/services/search_index.py")

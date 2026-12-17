@@ -30,11 +30,12 @@ from typing import Callable
 import numpy as np
 from loguru import logger
 
-from api.services import evidence, markdown_parser
+from api.services import evidence, markdown_parser, window_join
 from api.services import pending_store as _store
 # G141 PJ-0b (R-HP1): the pending store is its own module now. These two names
 # stay importable from here — entity_resolver, link_recon and the tests use them.
 from api.services.pending_store import PENDING_STORE_FILE, PendingEntity  # noqa: F401
+from api.services import sensitive_titles
 
 # An embed function takes texts and a query/document flag (EmbeddingGemma and
 # other instruction-aware models embed queries and documents differently).
@@ -72,6 +73,10 @@ _WRITE_LOCKS: dict[str, threading.Lock] = {}
 _WRITE_LOCKS_GUARD = threading.Lock()
 #: How many texts one embed call takes while a stoppable sync runs (the re-embed checks between calls).
 STOPPABLE_CHUNK = 64
+#: The most texts any one embed call takes (index-oom-1207): a full build of a bank sent every document in one call,
+#: and an embedder's working set for that call (tokens, activations, a GPU allocator's cache) grew with the bank, to
+#: 22 GB of footprint on a 10,000-page bank. Chunks bound it whatever the bank's size.
+BULK_CHUNK = 256
 
 
 class IndexSyncStopped(RuntimeError):
@@ -398,7 +403,8 @@ class SqliteVecIndexer:
         return build_fn, model
 
     def _embed_documents(self, embed_fn: EmbedFn, texts: list[str], model: str | None = None) -> np.ndarray:
-        """Documents through ``embed_fn``; a stoppable sync embeds in chunks and gives way between them.
+        """Documents through ``embed_fn``, at most :data:`BULK_CHUNK` per call (a full build is a bank's worth); a
+        stoppable sync embeds in smaller chunks and gives way between them.
 
         A long batch for an on-device ``model`` is embedded in a child process with that same model
         (``embed_worker``): Core ML holds the GIL for every predict, and minutes of them in this process starved
@@ -408,15 +414,17 @@ class SqliteVecIndexer:
 
             if embed_worker.eligible(model):
                 embed_fn = embed_worker.documents(model, embed_fn)
-        if self._should_stop is None:
+        stoppable = self._should_stop is not None
+        if not stoppable and len(texts) <= BULK_CHUNK:
             return self._checked(embed_fn(texts, is_query=False), len(texts))
+        size = STOPPABLE_CHUNK if stoppable else BULK_CHUNK
         parts: list[np.ndarray] = []
-        for start in range(0, len(texts), STOPPABLE_CHUNK):
-            if self._should_stop():
+        for start in range(0, len(texts), size):
+            if stoppable and self._should_stop():
                 raise IndexSyncStopped("the index sync gave way")
-            chunk = texts[start : start + STOPPABLE_CHUNK]
+            chunk = texts[start : start + size]
             parts.append(self._checked(embed_fn(chunk, is_query=False), len(chunk)))
-        if self._should_stop():
+        if stoppable and self._should_stop():
             raise IndexSyncStopped("the index sync gave way")
         return np.concatenate(parts, axis=0) if parts else np.zeros((0, 0), dtype=np.float32)
 
@@ -447,10 +455,11 @@ class SqliteVecIndexer:
 
     def _sync_kind_locked(self, kind: str, staged: list[tuple[str, str, dict]],
                           extra_meta: dict[str, str] | None = None,
-                          only_stems: set[str] | None = None) -> dict[str, int]:
+                          only_stems: set[str] | None = None, *, bank_model: bool = False) -> dict[str, int]:
         """``only_stems`` (G207 step 0): ``staged`` is just those documents' passages. Only their own rows may change
         or go; every other row stays as it is, and a table this sync cannot diff (another model, another width) is
-        left alone — ``skipped`` — rather than rebuilt from a part of the bank. With no table yet it builds one."""
+        left alone — ``skipped`` — rather than rebuilt from a part of the bank. With no table yet it builds one.
+        ``bank_model``: always the bank's build model, never a deferral (a table under another model is rebuilt)."""
         unique_keys: list[str] = []
         seen: dict[str, int] = {}
         for key, _text, _meta in staged:
@@ -466,7 +475,7 @@ class SqliteVecIndexer:
         conn = self._connect()
         try:
             # The model this table is built with, before the diff: the bank's, or — deferred — its own.
-            embed_fn, model = self._build_embedder(kind, self._recorded_kind_model(conn, kind))
+            embed_fn, model = self._build_embedder(kind, None if bank_model else self._recorded_kind_model(conn, kind))
             existing = self._existing_rows(conn, kind, model)
             partial = only_stems is not None
             if partial and (not staged or (existing is None and self._has_table(conn, kind))):
@@ -556,6 +565,8 @@ class SqliteVecIndexer:
                 conn.rollback()
                 raise
             stats.update(embedded=len(todo), removed=len(gone))
+            if gone or any(unique_keys[i] in rows_by_key for i in todo):
+                _tidy(conn, (kind,))   # a removed or re-embedded row left an empty slot
             return stats
         finally:
             conn.close()
@@ -662,8 +673,9 @@ class SqliteVecIndexer:
             try:
                 qvec = self._query_vector(query, kind)
             except Exception as exc:  # noqa: BLE001
-                # The exception class only: a provider's error can echo its input (K9).
-                logger.debug(f"vector search embed failed ({kind}): {type(exc).__name__}")
+                from api.services import embedding_health
+
+                embedding_health.say_leg_lost(kind, exc)
                 return []
         cur = conn.execute(
             f"SELECT v.rowid, v.distance, m.text, m.metadata "
@@ -705,6 +717,15 @@ class SqliteVecIndexer:
             text = _entity_embed_text(fm, parsed.body, filepath.stem, mode=mode)
             if not text:
                 continue
+            if fm.get("type") == "media":
+                # G259: a saved thing is found by why the person saved it, in their words (``saved_join``).
+                from api.services import saved_join
+
+                reason = saved_join.page_reason(self.memory_path, fm)
+                if reason:
+                    # Right under the title: a read's long description must never push it past the model's window.
+                    head, _, rest = text.partition("\n")
+                    text = f"{head}\nSaved because: {reason}" + (f"\n{rest}" if rest else "")
             staged.append((
                 filepath.stem,
                 text,
@@ -818,7 +839,8 @@ class SqliteVecIndexer:
         def locked(hit: dict) -> bool:
             stem = str(hit.get("episode_id") or (hit.get("metadata") or {}).get("episode_id") or "")
             f = bank_index.file(self.memory_path, "episodes", f"{stem}.md") if stem else None
-            return bool(f is not None and (f.frontmatter or {}).get(evidence.LOCKED_NOTE_KEY))
+            fm = (f.frontmatter or {}) if f is not None else {}
+            return bool(fm.get(evidence.LOCKED_NOTE_KEY) or window_join.kept_in(fm))   # G255: its words are in another
 
         return [hit for hit in hits if not locked(hit)]
 
@@ -877,6 +899,8 @@ class SqliteVecIndexer:
             fm = parsed.frontmatter or {}
             if fm.get(evidence.LOCKED_NOTE_KEY):
                 continue   # G234: a retired locked note is in no index
+            if window_join.kept_in(fm):
+                continue   # G255: a relayed copy folded into its window episode, embedded there
             # Gate B2: the dropped-middle marker (the episode's own record) is blanked before chunking.
             body = evidence.mask_gaps(parsed.body, evidence.gap_ranges(fm, parsed.body)).strip()
             if not body:
@@ -885,7 +909,7 @@ class SqliteVecIndexer:
                 "episode_id": str(fm.get("id", filepath.stem)),
                 "source": str(fm.get("source", "unknown")),
                 "timestamp": str(fm.get("timestamp", "")),
-                "title": str(fm.get("title", "")),
+                "title": str(sensitive_titles.title_shown(str(fm.get("title", "")), fm) or ""),
                 "file_path": str(filepath),
             }))
         return bodies
@@ -1064,17 +1088,12 @@ class SqliteVecIndexer:
                     finally:
                         conn.close()
             return
-        texts = [texts[i] for i in keep]
-        rows_meta = [rows_meta[i] for i in keep]
-        # Always rebuilt in full, so always with the bank's model (a few hundred short names, never a deferral).
+        # Synced by content hash like the other kinds (index-oom-1207): Stage 2 calls this on every batch, and
+        # re-embedding all ~7,000 held names each time cost 16-20 s and 3.5 GB of footprint. Always the bank's
+        # model, never a deferral: a table built with another model is rebuilt in full.
+        staged = [(entries[i].name, texts[i], rows_meta[i]) for i in keep]
         with _write_lock(self.db_path):
-            embeddings = self._embed_documents(self._ensure_or_global(), texts, self.model_name)
-            rows = [(embeddings[i], texts[i], rows_meta[i]) for i in range(len(texts))]
-            conn = self._connect()
-            try:
-                self._rebuild_table(conn, "pending", rows)
-            finally:
-                conn.close()
+            self.last_sync["pending"] = self._sync_kind_locked("pending", staged, bank_model=True)
 
     def search_pending(self, query: str, top_k: int = 5) -> list[dict]:
         return self._search_kind("pending", query, top_k)
@@ -1259,10 +1278,97 @@ def forget_passages(memory_path: Path, values: tuple[str, ...], episodes: tuple[
                     conn.execute(f"DELETE FROM {meta} WHERE rowid = ?", (rowid,))
                 removed += len(rowids)
             conn.commit()
+            if removed:
+                _tidy(conn, [m[len("meta_"):] for m in tables])
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")   # the deleted text does not linger in the log either
         finally:
             conn.close()
     return removed
+
+
+#: A vector table only grows by itself: sqlite-vec appends every insert to its last chunk (1,024 slots) and a deleted or
+#: re-embedded row leaves an empty slot behind (a chunk is dropped only once it is wholly empty), so a page that changes
+#: every night takes a new slot each time (G273, measured 2026-12-09 on the owner's bank: the pages table 37% full, 123 MB
+#: holding 45 MB of vectors). Past both bars a table is rewritten from its own stored vectors: nothing is re-embedded,
+#: every rowid (and so its ``meta_*`` row) is kept, and a query answers exactly as before.
+COMPACT_BELOW_FILL = 0.6
+COMPACT_MIN_EMPTY_SLOTS = 2048
+#: Then, once free pages are a quarter of the file and at least 32 MB, one VACUUM gives the disk back.
+VACUUM_FREE_SHARE = 0.25
+VACUUM_MIN_FREE_BYTES = 32 * 1024 * 1024
+
+
+def _slot_fill(conn: sqlite3.Connection, kind: str) -> tuple[int, int] | None:
+    """``(rows, slots)`` of ``vec_<kind>``, or None when it has no table."""
+    try:
+        rows = conn.execute(f"SELECT count(*) FROM vec_{kind}_rowids").fetchone()[0]
+        slots = conn.execute(f"SELECT coalesce(sum(size), 0) FROM vec_{kind}_chunks").fetchone()[0]
+    except sqlite3.OperationalError:
+        return None
+    return int(rows), int(slots)
+
+
+def compact_sparse(conn: sqlite3.Connection, kinds) -> dict[str, int]:
+    """Rewrite each of ``kinds``' vector tables that passed both bars; returns the empty slots given back per kind. The
+    caller holds ``_write_lock``. Each table is one transaction: a reader sees it whole, before or after."""
+    done: dict[str, int] = {}
+    for kind in kinds:
+        fill = _slot_fill(conn, kind)
+        if fill is None:
+            continue
+        rows, slots = fill
+        if slots - rows < COMPACT_MIN_EMPTY_SLOTS or rows >= slots * COMPACT_BELOW_FILL:
+            continue
+        found = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+                             (f"vec_{kind}",)).fetchone()
+        if not found or not found[0]:
+            continue
+        if conn.in_transaction:
+            conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            # A plain copy first: renaming a vec0 table leaves its shadow tables under the old name.
+            conn.execute("CREATE TEMP TABLE _vec_compact(r INTEGER PRIMARY KEY, e BLOB)")
+            conn.execute(f"INSERT INTO _vec_compact SELECT rowid, embedding FROM vec_{kind}")
+            conn.execute(f"DROP TABLE vec_{kind}")
+            conn.execute(found[0])
+            conn.execute(f"INSERT INTO vec_{kind}(rowid, embedding) SELECT r, e FROM _vec_compact ORDER BY r")
+            conn.execute("DROP TABLE _vec_compact")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        done[kind] = slots - rows
+    return done
+
+
+def vacuum_if_worth_it(conn: sqlite3.Connection) -> bool:
+    """VACUUM when the free pages pass both bars; a busy file is left for the next time."""
+    page = conn.execute("PRAGMA page_size").fetchone()[0]
+    pages = conn.execute("PRAGMA page_count").fetchone()[0]
+    free = conn.execute("PRAGMA freelist_count").fetchone()[0]
+    if free * page < VACUUM_MIN_FREE_BYTES or free < pages * VACUUM_FREE_SHARE:
+        return False
+    if conn.in_transaction:
+        conn.commit()
+    try:
+        conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.OperationalError as exc:   # another connection is writing: next time
+        logger.debug(f"vector_index: vacuum deferred ({type(exc).__name__})")
+        return False
+    return True
+
+
+def _tidy(conn: sqlite3.Connection, kinds) -> None:
+    """Compaction and VACUUM after a write that removed or replaced rows. Never fails the write it follows."""
+    try:
+        done = compact_sparse(conn, kinds)
+        vacuumed = vacuum_if_worth_it(conn) if done else False
+        if done:
+            logger.info(f"vector_index: compacted {sorted(done)} ({sum(done.values())} empty slots), vacuum={vacuumed}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"vector_index: compaction skipped ({type(exc).__name__})")
 
 
 def runs_on_device(model_id: str | None) -> bool:

@@ -87,7 +87,7 @@ def test_the_sleep_probe_reads_the_status(monkeypatch, reply, running):
     seen = []
     monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout: seen.append((req.full_url, timeout)) or Resp())
     assert _REAL_PROBE("http://127.0.0.1:8000", {}) is running
-    assert seen == [("http://127.0.0.1:8000/sleep/status", mcp_tools.SLEEP_PROBE_TIMEOUT_S)]
+    assert seen == [("http://127.0.0.1:8000/sleep/status?brief=1", mcp_tools.SLEEP_PROBE_TIMEOUT_S)]
 
 
 def test_the_sleep_probe_treats_a_timeout_as_running_and_a_refusal_as_not(monkeypatch):

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G166 exploring — the run and the Explore sheet's counts, in memory. `VideoStateCache`'s twin: one for the app (owned
 /// by `CicadaApp`), revalidated with the server's ETag when the Sources page appears or a sync version event moves what

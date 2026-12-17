@@ -101,6 +101,7 @@ from api.services import (
     messages_source,
     notes_sync,
     reading_hosts,
+    saved_posts,
     saved_why,
     source_collections,
     source_overview,
@@ -110,6 +111,7 @@ from api.services import (
     wispr_flow,
 )
 from api.services.channel_registry import CHANNEL_IDS
+from api.services import sensitive_titles
 
 #: Folded into the route's ETag: bump it when the body changes for the same bank files.
 #: `g161-2`: a bookmark channel also lists the links that left the browser, with `left` (G191 v4).
@@ -135,7 +137,17 @@ from api.services.channel_registry import CHANNEL_IDS
 #: `g161-19`: ROR-108 — a followed feed's row carries the mark it wears: `mark` (a bundled one) or `site`.
 #: `g161-20`: G89 — a followed Substack publication lists on `substack-feeds`; `rss` lists only the other feeds.
 #: `g161-21`: ROR-15 — a Notes row the person pinned in Notes carries `pinned` (pinned rows list first, as a chat's do).
-SHAPE = "g161-21"
+#: `g161-22`: a saved link's `site` key is its own host, not its registrable domain (owner 2026-11-23).
+#: `g161-23`: G245 — `stream` and `folder` narrow a page to one list (and one of its folders); a saved-list row carries
+#: `lists`, `folders`, `depth` (`kept` | `asked` | `read` | `watched`, ruling 80 adds `empty` and `record`) and `posted`.
+#: `g161-24`: A.4 (G245) — a Notes folder is a tree (`collections` gives each folder its `path`, `parent`, `children`, `depth`
+#: and `total`, in Notes' own order, and `pinsRead`), a note's row carries `modifiedAt`, a one-line `snippet` and sorts by its
+#: modified instant, and Notion's live pages are filed by database or parent page and sort by last edited.
+#: `g161-25`: G245 — a saved-list row carries `author` when the record tool stored who wrote the post (the page's `media.channel`).
+#: Ruling 80 (no new shape: the name is another client's to read): `depth` says where a saved-list row stands: `read`,
+#: `kept` (not read yet), `empty` (nothing to read yet), `record` (kept, never read), `asked` or `watched`; `kept` no
+#: longer means "no model reads it".
+SHAPE = "g161-25"
 LIMIT_DEFAULT = 50
 LIMIT_MAX = 200
 TITLE_CAP = 120
@@ -148,6 +160,7 @@ _ORIGIN_CHANNELS = {
     "wispr-flow": (wispr_flow.ORIGIN,),
     "telegram": ("telegram",),
     "imessage": ("imessage",),
+    "apple-mail": ("apple-mail",),
     "whatsapp": ("whatsapp",),
     "telegram-chats": ("telegram-chats",),
     "notion": ("notion-export",),
@@ -155,6 +168,21 @@ _ORIGIN_CHANNELS = {
     "notion-api": ("notion-api",),
     # ROR-115: a Linear issue and its comments.
     "linear-api": ("linear-api",),
+    # 2026-12-01: a ClickUp task and its comments.
+    "clickup-api": ("clickup-api",),
+    # 2026-12-01: a Fireflies meeting (transcript and summary).
+    "fireflies-api": ("fireflies-api",),
+    "otter-api": ("otter-api",),
+    "read-ai-api": ("read-ai-api",),
+    "wispr-flow-api": ("wispr-flow-api",),
+    "circleback-api": ("circleback-api",),
+    "granola-api": ("granola-api",),
+    # G155: a Gmail thread, its kept messages.
+    "gmail-api": ("gmail-api",),
+    # G155: a Google Calendar event, one episode each (the event's own link rides it).
+    "google-calendar": ("google-calendar",),
+    # G155: a Google Doc, one episode each.
+    "google-drive": ("google-drive",),
     # G32: a Spotify download's listening days, one row each (index-only, opened in the Reader).
     "spotify-listening": ("spotify-history",),
 }
@@ -265,9 +293,25 @@ def _without_day(title: str, day: str | None) -> str:
     """Sources v4 (owner 2026-10-19: "avoid repetition") — a title that ends with the row's own day (a Messages
     sitting's "… · 2026-10-19", a watched day's) drops it: the row already shows that day, once, on its right."""
     if day:
-        for sep in (" · ", " - ", " — "):
+        for sep in (" · ", " - ", " \u2014 "):
             if title.endswith(sep + day) and len(title) > len(sep + day):
                 return title[: -len(sep + day)].rstrip()
+    return title
+
+
+#: The name a source writes at the head of its own episode titles ("Mail · Lab schedule · 2026-11-20"). On that source's
+#: own page every row would open with it, so the row drops it (a title says its source once, on the page's head).
+_OWN_NAME = {"apple-mail": "Mail"}
+
+
+def _without_own_name(title: str, origin) -> str:
+    """Polish (2026-12-01): "Mail · Lab schedule" is "Lab schedule" on Mail's own page, as Notion's and Linear's rows
+    are their pages' and issues' titles alone. Only the exact "<name> · " opener goes, and never the whole title."""
+    name = _OWN_NAME.get(str(origin or ""))
+    if name:
+        opener = f"{name} · "
+        if title.startswith(opener) and len(title) > len(opener):
+            return title[len(opener):].lstrip()
     return title
 
 
@@ -304,7 +348,8 @@ def _build_episode_row(fm: dict, stem: str, *, when_key: str | None = None) -> d
     when = own or fm.get("original_date") or fm.get("timestamp")
     # An event's day is its own calendar day as written (`2026-10-01T09:00:00-05:00` is Oct 1), never shifted to UTC.
     day = _day(str(own)[:10]) if own and len(str(own)) >= 10 else _day(when)
-    row = _row("episode", str(fm.get("id") or stem), _without_day(_title(fm.get("title")), day), day,
+    row = _row("episode", str(fm.get("id") or stem),
+               _without_own_name(_without_day(sensitive_titles.title_shown(_title(fm.get("title")), fm), day), fm.get("origin")), day,
                _instant(when) or _instant(fm.get("timestamp")))
     return _with_received(row, episode_time.received_after(when, fm.get(episode_ids.RECEIVED_KEY)))
 
@@ -368,6 +413,11 @@ class _MediaPages:
 
 def _media_pages(memory_path: Path) -> _MediaPages:
     return bank_index.derived(memory_path, "entities", "channel_items.media", _MediaPages)
+
+
+def media_pages(memory_path: Path) -> dict[str, dict]:
+    """Every media page's frontmatter by id (kept between reads; read-only)."""
+    return _media_pages(memory_path).pages
 
 
 def _person_pages(memory_path: Path) -> list:
@@ -508,8 +558,15 @@ def _feed_mark_fields(record: dict) -> dict:
     """What a feed's row draws before its name: its bundled mark, else the key of its own site."""
     if mark := _feed_mark(record):
         return {"mark": mark}
-    site = reading_hosts.mark_key(str(record.get("url") or ""))
+    site = reading_hosts.mark_key(_feed_home(record))
     return {"site": site} if site else {}
+
+
+def _feed_home(record: dict) -> str:
+    """A feed's site for its mark: the registrable domain of its URL. A feed is often served from a plumbing host
+    (``feeds.…``, ``rss.…``) with no face of its own, so — unlike a saved page (owner 2026-11-23) — it keeps its
+    site's icon, never its host's."""
+    return reading_hosts.site_of(str(record.get("url") or ""))
 
 
 def feed_site(memory_path: Path, feed: str) -> str | None:
@@ -521,7 +578,8 @@ def feed_site(memory_path: Path, feed: str) -> str | None:
     record = _followed(Path(memory_path)).get(feed)
     if record is None or _feed_mark(record):
         return None
-    return logo_service.own_site_domain(str(record["url"]))
+    home = _feed_home(record)
+    return logo_service.own_site_domain(f"https://{home}/") if home else None
 
 
 def _feed_filer(followed: dict[str, dict]):
@@ -658,22 +716,80 @@ def _notes(memory_path: Path) -> list[dict]:
         entry = placed.get(str(fm.get("id") or f.stem)) or {}
         account = str(entry.get("account") or fm.get("account") or "").strip()
         folder = str(entry.get("folder") or fm.get("folder") or "").strip()
-        row["_account"], row["_folder"] = account, folder
-        row["_collection"] = note_collection_id(account, folder)
+        names = tuple(notes_sync.clean_path(entry.get(notes_sync.FOLDER_PATH_KEY) or fm.get(notes_sync.FOLDER_PATH_KEY),
+                                            folder)) or ((folder,) if folder else ())
+        row["_account"], row["_folder"], row["_path"] = account, folder, names
+        row["_collection"] = note_collection_id(account, folder, names)
         row["_note"] = entry.get("note_id") or fm.get("note_id")
+        row["_snippet_of"] = f.stem
+        # A.4: "recently modified" is the modified INSTANT, not the bare day the row says (same-day notes tied and fell
+        # back to title order). The last time Notes touched the note, else when its words last moved.
+        if at := _instant(fm.get("source_updated_at")) or _instant(fm.get("timestamp")):
+            row["_sort"] = at.timestamp()
+            row["modifiedAt"] = at.isoformat().replace("+00:00", "Z")
         if fm.get("pinned") is True:
             row["pinned"] = True
         rows.append(row)
     return rows
 
 
-def note_collection_id(account: str, folder: str) -> str:
-    """A Notes folder's collection id: opaque and stable — the same account and folder name give the same id."""
+def _notion_chain(fm: dict) -> tuple:
+    """A live Notion page's place as ``((id, title), …)``, outermost first: the parents it was read under that the person
+    shared or chose, then its database (`notion_mcp._chain`). Empty for a page read before this was kept."""
+    ids, names = fm.get("notion_path_ids"), fm.get("notion_path")
+    if not (isinstance(ids, list) and isinstance(names, list)) or len(ids) != len(names):
+        return ()
+    return tuple((str(i), _title(n, fallback="Untitled")) for i, n in zip(ids, names) if str(i).strip())
+
+
+def notion_collection_id(chain: tuple) -> str:
+    """A Notion folder's id: its page or database ids all the way down, so a page moved elsewhere is another folder."""
+    return "np-" + hashlib.sha256("\0".join(k for k, _ in chain).encode()).hexdigest()[:12]
+
+
+def _notion_filing(row: dict, fm: dict) -> None:
+    chain = _notion_chain(fm)
+    row["_account"], row["_chain"] = "", chain
+    row["_collection"] = notion_collection_id(chain) if chain else ""
+    if fm.get("notion_last_edited"):
+        row["editedAt"] = str(fm["notion_last_edited"])
+
+
+def note_collection_id(account: str, folder: str, path: tuple | list | None = None) -> str:
+    """A Notes folder's collection id: opaque and stable. A top-level folder keeps the id it always had (the same account
+    and folder name give the same id), so nothing already filed moves; a nested one is its account and its whole path, so
+    two folders of one name in different places are two collections (A.4)."""
+    names = tuple(path or ())
+    if len(names) > 1:
+        return "nf-" + hashlib.sha256((f"{account}\0" + "\0".join(names)).encode()).hexdigest()[:12]
     return "nf-" + hashlib.sha256(f"{account}\0{folder}".encode()).hexdigest()[:12]
 
 
+def _snippet(memory_path: Path, stem: str, title: str) -> str | None:
+    """A note's one-line preview (A.4): the first line of its text after its title, scrubbed and clipped — nothing for a
+    locked stub or a note of one line. Read from the episode only for the rows a page serves."""
+    f = bank_index.file(Path(memory_path), "episodes", f"{stem}.md")
+    if f is None or history_index.kind(f.frontmatter or {}) == "locked":
+        return None
+    lines = [ln.strip() for ln in str(f.body() or "").splitlines()]
+    lines = [ln for ln in lines if ln]
+    if lines and lines[0].startswith("# "):
+        lines = lines[1:]
+    if lines and lines[0].startswith("**Folder:**"):
+        lines = lines[1:]
+    if lines and text_fold.fold(lines[0]) == text_fold.fold(title):
+        lines = lines[1:]   # Notes' own text starts with the title line
+    if not lines:
+        return None
+    from api.services import sensitive_text
+
+    if any(h.sure for h in sensitive_text.find(lines[0])):
+        return None   # G235: a line that holds what may be sensitive is never repeated in a list
+    return _title(lines[0], fallback="") or None
+
+
 def _episodes(memory_path: Path, keep, *, among, when_key: str | None = None,
-              media: _Media | None = None, collection_key: str | None = None) -> list[dict]:
+              media: _Media | None = None, collection_key: str | None = None, decorate=None) -> list[dict]:
     """The live episodes ``keep`` takes, read from ``among`` (the index bucket that holds every one of them).
     ``collection_key`` (2026-11-04): the frontmatter key naming the collection an item lives in (a calendar's id, a
     Reminders list's id), kept on the row for :func:`collections` and the ``collection`` filter."""
@@ -693,6 +809,8 @@ def _episodes(memory_path: Path, keep, *, among, when_key: str | None = None,
         row = _episode_row(fm, f.stem, when_key=when_key)
         if collection_key:
             row["_collection"] = str(fm.get(collection_key) or "")
+        if decorate is not None:
+            decorate(row, fm)
         # marks-2 — a saved link Sleep has not made a page of yet still names its site, so its row asks that site's
         # icon by the episode's id (`GET /sources/saved/episodes/{id}/site-icon`) instead of drawing a letter.
         if url := saved_episode_url(fm):
@@ -744,6 +862,23 @@ def _bookmarks(memory_path: Path, channel_id: str, media: _Media) -> list[dict]:
 
 
 def _collect(memory_path: Path, channel_id: str) -> list[dict]:
+    """Every row of a channel: what it brought in (:func:`_collect_own`), and — only while ``saved_posts.HIDE_POSTS`` is on,
+    for a post site's own channel — the site's posts it holds on its "Saved another way" stream, so the whole of the
+    source's page is the sum of its streams (G246, ruling 81)."""
+    rows = _collect_own(memory_path, channel_id)
+    if not saved_posts.HIDE_POSTS or not saved_posts.is_post_site(channel_id):
+        return rows
+    from api.services import source_streams
+
+    held = source_streams.another_way(memory_path).get(channel_id)
+    if not held:
+        return rows
+    have = {r.get("id") for r in rows}
+    media = _Media(memory_path)
+    return rows + [row for entity_id in sorted(held - have) if (row := media.row(entity_id)) is not None]
+
+
+def _collect_own(memory_path: Path, channel_id: str) -> list[dict]:
     if channel_id == "notes":
         return _notes(memory_path)
     if channel_id == calendar_local.CHANNEL_ID:
@@ -781,6 +916,12 @@ def _collect(memory_path: Path, channel_id: str) -> list[dict]:
         return _watched_days(memory_path, set(_HISTORY_ROWS[channel_id]))
     if channel_id in CHAT_CHANNELS:
         return _chat_rows(memory_path, CHAT_CHANNELS[channel_id])
+    if channel_id == "notion-api":
+        # A.4: a live Notion page is listed by when it was last edited (not the day it was created) and filed by its
+        # database or parent page.
+        return _episodes(memory_path, lambda fm: str(fm.get("origin") or "") == "notion-api", media=media,
+                         when_key="notion_last_edited", decorate=_notion_filing,
+                         among=_episode_index(memory_path).origins(_ORIGIN_CHANNELS[channel_id]))
     if channel_id in _ORIGIN_CHANNELS:
         origins = set(_ORIGIN_CHANNELS[channel_id])
         return _episodes(memory_path, lambda fm: str(fm.get("origin") or "") in origins, media=media,
@@ -1170,7 +1311,7 @@ def _why(memory_path: Path, episode_id) -> dict | None:
     f = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
     records = saved_why.records_of((f.frontmatter or {}) if f is not None else {})
     if not records:
-        return None
+        return _folder_why(memory_path, (f.frontmatter or {}) if f is not None else {})
     newest = saved_why.wire(records[-1], added_at=None) or {}
     labels = list(newest.get("labels") or [])
     if project := newest.get("project"):
@@ -1182,6 +1323,22 @@ def _why(memory_path: Path, episode_id) -> dict | None:
     if not labels and not text:
         return None
     return {"labels": labels, "text": text or None}
+
+
+def _folder_why(memory_path: Path, fm: dict) -> dict | None:
+    """G221: a save with no answer of its own shows what its folders' reasons say, marked: ``fromFolders`` names the
+    folders (said about them, never about this save), so a row never shows it as the person's answer about the save."""
+    from api.services import save_folders
+
+    held = save_folders.inherited(memory_path, fm)
+    if not held:
+        return None
+    labels = list(dict.fromkeys(label for e in held for label in e["labels"]))
+    text = " ".join(" ".join(str(e["text"]).split()) for e in held if e.get("text"))
+    if text:
+        text, _ = episode_scrub.scrub(text)
+        text = text if len(text) <= WHY_CAP else text[: WHY_CAP - 1].rstrip() + "…"
+    return {"labels": labels, "text": text or None, "fromFolders": [e["folder"] for e in held]}
 
 
 #: What Notes itself calls a note (`id of note`). An id from an older shape, or a key made up when a dump had none,
@@ -1234,6 +1391,8 @@ def _enrich(memory_path: Path, row: dict) -> dict:
     """A served saved-link row gains its `site` and its `why`, any row with a known place its kind; every private key
     is dropped."""
     out = {k: v for k, v in row.items() if not k.startswith("_")}
+    if row.get("_snippet_of") and (snippet := _snippet(memory_path, row["_snippet_of"], str(row.get("title") or ""))):
+        out["snippet"] = snippet
     if found := _row_place(row):
         out["place"] = found["kind"]
     if row.get("kind") == "episode" and row.get("_url"):
@@ -1300,23 +1459,97 @@ def _search(memory_path: Path, rows: list[dict], q: str) -> list[dict]:
     return out
 
 
+class UnknownStream(ValueError):
+    """``stream`` names no stream (`source_streams`): the route answers 404, never an empty page."""
+
+
+#: The keys of a url-index entry that carry a post's own day, when the list showed one (G245). A saved list's own record
+#: keeps it in the episode's frontmatter (``posted``), which :func:`source_streams.row_fields` reads first. A saved list's own record
+#: keeps it in the episode's frontmatter (``posted``), which :func:`source_streams.row_fields` reads first.
+POSTED_KEYS = ("posted_at", episode_time.PUBLISHED_KEY)
+
+
+def _posted(media: "_Media", row: dict) -> str | None:
+    entry = media.by_entity.get(str(row.get("id") or "")) or {}
+    for key in POSTED_KEYS:
+        if day := _day(entry.get(key)):
+            return day
+    return None
+
+
+def filtered_rows(memory_path: Path, channel_id: str, *, collection: str | None = None, stream: str | None = None,
+                  folder: str | None = None) -> list[dict]:
+    """Every row of a known channel, kept to one collection, stream or folder as :func:`items` documents — unpaged,
+    unsorted and with their private keys, for :func:`serve_rows`. G260 S2: the saves grid (`saved_items`) reads every saved
+    source's rows through this, so a source's "All N" and the grid filtered to it list the same set."""
+    from api.services import source_streams
+
+    rows = _collect(memory_path, channel_id)
+    if collection:
+        if channel_id in ("notes", "notion-api"):
+            rows = [r for r in rows if collection in _folder_ids_of(channel_id, r)]   # A.4: a folder holds what is under it
+        else:
+            rows = [r for r in rows if r.get("_collection") == collection]
+    if stream:
+        if source_streams.spec_of(stream) is None:
+            raise UnknownStream(stream)
+        held = source_streams.stream_members(memory_path, stream)
+        if held is not None:
+            # The same membership the stream's count is made of: a post first kept by another door (a saved link) that
+            # the list holds too is a row of it, so the list shows exactly what the count says.
+            have = {r.get("id") for r in rows}
+            rows = [r for r in rows if r.get("id") in held]
+            if source_streams.spec_of(stream).channel == channel_id:
+                media = _Media(memory_path)
+                rows += [row for entity_id in sorted(held - have) if (row := media.row(entity_id)) is not None]
+    if folder and text_fold.fold(folder).strip():
+        rows = source_streams.folder_matches(memory_path, rows, _media_pages(memory_path).pages, folder)
+    return rows
+
+
+def search_rows(memory_path: Path, rows: list[dict], q: str | None) -> list[dict]:
+    """The rows a source page's one search finds (:func:`_search`); words that fold to nothing keep every row."""
+    query = str(q or "").strip()[:Q_MAX]
+    return _search(memory_path, rows, query) if text_fold.fold(query).strip() else rows
+
+
+def latest(rows: list[dict]) -> str | None:
+    """The day the newest of ``rows`` came in (:func:`_latest`)."""
+    return _latest(rows)
+
+
+def serve_rows(memory_path: Path, shown: list[dict]) -> list[dict]:
+    """The served shape of one page of rows: each enriched (:func:`_enrich`) with its list fields
+    (:func:`source_streams.row_fields`), every private key dropped."""
+    from api.services import source_streams
+
+    extras = source_streams.row_fields(memory_path, shown, _media_pages(memory_path).pages,
+                                       lambda row, media=_Media(memory_path): _posted(media, row))
+    return [{**_enrich(memory_path, r), **extras.get(r.get("id"), {})} for r in shown]
+
+
 def items(memory_path: Path, channel_id: str, *, offset: int = 0, limit: int = LIMIT_DEFAULT,
-          q: str | None = None, collection: str | None = None) -> dict | None:
+          q: str | None = None, collection: str | None = None, stream: str | None = None,
+          folder: str | None = None) -> dict | None:
     """One page of what `channel_id` brought in, newest first — or None for a channel this bank does not know.
 
     source-page-v3 (owner 2026-10-29): ``q`` narrows the list to what it finds (:func:`_search`); ``total`` is then
     the matches' count and ``all`` the channel's whole count, and ``latest`` is the day the newest item came in
     (:func:`_latest`, over the whole channel whatever ``q`` says). ``collection`` (2026-11-04) keeps one collection's
     items (a calendar, a Reminders list, a Notes folder — :func:`collections`' ids); ``all`` and ``latest`` are then
-    that collection's."""
+    that collection's.
+
+    G245: ``stream`` (a stream id from ``GET /sources/streams``) keeps the rows that stream holds — list membership, so a
+    post bookmarked first and liked later is in both — and ``folder`` one of the site's own folders (a bookmark folder, a
+    collection, a playlist), by name; ``all`` is then that stream's or folder's. A stream that is the whole channel (a
+    history, a notes list) keeps every row; an unknown stream raises :class:`UnknownStream`. A saved-list row gains
+    ``lists``, ``folders``, ``depth`` and ``posted`` (:func:`source_streams.row_fields`)."""
     memory_path = Path(memory_path)
     if not known(memory_path, channel_id):
         return None
     offset = max(0, int(offset))
     limit = max(1, min(int(limit), LIMIT_MAX))
-    rows = _collect(memory_path, channel_id)
-    if collection:
-        rows = [r for r in rows if r.get("_collection") == collection]
+    rows = filtered_rows(memory_path, channel_id, collection=collection, stream=stream, folder=folder)
     everything = len(rows)
     latest = _latest(rows)
     query = str(q or "").strip()[:Q_MAX]
@@ -1324,13 +1557,104 @@ def items(memory_path: Path, channel_id: str, *, offset: int = 0, limit: int = L
         rows = _search(memory_path, rows, query)
     # A chat the person pinned lists first (2026-11-03, `_chat_rows`); every other row has no pin.
     rows.sort(key=lambda r: (not r.get("pinned"), -r["_sort"], r["title"].casefold(), r["id"]))
-    page = [_enrich(memory_path, r) for r in rows[offset:offset + limit]]
-    return {"channel": channel_id, "total": len(rows), "all": everything, "latest": latest, "offset": offset,
-            "limit": limit, "items": page}
+    page = serve_rows(memory_path, rows[offset:offset + limit])
+    out = {"channel": channel_id, "total": len(rows), "all": everything, "latest": latest, "offset": offset,
+           "limit": limit, "items": page}
+    if channel_id == "notes":
+        out["pinsRead"] = notes_sync.pins_read(memory_path)   # A.4: could the last read tell which notes are pinned?
+    return out
 
 
 #: 2026-11-04 — the channels whose items live in collections the way their own app files them.
-COLLECTION_CHANNELS = ("notes", calendar_local.CHANNEL_ID, reminders_local.CHANNEL_ID)
+COLLECTION_CHANNELS = ("notes", calendar_local.CHANNEL_ID, reminders_local.CHANNEL_ID, "notion-api")
+
+
+def _folder_ids_of(channel_id: str, row: dict) -> set[str]:
+    """A.4 (G245): the ids of every folder a Notes or Notion row sits in or under — its own and each ancestor's. A parent
+    folder's page lists what the tree's ``total`` counts (the folder's own notes and everything under it), so the number
+    beside a folder and the rows under it always agree; ``count`` stays what the folder holds itself. The ids are the tree's
+    own (`note_collection_id`, `notion_collection_id`), so a collection id from ``collections`` always matches."""
+    if channel_id == "notes":
+        account, names = str(row.get("_account") or ""), tuple(row.get("_path") or ())
+        return {note_collection_id(account, names[depth - 1], names[:depth]) for depth in range(1, len(names) + 1)} \
+            or {str(row.get("_collection") or "")}
+    chain = tuple(row.get("_chain") or ())
+    return {notion_collection_id(chain[:depth]) for depth in range(1, len(chain) + 1)} or {str(row.get("_collection") or "")}
+
+
+def _folder_tree(rows: list[dict], *, node_id, listed: list[tuple[str, tuple]] = ()) -> list[dict]:
+    """A.4 (G245): a channel's folders as a tree, each account's folders flattened in display order (a folder, then
+    everything under it).
+
+    Each row names the folder it sits in as a chain of ``(key, name)`` segments (``_chain``, outermost first) and its
+    account (``_account``). Every prefix of a chain is a folder — a parent with no note of its own is still one — and so
+    is every folder ``listed`` (``[(account, chain)]`` in the owning app's own order, empty ones included). Siblings come
+    in the order the list gives them, a folder it does not name after them by name; a flat list that puts a child before
+    its parent is no matter, because only siblings are compared.
+
+    Returns ``[{name, collections: [{id, name, count, total, latest, path, parent, children, depth}], unfiled}]`` in no
+    particular account order (the caller orders accounts). ``count`` is what the folder itself holds, ``total`` with
+    everything under it; ``unfiled`` is the account's rows with no chain."""
+    accounts: dict[str, dict] = {}
+    hints: dict[tuple, int] = {}
+
+    def acct_of(account: str) -> dict:
+        return accounts.setdefault(account, {"name": account or None, "nodes": {}, "unfiled": 0})
+
+    def node(account: str, chain: tuple) -> dict:
+        nodes = acct_of(account)["nodes"]
+        keys = tuple(k for k, _ in chain)
+        if keys not in nodes:
+            nodes[keys] = {"chain": chain, "rows": [], "name": chain[-1][1]}
+        return nodes[keys]
+
+    def spread(account: str, chain: tuple) -> dict:
+        for depth in range(1, len(chain)):
+            node(account, chain[:depth])
+        return node(account, chain)
+
+    for position, (account, chain) in enumerate(listed):
+        if chain:
+            spread(account, tuple(chain))
+            hints.setdefault((account, tuple(k for k, _ in chain)), position)
+    for row in rows:
+        account, chain = str(row.get("_account") or ""), tuple(row.get("_chain") or ())
+        if chain:
+            spread(account, chain)["rows"].append(row)
+        else:
+            acct_of(account)["unfiled"] += 1
+    out = []
+    for account, acct in accounts.items():
+        nodes = acct["nodes"]
+        kids: dict[tuple, list[tuple]] = {}
+        for keys in nodes:
+            kids.setdefault(keys[:-1], []).append(keys)
+
+        def order(keys: tuple, account=account, nodes=nodes) -> tuple:
+            at = hints.get((account, keys))
+            return (0, at, "", "") if at is not None else (1, 0, str(nodes[keys]["name"]).casefold(),
+                                                           node_id(account, nodes[keys]["chain"]))
+
+        flat: list[dict] = []
+
+        def walk(parent: tuple, account=account, nodes=nodes, kids=kids, order=order, flat=flat) -> int:
+            total = 0
+            for keys in sorted(kids.get(parent, ()), key=order):
+                item = nodes[keys]
+                chain = item["chain"]
+                entry = {"id": node_id(account, chain), "name": item["name"], "count": len(item["rows"]), "total": 0,
+                         "latest": _latest(item["rows"]), "path": [n for _, n in chain],
+                         "parent": node_id(account, chain[:-1]) if len(chain) > 1 else None,
+                         "children": [node_id(account, nodes[k]["chain"]) for k in sorted(kids.get(keys, ()), key=order)],
+                         "depth": len(chain) - 1}
+                flat.append(entry)
+                entry["total"] = entry["count"] + walk(keys)
+                total += entry["total"]
+            return total
+
+        walk(())
+        out.append({"name": acct["name"], "collections": flat, "unfiled": acct["unfiled"]})
+    return out
 
 
 def collections(memory_path: Path, channel_id: str) -> dict | None:
@@ -1353,16 +1677,17 @@ def collections(memory_path: Path, channel_id: str) -> dict | None:
     if channel_id not in COLLECTION_CHANNELS:
         return {"channel": channel_id, "accounts": []}
     rows = _collect(memory_path, channel_id)
-    named = {} if channel_id == "notes" else source_collections.known(memory_path, channel_id)
+    if channel_id == "notes":
+        return _notes_tree(memory_path, rows)
+    if channel_id == "notion-api":
+        return _notion_tree(rows)
+    named = source_collections.known(memory_path, channel_id)
     fallback = {calendar_local.CHANNEL_ID: "Calendar", reminders_local.CHANNEL_ID: "Reminders"}.get(channel_id, "Notes")
     groups: dict[str, dict] = {}
     for row in rows:
         cid = str(row.get("_collection") or "")
-        if channel_id == "notes":
-            account, title, kind = row.get("_account") or "", row.get("_folder") or fallback, None
-        else:
-            record = named.get(cid) or {}
-            account, title, kind = record.get("account") or "", record.get("title") or fallback, record.get("provider")
+        record = named.get(cid) or {}
+        account, title, kind = record.get("account") or "", record.get("title") or fallback, record.get("provider")
         acct = groups.setdefault(account, {"name": account or None, "provider": kind, "collections": {}})
         acct["provider"] = acct["provider"] or kind
         coll = acct["collections"].setdefault(cid, {"id": cid, "name": title, "count": 0, "_days": []})
@@ -1376,10 +1701,36 @@ def collections(memory_path: Path, channel_id: str) -> dict | None:
         accounts.append({"name": acct["name"], "provider": acct["provider"],
                          "count": sum(c["count"] for c in colls), "collections": colls})
     accounts.sort(key=_account_order)
-    if channel_id == "notes":
-        # G234: how many locked notes the last read found, kept only as this count (`notes_sync.locked_count`).
-        return {"channel": channel_id, "accounts": accounts, "locked": notes_sync.locked_count(memory_path)}
     return {"channel": channel_id, "accounts": accounts}
+
+
+def _notes_tree(memory_path: Path, rows: list[dict]) -> dict:
+    """Apple Notes' folders as Notes draws them (A.4, owner 2026-11-24: "respect the folder structure"): each account's
+    folders nested, in the order the app listed them in Notes, an empty folder included. A library the app has not sent
+    paths for yet is the flat leaf list it was, by name. ``pinsRead`` says whether the last read could tell which notes
+    are pinned (Full Disk Access), so the page can say when it could not. G234: how many locked notes the last read
+    found, kept only as this count (`notes_sync.locked_count`)."""
+    for row in rows:
+        names = row.get("_path") or ()
+        row["_chain"] = tuple((n, n) for n in names) or (("", "Notes"),)
+    listed = [(f["account"], tuple((n, n) for n in f["path"])) for f in notes_sync.stored_folders(memory_path)]
+    tree = _folder_tree(rows, listed=listed,
+                        node_id=lambda account, chain: note_collection_id(account, chain[-1][0], [k for k, _ in chain]))
+    accounts = [{"name": a["name"], "provider": None, "count": sum(c["count"] for c in a["collections"]),
+                 "collections": a["collections"]} for a in tree]
+    accounts.sort(key=_account_order)
+    return {"channel": "notes", "accounts": accounts, "locked": notes_sync.locked_count(memory_path),
+            "pinsRead": notes_sync.pins_read(memory_path)}
+
+
+def _notion_tree(rows: list[dict]) -> dict:
+    """The live Notion pages by the database or parent page they were read under (A.4). One unnamed account; a page read
+    before its parents were kept is unfiled and still listed on the source's own page."""
+    tree = _folder_tree(rows, node_id=lambda _account, chain: notion_collection_id(chain))
+    accounts = [{"name": None, "provider": None,
+                 "count": sum(c["count"] for c in a["collections"]) + a["unfiled"],
+                 "collections": a["collections"], "unfiled": a["unfiled"]} for a in tree]
+    return {"channel": "notion-api", "accounts": accounts}
 
 
 def _account_order(account: dict) -> tuple:

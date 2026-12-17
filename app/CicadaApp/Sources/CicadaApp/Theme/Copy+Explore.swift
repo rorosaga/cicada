@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G166 exploring (owner 2026-10-14) — the Explore sheet on Sources, the run card and the Settings switch. Provider-
 /// neutral (owner 2026-09-30): the person's own agent does the visiting, and no line names a provider or promises what
@@ -60,12 +61,12 @@ extension Copy {
         /// Who started it: the person's click says nothing; an agent's start names it (D5).
         static func startedBy(_ s: ExploreStarter) -> String? {
             guard s.isAgent else { return nil }
-            return "Started by \(s.harness.map { ReadWords.harnessName($0) } ?? "an agent") at your request"
+            return "Started by \(AgentName.name(harness: s.harness)) at your request"   // ruling 106
         }
 
         static func loadFailed(_ error: any Error) -> String {
             if let api = error as? APIError, case .serverUnreachable = api {
-                return "Cicada's backend isn't answering. It restarts on its own — try again in a moment."
+                return "Cicada's backend isn't answering. It restarts on its own. Try again in a moment."
             }
             return "Something went wrong reading the explore run. Try again in a moment."
         }

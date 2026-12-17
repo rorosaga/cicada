@@ -4,6 +4,7 @@ import ImageIO
 import Observation
 import SQLite3
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// G39 — the columns the app may read from Apple Books' two stores, named once. `apple_books.py` re-applies the same
 /// filters to whatever arrives; `AppleBooksReaderTests` proves nothing else is read.

@@ -17,6 +17,7 @@ from api.services import episode_staging, evidence, markdown_parser, sleep_cycle
 from api.services.connections import base as connections_base
 from api.services.connections import secrets
 from api.services.connectors import ADAPTERS, notion, tier2
+from api.tests._modes import has_mode
 
 FIX = Path(__file__).parent / "fixtures" / "connectors"
 NO = json.loads((FIX / "notion_api.json").read_text())
@@ -91,7 +92,7 @@ def test_the_token_never_reaches_the_bank_and_the_cursor_lives_outside_it(bank, 
         if path.is_file():
             assert TOKEN not in path.read_text(encoding="utf-8", errors="replace"), path
     cursors = list((tmp_path / "home" / "connectors").glob("notion-api-*.json"))
-    assert len(cursors) == 1 and (cursors[0].stat().st_mode & 0o777) == 0o600
+    assert len(cursors) == 1 and has_mode(cursors[0], 0o600)
 
 
 def test_a_429_waits_its_retry_after_once(bank, monkeypatch):

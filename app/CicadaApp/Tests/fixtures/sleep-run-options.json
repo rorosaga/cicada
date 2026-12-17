@@ -8,6 +8,8 @@
     ],
     "continueAfterReset": true,
     "keepAwake": false,
+    "keepAwakeScreenOff": true,
+    "lightOldSaves": true,
     "reserveChoices": [
       5,
       10,
@@ -34,6 +36,8 @@
     ],
     "continueAfterReset": false,
     "keepAwake": false,
+    "keepAwakeScreenOff": true,
+    "lightOldSaves": true,
     "reserveChoices": [
       5,
       10,

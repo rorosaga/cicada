@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-2, DR-3, DR-6 — every text token on every surface it is allowed on, both modes. The
 /// accent is the Mac's (DR-4), so accent bars are measured on the rules' mocked system blue

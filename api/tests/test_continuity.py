@@ -121,7 +121,7 @@ def test_consolidation_wording_follows_processed_by(bank):
     write_session(bank, 1, A_TURNS, processed=True, processed_by="sleep")
     assert "consolidated by Sleep" in continuity.full_text(_ctx(bank))
     write_session(bank, 1, A_TURNS, processed=True, processed_by="claude-code")
-    assert "marked processed by an agent" in continuity.full_text(_ctx(bank))
+    assert "marked processed by Claude Code" in continuity.full_text(_ctx(bank))   # ruling 106: by name
 
 
 def test_gap_lines(bank):

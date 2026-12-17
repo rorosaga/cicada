@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One frame for every sheet the Settings panel raises (R-HS16): a title, a close × on
 /// `.cancelAction` (Esc, in the sheet's own window — the panel's × is in the main window and never

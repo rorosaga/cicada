@@ -245,6 +245,25 @@ def test_the_version_sleep_read_comes_from_git(tmp_path):
     assert ep[er.KEY] is revisions[EP] and revisions[EP].prior == "user: first."
 
 
+def test_an_episode_edited_down_to_nothing_is_still_a_revision(tmp_path):
+    """G104 slice 3: a section a note lost is revised to an empty body. ``attach`` used to skip an episode with no
+    content, so the words it held were never settled as removed; its ``revised`` record now makes it a revision."""
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _episode(memory, "user: the review is on Friday.\nuser: we use tokio.", processed=True, processed_by="sleep",
+             content_hash="h1")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep")
+    revised = {"count": 1, "consolidated_hash": "h1"}
+    ep = {**_episode(memory, "", processed=False, content_hash="h2", revised=revised), "revised": revised}
+    (rev,) = er.attach(memory, [ep]).values()
+    assert rev.body == "" and rev.prior.startswith("user: the review") and rev.windows == () and not rev.noop
+    assert rev.removed and rev.closes and ep[er.KEY] is rev
+    # An episode that was always empty, or never edited, is no revision.
+    assert er.attach(memory, [{"id": EP, "content": "", "filepath": ep["filepath"]}]) == {}
+
+
 def test_the_stagers_record_names_the_version_to_diff_against(tmp_path):
     """G95's ``revised.consolidated_hash`` picks the version, even one an agent consolidated, and even past a newer
     commit of a version nobody consolidated."""
@@ -282,3 +301,330 @@ def test_a_version_sleep_never_read_is_not_a_prior(tmp_path):
     _git(memory, "commit", "-qm", "import")
     ep = _episode(memory, "user: second.", processed=False)
     assert er.prior_bodies(memory, [ep]) == {}
+
+
+def _live_session(memory, captures: int, **read):
+    """A transcript Sleep read once (``read_at``), then ``captures`` capture commits of new turns after it."""
+    (memory / "episodes").mkdir(parents=True)
+    _git(memory, "init", "-q")
+    body = "\n".join(f"user: we use tokio, note {n}." for n in range(300))
+    _episode(memory, body, processed=True, processed_by="sleep", capture_kind="transcript", content_hash="h0",
+             read_at="2026-12-04T04:00:00+00:00", **read)
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep cycle")
+    read_body = body
+    for n in range(1, captures + 1):
+        body += f"\nuser: turn {n}."
+        ep = _episode(memory, body, processed=False, capture_kind="transcript", content_hash=f"h{n}",
+                      read_at="2026-12-04T04:00:00+00:00", **read)
+        _git(memory, "add", "-A")
+        _git(memory, "commit", "-qm", "Capture")
+    return read_body, ep
+
+
+def test_a_long_live_session_is_read_from_where_sleep_left_it_however_many_commits_ago(tmp_path):
+    """2026-12-07: a live session is committed far more often than Sleep reads it; with the read 30 to 140 commits
+    back, a 20-commit walk missed it and Sleep read the whole conversation again. The lookup is direct now."""
+    memory = tmp_path / "memory"
+    read_body, ep = _live_session(memory, 100)
+    assert er.prior_bodies(memory, [ep]) == {EP: read_body}
+    (rev,) = er.attach(memory, [ep]).values()
+    window = "".join(rev.body[s:e] for s, e in rev.windows)
+    assert "turn 100." in window and len(window) < len(rev.body)   # only what is new, with its context
+
+
+def test_a_session_that_more_than_doubled_reads_only_its_new_turns(tmp_path):
+    """A note rewritten past FULL_READ_SHARE reads whole; a transcript that grew as much reads its new turns."""
+    read = "\n".join(f"user: we use tokio, note {n}." for n in range(400))
+    grown = read + "".join(f"\nuser: turn {n}." for n in range(1500))
+    rev = _rev(read, grown, capture_kind="transcript")
+    assert rev.windows and rev.windows[0][0] > 0 and rev.windows[-1][1] == len(grown)
+    assert _rev(read, grown).windows == ((0, len(grown)),)
+
+
+def test_an_agents_later_mark_does_not_hide_the_version_sleep_read(tmp_path):
+    memory = tmp_path / "memory"
+    read_body, ep = _live_session(memory, 30)
+    _episode(memory, ep["content"], processed=True, processed_by="claude-code", capture_kind="transcript",
+             read_at="2026-12-04T04:00:00+00:00")
+    _git(memory, "commit", "-qam", "Agent marked it read")
+    for n in range(31, 61):
+        body = ep["content"] + f"\nuser: more {n}."
+        ep = _episode(memory, body, processed=False, capture_kind="transcript", read_at="2026-12-04T04:00:00+00:00")
+        _git(memory, "commit", "-qam", "Capture")
+    assert er.prior_bodies(memory, [ep]) == {EP: read_body}
+
+
+def test_the_stagers_record_finds_its_version_past_many_commits(tmp_path):
+    """The ``revised`` record's version, consolidated by an agent and kept processed through a parser's edit, found
+    40 commits back."""
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _git(memory, "init", "-q")
+    _episode(memory, "user: first.", processed=True, processed_by="claude-code", content_hash="h1")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "agent marked it read")
+    revised = {"count": 1, "consolidated_hash": "h1"}
+    for n in range(2, 42):
+        ep = {**_episode(memory, f"user: version {n}.", processed=n < 4, processed_by="parser",
+                         content_hash=f"h{n}", revised=revised), "revised": revised}
+        _git(memory, "commit", "-qam", "edit")
+    assert er.prior_bodies(memory, [ep]) == {EP: "user: first."}
+
+
+def test_a_read_version_git_no_longer_holds_is_a_whole_read_and_logged(tmp_path):
+    from loguru import logger
+
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _git(memory, "init", "-q")
+    for n in range(25):
+        ep = _episode(memory, f"user: turn {n}.", processed=False, read_at="2026-12-04T04:00:00+00:00")
+        _git(memory, "add", "-A")
+        _git(memory, "commit", "-qm", "Capture")
+    said: list[str] = []
+    sink = logger.add(lambda m: said.append(str(m)), level="INFO")
+    try:
+        assert er.prior_bodies(memory, [ep]) == {}
+    finally:
+        logger.remove(sink)
+    assert any("1 conversation(s) marked read before have no version Sleep read" in m for m in said)
+
+
+def test_an_unmarked_session_never_read_is_still_new(tmp_path):
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _git(memory, "init", "-q")
+    for n in range(30):
+        ep = _episode(memory, f"user: turn {n}.", processed=False, capture_kind="transcript")
+        _git(memory, "add", "-A")
+        _git(memory, "commit", "-qm", "Capture")
+    assert er.prior_bodies(memory, [ep]) == {} and er.attach(memory, [ep]) == {}
+
+
+def test_header_line_matches_a_value_literally_bare_or_quoted():
+    import re as _re
+
+    rx = _re.compile("^(" + er.header_line("content_hash", "a.b*c") + ")$")
+    assert rx.match("content_hash: a.b*c") and rx.match("content_hash: 'a.b*c'")
+    assert not rx.match("content_hash: aXbbbc") and not rx.match("content_hash: a.b*cd")
+
+
+# --------------------------------------------------------------------------- a date said on another line (G104 slice 3)
+
+
+def test_says_day_reads_a_day_beside_its_month_in_any_of_the_languages():
+    yes = [("El 12 de diciembre, cuando termine", "2026-12-12"), ("on December 12th we leave", "2026-12-12"),
+           ("le 3 août", "2026-08-03"), ("am 3. August", "2026-08-03"), ("12/12", "2026-12-12"),
+           ("starts 2026-12-12 sharp", "2026-12-12"), ("5 Dec", "2026-12-05")]
+    no = [("El 5 de diciembre", "2026-12-12"), ("the 12th of nothing", "2026-12-12"), ("12 items in 2026", "2026-12-12"),
+          ("next Friday", "2026-12-12"), ("12 de enero", "2026-12-12"), ("", "2026-12-12"), ("12 dec", None)]
+    for text, day in yes:
+        assert er.says_day(text, day), (text, day)
+    for text, day in no:
+        assert not er.says_day(text, day), (text, day)
+
+
+def _dated_rev(prior, body):
+    ep = {"id": "ep_2026-11-01_001", "content": body}
+    return er.build(ep, prior)
+
+
+def test_keep_changed_keeps_a_dated_relationship_only_when_the_changed_lines_say_its_day():
+    prior = "user: Ana se muda a Lima.\nuser: El 5 de diciembre se va."
+    body = "user: Ana se muda a Lima.\nuser: El 12 de diciembre se va."
+    rev = _dated_rev(prior, body)
+    span = {"episode": rev.episode_id, "start": 0, "end": 22, "kind": "user", "hash": rev.hash}
+
+    def rel(**kw):
+        return {"source": "Ana", "target": "Lima", "label": "moves to", "evidence": [span], **kw}
+
+    ents = [{"name": "Ana"}, {"name": "Lima"}]
+    _e, kept, _v, left = er.keep_changed(rev, ents, [rel(starts="2026-12-12")], [])
+    assert len(kept) == 1 and left == 2          # the relationship is new; neither name is said in the changed line
+    _e, kept, _v, left = er.keep_changed(rev, ents, [rel(starts="2026-12-05")], [])   # the first read's date, gone
+    assert kept == [] and left == 3
+    _e, kept, _v, _l = er.keep_changed(rev, ents, [rel(starts="2026-12-19")], [])
+    assert kept == []
+    _e, kept, _v, _l = er.keep_changed(rev, ents, [rel()], [])
+    assert kept == []                              # no date: the first read's, as before
+
+
+# --------------------------------------------------------------------------- a re-read's names are the first read's (G104 slice 3)
+
+
+def _first_read_bank(tmp_path, *pages, held=()):
+    from api.services import pending_store
+
+    memory = tmp_path / "memory"
+    (memory / "entities").mkdir(parents=True)
+    for slug, name, aliases, eps in pages:
+        markdown_parser.write(memory / "entities" / f"{slug}.md",
+                              {"name": name, "type": "person", "aliases": aliases, "source_episodes": eps}, "## Summary\nx\n")
+    for name in held:
+        pending_store.upsert(memory, pending_store.PendingEntity(
+            name=name, type="person", description="", source_episode=EP, confidence=0.5, tags=[], history_entries=[]))
+    return memory
+
+
+def _reread():
+    ents = [{"name": "Lucía (sister)", "aliases": []}, {"name": "Valencia"}]
+    rels = [{"source": "lucia  (sister)", "target": "Valencia", "label": "is moving to"}]
+    vals = [{"entity": "LUCÍA", "attribute": "move date", "value": "12 December"}]
+    return ents, rels, vals
+
+
+def test_a_name_with_only_a_note_added_is_the_entity_the_first_read_of_the_conversation_made(tmp_path):
+    memory = _first_read_bank(tmp_path, ("lucía", "Lucía", [], [EP]), ("valencia", "Valencia", [], [EP]))
+    ents, rels, vals = _reread()
+    rev = _rev("user: a.", "user: b.")
+    assert er.canonical_names(memory, rev, ents, rels, vals) == 3
+    assert [e["name"] for e in ents] == ["Lucía", "Valencia"]
+    assert (rels[0]["source"], vals[0]["entity"]) == ("Lucía", "Lucía")          # accents and case folded; the page's own name
+
+
+def test_a_held_name_without_a_page_counts_as_the_first_reads(tmp_path):
+    memory = _first_read_bank(tmp_path, held=["Lucía"])
+    ents, rels, vals = _reread()
+    er.canonical_names(memory, _rev("user: a.", "user: b."), ents, rels, vals)
+    assert ents[0]["name"] == "Lucía"
+
+
+def test_an_alias_of_a_first_read_page_names_it_and_the_rewrite_is_its_own_name(tmp_path):
+    memory = _first_read_bank(tmp_path, ("lucia-perez", "Lucía Pérez", ["Lucía"], [EP]))
+    ents, rels, vals = _reread()
+    er.canonical_names(memory, _rev("user: a.", "user: b."), ents, rels, vals)
+    assert ents[0]["name"] == "Lucía Pérez"
+
+
+def test_two_first_read_entities_sharing_a_bare_form_are_never_guessed_between(tmp_path):
+    memory = _first_read_bank(tmp_path, ("lucia-a", "Lucía", [], [EP]), ("lucia-b", "Lucia (cousin)", [], [EP]))
+    ents, rels, vals = _reread()
+    assert er.canonical_names(memory, _rev("user: a.", "user: b."), ents, rels, vals) == 0
+    assert ents[0]["name"] == "Lucía (sister)" and vals[0]["entity"] == "LUCÍA"
+
+
+def test_a_page_another_conversation_made_is_not_the_first_reads(tmp_path):
+    memory = _first_read_bank(tmp_path, ("lucía", "Lucía", [], ["ep_2026-11-04_001"]))
+    ents, rels, vals = _reread()
+    assert er.canonical_names(memory, _rev("user: a.", "user: b."), ents, rels, vals) == 0
+    assert ents[0]["name"] == "Lucía (sister)"
+
+
+# --------------------------------------------------------------------------- what the person is shown (2026-11-23)
+
+
+def test_a_waiting_episode_is_new_updated_or_removed():
+    assert er.waiting_state({"processed": False}) == "new"
+    assert er.waiting_state({"processed": False, "revised": {"count": 1}}) == "new", "edited, but never read"
+    assert er.waiting_state({"processed": False, "revised": {"count": 2, "consolidated_hash": "h1"}}) == "updated"
+    assert er.waiting_state({"processed": False, "source_deleted_at": "2026-11-23T10:00:00Z",
+                             "revised": {"consolidated_hash": "h1"}}) == "removed"
+    assert er.waiting_state({"processed": True, "revised": {"consolidated_hash": "h1"}}) is None, "read: no marker"
+
+
+def test_the_reader_is_told_which_parts_changed_since_sleep_read_it(tmp_path):
+    """Owner 2026-11-23: an edited note's Reader highlights what changed — offsets into the text it draws."""
+    from api.services import provenance
+
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _episode(memory, "Groceries\nmilk\neggs\nbread", processed=True, processed_by="sleep", content_hash="h1")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep")
+    revised = {"count": 1, "at": "2026-11-23T09:00:00+00:00", "previous_hash": "h1", "consolidated_hash": "h1"}
+    _episode(memory, "Groceries\nmilk\noat milk\nbread\ncoffee", processed=False, content_hash="h2", revised=revised)
+    doc = provenance.episode_document(memory, EP)
+    assert doc.changes.state == "updated" and doc.changes.at == "2026-11-23T09:00:00+00:00"
+    assert [doc.text[s:e].strip() for s, e in doc.changes.changed] == ["oat milk", "coffee"]
+    assert doc.changes.removed == ["eggs"]
+
+    _episode(memory, "A brand new note", processed=False)
+    fresh = provenance.episode_document(memory, EP)
+    assert fresh.changes.state == "new" and fresh.changes.changed == [] and fresh.changes.removed == []
+    _episode(memory, "Read", processed=True, processed_by="sleep")
+    assert provenance.episode_document(memory, EP).changes is None, "a read episode carries no marker"
+
+
+def test_a_grown_transcript_shows_what_is_new_never_what_its_cap_slid_out(tmp_path):
+    from api.services import provenance
+
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _episode(memory, "user: first.\nassistant: one.", processed=True, processed_by="sleep", content_hash="h1",
+             capture_kind="transcript")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep")
+    _episode(memory, "assistant: one.\nuser: second.", processed=False, content_hash="h2", capture_kind="transcript",
+             revised={"count": 1, "consolidated_hash": "h1"})
+    changes = provenance.episode_document(memory, EP).changes
+    assert changes.state == "updated" and changes.removed == []
+    assert len(changes.changed) == 1
+
+
+# --------------------------------------------------------------------------- spans minted on a version Sleep never read
+
+
+def test_a_span_minted_on_an_unread_version_is_placed_from_git(tmp_path):
+    """2026-12-08: a session that grew while Sleep read it is committed unread, so its spans name a version that is not
+    the one Sleep read. Re-anchoring places them from the version git holds under their hash, by the same rule."""
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    read = "user: notes\nthe head turn.\nassistant: ok"
+    _episode(memory, read, processed=True, processed_by="sleep")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep")
+    # The capped session slid: its tail moved, so this version is no prefix of the next and the read one no prefix of it.
+    unread = "user: notes\n[gap]\nuser: we target Linux only.\nassistant: noted"
+    _episode(memory, unread, processed=False)
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "capture")
+    linux = _claim("c1", unread, "we target Linux only")
+    gone = _claim("c2", unread, "noted")
+    body = "user: notes\nthe head turn.\nassistant: ok\nuser: more\n[gap]\nuser: we target Linux only.\nassistant: fine"
+    ep = _episode(memory, body, processed=False)
+    revisions = er.attach(memory, [ep])
+    rev = revisions[EP]
+    assert rev.prior == read
+    assert not er._on_prior(rev, linux.evidence[0])                      # no prefix of the read version
+    assert er.place_older(memory, [linux, gone], revisions) == 1
+    plan = er.reanchor({"alpha": [linux, gone]}, revisions)
+    (ev,) = linux.evidence
+    assert rev.body[ev.start:ev.end] == "we target Linux only" and ev.hash == rev.hash
+    assert plan.reanchored == 1
+    # Its words gone, a span from an unread version stays as it was (it reads `stale`) and never closes its claim.
+    assert gone.evidence[0].hash != rev.hash and "c2" not in plan.revised_out
+
+
+def test_an_older_version_git_does_not_hold_leaves_the_span(tmp_path):
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    _episode(memory, "user: first.", processed=True, processed_by="sleep")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "Sleep")
+    ep = _episode(memory, "user: second.", processed=False)
+    revisions = er.attach(memory, [ep])
+    orphan = _claim("c1", "user: never committed.", "never committed")
+    assert er.place_older(memory, [orphan], revisions) == 0
+    before = list(orphan.evidence)
+    er.reanchor({"alpha": [orphan]}, revisions)
+    assert orphan.evidence == before
+
+
+def test_a_version_with_crlf_lines_reads_as_the_live_body(tmp_path):
+    """2026-12-08: a version git holds is read with the newlines a file read gives, so its spans are on it."""
+    memory = tmp_path / "memory"
+    (memory / "episodes").mkdir(parents=True)
+    path = memory / "episodes" / f"{EP}.md"
+    path.write_bytes(f"---\nid: {EP}\nsource: note\n---\nuser: notes\r\nwe target Linux only.\r\n".encode())
+    live = markdown_parser.parse(path).body
+    claim = _claim("c1", live, "we target Linux only")
+    _git(memory, "init", "-q")
+    _git(memory, "add", "-A")
+    _git(memory, "commit", "-qm", "capture")
+    (ev,) = claim.evidence
+    assert er.minted_versions(memory, EP, {ev.hash: ev.end}) == {ev.hash: live}

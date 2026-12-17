@@ -1,7 +1,6 @@
 import Foundation
+import CicadaUI
 
-/// G191 — the "What made you save this?" panel and its Settings switch. The reason labels themselves come from the
-/// backend (`GET /sources/saved-why/options`), so the words the panel shows are the words the record keeps.
 extension Copy {
     enum SaveWhy {
         static let question = "What made you save this?"
@@ -10,6 +9,14 @@ extension Copy {
         static let wordsLabel = "Your own words about why you saved it"
         /// G191 v7 — VoiceOver's name for the reasons suggested for this link, under the fixed four.
         static let suggestedLabel = "More reasons that might fit this link"
+        /// 2026-12-05 — the taste ladder's row labels, sentence case; the chips never repeat them.
+        static func tasteRow(_ row: SaveWhyTasteRow) -> String {
+            switch row {
+            case .feels: return "Feels"
+            case .feelsLike: return "Feels like"
+            case .ingredients: return "Ingredients"
+            }
+        }
         static let save = "Save"
         /// Esc reaches the panel only once it has been clicked (it never takes the keyboard from the browser), so
         /// the hint names the ways that always work. v3: any number of reasons; leaving keeps them.
@@ -17,9 +24,12 @@ extension Copy {
             // 2026-10-19: a touched panel whose browser saved no new bookmark stays open, and says so.
             if noBookmark { return "No new bookmark was saved, so there's nothing to keep this with." }
             // The star on a page already saved: its answer, filled in.
-            if editing { return "Already saved. Change anything, or click anywhere else to keep it." }
-            if chosen { return "Save, or click anywhere else — your choice is kept." }
-            return pending ? "Pick any that fit while it saves." : "Pick any that fit. Click anywhere else to skip it."
+            // 2026-11-25: a click elsewhere no longer closes the panel at once (it leaves after its bar, or after a
+            // quiet wait once touched), so the words name what is true: leaving keeps the choice, and an untouched
+            // question goes on its own.
+            if editing { return "Already saved. Change anything; leaving keeps it." }
+            if chosen { return "Save, or leave it. Your choice is kept." }
+            return pending ? "Pick any that fit while it saves." : "Pick any that fit. It leaves on its own."
         }
         static let dontAsk = "Don’t ask for this site"
         static func forProject(_ name: String) -> String { "For \(name)" }
@@ -40,25 +50,40 @@ extension Copy {
             browser.map { "Saving in \($0)…" } ?? "Saving your bookmark…"
         }
 
+        // MARK: saves inside a site (G221)
+        static let sitesLabel = "Also ask when I save a post on"
+        static let sitesReads = "Cicada notices the save you click on these sites (a button, or the save in a post's menu), through the Accessibility permission. It reads that control and its post, nothing else on the page."
+        static let sitesNeedAccess = "Needs the Accessibility permission, which you give in System Settings."
+        static let openAccessibility = "Open Accessibility settings"
+
         // MARK: the Sources page → Browsers
         static let switchTitle = "Ask why when I bookmark something"
         static let switchDetail = "When you bookmark a page, a small question grows out of the top of the screen: what made you save it? Pick any reasons and add a few words; they are kept with the bookmark and the time you saved it. Saving a page again asks again. Never after an import or a reorganised bookmark bar."
         /// G191 v3 — what Cicada watches to ask at once, in plain words: window positions only, no permission.
-        static let bubbleLine = "To ask at once, Cicada notices when Chrome shows its bookmark bubble right after you click the star — it looks only at where Chrome’s windows are, never at what they show, and needs no permission."
+        static let bubbleLine = "To ask at once, Cicada notices when Chrome shows its bookmark bubble right after you click the star. It looks only at where Chrome’s windows are, never at what they show, and needs no permission."
         /// Before the switch is on: what turning it on also does (consent, named).
         static func willWatch(_ names: [String]) -> String {
             "Turning this on also watches your bookmarks in \(list(names))."
         }
         /// On, and watching: the seed sentence, so the person knows the next bookmark is the first one asked about.
         static func watching(_ names: [String]) -> String {
-            "Watching \(list(names)). Your next bookmark will ask — the ones you already have never do."
+            "Watching \(list(names)). Your next bookmark will ask. The ones you already have never do."
         }
         static func needsFullDiskAccess(_ name: String) -> String {
             "\(name) keeps its bookmarks in a folder macOS protects. Allow Cicada under Privacy & Security → Full Disk Access, then check again."
         }
         static let openFullDiskAccess = "Open Full Disk Access"
+        // G245 (plan 7.1 item 8) — the state of each piece, one quiet line on a browser's page.
+        static func askingHere(_ name: String) -> String { "Asks why when you bookmark in \(name)." }
+        static let askWhyOff = "Ask why is off: bookmarks are saved without a question."
+        static func askWhyNotWatched(_ name: String) -> String {
+            "Ask why is on, but \(name)'s bookmarks aren't watched, so nothing is asked here."
+        }
+        static func otherProfile(_ name: String) -> String {
+            "\(name) is using another profile; only its Default profile is read."
+        }
         static let checkAgain = "Check again"
-        static let nothingWatched = "No browser on this Mac is watched, so nothing will ask. Turn one on above."
+        static let nothingWatched = "No browser on this Mac is watched, so nothing will ask."
         static func leftOff(_ names: [String]) -> String {
             "\(list(names)) \(names.count == 1 ? "is" : "are") off, so \(names.count == 1 ? "its" : "their") bookmarks won't ask."
         }
@@ -78,10 +103,7 @@ extension Copy {
         }
         static let unmuteAll = "Ask about every site again"
     }
-}
 
-// MARK: - G191 v3: the bookmark history and the bookmark's page
-extension Copy {
     enum Bookmarks {
         static let menuItem = "Bookmarks…"
         static let searchPrompt = "Search bookmarks and why you saved them"
@@ -118,6 +140,17 @@ extension Copy {
         }
         static let saved = "Saved"
         static let editFailed = "Your change wasn't saved."
+        /// 2026-11-23 — an answer the backend cannot take yet (Sleep is writing, or the backend is away): kept on this
+        /// Mac and sent on its own.
+        static let held = "Kept, it saves as soon as Sleep finishes"
+        static let heldLine = "Waiting for Sleep to finish · saves on its own"
+        /// The card's word for a held answer, and for a wording an edit replaced (2026-11-23).
+        static let heldNote = "Waiting for Sleep"
+        static let replacedNote = "Before an edit"
+        static func replacedLine(_ date: Date?) -> String {
+            guard let date else { return "What it said before an edit." }
+            return "What it said from \(date.formatted(.dateTime.day().month(.abbreviated).hour().minute())) until an edit."
+        }
 
         // G191 v4 — a bookmark that left the browser: Cicada keeps it and says so.
         /// "No longer in Chrome since Oct 15" — one browser; several are named together, newest day first.
@@ -166,21 +199,5 @@ extension Copy {
         static func removeAllCopies(_ n: Int) -> String { "Remove all \(UsageFormat.count(n)) copies" }
         static let chromeMobileOnly = "Removed in Cicada. Chrome keeps it under Mobile bookmarks, which other apps can’t change."
         static let removeFailed = "The bookmark wasn't removed."
-    }
-}
-
-// MARK: - The menu-bar badge (2026-10-14)
-extension Copy {
-    /// What the bookworm's badge counts, in words: the inbox's questions (owner 2026-10-14 read "99" as a
-    /// consolidation count). The header line, the inbox line and the status item's tooltip all say it.
-    static func questionsWaiting(_ n: Int) -> String {
-        "\(UsageFormat.count(n)) question\(n == 1 ? "" : "s") waiting"
-    }
-    /// The menu-bar badge's words (owner 2026-10-19): "3 conversations waiting for Sleep".
-    static func waitingForSleep(_ n: Int) -> String {
-        "\(UsageFormat.count(n)) conversation\(n == 1 ? "" : "s") waiting for Sleep"
-    }
-    static func menuBarInboxLine(_ n: Int) -> String {
-        n == 0 ? "No questions waiting" : questionsWaiting(n)
     }
 }

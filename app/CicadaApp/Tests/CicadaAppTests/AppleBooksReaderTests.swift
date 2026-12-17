@@ -5,6 +5,7 @@ import SQLite3
 import UniformTypeIdentifiers
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G39 — the Apple Books reader: the two stores found by prefix, copied with their WAL and read read-only, only the
 /// whitelisted columns, highlights only (never a bookmark or the reading position), deleted ones dropped, and only the
@@ -269,7 +270,8 @@ final class AppleBooksReaderTests: XCTestCase {
 
     func testReadingIsItsOwnSectionWithAppleBooksGoodreadsAndBookScans() {
         let entries = SourceCatalog.fixed.filter { $0.group == .reading }
-        XCTAssertEqual(entries.map(\.id), [AppleBooksReader.channel, "goodreads", "book-scan"])
+        // 2026-11-08: the person's own Google Books key sits second, an optional catalogue.
+        XCTAssertEqual(entries.map(\.id), [AppleBooksReader.channel, GoogleBooksKeyModel.id, "goodreads", "book-scan"])
         XCTAssertEqual(SourceCategory.reading.title, "Reading")
         XCTAssertNotNil(SourceCatalog.exportHow("goodreads"))
         XCTAssertEqual(SourceKind.order.firstIndex(of: .reading).map { $0 + 1 }, SourceKind.order.firstIndex(of: .import))

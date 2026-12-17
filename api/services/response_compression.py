@@ -26,6 +26,8 @@ from starlette.datastructures import Headers
 from starlette.middleware.gzip import GZipResponder
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from api.services import off_loop
+
 #: zlib level 1: ~11x on the owner-scale `/graph` in ~20 ms.
 COMPRESS_LEVEL = 1
 #: Below this a response is sent as it is (a header costs more than it saves).
@@ -58,16 +60,21 @@ def is_remote(scope: Scope) -> bool:
     headers = Headers(scope=scope)
     if any(name in headers for name in _FORWARDING_HEADERS):
         return True
-    authorization = headers.get("authorization", "")
-    if authorization[:7].lower() == "bearer ":
+    from api.services import auth
+
+    token = auth.bearer_token(headers.get("authorization"))
+    if token:
         from api.services import device_tokens
 
-        return device_tokens.looks_like(authorization[7:].strip())
+        return device_tokens.looks_like(token)
     return False
 
 
 class _Responder(GZipResponder):
-    """Starlette's responder, also passing through a body that is compressed already."""
+    """Starlette's responder, also passing through a body that is compressed already, and compressing a big one in a
+    thread (`off_loop`, 2026-12-07): zlib works without the interpreter lock, so the loop serves others meanwhile."""
+
+    _ready: bytes | None = None
 
     async def send_with_compression(self, message: Message) -> None:
         if message["type"] == "http.response.start":
@@ -75,7 +82,16 @@ class _Responder(GZipResponder):
             if Headers(raw=message["headers"]).get("content-type", "").startswith(_ALREADY_COMPRESSED):
                 self.content_type_is_excluded = True
             return
+        if (message["type"] == "http.response.body" and not self.started and not self.content_encoding_set
+                and not self.content_type_is_excluded and not message.get("more_body", False)
+                and len(message.get("body", b"")) >= off_loop.BIG_BODY_BYTES):
+            # Starlette's own compression of the whole body, done ahead in a thread; `apply_compression` hands it over.
+            self._ready = await off_loop.run(GZipResponder.apply_compression, self, message["body"], more_body=False)
         await super().send_with_compression(message)
+
+    def apply_compression(self, body: bytes, *, more_body: bool) -> bytes:
+        ready, self._ready = self._ready, None
+        return ready if ready is not None else super().apply_compression(body, more_body=more_body)
 
 
 class RemoteGZipMiddleware:

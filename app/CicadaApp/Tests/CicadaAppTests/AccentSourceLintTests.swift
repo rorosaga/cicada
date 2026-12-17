@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-4 / DR-5 — one accent, and it is the Mac's. A second accent literal is how the app ended
 /// up with two (problem P2): a view that spells indigo, or reads the system accent itself,

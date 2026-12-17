@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -19,11 +20,22 @@ transcript_exists = session_stats.default_transcript_exists
 # The binary name is a FIXED LITERAL. Never read from settings, env, or a
 # request body: it is the head of an argv list the app executes.
 CLAUDE_BINARY = "claude"
+#: G253: Codex resumes a session by id the same way (`codex resume <SESSION_ID>`). A fixed literal too.
+CODEX_BINARY = "codex"
 
 # Conservative cwd charset. A path that fails this is dropped rather than
 # sanitised, because it is about to be interpolated into AppleScript source
 # on the app side.
 CWD_SAFE_RE = re.compile(r"^[A-Za-z0-9/_.~-]+$")
+#: G187: on Windows a recorded folder is a drive path (``C:\\Users\\x\\code``). The same charset plus the drive's
+#: colon and backslash, neither of which cmd or PowerShell reads as anything but a path; only on Windows.
+CWD_SAFE_WINDOWS_RE = re.compile(r"^[A-Za-z]:[\\/][A-Za-z0-9\\/_.~-]*$")
+
+
+def _safe_cwd(project_dir: str) -> bool:
+    if os.name == "nt" and CWD_SAFE_WINDOWS_RE.match(project_dir):
+        return True
+    return (project_dir.startswith("/") or project_dir.startswith("~")) and bool(CWD_SAFE_RE.match(project_dir))
 
 
 @router.post("/conversations/upload", response_model=ConversationUploadResponse)
@@ -95,7 +107,7 @@ async def recent_conversations(
     extra = f"limit={limit}|harness={harness or ''}|origin={origin or ''}"
     if q:
         extra += f"|q={q}"
-    etag = sync_service.etag_for(settings.memory_path, "episodes", "entities", extra=extra)
+    etag = await sync_service.etag_for_async(settings.memory_path, "episodes", "entities", extra=extra)
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
 
@@ -132,7 +144,7 @@ async def get_conversation(
     """
     conversation_id = (conversation_id or "").strip()
 
-    etag = sync_service.etag_for(
+    etag = await sync_service.etag_for_async(
         settings.memory_path, "episodes", "entities", extra=f"id={conversation_id}"
     )
     if (early := sync_service.conditional(request, response, etag)) is not None:
@@ -183,13 +195,13 @@ async def resume_conversation(
         raise HTTPException(409, {"reason": "transcript_gone"})
 
     cwd = None
-    if (
-        project_dir
-        and (project_dir.startswith("/") or project_dir.startswith("~"))
-        and CWD_SAFE_RE.match(project_dir)
-    ):
+    if project_dir and _safe_cwd(project_dir):
         cwd = project_dir
 
+    if str(convo.get("harness") or "") == "codex":
+        # G253: a Codex session resumes with its own CLI, in the folder it ran in.
+        return ResumeDescriptor(mode="terminal", argv=[CODEX_BINARY, "resume", conversation_id], cwd=cwd,
+                                display_command=f"{CODEX_BINARY} resume {conversation_id}")
     return ResumeDescriptor(
         mode="terminal",
         argv=[CLAUDE_BINARY, "--resume", conversation_id],
@@ -362,7 +374,7 @@ def parse_anthropic_memories(data: list) -> list[dict]:
         conv_memory = entry.get("conversations_memory", "")
         if conv_memory.strip():
             episodes.append({
-                "title": "Claude Memory — Conversation Context",
+                "title": "Claude Memory: Conversation Context",
                 "source": "claude_memory",
                 "messages": [{"role": "system", "text": conv_memory, "timestamp": entry_ts}],
                 "timestamp": entry_ts,
@@ -375,7 +387,7 @@ def parse_anthropic_memories(data: list) -> list[dict]:
             for project_id, memory_text in project_memories.items():
                 if memory_text and memory_text.strip():
                     episodes.append({
-                        "title": f"Claude Memory — Project {project_id[:8]}",
+                        "title": f"Claude Memory: Project {project_id[:8]}",
                         "source": "claude_memory",
                         "messages": [{"role": "system", "text": memory_text, "timestamp": entry_ts}],
                         "timestamp": entry_ts,
@@ -392,7 +404,7 @@ def parse_anthropic_memories(data: list) -> list[dict]:
                 continue
             file_ts = _export_entry_timestamp(memory_file) or entry_ts
             episodes.append({
-                "title": f"Claude Memory — {path}",
+                "title": f"Claude Memory: {path}",
                 "source": "claude_memory",
                 "source_id": f"claude-memory:{account}:{path}",
                 "source_updated_at": memory_file.get("updated_at"),
@@ -491,7 +503,7 @@ def parse_anthropic_projects(data: list) -> list[dict]:
         content = "\n\n".join(content_parts)
 
         episode = {
-            "title": f"Claude Project — {name}",
+            "title": f"Claude Project: {name}",
             "source": "claude_project",
             "messages": [{"role": "system", "text": content, "timestamp": project.get("created_at")}],
             "timestamp": project.get("created_at"),

@@ -177,7 +177,7 @@ def test_a_wall_is_a_miss_and_never_retried_with_other_headers(tmp_path):
     (b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>", "image/png"),   # SVG behind a raster header
     (b"<html>not an image</html>", "image/png"),
     (b"\x89PNG\r\n\x1a\n" + b"\x00" * (media_preview.MAX_BYTES + 10), "image/png"),   # over the rail's bound
-])
+], ids=["svg-as-png", "html", "over-the-bound"])   # short ids: pytest puts the id in an env var, 32,767 chars on Windows
 def test_only_a_raster_within_the_bound_is_kept(tmp_path, body, ctype):
     memory = tmp_path / "bank"
     page(memory, "a-link", {"url": "https://example.com/a", "thumbnail": "https://cdn.example.com/a.png"})

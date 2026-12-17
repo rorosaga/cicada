@@ -103,8 +103,8 @@ def test_a_reply_lands_after_its_own_prompt_when_a_follow_up_was_queued(bank):
 def test_turns_are_cleaned_like_a_transcript_turn(bank):
     secret = "sk-ant-api03-" + "A" * 40
     _cursor(bank, "user", _words(FIRST_USER_CAP_CHARS + 500), "gen-1")
-    _cursor(bank, "assistant", f"Use this:\n```python\nprint('{secret}')\n```\nThen {secret} again. " + _words(5000), "gen-1")
-    _cursor(bank, "user", _words(5000), "gen-2")
+    _cursor(bank, "assistant", f"Use this:\n```python\nprint('{secret}')\n```\nThen {secret} again. " + _words(TURN_CAP_CHARS + 3000), "gen-1")
+    _cursor(bank, "user", _words(TURN_CAP_CHARS + 3000), "gen-2")
     path, ep = _one(bank)
     first, reply, later = ep.frontmatter[turns.STATE_KEY]
     assert secret not in path.read_text() and "[code omitted]" in ep.body

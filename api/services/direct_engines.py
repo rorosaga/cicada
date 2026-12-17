@@ -4,7 +4,10 @@ The owner, 2026-11-04: "have all official sdk's integrated where possible." A ke
 served by that provider's own SDK; every other key stays on litellm (``providers.resolve_llm_fn``'s ``_call``). Adding a
 provider is one row here and one module that keeps this contract; nothing in ``providers`` or the stages changes:
 
-    complete(*, messages, model, stage, want_json, timeout, scope, effort, max_tokens, web_search) -> response
+    complete(*, messages, model, stage, want_json, timeout, scope, effort, max_tokens, web_search, schema) -> response
+
+``schema`` is the answer's JSON schema when the caller stated a shape the API is told (``engine_schemas
+.API_SCHEMA_BY_SHAPE``), else ``None``; a provider that cannot take it on a model answers JSON as asked in words.
 
 ``response`` wears an OpenAI response's clothes both ways (``resp.choices[0]`` and ``resp["choices"][0]``), with
 ``usage`` gross (the cache counts a breakdown of it), the served ``model`` and ``_hidden_params.response_cost``.

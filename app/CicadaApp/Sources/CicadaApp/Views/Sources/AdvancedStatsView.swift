@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// A tile's content, pure so the "counts only" rule is unit-tested.
 struct StatTileSpec: Equatable {
@@ -174,7 +175,7 @@ struct AdvancedStatsView: View {
                                  footnote: cx["plan_type"]?.value.map { "plan: \($0.text)" })
                     }
                 }
-                Text("No rate-limit figures are shown for Claude: there is no compliant local source. Cicada reports the throttle events it observed instead.")
+                Text("No rate-limit figures are shown for Claude. There is no compliant local source, so Cicada reports the throttle events it observed instead.")
                     .font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textTertiary)
             }
         }

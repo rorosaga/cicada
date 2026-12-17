@@ -21,7 +21,7 @@ struct CicadaRuntime: Equatable, Sendable {
     static let portDefaultsKey = "cicada.port"
     static let distributionInfoKey = "CicadaDistribution"
     /// The launchers `LauncherInstaller` writes into `binDir`, one per entry point under `backend/bin`.
-    static let launcherNames = ["cicada-backend", "cicada-mcp", "cicada-hook", "cicada-python", "cicada"]
+    static let launcherNames = ["cicada-backend", "cicada-mcp", "cicada-hook", "cicada-python", "cicada", "cicada-agent-browser"]
 
     let distribution: Distribution
     /// The `.app` this process runs from, standardized.
@@ -72,10 +72,25 @@ struct CicadaRuntime: Equatable, Sendable {
         isRelease ? [launcher("cicada-hook"), "registry"] : [pythonPath, root + "/api/hooks/registry.py"]
     }
 
+    /// ROR-162 — the launcher of the browser kept only for agents (`api/hooks/agent_browser.py`): the person's click
+    /// runs it, never the backend. A URL after it opens that page in it.
+    var agentBrowserArgv: [String] {
+        isRelease ? [launcher("cicada-agent-browser")] : [pythonPath, root + "/api/hooks/agent_browser.py"]
+    }
+
     /// User-level Cursor startup adapter; independent of capture/engine selection.
     var cursorRegistryArgv: [String] {
         isRelease ? [launcher("cicada-hook"), "cursor_registry"] : [pythonPath, root + "/api/hooks/cursor_registry.py"]
     }
+
+    /// Antigravity's one-plugin builder (`antigravity_plugin.py`, G248); two elements in both shapes, so the verb is `argv[2]`.
+    var antigravityPluginArgv: [String] {
+        isRelease ? [launcher("cicada-hook"), "antigravity_plugin"] : [pythonPath, root + "/api/hooks/antigravity_plugin.py"]
+    }
+
+    /// The two files the plugin copies in, as `antigravity_integration.install_step` names them (the repo is `root`).
+    var antigravitySkillPath: String { root + "/SKILL.md" }
+    var antigravityLogoPath: String { root + "/plugins/cicada/.claude-plugin/icon.png" }
 
     var cursorHookCommand: String {
         func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
@@ -151,7 +166,20 @@ struct CicadaRuntime: Equatable, Sendable {
             bundlePath: bundlePath, stampedRepoRoot: infoValue("CicadaRepoRoot") as? String,
             homeDirectory: homeDirectory, pathExists: fileExists)
         return CicadaRuntime(distribution: .developer, bundlePath: bundle, codeRoot: code, cicadaHome: home, port: port,
-                             memoryRootDefault: code.appendingPathComponent("memory").path)
+                             memoryRootDefault: developerMemoryDefault(
+                                codeRoot: code, homeDirectory: homeDirectory, fileExists: fileExists,
+                                envFile: try? String(contentsOf: code.appendingPathComponent("api/.env"), encoding: .utf8)))
+    }
+
+    /// G278: where a source install's memory is: what install.sh wrote into `api/.env`, else a memory that is already in
+    /// the checkout (a git repository of its own), else `~/cicada/memory` like everyone's. Never a new folder inside the
+    /// checkout: one forced add would publish it and one deep clean would delete it.
+    static func developerMemoryDefault(codeRoot: URL, homeDirectory: URL, fileExists: (String) -> Bool,
+                                       envFile: String?) -> String {
+        if let named = BackendAgentPolicy.envFileMemoryPath(envFile, home: homeDirectory.path) { return named }
+        let inside = codeRoot.appendingPathComponent("memory")
+        return fileExists(inside.appendingPathComponent(".git").path)
+            ? inside.path : homeDirectory.appendingPathComponent("cicada/memory").path
     }
 
     /// `CICADA_PORT` (1–65535), else the `cicada.port` default, else 8000 — the same order the launchers and

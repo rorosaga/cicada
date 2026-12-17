@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Projects v3 (decisions 9, 10 and 17, owner 2026-10-28) — the page with no folds: the pulse, the open capped
 /// sections and their "All N", Pages in this project. DR-59: sentence case, plain verbs, no "!";
@@ -58,8 +59,9 @@ extension Copy {
         static let notPartOfIt = "Not part of it"
         static let notPartOfItHelp = "Leave this page out of the project. Nothing about it is deleted, and Cicada won't add it back."
         static let youTiedIt = "You tied it"
-        static func agentTiedIt(_ by: String) -> String { "\(OriginIconography.label(for: by)) tied it" }
-        static func suggestedBy(_ by: String) -> String { "Suggested by \(OriginIconography.label(for: by))" }
+        /// Ruling 106: the agent by name, "An unknown agent" when the record names none.
+        static func agentTiedIt(_ by: String?) -> String { "\(AgentName.cap(AgentName.name(harness: by))) tied it" }
+        static func suggestedBy(_ by: String?) -> String { "Suggested by \(AgentName.name(harness: by))" }
         static let takeIt = "Add"
         static let takeItHelp = "Make it part of this project"
         static func pagesLine(_ counts: [String: Int]) -> String {
@@ -70,7 +72,7 @@ extension Copy {
                 return "\(UsageFormat.count(n)) \(words)"
             }.joined(separator: " · ")
         }
-        static let pagesHelp = "A page is part of a project when something you said ties them, or when you add it here — never because a name happens to come up."
+        static let pagesHelp = "A page is part of a project when something you said ties them, or when you add it here, never because a name happens to come up."
         static let addPageTitle = "Add a page to this project"
     }
 }

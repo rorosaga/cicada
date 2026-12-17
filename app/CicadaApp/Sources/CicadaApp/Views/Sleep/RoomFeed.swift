@@ -166,7 +166,7 @@ struct RoomDropDelegate: DropDelegate {
     let mood: BookwormState
     let onDrop: @MainActor ([URL]) -> Void
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: PageDrop.types) }
 
     func dropEntered(info: DropInfo) {
         intake.claimDrop(.sleepRoom)
@@ -188,7 +188,12 @@ struct RoomDropDelegate: DropDelegate {
     /// status between the drop and its line.
     func performDrop(info: DropInfo) -> Bool {
         intake.releaseDrop(.sleepRoom)
-        IntakeDrop.load(info.itemProviders(for: [.fileURL])) { urls in onDrop(urls) }
+        // Files are the room's own to feed; a link, words or a picture's bytes go up to the window's drop card.
+        let intake = intake, onDrop = onDrop
+        DropLoader.load(info.itemProviders(for: PageDrop.types)) { loaded in
+            onDrop(loaded.files)
+            PageDrop.handOver(DropLoader.Loaded(files: [], items: loaded.items), intake: intake)
+        }
         return true
     }
 }

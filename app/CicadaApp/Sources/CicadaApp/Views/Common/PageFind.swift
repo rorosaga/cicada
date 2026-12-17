@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// DR-46 — a page's in-page find, opened with ⌘F or the eyebrow's magnifier (§10: Clusters and the Feed). While the
 /// row is closed the PAGE publishes ⌘F (`publishesPageFind`) and opens it; once open the field publishes its own and

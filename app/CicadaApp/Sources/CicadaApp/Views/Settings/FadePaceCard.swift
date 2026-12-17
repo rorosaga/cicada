@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G147 — Settings → Privacy & data's "How things fade": what Cicada suggests from your own
 /// "Still tracking…?" answers, and the pace you chose per kind of page. Agent proposes, person

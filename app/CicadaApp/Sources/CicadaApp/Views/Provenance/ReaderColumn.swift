@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// The Reader (G118 slice 2, design §4.4): a conversation, or a page's stored
 /// text, opened beside whatever is on screen and scrolled to the sentence a
@@ -61,29 +62,12 @@ struct ReaderColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ReaderColumnHeader(
-                canGoBack: router.canGoBack,
-                onBack: { router.back() },
-                page: loadedDoc.flatMap { $0.isPage ? $0 : nil },
-                site: loadedDoc.flatMap(ReaderHeader.siteMark),
-                markOrigin: ReaderHeader.markOrigin(harness: loadedDoc?.harness ?? router.current?.knownHarness,
-                                                    origin: loadedDoc?.origin),
-                episode: loadedDoc?.episode ?? router.current?.episode ?? "",
-                title: title,
-                meta: meta,
-                canResume: conversationId.map { conversations.canResume($0) } ?? false,
-                agent: loadedDoc.flatMap { EvidenceSpeaker.agentName(harness: $0.harness, origin: $0.origin) },
-                onResume: {
-                    // `POST /conversations/{id}/resume` only ever checks `isfile()`.
-                    guard let id = conversationId else { return }
-                    Task { await act(await conversations.resume(id)) }
-                },
-                // A pointer path: the host's drawer animation plays (DR-61).
-                onClose: { router.close() },
-                untie: router.current?.fromProject.map { project in
-                    { untieFromProject(project) }
-                })
-            content
+            if let target = router.current, let thread = target.thread {
+                // A chat's waiting messages, one conversation over its sittings.
+                ChatThreadColumn(thread: thread, title: target.knownTitle ?? "")
+            } else {
+                document
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(CicadaTheme.bgPane)
@@ -96,12 +80,40 @@ struct ReaderColumn: View {
         .onExitCommand { Instant.run { router.close() } }
         // DR-68 — in a chat: ↑ / ↓ a message, the page keys five, ⌘↑ / Home to the start, ⌘↓ / End to the newest.
         .onKeyPress(keys: [.upArrow, .downArrow, .pageUp, .pageDown, .home, .end]) { press in
-            spansState.key(press)
+            router.current?.thread == nil ? spansState.key(press) : .ignored
         }
         .environment(\.revealedNumbers, revealed)
         .task(id: router.current) { await load() }
         .task(id: loadedDoc?.noteId) { await loadNote() }
         .onAppear { DeviceDirectory.shared.ensureLoaded() }
+    }
+
+    /// One document: its header, then its words.
+    @ViewBuilder
+    private var document: some View {
+        ReaderColumnHeader(
+            canGoBack: router.canGoBack,
+            onBack: { router.back() },
+            page: loadedDoc.flatMap { $0.isPage ? $0 : nil },
+            site: loadedDoc.flatMap(ReaderHeader.siteMark),
+            markOrigin: ReaderHeader.markOrigin(harness: loadedDoc?.harness ?? router.current?.knownHarness,
+                                                origin: loadedDoc?.origin, recorder: loadedDoc?.meeting?.recorder),
+            episode: loadedDoc?.episode ?? router.current?.episode ?? "",
+            title: title,
+            meta: meta,
+            canResume: conversationId.map { conversations.canResume($0) } ?? false,
+            agent: loadedDoc.flatMap { EvidenceSpeaker.agentName(harness: $0.harness, origin: $0.origin) },
+            onResume: {
+                // `POST /conversations/{id}/resume` only ever checks `isfile()`.
+                guard let id = conversationId else { return }
+                Task { await act(await conversations.resume(id)) }
+            },
+            // A pointer path: the host's drawer animation plays (DR-61).
+            onClose: { router.close() },
+            untie: router.current?.fromProject.map { project in
+                { untieFromProject(project) }
+            })
+        content
     }
 
     // MARK: Loading
@@ -118,6 +130,8 @@ struct ReaderColumn: View {
 
     private func load() async {
         guard let target = router.current else { return }
+        // A chat thread reads its own sittings (`ChatThreadColumn`).
+        guard target.thread == nil else { return }
         phase = .loading
         note = nil
         spansState.reset()
@@ -135,7 +149,7 @@ struct ReaderColumn: View {
             // Proposed ruling 55: the document keeps its token (every offset points into it); only the drawing shows the
             // digits, from memory, for this document.
             let tokens = NumberTokens.ids(in: doc.text)
-            if !tokens.isEmpty, let answer = await APIClient.shared.revealNumbers(tokens),
+            if let answer = await NumberTokens.reveal(tokens),
                !Task.isCancelled, router.current == target {
                 revealed = answer.numbers
             }
@@ -162,6 +176,8 @@ struct ReaderColumn: View {
     }
 
     private var title: String {
+        // G249 — a saved post's header names what it is ("LinkedIn post"); its words are the card's.
+        if let post = loadedDoc?.post { return PostPlatform.of(post.platform).headerTitle }
         let known = loadedDoc.map(ReaderHeader.title) ?? router.current?.knownTitle ?? ""
         return known.isEmpty ? Copy.Provenance.untitled : known
     }
@@ -208,10 +224,33 @@ struct ReaderColumn: View {
             .padding(.top, CicadaTheme.scaled(4))
     }
 
+    @ViewBuilder
     private func document(_ doc: EpisodeText, scalars: ScalarText, target: ReaderTarget) -> some View {
         let presentation = jump.map {
             ReaderPresentation.citation($0, truncated: doc.truncated, textCount: scalars.count)
         } ?? ReaderPresentation.resolve(target: target, doc: doc, textCount: scalars.count)
+        // G249 — a saved post reads as the post it is, unless a cited sentence is what the Reader was opened to show:
+        // then the stored words, with the sentence washed (DR-31), as before.
+        if let post = doc.post, presentation.focus == nil {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    PostCard(post: post, unsavedAt: doc.unsavedAt, inset: Self.inset)
+                        .padding(.top, CicadaTheme.scaled(4))
+                    if let citations {
+                        notedList(citations, doc: doc, currentRange: nil)
+                            .padding(.horizontal, CicadaTheme.scaled(Self.inset))
+                            .padding(.top, CicadaTheme.scaled(32))
+                    }
+                }
+                .padding(.bottom, CicadaTheme.scaled(40))
+            }
+        } else {
+            textDocument(doc, scalars: scalars, target: target, presentation: presentation)
+        }
+    }
+
+    private func textDocument(_ doc: EpisodeText, scalars: ScalarText, target: ReaderTarget,
+                              presentation: ReaderPresentation) -> some View {
         let rows = citations?.citations ?? []
         let stops = ReaderNavigator.stops(rows, subjectId: target.subjectId)
         let position = ReaderNavigator.position(of: presentation.focus, in: stops)
@@ -393,7 +432,7 @@ struct ReaderColumnHeader: View {
             mark
                 .padding(.top, CicadaTheme.scaled(2))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                PageLineText(title)
                     .font(CicadaTheme.displayFont(size: 20))
                     .tracking(CicadaTheme.displayTracking(size: 20))
                     .foregroundStyle(CicadaTheme.textPrimary)
@@ -587,6 +626,7 @@ private struct ReaderNotedRow: View {
     let onShowOnGraph: () -> Void
 
     @Environment(\.revealedNumbers) private var numbers
+    @Environment(Store.self) private var store: Store?
     @State private var hovering = false
 
     var body: some View {
@@ -595,7 +635,7 @@ private struct ReaderNotedRow: View {
         HStack(alignment: .top, spacing: CicadaTheme.spacingSM) {
             Button { onJump(.event) } label: {
                 VStack(alignment: .leading, spacing: RowMetrics.twoLineGap) {
-                    Text(renderWikilinks(row.text.isEmpty ? name : NumberTokens.shown(row.text, numbers)))
+                    Text(renderWikilinks(row.text.isEmpty ? name : NumberTokens.shown(row.text, numbers), links: store.links))
                         .font(CicadaTheme.bodyFont)
                         .foregroundStyle(CicadaTheme.textPrimary)
                         .strikethrough(!row.current)
@@ -656,13 +696,36 @@ struct ReaderBannerView: View {
             Image(systemName: icon)
                 .font(CicadaTheme.icon(.inline))
                 .accessibilityHidden(true)
-            Text(text)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(3)) {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+                // Owner 2026-11-23: what an edit took out, said in its own words — struck through, never coloured.
+                ForEach(Array(removedShown.enumerated()), id: \.offset) { _, words in
+                    Text(words)
+                        .strikethrough()
+                        .foregroundStyle(CicadaTheme.textTertiary)
+                        .lineLimit(2)
+                        .accessibilityLabel(Copy.Provenance.takenOut(words))
+                }
+                if removedMore > 0 {
+                    Text(Copy.Provenance.moreTakenOut(removedMore))
+                        .foregroundStyle(CicadaTheme.textTertiary)
+                }
+            }
         }
         .font(CicadaTheme.metaFont)
         .foregroundStyle(CicadaTheme.textSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// At most three of the stretches an edit took out; the rest are counted.
+    static let removedShownLimit = 3
+    private var removed: [String] {
+        if case .updated(_, let removed) = banner { return removed }
+        return []
+    }
+    private var removedShown: [String] { Array(removed.prefix(Self.removedShownLimit)) }
+    private var removedMore: Int { max(removed.count - Self.removedShownLimit, 0) }
 
     private var text: String {
         switch banner {
@@ -670,6 +733,8 @@ struct ReaderBannerView: View {
         case .grown: Copy.Provenance.grown
         case .derived: Copy.Provenance.derived
         case .truncated: Copy.Provenance.truncated
+        case .updated(let parts, let removed): Copy.Provenance.updated(parts: parts, removed: removed.count)
+        case .deletedAtSource: Copy.Provenance.deletedAtSource
         }
     }
 
@@ -679,6 +744,8 @@ struct ReaderBannerView: View {
         case .grown: "arrow.down.to.line"
         case .derived: "text.magnifyingglass"
         case .truncated: "scissors"
+        case .updated: "pencil.line"
+        case .deletedAtSource: "trash"
         }
     }
 }
@@ -691,6 +758,8 @@ struct ReaderBannerView: View {
 /// the window's edge — which is what the retired `.inspector` did. Pointer paths animate on the
 /// drawer curve; Esc arrives inside `Instant.run` and does not (DR-60, DR-61).
 struct ShellReaderHost<Page: View, Reader: View>: View {
+    /// The page's name for the Reader's dragged width (`PanelWidths`, "<panel>.reader"), owner 2026-11-30.
+    let panel: String
     let showsReader: Bool
     let navWidth: CGFloat
     @ViewBuilder var page: () -> Page
@@ -700,9 +769,11 @@ struct ShellReaderHost<Page: View, Reader: View>: View {
 
     var body: some View {
         GeometryReader { geo in
+            let key = panel + ".reader"
             let plan = ColumnLayout.plan(contentWidth: geo.size.width, navWidth: navWidth,
                                          scale: CGFloat(CicadaTheme.uiScale), hasList: false,
-                                         hasDetail: true, hasTrailing: showsReader)
+                                         hasDetail: true, hasTrailing: showsReader,
+                                         trailingWidth: PanelWidths.shared.width(key))
             HStack(spacing: 0) {
                 page()
                     .frame(width: plan.detail, height: geo.size.height, alignment: .topLeading)
@@ -710,6 +781,12 @@ struct ShellReaderHost<Page: View, Reader: View>: View {
                 if showsReader {
                     reader()
                         .frame(width: plan.trailing, height: geo.size.height)
+                        .overlay(alignment: .leading) {
+                            if let range = plan.trailingRange {
+                                ColumnResizeHandle(panel: key, width: plan.trailing, range: range, side: .trailing)
+                                    .offset(x: -ColumnResizeHandle.hitWidth / 2)
+                            }
+                        }
                         .transition(CicadaMotion.readerTransition(reduceMotion: reduceMotion))
                 }
             }

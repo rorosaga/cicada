@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import CicadaUI
 
 /// G182 phase 5 — what a downloaded update must prove before anything on disk changes: its size, its SHA-256 and an
 /// Ed25519 signature over its exact bytes, made with the release key whose public half `bundle.sh` stamped into this

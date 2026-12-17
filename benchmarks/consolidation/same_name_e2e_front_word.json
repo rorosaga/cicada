@@ -1,0 +1,115 @@
+{
+ "about": "Invented. A relative written with a word in front of a name a colleague from a class already bears (Stage 1 writes \"Aunt Hilda\", not \"Hilda (aunt)\"): two people named Hilda, no page titled with the word.",
+ "owner": "Mira Kolar",
+ "conversations": [
+  {
+   "id": "k01",
+   "phase": 1,
+   "day": -50,
+   "title": "Pottery bowl",
+   "turns": [
+    "Hilda from my pottery class glazed her first bowl today, she is a retired nurse who joined the class in September.",
+    "Nice start for her.",
+    "Yes, it came out a deep blue, and she wants to make a whole set."
+   ]
+  },
+  {
+   "id": "k02",
+   "phase": 1,
+   "day": -46,
+   "title": "Christmas market",
+   "turns": [
+    "Hilda from pottery brought plums to class and says she wants to sell her bowls at the Christmas market.",
+    "That sounds ambitious.",
+    "She has already booked a stall for the second weekend of December."
+   ]
+  },
+  {
+   "id": "k03",
+   "phase": 2,
+   "day": -20,
+   "title": "Birthday lunch",
+   "turns": [
+    "My aunt Hilda finally met Hilda from my pottery class at my birthday lunch. My aunt Hilda keeps goats in Salzburg and Hilda from pottery brought a glazed bowl for the table.",
+    "Did they get along?",
+    "They did, my aunt Hilda promised Hilda from pottery a round of her goat cheese for the market stall."
+   ]
+  },
+  {
+   "id": "k04",
+   "phase": 2,
+   "day": -17,
+   "title": "Goat cheese",
+   "turns": [
+    "My aunt Hilda sent me her goat cheese recipe after the lunch, I am trying it on Sunday.",
+    "What makes it special?",
+    "She ages it in a cave near Salzburg, and she says my aunt's trick is a spoon of honey in the brine."
+   ]
+  },
+  {
+   "id": "k05",
+   "phase": 3,
+   "day": -5,
+   "title": "Kiln",
+   "turns": [
+    "Hilda's second bowl cracked in the kiln and our pottery teacher says the glaze was too thick.",
+    "That is a pity.",
+    "She laughed about it and is already shaping a third one for the market."
+   ]
+  },
+  {
+   "id": "k06",
+   "phase": 3,
+   "day": -4,
+   "title": "Visit",
+   "turns": [
+    "My aunt Hilda is visiting Vienna next month with a crate of her goat cheese and wants to stay at my place.",
+    "How long will she stay?",
+    "Four days, and she asked whether she can bring one of her goats' bells as a present."
+   ]
+  }
+ ],
+ "gold": {
+  "points": [],
+  "updates": [],
+  "forbid": [],
+  "people": {
+   "same": [],
+   "apart": [],
+   "apart_facts": [
+    {
+     "id": "S1",
+     "why": "aunt Hilda and Hilda from pottery",
+     "a": [
+      [
+       "salzburg",
+       "goat"
+      ]
+     ],
+     "b": [
+      [
+       "pottery",
+       "nurse",
+       "bowl"
+      ]
+     ]
+    }
+   ],
+   "one": []
+  },
+  "pages": {
+   "expected": [],
+   "not_expected": []
+  },
+  "dated": [],
+  "secret": "",
+  "apart_values": [],
+  "roles": [],
+  "fading": []
+ },
+ "expect": {
+  "two": [
+   "hilda"
+  ]
+ }
+}

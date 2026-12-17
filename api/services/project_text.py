@@ -70,7 +70,7 @@ def _next_line(timeline, state: dict) -> str | None:
         if m is None or m.status != "planned" or m.source == "expectedEnd":
             continue
         if not m.target or ms.get("state") == "someday":
-            bits.append(f"{m.name} — no date")
+            bits.append(f"{m.name}: no date")
         else:
             days = ms.get("days") or 0
             when_words = f"in {days} days" if days > 1 else (
@@ -80,7 +80,7 @@ def _next_line(timeline, state: dict) -> str | None:
                 before = _link_target(m.chain[1])
                 if before:
                     moved = f", moved from {before}"
-            bits.append(f"{m.name} — {m.target}, {when_words}{moved}")
+            bits.append(f"{m.name}: {m.target}, {when_words}{moved}")
         if len(bits) >= NEXT_ROWS:
             break
     return ("Next: " + " · ".join(bits)) if bits else None
@@ -92,7 +92,7 @@ def _passed_line(timeline, state: dict) -> str | None:
     rows = sorted((m for m in timeline.milestones if m.slug in passed), key=lambda m: (m.target or "", m.slug))
     if not rows:
         return None
-    return "Passed, no word on how it went: " + " · ".join(f"{m.name} — {m.target}" for m in rows)
+    return "Passed, no word on how it went: " + " · ".join(f"{m.name}: {m.target}" for m in rows)
 
 
 def _quote_text(item, memory_path: Path, texts: dict[str, str | None]) -> str | None:
@@ -164,10 +164,10 @@ def _thread_lines(timeline, state: dict, *, memory_path: Path, today: date,
             text = f"a note of yours on {_page_name(timeline, memory_path, t.on)}"
         if t.claim_id in eligible:
             tail = "; asked in Inbox" if t.claim_id in asked else ""
-            quiet.append(f"Quiet: {text} — quiet {quiet_days.get(t.claim_id)} days (last {t.last_heard}){tail} "
+            quiet.append(f"Quiet: {text} (quiet {quiet_days.get(t.claim_id)} days, last {t.last_heard}){tail} "
                          f"[{t.claim_id}]")
         else:
-            now.append(f"Now: {text} — since {rel(t.since, today)} "
+            now.append(f"Now: {text}, since {rel(t.since, today)} "
                        f"[on {_page_name(timeline, memory_path, t.on)}; {t.claim_id}]")
     return now, quiet
 
@@ -201,7 +201,7 @@ def _happened_lines(timeline, state: dict, *, memory_path: Path, today: date, ra
         line = f"- {rel(item.day, today)} · {item.state or 'said'} · "
         quote = _quote_text(item, memory_path, texts) if raw else None
         if quote:
-            line += f'"{quote}" — '
+            line += f'"{quote}" '
         phrases = [f.phrase for f in item.facts] or ([item.text] if item.text else [])
         line += "; ".join(phrases)
         if item.more_facts:
@@ -248,15 +248,15 @@ def _around_line(timeline) -> str | None:
     for g in timeline.cluster.groups:
         linked = [m for m in g.members if not m.pending]
         if linked:
-            bits.append(f"{g.label} — " + ", ".join(member(m) for m in linked) + (f" +{g.more} more" if g.more else ""))
+            bits.append(f"{g.label}: " + ", ".join(member(m) for m in linked) + (f" +{g.more} more" if g.more else ""))
     if timeline.cluster.also_uses:
-        bits.append("Also uses — " + ", ".join(member(m) for m in timeline.cluster.also_uses))
+        bits.append("Also uses: " + ", ".join(member(m) for m in timeline.cluster.also_uses))
     if not bits:
         return None
     # §6.4: a name that took part in an event but has no page yet — the
     # promotion rule made visible, never hidden.
     pending = [m.name for g in timeline.cluster.groups for m in g.members if m.pending]
-    bits.append("Not a page yet — " + (", ".join(pending) if pending else "(none)"))
+    bits.append("Not a page yet: " + (", ".join(pending) if pending else "(none)"))
     return "Around it: " + " · ".join(bits)
 
 
@@ -272,10 +272,10 @@ def _backlog_line(items, can_backlog: bool) -> str | None:
         return None
     shown = ["{} {}".format(i.id, i.title) + (f" [{i.triage}]" if i.triage else "")
              + (" (doing)" if i.status == "doing" else "") for i in items[:BACKLOG_IN_REPLY]]
-    line = f"Backlog: {len(items)} open — " + "; ".join(shown)
+    line = f"Backlog: {len(items)} open: " + "; ".join(shown)
     if len(items) > BACKLOG_IN_REPLY:
         line += f"; and {len(items) - BACKLOG_IN_REPLY} more"
-    return line + (" — cicada_backlog(project) lists them all" if can_backlog else "")
+    return line + ("; cicada_backlog(project) lists them all" if can_backlog else "")
 
 
 def status_word(timeline, state: dict) -> str:
@@ -306,7 +306,7 @@ def render(timeline, state: dict, *, memory_path: Path, today: date, raw: bool, 
     open items in list order (G150), `can_backlog` the same gate for
     `cicada_backlog`."""
     lines: list[str] = []
-    head = f"{timeline.project.name} — {status_word(timeline, state)}"
+    head = f"{timeline.project.name}: {status_word(timeline, state)}"
     if timeline.last_moment_day:
         head += f" · last activity {rel(timeline.last_moment_day, today)}"
         if getattr(timeline, "last_repo_day", None) == timeline.last_moment_day:

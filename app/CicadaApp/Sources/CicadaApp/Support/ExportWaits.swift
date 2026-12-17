@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Someone asked a vendor for their export and wants a nudge when it should
 /// have arrived. A per-viewer convenience in defaults — never memory, never a

@@ -66,7 +66,7 @@ METERED_ENGINES = frozenset({"litellm"})
 
 async def resolve_engine(settings, *, allow_metered: bool = False):
     """The engine a person-started Sleep would use now (`engine_select.resolve_settings`, ``user_triggered=True``:
-    the engine picked in Settings → Intelligence, a plan when one is chosen and connected), as ``(settings, label, why)``.
+    the engine picked in Settings → Sleep, a plan when one is chosen and connected), as ``(settings, label, why)``.
 
     Raises :class:`EngineRefused` before any call when it resolves to the API-key engine and either the model's key is
     not in the environment (nothing is connected) or ``allow_metered`` is false — a rebuild of many pages on a metered
@@ -81,12 +81,12 @@ async def resolve_engine(settings, *, allow_metered: bool = False):
         model = str(getattr(resolved, "effective_consolidation_model", "") or "").strip()
         if not model or not _key_present(model):
             raise EngineRefused(
-                f"No engine is connected for this ({why}): connect a plan or a local engine in Settings → Intelligence, "
+                f"No engine is connected for this ({why}): connect a plan or a local engine in Settings → Sleep, "
                 "or set an API key and pass --allow-metered.", engine=label)
         if not allow_metered:
             raise EngineRefused(
                 f"The engine that resolves is an API key, billed per call ({why}). Rebuilding pages this way spends "
-                "money: pass --allow-metered to agree to it, or choose a plan or a local engine in Settings → Intelligence.",
+                "money: pass --allow-metered to agree to it, or choose a plan or a local engine in Settings → Sleep.",
                 engine=label)
     return resolved, label, why
 
@@ -94,7 +94,8 @@ async def resolve_engine(settings, *, allow_metered: bool = False):
 def _key_present(model: str) -> bool:
     """The model's provider key is in the environment (litellm's own check; never reads or prints the key)."""
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         return bool(litellm.validate_environment(model=model).get("keys_in_environment"))
     except Exception:  # noqa: BLE001 - an unknown provider is no proof of a key
@@ -251,7 +252,8 @@ def _page_failure(exc: BaseException) -> str | None:
                         engine_errors.EngineUnavailable, engine_errors.EngineModelNotFound)):
         return None
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         lx = litellm.exceptions
         if isinstance(exc, lx.Timeout):
@@ -346,7 +348,7 @@ async def write(result: Survey, settings, jobs: list[Job] | None = None) -> Surv
                                                    concurrency=concurrency)
         except _Stop as stop:
             result.stopped = stop.sentence
-            logger.warning(f"page articles: stopped early — {stop.sentence}")
+            logger.warning(f"page articles: stopped early, {stop.sentence}")
     result.not_attempted = sum(1 for job in result._jobs if not job.attempted)
     return result
 
@@ -443,9 +445,9 @@ def run(memory_path, settings, *, mode: str, sleep_running: Callable[[], bool] =
             problem = backend_problem()
         except Exception:  # noqa: BLE001 — a reason that cannot be read is the old sentence
             problem = None
-        return f"{problem}; the batches before it are committed — run again to continue" if problem else sleeping
+        return f"{problem}; the batches before it are committed; run again to continue" if problem else sleeping
 
-    stopped_by_sleep = "Sleep started; the batches before it are committed — run again after it ends"
+    stopped_by_sleep = "Sleep started; the batches before it are committed. Run again after it ends"
     result = survey(memory_path, settings, entity_ids=entity_ids, limit=limit, rewrite=rewrite,
                     batch_size=batch_size)
     try:
@@ -459,7 +461,7 @@ def run(memory_path, settings, *, mode: str, sleep_running: Callable[[], bool] =
         return result
     if mode == "apply" and sleep_running():
         problem = backend_problem()
-        raise SleepRunning(f"{problem}; nothing was written — run again once it answers" if problem
+        raise SleepRunning(f"{problem}; nothing was written; run again once it answers" if problem
                            else "a Sleep run is in progress; rebuild after it ends")   # before spending a call
     if mode == "preview":
         asyncio.run(write(result, settings))

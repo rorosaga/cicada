@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Where an import is, from drop to summary (G71 §4.3).
 enum ImportStage: Equatable {
@@ -112,9 +113,9 @@ struct ImportPreviewSection: View {
                 }
                 HStack(spacing: CicadaTheme.spacingSM) {
                     Button("Import these") { onConfirm(file) }
-                        .buttonStyle(.borderedProminent)
+                        .prominentPillStyle()
                         .accessibilityLabel("Import \(preview.total) items")
-                    Button("Cancel", action: onCancel).buttonStyle(.bordered)
+                    Button("Cancel", action: onCancel).borderedButton(standalone: true)
                 }
             }
         case .importing:

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The G122 engine picker, as a row of cards with
 /// real marks (R-E4): Auto, Claude plan, ChatGPT plan, OpenRouter, Ollama, API key — the
@@ -17,10 +18,10 @@ import SwiftUI
 /// call) is simply assigned back, so this view never renders a locally
 /// guessed state that could drift from what was actually persisted.
 ///
-/// Extracted for G139 (R-O8) so Settings → Intelligence and onboarding render one
+/// Extracted for G139 (R-O8) so Settings → Sleep and onboarding render one
 /// component: `EngineCard` is this chooser in a glass card.
 struct EngineChooser: View {
-    /// Settings → Intelligence, Auto first (settings defaults pass 2, owner 2026-10-22; ruling 31): the page opens on what
+    /// Settings → Sleep, Auto first (settings defaults pass 2, owner 2026-10-22; ruling 31): the page opens on what
     /// Auto — or the person's own choice — uses now, in words (`EngineHeadline`), and every other engine waits under
     /// *Use a different engine* (DR-39, per viewer). Onboarding's Who reads keeps the full row of cards (false).
     var foldsOtherEngines = false
@@ -198,7 +199,7 @@ struct EngineChooser: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if headline.needsSignIn {
-                        SettingsInlineLink(section: .intelligence, row: .plansAndKeys, label: Copy.plansAndKeys)
+                        SettingsInlineLink(section: .sleep, row: .plansAndKeys, label: Copy.plansAndKeys)
                             .font(CicadaTheme.captionFont)
                     }
                 }
@@ -253,7 +254,7 @@ struct EngineChooser: View {
         if let hint = EngineOption.signInHint(response.candidates) {
             HStack(spacing: CicadaTheme.spacingXS) {
                 Text(hint).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textTertiary)
-                SettingsInlineLink(section: .intelligence, row: .plansAndKeys, label: Copy.plansAndKeys)
+                SettingsInlineLink(section: .sleep, row: .plansAndKeys, label: Copy.plansAndKeys)
                     .font(CicadaTheme.captionFont)
             }
         }
@@ -695,7 +696,7 @@ struct EngineCardGrid: Layout {
 
 /// R-AG14 — the "leaves your Mac" sentence under the engine cards: a glyph that points out of the
 /// box, the lead sentence in medium weight, the rest regular, all secondary text. Shared by
-/// Settings → Intelligence and `.compact` (phase B's Who reads inherits it).
+/// Settings → Sleep and `.compact` (phase B's Who reads inherits it).
 struct LeavesMacNoteRow: View {
     let note: String
 

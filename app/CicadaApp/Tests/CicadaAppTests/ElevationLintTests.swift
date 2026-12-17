@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-9 / DR-10 — depth is a ring; dark mode has no shadows; a light floating surface gets one
 /// soft shadow, and only through `floatingSurface` in `Theme/`. The border-stroke half of the

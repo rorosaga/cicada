@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // The standard source page's connect area and footer for each source with a reader of its own (owner 2026-11-04;
 // `SourcePageLayout`, DESIGN_RULES §9 2026-11-04). Each view draws one slot (`SourceSlot`) from its reader's state:
@@ -25,6 +26,8 @@ struct BrowserWays: View {
     @State private var flips = 0
     /// Sites the ask-why question was muted on (`SaveWhyPrefs.mutedHosts`), read when the page shows.
     @State private var muted = 0
+    /// Chrome's profile in use is one Cicada does not read (`ChromeProfile`), read when the page shows.
+    @State private var otherProfile = false
 
     private var channel: String { spec.bookmarksChannel ?? spec.id }
 
@@ -35,9 +38,21 @@ struct BrowserWays: View {
                 FullDiskAccessHint(error: error)
             }
             SourceConnectArea(ways: ways)
+            // G245 — the state of asking why on this browser, said in words (plan 7.1 item 8).
+            if spec.bookmarksChannel != nil {
+                ForEach(BrowserAskWhyLine.lines(name: spec.name, askWhy: askWhy, watched: watcher.isEnabled(channel),
+                                                otherProfile: otherProfile), id: \.text) {
+                    SourceConnectLine(text: $0.text, isAttention: $0.isAttention)
+                }
+            }
             if spec.id == WatchHistoryWatcher.browser { WatchHistoryState() }
+            // G92 (owner ruling 2026-12-05): the browser's profile for agents is offered again once Chrome is synced.
+            if spec.id == "chrome", watcher.isEnabled(channel) { AgentBrowserSourceOffer() }
         }
-        .onAppear { muted = SaveWhyPrefs(defaults: .standard).mutedHosts.count }
+        .onAppear {
+            muted = SaveWhyPrefs(defaults: .standard).mutedHosts.count
+            otherProfile = spec.id == "chrome" && !ChromeProfile.isRead(ChromeProfile.inUse())
+        }
     }
 
     private var ways: [SourceWayIn] {
@@ -65,8 +80,20 @@ struct BrowserWays: View {
             out.append(SourceWayIn(id: "ask-why", icon: .symbol("questionmark.bubble"), title: Copy.SaveWhy.switchTitle,
                                    control: .toggle(askWhy) { on in
                                        let prefs = SaveWhyPrefs(defaults: .standard)
-                                       if on { SaveWhySetup.turnOn(prefs: prefs, inventory: inventory, watcher: watcher) }
-                                       else { prefs.enabled = false }
+                                       if on {
+                                           // One switch, every supported browser on this Mac (the row says so): not only
+                                           // the one whose page this is (found 2026-11-24). This page's own browser first.
+                                           prefs.enabled = true
+                                           if let own = spec.bookmarksChannel { watcher.enable(own) }
+                                           Task { @MainActor in
+                                               let installed = await Task.detached(priority: .userInitiated) {
+                                                   BrowserInventory.live()
+                                               }.value
+                                               SaveWhySetup.turnOn(prefs: prefs, inventory: installed, watcher: watcher)
+                                               flips += 1
+                                           }
+                                       } else { prefs.enabled = false }
+                                       flips += 1
                                    }, help: Copy.SaveWhy.switchDetail))
         }
         // Review of #593: the sites the question was muted on could only be unmuted from Settings' old row. One quiet
@@ -79,6 +106,33 @@ struct BrowserWays: View {
                                    }))
         }
         return out
+    }
+}
+
+// MARK: - Spotify on this Mac
+
+/// Spotify's connect area (G32, owner 2026-12-09): one switch for what plays in Spotify's Mac app, and one line, the
+/// failure's words or how many days of listening memory holds. DESIGN_RULES §9 (one primary, at most one line).
+struct SpotifyWays: View {
+    @Environment(SpotifyListeningWatcher.self) private var listening: SpotifyListeningWatcher?
+
+    var body: some View {
+        if let listening {
+            let line = SpotifyWays.line(enabled: listening.enabled, failure: listening.failure, days: listening.days)
+            SourceConnectArea(line: line?.text, lineIsAttention: line?.isAttention ?? false, ways: [
+                SourceWayIn(id: "spotify-listening", icon: .mark("spotify"), title: Copy.spotifyListeningSwitch,
+                            control: .toggle(listening.enabled) { on in
+                                if on { listening.enable() } else { listening.disable() }
+                            }, help: Copy.spotifyListeningHelp),
+            ])
+        }
+    }
+
+    /// The area's one line: a failed send says so; else, while on, the days memory holds once the backend said.
+    static func line(enabled: Bool, failure: String?, days: Int?) -> (text: String, isAttention: Bool)? {
+        if let failure { return (failure, true) }
+        guard enabled, let days, days > 0 else { return nil }
+        return (Copy.spotifyListeningDays(days), false)
     }
 }
 
@@ -577,6 +631,10 @@ struct ConnectorSlot: View {
     /// ROR-118 round 4 — when a site's own way in (its list read through the person's AI app) leads, that is the one
     /// primary and the account connection becomes a way below it.
     var primaryOverride: SourcePrimaryAction? = nil
+    /// G245 (owner 2026-11-23: "default routes must cost the user nothing") — the source is already read for free, through
+    /// the person's browser. The account (X's paid API) is then a second way: one quiet action in the footer, never the
+    /// page's primary button.
+    var hasFreeRoute = false
 
     @Environment(Store.self) private var store
     @Environment(LocalSourceWatcher.self) private var localSources
@@ -598,12 +656,20 @@ struct ConnectorSlot: View {
                                     title: Copy.SourceLayout.useAccount(title),
                                     control: .button(Copy.SourceLayout.connectShort) { showPanel = true }),
                     ] + ways)
+                } else if !channel.connected, hasFreeRoute {
+                    if !ways.isEmpty { SourceConnectArea(ways: ways) }
                 } else if !channel.connected {
                     SourceConnectArea(primary: SourcePrimaryAction(title: Copy.SourceLayout.connect(title)) {
                         showPanel = true
                     }, ways: ways)
                 } else {
-                    SourceConnectArea(line: channel.lastError, lineIsAttention: channel.lastError != nil, ways: ways)
+                    SpacedColumn(spacing: CicadaTheme.spacingMD) {
+                        SourceConnectArea(line: channel.lastError, lineIsAttention: channel.lastError != nil, ways: ways)
+                        // Choosing what is read (owner 2026-11-09): the picker for a sign-in with containers.
+                        ConnectorScopeBlock(connectorId: channel.id,
+                                            refreshID: "\(channel.connected)-\(channel.lastSync ?? "")",
+                                            suppressed: showPanel)
+                    }
                 }
             case .footer:
                 if channel.connected {
@@ -611,6 +677,11 @@ struct ConnectorSlot: View {
                         .refresh(isDisabled: busy) { refresh() },
                         .disconnect(title) { disconnect() },
                     ], note: note)
+                } else if hasFreeRoute {
+                    SourcePageFooter(actions: [
+                        SourceFooterAction(id: "own-api", title: Copy.SourceLayout.useOwnAPI(title),
+                                           help: Copy.SourceLayout.useOwnAPIHelp) { showPanel = true },
+                    ], note: nil)
                 }
             }
         }
@@ -639,5 +710,114 @@ struct ConnectorSlot: View {
             catch { note = AddSourceSheet.friendlyError(error) }
             await store.refresh([.channels, .sources, .sourcesOverview, .status])
         }
+    }
+}
+
+// MARK: - An AI chat app's window (ruling 96, G255)
+
+/// An AI chat app whose window Cicada may read: Connect asks for Accessibility when it is missing, then turns the
+/// reader on; on, the footer's Disconnect turns it off. The backend holds the switch (`/sources/chat-window`). A chat
+/// site also needs the browser's Automation grant, asked on the same click: it is how the reader learns that the front
+/// window is not a private one, and without it nothing is read.
+struct ChatWindowSlot: View {
+    let slot: SourceSlot
+    let app: ChatWindowApp
+    var notInstalled = false
+    @Environment(Store.self) private var store
+    @State private var busy = false
+    @State private var note: String?
+    @State private var browserAllowed = true
+
+    private var on: Bool { ChatWindowSwitchState.shared.isOn(app) }
+
+    var body: some View {
+        switch slot {
+        case .connect:
+            if notInstalled {
+                EmptyView()
+            } else if !on {
+                SourceConnectArea(primary: SourcePrimaryAction(title: Copy.SourceLayout.connect(app.name),
+                                                               isDisabled: busy) { connect() },
+                                  line: note, lineIsAttention: note != nil)
+            } else if !AXIsProcessTrusted() {
+                SourceConnectArea(primary: SourcePrimaryAction(title: Copy.ChatWindow.allow) { ask(thenTurnOn: false) },
+                                  line: Copy.ChatWindow.needsAccessibility, lineIsAttention: true)
+            } else if app.isSite && !browserAllowed {
+                SourceConnectArea(primary: SourcePrimaryAction(title: Copy.ChatWindow.allow, isDisabled: busy) {
+                    allowBrowser(thenTurnOn: false) },
+                                  line: Copy.ChatWindow.needsAutomation(browserName), lineIsAttention: true)
+                    .task { await checkBrowser() }
+            } else if app.isSite {
+                EmptyView().task { await checkBrowser() }
+            }
+        case .footer:
+            if on, !notInstalled {
+                SourcePageFooter(actions: [.disconnect(app.name, isDisabled: busy) { set(false) }], note: note)
+            }
+        }
+    }
+
+    private func connect() {
+        if AXIsProcessTrusted() { allowBrowser(thenTurnOn: true) } else { ask(thenTurnOn: true) }
+    }
+
+    /// The one way Cicada asks for Accessibility: the drag helper over System Settings, never a prompting API.
+    private func ask(thenTurnOn: Bool) {
+        PermissionDragHelper.present(kind: .accessibility, place: .sources, openAtOnce: true) {
+            if thenTurnOn { allowBrowser(thenTurnOn: true) } else { ChatWindowSwitchState.shared.changed?() }
+        }
+    }
+
+    private var browserName: String {
+        BrowserInventory.catalog.first { $0.bundleId == app.bundleId }?.name ?? "the browser"
+    }
+
+    /// A site: macOS's Automation prompt for the browser, on this click only (an app needs none).
+    private func allowBrowser(thenTurnOn: Bool) {
+        guard app.isSite else { if thenTurnOn { set(true) }; return }
+        let bundleId = app.bundleId
+        Task {
+            busy = true
+            let allowed = await Task.detached(priority: .userInitiated) { LiveTraceBrowserTabs.ask(bundleId: bundleId) }.value
+            busy = false
+            browserAllowed = allowed
+            if allowed {
+                note = nil
+                if thenTurnOn { set(true) } else { ChatWindowSwitchState.shared.changed?() }
+            } else {
+                note = Copy.ChatWindow.needsAutomation(browserName)
+            }
+        }
+    }
+
+    private func checkBrowser() async {
+        let bundleId = app.bundleId
+        browserAllowed = await Task.detached(priority: .utility) { ChromeFrontTab.granted(bundleId: bundleId) }.value
+    }
+
+    private func set(_ value: Bool) {
+        Task {
+            busy = true
+            defer { busy = false }
+            do {
+                try await ChatWindowSwitchState.shared.set(app, on: value)
+                note = nil
+                await store.refresh([.channels, .sources])
+            } catch {
+                note = AddSourceSheet.friendlyError(error)
+            }
+        }
+    }
+
+    /// The apps read here, by catalogue id: on while their switch is on.
+    static func on() -> [String: Bool] {
+        Dictionary(uniqueKeysWithValues: ChatWindowApps.reading.map { ($0.channel, ChatWindowSwitchState.shared.isOn($0)) })
+    }
+
+    /// An app turned on while Accessibility is off waits on the person.
+    static func waitingOnAccess() -> [String: String] {
+        guard !AXIsProcessTrusted() else { return [:] }
+        return Dictionary(uniqueKeysWithValues: ChatWindowApps.reading.filter { ChatWindowSwitchState.shared.isOn($0) }
+            .map { ($0.channel, Copy.ChatWindow.needsAccessibility) })
     }
 }

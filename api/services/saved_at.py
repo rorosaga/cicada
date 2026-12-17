@@ -152,6 +152,15 @@ def from_iso8601(raw: object) -> str | None:
     return _sane_iso_date(dt)
 
 
+def posted_day(raw: object) -> str | None:
+    """A post's own day as a list showed it (G245), ``YYYY-MM-DD``: a bare day inside the sane range, else ``None``.
+    Never a relative phrase turned into a day here — the reader names the day or sends none."""
+    if not isinstance(raw, str):
+        return None
+    day = validate(raw.strip())
+    return from_iso8601(day) if day else None
+
+
 def from_plist_date(raw: object) -> str | None:
     """Safari ``Bookmarks.plist`` ``ReadingList.DateAdded`` -> ``YYYY-MM-DD`` (round 4, R-SR13).
 
@@ -338,3 +347,37 @@ def from_freeform(raw: object) -> str | None:
         except ValueError:
             continue
     return None
+
+
+#: A phone's clock may run a little ahead of the Mac's; past this a time is "in the future".
+CAPTURE_SKEW = timedelta(seconds=60)
+
+
+def capture_instant(raw: object, *, not_before: str | None = None, now: datetime | None = None) -> str | None:
+    """The time a paired phone says it made a capture (a note, a link saved with no reason), as aware-UTC ISO seconds,
+    or ``None`` when it cannot be trusted: then the caller dates the capture by its arrival, as before.
+
+    Never a 422: a queued item with a bad clock must still arrive, dated when it reached the Mac. Untrusted when
+    unparseable, naive (no zone), in the future (past :data:`CAPTURE_SKEW`), or before ``not_before`` (the device's
+    pairing time: a phone cannot have captured anything for this Mac before it was paired). "Decay counts from when it
+    was said" (Rails, Sleep): this is the one place that bounds the said-time a phone supplies."""
+    if not isinstance(raw, str) or "T" not in raw:
+        return None
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return None
+    dt = dt.astimezone(timezone.utc).replace(microsecond=0)
+    now = now or datetime.now(timezone.utc)
+    if dt > now + CAPTURE_SKEW or dt.year < _MIN_SANE_YEAR:
+        return None
+    if not_before:
+        floor = validate_instant(not_before)
+        if floor and dt < datetime.fromisoformat(floor):
+            return None
+    return dt.isoformat()

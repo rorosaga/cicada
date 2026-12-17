@@ -104,7 +104,26 @@ def test_claude_code_s_config_signal_is_the_stop_hook_only(homes):
     hook_registry.install(homes / ".claude/settings.json", event="Stop",
                           command=agent_wiring.hook_command(PY, REPO, "claude-code"))
     assert _snapshot(homes)["claude-code"] == {"id": "claude-code", "connected": True,
-                                               "last_seen_at": None, "via": "config", "last_called_at": None}
+                                               "last_seen_at": None, "via": "config", "last_called_at": None,
+                                               "configured": True}
+
+
+def test_antigravity_s_config_signal_is_its_cicada_plugin(homes):
+    """G248: Antigravity names Cicada through its installed plugin. None while Antigravity left no config here; on while
+    the plugin carries Cicada's MCP server (the Agents page's "configured"); off once it is uninstalled, which then
+    outranks an old handshake."""
+    assert _snapshot(homes)["antigravity"]["configured"] is False
+    plugin = homes / ".gemini/config/plugins/cicada"
+    plugin.mkdir(parents=True)
+    (plugin / "mcp_config.json").write_text(json.dumps({"mcpServers": {"cicada": {"command": "python"}}}),
+                                            encoding="utf-8")
+    row = _snapshot(homes)["antigravity"]
+    assert (row["connected"], row["configured"], row["via"]) == (True, True, "config")
+    (plugin / "mcp_config.json").unlink()
+    plugin.rmdir()
+    _handshake("2026-09-20T10:00:00.000Z", client="antigravity-client")
+    row = _snapshot(homes)["antigravity"]
+    assert (row["connected"], row["configured"]) == (False, False), "uninstalled: an old handshake is no connection"
 
 
 def test_claude_desktop_s_library_config_is_never_read(homes):
@@ -193,7 +212,7 @@ def test_the_route_is_camel_case_and_never_runs_a_cli(homes, monkeypatch):
     # G217: the app's eleven pills first, in its order, then every other way the catalog tracks.
     ids = [a["id"] for a in body["agents"]]
     assert ids[:len(FIXTURE["live"])] == FIXTURE["live"] and ids == list(agent_live.TRACKED)
-    assert set(body["agents"][0]) == {"id", "connected", "lastSeenAt", "via", "lastCalledAt"}
+    assert set(body["agents"][0]) == {"id", "connected", "lastSeenAt", "via", "lastCalledAt", "configured"}
 
 
 def test_no_path_under_library_or_claude_json_is_named():

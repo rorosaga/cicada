@@ -14,11 +14,14 @@ from datetime import date, timedelta
 
 import pytest
 
+from api.tests import _clock
 from api.services import (coverage_report, entity_picture, logo_service, markdown_parser, person_photo,
                           web_context)
 from api.services.logo_service import FetchResult
 
-TODAY = date.today()   # a match is good for PUBLIC_FRESH_DAYS from its last local test
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY   # a match is good for PUBLIC_FRESH_DAYS from its last local test
 ITEM = "Q4200001"
 FILE = "Jules Example 2024.jpg"
 

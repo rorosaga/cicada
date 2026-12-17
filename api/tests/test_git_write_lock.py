@@ -195,13 +195,14 @@ def test_only_the_index_lock_refusal_is_retried(bank, monkeypatch):
 
 def test_a_read_never_takes_gits_optional_index_lock(bank, monkeypatch):
     seen: dict = {}
-    real = asyncio.create_subprocess_exec
+    real = subprocess.run
 
-    async def spy(*args, **kwargs):
+    def spy(*args, **kwargs):
         seen["env"] = kwargs.get("env")
-        return await real(*args, **kwargs)
+        return real(*args, **kwargs)
 
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    # A read is spawned from a worker thread (`_run_git_read`), never forked on the event loop.
+    monkeypatch.setattr(git_service.subprocess, "run", spy)
     asyncio.run(git_service._run_git(bank, "status", "--porcelain"))
     assert seen["env"]["GIT_OPTIONAL_LOCKS"] == "0"
 
@@ -224,7 +225,7 @@ _WRITE_LITERAL = re.compile(
 
 
 def _python_files():
-    for root in (REPO / "api", REPO / "mcp"):
+    for root in (REPO / "api", REPO / "mcp", REPO / "scripts"):   # scripts open the live bank too (G266)
         for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
             dirnames[:] = [d for d in dirnames if d not in {".venv", "tests", "__pycache__"}]
             for name in filenames:

@@ -15,6 +15,8 @@ import Foundation
 ///   reorganisation reports none, because a moved bookmark is a URL Cicada already holds.
 /// - **Made in the last minutes.** When the browser records the instant (Chrome; Safari's Reading List), it must be
 ///   within `recentWindow` — a bookmark another device synced in hours later is not a moment of saving.
+/// - **No instant, no guess** (G245): a bookmark the browser dates not (Safari's) is asked about only when its browser was
+///   the app in front when the file changed — a save the person made there, not one that synced in from another device.
 /// - **Not a muted site** ("Don't ask for this site").
 /// - **One save, one question** (G191 live, owner 2026-10-14: "shouldn't it be immediate?" — bookmarking several
 ///   sites in a row, every one after the first was silenced by the old three-minute limit). Each single fresh bookmark
@@ -35,9 +37,14 @@ enum SaveWhyPolicy {
     static let repeatGuard: TimeInterval = 3
     /// The same save is not asked about again within this (G191 v3: a re-save with its own instant is another save).
     static let sameLinkGuard: TimeInterval = 60
-    /// How long an unanswered question stays before it leaves on its own.
+    /// How long an unanswered question stays before it leaves on its own. The panel shows it: a bar along its bottom
+    /// edge fills from left to right over this long (owner 2026-11-25).
     static let askTimeout: TimeInterval = 12
-    /// (G191 v3's `answerIdle`/`writingIdle` are gone, owner 2026-10-19: once the person touches the panel no timer
+    /// Owner 2026-11-25 — how long a panel the person touched stays after they click somewhere else, before it leaves
+    /// keeping what they chose and wrote. A click back on the panel ends the wait; the next click away starts it again
+    /// from the beginning. Long enough to fetch a word from the page and come back; no bar shows for it.
+    static let awayCooldown: TimeInterval = 8
+    /// (G191 v3's `answerIdle`/`writingIdle` are gone, owner 2026-10-19: while the person is in the panel no timer
     /// closes it — dictation types nothing for many seconds, then everything at once.)
     /// G191 v3 — how long a pending panel (opened on Chrome's bookmark bubble) waits for the bookmark: Chrome writes
     /// 2.5 s after the click, the watch settles 0.3 s, the read and the look take well under a second. Past this,
@@ -71,6 +78,10 @@ enum SaveWhyPolicy {
         var lastURL: String? = nil
         /// That save's browser instant (G191 v3): the same link with another instant is another save.
         var lastAddedAt: String? = nil
+        /// G245 — the browser the bookmark came from was the app in front when its file changed. Safari records no
+        /// instant for a bookmark, so a bookmark another device synced in hours later looked like a save made now; with
+        /// no instant to check, only a save the person was there to make is asked about (found 2026-11-24).
+        var witnessed = true
     }
 
     enum Decision: Equatable {
@@ -93,6 +104,8 @@ enum SaveWhyPolicy {
         if let added = item.addedDate {
             let age = i.now.timeIntervalSince(added)
             guard age <= recentWindow, age >= -futureSkew else { return .skip(.notRecent) }
+        } else {
+            guard i.witnessed else { return .skip(.notRecent) }
         }
         guard let host = item.host else { return .skip(.noHost) }
         if i.mutedHosts.contains(host) { return .skip(.muted) }
@@ -116,6 +129,9 @@ struct SaveWhyPrefs {
     static let mutedKey = "cicada.saveWhy.mutedHosts"
 
     let defaults: UserDefaults
+
+    /// Settings → General's switch for every notch panel (`NotchSwitch`).
+    var notchOn: Bool { NotchSwitch.isOn(defaults) }
 
     /// Off unless the person turned it on (G191 (7)).
     var enabled: Bool {

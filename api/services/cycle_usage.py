@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from api.models.schemas import (
     CycleUsage,
     CycleUsageModel,
+    CycleUsageRole,
     CycleUsagePlan,
     CycleUsagePlanShare,
     CycleUsagePlanWindow,
@@ -156,7 +157,7 @@ def _sum(values: list[float | None]) -> float | None:
 def _model_basis(engine: str | None, billing: str | None, cost: float | None, equiv: float | None) -> str:
     if engine == "claude-cli":
         return "list"
-    if engine in ("codex-cli", "cursor-cli", "opencode-cli", "grok-cli"):
+    if engine in ("codex-cli", "cursor-cli", "opencode-cli", "grok-cli", "antigravity-cli"):
         return "plan"
     if billing == "free" or engine == "ollama":
         return "free"
@@ -231,6 +232,39 @@ def _models_of(calls: list) -> list[CycleUsageModel]:
     return models
 
 
+def _roles_of(calls: list) -> list[CycleUsageRole]:
+    """The calls by role (``engine_roles.ROLE_BY_STAGE``), in the selector's order. A call whose stage has no role
+    (Ask, an unmapped label) is in no row, so the rows may sum to less than the run's total."""
+    from api.services import engine_roles
+
+    groups: dict[str, list] = {}
+    for c in calls:
+        role = engine_roles.role_of(getattr(c, "stage", None))
+        if role:
+            groups.setdefault(role, []).append(c)
+    out: list[CycleUsageRole] = []
+    for role in engine_roles.ROLES:
+        rows = groups.get(role)
+        if not rows:
+            continue
+        cost = _sum([r.cost_usd for r in rows])
+        equiv = _sum([r.equiv_cost_usd for r in rows])
+        bases = {_model_basis(r.engine, r.billing, r.cost_usd, r.equiv_cost_usd) for r in rows}
+        by_model: dict[str, int] = {}
+        for r in rows:
+            if r.model:
+                by_model[str(r.model)] = by_model.get(str(r.model), 0) + 1
+        out.append(CycleUsageRole(
+            role=role, calls=len(rows), failed_calls=sum(1 for r in rows if not r.ok),
+            input_tokens=sum(int(r.input_tokens) for r in rows), output_tokens=sum(int(r.output_tokens) for r in rows),
+            cost_usd=cost, equiv_cost_usd=equiv,
+            basis=bases.pop() if len(bases) == 1 else "mixed",
+            models=sorted(by_model, key=lambda m: (-by_model[m], m)),
+            stages=sorted({str(r.stage) for r in rows if getattr(r, "stage", None)}),
+        ))
+    return out
+
+
 def _plan_of(raw) -> CycleUsagePlan | None:
     if not (isinstance(raw, dict) and isinstance(raw.get("windows"), list)):
         return None
@@ -266,6 +300,7 @@ def usage_of_run(run, calls: list, ledger: "Ledger | None" = None) -> CycleUsage
         plan_share=plan_share(plan, connection, run_size(calls),
                               ledger.rates() if ledger is not None and connection else {},
                               ended_at=_epoch(run.ts)) if models else [],
+        roles=_roles_of(calls),
     )
 
 
@@ -314,6 +349,7 @@ def usage_for_drain(ledger: Ledger, drain_id: str) -> CycleUsage | None:
                               ended_at=max((e for e in (_epoch(r.ts) for r in rows) if e is not None),
                                            default=None))
         if models else [],
+        roles=_roles_of(calls),
     )
 
 
@@ -338,14 +374,17 @@ def summarize(usage: CycleUsage | None) -> CycleUsageSummary | None:
     )
 
 
-def attach_usage(entries, events, *, detail: bool = False, memory_path=None) -> None:
+def attach_usage(entries, events, *, detail: bool = False, memory_path=None,
+                 run_commits: dict | None = None) -> None:
     """Join usage onto history entries: ``usage_summary`` on every row, and the
     full ``usage`` on a detail. Decay and inbox commits never have a
     ``sleep_run``, so theirs stay ``None``. One ledger pass, one index.
 
     Sleep page v5: a batch commit also learns its run (``drain_id``, ``batch``, ``batches``
     from the ledger row's refs) and, from the run's machine-local summary, the run's own
-    numbers — never summed from the visible page of history."""
+    numbers — never summed from the visible page of history. ``run_commits`` (a dict the caller hands in) is filled
+    with each joined run's batch commits, oldest batch first, from the same ledger rows: what the run's page counts
+    are surveyed from (`sleep_consolidated.apply_figures`)."""
     ledger = Ledger.build(events)
     summaries: dict = {}
     if memory_path is not None:
@@ -376,7 +415,22 @@ def attach_usage(entries, events, *, detail: bool = False, memory_path=None) -> 
 
                 if entry.drain_id not in run_figures:
                     run_figures[entry.drain_id] = _run_figures(ledger, entry.drain_id, summary)
+                    if run_commits is not None:
+                        run_commits[entry.drain_id] = _batch_commits(ledger, entry.drain_id)
                 entry.run = SleepRunRef(**sleep_runs.to_run_ref(summary), **run_figures[entry.drain_id])
+
+
+def _batch_commits(ledger: Ledger, drain_id: str) -> list[str]:
+    """A run's batch commits, oldest batch first, from its ledger rows (``refs.commit``)."""
+    import re
+
+    rows = sorted(ledger.runs_by_drain.get(drain_id) or [], key=lambda r: int((r.refs or {}).get("batch") or 0))
+    out: list[str] = []
+    for r in rows:
+        commit = str((r.refs or {}).get("commit") or "")
+        if re.fullmatch(r"[0-9a-f]{7,40}", commit) and commit not in out:
+            out.append(commit)
+    return out
 
 
 def _run_figures(ledger: Ledger, drain_id: str, summary: dict) -> dict:
@@ -493,7 +547,8 @@ SHARE_ORDER = ("seven_day", "secondary", "five_hour", "primary", "seven_day_opus
 #: report it.
 _MODEL_WINDOWS = frozenset({"seven_day_opus", "seven_day_sonnet"})
 _PLAN_ENGINES = {"claude-cli": "claude-plan", "codex-cli": "chatgpt-plan",
-                 "cursor-cli": "cursor-plan", "opencode-cli": "opencode-plan", "grok-cli": "grok-plan"}
+                 "cursor-cli": "cursor-plan", "opencode-cli": "opencode-plan", "grok-cli": "grok-plan",
+                 "antigravity-cli": "antigravity-plan"}
 _PLAN_CONNECTIONS = frozenset(_PLAN_ENGINES.values())
 
 _samples_cache: tuple[str, float, dict] | None = None   # (ledger dir, read at, samples)
@@ -656,11 +711,8 @@ def list_price_per_million(model: str | None) -> tuple[float | None, float | Non
         return _PRICE_CACHE[model]
     result: tuple[float | None, float | None] = (None, None)
     try:
-        import litellm
-
-        from api.services import price_supplement
-
-        price_supplement.apply(litellm)
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         table = litellm.model_cost
         candidates = [model] + ([model.split("/", 1)[1]] if "/" in model else [])

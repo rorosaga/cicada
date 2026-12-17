@@ -15,6 +15,10 @@ import subprocess
 from pathlib import Path
 
 from api.services import onnx_embedder
+import pytest
+from api.tests import _stubs
+
+pytestmark = pytest.mark.skipif(_stubs.WINDOWS, reason=_stubs.POSIX_TOOLING)
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "fetch-embedding-model.sh"

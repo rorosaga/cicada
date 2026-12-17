@@ -271,19 +271,20 @@ def build_name_index(entities_dir: Path) -> dict[str, str]:
     :func:`resolve_entity_id` never silently picks one — :func:`link_targets`
     names them all.
     """
-    from api.services import markdown_parser
+    from api.services import bank_index
 
     index = NameIndex()
     if not entities_dir.exists():
         return index
     stems: dict[str, str] = {}
     by_name: dict[str, set[str]] = {}
-    for filepath in sorted(entities_dir.glob("*.md")):
-        stem = filepath.stem
-        try:
-            fm = markdown_parser.parse(filepath).frontmatter
-        except Exception:
-            fm = {}
+    # The headers as `bank_index` keeps them, each parsed once per version of its file (speed 2026-12-06: a parse of
+    # every page here was 4 s of each Sleep batch's Stage 5.5). A file it cannot parse still answers to its own id.
+    memory_path, subdir = entities_dir.parent, entities_dir.name
+    headers = {f.path.name: f.frontmatter for f in bank_index.files(memory_path, subdir)}
+    for filename in sorted(headers.keys() | bank_index.listing(memory_path, subdir).keys()):
+        stem = filename[:-3]
+        fm = headers.get(filename)
         name = str((fm or {}).get("name", "") or "").strip()
         stems.setdefault(stem.lower(), stem)
         if str((fm or {}).get("status") or "") != "dropped":

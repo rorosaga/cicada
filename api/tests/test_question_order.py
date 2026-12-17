@@ -13,14 +13,19 @@ from __future__ import annotations
 import math
 import subprocess
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
+from api.models.schemas import InboxKind
+from api.tests import _clock
 from api.services import (bank_index, bank_registry, inbox_service, markdown_parser, page_reads, page_use,
                           pending_store, question_order)
 from api.services.claims import Claim, write_claims
 
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 OWNER = "owner-example"
 
 
@@ -670,7 +675,7 @@ def test_one_side_being_recent_makes_the_conflict_fresh(bank):
 
 
 def test_a_conflict_with_no_claims_ages_by_its_source_episode_never_the_day_it_was_raised(bank):
-    """`build_entity_question` stamps `observed_at` with today: on a real bank that read 130 old description conflicts as
+    """Stage 3's old prose comparison (`build_entity_question`, gone since G98) stamped `observed_at` with today: on a real bank that read 130 old description conflicts as
     days old. The question's `source_episode` is when it was said."""
     page(bank, "described", convs=4, said=-10, claims=20)
     t = question_order.tables(bank)
@@ -869,11 +874,16 @@ def test_the_launch_warm_up_builds_the_tables_and_never_raises(bank, monkeypatch
     assert page_use._CACHE, "page use was built at launch"
     monkeypatch.setattr(question_order, "tables", lambda *a, **k: (_ for _ in ()).throw(OSError("nope")))
     question_order.warm(bank)   # a failure costs the warm-up, nothing else
-    from api import main
-    import inspect
-    source = inspect.getsource(main)
-    assert "question_order.warm" in inspect.getsource(main._staged_warm)
-    assert source.count("_staged_warm(settings.memory_path)") == 2, "both lifespans (home and replica) warm it"
+    # The app's source is READ, not imported: `api.main` builds pydantic models, which cannot be built while the
+    # pinned clock stands in for `datetime` — so the test failed whenever it ran before anything else had imported
+    # the app (alone, or first in a shard), and passed behind the rest of the suite.
+    import ast
+    import api
+    text = (Path(api.__file__).parent / "main.py").read_text(encoding="utf-8")
+    staged = next(n for n in ast.walk(ast.parse(text))
+                  if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "_staged_warm")
+    assert "question_order.warm" in ast.get_source_segment(text, staged)
+    assert text.count("_staged_warm(settings.memory_path)") == 2, "both lifespans (home and replica) warm it"
 
 
 # --------------------------------------------------------------------------- one order everywhere (requirement 2)
@@ -1232,3 +1242,29 @@ def test_said_lately_halves_a_conversation_every_two_weeks():
     assert page_use.said_lately([today], today) == pytest.approx(1.0)
     assert page_use.said_lately([today - timedelta(days=14)], today) == pytest.approx(0.5)
     assert page_use.said_lately([today + timedelta(days=3)], today) == pytest.approx(1.0)
+
+
+# --- every kind has a formula (2026-12-11) -----------------------------------
+
+#: Cards served above the questions from outside the bank (`inbox_service.top_items`): never files, never scored.
+_NEVER_A_FILE = {"agent_request", "group_suggestion", "group_question"}
+
+
+@pytest.mark.parametrize("kind", sorted(k.value for k in InboxKind if k.value not in _NEVER_A_FILE))
+def test_every_kind_of_question_has_its_own_score(tmp_path, kind):
+    """A kind with no formula falls back to its stored priority: open decisions did, unseen, for ten days."""
+    (tmp_path / "entities").mkdir()
+    question_order.Tables(tmp_path, reads=False).parts({"kind": kind, "entity_id": "alpha-project", "options": []})
+
+
+def test_an_agents_decision_leads_and_an_unknown_kind_is_said_once(tmp_path, monkeypatch):
+    (tmp_path / "entities").mkdir()
+    rows = [("inbox-001", {"kind": "sensitive"}), ("inbox-002", {"kind": "followup", "entity_id": "alpha-project"}),
+            ("inbox-003", {"kind": "decision", "priority": 1.0})]
+    assert question_order.ranked(tmp_path, rows, reads=False)[0] == "inbox-003"
+    said: list[str] = []
+    monkeypatch.setattr(question_order, "_UNSCORED_SAID", set())
+    monkeypatch.setattr(question_order.logger, "warning", said.append)
+    tables = question_order.Tables(tmp_path, reads=False)
+    assert [tables.score({"kind": "a_new_kind", "priority": 0.4}) for _ in range(3)] == [0.4] * 3
+    assert len(said) == 1 and "a_new_kind" in said[0]

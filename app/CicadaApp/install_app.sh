@@ -229,7 +229,14 @@ echo "  Cicada.app ($VERSION, $CONFIG build) → $DEST"
 
 if [ "$RELAUNCH" -eq 1 ]; then
   step "Launching…"
-  open "$DEST"
+  if [ "${CICADA_UNATTENDED:-0}" = "1" ]; then
+    # The dev auto-updater's relaunch (2026-12-05): behind the person's work, never pulled to the front
+    # (`open -g`, and the app's own `background` launch kind takes no focus). `make dev` is the person's own
+    # launch and still comes forward.
+    open -g "$DEST" --args -CicadaLaunchKind background
+  else
+    open "$DEST"
+  fi
   ok "Relaunched"
 else
   echo

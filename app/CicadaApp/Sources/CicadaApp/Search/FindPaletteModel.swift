@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// The ⌘K palette's state (G136; round-3 design §3; decision 18: a find
 /// palette with Ask as a mode). The views render it; everything a key does is
@@ -242,7 +243,7 @@ final class FindPaletteModel {
             context.projectName = { names.name(for: $0) }
             let rows = FindServerRows.rows(response, query: q, context: context)
             let totals = FindServerRows.totals(response, rows: rows, kinds: kinds, perKind: perKind)
-            results = FindMerge.append(rows, totals: totals, to: results)
+            results = FindMerge.append(rows, totals: totals, to: results, top: FindServerRows.topKey(response))
             if selection.flatMap({ results.row(for: $0) }) == nil { selection = FindSelection.initial(sections) }
             indexState = response.indexState
             serverPhase = .done
@@ -279,7 +280,7 @@ final class FindPaletteModel {
         case .unreachable: return "Conversations and beliefs need the Cicada backend. It isn't answering."
         case .failed: return Copy.Reach.searchFailed
         case .done where indexState == "building" || indexState == "unavailable":
-            return "Cicada is still reading your conversations — try again in a moment."
+            return "Cicada is still reading your conversations. Try again in a moment."
         default: return nil
         }
     }
@@ -307,6 +308,6 @@ final class FindPaletteModel {
         let rows = FindSelection.flat(sections)
         guard let selection, let position = rows.firstIndex(where: { $0.key == selection }),
               let row = results.row(for: selection) else { return nil }
-        return FindRowText.announcement(row, position: position + 1, of: rows.count)
+        return FindRowText.announcement(row, position: position + 1, of: rows.count, links: store.linkIndex)
     }
 }

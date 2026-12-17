@@ -19,11 +19,14 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
+from api.tests import _clock
 from api import config, main
 from api.services import bookmark_forget, bookmark_seen, bookmark_sync, markdown_parser, saved_why
 
 _WEBKIT_OFFSET = 11_644_473_600
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 
 
 def _webkit(dt: datetime) -> str:
@@ -239,6 +242,50 @@ def test_the_person_edits_one_answer_and_keeps_the_others(tmp_path, monkeypatch)
     log = subprocess.run(["git", "-C", str(memory), "log", "-1", "--format=%B"], capture_output=True, text=True,
                          check=True).stdout
     assert "Cicada-Author: user" in log and saved_why.TRIGGER in log
+
+
+def test_an_edit_days_after_sleep_read_it_keeps_the_earlier_words_and_queues_it_again(tmp_path, monkeypatch):
+    """Owner 2026-11-23: "if I write another reason, it should save also, as part of a history too … if I make a change
+    on the reason a day or a few days after it was consolidated" it is read again. The edit replaces the words Sleep
+    reads (the section holds the current ones only) and keeps each earlier wording on the record, dated; an episode
+    Sleep already read goes back in its queue."""
+    memory = _bank(tmp_path, git=True)
+    item, client = _saved(memory, monkeypatch)
+    said = _at(60)
+    client.post("/sources/saved-why", json={"url": C["url"], "text": "their hiring page", "at": said})
+    path = memory / "episodes" / f"{item['episode_id']}.md"
+    parsed = markdown_parser.parse(path)
+    markdown_parser.write(path, {**parsed.frontmatter, "processed": True, "processed_by": "sleep"}, parsed.body)
+    client.put("/sources/saved-why", json={"url": C["url"], "at": said, "text": "worth applying to"})
+    r = client.put("/sources/saved-why", json={"url": C["url"], "at": said, "reasons": ["someday"],
+                                               "text": "worth applying to next year"})
+    assert r.status_code == 200, r.text
+    record = r.json()["savedWhy"]
+    assert record["text"] == "worth applying to next year"
+    assert [b["text"] for b in record["before"]] == ["their hiring page", "worth applying to"]
+    assert record["before"][0]["at"] == said and record["before"][1]["at"]
+    parsed = markdown_parser.parse(path)
+    assert parsed.frontmatter["processed"] is False and "processed_by" not in parsed.frontmatter
+    assert "worth applying to next year" in parsed.body and "their hiring page" not in parsed.body
+    row = {i["url"]: i for i in client.get("/sources").json()["items"]}[C["url"]]
+    assert [b["text"] for b in row["savedWhy"]["before"]] == ["their hiring page", "worth applying to"]
+
+
+def test_each_answer_says_where_it_was_given_and_an_edit_keeps_the_earlier_place(tmp_path, monkeypatch):
+    """Owner 2026-11-23: "by a glance we can see the app, the reason, how long ago it was". `via` is an origin key the
+    app draws a mark for; an edit records its own and the replaced wording keeps the one it was given in."""
+    memory = _bank(tmp_path, git=True)
+    item, client = _saved(memory, monkeypatch)
+    said = _at(30)
+    r = client.post("/sources/saved-why", json={"url": C["url"], "text": "a reference", "at": said,
+                                                "via": "chrome-bookmark"})
+    assert r.json()["savedWhy"]["via"] == "chrome-bookmark"
+    r = client.put("/sources/saved-why", json={"url": C["url"], "at": said, "text": "a reference for the deck",
+                                               "via": "cicada"})
+    record = r.json()["savedWhy"]
+    assert record["via"] == "cicada" and record["before"][0]["via"] == "chrome-bookmark"
+    bad = client.post("/sources/saved-why", json={"url": C["url"], "text": "x", "via": "https://evil.example"})
+    assert bad.status_code == 422
 
 
 def _commits(memory) -> int:

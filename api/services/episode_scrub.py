@@ -41,14 +41,27 @@ WRITERS = frozenset({
     "video_queue",  # G162: a release reason an agent wrote for a video it could not do
     "note",  # G212: a note a paired device sent (`/capture/note`)
     "file",  # G91: a photo or file a paired device sent (`/capture/file`) — its caption and name, a text file's words
+    "saved-image",  # 2026-12-01: a picture saved from a phone: the reason, the caption, the text read from the picture
     "saved-why",  # G191: the person's answer to "what made you save this?"
+    "folder-reason",  # G221: the person's reason for a whole folder of a site's saves
+    "apple-mail",  # G155: a ticked Mail account's messages, every sender
     "imessage",  # G179: a ticked Messages conversation's words, both sides
     "whatsapp",  # G179 (2026-10-28): a ticked WhatsApp chat's words, every speaker
     "telegram-chats",  # ruling 47a: a ticked Telegram chat's words, every speaker
+    "ai-memory",  # owner 2026-12-03 (D2): a memory pasted from another AI app (`memory_import`)
     "watch-history",  # G71 (2026-10-16): a watched video's title and channel, one day's episode
     "linkedin-connections",  # 2026-10-16: a connection's name, company and position; a profile read's quotes
     "reminders",  # G219: a reminder's title and notes, from the lists the person ticked
     "linear",  # ROR-115: a Linear issue and its comments, every author's words
+    "clickup",  # 2026-12-01: a ClickUp task and its comments, every author's words
+    "granola",  # 2026-12-01: a Granola meeting (every speaker's words, its summary, the person's own notes)
+    "circleback",  # 2026-12-01: a Circleback meeting (every speaker's words, its summary, the person's own notes)
+    "wispr-flow-api",  # 2026-12-01: a Wispr Flow Notetaker meeting (every speaker's words, its summary, the person's own notes)
+    "read-ai",  # 2026-12-01: a Read AI meeting (every speaker's words, its summary, the person's own notes)
+    "otter",  # 2026-12-01: a Otter meeting (every speaker's words, its summary, the person's own notes)
+    "fireflies",  # 2026-12-01: a Fireflies meeting's transcript (every speaker's words) and its summary
+    "gmail",  # G155: a Gmail thread's kept messages, every sender's words
+    "google-drive",  # G155: a Google Doc's exported text, whoever last changed it
     "notion",  # G219: a Notion export's pages and database rows
     "agent-memory",  # ruling 43: an agent's own memory notes, posted by the harness's hook
     "readwise",  # ruling 47 tier 2: Readwise highlights, their notes and their documents
@@ -189,6 +202,50 @@ def _scrub_assignments(text: str) -> tuple[str, int]:
     return _ASSIGN_RE.sub(sub, text), count
 
 
+# Windows' own ways to set a credential (G187 W5), where the value does not follow a ``=`` or ``:``: ``setx NAME value``
+# (cmd), ``[Environment]::SetEnvironmentVariable("NAME", "value", …)`` (PowerShell), and ``cmdkey … /pass:value``.
+# ``$env:NAME = "value"`` and ``set NAME=value`` are already ``NAME=value``. The NAME rules are the assignment's.
+_NAME = rf"(?:[A-Za-z0-9]+[_-])*(?:{_ANY_KEYWORD})"
+_WINDOWS_SET_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(rf"(?P<head>\bsetx(?:\s+/m)?\s+(?P<name>{_NAME})\s+)(?:(?P<q>\")(?P<qv>[^\s\"]{{8,200}})\"|(?P<v>[^\s\"]{{8,}}))",
+               re.IGNORECASE),
+    re.compile(rf"(?P<head>SetEnvironmentVariable\(\s*[\"'](?P<name>{_NAME})[\"']\s*,\s*)"
+               r"(?P<q>[\"'])(?P<qv>[^\s\"']{8,200})(?P=q)", re.IGNORECASE),
+)
+_CMDKEY_PASS_RE = re.compile(r"(?P<head>\bcmdkey\b[^\n]*?/pass:)(?:\"(?P<qv>[^\"\n]+)\"|(?P<v>\S+))", re.IGNORECASE)
+
+
+def _scrub_windows_forms(text: str) -> tuple[str, int]:
+    count = 0
+
+    def named(m: re.Match[str]) -> str:
+        nonlocal count
+        quoted = m.group("q") is not None
+        value = m.group("qv") if quoted else m.group("v")
+        if _BARE_NAME_RE.fullmatch(m.group("name")):
+            if placeholder_value(value) or (len(value) < 12 and not (quoted and _secret_like(value))):
+                return m.group(0)
+        elif placeholder_value(value) or not _secret_like(value):
+            return m.group(0)
+        count += 1
+        q = m.group("q") or ""
+        return f"{m.group('head')}{q}{REDACTED}{q}"
+
+    def password(m: re.Match[str]) -> str:
+        nonlocal count
+        quoted = m.group("qv") is not None
+        value = m.group("qv") if quoted else m.group("v")
+        if placeholder_value(value):
+            return m.group(0)
+        count += 1
+        q = '"' if quoted else ""
+        return f"{m.group('head')}{q}{REDACTED}{q}"
+
+    for rx in _WINDOWS_SET_RES:
+        text = rx.sub(named, text)
+    return _CMDKEY_PASS_RE.sub(password, text), count
+
+
 def _scrub_url_credentials(text: str) -> tuple[str, int]:
     count = 0
 
@@ -235,7 +292,7 @@ def _named(text: str) -> tuple[str, int]:
     for rx in _PASS_RES:
         text, n = rx.subn(REDACTED, text)
         count += n
-    for step in (_scrub_keys, _scrub_url_credentials, _scrub_assignments):
+    for step in (_scrub_keys, _scrub_url_credentials, _scrub_assignments, _scrub_windows_forms):
         text, n = step(text)
         count += n
     return text, count
@@ -331,7 +388,10 @@ def record(writer: str, count: int, *, bank: str | None = None) -> None:
 
 #: The writers whose words are a texted conversation — where a phone number is a person's contact detail, never content
 #: to keep (2026-10-28, #502 review B2: a WhatsApp group's @mention is the member's number). Every chat source.
-PHONE_WRITERS = frozenset({"imessage", "whatsapp", "telegram-chats"})
+#: A saved picture is often a screenshot of a chat, so its text is scrubbed like one (``saved_images``). A memory pasted
+#: from another AI app is that app's words about the person, so a number in it is redacted the way a chat's other
+#: speaker's is, and recall never serves it in clear (owner 2026-12-03, D2).
+PHONE_WRITERS = frozenset({"imessage", "whatsapp", "telegram-chats", "saved-image", "ai-memory"})
 
 # What counts as a phone number, chosen to leave years, prices, dates, times, versions, ids and IP addresses alone:
 #  1. ``+`` then 7–15 digits with optional space, hyphen, dot or bracket separators — the international form (E.164 is

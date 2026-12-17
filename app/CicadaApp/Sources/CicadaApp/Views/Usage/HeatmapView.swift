@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// GitHub-style 53×7 activity grid. Cells are `CalendarCell`s; the colour is
 /// the backend's quantile `level` through `CicadaTheme.heatRamp`.

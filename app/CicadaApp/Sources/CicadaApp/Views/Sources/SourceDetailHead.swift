@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Sources v4 (owner 2026-10-19: "remove the graph and just put what the source is. Avoid repetition. There's so much
 /// repetition." … "just have a 'Consolidate now' button at the top, with how many things are pending from that
@@ -148,7 +149,7 @@ struct SourceDetailHead: View {
                 stateLine(watch: watch, now: context.date)
             }
             .padding(.leading, indent)
-            if let kept = Copy.keptForLookup(source.kept) {
+            if let kept = Copy.savesNotReadYet(source.kept, perNight: source.keptPerNight) {
                 Text(kept).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, indent)

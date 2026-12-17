@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers   // `UTType.zip` for the save panel
+import CicadaUI
 
 /// Settings → Privacy & data (G139, design §2.2): where the memory lives, its
 /// banks and how to take one away or put one in the trash (R-O18…R-O20), what
@@ -16,9 +17,13 @@ import UniformTypeIdentifiers   // `UTType.zip` for the save panel
 struct PrivacyView: View {
     @Environment(Store.self) private var store
     @Environment(ConnectionsViewModel.self) private var connectionsVM
+    @Environment(AppRouter.self) private var router: AppRouter?
+    @Environment(AppLock.self) private var appLock: AppLock?
     @State private var memoryRoot: String?
     @State private var remoteLine: String?
     @State private var pendingDelete: MemoryBank?
+    @State private var pendingExport: MemoryBank?
+    @State private var chosenExport: (() -> Void)?
     @State private var confirmRemoveKeys = false
     @State private var exporting: String?
     @State private var exportNote: String?
@@ -26,6 +31,10 @@ struct PrivacyView: View {
     /// Ruling 43: nil until the backend says (no guess); the switch is disabled meanwhile.
     @State private var agentNotes: Bool?
     @State private var agentNotesProblem: String?
+    /// G281: nil until the backend says, and from one that has no such route: the row is then not there.
+    @State private var seal: SealedKeysState?
+    @State private var sealProblem: String?
+    @State private var sealing = false
 
     private var banks: [MemoryBank] { store.banks.value?.banks ?? [] }
     /// The active bank and the one that IS the memory folder are never
@@ -36,6 +45,19 @@ struct PrivacyView: View {
 
     var body: some View {
         SettingsPage(section: .privacy) {
+            SettingsGroupCard {
+                // G275: the switch moves only once macOS has said yes, either way.
+                SettingsRow(.appLock, title: Copy.AppLock.settingTitle,
+                            detail: appLock?.problem ?? Copy.AppLock.settingDetail) {
+                    Toggle(Copy.AppLock.settingTitle, isOn: Binding(
+                        get: { appLock?.isOn ?? false },
+                        set: { on in Task { await appLock?.setOn(on) } }))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .disabled(appLock == nil || appLock?.isAsking == true)
+                }
+            }
             SettingsGroupCard {
                 // Settings defaults (owner 2026-10-22): the folder in words; Show in Finder is the way to it, never a path.
                 SettingsRow(.memoryLocation, title: Copy.memoryLocationTitle) {
@@ -65,7 +87,7 @@ struct PrivacyView: View {
                 SettingsDivider()
                 SettingsRow(.bankExport, title: Copy.bankExportTitle, detail: exporting ?? exportNote) {
                     Menu(Copy.exportMenu) {
-                        ForEach(banks) { bank in Button(bank.name) { export(bank) } }
+                        ForEach(banks) { bank in Button(bank.name) { pendingExport = bank } }
                     }
                     .fixedSize()
                     .disabled(exporting != nil || banks.isEmpty)
@@ -78,9 +100,17 @@ struct PrivacyView: View {
                     .fixedSize()
                     .disabled(deletable.isEmpty)
                 }
+                SettingsDivider()
+                // Ruling 98: conversations the person deleted wait here for a while, and can be put back.
+                SettingsRow(.recentlyDeleted, title: Copy.RecentlyDeleted.settingsTitle,
+                            detail: Copy.RecentlyDeleted.settingsDetail) {
+                    Button(Copy.RecentlyDeleted.open) { router?.routeToPage(.recentlyDeleted) }
+                }
             }
             // D6: Search & memory's one row — search runs on this Mac, and the sharper-model download.
             SearchFilesView()
+            // Ruling 84 (2026-11-26): the folders Cicada's own agent may read — its own group, the person's switches.
+            AgentReadFoldersGroup()
             // Owner 2026-11-03: onboarding's Permissions rows, reachable later — the same component, live.
             SettingsGroupCard {
                 SettingsRow(.permissions, title: Copy.MacPermissions.settingsTitle) { EmptyView() } below: {
@@ -114,6 +144,18 @@ struct PrivacyView: View {
                     Button(Copy.removeAllKeys, role: .destructive) { confirmRemoveKeys = true }
                         .disabled(keyed.isEmpty)
                 }
+                // Only where this computer can do it (a Mac with a Secure Enclave), or where it is already on.
+                if let seal, seal.available || seal.on {
+                    SettingsDivider()
+                    SettingsRow(.sealKeys, title: Copy.SealedKeys.title,
+                                detail: sealProblem ?? Copy.SealedKeys.detail(seal)) {
+                        Toggle(Copy.SealedKeys.title, isOn: Binding(get: { seal.on }, set: { on in saveSeal(on) }))
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                            .labelsHidden()
+                            .disabled(sealing)
+                    }
+                }
                 SettingsDivider()
                 SettingsRow(.remoteAccess, title: Copy.remoteAccessTitle) {
                     SettingsInlineLink(section: .devices, row: .fromAnywhere, label: remoteLine ?? Copy.fromAnywhere)
@@ -133,6 +175,13 @@ struct PrivacyView: View {
             }
         }
         .task { await load() }
+        // The save panel waits until the sheet has gone: it is modal, and would hold the closing sheet on screen.
+        .sheet(item: $pendingExport, onDismiss: { let go = chosenExport; chosenExport = nil; go?() }) { bank in
+            BankExportSheet(bank: bank) { pendingExport = nil } onExport: { password in
+                chosenExport = { export(bank, password: password) }
+                pendingExport = nil
+            }
+        }
         .sheet(item: $pendingDelete) { bank in
             BankDeleteSheet(bank: bank) { pendingDelete = nil } onDelete: { trash(bank) }
         }
@@ -165,6 +214,7 @@ struct PrivacyView: View {
         await store.refresh([.status, .banks])
         memoryRoot = (try? await APIClient.shared.fetchHealth())?.memoryRoot
         agentNotes = (try? await APIClient.shared.fetchAgentMemorySettings())?.enabled
+        seal = try? await APIClient.shared.fetchSealedKeys()
         if let remote = try? await APIClient.shared.fetchRemoteStatus() {
             if remote.enabled {
                 let live = (try? await APIClient.shared.fetchRemoteConnectors())?.filter(\.isActive).count ?? 0
@@ -190,18 +240,34 @@ struct PrivacyView: View {
         }
     }
 
-    /// R-O20: choose where it goes first, so a cancel costs nothing.
-    private func export(_ bank: MemoryBank) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "cicada-\(bank.name).zip"
-        panel.allowedContentTypes = [.zip]
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        exporting = Copy.exportingBank(bank.name)
-        exportNote = nil
+    /// Never optimistic: the switch moves once the keys are sealed, opened again and compared (about a second).
+    private func saveSeal(_ on: Bool) {
+        sealing = true
         Task { @MainActor in
+            defer { sealing = false }
+            do {
+                seal = try await APIClient.shared.setSealedKeys(on: on)
+                sealProblem = nil
+                await store.refresh([.connections])
+            } catch {
+                sealProblem = AddSourceSheet.friendlyError(error)
+            }
+        }
+    }
+
+    /// R-O20: choose where it goes first, so a cancel costs nothing. Ruling 111d: with a password, the same zip sealed.
+    private func export(_ bank: MemoryBank, password: String?) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = BankExport.fileName(bank.name, sealed: password != nil)
+        panel.allowedContentTypes = [password == nil ? .zip : UTType(filenameExtension: "age") ?? .data]
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        Task { @MainActor in
+            guard await AppLock.shared.confirm(Copy.AppLock.exportReason) else { return }
+            exporting = Copy.exportingBank(bank.name)
+            exportNote = nil
             defer { exporting = nil }
             do {
-                let tmp = try await APIClient.shared.exportBank(name: bank.name)
+                let tmp = try await APIClient.shared.exportBank(name: bank.name, password: password)
                 // The save panel already asked "Replace?" for an existing file.
                 if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
                 try FileManager.default.moveItem(at: tmp, to: destination)
@@ -216,6 +282,7 @@ struct PrivacyView: View {
     private func trash(_ bank: MemoryBank) {
         pendingDelete = nil
         Task { @MainActor in
+            guard await AppLock.shared.confirm(Copy.AppLock.deleteReason) else { return }
             do {
                 _ = try await APIClient.shared.deleteBank(name: bank.name)
                 deleteProblem = nil

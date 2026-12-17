@@ -56,8 +56,3 @@ def running() -> list[dict]:
 def recent() -> list[dict]:
     return list(_JOBS.values())[-5:]
 
-
-async def wait_all() -> None:
-    """For tests: let every running job finish."""
-    while _TASKS:
-        await asyncio.gather(*list(_TASKS), return_exceptions=True)

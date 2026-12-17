@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// F-09's first-time "Make it yours" (owner, round-4 decision 8; R-HO15) — Appearance where a person who has just finished setup will see them, once. The Welcome's Start arms it (`SetupRunner`
 /// calls `SetupEffects.armAppearanceTip` beside the plan's Getting started record; the demo plan has none, so it never

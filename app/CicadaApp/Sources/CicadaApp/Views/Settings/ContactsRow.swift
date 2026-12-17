@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G154 (round 4) — "Contacts" on the Sources page → Calendars, contacts & feeds: the Mac's address book, read
 /// by the app (`ContactsReader`) only after Connect, enriching the people Cicada already knows. Laid out like

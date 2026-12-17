@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// ROR-117 / G43 — what the in-app viewer shows for an added file. Pure: no player and no view, so every rule is a
 /// plain XCTest (the `VideoPlayerModel` grammar). The file is the one this Mac last saw (`MediaFilePlaces`, the app's

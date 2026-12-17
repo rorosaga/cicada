@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G113 slice 3: `divergence` and `normalization` decode as real `InboxKind`
 /// cases instead of failing the whole inbox array — Sleep has written both

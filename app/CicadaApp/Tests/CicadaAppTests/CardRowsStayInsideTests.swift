@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner's page in a wide card drew its main column off the left edge: belief text clipped, only the rows' clocks
 /// showing. A flow (contributors, tags, related, a belief's footer) reported its widest child's ideal width even when
@@ -36,7 +37,7 @@ final class CardRowsStayInsideTests: XCTestCase {
         let line = WikiArticle.build("- " + wide + " [[a-very-long-wikilinked-page-name-that-has-to-wrap]]").rows[0]
         let view = VStack(alignment: .leading, spacing: 12) {
             main
-            WikiRowView(row: line, onSource: { _ in }).background(tagged("article"))
+            WikiRowView(row: line).background(tagged("article"))
         }
             .frame(width: width)
             .coordinateSpace(name: "card")

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// "Consolidate reads everything" (G163), the second half of the app: the SSE overlay, what a plan pause
 /// does to the strip, the mood and the cheer, Details' rows, and Home's row after an early stop.
@@ -62,14 +63,12 @@ final class SleepDrainStopTests: XCTestCase {
 
     // MARK: A plan pause is not a finish
 
-    func test_aPlanPauseFreezesTheStripAndDoesNotChewOrCheer() throws {
+    func test_aPlanPauseSaysWhereItStoppedAndDoesNotChewOrCheer() throws {
         let status = try scenario("plan_limit")
         let model = page(status)
         XCTAssertFalse(model.cancelled)
         XCTAssertTrue(model.stoppedEarly)
-        XCTAssertTrue(stageStripIsVisible(isRunning: model.isRunning, cancelled: model.stoppedEarly,
-                                          failed: model.cycleError != nil))
-        XCTAssertFalse(model.pips.contains(.pending), "stages that never ran are skipped, not pending")
+        XCTAssertEqual(RunLine.from(model)?.kind, .stopped, "the run object says it stopped")
         XCTAssertFalse(isRealCompletion(old: "running", new: "idle", cancelled: false, error: nil,
                                         drainStop: status.drain?.stop?.reason))
         XCTAssertNotEqual(deriveSleepPageMood(status: status, debt: nil, justFinishedAt: Date(), now: Date()),
@@ -112,7 +111,7 @@ final class SleepDrainStopTests: XCTestCase {
         XCTAssertEqual(rows[0].text, drain.stop?.sentence)
         // The wire's `batches` is the plan (3) and one was dropped: the stopped row never counts batches.
         XCTAssertEqual(rows[1].title, "Where it stopped")
-        XCTAssertEqual(rows[1].text, "6 of 7 filed stay filed; the rest wait for the next Consolidate.")
+        XCTAssertEqual(rows[1].text, "6 of 7 filed stay filed; the rest wait for the next read.")
         XCTAssertFalse(rows[1].text.contains("batch"))
         XCTAssertTrue(lastCycleSectionIsVisible(pageError: nil, cancelled: false, capped: false, indexWarning: nil,
                                                 drain: drain))
@@ -170,13 +169,12 @@ final class SleepDrainStopTests: XCTestCase {
         XCTAssertEqual(stopped[1].title, "Where it stopped")
     }
 
-    func test_aCancelledStripDoesNotStayFrozenPastTheBackendsWindow() throws {
+    func test_aCancelledRunObjectDoesNotStayPastTheBackendsWindow() throws {
         let status = try scenarioWithoutCancelFlag("cancelled")
         let model = page(status)
         XCTAssertFalse(model.cancelled)
         XCTAssertFalse(model.stoppedEarly)
-        XCTAssertFalse(stageStripIsVisible(isRunning: model.isRunning, cancelled: model.stoppedEarly,
-                                           failed: model.cycleError != nil))
+        XCTAssertNil(RunLine.from(model))
     }
 
     func test_aPlanPauseRetiresWhenItsResetTimePasses() throws {
@@ -211,7 +209,7 @@ final class SleepDrainStopTests: XCTestCase {
         c.drain = drain
         let line = roomSentence(c)
         XCTAssertFalse(try XCTUnwrap(line.tail).contains("…"))
-        XCTAssertTrue(try XCTUnwrap(line.tail).contains("Past reads"))
+        XCTAssertTrue(try XCTUnwrap(line.tail).contains("Past sleeps"))
         XCTAssertEqual(line.action, .openDetails(.lastCycle))
     }
 
@@ -224,7 +222,7 @@ final class SleepDrainStopTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(tail).contains("nothing was lost"))
         XCTAssertLessThanOrEqual(try XCTUnwrap(tail).count, SentenceLine.maxTail)
         c.drain = nil
-        XCTAssertEqual(roomSentence(c).tail, "Stopped early — nothing was lost.")
+        XCTAssertEqual(roomSentence(c).tail, "Stopped early: nothing was lost.")
     }
 
     /// 2026-10-16: a drain's cost and time are the whole run's (`LastCycleFigures`), so a multi-batch run is titled as
@@ -240,9 +238,6 @@ final class SleepDrainStopTests: XCTestCase {
                                     status: status, usageLine: "12 calls", usageIsOneBatch: true, drain: drain,
                                     locale: en)
         XCTAssertEqual(one.last?.title, Copy.SleepUsage.lastBatchTitle)
-        let took = readoutRows(entityCount: 1, sourceCount: 1, lastDurationMs: 1000, lastEngine: nil, engineDetail: nil,
-                               lastIsOneBatch: true, locale: en).first { $0.id == "lastCycle" }
-        XCTAssertEqual(took?.key, "Last batch took")
     }
 
     func test_theProjectWritesGateStillKeysOffRunningAndSaysSo() {

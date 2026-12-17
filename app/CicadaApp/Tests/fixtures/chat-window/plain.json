@@ -1,0 +1,60 @@
+{"role": "AXWindow", "children": [
+ {"role": "AXGroup", "children": [
+  {"role": "AXButton"},
+  {"role": "AXWebArea", "url": "https://claude.ai/epitaxy/session_SYNTHETIC0000000000000001", "children": [
+   {"role": "AXGroup", "children": [
+    {"role": "AXHeading", "children": [{"role": "AXStaticText", "value": "Synthetic sidebar"}]},
+    {"role": "AXGroup", "children": [{"role": "AXLink", "children": [{"role": "AXStaticText", "value": "Another synthetic chat"}]}]}
+   ]},
+   {"role": "AXGroup", "children": [
+    {"role": "AXGroup", "classes": ["group/bubble", "text-prose"], "children": [
+     {"role": "AXGroup", "children": [{"role": "AXGroup", "children": [
+      {"role": "AXGroup", "classes": ["text-prose", "whitespace-pre-wrap"], "children": [
+       {"role": "AXStaticText", "value": "Can you suggest three names for a synthetic garden robot?"}]}]}]},
+     {"role": "AXButton", "children": [{"role": "AXStaticText", "value": "Edit"}]}
+    ]},
+    {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+     {"role": "AXHeading", "classes": ["sr-only"], "children": [{"role": "AXStaticText", "value": "Synthetic screen reader summary"}]},
+     {"role": "AXGroup", "children": [{"role": "AXStaticText", "value": "Here are three synthetic names:"}]},
+     {"role": "AXList", "subrole": "AXContentList", "children": [
+      {"role": "AXGroup", "children": [{"role": "AXListMarker", "value": "1."},
+       {"role": "AXGroup", "subrole": "AXStrongStyleGroup", "children": [{"role": "AXStaticText", "value": "Sprout"}]},
+       {"role": "AXStaticText", "value": ": friendly and short"}]},
+      {"role": "AXGroup", "children": [{"role": "AXListMarker", "value": "2."},
+       {"role": "AXGroup", "subrole": "AXStrongStyleGroup", "children": [{"role": "AXStaticText", "value": "Trellis"}]},
+       {"role": "AXStaticText", "value": ": for a climber"}]},
+      {"role": "AXGroup", "children": [{"role": "AXListMarker", "value": "3."},
+       {"role": "AXStaticText", "value": "Mulch, if it likes the ground"}]}
+     ]},
+     {"role": "AXToolbar", "children": [
+      {"role": "AXButton"}, {"role": "AXButton"},
+      {"role": "AXGroup", "subrole": "AXTimeGroup", "children": [{"role": "AXStaticText", "value": "9:41 AM"}]}]}
+    ]},
+    {"role": "AXGroup", "classes": ["group/bubble", "text-prose"], "children": [
+     {"role": "AXGroup", "children": [{"role": "AXGroup", "children": [
+      {"role": "AXGroup", "classes": ["text-prose", "whitespace-pre-wrap"], "children": [
+       {"role": "AXStaticText", "value": "I like Trellis. What colour should it be?"}]}]}]}
+    ]},
+    {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+     {"role": "AXGroup", "classes": ["group/status"], "children": [
+      {"role": "AXGroup", "subrole": "AXApplicationGroup", "classes": ["group/status-line"], "children": [
+       {"role": "AXStaticText", "value": "Synthetic status line"}, {"role": "AXButton"}]}]}
+    ]},
+    {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+     {"role": "AXHeading", "children": [{"role": "AXStaticText", "value": "A synthetic answer"}]},
+     {"role": "AXGroup", "children": [
+      {"role": "AXStaticText", "value": "Moss green would suit "},
+      {"role": "AXGroup", "subrole": "AXEmphasisStyleGroup", "children": [{"role": "AXStaticText", "value": "Trellis"}]},
+      {"role": "AXStaticText", "value": " well."}]}
+    ]},
+    {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+     {"role": "AXToolbar", "children": [{"role": "AXButton"}, {"role": "AXCheckBox", "subrole": "AXToggleButton"},
+      {"role": "AXGroup", "subrole": "AXTimeGroup", "children": [{"role": "AXStaticText", "value": "9:42 AM"}]}]}
+    ]},
+    {"role": "AXGroup", "subrole": "AXEmptyGroup", "classes": ["group/message-row"], "children": [
+     {"role": "AXGroup", "subrole": "AXApplicationStatus"}]}
+   ]},
+   {"role": "AXGroup", "children": [{"role": "AXTextArea"}, {"role": "AXButton"}]}
+  ]}
+ ]}
+]}

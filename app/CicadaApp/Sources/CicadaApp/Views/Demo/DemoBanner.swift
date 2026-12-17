@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// F-08 — while the demo bank is active, a persistent bar at the foot of the page area: what this is, *Restart tour*,
 /// and the one big way back, *Finish setting up*. ContentView lays it out as a safe-area inset under the page and the
@@ -38,6 +39,7 @@ struct DemoBanner: View {
                 TextButton(title: Copy.Demo.restartTour, help: Copy.Demo.restartTourHelp) { tour.requestStart() }
                 NeutralButton(title: Copy.Demo.finishSetup, size: .compact, isDisabled: leaving,
                               help: Copy.Demo.finishSetupHelp) { finish() }
+                    .pillButtons()   // DR-85: the banner's one action
             }
             .padding(.horizontal, CicadaTheme.spacingLG)
             .padding(.vertical, CicadaTheme.spacingMD)

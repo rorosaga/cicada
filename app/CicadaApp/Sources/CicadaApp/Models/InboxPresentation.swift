@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The pure half of the G115 card, kept out of the views so it is testable:
 /// the cause line, the age phrase (same wording as the server's
@@ -154,7 +155,7 @@ enum InboxRowAge {
         guard item.hasCause, let cause = item.cause,
               let then = cause.timestamp.flatMap({ ReaderTime.instant($0, timeZone: timeZone) })
                 ?? cause.episodeId.flatMap({ ReaderTime.episodeDate($0, timeZone: timeZone) }) else {
-            return ("—", Copy.Inbox.noSourceAge)
+            return ("", Copy.Inbox.noSourceAge)
         }
         let days = max(0, Int(now.timeIntervalSince(then) / 86_400))
         let day = ReaderTime.day(timestamp: cause.timestamp, episode: cause.episodeId ?? "",
@@ -234,7 +235,7 @@ extension ExcerptText {
     /// `atLineStart: false` is for a segment that begins mid-line (the span, the text after it): its
     /// first line is not a line start, so a "- " there is a minus, not a bullet. A link the mention
     /// split in two leaves a stray `[[`, `[[target|` or `]]` at a segment's edge; those go too.
-    static func clean(_ text: String, atLineStart: Bool = true) -> String {
+    static func clean(_ text: String, atLineStart: Bool = true, links: PageLinkIndex = .empty) -> String {
         let linePrefix = try? NSRegularExpression(pattern: #"^\s*(?:#{1,6}\s+|[-*+]\s+|>\s?|\d+\.\s+)"#)
         let lines = text.components(separatedBy: "\n").enumerated().map { index, line -> String in
             guard let linePrefix, index > 0 || atLineStart else { return line }
@@ -242,51 +243,51 @@ extension ExcerptText {
             return linePrefix.stringByReplacingMatches(in: line, range: NSRange(location: 0, length: ns.length),
                                                        withTemplate: "")
         }
-        var joined = lines.joined(separator: " ")
-        if let link = try? NSRegularExpression(pattern: #"\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]"#) {
-            let ns = joined as NSString
-            var out = ""
-            var last = 0
-            for m in link.matches(in: joined, range: NSRange(location: 0, length: ns.length)) {
-                out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
-                if m.range(at: 2).location != NSNotFound {
-                    out += ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
-                } else {
-                    out += humanised(ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces))
-                }
-                last = m.range.location + m.range.length
-            }
-            out += ns.substring(from: last)
-            joined = out
-        }
-        joined = joined.replacingOccurrences(of: #"\[\[(?:[^\[\]|]*\|)?|\]\]"#, with: "", options: .regularExpression)
+        // The links are the page-text door's (`PageLine`): the page's own name when the graph is in reach, else the
+        // words they were written under; a link a split cut in two leaves its words and no bracket.
+        let joined = PageLine.resolvingLinks(lines.joined(separator: " "), links: links)
         return joined.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-    }
-
-    /// A slug reads as its page's name ("alpha-project-notes" → "Alpha Project Notes").
-    private static func humanised(_ name: String) -> String {
-        guard name.range(of: #"^[a-z0-9]+(?:-[a-z0-9]+)+$"#, options: .regularExpression) != nil else { return name }
-        return name.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 }
 
-/// §5.3 item 3 / R-DI11 — the focus card's quote: the cause excerpt split at its first mention,
-/// each piece cleaned (DR-56). An asserted G118 span is washed and underlined (DR-18); a mention
-/// found by name is semibold and unwashed (DR-57, G118 §4.9) — the words were found, not quoted.
+/// §5.3 item 3 / R-DI11 — the card's quote of a note, an article or a transcript line: the cause excerpt (whole
+/// sentences, `evidence_window`) split at every mention it marks, each piece cleaned (DR-56). The first mention is the
+/// one the question is about: an asserted G118 span is washed and underlined (DR-18); a name found by searching is
+/// washed and semibold, never underlined (`.found`, owner 2026-11-24) — the words were found, not quoted. A cut edge
+/// reads "…", so the quote never stops without saying so.
 enum QuoteSegments {
-    static func of(_ item: InboxItem) -> [CitedSpan.Segment]? {
+    static func of(_ item: InboxItem, links: PageLinkIndex = .empty) -> [CitedSpan.Segment]? {
         guard item.hasCause, let cause = item.cause, !cause.excerpt.isEmpty else { return nil }
-        let raw = QuoteBlock.parts(excerpt: cause.excerpt, mentionOffsets: cause.mentionOffsets)
-        // R-DL2 — markup and role labels leave the WHOLE excerpt first, the mention mapped through the cut, so a
-        // `**` around it is paired and the wash covers exactly the words; `clean` then does wikilinks and spacing.
-        let parts = ExcerptText.quoteParts(before: raw.before, span: raw.span, after: raw.after)
-        let mark: CitedSpan.Mark = cause.spanKind == "asserted" ? .current : .mention
-        let pieces: [(String, CitedSpan.Mark)] = [(parts.before, .plain), (parts.span, mark), (parts.after, .plain)]
-        // Only `before` opens on a real line start; the span and the rest begin mid-line (R-DI22).
-        let segments = pieces.enumerated()
-            .map { i, piece in CitedSpan.Segment(text: ExcerptText.clean(piece.0, atLineStart: i == 0), mark: piece.1) }
+        // R-DL2 — markup and role labels leave the WHOLE excerpt first, every mention mapped through the cut, so a
+        // `**` around one is paired and the wash covers exactly the words; `clean` then does wikilinks and spacing.
+        let stripped = ExcerptText.stripMarkup(cause.excerpt, keepLines: false)
+        let text = ScalarText(stripped.text)
+        var cursor = 0
+        var pieces: [(String, CitedSpan.Mark)] = []
+        let raw = ScalarText(cause.excerpt).count
+        // The first offset is the mention the question is about; the rest (the same words again, the other side's name)
+        // may come before it in the text, so they are put in reading order here.
+        let marks: [(range: Range<Int>, primary: Bool)] = cause.mentionOffsets.enumerated().compactMap { n, pair in
+            guard pair.count == 2, pair[0] >= 0, pair[0] < pair[1], pair[1] <= raw else { return nil }
+            let r = stripped.map(pair[0]..<pair[1])
+            let range = text.clamped(r.lowerBound, r.upperBound)
+            return range.isEmpty ? nil : (range, n == 0)
+        }.sorted { $0.range.lowerBound < $1.range.lowerBound }
+        for (range, primary) in marks where range.lowerBound >= cursor {
+            pieces.append((text.slice(cursor, range.lowerBound), .plain))
+            pieces.append((text.slice(range.lowerBound, range.upperBound),
+                           primary && cause.spanKind == "asserted" ? .current : .found))
+            cursor = range.upperBound
+        }
+        pieces.append((text.slice(cursor, text.count), .plain))
+        // Only the first piece opens on a real line start; every other begins mid-line (R-DI22).
+        var segments = pieces.enumerated()
+            .map { i, piece in CitedSpan.Segment(text: ExcerptText.clean(piece.0, atLineStart: i == 0, links: links), mark: piece.1) }
             .filter { !$0.text.isEmpty }
-        return segments.isEmpty ? nil : segments
+        guard !segments.isEmpty else { return nil }
+        if cause.cutBefore { segments.insert(.init(text: QuoteCut.before, mark: .plain), at: 0) }
+        if cause.cutAfter { segments.append(.init(text: QuoteCut.after, mark: .plain)) }
+        return segments
     }
 
     /// Whether the card says "Found by searching the conversation" under the quote.
@@ -303,6 +304,46 @@ enum InboxGuess {
         guard !item.informational,
               let model = item.extractorModel ?? (item.extractorConfidence.map { _ in "Cicada" }) else { return nil }
         return item.extractorConfidence.map { String(format: "%@'s guess at %.2f", model, $0) } ?? "\(model)'s guess"
+    }
+}
+
+/// 2026-11-24 (owner, DESIGN_RULES §9) — the one quiet line that says when a question was first asked and by what:
+/// "Asked 13 days ago by Sleep's duplicate check". The day is the question's own `createdDate`; who is the server's
+/// `askedBy`, derived from the question's file. A step is said in its own words (never a provider or a model: the model
+/// stays in the card's guess line, where provenance names it, DR-54/DR-57); an agent is the harness the record names,
+/// worded as every contributor is (`OriginIconography`). Unknown is nothing: no day, no line; no who, only the day.
+enum InboxAskedLine {
+    /// The line, or nil when the day is unknown. `today` is the viewer's own day.
+    static func text(_ item: InboxItem, today: ISODay = .today()) -> String? {
+        guard let when = whenPhrase(item, today: today) else { return nil }
+        return Copy.Inbox.AskedBy.line(when, by: by(item))
+    }
+
+    /// Who, in words: the step as the server said it, or the agent for an agent's proposal by name (ruling 106:
+    /// "Codex", "an unknown agent"). The harness id wins; the server's `by` is already the name when it sent none.
+    static func by(_ item: InboxItem) -> String? {
+        guard let asked = item.askedBy else { return nil }
+        if asked.how == "agent" {
+            return AgentName.name(harness: AgentName.known(asked.agent) ? asked.agent : asked.by)
+        }
+        let words = (asked.by ?? "").trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? nil : words
+    }
+
+    /// The hover (DR-54: nothing technical at body weight): what kind of asker it was, the first asking in full, and
+    /// when it was seen again if that differs. nil when there is nothing to add to the line.
+    static func help(_ item: InboxItem, locale: Locale = .autoupdatingCurrent) -> String? {
+        guard let first = ISODay(item.createdDate) else { return nil }
+        var lines = [Copy.Inbox.AskedBy.how(item.askedBy?.how, agent: by(item)), Copy.Inbox.AskedBy.onDay(RelativeDay.full(first, locale: locale))]
+        if let again = item.updatedDate.flatMap({ ISODay($0) }), again != first {
+            lines.append(Copy.Inbox.AskedBy.seenAgain(RelativeDay.full(again, locale: locale)))
+        }
+        return lines.compactMap { $0 }.joined(separator: "\n")
+    }
+
+    private static func whenPhrase(_ item: InboxItem, today: ISODay) -> String? {
+        guard let day = ISODay(item.createdDate) else { return nil }
+        return InboxAge.phrase(days: max(0, today - day))
     }
 }
 

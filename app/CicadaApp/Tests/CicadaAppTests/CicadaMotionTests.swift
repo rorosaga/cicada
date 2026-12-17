@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G137 R-M4 — the motion vocabulary's budget, its Reduce Motion switch, and
 /// the two hover modifiers' pure halves.
@@ -26,7 +27,7 @@ final class CicadaMotionTests: XCTestCase {
                          CicadaMotion.liftDuration, CicadaMotion.settleDuration, CicadaMotion.morphDuration,
                          CicadaMotion.groupExpandDuration, CicadaMotion.fieldGrowDuration,
                          CicadaMotion.suggestInDuration, CicadaMotion.disclosureOpenDuration,
-                         CicadaMotion.disclosureCloseDuration]
+                         CicadaMotion.disclosureCloseDuration, CicadaMotion.ditherRevealDuration]
         for d in durations { XCTAssertLessThanOrEqual(d, CicadaMotion.maxDuration) }
         XCTAssertLessThanOrEqual(CicadaMotion.maxDuration, 0.4, "the same 400 ms ceiling SleepMotion holds")
         XCTAssertEqual(CicadaMotion.settleDuration, SleepMotion.settleDuration, "one settle, two pages")
@@ -81,7 +82,7 @@ final class CicadaMotionTests: XCTestCase {
 
     private static func iconHoverSource() -> String {
         let source = try? String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/CicadaAppTests/CicadaMotionTests.swift",
-                                                                                   with: "Sources/CicadaApp/Theme/CicadaMotion.swift"))
+                                                                                   with: "Sources/CicadaUI/Theme/CicadaMotion.swift"))
         return source?.components(separatedBy: "struct IconHover: ViewModifier {").last?
             .components(separatedBy: "// MARK: - Mark hover").first ?? ""
     }

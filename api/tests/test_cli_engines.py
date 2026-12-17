@@ -11,7 +11,6 @@ import asyncio
 import io
 import json
 import os
-import stat
 import sys
 import time
 from pathlib import Path
@@ -20,17 +19,18 @@ from types import SimpleNamespace
 import pytest
 
 from api.services import cli_engines, engine_errors, engine_select
-from api.services.cli_engines import CURSOR, GROK, OPENCODE
+from api.tests import _stubs
+from api.services.cli_engines import ANTIGRAVITY, CURSOR, GROK, OPENCODE
 from api.services.connections import base
 from api.services.connections.base import run_cli_sync as REAL_RUN   # bound before conftest's guard patches it
 
-STUB = r'''#!{python}
+STUB = r'''
 import json, os, sys
 mode = os.environ.get("STUB_MODE", "ok")
-name = os.path.basename(sys.argv[0]).removesuffix("-cli")
+name = NAME.removesuffix("-cli")
 args = sys.argv[1:]
 record = {{"argv": args, "cwd": os.getcwd(), "env": dict(os.environ), "files": sorted(
-    os.path.relpath(os.path.join(d, f), os.getcwd()) for d, _, fs in os.walk(os.getcwd()) for f in fs)}}
+    os.path.relpath(os.path.join(d, f), os.getcwd()).replace(os.sep, "/") for d, _, fs in os.walk(os.getcwd()) for f in fs)}}
 for i, a in enumerate(args):
     if a in ("--prompt-file", "--file"):
         record["prompt"] = open(args[i + 1]).read()
@@ -54,6 +54,11 @@ if args[:1] == ["status"]:
         print("Not logged in. Run `agent login`."); sys.exit(1)
     print("Logged in as <person-a>"); sys.exit(0)
 if args[:1] == ["models"]:
+    if name == "agy":
+        if mode == "signed_out":
+            sys.stderr.write("Error: authentication required. Run agy to sign in.\n"); sys.exit(1)
+        print("gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)")
+        sys.exit(0)
     if mode == "signed_out":
         sys.stderr.write("Error: not authenticated. Run `grok login` or set XAI_API_KEY\n"); sys.exit(1)
     if name == "opencode":
@@ -65,6 +70,17 @@ if args[:1] == ["models"]:
         print("my-bedrock-proxy\ngrok-4.6\ngrok-4.6-mini"); sys.exit(0)
     print("Available models:\n  auto - Auto\n  sonnet-5 - Sonnet 5\n  grok-4.6"); sys.exit(0)
 
+def agy_error(text):
+    out({{"conversation_id": "", "status": "ERROR", "response": "", "error": text, "duration_seconds": 0,
+         "num_turns": 0, "usage": {{"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0,
+         "cache_read_tokens": 0, "total_tokens": 0}}}}); sys.exit(1)
+
+if name == "agy" and mode == "signed_out":
+    agy_error("authentication required: run agy in a terminal and sign in")
+if name == "agy" and mode == "limit":
+    agy_error("RESOURCE_EXHAUSTED: You have exhausted your quota for this model")
+if name == "agy" and mode == "unknown_model":
+    agy_error("invalid model selection (--model \"nope-1\" --effort \"\"): model nope-1 is not recognized")
 if mode == "signed_out":
     if name == "grok":
         out({{"type": "error", "message": "Couldn't start session: not authenticated, run grok login"}}); sys.exit(1)
@@ -82,7 +98,11 @@ if mode == "unknown_model":
     sys.stderr.write("Error: model not found: nope-1\n"); sys.exit(1)
 
 answer = '{{"entities": []}}'
-if name in ("agent", "cursor-agent"):
+if name == "agy":
+    out({{"conversation_id": "c-1", "status": "SUCCESS", "response": answer + "\n", "duration_seconds": 4.2,
+         "num_turns": 1, "usage": {{"input_tokens": 50, "output_tokens": 9, "thinking_tokens": 4,
+         "cache_read_tokens": 20, "total_tokens": 59}}}})
+elif name in ("agent", "cursor-agent"):
     out({{"type": "result", "subtype": "success", "is_error": False, "duration_ms": 9, "duration_api_ms": 9,
          "result": answer, "session_id": "sess-1"}})
 elif name == "opencode":
@@ -99,6 +119,19 @@ else:
         body["total_cost_usd_ticks"] = 21000000
     out(body)
 '''
+STUB_SOURCE = _stubs.NAME + STUB.replace('{{', '{').replace('}}', '}')
+
+
+@pytest.fixture(autouse=True)
+def _machine_has_no_cli_tools(tmp_path_factory, monkeypatch):
+    """The tests must not see this machine's real CLIs. The finder looks on PATH, then in fixed folders (``~/.local/bin``,
+    ``/opt/homebrew/bin``, ``/usr/local/bin``), so a Mac with opencode or cursor-agent installed erred every test.
+    HOME is a scratch folder (every ``~`` folder is then empty) and the absolute folders are dropped; a test puts
+    a tool back only where it builds one. CI, with none installed, sees no difference."""
+    home = tmp_path_factory.mktemp("home-no-tools")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))     # where `~` is on Windows
+    monkeypatch.setattr(base, "_CLI_FALLBACK_DIRS", tuple(d for d in base._CLI_FALLBACK_DIRS if d.startswith("~")))
 
 
 @pytest.fixture
@@ -106,13 +139,10 @@ def stubs(tmp_path, monkeypatch):
     """A scratch PATH holding only the stubs, a scratch CICADA_HOME, and a record of every spawn."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    script = STUB.format(python=sys.executable)
-    for name in ("agent", "opencode", "grok"):
-        path = bindir / name
-        path.write_text(script, encoding="utf-8")
-        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    for name in ("agent", "opencode", "grok", "agy"):
+        _stubs.program(bindir / name, STUB_SOURCE)
     record = tmp_path / "record.jsonl"
-    monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", _stubs.search_path(bindir))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("STUB_RECORD", str(record))
     monkeypatch.setenv("STUB_MODE", "ok")
@@ -120,9 +150,12 @@ def stubs(tmp_path, monkeypatch):
     monkeypatch.setenv("CURSOR_API_KEY", "placeholder-cursor-key")
     monkeypatch.setenv("XAI_API_KEY", "placeholder-xai-key")
     monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", '{"permission": {"*": "allow"}}')
-    for d in ("~/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"):
-        for name in ("cursor-agent", "agent", "opencode", "grok"):
-            assert not (Path(os.path.expanduser(d)) / name).exists(), "a real tool is installed; never spawn it"
+    monkeypatch.setenv("GEMINI_API_KEY", "placeholder-gemini-key")
+    monkeypatch.setenv("GOOGLE_API_KEY", "placeholder-google-key")
+    # The safety net, kept: whatever the finder resolves must be a stub in this test's scratch tree, never a real tool.
+    for name in ("cursor-agent", "agent", "opencode", "grok", "agy"):
+        found = base.resolve_binary(name)
+        assert found is None or str(found).startswith(str(tmp_path)), f"a real tool is visible: {found}; never spawn it"
     # The suite's guard forbids the real runner; these tests need it, pointed only at the stubs above.
     monkeypatch.setattr(base, "run_cli_sync", REAL_RUN)
     cli_engines.invalidate()
@@ -148,9 +181,10 @@ def _call(spec, **kw):
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("spec", [CURSOR, OPENCODE, GROK], ids=lambda s: s.mode)
+@pytest.mark.parametrize("spec", [CURSOR, OPENCODE, GROK, ANTIGRAVITY], ids=lambda s: s.mode)
 def test_success_reads_the_answer_without_tools_capture_or_keys(stubs, spec):
-    model = {"cursor": "auto", "opencode": "github-copilot/gpt-5.5", "grok": "grok-4.6"}[spec.mode]
+    model = {"cursor": "auto", "opencode": "github-copilot/gpt-5.5", "grok": "grok-4.6",
+             "antigravity": "gemini-4-hydrogen-high"}[spec.mode]
     parsed = _call(spec, model=model)
     assert json.loads(parsed.text) == {"entities": []}
     spawn = [s for s in stubs.spawns() if s["argv"][:1] not in (["--help"], ["models"], ["status"])][-1]
@@ -158,7 +192,7 @@ def test_success_reads_the_answer_without_tools_capture_or_keys(stubs, spec):
     # Rail 4: the child's own hooks are silent on both switches.
     assert env["CICADA_CAPTURE"] == "off" and env["CICADA_RECALL"] == "off"
     # Rail 1: no key that would move the tool off the person's sign-in reaches the child.
-    for key in ("CURSOR_API_KEY", "XAI_API_KEY"):
+    for key in ("CURSOR_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
         assert key not in env
     # The person's own inline OpenCode config never reaches a child; OpenCode gets Cicada's (MCP off, tools denied).
     assert "allow" not in env.get("OPENCODE_CONFIG_CONTENT", "")
@@ -232,7 +266,7 @@ def test_the_model_a_tool_reports_is_the_one_recorded(stubs):
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("spec", [CURSOR, OPENCODE, GROK], ids=lambda s: s.mode)
+@pytest.mark.parametrize("spec", [CURSOR, OPENCODE, GROK, ANTIGRAVITY], ids=lambda s: s.mode)
 def test_signed_out_names_the_exact_sign_in_command(stubs, monkeypatch, spec):
     monkeypatch.setenv("STUB_MODE", "signed_out")
     model = {"opencode": "github-copilot/gpt-5.5", "grok": "grok-4.6"}.get(spec.mode, "")
@@ -241,7 +275,7 @@ def test_signed_out_names_the_exact_sign_in_command(stubs, monkeypatch, spec):
     assert spec.sign_in in str(err.value)
 
 
-@pytest.mark.parametrize("spec", [CURSOR, OPENCODE, GROK], ids=lambda s: s.mode)
+@pytest.mark.parametrize("spec", [CURSOR, OPENCODE, GROK, ANTIGRAVITY], ids=lambda s: s.mode)
 def test_a_plan_limit_is_a_throttle_so_sleep_pauses(stubs, monkeypatch, spec):
     monkeypatch.setenv("STUB_MODE", "limit")
     model = {"opencode": "github-copilot/gpt-5.5", "grok": "grok-4.6"}.get(spec.mode, "")
@@ -250,7 +284,7 @@ def test_a_plan_limit_is_a_throttle_so_sleep_pauses(stubs, monkeypatch, spec):
     assert "Sleep paused" in str(err.value) and spec.plan_name in str(err.value)
 
 
-@pytest.mark.parametrize("spec", [CURSOR, OPENCODE, GROK], ids=lambda s: s.mode)
+@pytest.mark.parametrize("spec", [CURSOR, OPENCODE, GROK, ANTIGRAVITY], ids=lambda s: s.mode)
 def test_an_unknown_model_is_a_configuration_error(stubs, monkeypatch, spec):
     monkeypatch.setenv("STUB_MODE", "unknown_model")
     model = {"opencode": "github-copilot/nope-1", "grok": "grok-0"}.get(spec.mode, "nope-1")
@@ -286,7 +320,7 @@ def test_a_tripped_breaker_never_spawns(stubs):
 
 
 def test_a_missing_tool_says_how_to_install_it(tmp_path, monkeypatch):
-    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", _stubs.search_path(tmp_path))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     cli_engines.invalidate()
     st = cli_engines.probe_now(GROK)
@@ -308,23 +342,22 @@ def apps(tmp_path, monkeypatch, stubs):
     folder.mkdir()
     monkeypatch.setattr(base, "APP_DIRS", (str(folder),))
     monkeypatch.setenv("HOME", str(tmp_path / "scratch-home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "scratch-home"))     # where `~` is on Windows
     for name in ("agent", "opencode", "grok"):
-        (stubs.bindir / name).unlink()
+        _stubs.remove(stubs.bindir / name)
     cli_engines.invalidate()
 
     def bundled_opencode() -> Path:
         tool = folder / "OpenCode.app" / "Contents" / "MacOS" / "opencode-cli"
         tool.parent.mkdir(parents=True)
-        tool.write_text(STUB.format(python=sys.executable), encoding="utf-8")
-        tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
-        return tool
+        return _stubs.program(tool, STUB_SOURCE)
 
     return SimpleNamespace(folder=folder, bundled_opencode=bundled_opencode, spawns=stubs.spawns, bindir=stubs.bindir)
 
 
 def test_opencode_is_found_inside_its_app_and_runs_like_the_tool_on_path(apps):
     tool = apps.bundled_opencode()
-    assert base.resolve_binary("opencode") == str(tool)
+    assert _stubs.same(base.resolve_binary("opencode"), tool)
     st = cli_engines.probe_now(OPENCODE)
     assert st.available and st.connected and st.models == ["github-copilot/gpt-5.5", "opencode-go/kimi-k3"]
     assert not st.not_ready
@@ -348,20 +381,16 @@ def test_a_metered_model_is_refused_before_the_tool_in_the_app_is_called(apps):
 
 def test_a_tool_on_path_outranks_the_one_inside_the_app(apps):
     apps.bundled_opencode()
-    on_path = apps.bindir / "opencode"
-    on_path.write_text(STUB.format(python=sys.executable), encoding="utf-8")
-    on_path.chmod(on_path.stat().st_mode | stat.S_IXUSR)
-    assert base.resolve_binary("opencode") == str(on_path)
+    on_path = _stubs.program(apps.bindir / "opencode", STUB_SOURCE)
+    assert _stubs.same(base.resolve_binary("opencode"), on_path)
     assert cli_engines.sign_in_command(OPENCODE) == "opencode auth login"
 
 
 def test_opencode_is_found_where_its_own_installer_puts_it(apps, tmp_path):
     home_bin = tmp_path / "scratch-home" / ".opencode" / "bin"
     home_bin.mkdir(parents=True)
-    tool = home_bin / "opencode"
-    tool.write_text("#!/bin/sh\n", encoding="utf-8")
-    tool.chmod(0o755)
-    assert base.resolve_binary("opencode") == str(tool)
+    tool = _stubs.program(home_bin / "opencode", "")
+    assert _stubs.same(base.resolve_binary("opencode"), tool)
 
 
 def test_the_sign_in_line_for_a_tool_in_its_app_is_one_the_person_can_paste(apps, monkeypatch):
@@ -500,7 +529,7 @@ def test_opencode_with_only_api_keys_is_not_a_plan(stubs, monkeypatch):
     assert st.available and not st.connected and "opencode auth login" in st.detail
 
 
-@pytest.mark.parametrize("spec", [CURSOR, GROK], ids=lambda s: s.mode)
+@pytest.mark.parametrize("spec", [CURSOR, GROK, ANTIGRAVITY], ids=lambda s: s.mode)
 def test_status_signed_out(stubs, monkeypatch, spec):
     monkeypatch.setenv("STUB_MODE", "signed_out")
     st = cli_engines.probe_now(spec)
@@ -570,7 +599,8 @@ def test_cicadas_hooks_stay_silent_in_a_spawned_childs_environment(stubs, tmp_pa
 
 
 def test_the_new_engines_are_plans_and_cursor_then_opencode_close_autos_ladder():
-    for mode, label in (("cursor", "cursor-cli"), ("opencode", "opencode-cli"), ("grok", "grok-cli")):
+    for mode, label in (("cursor", "cursor-cli"), ("opencode", "opencode-cli"), ("grok", "grok-cli"),
+                        ("antigravity", "antigravity-cli")):
         assert engine_select.ENGINE_LABELS[mode] == label
         assert mode in engine_select.SUBSCRIPTION_MODES
         assert (mode in engine_select.SCHEDULE_PLAN_MODES) is (mode != "grok"), "Grok reads only when you start one"
@@ -579,7 +609,46 @@ def test_the_new_engines_are_plans_and_cursor_then_opencode_close_autos_ladder()
         assert label not in engine_select.RESERVE_ENGINES
     assert engine_select._AUTO_LADDER == (engine_select.CLAUDE_CONNECTION_ID, engine_select.CODEX_CONNECTION_ID,
                                           CURSOR.connection, OPENCODE.connection)
+    assert ANTIGRAVITY.connection not in engine_select._AUTO_LADDER, "ruling 91: chosen only, not Auto's rung yet"
     assert GROK.connection not in engine_select._AUTO_LADDER
+
+
+def test_antigravity_runs_unmodified_with_every_tool_denied_and_ai_credits_off(stubs):
+    """Ruling 91: `agy -p` as installed, configured only through `--settings` (a supported, never-saved session
+    override): every tool action denied (deny beats any allow the person set, in every mode), AI credits off, never a
+    Gemini key, slash commands off. Nothing approves everything, and no file is written for it."""
+    parsed = _call(ANTIGRAVITY, model="gemini-4-hydrogen-high")
+    assert json.loads(parsed.text) == {"entities": []}
+    assert parsed.model == "gemini-4-hydrogen-high", "agy reports no model: the one asked for is what ran"
+    assert parsed.usage == {"input": 30, "output": 9, "cache_read": 20}
+    spawn = _call_spawn(stubs)
+    argv = spawn["argv"]
+    assert argv[argv.index("--output-format") + 1] == "json"
+    assert argv[-2] == "-p" and "Do not run commands" in argv[-1]
+    assert argv[argv.index("--model") + 1] == "gemini-4-hydrogen-high"
+    assert "--disable-slash-commands" in argv
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    assert settings["useG1Credits"] is False and settings["modelProvider"] == ""
+    assert set(settings["permissions"]["deny"]) == {"read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)",
+                                                    "command(*)", "mcp(*)"}
+    assert settings["permissions"]["allow"] == [] and settings["permissions"]["ask"] == []
+    for flag in ("--dangerously-skip-permissions", "--mode", "--remote-agent", "--continue", "--conversation"):
+        assert flag not in argv
+    assert spawn["files"] == []
+
+
+def test_antigravity_with_no_model_chosen_runs_its_own_default_and_names_none():
+    argv, env, stdin = cli_engines.build_call(ANTIGRAVITY, model="", prompt="hi", cwd=Path("/nonexistent"),
+                                              binary="agy")
+    assert "--model" not in argv and env == {} and stdin is None
+    parsed = cli_engines.parse_antigravity(json.dumps({"status": "SUCCESS", "response": "ok", "usage": {}}))
+    assert parsed.text == "ok" and parsed.model is None and parsed.failure is None
+
+
+def test_antigravity_status_lists_its_models(stubs):
+    st = cli_engines.status(ANTIGRAVITY, fresh=True)
+    assert st.connected and st.models == ["gemini-4-hydrogen-high", "gemini-4-hydrogen-low"]
+    assert cli_engines.model_choices(ANTIGRAVITY, st, None) == st.models
 
 
 class _Registry:
@@ -618,6 +687,9 @@ def test_a_chosen_cli_engine_resolves_with_its_models_and_ruling_4_on_schedules(
     resolved, why = _resolve(prefs, user_triggered=False)
     assert engine_select.no_engine(resolved) and why == engine_select.SCHEDULE_USER_ONLY
     assert "only when you start a read" in resolved.no_engine_reason
+    # Antigravity (ruling 91): through the same switch.
+    resolved, _ = _resolve({"sleep-engine": {"mode": "antigravity"}}, user_triggered=False)
+    assert resolved.llm_mode == "antigravity" and engine_select.engine_label(resolved) == "antigravity-cli"
     # Cursor and OpenCode: through the person's switch (ruling 4b); off means no engine, never a key.
     cursor = {"sleep-engine": {"mode": "cursor", "model": "auto"}}
     resolved, _ = _resolve(cursor, user_triggered=False)
@@ -634,7 +706,7 @@ def ladder(stubs, monkeypatch):
 
     def only(*names):
         for path in stubs.bindir.iterdir():
-            if path.name not in names:
+            if _stubs.named(path) not in names:
                 path.unlink()
         cli_engines.invalidate()
 
@@ -702,6 +774,21 @@ def test_grok_alone_is_never_autos_engine_and_is_never_asked(ladder):
     # The named-engine cache read never counts it either.
     cli_engines._CACHE["grok"] = cli_engines.Status(True, True, "Signed in to Grok.", ["grok-4.6"], 9e12)
     assert cli_engines.cached_connected() == set()
+
+
+@pytest.mark.shipped_engine_default
+def test_antigravity_is_chosen_only_and_a_chosen_one_runs_on_a_schedule_through_the_switch(ladder):
+    """Ruling 91 (owner 2026-12-01, "go with recommended"): Auto never lands on Antigravity, even when it is the only
+    tool signed in, and never asks it; chosen, a scheduled run reads with it through the person's switch."""
+    ladder.only("agy")
+    resolved, _ = _resolve({}, cli_wait=10)
+    assert resolved.llm_mode != "antigravity"
+    assert not [s for s in ladder.spawns() if s["argv"][:1] == ["models"]], "Auto never asks Antigravity"
+    chosen = {"sleep-engine": {"mode": "antigravity"}}
+    resolved, _ = _resolve(chosen, user_triggered=False)
+    assert resolved.llm_mode == "antigravity"
+    resolved, why = _resolve({**chosen, "sleep-run": {"scheduled_use_plan": False}}, user_triggered=False)
+    assert engine_select.no_engine(resolved) and why == engine_select.SCHEDULE_DEGRADED
 
 
 @pytest.mark.shipped_engine_default
@@ -907,7 +994,7 @@ def test_the_picker_serves_the_last_known_state_while_a_refresh_runs(monkeypatch
 
     def slow_probe(spec, runner=None, timeout=0):
         calls.append(spec.mode)
-        release.wait(5)
+        release.wait(30)
         return cli_engines.Status(True, True, "fresh", ["auto"], _time.time())
 
     cli_engines.invalidate()
@@ -918,13 +1005,32 @@ def test_the_picker_serves_the_last_known_state_while_a_refresh_runs(monkeypatch
     started = _time.monotonic()
     assert cli_engines.status(CURSOR, stale_ok=True) is old          # served at once
     assert cli_engines.status(CURSOR, stale_ok=True) is old          # one refresh, not two
-    assert _time.monotonic() - started < 1.0
+    assert _time.monotonic() - started < 10.0, "served at once: the probe waits for release (30 s)"
     release.set()
-    for _ in range(50):
+    for _ in range(400):
         if cli_engines._CACHE["cursor"].detail == "fresh":
             break
         _time.sleep(0.05)
     assert cli_engines._CACHE["cursor"].detail == "fresh" and calls == ["cursor"]
+    cli_engines.invalidate()
+
+
+def test_a_refresh_begun_before_an_invalidate_neither_probes_late_nor_writes_into_the_cleared_cache(monkeypatch):
+    """The picker's background refresh is a thread: one a previous test (or a sign-in change) left running used to land
+    its old answer in the cache that had just been cleared, and to block the next refresh by staying in the set."""
+    import time as _time
+
+    probed: list = []
+    monkeypatch.setattr(cli_engines, "probe_now", lambda spec, runner=None, timeout=0: probed.append(spec.mode) or
+                        cli_engines.Status(True, True, "late", [], _time.time()))
+    cli_engines.invalidate()
+    with cli_engines._CACHE_LOCK:
+        generation = cli_engines._GENERATION
+        cli_engines._REFRESHING.add("cursor")
+    cli_engines.invalidate()                      # the refresh above began before this
+    assert "cursor" not in cli_engines._REFRESHING
+    cli_engines._refresh(CURSOR, None, generation)
+    assert probed == [] and "cursor" not in cli_engines._CACHE
     cli_engines.invalidate()
 
 
@@ -1040,12 +1146,10 @@ def test_opencodes_tool_is_found_where_either_desktop_build_carries_it(tmp_path,
     """ROR-41: the Electron desktop carries it in ``process.resourcesPath``, an older build beside the app's binary."""
     from api.services.connections import base
 
-    tool = tmp_path / "OpenCode.app" / inside
-    tool.parent.mkdir(parents=True)
-    tool.write_text("#!/bin/sh\n")
-    tool.chmod(0o755)
+    (tmp_path / "OpenCode.app" / inside).parent.mkdir(parents=True)
+    tool = _stubs.program(tmp_path / "OpenCode.app" / inside, "")
     monkeypatch.setattr(base, "APP_DIRS", (str(tmp_path),))
-    assert base.bundled_tool("opencode") == str(tool)
+    assert _stubs.same(base.bundled_tool("opencode"), tool)
 
 
 def test_every_install_line_names_a_command_never_a_docs_page():

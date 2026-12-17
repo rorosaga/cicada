@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// "Say it once" (owner 2026-10-19) — the PR's before/after screenshots, rendered offscreen (an `NSHostingView` in a
 /// never-shown window — never the running app) from a demo bank served by a scratch backend the person running the

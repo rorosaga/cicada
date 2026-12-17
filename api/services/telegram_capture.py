@@ -32,7 +32,6 @@ connector is "activated"; it just parses+emits whatever update it is given.
 
 from __future__ import annotations
 
-import hashlib
 import inspect
 import re
 from datetime import datetime
@@ -41,7 +40,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from api.services import demo_guard, episode_ids, episode_scrub, markdown_parser, owner_identity
+from api.services import demo_guard, episode_ids, episode_scrub, markdown_parser, owner_identity, private_store
 
 # Telegram doesn't ship its own "find URLs in free text" primitive, and
 # media_ingestor's URL handling assumes a URL is already the whole field
@@ -60,7 +59,7 @@ _COMMAND_RE = re.compile(r"^/(save|note|remind)(?:@\w+)?\b\s*", re.IGNORECASE)
 # reminder yet — a real one is an inbox item with `remind_after`, which is a
 # feature with its own backlog row, not something to half-build here — so the
 # bot must never answer as if it had.
-REMIND_ACK = "Saved as a note — reminders aren't scheduled yet."
+REMIND_ACK = "Saved as a note. Reminders aren't scheduled yet."
 
 # Protocols for the injectable writers. Both take a keyword-only
 # `captured_at` (aware-UTC ISO from the message's own `date`, or None when
@@ -95,7 +94,7 @@ def extract_reason(text: str, urls: list[str]) -> str | None:
     for url in urls:
         body = body.replace(url, " ")
     body = re.sub(r"\s+", " ", body).strip()
-    body = body.lstrip("-–—:;,. ").strip()
+    body = body.lstrip("-–\u2014:;,. ").strip()
     return body or None
 
 
@@ -258,7 +257,7 @@ async def ingest_telegram_update(
                 # L3 (final review): a reason on a repeat save still gets
                 # written (see _default_save_url) — the ACK must say so
                 # rather than implying the reason was silently dropped.
-                ack = "Already saved — note updated." if reason else "Already saved."
+                ack = "Already saved; note updated." if reason else "Already saved."
             elif reason:
                 ack = f"Saved with note: {reason}"
             else:
@@ -289,7 +288,7 @@ def _tag_episode_origin(memory_path: Path, episode_id: str, origin: str) -> None
     """
     if not episode_id:
         return
-    filepath = memory_path / "episodes" / f"{episode_id}.md"
+    filepath = private_store.path(memory_path, episode_id)
     try:
         parsed = markdown_parser.parse(filepath)
         fm = dict(parsed.frontmatter or {})
@@ -355,7 +354,7 @@ def _write_saved_because_claim(
     if result.get("action") in {"error", "ambiguous_subject", "corrupt_claims_block"}:
         logger.warning(
             f"saved-because claim not written for {media_entity_id}: "
-            f"{result.get('action')} — {result.get('error')}"
+            f"{result.get('action')}: {result.get('error')}"
         )
 
 
@@ -378,7 +377,7 @@ def _append_saved_because_section_if_absent(
     """
     if not episode_id:
         return
-    filepath = memory_path / "episodes" / f"{episode_id}.md"
+    filepath = private_store.path(memory_path, episode_id)
     try:
         from api.services import history_index
 
@@ -478,7 +477,7 @@ async def _default_save_url(
             await media_ingestor._commit_media(
                 memory_path, 1,
                 ["sources/url_index.json", f"entities/{result.media_entity_id}.md",
-                 f"episodes/{result.episode_id}.md"],
+                 private_store.rel(result.episode_id)],
             )
         except Exception as e:
             logger.warning(f"Telegram media commit failed: {type(e).__name__}: {e}")
@@ -523,14 +522,16 @@ def _default_save_episode(
     only when given — a plain note carries no such key, so nothing downstream
     has to learn a new default.
     """
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     text = episode_scrub.scrub_body(text, writer="telegram", bank=memory_path.name)
 
-    content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
-    for filepath in episodes_dir.glob("*.md"):
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(text)
+    for filepath in private_store.paths(episodes_dir, "*.md"):
         try:
-            if f"content_hash: {content_hash}" in filepath.read_text(encoding="utf-8"):
+            if f"content_hash: {content_hash}" in private_store.read_text(filepath):
                 return {"status": "duplicate", "episode_id": filepath.stem}
         except OSError:
             continue

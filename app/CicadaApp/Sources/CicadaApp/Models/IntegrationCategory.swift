@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// the Sources page (G126) groups every `GET /sources/channels` row
 /// into one of six sections — a different cut than the Sources grid's
@@ -60,7 +61,7 @@ enum IntegrationCategory: String, CaseIterable, Identifiable {
         case "rss", "calendar", "calendar-local", "contacts-local", "reminders-local":
             return .feedsAndCalendars
         // G179: the Messages conversations the person ticked, drawn by `MessagesRow`.
-        case "telegram", MessagesWatcher.channel, WhatsAppWatcher.channel, TelegramChats.channel:
+        case "telegram", MailReader.channel, MessagesWatcher.channel, WhatsAppWatcher.channel, TelegramChats.channel:
             return .messaging
         // R-LS25: Apple Notes moves beside the watched folders — both are notes.
         case "notes":

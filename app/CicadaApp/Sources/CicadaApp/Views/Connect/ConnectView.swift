@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CicadaUI
 
 // MARK: - Setup catalog model
 
@@ -100,8 +101,8 @@ enum AgentSetupCatalog {
                 id: "claude-code",
                 name: "Claude Code",
                 monogram: "CC",
-                brand: Color(hex: 0xD97757),
-                blurb: "Anthropic's terminal agent — Cicada's primary deployment target. One command, available in every project.",
+                brand: BrandHue.claudeCode,
+                blurb: "Anthropic's terminal agent, Cicada's primary deployment target. One command, available in every project.",
                 steps: [
                     .init(
                         label: "Register the MCP server (user scope = all projects)",
@@ -117,7 +118,7 @@ enum AgentSetupCatalog {
                 id: "cursor",
                 name: "Cursor",
                 monogram: "Cu",
-                brand: Color(hex: 0x5C6AC4),
+                brand: BrandHue.cursor,
                 blurb: "The AI code editor. Use the one-click install, or merge the JSON into your global config.",
                 steps: [
                     .init(
@@ -132,13 +133,13 @@ enum AgentSetupCatalog {
                 id: "openclaw",
                 name: "OpenClaw",
                 monogram: "OC",
-                brand: Color(hex: 0xE0623D),
-                blurb: "The open-source personal agent. Native MCP support with hot-reload — no restart needed.",
+                brand: BrandHue.openclaw,
+                blurb: "The open-source personal agent. Native MCP support with hot-reload, no restart needed.",
                 steps: [
                     .init(
                         label: "Register with the CLI (changes hot-apply)",
                         command: "openclaw mcp add cicada --command \"\(SnippetEscape.shellDoubleQuoted(python))\"\(openclawArgs) --env CICADA_MEMORY_PATH=\"\(SnippetEscape.shellDoubleQuoted(memory))\"",
-                        note: "Verify with `openclaw mcp doctor cicada --probe`. Don't add an explicit transport field in openclaw.json — stdio is inferred from `command`."
+                        note: "Verify with `openclaw mcp doctor cicada --probe`. Don't add an explicit transport field in openclaw.json: stdio is inferred from `command`."
                     ),
                 ]
             ),
@@ -146,7 +147,7 @@ enum AgentSetupCatalog {
                 id: "codex",
                 name: "OpenAI Codex",
                 monogram: "OA",
-                brand: Color(hex: 0x10A37F),
+                brand: BrandHue.codex,
                 blurb: "OpenAI's terminal coding agent. Registers via the codex CLI or config.toml.",
                 steps: [
                     .init(
@@ -169,8 +170,8 @@ enum AgentSetupCatalog {
                 id: "claude-desktop",
                 name: "Claude Desktop",
                 monogram: "C",
-                brand: Color(hex: 0xC96442),
-                blurb: "The Claude macOS app — covers everyday chat, not just coding.",
+                brand: BrandHue.claudeDesktop,
+                blurb: "The Claude macOS app, for everyday chat as well as coding.",
                 steps: [
                     .init(
                         label: "Merge this into ~/Library/Application Support/Claude/claude_desktop_config.json",
@@ -183,7 +184,7 @@ enum AgentSetupCatalog {
                 id: "hermes",
                 name: "Hermes (Nous)",
                 monogram: "H",
-                brand: Color(hex: 0xB8A88F),
+                brand: BrandHue.hermes,
                 blurb: "Nous Research's agent. Native MCP via YAML config with in-session reload.",
                 steps: [
                     .init(
@@ -196,7 +197,7 @@ enum AgentSetupCatalog {
                             env:
                               CICADA_MEMORY_PATH: "\(SnippetEscape.yaml(memory))"
                         """,
-                        note: "Hermes sanitizes subprocess environments — the env var must live in this config; a shell export won't reach the server."
+                        note: "Hermes sanitizes subprocess environments: the env var must live in this config; a shell export won't reach the server."
                     ),
                 ]
             ),
@@ -229,7 +230,7 @@ enum AgentSetupCatalog {
                 id: "gemini-cli",
                 name: "Gemini CLI",
                 monogram: "G",
-                brand: Color(hex: 0x4796E3),
+                brand: BrandHue.geminiCLI,
                 blurb: "Google's terminal agent. One command with user scope makes it global.",
                 steps: [
                     .init(
@@ -347,6 +348,8 @@ struct ConnectView: View {
             SettingsGroupCard {
                 // Hyrum audit B11 (2026-10-22): the `cicada` command for agents with a shell, moved from General.
                 CommandLineToolSetting()
+                SettingsDivider()
+                AgentSkillSetting()
                 SettingsDivider()
                 SettingsRow(.agentsCloud, title: Copy.agentsCloudTitle, detail: Copy.agentsCloudDetail) {
                     SettingsInlineLink(section: .devices, row: .fromAnywhere, label: Copy.fromAnywhere)

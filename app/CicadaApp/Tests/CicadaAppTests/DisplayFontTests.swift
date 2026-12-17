@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// F1 R-FX12, DR-15 — the display face is the system's SF Pro Display behind the
 /// same API every caller already used. The owner, on the Instrument Serif page

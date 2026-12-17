@@ -75,11 +75,24 @@ enum BookwormOverlays {
         return out
     }
 
-    static func grid(for state: BookwormState) -> PixelGrid {
-        switch state {
+    /// G243, Caffeinate (owner 2026-11-30): a mug while the Mac is held awake for Sleep. Six by five pixels in the
+    /// bottom-left corner (rows 11 to 15), which every small frame leaves empty: a row clear of the stage dots
+    /// (row 17) and drawn under the count pill, which wins the one column they share at "99+". Gold, the glasses
+    /// rim's ink, around a white cup: plum vanished on a dark menu bar and took the handle with it.
+    static let mug: [String] = [
+        "aaaa..",
+        "awwaaa",
+        "awwa.a",
+        "awwaaa",
+        "aaaa..",
+    ]
+
+    static func grid(for state: BookwormState, keepingAwake: Bool = false) -> PixelGrid {
+        let own: PixelGrid = switch state {
         case .curious(let count): badgeOverlay(count)
         case .sleeping(let stage): stageDots(stage)
         default: blank()
         }
+        return keepingAwake ? merge(glyph(mug, top: 11, left: 0), own) : own
     }
 }

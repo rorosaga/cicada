@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - The page's arrangement (Track Z Z3)
 
@@ -225,16 +226,16 @@ struct SleepView: View {
     @FocusState private var focus: ListFocus?
     /// G162 — the watch run: the picker and its card take the list and the detail while it is on.
     @State private var run = VideoRunModel()
-    /// R-DL14 — the one-shot import's sheet (⌘N, the `+`, an Integrations hand-off).
-    @State private var showAddSheet = false
-    @State private var sheetTile: AddSourceTile?
     /// Track Z Z5 — the room's interaction state (gaze, perk, the answer
     /// ladder). Page-local `@State`: a tab switch tears it down, so an answer
     /// never outlives the visit it was asked in.
     @State private var room = RoomModel()
-    /// G212 — the machine whose queue Waiting shows (nil: every machine's); the machines themselves are
-    /// `sleepVM.machines`, polled while the page shows.
+    /// G212 — the machine the page is narrowed to (nil: every machine's); the machines themselves are
+    /// `sleepVM.machines`, polled while the page shows. 2026-11-24: the chips in the title row set it, and it narrows
+    /// the Queue and Past sleeps alike.
     @State private var openMachine: String?
+    /// The + on the Devices row opens the pairing sheet Settings → Devices uses (never a second pairing).
+    @State private var pairingDevice = false
 
     private static let tabsAnchor = "sleep.tabs"
     private static let topAnchor = "sleep.top"
@@ -278,9 +279,6 @@ struct SleepView: View {
         // I4 — a mood change resets the ladder: an answer about the state that just ended is no longer true, and any
         // feed line about a moment that has passed (Z-B11). On the page, not the room: the room may have scrolled away.
         .onChange(of: page.mood.caseName) { _, _ in room.dismissSlot() }
-        .sheet(isPresented: $showAddSheet) {
-            AddSourceSheet(initialTile: sheetTile, onClose: { showAddSheet = false }, flowOnly: sheetTile != nil)
-        }
     }
 
     private func handoffs(_ content: some View) -> some View {
@@ -288,19 +286,21 @@ struct SleepView: View {
         .onAppear {
             // A search left from the last visit would keep filtering with no field on screen (§5.5).
             feedVM.searchText = ""
-            consumeDetailsRoute(); consumePendingAddSource(); consumeLanding(); consumeVideoChooser()
+            consumeDetailsRoute(); consumeLanding(); consumeVideoChooser()
             feedVM.reconcile()
         }
         .onChange(of: appRouter.pendingSleepDetails) { _, _ in consumeDetailsRoute() }
         // Say it once — Sleep clicked again in the rail: the room, the list its state chooses, nothing open.
         .onRailReselect(.sleep, router: appRouter) { popToRoot() }
-        .onChange(of: appRouter.pendingAddSource) { _, _ in consumePendingAddSource() }
         .onChange(of: appRouter.pendingSavedItem) { _, _ in consumeLanding() }
         .onChange(of: appRouter.pendingVideoChooser) { _, _ in consumeVideoChooser() }
         .onChange(of: feedVM.items.map(\.id)) { _, _ in feedVM.reconcile() }
         .onChange(of: videoRows.map(\.id)) { _, ids in run.reconcile(present: Set(ids)) }
         // G162 — the video states the rows, the strip and the run read (a 304 costs nothing).
         .task { await videoCache.refresh() }
+        // 2026-11-30 — a machine's link changed (`event: devices`): ask `/devices/status` at once; the poll below stays
+        // as the fallback.
+        .onChange(of: store.devicesTick) { _, _ in Task { await sleepVM.loadMachines(clearingProblem: false) } }
         // G212 — the machines strip, asked while the page shows; a failed poll keeps the last answer.
         .task {
             var cleared = Date.distantPast
@@ -311,7 +311,7 @@ struct SleepView: View {
                 await sleepVM.loadMachines(clearingProblem: clearing)
                 // G229 — faster while a machine syncs after it was closed, so its count and its end land promptly.
                 let syncing = sleepVM.machines.contains { $0.catchUp?.isReading == true }
-                    || awaySync?.view?.isReading == true
+                    || awaySync?.view?.isReading == true || MachinesStrip.hasOpenPress(sleepVM.machines)
                 try? await Task.sleep(for: .seconds(syncing ? CicadaTiming.machinePollWhileSyncing
                                                              : CicadaTiming.machinePoll))
             }
@@ -341,11 +341,15 @@ struct SleepView: View {
                 await sleepVM.load()
                 await sleepVM.loadQueue()
                 if let id = detailRunId { await sleepVM.loadRunDetail(id, freshness: detailRunFreshness) }
-            } else if SleepPageRefresh.shouldRefetch(running: store.status.value?.sleep.status == "running",
-                                                     last: lastRefetch, now: Date()) {
-                lastRefetch = Date()
-                await sleepVM.refreshStatus()
-                await sleepVM.loadHistory()
+            } else {
+                // A run that started while the page was open (its schedule, an agent, the CLI): follow it at once.
+                sleepVM.followRunIfRunning()
+                if SleepPageRefresh.shouldRefetch(running: store.status.value?.sleep.status == "running",
+                                                  last: lastRefetch, now: Date()) {
+                    lastRefetch = Date()
+                    await sleepVM.refreshStatus()
+                    await sleepVM.loadHistory()
+                }
             }
             // R-HS12 — every visit, unconditionally: the chooser's response may have been loaded
             // long before (Home's Getting started loads it at launch), and the page reads it FIRST,
@@ -440,7 +444,7 @@ struct SleepView: View {
     /// and the item the detail. The Reader is the trailing column in both.
     private func columns(_ page: SleepPageModel, tab: SleepTab) -> some View {
         let open = hasDetail(tab)
-        return ProgressiveColumns(hasDetail: open, hasTrailing: provenance.isPresented,
+        return ProgressiveColumns(panel: "sleep", hasDetail: open, hasTrailing: provenance.isPresented,
                                   navWidth: ShellMetrics.navWidth(labelled: labelledSidebar),
                                   wideTriage: inRun ? VideoRunLayout.pickerWidth : nil) { plan in
             if open { openEyebrow(page, tab: tab, plan: plan) }
@@ -480,15 +484,21 @@ struct SleepView: View {
                     // ROR-118 round 6 - beside the room the title is the left block's first line (the room's top
                     // edge is the title's), so only a column too narrow for both keeps the title above.
                     let columnWidth = min(plan.list, SleepLayout.pageWidth) - 2 * plan.gutter
+                    // The top is its own row, and each row keeps one id whatever the width (2026-11-25). The title row
+                    // and the room used to trade `topAnchor` as the column crossed the beside width — opening the
+                    // Reader narrows it — and the lazy stack then kept the old room under that id beside the new one:
+                    // the top block drew twice, both copies live.
+                    Color.clear.frame(height: 0).id(Self.topAnchor)
+                    devicesRow(gutter: plan.gutter)
                     if !SleepLayout.roomBeside(columnWidth: columnWidth) {
                         eyebrowRow(page, gutter: plan.gutter)
-                            .id(Self.topAnchor)
+                            .id("sleep.title")
                     }
                     roomBlock(page, columnWidth: columnWidth)
                         .padding(.horizontal, plan.gutter)
                         .padding(.top, SleepLayout.roomBeside(columnWidth: columnWidth)
                                  ? CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding) : 0)
-                        .id(SleepLayout.roomBeside(columnWidth: columnWidth) ? Self.topAnchor : "sleep.room")
+                        .id("sleep.room")
                         .padding(.bottom, CicadaTheme.spacingXL)
                         // R-A12: `.saturation` is UNCONDITIONAL, at the identity 1.0 while live — an `if` around it
                         // would change the room's structural identity and rebuild it every time the connection flaps.
@@ -518,13 +528,41 @@ struct SleepView: View {
         }
         .listKeys(move: { move($0, in: tab) }, enter: { false }, escape: { escape() })
         .focused($focus, equals: .list)
+        // A card says the machine it came from while every machine shows and there are two or more. Set once for the whole
+        // page, so the Queue's cards and the room's pile popover (a different branch of the tree) say it the same way.
+        .environment(\.episodeMachineName, { [machines = sleepVM.machines, filtered = selectedMachine != nil] in
+            filtered ? nil : MachinesStrip.originName(of: $0, in: machines)
+        })
+    }
+
+    /// The Devices row (owner 2026-11-30): its heading with a + that pairs through Settings → Devices' sheet, a chip per
+    /// machine. Drawn once the machines are known, even for one, because the + needs a home.
+    private func devicesRow(gutter: CGFloat) -> some View {
+        MachineChipsView(machines: sleepVM.machines, selected: selectedMachine?.id,
+                         canManage: MachinesStrip.isMainHere(sleepVM.machines),
+                         add: { pairingDevice = true },
+                         select: { machine in Instant.run { openMachine = machine?.id } },
+                         update: { machine in Task { await sleepVM.requestUpdate(machine) } },
+                         updateProblems: sleepVM.updateProblems, updatePressed: sleepVM.updatePressed,
+                         vm: sleepVM,
+                         // GitHub connects on its own source's page; keys on Settings' Plans & keys.
+                         openGitHub: { appRouter.routeToSourceDetail("github") },
+                         openKeysSettings: { _ = appRouter.openSettings(.sleep, row: .plansAndKeys) })
+            .padding(.horizontal, gutter)
+            .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding))
+            .sheet(isPresented: $pairingDevice) {
+                PairDeviceSheet { _ in pairingDevice = false; Task { await sleepVM.loadMachines() } }
+            }
     }
 
     /// The page's eyebrow (DR-25, DR-26 — the first item, where the title used to be), with the staleness chip at its
     /// right while the backend is not answering (R-A12). The subtitle the title carried lives on as its hint.
     private func eyebrowRow(_ page: SleepPageModel, gutter: CGFloat, bare: Bool = false) -> some View {
-        EyebrowRow(eyebrow: SleepEyebrow.text(waiting: waitingCount, lastSleepAt: nil, now: .now),
-                   horizontalPadding: gutter, bare: bare) {
+        // "Sleep · last read 3 min ago" (2026-11-24): the one place "last read" is said. The machines are their own row
+        // above it (`devicesRow`, 2026-11-30).
+        EyebrowRow(eyebrow: SleepEyebrow.text(waiting: waitingCount, lastSleepAt: store.status.value?.lastSleepAt,
+                                              now: .now),
+                   horizontalPadding: gutter, adaptiveTrailing: true, bare: bare) {
             // R-A12: the chip explains the dimming below it, so it stays at full contrast and sits outside every
             // desaturated group.
             if let asOf = liveness.asOf { stalenessChip(asOf) }
@@ -536,7 +574,7 @@ struct SleepView: View {
     private func stickyTabRow(_ page: SleepPageModel, tab: SleepTab, gutter: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             SleepTabRow(tabs: tabRowTabs(page), selected: tab, select: { selectTab($0) },
-                        findOpen: $findOpen, onAdd: { openSheet(nil) })
+                        findOpen: $findOpen)
             if findOpen && tab.hasFind {
                 PageFindRow(text: Binding(get: { feedVM.searchText }, set: { feedVM.searchText = $0 }),
                             isOpen: $findOpen, prompt: Copy.Lists.findFeed)
@@ -555,12 +593,14 @@ struct SleepView: View {
         let rowInset = ListInsets.of(.wide).leading
         switch tab {
         case .waiting:
-            let machine = sleepVM.machines.first { $0.id == openMachine }
+            let machine = selectedMachine
             let machineEpisodes = MachinesStrip.episodes(sleepVM.queuedEpisodes, machine: machine)
             SleepWaitingList(page: page, liveness: liveness, episodes: machineEpisodes,
                              machineRows: machine == nil ? nil
                                  : studyRows(queued: machineEpisodes, queueByOrigin: [:], readByOrigin: [:],
                                              running: false),
+                             emptyMachine: machine.map(MachinesStrip.displayName),
+                             narrowedToMachine: machine != nil,
                              onSelectEntity: onSelectEntity, room: room, queue: sleepVM.queue,
                              showsRun: showsRunBlock(page), runPaused: sleepVM.isPaused,
                              ownerReady: ownerReady(page), onRetryParked: retryParked,
@@ -598,9 +638,14 @@ struct SleepView: View {
                            runDetails: sleepVM.runDetails, expandedRun: sleepVM.expandedRun,
                            onToggleRun: toggleRun,
                            items: sleepVM.consolidated, itemsFailed: sleepVM.consolidatedFailed,
-                           onLoadItems: { key in Task { @MainActor in await sleepVM.loadConsolidated(key) } })
-                // DR-36 — key–value rows and prose keep the 760 pt text column.
-                .frame(maxWidth: SleepLayout.contentWidth, alignment: .leading)
+                           onLoadItems: { key in Task { @MainActor in await sleepVM.loadConsolidated(key) } },
+                           machineId: selectedMachine?.id, machineName: selectedMachine.map(MachinesStrip.displayName),
+                           machines: sleepVM.machines)
+                // What a click on a page's chip loads: the read's change on that page, ready to draw (the page never calls the API).
+                .environment(\.runPageChangeLoader, { key, page in
+                    try await sleepVM.pageChange(key, page: page)
+                })
+                // The Queue's column: the cards line up with its source cards (owner 2026-11-24).
                 .padding(.horizontal, plan.gutter)
                 .padding(.top, CicadaTheme.spacingSM)
         }
@@ -624,8 +669,7 @@ struct SleepView: View {
             }
         } else {
             EyebrowRow(eyebrow: openEyebrowText(tab), horizontalPadding: CicadaTheme.spacingXL) {
-                SleepTabRow(tabs: tabRowTabs(page), selected: tab, select: { selectTab($0) }, findOpen: $findOpen,
-                            onAdd: { openSheet(nil) })
+                SleepTabRow(tabs: tabRowTabs(page), selected: tab, select: { selectTab($0) }, findOpen: $findOpen)
             }
         }
     }
@@ -685,6 +729,18 @@ struct SleepView: View {
         }
     }
 
+    /// The machine the page is narrowed to — only while there are two or more machines and the chosen one is still
+    /// listed (one machine has nothing to choose between; a machine that dropped off the list narrows nothing).
+    private var selectedMachine: MachineStatus? {
+        guard sleepVM.machines.count > 1 else { return nil }
+        return sleepVM.machines.first { $0.id == openMachine }
+    }
+
+    /// What the Queue tab counts: the whole memory's waiting number (the live count, H1), or the chosen machine's rows.
+    private var queueTabCount: Int {
+        selectedMachine.map { MachinesStrip.episodes(sleepVM.queuedEpisodes, machine: $0).count } ?? waitingCount
+    }
+
     /// The live waiting count (H1): SSE-live when a snapshot has arrived, the loaded rows before.
     private var waitingCount: Int {
         Self.queueCount(status: store.status.value, fallback: sleepVM.queuedEpisodes.count)
@@ -710,7 +766,7 @@ struct SleepView: View {
     private func tabRowTabs(_ page: SleepPageModel) -> [TextTab<SleepTab>] {
         SleepTabRow.tabs(SleepTab.visible(waitingHasRows: waitingHasRows(page), saved: feedVM.items.count,
                                           exportWaiting: exportWaiting, videos: videoItems.count),
-                         waiting: waitingCount, saved: feedVM.items.count, videos: videoItems.count)
+                         waiting: queueTabCount, saved: feedVM.items.count, videos: videoItems.count)
     }
 
     /// The detail column is open while the watch run is on, or while a saved item is open on a tab of saved items —
@@ -802,17 +858,6 @@ struct SleepView: View {
         }
     }
 
-    /// G217 — one catalogue: the bare `+` / ⌘N opens the Sources page (where every way in is listed); a hand-off
-    /// naming one tile still opens that tile's flow here, alone (`flowOnly`).
-    private func openSheet(_ tile: AddSourceTile?) {
-        guard let tile else {
-            appRouter.routeToSources()
-            return
-        }
-        sheetTile = tile
-        showAddSheet = true
-    }
-
     private func retryParked(_ ids: [String]?) {
         Task { @MainActor in
             await sleepVM.retryParked(ids: ids)
@@ -840,11 +885,6 @@ struct SleepView: View {
     }
 
     // MARK: Hand-offs (each consumer reads then clears, so a second firing is a no-op)
-
-    private func consumePendingAddSource() {
-        guard let tile = appRouter.consumeAddSource() else { return }
-        openSheet(tile)
-    }
 
     /// R-DL16 / DR-30 — a landed item opens in Saved, every kind shown, scrolled into view; a keyboard-free path, so
     /// it never animates.
@@ -1099,7 +1139,7 @@ struct SleepView: View {
         .clipShape(Capsule())
         .help(Copy.notConnectedExplainer)
         // Collapse FIRST, then label — the folder's house pattern
-        // (`SleepHero`, `BookPile` and `SleepStageStrip` all do this). Without it SwiftUI propagates the
+        // (`SleepHero` and `BookPile` both do this). Without it SwiftUI propagates the
         // container's label to each child and VoiceOver reads the whole
         // sentence twice, once for the glyph and once for the text.
         .accessibilityElement(children: .ignore)
@@ -1122,10 +1162,9 @@ struct SleepView: View {
     /// running → idle never reflows the art: the mood changes the worm's
     /// frames, never the room's geometry.
     ///
-    /// Track Z Z2 (R-Z5): the worm speaks in one fixed slot directly under it — the display-face sentence — then
-    /// the one control and the whisper line, all centred on the room. The strip stays, but only with news, and at
-    /// the block's last row (Z-P9) so neither the sentence nor the control the person just pressed moves when it
-    /// appears.
+    /// Track Z Z2 (R-Z5): the worm speaks in one fixed slot beside it — the status, or a run's one object — then the
+    /// one control. The stage strip retired on 2026-11-26: a run is a word, a count and a bar in that slot, so neither
+    /// the sentence nor the control the person just pressed moves when a run starts.
     private func roomBlock(_ page: SleepPageModel, columnWidth: CGFloat) -> some View {
         // One reading feeds the status line AND the answers (Task 6), so the
         // worm can never answer from a different snapshot than it states.
@@ -1162,7 +1201,6 @@ struct SleepView: View {
                             },
                             ownerEntityId: ownerEntityId, onSelectEntity: onSelectEntity,
                             openDetails: openDetails, leading: true,
-                            lastRead: SleepEyebrow.lastRead(lastSleepAt: store.status.value?.lastSleepAt, now: .now),
                             title: beside ? AnyView(eyebrowRow(page, gutter: 0, bare: true)) : nil,
                             fillHeight: beside ? CGFloat(RoomLattice.rows) * cell : nil,
                             notesOnly: notesOnly)
@@ -1173,7 +1211,7 @@ struct SleepView: View {
             if beside {
                 // The owner asked for it (2026-11-06): the title, the headline and the buttons are one block exactly
                 // as tall as the room (`fillHeight`), so their top and bottom edges are the room's whatever the
-                // state; the run's instrument runs under the pair at full width.
+                // state; a run's one object lives in that block (2026-11-26), so nothing under the pair moves.
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .top, spacing: CicadaTheme.spacingXL) {
                         words.frame(maxWidth: .infinity, alignment: .leading)
@@ -1182,32 +1220,19 @@ struct SleepView: View {
                     SleepControlRow(consolidateEnabled: page.consolidateEnabled, queuedCount: page.queuedCount,
                                     page: page, leading: true, part: .captions)
                     column(notesOnly: true)
-                    RunInstrument(page: page, justFinished: room.recentCycleCommit != nil)
                 }
             } else {
                 corner
                 words
             }
 
-            // G212 — each machine by its own name, how it connects and what waits; a click opens its queue below.
-            // One machine has nothing to choose between (its count is the headline's and the Waiting tab's), so the
-            // strip appears with a second.
-            if sleepVM.machines.count > 1 {
-                MachinesStripView(machines: sleepVM.machines, selected: openMachine) { machine in
-                    Instant.run {
-                        openMachine = machine?.id
-                        if machine != nil { selectTab(.waiting) }
-                    }
-                }
-            }
-
-            // G229 — right under the strip that says what waits: what each machine is still syncing after it was closed.
+            // G229 — what each machine is still syncing after it was closed.
             // Production blocker (2026-11-06) — "Synced" is the backend's last answer; with no backend answering it is
             // not news, so the lines wait for it (the shell's banner says why).
             AwaySyncLines(entries: store.reach == .up ? AwaySyncWords.machines(own: awaySync?.view, rows: sleepVM.machines) : [],
                           openSources: { selectedTab = .sources })
 
-            // G132 phase 2 — the device that runs consolidation, every other device's lag, and moving it (shared only).
+            // G132 phase 2 — moving the home and taking over: only what a machine's chip cannot say, only when there is some.
             HomeStripView(model: sleepVM.homeStrip)
         }
         .accessibilityElement(children: .contain)

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from api.tests import _clock
 from api.services import (
     bank_index,
     consumption_stats,
@@ -27,7 +28,9 @@ from api.services import (
 )
 from api.services.claims import Claim, Evidence, parse_claims, write_claims
 
-TODAY = date.today().isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY.isoformat()
 
 
 def run(coro):
@@ -62,7 +65,9 @@ def _entity(memory: Path, eid: str, *, body: str | None = None, **fm) -> None:
 
 
 def _item(memory: Path, item_id: str, body: str = "Context.", **fm) -> Path:
-    base = {"status": "pending", "priority": 0.5, "created_date": "2026-09-01"}
+    # Ruling 105: a fading check or a "what is X?" waits 30 days from its creation before a quiet rule may close it.
+    fresh = fm.get("kind") in ("decay", "clarification")
+    base = {"status": "pending", "priority": 0.5, "created_date": TODAY if fresh else "2026-09-01"}
     base.update(fm)
     path = memory / "inbox" / f"{item_id}.md"
     markdown_parser.write(path, base, body)
@@ -132,7 +137,8 @@ def test_merge_same_spelling_settles_and_a_person_never_does(memory):
     assert d.rule == "same_spelling" and d.request == {"action": "merge", "merge_target": "tool-a"}
     assert _decide(memory, "inbox-002") == (None, "person")      # who someone is: only their own words
     assert _decide(memory, "inbox-003") == (None, "needs_judge")
-    assert _decide(memory, "inbox-004") == (None, "judgement")   # not the same kind of thing
+    # Not the same kind of thing: read by the judge (G21, 2026-12-06), whose "same" never joins across types.
+    assert _decide(memory, "inbox-004") == (None, "needs_judge")
 
 
 def test_normalization_spelling_only(memory):
@@ -166,7 +172,10 @@ def test_a_fold_cicada_ships_settles_by_rule_and_a_learned_one_still_asks(memory
     assert "seed_fold" in inbox_tend.ENGINE_FREE and "seed_fold" in inbox_tend.RULES
 
 
-def test_decay_one_off_only(memory):
+def test_a_fading_check_is_archived_by_kind_or_waits_for_the_person(memory):
+    """Ruling 105: a concept, tool, company or media page that fades is archived by Sleep (the one-off rule when only
+    one conversation and nothing of the person's rests on it); a person's page waits for the person, closing after 30
+    days with the page as it is; a page the person kept is never archived by a rule."""
     _entity(memory, "example-gadget", type="tool", source_episodes=["ep_2026-05-01_001"])
     _entity(memory, "bob-example", type="person", source_episodes=["ep_2026-05-01_001"])
     _entity(memory, "two-talks", type="concept", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
@@ -174,12 +183,14 @@ def test_decay_one_off_only(memory):
         id="clm_u", text="x", subject="said-once", predicate="description", object="a thing", observer="owner-example",
         source_trust="user_stated", origin="clarification", valid_from="2026-05-01", recorded_at="2026-05-01")])
     _entity(memory, "said-once", type="concept", source_episodes=["ep_2026-05-01_001"], body=kept)
-    for n, eid in enumerate(("example-gadget", "bob-example", "two-talks", "said-once"), start=1):
+    _entity(memory, "kept-tool", type="tool", source_episodes=["ep_2026-05-01_001"], kept_on=["2026-08-01"])
+    for n, eid in enumerate(("example-gadget", "bob-example", "two-talks", "said-once", "kept-tool"), start=1):
         _item(memory, f"inbox-00{n}", kind="decay", entity_id=eid, entity_name=eid)
-    assert _decide(memory, "inbox-001")[0].request == {"action": "archive"}
-    assert _decide(memory, "inbox-002") == (None, "judgement")    # a person: never assumed
-    assert _decide(memory, "inbox-003") == (None, "needs_judge")  # two conversations: only the judge
-    assert _decide(memory, "inbox-004") == (None, "needs_judge")  # the person's own words rest on it
+    assert (_decide(memory, "inbox-001")[0].rule, _decide(memory, "inbox-001")[0].request) == ("one_off", {"action": "archive"})
+    assert _decide(memory, "inbox-002") == (None, "needs_person")       # a person: theirs for 30 days
+    assert _decide(memory, "inbox-003")[0].rule == "fading_archived"    # two conversations: archived all the same
+    assert _decide(memory, "inbox-004")[0].rule == "fading_archived"    # the person's words on it: archived, undoable
+    assert _decide(memory, "inbox-005") == (None, "needs_person")       # the person's keep wins
 
 
 def _conflict_page(memory: Path, *, older_human: bool = False, same_day: bool = False) -> None:
@@ -470,6 +481,120 @@ def test_the_judge_merges_only_what_it_is_sure_of(memory):
     assert "tool-b" in rejected and "tool-bee" in rejected               # "different" keeps them apart
 
 
+def _judge(memory: Path, item_id: str, *replies: dict, calls: list | None = None):
+    path = memory / "inbox" / f"{item_id}.md"
+    parsed = markdown_parser.parse(path)
+    left = iter(replies)
+
+    def fn(messages, **_kw):
+        import json
+
+        if calls is not None:
+            calls.append(messages[0]["content"])
+        return {"choices": [{"message": {"content": json.dumps(next(left))}}], "model": "fake-judge"}
+
+    return run(inbox_tend.judge_merge(memory, path, dict(parsed.frontmatter), parsed.body, fn))
+
+
+def _hold(memory: Path, name: str, type_: str, text: str) -> None:
+    from api.services import pending_store
+
+    pending_store.upsert(memory, pending_store.PendingEntity(
+        name=name, type=type_, description=text, source_episode="ep_2026-10-02_001", confidence=0.4, tags=[],
+        aliases=[], summary=text, key_facts=[text], history_entries=[]))
+
+
+def _held_feature(memory: Path) -> None:
+    """A name held with no page ("Tool B exporter", a feature of Tool B) asked about against Tool B's page."""
+    _entity(memory, "tool-b", type="tool", name="Tool B")
+    _hold(memory, "Tool B exporter", "tool", "The export screen of Tool B.")
+    _item(memory, "inbox-001", kind="merge_suggestion", entity_id="tool-b-exporter", entity_name="Tool B exporter",
+          merge_target_hint="tool-b", suggested_classification="tool: could refer to the same entity as Tool B",
+          source_episode="ep_2026-10-02_001", held_mention=True)
+    _commit(memory)
+
+
+PART = {"verdict": "related", "relation": "part_of", "confidence": 0.7, "reason": "B is a screen of A."}
+
+
+def test_a_held_part_read_twice_as_two_things_is_retired_never_kept_apart(memory):
+    """G21 (2026-12-06): told only "a part is different", the judge read a feature beside its product as unsure and the
+    question stayed open for good. Two reads that say two things retire it; the held name keeps its lines and may land."""
+    from api.services import pending_store
+
+    _held_feature(memory)
+    calls: list = []
+    d, why = _judge(memory, "inbox-001", PART, {"verdict": "different", "confidence": 0.8}, calls=calls)
+    assert "part_of" in calls[0] and "version_of" in calls[0]     # Stage 2's vocabulary, one source
+    assert calls[0].index("ENTRY A:\nname: Tool B") < calls[0].index("ENTRY B:")   # A the page, B the asked name
+    assert calls[1].startswith("You are the sceptical reader") and calls[1].endswith(calls[0])
+    assert why == "" and d.rule == "judged_two" and d.request is None and d.answer == "Not the same as Tool B"
+    lines_before = (memory / pending_store.PENDING_STORE_FILE).read_text()
+    assert _settle(memory, d)
+    assert not (memory / "inbox" / "inbox-001.md").exists()
+    assert (memory / pending_store.PENDING_STORE_FILE).read_text() == lines_before   # held, never marked apart
+    assert not pending_store.apart_of(memory, "Tool B exporter")
+    assert not (memory / "_merge_rejected.yaml").exists()
+    rows = web_settle.list_settled(memory)
+    assert [(r["rule"], r["reason"]) for r in rows] == [("judged_two", "B is a screen of A.")]
+    assert not _git(memory, "status", "--porcelain").strip()
+    restored, paths, lines, _rec = inbox_tend.undo(memory, "inbox-001")
+    web_settle.commit_sync(memory, web_settle.commit_message("Sleep's settle undone", lines, authors=["user"]), paths)
+    assert restored == "inbox-001" and (memory / "inbox" / "inbox-001.md").exists()
+    assert _decide(memory, "inbox-001") == (None, "undone")
+
+
+@pytest.mark.parametrize("replies, why", [
+    ((PART, {"verdict": "same", "confidence": 0.7}), "reads_disagree"),        # the sceptic found one thing
+    ((PART, {"verdict": "unsure", "confidence": 0.9}), "reads_disagree"),
+    ((PART, {"verdict": "related", "relation": "part_of", "confidence": 0.5}), "reads_disagree"),
+    (({"verdict": "related", "relation": "has_part", "confidence": 0.95},), "unsure"),   # "Tool B" a part of "Tool B exporter"
+    (({**PART, "confidence": 0.5},), "unsure"),                                # under the bar: no second read
+    (({"verdict": "unsure", "confidence": 0.95},), "unsure"),
+    (({"verdict": "same", "confidence": 0.8},), "unsure"),
+])
+def test_a_held_name_stays_open_unless_both_reads_say_two_things(memory, replies, why):
+    _held_feature(memory)
+    assert _judge(memory, "inbox-001", *replies) == (None, why)
+
+
+def test_a_held_name_never_joins_a_faded_page(memory):
+    _held_feature(memory)
+    page = memory / "entities" / "tool-b.md"
+    parsed = markdown_parser.parse(page)
+    markdown_parser.write(page, {**parsed.frontmatter, "status": "archived"}, parsed.body)
+    _commit(memory)
+    assert _judge(memory, "inbox-001", {"verdict": "same", "confidence": 0.99}) == (None, "unsure")
+
+
+def test_two_related_pages_are_kept_apart_on_one_sure_read(memory):
+    _entity(memory, "tool-b", type="tool", name="Tool B")
+    _entity(memory, "tool-b-2", type="tool", name="Tool B 2")
+    _item(memory, "inbox-001", kind="merge_suggestion", entity_id="tool-b-2", entity_name="Tool B 2",
+          merge_target_hint="tool-b", suggested_classification="tool")
+    _commit(memory)
+    # Two pages kept apart is a write: the full bar and no second read.
+    assert _judge(memory, "inbox-001", {"verdict": "related", "relation": "version_of", "confidence": 0.85}) == (None, "unsure")
+    d, _ = _judge(memory, "inbox-001", {"verdict": "related", "relation": "version_of", "confidence": 0.92})
+    assert d.rule == "judged_related" and d.request == {"action": "reject", "merge_target": "tool-b"}
+    assert _settle(memory, d)
+    assert "tool-b-2" in (memory / "_merge_rejected.yaml").read_text()
+
+
+def test_two_types_are_judged_but_never_joined(memory):
+    """42 of the owner's open questions paired a project name with a concept page and were never read (`judgement`)."""
+    _entity(memory, "example-brief", type="concept", name="Example brief")
+    _hold(memory, "Example brief PDF", "project", "The brief, sent as a PDF on request.")
+    _item(memory, "inbox-001", kind="merge_suggestion", entity_id="example-brief-pdf", entity_name="Example brief PDF",
+          merge_target_hint="example-brief", suggested_classification="project: could refer to Example brief",
+          held_mention=True)
+    _commit(memory)
+    assert _decide(memory, "inbox-001") == (None, "needs_judge")
+    assert _judge(memory, "inbox-001", {"verdict": "same", "confidence": 0.99}) == (None, "unsure")
+    d, _ = _judge(memory, "inbox-001", {"verdict": "related", "relation": "part_of", "confidence": 0.95}, PART)
+    assert d.rule == "judged_two" and d.request is None
+
+
 def test_tidy_dry_run_writes_nothing_and_says_only_counts(memory):
     _entity(memory, "example-gadget", type="tool", source_episodes=["ep_2026-05-01_001"])
     _item(memory, "inbox-001", kind="decay", entity_id="example-gadget", entity_name="Example Gadget")
@@ -568,7 +693,7 @@ def test_a_clarification_answered_in_conversation_is_sleeps_reading_not_the_pers
           title="Who or what is Example Gadget?", source_episode="ep_2026-09-01_001")
     ep = _episode(memory, "ep_2026-10-03_001", "user: Example Gadget is the soldering station on my desk.")
     _commit(memory)
-    fn = _fake({"answered": True, "answer": "a soldering station",
+    fn = _fake({"answered": True, "answer": "a soldering station", "states": True,   # states: the second read
                 "quote": "Example Gadget is the soldering station on my desk"})
     report = run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=False, llm_fn=fn))
     assert report.settled == 1
@@ -589,7 +714,7 @@ def test_a_question_asked_on_purpose_is_still_settled_by_the_persons_own_words(m
           why_asked="the repair depends on it")
     ep = _episode(memory, "ep_2026-10-03_001", "user: Example Gadget is the soldering station on my desk.")
     _commit(memory)
-    fn = _fake({"answered": True, "answer": "a soldering station",
+    fn = _fake({"answered": True, "answer": "a soldering station", "states": True,   # states: the second read
                 "quote": "Example Gadget is the soldering station on my desk"})
     report = run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=False, llm_fn=fn))
     assert report.settled == 1
@@ -662,24 +787,21 @@ def test_a_page_that_changed_since_the_decision_is_never_settled_on_the_stale_re
 
 
 def test_the_tidy_settles_each_question_right_after_judging_it_and_never_on_a_page_edited_meanwhile(memory):
-    _entity(memory, "example-gadget", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
-    _item(memory, "inbox-001", kind="decay", entity_id="example-gadget")
+    _tool_pairs(memory, 1)
     _commit(memory)
-    page = memory / "entities" / "example-gadget.md"
+    page = memory / "entities" / "tool-bee1.md"
 
     def person_edits(_prompt):   # the person's edit lands while the judge reads
         page.write_text(page.read_text() + "\nStill using it daily.\n")
 
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
-                              llm_fn=_judge_fn({"verdict": "archive", "confidence": 0.95}, before=person_edits)))
-    assert out["settled"] == 0 and out["by_kind"]["decay"] == {"left:changed": 1}
-    assert markdown_parser.parse(page).frontmatter["status"] == "decaying"
+                              llm_fn=_judge_fn({"verdict": "same", "confidence": 0.97}, before=person_edits)))
+    assert out["settled"] == 0 and out["by_kind"]["merge_suggestion"] == {"left:changed": 1}
+    assert page.exists()
 
 
 def test_the_tidy_stops_before_a_judge_call_once_sleep_holds_the_pages(memory, monkeypatch):
-    for n in (1, 2):
-        _entity(memory, f"gadget-{n}", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
-        _item(memory, f"inbox-00{n}", kind="decay", entity_id=f"gadget-{n}")
+    _tool_pairs(memory, 2)
     _commit(memory)
     calls: list = []
 
@@ -688,8 +810,8 @@ def test_the_tidy_stops_before_a_judge_call_once_sleep_holds_the_pages(memory, m
         monkeypatch.setattr(sleep_cycle, "is_writing", lambda: True)
 
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
-                              llm_fn=_judge_fn({"verdict": "archive", "confidence": 0.95},
-                                               {"verdict": "archive", "confidence": 0.95}, before=sleep_starts)))
+                              llm_fn=_judge_fn({"verdict": "same", "confidence": 0.97},
+                                               {"verdict": "same", "confidence": 0.97}, before=sleep_starts)))
     assert out["stopped"] == "sleep_running" and out["settled"] == 0 and len(calls) == 1
 
 
@@ -749,6 +871,34 @@ def test_the_conflict_judge_settles_a_clear_answer_with_its_reason(memory):
     assert (row["rule"], row["answer"], row["reason"]) == ("judged_conflict", "beta-os", "moved to beta-os")
 
 
+def test_the_conflict_judges_why_and_model_stay_on_the_belief_it_closed(memory):
+    """G118 slice 4: the closed belief keeps the judge's own line and its model id, apart from its evidence; the settled
+    record keeps the same beside the rule's ``reason``; a rule settle names no model and keeps no why."""
+    _conflict_page(memory, same_day=True)
+    _commit(memory)
+    run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
+                        llm_fn=_judge_fn({"verdict": "b", "confidence": 0.93, "reason": "moved to beta-os"},
+                                         model="judge-model-x")))
+    claims = {c.id: c for c in parse_claims((memory / "entities" / "tool-a.md").read_text())}
+    old = claims["clm_old"]
+    assert old.valid_to and old.closed_why["why"] == "moved to beta-os"
+    assert old.closed_why["by"] == "judge-model-x" and old.closed_why["rule"] == "judged_conflict"
+    assert [e.episode for e in old.evidence] == ["ep_2026-05-01_001"]   # the why is never an evidence row
+    assert claims["clm_new"].closed_why is None
+    record = markdown_parser.parse(memory / "inbox" / "settled" / "inbox-001.md").frontmatter["settled"]
+    assert record["why"]["why"] == "moved to beta-os" and record["why"]["by"] == "judge-model-x"
+
+
+def test_a_rule_settle_keeps_no_model_why(memory):
+    _conflict_page(memory)
+    _commit(memory)
+    d, _ = _decide(memory, "inbox-001")
+    assert _settle(memory, d)
+    claims = {c.id: c for c in parse_claims((memory / "entities" / "tool-a.md").read_text())}
+    assert claims["clm_old"].valid_to and claims["clm_old"].closed_why is None
+    assert "why" not in markdown_parser.parse(memory / "inbox" / "settled" / "inbox-001.md").frontmatter["settled"]
+
+
 def test_the_conflict_judge_never_lets_a_machine_claim_overrule_the_persons_own(memory):
     _conflict_page(memory, older_human=True)
     _commit(memory)
@@ -786,9 +936,9 @@ def test_the_fold_judge_folds_a_same_meaning_and_leaves_a_changed_one(memory):
     assert (memory / "inbox" / "inbox-002.md").exists()
 
 
-def test_the_decay_judge_keeps_a_live_page_without_calling_it_the_persons_keep(memory):
-    from api.services import decay_policy
-
+def test_the_judge_never_reads_a_fading_check(memory):
+    """Ruling 105 (4): fading checks took 24 of the judge's 30 reads a night and it closed none. A rule settles them now,
+    or they wait for the person: the judge is never called on one."""
     _entity(memory, "example-gadget", type="tool", source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"])
     _item(memory, "inbox-001", kind="decay", entity_id="example-gadget")
     _entity(memory, "alpha-project", type="project", source_episodes=["ep_2026-05-01_001"])
@@ -796,12 +946,42 @@ def test_the_decay_judge_keeps_a_live_page_without_calling_it_the_persons_keep(m
     _commit(memory)
     calls: list = []
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
-                              llm_fn=_judge_fn({"verdict": "keep", "confidence": 0.95, "reason": "still in use"},
-                                               before=calls.append)))
-    assert out["by_kind"] == {"decay": {"judged_keep": 1, "ask:judgement": 1}}
-    assert len(calls) == 1, "the person's project is never judged"
-    fm = markdown_parser.parse(memory / "entities" / "example-gadget.md").frontmatter
-    assert fm["status"] == "active" and not decay_policy.kept_dates(fm)
+                              llm_fn=_judge_fn({"verdict": "keep", "confidence": 0.95}, before=calls.append)))
+    assert calls == []
+    assert out["by_kind"] == {"decay": {"fading_archived": 1, "ask:needs_person": 1}}
+    assert "decay" not in inbox_tend.JUDGED_KINDS
+
+
+def _tool_pairs(memory: Path, count: int) -> None:
+    for n in range(1, count + 1):
+        _entity(memory, f"tool-b{n}", type="tool", name=f"Tool B{n}", status="active")
+        _entity(memory, f"tool-bee{n}", type="tool", name=f"Tool Bee{n}", status="active")
+        _item(memory, f"inbox-00{n}", kind="merge_suggestion", entity_id=f"tool-bee{n}", entity_name=f"Tool Bee{n}",
+              merge_target_hint=f"tool-b{n}", suggested_classification="tool")
+
+
+def test_sleeps_capped_judge_moves_on_past_what_it_found_unclear_until_a_page_changes(memory):
+    """G113 (2026-12-06): the first questions in the inbox took the judge's whole cap on every drain, unclear each time,
+    and the rest were never judged. What the judge found unclear is remembered outside the bank until a page it read
+    changes; the person's own tidy (no cap) still judges every one."""
+    _tool_pairs(memory, 2)
+    _commit(memory)
+    prompts: list = []
+
+    def drain():
+        fn = _judge_fn(*[{"verdict": "unsure", "confidence": 0.4}] * 2, before=prompts.append)
+        run(inbox_tend.policy_pass(memory, _Settings(memory), inbox_tend.Report(), llm_fn=fn, judge_cap=1))
+
+    drain()
+    drain()
+    assert len(prompts) == 2 and "Tool Bee1" in prompts[0] and "Tool Bee2" in prompts[1]
+    drain()
+    assert len(prompts) == 2                                     # both read and unclear, nothing changed: no call
+    stored = (memory.parent / "home").rglob("*.json")
+    assert not any("Tool" in p.read_text() for p in stored)   # ids and a digest only
+    _entity(memory, "tool-bee1", type="tool", name="Tool Bee1", status="active", last_referenced="2026-06-02")
+    drain()
+    assert len(prompts) == 3 and "Tool Bee1" in prompts[2]   # its page changed: judged again
 
 
 def test_the_judges_never_see_the_owners_page_or_a_persons_identity(memory):
@@ -820,26 +1000,6 @@ def test_the_judges_never_see_the_owners_page_or_a_persons_identity(memory):
 
 
 # --------------------------------------------------------------------------- re-review (2026-10-17)
-
-
-def test_sleeps_keep_invents_no_mention_reopens_no_claim_and_lifts_no_confidence(memory):
-    faded = Claim(id="clm_faded", text="Example Gadget runs on alpha-os", subject="example-gadget", predicate="takes-place-in",
-                  object="alpha-os", confidence=0.2, valid_from="2026-05-01", recorded_at="2026-05-01",
-                  valid_to="2026-09-01")
-    _entity(memory, "example-gadget", type="tool", last_referenced="2026-06-01", confidence=0.3,
-            source_episodes=["ep_2026-05-01_001", "ep_2026-06-01_001"],
-            body=write_claims("## Summary\nA gadget.\n", [faded]))
-    _item(memory, "inbox-001", kind="decay", entity_id="example-gadget", claim_id="clm_faded")
-    _commit(memory)
-    out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True,
-                              llm_fn=_judge_fn({"verdict": "keep", "confidence": 0.95, "reason": "in use"})))
-    assert out["by_kind"]["decay"] == {"judged_keep": 1}
-    parsed = markdown_parser.parse(memory / "entities" / "example-gadget.md")
-    assert parsed.frontmatter["status"] == "active"
-    assert str(parsed.frontmatter["last_referenced"]) == "2026-06-01", "no mention dated today"
-    assert float(parsed.frontmatter["confidence"]) == 0.3
-    claim = parse_claims(parsed.body)[0]
-    assert (claim.valid_to, claim.confidence) == ("2026-09-01", 0.2), "the person's 'still true' is theirs alone"
 
 
 def _words_conflict(memory: Path, *, newer_says_it_too: bool = False, newer_tracked: bool = False) -> None:
@@ -911,8 +1071,10 @@ def test_a_settle_holds_the_page_lock_from_its_first_read_through_its_commit(mem
 # could not reach — label-only conflicts, gone pages, and answers anywhere in the record
 
 
-def _label_conflict(memory: Path, *, human_beta: bool = False, labels=("Runs on alpha-os", "Runs on beta-os")) -> None:
-    """An older conflict: every option a label, no claim behind it (the entity path compares page bodies)."""
+def _label_conflict(memory: Path, *, human_beta: bool = False, labels=("Runs on alpha-os", "Runs on beta-os"),
+                    predicate: str = "takes-place-in") -> None:
+    """An older conflict: every option a label, no claim behind it. On a fact's predicate: the prose comparison's
+    literal `description` (G98) is retired unless the person's newest words settle it (`prose_compare`)."""
     alpha = Claim(id="clm_alpha", text="Tool A runs on alpha-os", subject="tool-a", predicate="takes-place-in",
                   object="alpha-os", valid_from="2026-05-01", recorded_at="2026-05-01",
                   evidence=[Evidence(episode="ep_2026-05-01_001", kind="user")])
@@ -923,7 +1085,7 @@ def _label_conflict(memory: Path, *, human_beta: bool = False, labels=("Runs on 
         beta.source_trust, beta.origin = "user_stated", "clarification"
     _entity(memory, "tool-a", type="tool", name="Tool A", status="active",
             body=write_claims("## Summary\nA tool.\n", [alpha, beta]))
-    _item(memory, "inbox-001", kind="conflict", entity_id="tool-a", entity_name="Tool A", predicate="description",
+    _item(memory, "inbox-001", kind="conflict", entity_id="tool-a", entity_name="Tool A", predicate=predicate,
           question="What does Tool A run on?", created_date="2026-08-04",
           options=[{"key": "a", "label": labels[0], "claim_id": None},
                    {"key": "b", "label": labels[1], "claim_id": None},
@@ -1004,7 +1166,7 @@ def test_a_clarification_answered_by_an_old_conversation_settles_from_the_whole_
     _episode(memory, "ep_2026-04-02_001", "user: Nothing about it here, only a different topic.")
     _commit(memory)
     calls: list = []
-    fn = _fake({"answered": True, "answer": "a soldering station", "conversation": "C1",
+    fn = _fake({"answered": True, "answer": "a soldering station", "conversation": "C1", "states": True,
                 "quote": "Example Gadget is the soldering station on my desk"}, calls)
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
     assert out["by_kind"]["clarification"] == {"said_on_record": 1} and out["read"] == 1
@@ -1020,6 +1182,56 @@ def test_a_clarification_answered_by_an_old_conversation_settles_from_the_whole_
     row = web_settle.list_settled(memory)[0]
     assert row["rule"] == "said_on_record" and row["episode"] == "ep_2026-03-02_001"
     assert row["reason"] == inbox_tend.RULES["said_on_record"]
+
+
+def _sister_clarification(memory: Path) -> None:
+    _entity(memory, "lucia-example", type="person", name="Lucia Example", status="active",
+            source_episodes=["ep_2026-09-01_001"])
+    _item(memory, "inbox-001", kind="clarification", entity_id="lucia-example", entity_name="Lucia Example",
+          title="Who or what is Lucia Example?", question="Who or what is Lucia Example?",
+          source_episode="ep_2026-09-01_001")
+    _episode(memory, "ep_2026-09-01_001", "user: Lucia Example found a flat today.")
+
+
+def test_an_answer_in_the_persons_language_settles_when_a_second_read_agrees(memory):
+    """Audit 2026-11-24: "Mi hermana Lucia …" was read right and the settle refused, the answer ("Their sister …") being
+    in another language than its quote. The answer is now the line's own words, and a second read of the line alone
+    decides that it states it."""
+    _sister_clarification(memory)
+    _episode(memory, "ep_2026-03-02_001", "user: Mi hermana Lucia Example se muda a Valencia.\n\n"
+                                          "assistant: Que bien.")
+    _commit(memory)
+    seen: list[str] = []
+    fn = _judge_fn({"answered": True, "answer": "Mi hermana Lucia Example", "conversation": "C1",
+                    "quote": "Mi hermana Lucia Example se muda a Valencia."}, {"states": True}, before=seen.append)
+    out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
+    assert out["by_kind"]["clarification"] == {"said_on_record": 1}
+    assert "copied character for character, in the person's own language" in seen[0]
+    assert "Proposed answer: Mi hermana Lucia Example" in seen[1] and "Que bien" not in seen[1]
+    row = web_settle.list_settled(memory)[0]
+    assert row["rule"] == "said_on_record" and row["answer"] == "Mi hermana Lucia Example"
+
+
+def test_a_line_that_only_names_the_subject_never_settles_who_it_is(memory):
+    _sister_clarification(memory)
+    _episode(memory, "ep_2026-03-02_001", "user: Lucia Example found a flat today and sent me a photo.")
+    _commit(memory)
+    fn = _judge_fn({"answered": True, "answer": "Lucia Example found a flat today", "conversation": "C1",
+                    "quote": "Lucia Example found a flat today"}, {"states": False})
+    out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
+    assert out["by_kind"]["clarification"] == {"ask:needs_person+record:answer_not_stated": 1}
+    assert (memory / "inbox" / "inbox-001.md").exists()
+
+
+def test_only_a_free_text_answer_is_read_a_second_time(memory):
+    _tool_conflict(memory)
+    _episode(memory, "ep_2026-10-01_001", "user: For the record, Tool A is an agent harness, not an agent itself.")
+    _commit(memory)
+    calls: list = []
+    fn = _fake({"answered": True, "option": "a", "conversation": "C1",
+                "quote": "Tool A is an agent harness, not an agent itself"}, calls)
+    run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
+    assert not any("Proposed answer" in c for c in calls)        # a picked option is never read a second time
 
 
 def test_the_record_never_settles_on_an_agents_words_and_calls_no_engine_with_nothing_to_read(memory):
@@ -1270,7 +1482,8 @@ def test_a_passing_name_is_never_one_tied_to_the_persons_life(memory):
     _commit(memory)
     assert _decide(memory, "inbox-005") == (None, "owners_page")
     # A relation question is the person's to answer, and a name with a page belongs to its page.
-    _entity(memory, "sister", type="person", name="Sister", unnamed=True)
+    _entity(memory, "sister", type="person", name="Sister", unnamed=True,
+            source_episodes=["ep_2026-01-01_001", "ep_2026-01-02_001"])
     _item(memory, "inbox-006", kind="clarification", asks="name", entity_id="sister", entity_name="Sister",
           source_episode="ep_2026-06-05_001")
     _entity(memory, "example-song", type="media", name="Example Song")
@@ -1305,19 +1518,22 @@ def test_a_name_said_again_or_at_length_stays_and_a_song_or_code_is_assumed(memo
     assert out["by_kind"]["clarification"] == {"ask:named_again": 1, "ask:said_more": 1, "in_passing": 1}
 
 
-def _cluster_conflict(memory: Path, *, claims: list | None = None) -> None:
+def _cluster_conflict(memory: Path, *, claims: list | None = None, predicate: str = "takes-place-in") -> None:
+    """A label-only conflict on a fact's predicate. With the prose comparison's `description` (G98) what the person's
+    newest words do not settle is retired (`prose_compare`), so the cases where they must NOT settle use a fact."""
     _entity(memory, "alpha-project", type="project", name="Alpha Project", status="active",
             body=write_claims("## Summary\nA project.\n", claims) if claims else "## Summary\nA project.\n")
     _item(memory, "inbox-001", kind="conflict", entity_id="alpha-project", entity_name="Alpha Project",
-          predicate="description", question="Which cluster is Alpha Project running on now?",
+          predicate=predicate, question="Which cluster is Alpha Project running on now?",
           created_date="2026-10-01", source_episode="ep_2026-10-01_001",
           options=[{"key": "a", "label": "cluster-a", "claim_id": None},
                    {"key": "b", "label": "cluster-b", "claim_id": None},
                    {"key": "both", "label": "Both are true (different contexts)"}])
 
 
-def test_a_label_conflict_is_settled_by_the_persons_newest_words(memory):
-    _cluster_conflict(memory)
+@pytest.mark.parametrize("predicate", ["takes-place-in", "description"])
+def test_a_label_conflict_is_settled_by_the_persons_newest_words(memory, predicate):
+    _cluster_conflict(memory, predicate=predicate)   # G98: a prose comparison too, before it would be retired
     _episode(memory, "ep_2026-03-01_001", "user: Alpha Project runs on cluster-a for the first runs.")
     _episode(memory, "ep_2026-08-01_001", "user: Alpha Project is on cluster-b these days.\n\n"
                                           "assistant: Noted, Alpha Project uses cluster-a too.")
@@ -1501,6 +1717,24 @@ def test_two_independent_signals_settle_a_same_person_question_and_it_is_undoabl
     assert _decide(memory, "inbox-001") == (None, "undone")        # the person took it back: Sleep never settles it again
 
 
+def test_a_split_pair_of_one_title_is_never_joined_by_two_signals_and_an_undecided_one_is(memory):
+    """2026-11-23 (`same_name_people`): two pages under one title with the same account are the two-signal case unless
+    Sleep (or the person) recorded them as two people."""
+    from api.services import merge_rejections
+
+    account = [{"ref": "https://example.com/u/marc-example"}]
+    for pid, ep in (("marc", "ep_2026-01-01_001"), ("marc-person", "ep_2026-01-03_001")):
+        _entity(memory, pid, type="person", name="Marc", status="active", source_episodes=[ep], sources=account)
+    _item(memory, "inbox-001", kind="merge_suggestion", entity_id="marc-person", entity_name="Marc",
+          merge_target_hint="marc", suggested_classification="person", detected="person_duplicate")
+    _commit(memory)
+    d, _ = _decide(memory, "inbox-001")
+    assert d is not None and d.rule == "two_signals", "never split: the lead and the join still work, as on dev"
+    merge_rejections.add_split(memory, "marc", "marc-person")
+    _commit(memory)
+    assert _decide(memory, "inbox-001")[0] is None
+
+
 def test_one_signal_or_a_person_who_said_no_is_never_settled(memory):
     from api.services import merge_rejections
 
@@ -1512,3 +1746,26 @@ def test_one_signal_or_a_person_who_said_no_is_never_settled(memory):
     assert _decide(memory, "inbox-002") == (None, "person")
     merge_rejections.add_rejected(memory, "tom", "tomas")
     assert _decide(memory, "inbox-001") == (None, "person")
+
+
+def test_tending_searches_and_parses_off_the_backends_loop(memory, monkeypatch):
+    """2026-12-11: the rules, the judge's reading and the record search ran on the event loop, and an inbox of 400
+    questions held every request for most of three minutes."""
+    import threading
+
+    _tool_conflict(memory)
+    ep = _episode(memory, "ep_2026-10-02_001", "User: Tool A is the new one, I use it daily.\n")
+    _commit(memory)
+    seen: dict[str, set[int]] = {}
+    for name in ("pending", "policy", "touched", "_judge_mark", "judge_item", "record_lines", "label_lines", "_page"):
+        real = getattr(inbox_tend, name)
+
+        def spy(*a, _real=real, _name=name, **k):
+            seen.setdefault(_name, set()).add(threading.get_ident())
+            return _real(*a, **k)
+        monkeypatch.setattr(inbox_tend, name, spy)
+    run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=True,
+                        llm_fn=_fake({"verdict": "unsure", "confidence": 0.2})))
+    assert {"pending", "policy", "touched"} <= set(seen)
+    on_loop = sorted(n for n, idents in seen.items() if threading.get_ident() in idents)
+    assert on_loop == [], f"ran on the event loop: {on_loop}"

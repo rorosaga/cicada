@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-V6: the seam, not a mock. Everything worth testing about playback is a
 /// decision made BEFORE AVFoundation is involved — which controller to keep,

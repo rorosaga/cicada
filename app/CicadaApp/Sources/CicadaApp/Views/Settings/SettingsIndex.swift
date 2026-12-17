@@ -1,6 +1,7 @@
 // SwiftUI, not just Foundation: `attributedTitle` sets SwiftUI's `Font`
 // attribute on an `AttributedString`, which needs SwiftUI's attribute scope.
 import SwiftUI
+import CicadaUI
 
 /// Everything Settings search can find (G139, design §2.4). Static entries are
 /// every row on every page, in page order (ties break by this order); page
@@ -69,23 +70,24 @@ enum SettingsIndex {
     /// holds the entries to the pages — a task that adds a row adds it here
     /// in the same commit (R-O1).
     static let staticIDs: [SettingsRowID] = [
-        .appearance, .textSize, .openAtLogin, .showInMenuBar, .connectSuggest, .backgroundService,
+        .appearance, .theme, .textSize, .openAtLogin, .showInMenuBar, .notchPanels, .connectSuggest, .backgroundService,
         .runSetup, .guidedTour, .demoMemory, .appVersion, .autoUpdate, .reportProblem,
         .ownerName, .ownerPhoto, .ownerEmail, .ownerProfiles, .ownerHandle, .ownerPage,
         .engineChoice, .plansAndKeys, .sleepUsePlan, .engineOverage, .engineAutoClaude,
         .sceneryPreview, .sleepRuns, .sleepTime, .sleepInterval, .scenerySource, .sceneryTime, .sceneryWeather, .mascot,
-        .devicesList, .memoryHome, .devicesConnection, .memoryShare, .memoryCopy, .relay, .fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew,
-        .memoryLocation, .banks, .bankExport, .bankDelete, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
-        .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .remoteAccess, .transcripts,
-        .agentNotes, .permissions,
+        .devicesList, .tailscale, .memoryHome, .devicesConnection, .backupPlace, .offMacBackup, .memoryShare, .memoryCopy, .relay, .fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew,
+        .appLock, .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
+        .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .sealKeys, .remoteAccess, .transcripts,
+        .agentNotes, .agentReadFolders, .permissions,
+        .storageTotal, .storageRecentlyDeleted,
     ]
 
     /// D6 (2026-10-22): rows that left Settings with their page, by id, with their new home — a palette recent, a
     /// harness script or a doc that names one still lands (`AppRouter.open(_:)`). `SettingsAnchorsTests` holds it.
     static let retiredRows: [SettingsRowID: SettingsHome] = [
-        .sleepEngine: .settings(.intelligence, .engineChoice),
-        .enginePreview: .settings(.intelligence, .engineChoice),
-        .engineAsk: .settings(.intelligence, .engineChoice),
+        .sleepEngine: .settings(.sleep, .engineChoice),
+        .enginePreview: .settings(.sleep, .engineChoice),
+        .engineAsk: .settings(.sleep, .engineChoice),
         .searchFolders: .page(.sources),
         .calendarApp: .page(.sources), .contactsApp: .page(.sources), .saveWhy: .page(.sources),
         .readingAgent: .readingInBrowser, .readingExploreSignedIn: .readingInBrowser, .readingNeverExplore: .readingInBrowser,
@@ -93,7 +95,7 @@ enum SettingsIndex {
         .readingYouTube: .readingInBrowser,
         .agentsCloud: .settings(.devices, .fromAnywhere), .agentsSkill: .page(.skills),
         .agentsAutoRecall: .page(.agents), .agentsEditors: .page(.agents), .agentsReading: .readingInBrowser,
-        .commandLineTool: .page(.agents),
+        .commandLineTool: .page(.agents), .agentSkillSetup: .page(.agents), .agentBrowser: .page(.agents),
     ]
 
     static let staticEntries: [SettingsEntry] = [
@@ -105,10 +107,12 @@ enum SettingsIndex {
         SettingsEntry(.sceneryWeather, .sleep, Copy.Scenery.weather, keywords: ["scenery", "sunny", "cloudy", "windy", "rainy", "curtains"], anchor: .scenerySource),
         SettingsEntry(.sceneryPreview, .sleep, Copy.Scenery.preview, keywords: ["scenery", "study room"]),
         // General
-        SettingsEntry(.appearance, .general, Copy.appearance, keywords: ["dark", "light", "theme", "mode", "system", "night"]),
+        SettingsEntry(.appearance, .general, Copy.appearance, keywords: ["dark", "light", "mode", "system", "night"]),
+        SettingsEntry(.theme, .general, Copy.theme, keywords: ["theme", "colour", "color", "palette", "graphite", "harbor", "linen", "rex"]),
         SettingsEntry(.textSize, .general, Copy.textSize, keywords: ["zoom", "font", "bigger", "smaller", "larger", "scale"]),
         SettingsEntry(.openAtLogin, .general, Copy.openAtLogin, keywords: ["login", "startup", "start", "launch", "boot"]),
         SettingsEntry(.showInMenuBar, .general, Copy.showInMenuBar, keywords: ["menu bar", "status", "bookworm", "icon", "tray", "hide"]),
+        SettingsEntry(.notchPanels, .general, Copy.notchPanels, keywords: ["notch", "panel", "popup", "pop-up", "notifications", "interrupt", "quiet", "ask why", "offer"]),
         SettingsEntry(.connectSuggest, .general, Copy.ConnectSuggest.settingTitle, keywords: ["notch", "suggest", "suggestion", "connect", "apps", "offer"]),
         SettingsEntry(.backgroundService, .general, Copy.keepMemoryWorking, keywords: ["background", "launchd", "service", "closed", "always on", "sync"]),
         SettingsEntry(.runSetup, .general, Copy.setup, keywords: ["onboarding", "first run", "welcome", "start over", "checklist"]),
@@ -132,19 +136,19 @@ enum SettingsIndex {
         // The pre-D6 GitHub handle shows as a profile link.
         SettingsEntry(.ownerHandle, .you, Copy.ownerHandleTitle, keywords: ["github", "username"], anchor: .ownerProfiles),
         SettingsEntry(.ownerPage, .you, Copy.ownerPageTitle, keywords: ["my page", "graph"], anchor: .ownerName),
-        // Intelligence (D6) — Engines and Plans & keys, merged; their old names still find it.
-        SettingsEntry(.engineChoice, .intelligence, Copy.Intelligence.inUse,
-                      keywords: ["engine", "engines", "model", "llm", "claude", "chatgpt", "codex", "auto", "back to auto",
+        // Intelligence (D6) folded into Sleep (2026-12-05): Engines, Plans & keys and Intelligence's old names still find Sleep.
+        SettingsEntry(.engineChoice, .sleep, Copy.Intelligence.readsWith,
+                      keywords: ["intelligence", "in use", "engine", "engines", "model", "llm", "claude", "chatgpt", "codex", "auto", "back to auto",
                                  "who reads", "different engine", "ask"]),
-        SettingsEntry(.plansAndKeys, .intelligence, Copy.plansAndKeys,
+        SettingsEntry(.plansAndKeys, .sleep, Copy.plansAndKeys,
                       keywords: ["sign in", "keys", "api key", "plan", "subscription", "credentials", "openrouter",
                                  "gemini", "xai", "grok", "groq", "mistral", "together", "fireworks", "deepinfra", "ollama",
-                                 "local model"]),
-        SettingsEntry(.sleepUsePlan, .intelligence, Copy.ServerPlan.usePlanTitle,
+                                 "local model", "api", "pay per use", "console", "anthropic", "ant"]),
+        SettingsEntry(.sleepUsePlan, .sleep, Copy.ServerPlan.usePlanTitle,
                       keywords: ["plan", "subscription", "scheduled", "nightly", "server", "limits"]),
-        SettingsEntry(.engineOverage, .intelligence, Copy.keepGoingOnExtraUsage, keywords: ["extra usage", "overage", "limit"],
+        SettingsEntry(.engineOverage, .sleep, Copy.keepGoingOnExtraUsage, keywords: ["extra usage", "overage", "limit"],
                       anchor: .sleepUsePlan),
-        SettingsEntry(.engineAutoClaude, .intelligence, Copy.useClaudePlanWhenIStart,
+        SettingsEntry(.engineAutoClaude, .sleep, Copy.useClaudePlanWhenIStart,
                       keywords: ["claude plan", "subscription", "use for sleep", "api key"], anchor: .sleepUsePlan),
         // Sleep's hours
         SettingsEntry(.sleepRuns, .sleep, Copy.runsTitle, keywords: ["schedule", "nightly", "daily", "interval", "automatic", "consolidate", "when", "hours"]),
@@ -153,6 +157,9 @@ enum SettingsIndex {
         // Devices (G181, G212)
         SettingsEntry(.devicesList, .devices, Copy.Devices.devicesGroup,
                       keywords: ["devices", "pair", "qr", "code", "laptop", "server", "connected", "ssh", "revoke", "last seen", "add a device"]),
+        SettingsEntry(.tailscale, .devices, Copy.DevicesPage.Tailnet.title,
+                      keywords: ["tailscale", "tailnet", "serve", "hostname", "sign in", "sign out", "remote address",
+                                 "control server", "headscale", "limit access"]),
         SettingsEntry(.memoryHome, .devices, Copy.Devices.modeTitle,
                       keywords: ["server", "this mac", "headless", "remote", "address", "device token", "home server",
                                  "sync", "where", "memory lives"]),
@@ -160,6 +167,10 @@ enum SettingsIndex {
         SettingsEntry(.devicesConnection, .devices, Copy.Devices.connectionIndexTitle,
                       keywords: ["server", "connection", "reachable", "offline", "waiting", "queue"],
                       anchor: .memoryHome),
+        SettingsEntry(.backupPlace, .devices, Copy.Backup.title,
+                      keywords: ["backup", "back up", "restore", "versions", "lost mac", "another computer"]),
+        SettingsEntry(.offMacBackup, .devices, Copy.OffMacBackup.title,
+                      keywords: ["off site", "lost mac", "restore"]),
         SettingsEntry(.memoryShare, .devices, Copy.MemoryCopy.shareTitle,
                       keywords: ["share", "sync", "other computers", "copy", "home", "publish"]),
         SettingsEntry(.memoryCopy, .devices, Copy.MemoryCopy.copyTitle,
@@ -167,20 +178,30 @@ enum SettingsIndex {
         SettingsEntry(.relay, .devices, Copy.Relay.title,
                       keywords: ["relay", "pair", "join", "code", "six digits", "sync", "other computers", "wss"]),
         SettingsEntry(.fromAnywhere, .devices, Copy.DevicesPage.apps,
-                      keywords: ["remote", "connector", "outside this mac", Copy.fromAnywhere]),
-        SettingsEntry(.remoteSwitch, .devices, Copy.remoteSwitchTitle,
+                      keywords: ["remote", "connector", "outside this mac", "apps outside this machine", Copy.fromAnywhere]),
+        SettingsEntry(.remoteSwitch, .devices, Copy.RemoteConnect.subtitle,
                       keywords: ["phone", "claude.ai", "chatgpt", "perplexity", "connector", "remote", "mobile", Copy.fromAnywhere],
                       anchor: .fromAnywhere),
-        SettingsEntry(.remoteReach, .devices, Copy.remoteReachTitle,
+        SettingsEntry(.remoteReach, .devices, Copy.RemoteConnect.address,
                       keywords: ["tailscale", "funnel", "ngrok", "tunnel", "public address", "https", Copy.fromAnywhere],
                       anchor: .fromAnywhere),
-        SettingsEntry(.remoteNew, .devices, Copy.remoteNewConnectorTitle,
+        SettingsEntry(.remoteNew, .devices, Copy.RemoteConnect.newLink,
                       keywords: ["token", "link", "connect an app", "revoke", Copy.fromAnywhere], anchor: .fromAnywhere),
+        // Storage (owner 2026-12-05)
+        SettingsEntry(.storageTotal, .storage, Copy.Storage.sidebar,
+                      keywords: ["storage", "disk", "space", "size", "room", "gigabytes", "cache", "caches", "clear",
+                                 "index", "indexes", "logs", "how much", "free up"]),
+        SettingsEntry(.storageRecentlyDeleted, .storage, Copy.Storage.recentlyDeleted,
+                      keywords: ["empty", "deleted", "free up", "storage"]),
         // Privacy & data
+        SettingsEntry(.appLock, .privacy, Copy.AppLock.settingTitle,
+                      keywords: ["touch id", "password", "lock", "security", "face id", "unlock"]),
         SettingsEntry(.memoryLocation, .privacy, Copy.memoryLocationTitle, keywords: ["folder", "path", "where", "finder", "files", "memory folder"]),
         SettingsEntry(.banks, .privacy, Copy.banksTitle, keywords: ["bank", "memories", "workspaces"]),
         SettingsEntry(.bankExport, .privacy, Copy.bankExportTitle, keywords: ["backup", "download", "zip", "take out", "copy"]),
         SettingsEntry(.bankDelete, .privacy, Copy.bankDeleteTitle, keywords: ["remove", "erase", "trash"]),
+        SettingsEntry(.recentlyDeleted, .privacy, Copy.RecentlyDeleted.settingsTitle,
+                      keywords: ["deleted", "trash", "restore", "forget", "conversation", "remove", Copy.RecentlyDeleted.title]),
         // Search & memory's row (D6). Hidden keywords keep every technical word the old rows carried.
         SettingsEntry(.searchMeaning, .privacy, Copy.SearchFiles.runsHere,
                       keywords: ["meaning", "semantic", "embedding", "embeddings", "model", "vectors", "sharper",
@@ -200,9 +221,13 @@ enum SettingsIndex {
         SettingsEntry(.outboundLogos, .privacy, Copy.outboundLogosTitle, keywords: ["logos", "icons", "network"]),
         SettingsEntry(.telemetry, .privacy, Copy.telemetryTitle, keywords: ["telemetry", "analytics", "tracking", "ledger"]),
         SettingsEntry(.credentials, .privacy, Copy.credentialsTitle, keywords: ["api keys", "secrets", "remove keys"]),
+        SettingsEntry(.sealKeys, .privacy, Copy.SealedKeys.title, keywords: ["seal", "encrypt", "secure enclave", "api keys"],
+                      anchor: .credentials),
         SettingsEntry(.remoteAccess, .privacy, Copy.remoteAccessTitle, keywords: ["remote", "outside", "from anywhere"]),
         SettingsEntry(.transcripts, .privacy, Copy.transcriptsTitle, keywords: ["transcripts", "conversations", "claude code"]),
         SettingsEntry(.agentNotes, .privacy, Copy.agentNotesTitle, keywords: ["memory notes", "agent notes", "claude code"]),
+        SettingsEntry(.agentReadFolders, .privacy, Copy.AgentReadFolders.groupHeader,
+                      keywords: ["folders", "files", "documents", "notes", "vault", "agent", "read", "look up"]),
         SettingsEntry(.permissions, .privacy, Copy.MacPermissions.settingsTitle,
                       keywords: ["full disk access", "contacts", "calendars", "reminders", "automation", "notifications",
                                  "accessibility", "screen recording", "privacy", "allow"]),
@@ -215,7 +240,7 @@ enum SettingsIndex {
     }
 
     static let formerNames: [SettingsSection: [String]] = [
-        .intelligence: [Copy.engines, Copy.plansAndKeys],
+        .sleep: [Copy.Intelligence.title, Copy.engines, Copy.plansAndKeys],
         .privacy: [Copy.SearchFiles.formerSidebar, Copy.SearchFiles.sidebar],
         .devices: [Copy.Devices.formerSidebar, Copy.fromAnywhere],
     ]
@@ -223,7 +248,7 @@ enum SettingsIndex {
     /// Names and ids only: a connection's account line and any token stay out, so typing in Settings never matches —
     /// or displays — a secret. D6: channels, harnesses, agents and skills left with their pages.
     static func dynamicEntries(connections: [ConnectionStatus]) -> [SettingsEntry] {
-        connections.map { SettingsEntry(.connection($0.id), .intelligence, $0.label,
+        connections.map { SettingsEntry(.connection($0.id), .sleep, $0.label,
                                         keywords: [$0.planLabel ?? "", "sign in", "key", "plan"].filter { !$0.isEmpty }) }
     }
 

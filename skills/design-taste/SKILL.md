@@ -23,11 +23,15 @@ is how an agent uses it. Cicada is only its provenance — the taste is theirs.
    (largest share first), the look words (dark/light, muted/vivid, hues), the
    fonts, what the person liked, and the screenshot's file — open it if you can
    see images.
-3. Build in that direction: take the palette's roles (the largest colour is the
+3. Read why each one works (when Cicada has read it): what it does to someone
+   looking, the moves that do it, why they work and what the look says. Reuse
+   the idea, not the surface: apply the moves to what you are making. To find
+   looks by a move, pass `technique` ("one lit element").
+4. Build in that direction: take the palette's roles (the largest colour is the
    ground, a small vivid one is the accent), the type families, the spacing and
    radii from the snippets, and above all what the person said they liked.
    Never copy a site's logo, words or layout wholesale.
-4. Say which looks you drew from, by name and link, in one line. If the board
+5. Say which looks you drew from, by name and link, in one line. If the board
    has nothing close, say so and ask whether to save a reference first.
 
 ## When the person likes a look
@@ -35,7 +39,10 @@ is how an agent uses it. Cicada is only its provenance — the taste is theirs.
 Save it: take a screenshot of what they are looking at (your browser tool, or a
 file they gave you), then
 `cicada_save_design(image_path="/abs/path/shot.png", url="https://…", note="<what they liked, in their words>", snippets=[{"lang": "css", "code": "…"}])`.
-Ask what they like about it if they didn't say — the note is what makes the
+If you can see the screenshot, add `reading` (what it does to someone looking,
+up to three reusable moves with how this look does each, why, what it says; never
+its style or era), and `projects` with the project it was saved for when you know
+it. Otherwise Sleep reads it later. Ask what they like about it if they didn't say — the note is what makes the
 reference useful later. A look lives on the page of the thing it shows: when
 recall gave you that page (the site's product, project or company), pass its id
 as `subject`; without it Cicada places the look on the page whose own site it is,

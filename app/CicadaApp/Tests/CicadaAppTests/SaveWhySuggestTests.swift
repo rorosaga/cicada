@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G191 v7 — the notch, second version (owner 2026-10-23):
 ///
@@ -39,29 +40,46 @@ final class SaveWhySuggestTests: XCTestCase {
 
     // MARK: - (2) The field grows to a cap, then scrolls
 
-    func testTheFieldGrowsALineAtATimeUpToFiveThenScrolls() {
-        let width: CGFloat = 360
-        XCTAssertEqual(SaveWhyField.lineCount("", width: width), 1, "empty is one line, never zero")
-        XCTAssertEqual(SaveWhyField.lineCount("a few words", width: width), 1)
-        XCTAssertEqual(SaveWhyField.lineCount("one\ntwo\nthree", width: width), 3, "each line break is a line")
-        XCTAssertEqual(SaveWhyField.lineCount("one\n", width: width), 2, "a trailing break opens the next line")
-        let long = String(repeating: "the colours on the hero section ", count: 8)
-        XCTAssertGreaterThan(SaveWhyField.lineCount(long, width: width), 2, "long words wrap and grow the field too")
-        XCTAssertEqual(SaveWhyField.lineCount(long, width: width), SaveWhyField.lineCount(long, width: width))
-
-        let six = (1...6).map { "line \($0)" }.joined(separator: "\n")
-        XCTAssertEqual(SaveWhyField.lineCount(six, width: width), 6)
+    /// Owner 2026-11-23 (twice, "the text is cutting off"): the field's height is its own layout, never a line count
+    /// predicted beside it — capped at five lines by `lineLimit`, drawn in the field's one font.
+    func testTheFieldSizesItselfUpToFiveLines() throws {
+        let panel = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/CicadaApp/SaveWhy/SaveWhyPanel.swift"), encoding: .utf8)
+        let field = try XCTUnwrap(panel.range(of: "TextField(Copy.SaveWhy.placeholder"))
+        let modifiers = String(panel[field.lowerBound...].prefix(500))
+        XCTAssertTrue(modifiers.contains(".lineLimit(1...SaveWhyField.maxLines)"))
+        XCTAssertTrue(modifiers.contains(".fixedSize(horizontal: false, vertical: true)"), "its own height")
+        XCTAssertFalse(modifiers.contains(".frame(height:"), "never a predicted height")
+        XCTAssertTrue(modifiers.contains(".font(SaveWhyField.swiftUIFont)"))
         XCTAssertEqual(SaveWhyField.maxLines, 5)
-        XCTAssertEqual(SaveWhyField.visibleLines(1), 1)
-        XCTAssertEqual(SaveWhyField.visibleLines(3), 3)
-        XCTAssertEqual(SaveWhyField.visibleLines(6), 5, "past the cap the field scrolls; it never grows further")
-        XCTAssertEqual(SaveWhyField.visibleLines(0), 1)
         let line = SaveWhyField.lineHeight()
         XCTAssertGreaterThan(line, 10)
-        XCTAssertEqual(SaveWhyField.textHeight(lines: 1, lineHeight: line), line)
-        XCTAssertEqual(SaveWhyField.textHeight(lines: 9, lineHeight: line), 5 * line)
         // The window is made tall enough up front for the field at its cap and two rows of suggestions.
         XCTAssertGreaterThanOrEqual(SaveWhyField.growthReserve, 4 * line)
+    }
+
+    /// The real panel: words that wrap, and one word longer than the field, grow the card a line at a time to five
+    /// lines and no further.
+    func testTheCardGrowsWithTheFieldsOwnLines() async throws {
+        let api = SuggestFakeAPI(more: bank)
+        let controller = SaveWhyPanelController()
+        let center = await center(api, presenter: controller)
+        await center.noticed(look("https://www.youtube.com/watch?v=w", title: "A film"), live: true)
+        let panel = try XCTUnwrap(controller.window)
+        func height(after text: String) async throws -> CGFloat {
+            center.send(.draftChanged(text))
+            try await Task.sleep(for: .milliseconds(400))
+            return panel.cardHeight
+        }
+        let one = try await height(after: "a few words")
+        let line = SaveWhyField.lineHeight()
+        let wrapped = try await height(after: String(repeating: "this is my favorit ", count: 9))
+        XCTAssertEqual(wrapped - one, 2 * line, accuracy: line / 2, "three wrapped lines: two lines taller")
+        let longWord = try await height(after: "this is a long reason" + String(repeating: "this", count: 52))
+        XCTAssertEqual(longWord - one, 4 * line, accuracy: line / 2, "a long word broken over five lines")
+        let more = try await height(after: "this is a long reason" + String(repeating: "this", count: 90))
+        XCTAssertEqual(more, longWord, accuracy: 1, "past five lines the field scrolls; the card never grows further")
     }
 
     /// The growth eases through `CicadaMotion` (DR-61) and is gone under Reduce Motion (DR-66); the suggestions keep
@@ -217,7 +235,7 @@ final class SaveWhySuggestTests: XCTestCase {
     // MARK: - The panel: suggestions arrive, a tap is stored exactly as a reason always was
 
     private func center(_ api: SuggestFakeAPI, presenter: (any SaveWhyPresenting)? = nil) async -> SaveWhyCenter {
-        let defaults = UserDefaults(suiteName: "SaveWhySuggestTests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("SaveWhySuggestTests.\(UUID().uuidString)")!
         let prefs = SaveWhyPrefs(defaults: defaults)
         prefs.enabled = true
         let tick = SuggestTick()
@@ -258,7 +276,8 @@ final class SaveWhySuggestTests: XCTestCase {
         XCTAssertEqual(posts.first?.answer, SavedWhyAnswer(reasons: ["design", "moodboard"],
                                                            text: "the light on the shelves"))
         XCTAssertEqual(posts.first?.answer.body["reasons"] as? [String], ["design", "moodboard"])
-        XCTAssertEqual(Set((posts.first?.answer.body ?? [:]).keys), ["reasons", "text"], "the wire's shape is unchanged")
+        // 2026-11-23: plus where it was given — the one addition, sent again without it to an older backend.
+        XCTAssertEqual(Set((posts.first?.answer.body ?? [:]).keys), ["reasons", "text", "via"])
     }
 
     /// No search model installed: the backend answers `basis: none` and the panel ranks on its own — and nothing in
@@ -313,7 +332,7 @@ final class SaveWhySuggestTests: XCTestCase {
     /// A tap on a chip that has only just appeared was aimed at what was there before (the same rule as the panel's).
     func testATapAsTheSuggestionsAppearIsIgnored() async throws {
         let api = SuggestFakeAPI(more: bank)
-        let defaults = UserDefaults(suiteName: "SaveWhySuggestTests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("SaveWhySuggestTests.\(UUID().uuidString)")!
         let prefs = SaveWhyPrefs(defaults: defaults)
         prefs.enabled = true
         let clock = SuggestClock()
@@ -367,7 +386,7 @@ final class SaveWhySuggestTests: XCTestCase {
 
     // MARK: - The window: as tall as the card can grow, the band below it never swallowing a click
 
-    func testTheWindowLeavesRoomToGrowAndAClickBelowTheCardLeaves() async throws {
+    func testTheWindowLeavesRoomToGrowAndAClickBelowTheCardIsLeaving() async throws {
         let api = SuggestFakeAPI(more: bank)
         let controller = SaveWhyPanelController()
         let center = await center(api, presenter: controller)
@@ -389,10 +408,59 @@ final class SaveWhySuggestTests: XCTestCase {
                                                      context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         panel.sendEvent(below)
         XCTAssertFalse(panel.clickedInside, "a click in the clear band never takes the keyboard")
+        XCTAssertEqual(center.state?.away, true, "it is leaving, as a click anywhere else is (2026-11-25: the wait)")
+        center.send(.timeout)
         await center.settle()
-        XCTAssertFalse(center.isShowing, "it leaves, as a click anywhere else does")
+        XCTAssertFalse(center.isShowing, "and the panel goes when the wait ends")
         let posts = await api.posts
         XCTAssertEqual(posts.map(\.answer), [SavedWhyAnswer(reasons: ["design"])], "keeping what was chosen")
+    }
+
+    // MARK: - The taste ladder (2026-12-05) on the real panel window
+
+    static let sampleTaste = SavedWhyOptions.Taste(
+        feels: ["Uncomfortable", "Calm", "Playful", "Nostalgic", "Tense", "Warm"].map { .init(label: $0) },
+        feelsLike: [.init(label: "An old zine", uses: 2), .init(label: "A 90s music video", uses: 1)],
+        ingredients: ["Flash lighting", "Mixed media", "Grain", "Big type", "Halftone dots"].map { .init(label: $0) })
+
+    func testADesignSaveShowsTheTasteRowsInsideTheWindowAndPostsThePicks() async throws {
+        let api = SuggestFakeAPI(more: bank, taste: Self.sampleTaste)
+        let controller = SaveWhyPanelController()
+        let center = await center(api, presenter: controller)
+        await center.noticed(look("https://dribbble.com/shots/42-night-poster", title: "Night poster"), live: true)
+        let panel = try XCTUnwrap(controller.window)
+        XCTAssertEqual(center.state?.showsTaste, true, "a design site shows the rows from the first frame")
+        XCTAssertEqual(center.state?.selection.reasons, [], "The design is never ticked for him")
+        XCTAssertEqual(center.tasteChips[.feels]?.count, SaveWhyTaste.notchChips)
+        // The tallest the card gets: the rows, six lines of words and the suggestions; it stays inside the window.
+        center.send(.draftChanged((1...6).map { "A thought, line \($0)" }.joined(separator: "\n")))
+        try await waitForSuggestions(center)
+        let reserved = panel.frame.height
+        for _ in 0..<60 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertGreaterThan(panel.cardHeight, 100)
+        XCTAssertLessThanOrEqual(panel.cardHeight, reserved, "the window never resizes under him: the rows fit its reserve")
+        XCTAssertEqual(panel.frame.height, reserved)
+        center.input(.tapTaste(.ingredients, "Flash lighting"))
+        center.input(.tapTaste(.feels, "Uncomfortable"))
+        center.input(.submit)
+        await center.settle()
+        let posts = await api.posts
+        XCTAssertEqual(posts.first?.answer.ingredients, ["Flash lighting"])
+        XCTAssertEqual(posts.first?.answer.feels, ["Uncomfortable"])
+    }
+
+    func testWithoutTasteOptionsNoRowsShowAndNothingIsSent() async throws {
+        let api = SuggestFakeAPI(more: bank)
+        let center = await center(api)
+        await center.noticed(look("https://dribbble.com/shots/42", title: "A shot"), live: true)
+        XCTAssertEqual(center.tasteChips, [:], "an older backend's options: no rows, so no field it would refuse")
+        center.input(.tapReason("design"))
+        center.input(.submit)
+        await center.settle()
+        let posts = await api.posts
+        let keys = Set(try XCTUnwrap(posts.first).answer.body.keys)
+        XCTAssertTrue(keys.contains("reasons"))
+        XCTAssertTrue(keys.isDisjoint(with: ["stance", "feels", "feelsLike", "ingredients"]))
     }
 
     // MARK: - Screenshots (a render harness: the real notch needs a Chrome bookmark)
@@ -409,18 +477,32 @@ final class SaveWhySuggestTests: XCTestCase {
             ("lines-1", "https://www.youtube.com/watch?v=demo", "Alpha launch film", "The pacing of the intro"),
             ("lines-3", "https://www.youtube.com/watch?v=demo", "Alpha launch film",
              "The pacing of the intro\nthe type on the title cards\nand the sound design"),
+            // Owner 2026-11-23: words that WRAP (no line break), and one word longer than the field — both clipped
+            // while the field's height was predicted by a separate text measurement.
+            ("wrap-3", "https://www.youtube.com/watch?v=demo", "Alpha launch film",
+             String(repeating: "this is my favorit ", count: 9).trimmingCharacters(in: .whitespaces)),
+            ("long-word", "https://www.youtube.com/watch?v=demo", "Alpha launch film",
+             "this is a long reason" + String(repeating: "this", count: 52)),
             ("lines-6", "https://www.youtube.com/watch?v=demo", "Alpha launch film",
              (1...6).map { "A thought, line \($0)" }.joined(separator: "\n")),
             ("youtube", "https://www.youtube.com/watch?v=demo", "Alpha launch film", ""),
             ("pinterest", "https://www.pinterest.com/pin/1234/", "Reading nook with warm light", ""),
             ("github", "https://github.com/alpha-example/beta-sync", "alpha-example/beta-sync: a local sync engine", ""),
+            // 2026-12-05 — the taste ladder on a design save.
+            ("taste", "https://dribbble.com/shots/42-night-poster", "Night market poster series",
+             "the colours fight each other on purpose"),
         ]
         for scheme in [ColorScheme.light, .dark] {
             for shot in cases {
-                let api = SuggestFakeAPI(more: bank)
+                let api = SuggestFakeAPI(more: bank, taste: shot.name == "taste" ? Self.sampleTaste : nil)
                 let center = await center(api)
                 await center.noticed(look(shot.url, title: shot.title), live: true)
                 try await waitForSuggestions(center)
+                if shot.name == "taste" {
+                    center.input(.tapReason("design"))
+                    center.input(.tapTaste(.feels, "Uncomfortable"))
+                    center.input(.tapTaste(.ingredients, "Flash lighting"))
+                }
                 if !shot.text.isEmpty { center.send(.draftChanged(shot.text)) }
                 let notch = SaveWhyNotchModel()
                 notch.collapsed = SaveWhyNotch.collapsed(notch: CGRect(x: 0, y: 0, width: 185, height: 32))
@@ -429,25 +511,39 @@ final class SaveWhySuggestTests: XCTestCase {
                 let name = "\(shot.name)-\(scheme == .dark ? "dark" : "light").png"
                 try render(SaveWhyPanelView(center: center, focus: SaveWhyFocus(), notch: notch), scheme: scheme,
                            to: base.appendingPathComponent(name))
+                if !shot.text.isEmpty {
+                    // Being typed in: AppKit lays the words out in the field editor, which is what the person sees.
+                    let focus = SaveWhyFocus()
+                    try render(SaveWhyPanelView(center: center, focus: focus, notch: notch), scheme: scheme,
+                               to: base.appendingPathComponent("editing-" + name), focus: focus)
+                }
             }
         }
     }
 
-    private func render(_ view: some View, scheme: ColorScheme, to url: URL) throws {
+    private func render(_ view: some View, scheme: ColorScheme, to url: URL, focus: SaveWhyFocus? = nil) throws {
         // The panel is notch black in both appearances and draws AppKit's own field dark (`darkAqua`, as the live
         // panel sets it); only the desktop behind it follows the appearance.
         let desktop = scheme == .dark ? Color(white: 0.12) : Color(white: 0.93)
         let root = view
-            .frame(width: SaveWhyPanelView.width + 2 * SaveWhyNotch.ear + 80, height: 360, alignment: .top)
+            .frame(width: SaveWhyPanelView.width + 2 * SaveWhyNotch.ear + 80, height: 480, alignment: .top)
             .background(desktop)
         let host = NSHostingView(rootView: root)
         host.frame = CGRect(origin: .zero, size: CGSize(width: SaveWhyPanelView.width + 2 * SaveWhyNotch.ear + 80,
-                                                        height: 360))
+                                                        height: 480))
         host.appearance = NSAppearance(named: .darkAqua)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: host.frame.offsetBy(dx: -20_000, dy: -20_000),
+                              styleMask: focus == nil ? [.borderless] : [.titled], backing: .buffered, defer: false)
         window.appearance = host.appearance
         window.contentView = host
+        if focus != nil { window.makeKeyAndOrderFront(nil) }
+        defer { window.orderOut(nil) }
         host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        if let focus {
+            focus.request()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        }
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         host.layoutSubtreeIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
@@ -460,14 +556,18 @@ private actor SuggestFakeAPI: SavedWhyAPI {
     let more: [SavedWhyOptions.Reason]
     let scores: [String: Double]?
     let delay: TimeInterval
+    /// 2026-12-05 — the taste ladder's chips the options carry (nil: an older backend's options).
+    let taste: SavedWhyOptions.Taste?
     var posts: [(url: String, answer: SavedWhyAnswer)] = []
     var edits: [(url: String, at: String, answer: SavedWhyAnswer)] = []
     var suggestAsked: [String] = []
 
-    init(more: [SavedWhyOptions.Reason], scores: [String: Double]? = nil, delay: TimeInterval = 0) {
+    init(more: [SavedWhyOptions.Reason], scores: [String: Double]? = nil, delay: TimeInterval = 0,
+         taste: SavedWhyOptions.Taste? = nil) {
         self.more = more
         self.scores = scores
         self.delay = delay
+        self.taste = taste
     }
 
     func freshBookmarks(_ bytes: BookmarkBytes) async throws -> BookmarkSyncResult {
@@ -477,6 +577,7 @@ private actor SuggestFakeAPI: SavedWhyAPI {
     func savedWhyOptions() async throws -> SavedWhyOptions {
         var options = SavedWhyOptions.basic
         options.more = more
+        options.taste = taste
         return options
     }
 

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner's Sleep page at rest (2026-10-16): one headline, one row of controls (Consolidate · engine · Options),
 /// one schedule sentence. No italic, no orange "overdue", the lamp-off fact said once, "Reading options…" in the row as
@@ -48,7 +49,7 @@ final class SleepAtRestTests: XCTestCase {
     func test_theHeadlineIsPlainAndTheLampIsSaidOnce() throws {
         let page = Self.page(try Self.overdue())
         let line = roomSentence(page.roomContext(locale: Locale(identifier: "en_US")))
-        XCTAssertEqual(line.lead, "23 to read — overdue.")
+        XCTAssertEqual(line.lead, "23 to read, overdue.")
         XCTAssertEqual(line.tone, .plain, "no orange overdue (DR-7)")
         XCTAssertEqual(line.tail, "It's been 3 days.", "the one secondary line, in plain words")
         XCTAssertFalse(line.spoken.contains("lamp"), "the lamp is not said above the controls")
@@ -73,13 +74,18 @@ final class SleepAtRestTests: XCTestCase {
         }
         // A one-point sliver at the window's edge is the window, not a row.
         let bands = try Self.hostedBands(column, width: SleepLayout.contentWidth).filter { $0.bottom - $0.top >= 2 }
-        XCTAssertEqual(bands.count, 4, "headline, its line, controls, schedule — got \(bands.map { "\($0.top)–\($0.bottom)" })")
+        guard bands.count == 4 else {
+            return XCTFail("headline, its line, controls, schedule — got \(bands.map { "\($0.top)–\($0.bottom)" })")
+        }
         for (index, band) in bands.enumerated() {
             // Offscreen, the glass Consolidate draws its label but not its bezel, so the row's ink starts about 15 pt
             // inside the button's frame and its centre reads up to half that to the right. The words are exact.
             XCTAssertEqual(band.center, SleepLayout.contentWidth / 2, accuracy: index == 2 ? 9 : 3, "band \(index)")
         }
-        XCTAssertGreaterThanOrEqual(bands[2].bottom - bands[2].top, 26, "the controls are one row of buttons")
+        // D5 (owner 2026-12-03): the row's neutral buttons are system `.bordered` at the regular control size, a
+        // 24 pt frame whose ink is about 23 pt; a second row of them would pass 40.
+        XCTAssertGreaterThanOrEqual(bands[2].bottom - bands[2].top, 20, "the controls are a row of buttons")
+        XCTAssertLessThan(bands[2].bottom - bands[2].top, 40, "the controls are one row of buttons")
     }
 
     /// Rows of ink (in points) in a render through `NSHostingView`, against the page ground.
@@ -96,8 +102,10 @@ final class SleepAtRestTests: XCTestCase {
         hosting.display()
         let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        // The ground as drawn (the window's colour management shifts the token a step), read from a corner.
-        let ground = try XCTUnwrap(rep.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB))
+        // The ground as drawn (the window's colour management shifts the token a step), read at the left edge, half way
+        // down — never a corner: the newest macOS draws a light line along the window's top edge, which read as the
+        // ground made every row of the page ink.
+        let ground = try XCTUnwrap(rep.colorAt(x: 1, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
         let scale = CGFloat(rep.pixelsWide) / width
         func ink(_ x: Int, _ y: Int) -> Bool {
             guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
@@ -142,7 +150,10 @@ final class SleepAtRestTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/CicadaApp/Views/Sleep/SleepHero.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("EngineLabelButton(size: .compact)"), "D6: the engine label at the row's height")
-        XCTAssertTrue(source.contains("NeutralButton(title: leading ? Copy.SleepV5.optionsShort : Copy.SleepV5.options"), "Options in the row")
+        XCTAssertTrue(source.contains("NeutralButton(title: Copy.SleepV5.options, size: .compact"), "Options in the centred row")
+        // 2026-11-24: beside the room the row is the run bar, Options an icon-only slider mark with its help.
+        XCTAssertTrue(source.contains("IconButton(systemName: \"slider.horizontal.3\", help: Copy.SleepV5.optionsHelp"),
+                      "Options in the run bar")
         XCTAssertFalse(source.contains("TextButton(title: Copy.SleepV5.readingOptions"), "no floating Reading options…")
     }
 }

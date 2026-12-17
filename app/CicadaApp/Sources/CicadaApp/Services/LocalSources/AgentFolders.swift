@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// One line of the "Written by an agent" checklist (R-HS17).
 struct AgentFolderRow: Identifiable, Equatable {

@@ -24,6 +24,7 @@ fi
 
 if [ -n "$repo" ]; then
   py="$repo/api/.venv/bin/python"
+  [ -x "$py" ] || [ ! -f "$repo/api/.venv/Scripts/python.exe" ] || py="$repo/api/.venv/Scripts/python.exe"   # Windows (G187)
   if [ -x "$py" ] && [ -f "$repo/mcp/server.py" ]; then
     exec "$py" "$repo/mcp/server.py" "$@"
   fi

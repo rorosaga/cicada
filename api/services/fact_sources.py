@@ -83,6 +83,10 @@ REMOTE_PREFIX = "remote:"
 #: G61 "Where to check" (ruling 36 D5, 2026-10-22): an entry an agent or Sleep inferred from the record, waiting for the
 #: person. Never trusted, never "their own account", never re-checked, until the person takes it (``accepted``).
 PROPOSED = "proposed"
+#: Ruling 90 (owner 2026-12-01: "this is what cicada should literally do"): an entry Cicada took itself because the record
+#: ties it to the page beyond doubt — its value is the reason in one word (``source_proposals.ADOPT_REASONS``), its
+#: ``evidence`` stays. Trusted like one the person took; removing it is the person's quiet "no", remembered.
+ADOPTED = "adopted"
 _UNSET = object()
 MAX_CITED_URLS = 3
 # The capture writers' URL shape (`telegram_capture._URL_RE`), trailing
@@ -182,16 +186,23 @@ def list_sources(memory_path: Path, entity_id: str) -> list[dict]:
 
 
 def is_proposed(source: dict) -> bool:
-    """An inferred entry still waiting for the person (ruling 36 D5)."""
+    """An inferred entry Cicada holds quietly (ruling 36 D5, amended by ruling 90): never drawn, never asked about,
+    never trusted — kept only so a later run can take it once the record backs it."""
     return bool(source.get(PROPOSED)) and not trusted(source)
 
 
+def taken(source: dict) -> bool:
+    """Someone vouched for an entry they did not add: the person took it (``accepted``) or Cicada adopted it on the
+    record's own evidence (``adopted``, ruling 90)."""
+    return bool(source.get("accepted")) or bool(source.get(ADOPTED))
+
+
 def trusted(source: dict) -> bool:
-    """The person's own, or one they took (``accepted``), or one Cicada's own read
-    confirmed (``verified``, written only by PR2's fetch). One rule for every
-    reader that must decide how far to lean on an entry; it never means "true"."""
+    """The person's own, one they took (``accepted``), one Cicada adopted on the record's evidence (``adopted``,
+    ruling 90), or one Cicada's own read confirmed (``verified``). One rule for every reader that must decide how far
+    to lean on an entry; it never means "true"."""
     who = str(source.get("added_by") or USER).strip() or USER
-    return who == USER or bool(source.get("accepted")) or bool(source.get("verified"))
+    return who == USER or taken(source) or bool(source.get("verified"))
 
 
 source_trusted = trusted
@@ -201,7 +212,7 @@ def _order(source: dict) -> int:
     who = str(source.get("added_by") or USER).strip() or USER
     if who == USER:
         return 0
-    if source.get("accepted") or source.get("verified"):
+    if taken(source) or source.get("verified"):
         return 1
     return 2 if who == CICADA else 3
 
@@ -219,7 +230,7 @@ def rank(entries, predicate: str | None = None, *, person_only: bool = False, ma
     """
     usable = [s for s in as_sources(entries) if not s.get("only_me")]
     if person_only:
-        usable = [s for s in usable if (str(s.get("added_by") or USER).strip() or USER) == USER or s.get("accepted")]
+        usable = [s for s in usable if (str(s.get("added_by") or USER).strip() or USER) == USER or taken(s)]
     match = match or (lambda s, p: bool(p) and same_predicate(s.get("predicate"), p))
     if then is None:
         return sorted((s for s in usable if match(s, predicate)), key=_order)
@@ -237,7 +248,7 @@ def owns_source(entry: dict, *, author: str, origin: str | None = None) -> bool:
     entries stamped ``origin: remote:<its id>``; a local agent never edits a
     remote app's, nor the reverse."""
     who = str(entry.get("added_by") or USER).strip() or USER
-    if who in (USER, CICADA) or entry.get("accepted") or entry.get("only_me"):
+    if who in (USER, CICADA) or taken(entry) or entry.get("only_me"):
         return False
     entry_origin = str(entry.get("origin") or "")
     if origin and origin.startswith(REMOTE_PREFIX):
@@ -292,7 +303,9 @@ def is_tombstoned(fm: dict, ref: str, predicate=None, *, via_agent: bool = False
 
 
 def _who_words(by: str) -> str:
-    return "the person" if by == USER else "Cicada" if by == CICADA else "an agent"
+    from api.services import agent_name
+
+    return "the person" if by == USER else "Cicada" if by == CICADA else agent_name.name(by)
 
 
 def _removed_message(tomb: dict) -> str:
@@ -735,7 +748,8 @@ def voiced_hint(source: dict) -> str:
     words. Now only ``user`` says "You said"; a harness is named through
     ``source_overview.HARNESS_LABELS`` (the one harness→name map; its ``unknown``
     bucket is not a name), ``cicada`` is Cicada, and anything else — a model id,
-    ``agent`` — is "An agent". The ref stays in every sentence: the app finds its
+    ``agent`` — is "An unknown agent" (ruling 106: named, or said to be unknown); a Sleep model's
+    id is Cicada's own find, never named by its model. The ref stays in every sentence: the app finds its
     "Open source ↗" link by scanning the hint for a URL (``QuestionView.firstURL``)
     and the MCP render prints the hint as it is. An entry with no ``added_by`` is
     the person's — the wire model's default (``EntitySource.added_by``), and what
@@ -751,12 +765,14 @@ def voiced_hint(source: dict) -> str:
         return f"You said {ref} is where to check this"
     if who == CICADA:
         return f"Cicada found {ref} as where to check this"
-    from api.services.source_overview import HARNESS_LABELS, UNKNOWN
+    from api.services import agent_name
 
-    label = HARNESS_LABELS.get(who) if who != UNKNOWN else None
-    if label:
-        return f"{label} added {ref} as where to check this"
-    return f"An agent found {ref} as where to check this"
+    named = agent_name.name(who)
+    if named == "Cicada":
+        return f"Cicada found {ref} as where to check this"
+    if agent_name.known(who):
+        return f"{named} added {ref} as where to check this"
+    return f"An unknown agent found {ref} as where to check this"
 
 
 def silenced(sources, predicate: str | None) -> bool:
@@ -886,7 +902,7 @@ def attach_cited_urls(memory_path: Path, subject: str, claim, locus_of) -> list[
     ``reasoning`` entry, and never a stale one (``evidence.span_status``: the
     offsets must still point at the words they were minted on); at most
     :data:`MAX_CITED_URLS`. ``added_by`` is the claim's stamped author — a model
-    id — so the hint says "An agent found …" and the source is not settle-grade
+    id — so the hint says "Cicada found …" (Sleep's own find, ruling 106) and the source is not settle-grade
     until the person accepts it (spec §4.3). Returns the refs it attached.
     """
     if locus_of(getattr(claim, "predicate", "")) not in ("world", "artifact"):

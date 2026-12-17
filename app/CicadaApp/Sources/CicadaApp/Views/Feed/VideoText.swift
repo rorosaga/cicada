@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G162 — the pure half of the video surfaces: what each state and queue entry is called, which buttons a video gets,
 // the queue's one wording and the run's size words. Nothing here reaches for a clock, a view or the network, so every
@@ -18,11 +19,12 @@ struct VideoRow: Identifiable, Equatable {
 
 enum VideoWords {
     /// The Tag over the block: what Cicada holds for this video. `unknown` (a state a newer backend invented) says nothing.
-    static func stateTag(_ state: VideoWatchState) -> String? {
+    /// `by` is the record's harness (`recordedBy`), named for a watch (ruling 106).
+    static func stateTag(_ state: VideoWatchState, by: String? = nil) -> String? {
         switch state {
         case .none: Copy.Videos.stateNone
         case .transcript: Copy.Videos.stateTranscript
-        case .watched: Copy.Videos.stateWatched
+        case .watched: Copy.Videos.stateWatched(agentName(by))
         case .watchedAndTranscript: Copy.Videos.stateBoth
         case .recorded: Copy.Videos.stateRecorded
         case .unknown: nil
@@ -83,7 +85,7 @@ enum VideoWords {
         let word: String? = {
             if let state, state.isQueued { return rowWord(state) }
             guard let state else { return Copy.Videos.stateNone }
-            return stateTag(state.state)
+            return stateTag(state.state, by: state.recordedBy)
         }()
         return [word, day.map(Copy.Lists.savedRow)].compactMap { $0 }.joined(separator: " · ")
     }
@@ -131,8 +133,15 @@ enum VideoWords {
         }
         if !first.isEmpty { lines.append(first.joined(separator: " ")) }
         if state.state == .recorded { lines.append(Copy.Videos.basisNotGiven) }
-        else if hasFrames(state.state) { lines.append(Copy.Videos.sawNoFrames) }
+        else if hasFrames(state.state) { lines.append(Copy.Videos.sawNoFrames(agentName(state.recordedBy))) }
         return lines
+    }
+
+    /// Why a queue row is there when Cicada left it on its own (the person talked about the video); nil for one they asked
+    /// for, and for a row no longer waiting (a finished one is a record, not an ask).
+    static func mentionLine(_ state: VideoStateItem?) -> String? {
+        guard let state, state.isFromMention, state.queueState == .queued || state.queueState == .claimed else { return nil }
+        return Copy.Videos.fromMention
     }
 
     /// The first honesty line alone: whether Sleep has read the record, and whether its wording is approximate.
@@ -142,7 +151,7 @@ enum VideoWords {
     static func caveatLine(_ state: VideoStateItem) -> String? { honestyLines(state).first(where: isCaveat) }
 
     private static func isCaveat(_ line: String) -> Bool {
-        line == Copy.Videos.sawNoFrames || line == Copy.Videos.basisNotGiven
+        line.hasSuffix(Copy.Videos.sawNoFramesTail) || line == Copy.Videos.basisNotGiven
     }
 
     /// <app> · <model> · Sep 28 — built from DATA only: the harness the record carries (its app name through
@@ -177,9 +186,10 @@ enum VideoWords {
         return date.formatted(style)
     }
 
-    /// The app's name for an agent a queue row or a record names, or a neutral "an agent" — DATA, never a literal.
+    /// The app's name for an agent a queue row or a record names, or "an unknown agent" (ruling 106) — DATA, never a
+    /// literal.
     static func agentName(_ harness: String?) -> String {
-        EvidenceSpeaker.agentName(harness: harness, origin: nil) ?? Copy.Videos.anAgent
+        EvidenceSpeaker.agentName(harness: harness, origin: nil) ?? AgentName.unknown
     }
 
     static func hasFrames(_ state: VideoWatchState) -> Bool { state == .watched || state == .watchedAndTranscript }

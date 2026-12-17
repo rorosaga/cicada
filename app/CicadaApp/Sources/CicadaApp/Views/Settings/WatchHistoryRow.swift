@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G71 (owner 2026-10-16) — the YouTube videos watched in Chrome, nested under Chrome in Integrations → Browsers like
 /// the tab groups: its own switch (off by default), "Live", what memory holds, "Last synced …" and an × while a read

@@ -255,7 +255,7 @@ def test_a_pairing_code_is_shown_once_spent_once_and_mints_a_device(server):
                        headers=_auth(master))
     assert made.status_code == 201
     code, qr = made.json()["code"], made.json()["qr"]
-    assert qr == {"v": 1, "url": "https://cicada.example.ts.net", "code": code} and len(code) == 9
+    assert qr == {"v": 1, "url": "https://cicada.example.ts.net", "code": code, "home": qr["home"]} and len(code) == 9
     pairing_id = made.json()["pairing"]["id"]
     assert client.get(f"/devices/pairing/{pairing_id}", headers=_auth(master)).json()["pairing"]["state"] == "waiting"
     # A phone types it however it likes: lower case, no dash.
@@ -321,9 +321,8 @@ def test_v1_is_the_remote_tool_table_minus_its_exclusions():
     assert len(agent_api.OPS) == len(set(agent_api.OPS.values())), "one operation per tool"
     assert set(agent_api.EXCLUDED) <= set(REMOTE_TOOLS) and all(agent_api.EXCLUDED.values())
     assert set(agent_api.EXCLUDED) == {"cicada_handshake"}
-    # Local-only tools stay off `/v1` as they are off remote: the workspace continuation, page edits, the saved lists.
+    # Local-only tools stay off `/v1` as they are off remote: page edits, the saved lists.
     assert not set(agent_api.OPS.values()) & catalog.NEVER_REMOTE
-    assert "cicada_continue" not in agent_api.OPS.values()
 
 
 def test_the_eleven_shipped_operations_are_frozen_and_listed_first():
@@ -351,7 +350,15 @@ def test_new_operations_take_the_cli_command_spelled_with_underscores():
                         # Decision 10 (2026-10-28): pages tied by hand.
                         "projects_tie_page",
                         # G227 follow-up (coordinator 2026-10-29): a remote merge or split is a proposal.
-                        "page_merge", "page_split", "page_undo"}
+                        "page_merge", "page_split", "page_undo",
+                        # G110 slice 4 (owner 2026-12-01): a captured agent session, by id or topic.
+                        "continue",
+                        # G253 (ruling 92): an agent's decision for the person, asked or closed.
+                        "decision_ask",
+                        # G257 (2026-12-04): the conversations searched turn by turn, under `sources`.
+                        "conversation_search",
+                        # G272 (ruling 108): a reminder the person asked for, and today's list.
+                        "remind", "reminders"}
 
 
 def test_each_operation_needs_exactly_its_tool_s_scope():

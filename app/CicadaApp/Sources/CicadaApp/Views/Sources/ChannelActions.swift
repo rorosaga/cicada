@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The two actions a channel source's card and its full page can both run
 /// (Track D — "the card and the page share one implementation", so tapping
@@ -43,13 +44,16 @@ enum ChannelActions {
         case watchHistory
         /// G219: the ticked Reminders lists, read on this Mac by `RemindersReader` only after Connect.
         case remindersLocal
+        /// G155: the ticked Mail accounts, read on this Mac by `MailReader` only after Connect.
+        case mail
     }
 
     /// The browser rows whose files the app reads and posts (R1): iCloud tabs, then every supported browser's
     /// bookmarks from `BrowserInventory` (round 4, C9) — one catalog, so a browser added there is routed here too.
     static let browserFileChannels: Set<String> = Set(["safari-tabs"] + BrowserInventory.catalog.compactMap(\.bookmarksChannel))
     /// `api/services/connectors/__init__.py::ADAPTERS`.
-    static let connectorChannels: Set<String> = ["pinterest", "reddit", "x", "notion-api", "github", "linear-api"]
+    static let connectorChannels: Set<String> = ["pinterest", "reddit", "x", "notion-api", "github", "linear-api",
+                                                  "clickup-api", "fireflies-api", "granola-api", "circleback-api", "wispr-flow-api", "read-ai-api", "otter-api", "gmail-api", "google-calendar", "google-drive"]
     static let folderPrefix = "folder:"
     /// Round-4 G142 (C6): the backend lists `calendar-local` with `sync`; the app is the only reader of EventKit.
     static let calendarLocalChannel = "calendar-local"
@@ -65,6 +69,7 @@ enum ChannelActions {
         if channelId == MessagesWatcher.channel { return .messages }
         if channelId == WatchHistoryWatcher.channel { return .watchHistory }
         if channelId == RemindersReader.channel { return .remindersLocal }
+        if channelId == MailReader.channel { return .mail }
         if channelId.hasPrefix(folderPrefix), channelId.count > folderPrefix.count {
             return .folder(id: String(channelId.dropFirst(folderPrefix.count)))
         }
@@ -77,7 +82,7 @@ enum ChannelActions {
     /// sheet (L final review, finding 1).
     static func managesInIntegrations(_ channelId: String) -> Bool {
         switch syncRoute(for: channelId) {
-        case .folder, .wisprFlow, .tabGroups, .contactsLocal, .messages, .watchHistory, .remindersLocal: true
+        case .folder, .wisprFlow, .tabGroups, .contactsLocal, .messages, .watchHistory, .remindersLocal, .mail: true
         default: false
         }
     }
@@ -179,6 +184,18 @@ enum ChannelActions {
                 throw BrowserImportActions.ImportActionError.failed(Copy.remindersConnectFirst)
             case .synced(_, let n): return Copy.remindersSyncedSummary(n)
             default: return Copy.remindersSyncedSummary(nil)
+            }
+        case .mail:
+            // Never a first read from a card: Connect and a ticked account on the Sources page are the consent.
+            let mail = MailReader.shared
+            guard mail.isOn else { throw BrowserImportActions.ImportActionError.failed(Copy.mailConnectFirst) }
+            await mail.syncNow()
+            switch mail.status {
+            case .failed(let why): throw BrowserImportActions.ImportActionError.failed(why)
+            case .denied, .noAccounts, .noneOnMac, .off:
+                throw BrowserImportActions.ImportActionError.failed(Copy.mailConnectFirst)
+            case .synced(_, let n): return Copy.mailSyncedSummary(n)
+            default: return Copy.mailSyncedSummary(nil)
             }
         case nil:
             throw BrowserImportActions.ImportActionError.failed("This source can't be synced from here.")

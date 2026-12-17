@@ -51,7 +51,9 @@ def test_an_add_in_the_home_makes_the_page_with_no_status(client, make):
     assert text.startswith("Added:"), text
     [(eid, page)] = _books(memory).items()
     assert not [c for c in parse_claims(page.body) if c.predicate == books.STATUS_PREDICATE]
-    assert [w["label"] for w in books.book_card(memory, eid)["ways"]] == [books.AGENT_WORDS]
+    # Ruling 106: the agent that added it, by name (a fixture's unlisted harness id reads as itself).
+    named = {"claude-code": "Claude Code"}.get(text and make(memory).harness, make(memory).harness)
+    assert [w["label"] for w in books.book_card(memory, eid)["ways"]] == [f"Added by {named}"]
     [ep] = [f for f in (memory / "episodes").glob("*.md")
             if (markdown_parser.parse(f).frontmatter or {}).get("origin") == "book-scan"]
     assert markdown_parser.parse(ep).frontmatter["book"]["status"] is None

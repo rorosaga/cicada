@@ -157,13 +157,13 @@ def test_the_pages_related_follows_the_drop_in_the_same_pass(tmp_path):
                           {"name": "Tool Example", "type": "tool", "status": "active"}, "## Summary\nA tool.")
     page = memory / "entities" / f"{PROJECT}.md"
     parsed = markdown_parser.parse(page)
-    markdown_parser.write(page, parsed.frontmatter, parsed.body + "\n\n## Related\n- [[Tool Example]] — uses for auth\n")
+    markdown_parser.write(page, parsed.frontmatter, parsed.body + "\n\n## Related\n- [[Tool Example]] \u2014 uses for auth\n")
     (memory / "graph_edges.yaml").write_text(yaml.dump({"edges": [
         {"source": PROJECT, "target": "tool-example", "label": "uses for auth"}]}), encoding="utf-8")
     _sleep(memory, "2026-08-28", 1, "alpha-project", [("uses for auth", "Tool Example")])
-    assert "- [[Tool Example]] — uses for auth\n" in markdown_parser.parse(page).body
+    assert "- [[Tool Example]]: uses for auth\n" in markdown_parser.parse(page).body
     _sleep(memory, "2026-10-09", 2, "alpha-project", [("dropped", "Tool Example")])
-    assert "- [[Tool Example]] — uses for auth (until 2026-10-09)" in markdown_parser.parse(page).body
+    assert "- [[Tool Example]]: uses for auth (until 2026-10-09)" in markdown_parser.parse(page).body
 
 
 def test_which_predicates_an_ending_also_ends():

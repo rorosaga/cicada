@@ -563,7 +563,7 @@ def plan(frontmatter: dict, body: str, request: Request, *, author: str, day: st
         old, new = edit["old"], edit["new"]
         hits = _occurrences(prose, old)
         if not hits:
-            where = " (it is in the claims, which this tool never edits — use the claim tools)" if old in rest else ""
+            where = " (it is in the claims, which this tool never edits; use the claim tools)" if old in rest else ""
             raise EditError(f"Edit {i}: those exact words are not on the page{where}. Copy them from "
                             "cicada_recall_detail, character for character.")
         if len(hits) > 1 and not edit["all"]:

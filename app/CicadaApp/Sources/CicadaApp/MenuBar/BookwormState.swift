@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The menu-bar bookworm's mood. Derived from a ``StatusSnapshot`` by the pure
 /// ``deriveBookwormState(_:justFinishedAt:now:)`` function so the precedence
@@ -232,7 +233,7 @@ func activeStage(completed: Int) -> Int {
 /// is unit-testable. Precedence (highest wins):
 /// sleeping > error > digesting > hungry > curious > happy > awake.
 /// `.curious` is "conversations wait for Sleep" (owner 2026-10-19), never the inbox: the inbox keeps its count in words
-/// in the menu (`Copy.menuBarInboxLine`).
+/// in the menu (`Copy.MenuBar.questionsItem`).
 func deriveBookwormState(
     _ s: StatusSnapshot,
     justFinishedAt: Date?,

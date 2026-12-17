@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // Sources → Voice Memos on the standard source page (`SourcePageLayout`). DR-5 (one primary), DR-38 (said once),
 // DR-52 (the installed app's own icon; Apple's marks are never committed), DR-59 (one line).

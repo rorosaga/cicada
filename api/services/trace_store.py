@@ -29,7 +29,6 @@ the person may shorten either. **Wipe** deletes the folder and the key (crypto-s
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -40,6 +39,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from api.services import oslock
 from api.services import runtime_layout, trace_keys, trace_policy, trace_seal
 
 DIR_NAME = "traces"
@@ -217,10 +217,10 @@ class TraceStore:
                 pass
             fd = os.open(self.root / ".lock", os.O_RDWR | os.O_CREAT, 0o600)
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                oslock.flock(fd, oslock.LOCK_EX)
                 yield
             finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                oslock.flock(fd, oslock.LOCK_UN)
                 os.close(fd)
 
     def _dir(self, kind: str) -> Path:
@@ -1038,8 +1038,7 @@ def store() -> TraceStore:
     with _STORE_LOCK:
         root = runtime_layout.cicada_home() / DIR_NAME
         if _STORE is None or _STORE.root != root:
-            _STORE = TraceStore(root=root, keys=trace_keys.FileKeyProvider(runtime_layout.cicada_home()
-                                                                           / trace_keys.KEY_FILE_NAME))
+            _STORE = TraceStore(root=root, keys=trace_keys.provider())
         return _STORE
 
 

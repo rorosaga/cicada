@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // Projects v2 (TODO ruling 45) — the editable header and the "project knowledge" side panel (Q7, DESIGN_RULES §9
 // 2026-10-27). Direction D: SF only, depth is a ring (DR-9), grouped blocks on `bgOption`, one text field (DR-76), one
@@ -252,7 +253,7 @@ struct ProjectKnowledgePanel: View {
         VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
             conversationRow(row)
             HStack(spacing: CicadaTheme.spacingXS) {
-                Text(Copy.ProjectsOpen.suggestedBy(row.by ?? "agent"))
+                Text(Copy.ProjectsOpen.suggestedBy(row.by))
                     .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
                 Spacer(minLength: CicadaTheme.spacingXS)
                 TextButton(title: Copy.ProjectsOpen.takeIt, inline: true) { take(row) }.disabled(blocked)

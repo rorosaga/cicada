@@ -1,13 +1,14 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G137 R-M5 / plan R-M19 — "use Liquid Glass sparingly" (HIG Materials) made
 /// enforceable: every glass API lives in `Theme/LiquidGlass.swift`, behind
 /// one macOS 26 gate, so a glass surface on a content card, a list row or the
 /// graph cannot arrive in a diff without touching that file.
 final class LiquidGlassLintTests: XCTestCase {
-    static let home = "Theme/LiquidGlass.swift"
+    static let home = "CicadaUI/Theme/LiquidGlass.swift"
     static let needles = [".glassEffect(", "GlassEffectContainer", "glassEffectID(", "glassEffectUnion(",
                           ".glassProminent", ".buttonStyle(.glass)", ".buttonStyle(.glass(",
                           ".backgroundExtensionEffect(", ".sharedBackgroundVisibility("]

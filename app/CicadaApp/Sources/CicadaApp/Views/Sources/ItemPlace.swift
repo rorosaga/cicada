@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G161 (ROR-111; owner: "a button to go to that note … it takes you to the website with that repo") — one control on a
 // source's item that opens it where it lives. The backend says which rows have a place and answers it for one item on

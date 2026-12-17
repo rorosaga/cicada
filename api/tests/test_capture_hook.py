@@ -9,6 +9,7 @@ from pathlib import Path
 
 from api.hooks import capture as hook
 from api.services.connections import base
+from api.tests._modes import has_mode
 
 SID = "11111111-2222-4333-8444-555555555555"
 PAYLOAD = {"session_id": SID, "transcript_path": "/home/example/.claude/projects/x/" + SID + ".jsonl",
@@ -81,7 +82,7 @@ def test_log_is_private_and_rotates(tmp_path):
     log.write_text("x" * (hook.LOG_MAX_BYTES + 1))
     _run(tmp_path, PAYLOAD)
     assert (tmp_path / "logs" / "capture.log.1").exists()
-    assert oct(log.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(log, 0o600)
 
 
 def test_cicada_cli_spawns_carry_capture_off(monkeypatch):

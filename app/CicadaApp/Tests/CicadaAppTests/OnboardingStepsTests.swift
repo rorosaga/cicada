@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Onboarding v2 (G217, G92, ruling 36; 2026-10-22) — what each working step shows, as data.
 @MainActor
@@ -186,14 +187,13 @@ final class OnboardingStepsTests: XCTestCase {
     func testTheGridHoldsThePopularSourcesInOrder() {
         let imports = ImportCatalog.entries(ImportContext())
         let tiles = SourceTiles.tiles(imports: imports)
-        XCTAssertEqual(tiles.map(\.title), ["Calendar", Copy.contactsTitle, "Messages", "YouTube", "X", "Instagram",
-                                            Copy.sourcesChats])
+        XCTAssertEqual(tiles.map(\.title), ["Calendar", Copy.contactsTitle, "Messages", "YouTube", "X", "Instagram"],
+                       "chat history moved to Bring your memory's Advanced fold (owner 2026-12-01)")
         XCTAssertFalse(tiles.contains { $0.title == Copy.importNotes }, "Apple Notes stays on the Sources page")
         if case .tick(let entry) = tiles[0].kind {
             XCTAssertEqual(entry.id, .app(AppSourceDrivers.calendar))
         } else { XCTFail("Calendar ticks through the one turn-on") }
         if case .open(let entry) = tiles[2].kind { XCTAssertEqual(entry.id, "imessage") } else { XCTFail() }
-        XCTAssertEqual(tiles.last?.kind, .chats)
     }
 
     func testATileSaysOneWord() {
@@ -294,19 +294,33 @@ final class OnboardingStepsTests: XCTestCase {
         }
         let welcome = words([Copy.welcomeHello("Verify"), Copy.welcomeLine, Copy.welcomeEditName,
                              Copy.onboardingContinue, Copy.welcomeTryTheDemo, Copy.welcomeSetUpLater])
-        let frame = [Copy.onboardingStepOf(2), Copy.welcomeSetUpLater, Copy.onboardingBack, Copy.onboardingSkip,
+        // D3 (owner 2026-12-03): "Step n of N" is no longer drawn (the segments' accessibility label only).
+        let frame = [Copy.welcomeSetUpLater, Copy.onboardingBack, Copy.onboardingSkip,
                      Copy.onboardingContinue]
         let intelligence = words(frame + [Copy.intelTitle, Copy.intelSubline,
                                           Copy.intelUsing("Claude plan"), Copy.intelRuns("Claude Code"),
                                           Copy.intelUseKey])
-        let sources = words(frame + [Copy.importTitle, Copy.sourcesSubline, Copy.sourcesHowToExport])
-        let done = words([Copy.doneTitle, Copy.doneLead, Copy.doneReadNow, Copy.onboardingBack,
+        // D2: Your Mac carries the permissions' heading and line too.
+        let sources = words(frame + [Copy.importTitle, Copy.sourcesSubline, Copy.MacPermissions.title,
+                                     Copy.MacPermissions.subline])
+        let memory = words(frame + [Copy.MemoryImport.title, Copy.MemoryImport.onboardingSubline,
+                                    Copy.MemoryImport.copy, Copy.MemoryImport.openStep("ChatGPT"),
+                                    Copy.MemoryImport.pasteStep("ChatGPT"), Copy.MemoryImport.advanced])
+        // D2: Done's worm carries Meet your bookworm's one line.
+        let done = words([Copy.MeetWorm.doneLine, Copy.doneTitle, Copy.doneLead, Copy.doneReadNow, Copy.onboardingBack,
                           Copy.onboardingOpenCicada])
-        let worm = words([Copy.MeetWorm.title, Copy.MeetWorm.subline, Copy.MeetWorm.number, Copy.MeetWorm.goesDown,
-                          Copy.MeetWorm.example, Copy.onboardingBack, Copy.onboardingSkip, Copy.onboardingContinue])
-        for (name, n) in [("welcome", welcome), ("intelligence", intelligence), ("sources", sources), ("worm", worm),
+        for (name, n) in [("welcome", welcome), ("intelligence", intelligence), ("sources", sources), ("memory", memory),
                           ("done", done)] {
             XCTAssertLessThan(n, 40, "\(name): \(n) words")
         }
+    }
+
+    /// D3 (owner 2026-12-03, amends R-OB1): the topbar's segments say where the person is; "Step n of N" stays only as
+    /// their accessibility label, never drawn text.
+    func testTheStepCounterIsTheSegmentsLabelNotText() throws {
+        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Onboarding/OnboardingView.swift") })
+        let view = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(view.contains("Text(Copy.onboardingStepOf"), "never drawn")
+        XCTAssertTrue(view.contains(".accessibilityLabel(Copy.onboardingStepOf(page.step(agentConnected: agentConnected), of: total))"), "VoiceOver still hears it")
     }
 }

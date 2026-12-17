@@ -29,6 +29,7 @@ agent's ``needs_login`` shows on the link over SSE with no bank write.
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
@@ -37,7 +38,7 @@ from pydantic import BaseModel
 from api.config import Settings, get_settings
 from api.routers.capture import refuse_capture_into_demo
 from api.services import (
-    list_defaults, logo_service, media_ingestor, reading_asks, reading_hosts, reading_prompt, reading_queue,
+    list_defaults, logo_service, media_ingestor, mention_asks, reading_asks, reading_hosts, reading_prompt, reading_queue,
     reading_service, reading_settings, saved_lists, substack_lists, sync_service, youtube_lists,
 )
 
@@ -56,10 +57,10 @@ class SettingsUpdate(BaseModel):
     exploreSignedIn: bool | None = None
     #: A patch ``{site: bool}``: true never explores that site (D3), false lifts it.
     neverExplore: dict[str, bool] | None = None
-    #: G71 (2026-10-16): a patch ``{watch_later|history: bool}`` — the YouTube lists the person's own agent keeps
+    #: G71 (2026-10-16): a patch ``{watch_later|history|playlists|liked: bool}`` — the YouTube lists the person's own agent keeps
     #: current from their signed-in browser. Turning one on lifts a ``needs_login`` pause (Try again).
     youtubeLists: dict[str, bool] | None = None
-    #: G206 (2026-10-22): a patch ``{x|instagram|linkedin: bool}`` — the saved lists on those sites the person's own
+    #: G206 (2026-10-22): a patch ``{x|x-likes|instagram|instagram-likes|linkedin|reddit|reddit-upvoted|…: bool}`` — the saved lists on those sites the person's own
     #: agent keeps current from their signed-in browser (the Sources page's switch). Turning one on lifts its pause.
     savedLists: dict[str, bool] | None = None
     #: G89 (2026-11-04): a patch ``{saved|liked|history|subscriptions: bool}`` — the Substack lists the person's own agent
@@ -93,7 +94,7 @@ async def get_reading_settings(request: Request, response: Response, settings: S
     # 2026-10-26: saved lists are on by default — an existing install's never-decided lists of accounts this memory
     # shows turn on once agent reading counts (`list_defaults`); an off the person chose is never overridden.
     await asyncio.to_thread(list_defaults.apply, settings.memory_path)
-    body = _settings_body(settings.memory_path)
+    body = await asyncio.to_thread(_settings_body, settings.memory_path)   # a dozen small files: off the loop
     etag = '"' + sync_service._digest(body) + '"'
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
@@ -110,6 +111,10 @@ async def put_reading_settings(update: SettingsUpdate, settings: Settings = Depe
     surfaced = None
     if update.sites and any(update.sites.values()):
         surfaced = {r["site"] for r in await asyncio.to_thread(reading_queue.sites_snapshot, memory_path)}
+    if update.agentEnabled or any((update.savedLists or {}).values()) or any((update.youtubeLists or {}).values()):
+        # Turning a switch on never revives what the switch being off hid: a mention ask already hidden under today's
+        # settings is taken now, before they change (it would be honoured again the instant they do).
+        await asyncio.to_thread(mention_asks.sweep, memory_path)
     try:
         reading_settings.update(
             agent_enabled_=update.agentEnabled, acknowledge=update.acknowledge, sites=update.sites,
@@ -127,6 +132,10 @@ async def put_reading_settings(update: SettingsUpdate, settings: Settings = Depe
         saved_lists.resume([k for k, on in update.savedLists.items() if on])
     if update.substackLists and any(update.substackLists.values()):
         substack_lists.resume()
+    if update.agentEnabled is False or any(on is False for on in (update.savedLists or {}).values()) \
+            or any(on is False for on in (update.youtubeLists or {}).values()):
+        # Ruling 78 (e): a mention ask leaves with the switch that let it be honoured (reads already hide it).
+        await asyncio.to_thread(mention_asks.sweep, memory_path)
     return _settings_body(memory_path)
 
 
@@ -195,25 +204,29 @@ async def serve_site_icon(request: Request, memory_path, site: str, domain: str)
 
 
 @router.get("/reading/prompt")
-async def get_reading_prompt():
-    """The generic, URL-free hand-off the person gives their own agent."""
+async def get_reading_prompt(variant: Literal["queue", "daily"] = "queue"):
+    """The generic, URL-free hand-off the person gives their own agent. ``variant=daily`` is the one for a run the
+    person's own scheduler starts (G245): the lists that are due and nothing else, with the one shell line to schedule
+    it. Cicada runs neither."""
+    if variant == "daily":
+        return {"prompt": reading_prompt.daily_prompt(), "command": reading_prompt.daily_command()}
     return {"prompt": reading_prompt.queue_prompt()}
 
 
 @router.get("/reading/asks")
 async def list_reading_asks(request: Request, response: Response, settings: Settings = Depends(get_settings)):
     memory_path = settings.memory_path
-    etag = sync_service.etag_for(memory_path, "reading", "entities", "sources", extra=SHAPE)
+    etag = await sync_service.etag_for_async(memory_path, "reading", "entities", "sources", extra=SHAPE)
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     idx = media_ingestor.load_url_index(memory_path)
     try:
-        rows = reading_asks.all_rows(memory_path)
+        rows = reading_asks.honoured(reading_asks.all_rows(memory_path))   # ruling 78 (e): a mention ask only while on
     except ValueError:
         rows = []
     asks = []
     for row in rows:
-        entry = idx.get(row["url_hash"]) or {}
+        entry = media_ingestor.index_entry(idx, row["url_hash"]) or {}
         asks.append({
             "urlHash": row["url_hash"], "mediaEntityId": entry.get("media_entity_id") or None,
             "host": row.get("host") or None, "hostClass": row.get("host_class"), "state": row["state"],

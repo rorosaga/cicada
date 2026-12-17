@@ -3,6 +3,7 @@ join: `path` may be "" (browser-harness keeps its SKILL.md at the repo root), an
 produced `.../<sha>//SKILL.md`, which GitHub answers with a 307. Offline: no network is touched."""
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -12,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _urls() -> list[str]:
-    out = subprocess.run(["bash", str(ROOT / "scripts" / "verify-skills.sh"), "--print-urls"],
+    # the bash on PATH: Windows starts System32's (WSL) before PATH for a bare name (G187)
+    out = subprocess.run([shutil.which("bash") or "bash", str(ROOT / "scripts" / "verify-skills.sh"), "--print-urls"],
                          capture_output=True, text=True, check=True, cwd=ROOT).stdout
     return [line for line in out.splitlines() if line.strip()]
 

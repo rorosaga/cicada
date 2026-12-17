@@ -38,7 +38,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from api.services import episode_ids, when
 from api.services.episode_staging import EpisodeDraft, Turn
@@ -54,6 +54,9 @@ DEFAULT_INCLUDE = ("**/*.md", "**/*.markdown", "**/*.txt", "**/*.vtt", "**/*.srt
 RECORDER_EXCLUDE = {"hex": ("audio/**",)}
 #: The recorders a meeting folder can be set up for, as the app names them. ``None`` is a plain folder of transcripts.
 RECORDERS = {"hex": "Hex"}
+#: A recorder whose meetings arrive through the person's own sign-in (never a folder): named in the meeting note,
+#: never offered as a folder's recorder (`RECORDERS`).
+HOSTED_RECORDERS = {"fireflies": "Fireflies", "granola": "Granola", "circleback": "Circleback", "wispr-flow": "Wispr Flow", "read-ai": "Read AI", "otter": "Otter"}
 #: The labels a recorder gives the person's own lines (ruling 52a): Hex's ``You``, and ``Me`` — the same convention in
 #: other recorders' exports. Compared case-folded; nothing else, never a name, is ever read as the person.
 OWN_LABELS = frozenset({"you", "me"})
@@ -99,6 +102,12 @@ class Transcript:
     duration_s: int | None = None
     attendees: list[str] = field(default_factory=list)
     app: str = ""
+    #: Italic lines a recorder or a tool left between the heading and the first speaker (``_Remote speakers split on
+    #: this Mac with … (2 voices)._``): metadata about the recording, never a turn and never anyone's words.
+    notes: list[str] = field(default_factory=list)
+    #: What a note says split the remote voices, and into how many — from the note's own words (:func:`_voices_note`).
+    voices_split_by: str = ""
+    voices: int | None = None
 
 
 # --- Small readers -------------------------------------------------------------------------------------------------
@@ -128,13 +137,37 @@ def _offset_text(seconds: float | None) -> str | None:
 
 def clean_label(raw) -> str:
     """A speaker's label as the recorder wrote it: one line, no email, at most 64 characters."""
-    label = " ".join(_TAG.sub("", str(raw or "")).split()).strip(" *:[]")[:64]
+    label = " ".join(_TAG.sub("", "" if raw is None else str(raw)).split()).strip(" *:[]")[:64]
     return "" if _EMAIL_RE.search(label) else label
 
 
 def is_own(label: str) -> bool:
     """Whether the recorder labelled the line as the person's own (:data:`OWN_LABELS`, ruling 52a)."""
     return bool(label) and label.strip().casefold() in OWN_LABELS
+
+
+#: A label a recorder or a diarizer gives someone it could not name (ROR-142): Hex's ``Them`` (everything the call's
+#: audio carried), ``Speaker 1``/``SPEAKER_00``/``Speaker A`` from a diarizer, Otter's ``Unknown Speaker``, ``Guest 3``,
+#: AssemblyAI's bare ``A``, a numbered JSON speaker, and the Spanish words a Spanish recorder writes (``Hablante 1``). A
+#: role word alone or followed by one number or one separated letter, matched whole, so a name that merely contains one
+#: never is.
+_PLACEHOLDER = re.compile(
+    r"(?:(?:them|others?|other (?:side|speaker)|remote|caller|(?:unknown|unidentified|unnamed) speaker|unknown"
+    r"|unidentified|unnamed|speaker|spk|guest|participant|attendee|person|voice"
+    r"|hablante|orador|oradora|desconocid[oa]|invitad[oa]|participante|interlocutora?|otra persona|otros)"
+    r"(?:[\s_-]*\d{1,3}|[\s_-]+[a-z])?|[A-Z]|\d{1,3})", re.IGNORECASE)
+#: The placeholders that may stand for several people at once — one recorder track, not one voice.
+_GROUP_PLACEHOLDERS = frozenset({"them", "others", "other", "other side", "remote", "otros"})
+
+
+def is_placeholder(label: str) -> bool:
+    """Whether ``label`` is a stand-in for an unnamed speaker rather than a name (ROR-142)."""
+    return bool(label) and not is_own(label) and _PLACEHOLDER.fullmatch(" ".join(label.split())) is not None
+
+
+def is_group_placeholder(label: str) -> bool:
+    """A placeholder that names a recording track, so its lines may be several different people (Hex's ``Them``)."""
+    return is_placeholder(label) and " ".join(label.split()).casefold() in _GROUP_PLACEHOLDERS
 
 
 def marker(label: str) -> str:
@@ -166,6 +199,30 @@ def _duration(value: str) -> int | None:
     if not (hours or minutes or seconds):
         return None
     return sum(int(m.group(1)) * k for m, k in ((hours, 3600), (minutes, 60), (seconds, 1)) if m)
+
+
+#: A line that is only an HTML comment (``<!-- hex-speakers -->``, ``<!-- hex:notes -->``): a marker for a tool, never words.
+_COMMENT_LINE = re.compile(r"^(?:<!--.*?-->\s*)+$")
+#: An italic-only line (``_note_`` or ``*note*``) — how a recorder and the tools around it write a note about the file.
+_ITALIC_LINE = re.compile(r"^(?:_(?P<u>[^_].*?)_|\*(?P<s>[^*].*?)\*)$")
+#: "… split on this Mac with <tool> (N voices)": which tool told the voices apart and how many it found. The tool is
+#: read from the sentence, never matched by name.
+_VOICES_NOTE = re.compile(r"\bsplit\b.*?\bwith\s+(?P<tool>[^()]{2,80}?)\s*\((?P<n>\d{1,3})\s+(?:voices?|speakers?)\)", re.IGNORECASE)
+MAX_NOTES = 5
+
+
+def _note_text(value: str) -> str:
+    """A note as kept: one line, 240 characters, and without any sentence holding a code span (a command to run, which
+    carries ids and paths: "Rename with `…`.")."""
+    kept = [s for s in re.split(r"(?<=[.!?])\s+", " ".join(value.split())) if "`" not in s]
+    return " ".join(kept)[:240].strip(" _*")
+
+
+def _voices_note(t: "Transcript", note: str) -> None:
+    m = _VOICES_NOTE.search(note)
+    if m and not t.voices_split_by:
+        t.voices_split_by = " ".join(m.group("tool").split())[:80]
+        t.voices = int(m.group("n"))
 
 
 def _append(lines: list[Line], label: str, text: str, offset: float | None) -> None:
@@ -333,6 +390,8 @@ def _parse_text(text: str) -> Transcript:
         if not line:
             # A paragraph that opens no turn goes back to the speaker before it (`evidence.turns`' own rule).
             continue
+        if _COMMENT_LINE.match(line):
+            continue   # a tool's marker, never words — whether or not a turn is open
         if line.startswith("# ") and not t.title and not in_turns:
             t.title = line[2:].strip()
             continue
@@ -361,15 +420,31 @@ def _parse_text(text: str) -> Transcript:
             current = Line("", line, None)
             t.lines.append(current)
     t.lines = [ln for ln in t.lines if ln.text.strip()]
+    if t.lines:
+        # Before the first speaker, an italic line is a note about the recording (a tool that split the voices, the
+        # recorder's own remark), not a turn: metadata, never anyone's words. With no speaker at all the preamble is
+        # the file's only text and stays so.
+        rest = []
+        for ln in preamble:
+            m = _ITALIC_LINE.match(ln)
+            note = _note_text(m.group("u") or m.group("s")) if m else ""
+            if m and note:
+                if len(t.notes) < MAX_NOTES:
+                    t.notes.append(note)
+                _voices_note(t, m.group("u") or m.group("s"))
+            elif not m:
+                rest.append(ln)
+        preamble = rest
     if not t.lines and preamble:
         # No speaker grammar at all: each paragraph is one unknown speaker's — never the person's own words.
         for para in re.split(r"\n\s*\n", body):
-            kept = [r for r in para.split("\n") if r.strip() and not r.startswith("#") and not _META.match(r.strip())]
+            kept = [r for r in para.split("\n") if r.strip() and not r.startswith("#") and not _META.match(r.strip())
+                    and not _COMMENT_LINE.match(r.strip())]
             _append(t.lines, "", " ".join(kept), None)
     elif preamble:
         t.lines.insert(0, Line("", " ".join(preamble)))
     if t.title:
-        t.title = re.sub(r"\s+[—–-]\s+\d{4}-\d{2}-\d{2}.*$", "", t.title).strip()
+        t.title = re.sub(r"\s+[\u2014–-]\s+\d{4}-\d{2}-\d{2}.*$", "", t.title).strip()
     return t
 
 
@@ -415,6 +490,89 @@ def _from_name(relpath: str) -> tuple[datetime | None, bool]:
         return datetime(day.year, day.month, day.day), False
     except ValueError:
         return None, False
+
+
+def file_key(relpath: str) -> str | None:
+    """The recorder's stamp a file's name starts with — ``YYYY-MM-DD HH:MM``, the date AND the time — or ``None`` when
+    the name carries no time (a date alone never names a meeting). ``1601``, ``16.01`` and ``T1601`` are one key: it is
+    the moment ``_from_name`` reads, not the spelling. Two files of one folder with one key are copies of one meeting
+    (G104 slice 3): a recorder's corrected export lands as a new file with the same stamp."""
+    moment, timed = _from_name(relpath)
+    return moment.strftime("%Y-%m-%d %H:%M") if moment is not None and timed else None
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+#: How many other copies of a meeting an episode remembers (`episode_staging.MAX_REPLACED`).
+MAX_REPLACED = 20
+
+
+def mtime_us(iso: str | None) -> int:
+    """A file time as whole microseconds since the epoch — the precision ``episode_ids.to_utc_iso`` keeps — so a time
+    posted as a float and the same time read back from the episode's frontmatter compare equal. ``0`` when unreadable."""
+    try:
+        moment = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return (moment - _EPOCH) // timedelta(microseconds=1)
+
+
+@dataclass(frozen=True)
+class FileRec:
+    """One copy of a meeting's file as the episode records it: where, which bytes, when it was last modified (UTC ISO)."""
+    rel: str
+    sha: str
+    mtime: str
+
+    @property
+    def order(self) -> tuple[int, str]:
+        """Newest first: the time, the path only as the tie-break."""
+        return mtime_us(self.mtime), self.rel
+
+    def as_dict(self) -> dict:
+        return {"relpath": self.rel, "content_sha": self.sha, "mtime": self.mtime}
+
+    @classmethod
+    def from_dict(cls, raw) -> "FileRec | None":
+        if not isinstance(raw, dict) or not raw.get("relpath") or not raw.get("content_sha"):
+            return None
+        return cls(str(raw["relpath"]), str(raw["content_sha"]), str(raw.get("mtime") or ""))
+
+
+def newest(files) -> "FileRec | None":
+    return max(files, key=lambda f: f.order, default=None)
+
+
+def winner(posted: list[FileRec], held: "FileRec | None", replaced: list[FileRec]) -> "FileRec | None":
+    """Which copy of one meeting the episode holds: the newest, by ``(mtime, relpath)``.
+
+    ``posted`` are the copies in this batch, ``held`` the file the episode holds now (``None`` when it is gone or was
+    deleted in this batch), ``replaced`` the copies it already knows. While the held file stands, a copy whose
+    ``(relpath, sha)`` is already in ``replaced`` never wins again whatever its mtime — a rescan after the app lost its
+    manifest, or a sync tool that touched the old file, must not turn a correction back into the words it replaced;
+    only the same path with CHANGED bytes (the person edited it) can win, by the same rule. With no held file there is
+    nothing to turn back: every posted copy competes. The held file's own path, posted again, stands for the held file
+    (its bytes are the ones that count)."""
+    barred = {(r.rel, r.sha) for r in replaced} if held is not None else set()
+    pool = [p for p in posted if (p.rel, p.sha) not in barred]
+    if held is not None and all(p.rel != held.rel for p in posted):
+        pool.append(held)
+    return newest(pool)
+
+
+def record(replaced: list[FileRec], losers: list[FileRec], chosen: "FileRec | None",
+           dropped=()) -> list[FileRec]:
+    """The copies an episode remembers after a batch: what it knew, plus the copies that lost, minus the one it holds
+    now and any path deleted. A copy already known with the same bytes keeps its recorded time (a touch never
+    rewrites a record); the newest :data:`MAX_REPLACED` stay."""
+    known = {r.rel: r for r in replaced}
+    for lost in losers:
+        if lost.rel not in known or known[lost.rel].sha != lost.sha:
+            known[lost.rel] = lost
+    for rel in (chosen.rel if chosen is not None else None, *dropped):
+        known.pop(rel, None)
+    return sorted(known.values(), key=lambda r: r.order, reverse=True)[:MAX_REPLACED]
 
 
 def _from_text(value: str) -> tuple[datetime | None, bool]:
@@ -493,11 +651,18 @@ def summary_text(summary: str, who: str, *, heading: str | None = None) -> str:
 
 
 def draft_for_file(folder: dict, relpath: str, text: str, *, mtime_iso: str, sha: str,
-                   tz_name: str | None = None) -> EpisodeDraft | None:
-    """One meeting file as one episode, or ``None`` when the file holds no transcript."""
+                   tz_name: str | None = None, speaker_names: dict[str, str] | None = None) -> EpisodeDraft | None:
+    """One meeting file as one episode, or ``None`` when the file holds no transcript.
+
+    ``speaker_names`` (ROR-142): the person's answers for this file, placeholder label → name
+    (``meeting_speakers.names_for``), applied before any marker is made, so a re-sync renders the body they named."""
     t = parse(text, relpath)
     if t is None:
         return None
+    named = {label: name for label, name in (speaker_names or {}).items()
+             if name and is_placeholder(label) and any(line.label == label for line in t.lines)}
+    for line in t.lines:
+        line.label = named.get(line.label, line.label)
     recorder = folder.get("recorder") if folder.get("recorder") in RECORDERS else None
     if t.format == "hex":
         recorder = "hex"
@@ -531,6 +696,14 @@ def draft_for_file(folder: dict, relpath: str, text: str, *, mtime_iso: str, sha
         meeting["app"] = t.app
     if t.summary_writer:
         meeting["summary_writer"] = t.summary_writer
+    if t.notes:
+        meeting["notes"] = list(t.notes)
+    if t.voices_split_by:
+        meeting["voices_split_by"] = t.voices_split_by
+        meeting["voices"] = t.voices
+    if named:
+        # ROR-142: the placeholders the person named, so a reader can say where each name came from.
+        meeting["named_by_person"] = dict(named)
     if t.attendees:
         # A calendar's invitees as the file lists them — inside the meeting record, never ``participants`` (G179's
         # ``[{key, marker, name, kind}]`` rows for a chat's members, a shape these plain names are not).
@@ -547,3 +720,124 @@ def draft_for_file(folder: dict, relpath: str, text: str, *, mtime_iso: str, sha
 def is_meeting(fm: dict | None) -> bool:
     """A meeting episode, by its own record."""
     return isinstance(fm, dict) and fm.get("folder_kind") == KIND and isinstance(fm.get("meeting"), dict)
+
+
+# --- The reader (derived on read, never stored) ----------------------------------------------------------------------
+
+#: What a speaker line is, for the app to say in words: ``named`` — a name (the recorder's, or the person's own answer,
+#: ROR-142); ``numbered`` — a diarized voice or a numbered guest (``Speaker 1``); ``group`` — a track that may hold
+#: several people (Hex's ``Them``); ``unknown`` — nothing says who.
+NAMED, NUMBERED, GROUP, UNKNOWN_KIND = "named", "numbered", "group", "unknown"
+_NUMBERED = re.compile(r"(?P<role>[^\d]{2,}?)[\s_-]*(?P<n>\d{1,3}|(?<=[\s_-])[a-z])", re.IGNORECASE)
+_SPEAKER_WORD = frozenset({"speaker", "spk"})
+_SUMMARY_HEAD = re.compile(r"^Summary \(written by [^()\n]{1,80}\)\s*(?:\n|$)")
+
+
+def _deslug(slug: str) -> str:
+    """A marker's slug as words, for a speaker the meeting record does not list (``alice-example`` → ``Alice Example``)."""
+    return " ".join(word.capitalize() for word in re.split(r"[-_\s]+", slug) if word)
+
+
+def speaker_display(marker_text: str | None, meeting: dict | None) -> tuple[str | None, str]:
+    """``(name, kind)`` for a turn's ``speaker:<slug>`` marker, the ONE place a placeholder becomes words (ROR-142).
+
+    The label is the one the meeting record lists for that slug (what the recorder wrote, or the name the person gave),
+    else the slug read back as words. A placeholder with a number is ``Speaker 1`` (``SPEAKER_01``, ``spk 1`` too);
+    another numbered one keeps its role word (``Guest 3``); a group track (``Them``) and a bare placeholder
+    (``Unknown Speaker``) carry no name — the app says "Others on the call" and "Someone else". Anything else is a name,
+    as written. A marker that is not a ``speaker:`` one has none."""
+    raw = str(marker_text or "")
+    if not raw.lower().startswith("speaker:"):
+        return None, UNKNOWN_KIND
+    slug = raw[len("speaker:"):].strip()
+    labels = {marker(str(label)): str(label) for label in (meeting or {}).get("speakers") or []}
+    label = labels.get(raw) or _deslug(slug)
+    if not label or slug in ("", UNKNOWN):
+        return None, UNKNOWN_KIND
+    if is_group_placeholder(label):
+        return None, GROUP
+    if is_placeholder(label):
+        numbered = _NUMBERED.fullmatch(" ".join(label.split()))
+        if numbered is None:
+            return None, UNKNOWN_KIND
+        role = numbered.group("role").strip().casefold()
+        word = "Speaker" if role in _SPEAKER_WORD else " ".join(w.capitalize() for w in role.split())
+        n = numbered.group("n")
+        return f"{word} {int(n) if n.isdigit() else n.upper()}", NUMBERED
+    return label, NAMED
+
+
+def is_summary_turn(text: str | None) -> bool:
+    """Whether a turn's words are the recorder's summary (:func:`summary_text`'s heading): the first line of the one
+    ``assistant:`` turn a meeting body opens with."""
+    return bool(text) and _SUMMARY_HEAD.match(text) is not None
+
+
+def meeting_wire(fm: dict, *, summary_turn: int | None) -> dict | None:
+    """The facts of a meeting episode the reader shows in its header, from the record alone (nothing is stored for it):
+    duration, the app, how many attendees, the summary's writer and its turn index, and — when a tool split the voices —
+    which one and how many. ``None`` for any other episode."""
+    if not is_meeting(fm):
+        return None
+    meeting = fm["meeting"]
+    out: dict = {"recorder": meeting.get("recorder") if meeting.get("recorder") in RECORDERS else None,
+                 "summary_turn": summary_turn}
+    if isinstance(meeting.get("duration_s"), int) and not isinstance(meeting.get("duration_s"), bool):
+        out["duration_s"] = meeting["duration_s"]
+    if meeting.get("app"):
+        out["app"] = str(meeting["app"])[:64]
+    attendees = meeting.get("attendees")
+    if isinstance(attendees, list) and attendees:
+        out["attendees"] = len(attendees)
+    if meeting.get("summary_writer"):
+        out["summary_writer"] = str(meeting["summary_writer"])[:200]
+    if meeting.get("voices_split_by"):
+        out["voices_split_by"] = str(meeting["voices_split_by"])[:80]
+        if isinstance(meeting.get("voices"), int) and not isinstance(meeting.get("voices"), bool):
+            out["voices"] = meeting["voices"]
+    return out
+
+
+_TURN_LINE = re.compile(r"^(?:user|assistant|speaker:[^:\n]{1,80}):", re.IGNORECASE)
+
+
+def summary_plain(body: str | None, *, limit: int = 200) -> str | None:
+    """The recorder's summary as plain words — its heading and quote marks gone, its lines joined — for a list row's
+    preview (owner 2026-11-23: the Sleep queue showed ``assistant: Summary (written by Hex) > …``). ``None`` when the
+    body opens with no summary turn."""
+    text = (body or "").lstrip()
+    if not text.lower().startswith("assistant:"):
+        return None
+    lines = text.split("\n")
+    first = lines[0][len("assistant:"):].strip()
+    if _SUMMARY_HEAD.match(first) is None:
+        return None
+    words: list[str] = []
+    for line in lines[1:]:
+        if _TURN_LINE.match(line):
+            break
+        line = line.strip()
+        if line.startswith(">"):
+            line = line[1:].strip()
+        if line:
+            words.append(line)
+    plain = " ".join(words).strip()
+    return plain[:limit].rstrip() or None
+
+
+def queue_brief(fm: dict | None) -> dict | None:
+    """What a meeting's row in a list shows beside its title (owner 2026-11-23: the call app as its mark, not words):
+    the app the call ran in, its length and how many were invited, from the record alone. ``None`` for any other
+    episode."""
+    if not is_meeting(fm):
+        return None
+    meeting = fm["meeting"]
+    out: dict = {}
+    if meeting.get("app"):
+        out["app"] = str(meeting["app"])[:64]
+    if isinstance(meeting.get("duration_s"), int) and not isinstance(meeting.get("duration_s"), bool):
+        out["duration_s"] = meeting["duration_s"]
+    attendees = meeting.get("attendees")
+    if isinstance(attendees, list) and attendees:
+        out["attendees"] = len(attendees)
+    return out or None

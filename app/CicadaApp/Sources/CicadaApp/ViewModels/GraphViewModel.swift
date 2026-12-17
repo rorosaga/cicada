@@ -2,11 +2,14 @@ import Foundation
 import Observation
 import OSLog
 import SwiftUI
+import CicadaUI
 
 private let graphLog = Logger(subsystem: "com.cicada.app", category: "graph-push")
 
 enum ZoomAction {
     case zoomIn, out, reset, fit
+    /// The open list bubble's × (owner 2026-11-25): back to the view it was opened from; `Now` for Esc, never animated.
+    case closeBubble, closeBubbleNow
 }
 
 /// Thin projection over `Store.graph` (§5.5). Nodes/edges/rosters are synced
@@ -25,6 +28,12 @@ final class GraphViewModel {
     private(set) var entities: [Entity] = []
     private(set) var nodes: [GraphNode] = []
     private(set) var edges: [GraphEdge] = []
+    /// Owner 2026-11-25: the lists drawn as one bubble each, and the bubble each folded page sits in (for Clusters and
+    /// Home to group by the same answer). Written only by `syncFromStore`.
+    private(set) var bubbles: [GraphBubble] = []
+    private(set) var bubbleOf: [String: String] = [:]
+    /// The bubbles' source marks as data URLs (`GraphMarks`), sent to graph.js with the bubbles.
+    @ObservationIgnored private var markURLs: [String: String] = [:]
     /// Per-snapshot lookups the entity card reads on every render, rebuilt only when `syncFromStore` replaces
     /// `nodes`/`edges`: a person card scanned 2,000 nodes and 5,000 edges per render for its map, its projects and
     /// each fact's type (`OwnerScaleBenchTests`).
@@ -62,6 +71,11 @@ final class GraphViewModel {
         observerRoster.count > 1
     }
     var selectedEntity: Entity?
+    /// G260 S4 — which of the Graph page's own views shows under the `.graph` tab: Graph or Grid (Clusters is its
+    /// own tab). Starts from the view last shown (`GraphPageMemory`); every reveal of a node lands on Graph.
+    var pageView: GraphPageView = GraphPageMemory.initialPageView()
+    /// The Graph view's find words (⌘F), kept here so they travel to Grid's find and back (`GraphPageNav`).
+    var findText = ""
     /// Bug 3 / G108 — the entity card's "go deeper, then come back" trail for
     /// the graph tab's floating card. Pure logic lives in
     /// `EntityNavigationStack` (unit tested independently); this VM just
@@ -74,6 +88,9 @@ final class GraphViewModel {
     var backTargetName: String? { navHistory.backTarget?.name }
     var isGraphReady = false
     var zoomAction: ZoomAction?
+    /// Owner 2026-11-25: the list bubble open on the canvas (graph.js says so), for the chip that names it.
+    var openBubbleId: String?
+    var openBubble: GraphBubble? { openBubbleId.flatMap { id in bubbles.first { $0.id == id } } }
     /// Sticky pan mode from the toolbar toggle; `GraphView.updateNSView` mirrors
     /// it into graph.js (`setPanToggle`). Holding Shift is the momentary twin.
     var panModeOn = false
@@ -110,6 +127,9 @@ final class GraphViewModel {
     /// Base64 data URLs for the highest-degree nodes that have a logo, ready
     /// for `graph.js::setNodeLogos`. Consumed by `GraphView.updateNSView`.
     var pendingLogoPushJSON: String?
+    @ObservationIgnored private let logos: LogoStore
+    /// The nodes the last snapshot said have a mark: one that gains it since (Sleep cached it) is sent on its own.
+    @ObservationIgnored private var markedNodes: Set<String> = []
 
     func clearPendingLogoPush() { pendingLogoPushJSON = nil }
 
@@ -142,7 +162,7 @@ final class GraphViewModel {
 
         var payload: [String: String] = [:]
         for node in candidates {
-            if let url = await LogoStore.shared.dataURL(entityId: node.id, bank: bank) {
+            if let url = await logos.dataURL(entityId: node.id, bank: bank) {
                 payload[node.id] = url
             }
         }
@@ -185,8 +205,9 @@ final class GraphViewModel {
         entities.filter { filter.matches($0) }
     }
 
-    init(store: Store) {
+    init(store: Store, logos: LogoStore = .shared) {
         self.store = store
+        self.logos = logos
         syncFromStore()
         observeStore()
     }
@@ -222,7 +243,11 @@ final class GraphViewModel {
             // that belongs to a different bank entirely.
             nodes = []
             edges = []
+            bubbles = []
+            bubbleOf = [:]
+            openBubbleId = nil
             resetGraphMemos()
+            markedNodes = []
             entities = []
             observerRoster = []
             contextRoster = []
@@ -286,14 +311,39 @@ final class GraphViewModel {
             )
         }
         edges = response.links
+        bubbles = response.bubbles
+        bubbleOf = Dictionary(response.bubbles.flatMap { b in b.members.map { ($0, b.id) } },
+                              uniquingKeysWith: { first, _ in first })
+        markURLs = GraphMarks.dataURLs(for: response.bubbles.compactMap(\.mark))
         resetGraphMemos()
         schedulePush(response)
+        sendNewLogos(response)
+    }
+
+    /// A mark that appears while the graph is open reaches the canvas without the switch being touched. A "no logo"
+    /// answer remembered from before it existed is dropped first, or the store would never ask again.
+    private func sendNewLogos(_ response: GraphResponse) {
+        let marked = Set(response.nodes.filter(\.hasLogo).map(\.id))
+        let gained = marked.subtracting(markedNodes)
+        markedNodes = marked
+        guard !gained.isEmpty else { return }
+        let bank = store.bank
+        Task { @MainActor [weak self, logos] in
+            await logos.forgetMisses(gained, bank: bank)
+            await self?.pushVisibleLogos()
+        }
     }
 
     private func resetGraphMemos() {
         nodeIndex = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         personMaps = [:]
         personProjects = [:]
+    }
+
+    /// The page of hub `id`, drawn from this snapshot; nil for any other node (owner 2026-12-04).
+    func hubPage(_ id: String) -> HubPage? {
+        guard node(id)?.isHub == true else { return nil }
+        return HubPage.of(id, nodes: nodes, edges: edges)
     }
 
     /// A node by id, from the snapshot's index. Reads `nodes` so a view that asks re-renders when it changes.
@@ -353,9 +403,10 @@ final class GraphViewModel {
         // switch path (blank, then the new bank's first snapshot).
         if next.nodes.isEmpty { forceFullNextPush = true }
 
+        let marks = markURLs
         Task.detached(priority: .userInitiated) { [weak self] in
             let delta = GraphDiff.diff(old: old, new: next)
-            let json = GraphViewModel.encode(delta)
+            let json = GraphViewModel.encode(delta, marks: marks)
             let summary = delta.isFull
                 ? "FULL nodes=\(delta.added.count) links=\(delta.links?.count ?? 0)"
                 : "DELTA added=\(delta.added.count) updated=\(delta.updated.count) removed=\(delta.removed.count) links=\(delta.links.map { String($0.count) } ?? "unchanged")"
@@ -398,13 +449,14 @@ final class GraphViewModel {
 
     /// Serialise a delta (or a full snapshot) into the payload graph.js wants.
     /// `nonisolated static` so it can run off the main actor.
-    nonisolated static func encode(_ delta: GraphDelta) -> String {
+    nonisolated static func encode(_ delta: GraphDelta, marks: [String: String] = [:]) -> String {
         let fallback = "{\"nodes\":[],\"links\":[]}"
         var data: [String: Any]
         if delta.isFull {
             data = [
                 "nodes": delta.added.map(nodeDict),
                 "links": (delta.links ?? []).map(linkDict),
+                "bubbles": (delta.bubbles ?? []).map(bubbleDict),
             ]
         } else {
             data = [
@@ -414,6 +466,13 @@ final class GraphViewModel {
                 "isFull": false,
             ]
             if let links = delta.links { data["links"] = links.map(linkDict) }
+            if let bubbles = delta.bubbles { data["bubbles"] = bubbles.map(bubbleDict) }
+        }
+        // The bubbles' source marks travel with the bubbles (only a few dozen small PNGs, and only when they change).
+        if delta.bubbles?.isEmpty == false {
+            let wanted = Set(delta.bubbles?.compactMap(\.mark) ?? [])
+            let sent = marks.filter { wanted.contains($0.key) }
+            if !sent.isEmpty { data["marks"] = sent }
         }
         guard let jsonData = try? JSONSerialization.data(withJSONObject: data),
               let jsonString = String(data: jsonData, encoding: .utf8)
@@ -450,6 +509,22 @@ final class GraphViewModel {
         if node.hasLogo { d["hasLogo"] = true }
         // Owner ruling 2026-10-20: an imported page not mentioned yet — graph.js dims it and rings it (`drawQuiet`).
         if node.quiet { d["quiet"] = true }
+        return d
+    }
+
+    /// A bubble for graph.js (owner 2026-11-25): what it draws closed (name, mark, count) and what it lays out open.
+    nonisolated static func bubbleDict(_ bubble: GraphBubble) -> [String: Any] {
+        var d: [String: Any] = [
+            "id": bubble.id,
+            "name": bubble.name,
+            "kindNoun": bubble.kindNoun,
+            "count": bubble.count,
+            "members": bubble.members,
+            "folders": bubble.folders.map { ["key": $0.key, "name": $0.name, "members": $0.members] as [String: Any] },
+            "outside": bubble.outside,
+        ]
+        if let mark = bubble.mark { d["mark"] = mark }
+        if let pageId = bubble.pageId { d["pageId"] = pageId }
         return d
     }
 
@@ -509,7 +584,8 @@ final class GraphViewModel {
     /// exists). Routed through the same encoders as the delta path.
     var graphDataJSON: String {
         GraphViewModel.encode(
-            GraphDelta(added: nodes, updated: [], removed: [], links: edges, isFull: true)
+            GraphDelta(added: nodes, updated: [], removed: [], links: edges, isFull: true, bubbles: bubbles),
+            marks: markURLs
         )
     }
 
@@ -528,6 +604,7 @@ final class GraphViewModel {
     /// while the viewport stays wherever it was left. A click on the canvas
     /// itself does not: you are already looking at the node you hit.
     func revealEntity(id: String) {
+        pageView = .graph   // G260 S4: a node is shown on the Graph view, whichever view was showing
         pendingReveal = id
         selectEntity(id: id)
     }
@@ -621,9 +698,16 @@ final class GraphViewModel {
     /// main-actor hop needed — the whole VM is already @MainActor.
     private func applySelection(id: String) {
         let id = ClaimContext.cardTarget(for: id, in: nodes)
-        if let existing = entities.first(where: { $0.id == id }) {
-            selectedEntity = existing
+        // Speed 2026-12-04: a page read before draws whole at once (the Store's copy), never the stub's "Reading the
+        // page…"; the read below still runs and swaps in what changed since.
+        let node = entities.first(where: { $0.id == id })
+        if let seen = store.peekEntity(id) {
+            selectedEntity = Self.keepingNodeMarks(seen, node: node)
+        } else if let node {
+            selectedEntity = node
         }
+        // A hub's page is drawn from the graph (`HubPage`), never read from `/entities` (it has no page there).
+        if self.node(id)?.isHub == true { return }
         Task {
             await loadFullEntity(id: id)
         }
@@ -662,8 +746,10 @@ final class GraphViewModel {
     /// False when the full body could not be read (the card then says so, with a retry — never a spinner forever).
     @discardableResult
     func loadFullEntity(id: String) async -> Bool {
-        guard let fullEntity = await store.entity(id) else { return false }
+        guard let read = await store.entity(id) else { return false }
+        var fullEntity = read
         if let idx = entities.firstIndex(where: { $0.id == id }) {
+            fullEntity = Self.keepingNodeMarks(read, node: entities[idx])
             entities[idx] = fullEntity
             // The body just grew from the node summary to the full page, and
             // Clusters searches it (G136 S5) — refold on the next keystroke
@@ -674,6 +760,17 @@ final class GraphViewModel {
             selectedEntity = fullEntity
         }
         return true
+    }
+
+    /// A media page's kind, origin and channel come with the graph's node, not with the page: opening the page must not
+    /// take its mark away from Clusters' row (G246: a list's page lost the site's mark the moment it opened).
+    static func keepingNodeMarks(_ page: Entity, node: Entity?) -> Entity {
+        guard let node else { return page }
+        var page = page
+        page.mediaKind = page.mediaKind ?? node.mediaKind
+        page.origin = page.origin ?? node.origin
+        page.mediaChannel = page.mediaChannel ?? node.mediaChannel
+        return page
     }
 
     /// Drop the memoised body and re-read it, so a write through `APIClient`

@@ -102,7 +102,7 @@ def test_each_closed_claim_says_the_day_it_stopped():
     closed = _claim("clm_closed", "lmdb", valid_from="2026-01-01", valid_to="2026-10-14")
     page = [new, replaced, gone, closed]
     line = lambda c: mcp_tools._history_line("alpha-project", c, page)   # noqa: E731
-    assert line(replaced) == '- `alpha-project` uses: "sqlite" — superseded on 2026-10-17 by "duckdb"'
-    assert line(gone) == '- `alpha-project` uses: "redis" — superseded on 2026-10-15'
-    assert line(closed).startswith('- `alpha-project` uses: "lmdb" — ')
+    assert line(replaced) == '- `alpha-project` uses: "sqlite", superseded on 2026-10-17 by "duckdb"'
+    assert line(gone) == '- `alpha-project` uses: "redis", superseded on 2026-10-15'
+    assert line(closed).startswith('- `alpha-project` uses: "lmdb", ')
     assert "on 2026-10-14" in line(closed)

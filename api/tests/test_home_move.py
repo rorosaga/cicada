@@ -22,6 +22,7 @@ from _synthetic_bank import _bank
 from api import config
 from api.services import (bank_registry, device_key, device_tokens, home_move, home_record, markdown_parser,
                           replica_guard, sync_publish)
+from api.tests._modes import has_mode
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -64,7 +65,7 @@ def test_a_record_holds_only_under_the_key_the_registry_knows_for_its_signer(hom
     assert home_record.verify(home_record.Record({k: v for k, v in rec.data.items() if k != "sig"}), mine) \
         == "unsigned"
     # The key file is 0600 and never in a bank; the record carries only the public half.
-    assert oct((Path(home_move._sync_root()) / device_key.FILE).stat().st_mode)[-3:] == "600"   # noqa: SLF001
+    assert has_mode((Path(home_move._sync_root()) / device_key.FILE), 0o600)   # noqa: SLF001
     assert set(rec.data["key"]) == {"kty", "crv", "x", "y"}
 
 
@@ -405,7 +406,7 @@ def test_home_move_names_the_device_and_take_over_confirms_what_it_showed(monkey
     monkeypatch.setattr(cli_app, "call", fake)
     out = cli_app.cmd_home_move(_Boot(), type("A", (), {"device": "desk"})())
     assert calls[-1] == ("POST", "/sync/home/move", {"device": "bbbbbbbb"}) and "Desk" in out.text
-    assert "Home (runs Sleep): alpha — this computer" in cli_app.cmd_home_status(_Boot(), None).text
+    assert "Home (runs Sleep): alpha (this computer)" in cli_app.cmd_home_status(_Boot(), None).text
     monkeypatch.setattr(cli_app, "_interactive", lambda: False)
     with pytest.raises(Refusal) as refused:                          # shown, not confirmed: nothing sent
         cli_app.cmd_home_take_over(_Boot(), type("A", (), {"yes": False})())
@@ -530,6 +531,32 @@ def test_a_write_is_offered_by_what_it_produced_never_by_a_seq(home):
     assert admitted_log.not_in(home, _git(home, "rev-parse", "HEAD").strip()) == []   # both already in it
 
 
+def test_a_route_that_changes_no_memory_is_never_journaled(home):
+    """lean-storage: a saved list's tile pictures (kept outside every bank) and the picture search are never kept in
+    the journal, and an older line for one is dropped at the next prune."""
+    import json
+    import time
+
+    from api.services import admitted_log
+
+    _share()
+    if not admitted_log.recording(home):
+        pytest.skip("this bank does not publish")
+    admitted_log.record_rest(home, method="POST", path="/sources/saved/tiles", query="", body=b"x" * 4096,
+                             content_type="application/json", seq_before=1)
+    admitted_log.record_rest(home, method="POST", path="/saved/find", query="", body=b"{}",
+                             content_type="application/json", seq_before=1)
+    admitted_log.record_rest(home, method="POST", path="/decisions", query="", body=b"{}",
+                             content_type="application/json", seq_before=1)
+    assert [e["path"] for e in admitted_log.entries(home)] == ["/decisions"]
+    old = {"v": 2, "kind": "rest", "method": "POST", "path": "/sources/saved/tiles", "body": "eA==",
+           "at": time.time()}
+    admitted_log._append(home, old)
+    admitted_log.prune(home)
+    kept = admitted_log._path(home, create=False).read_text().splitlines()
+    assert [json.loads(line)["path"] for line in kept] == ["/decisions"]
+
+
 def test_the_outbox_keeps_an_offer_once(home):
     from api.services import tx_outbox
 
@@ -595,3 +622,49 @@ def test_idempotency_keys_travel_to_the_next_home(tmp_path, monkeypatch):
     _status, body, replayed = asyncio.run(idempotency.run_once("dev:b", "/tools/call:cicada_save_episode", "K-1",
                                                                work))
     assert replayed and body == {"text": "saved"} and ran == [1]             # applied once across the move
+
+
+# --- the Sleep page's machines: one liveness rule, one set of facts ---------------------------------------------------------
+
+def test_one_liveness_rule_both_routes_agree_at_the_same_instant(home):
+    """Before 2026-11-24 the same machine read `connected` on /devices/status (600 s) and `online: false` on
+    /sync/home (120 s) five minutes after its last contact. Both routes now ask ``device_status.is_connected``: a
+    machine that keeps a copy polls, so two minutes of silence is silence; one that only sends is heard when it has
+    something to say, so ten minutes."""
+    from datetime import datetime, timedelta, timezone
+
+    from api.services import device_status
+
+    _share()
+    store = device_tokens.store()
+    copy, _ = store.create("copy-example")
+    sender, _ = store.create("sender-example")
+    store.announce(copy.id, bank_id=home_move._pin().id, seq=3)      # noqa: SLF001 — a copy of THIS memory
+    store.touch(sender.id)                                             # a full device that keeps no copy
+    t0 = datetime.now(timezone.utc)
+    for seconds, copy_up, sender_up in ((30, True, True), (300, False, True), (700, False, False)):
+        now = t0 + timedelta(seconds=seconds)
+        page = {d["id"]: d for d in home_move.overview(home, now)["devices"]}
+        rows = {r["id"]: r for r in device_status.snapshot(home, now=now)["devices"]}
+        assert page[copy.id]["online"] is rows[copy.id]["connected"] is copy_up, seconds
+        assert page[sender.id]["online"] is rows[sender.id]["connected"] is sender_up, seconds
+        assert page[copy.id]["lastSeenAt"] == rows[copy.id]["lastSeenAt"]
+
+
+def test_a_status_row_says_home_copy_and_behind_from_the_same_facts_as_the_sleep_page(home):
+    from api.services import device_status, sync_log
+
+    _share()
+    store = device_tokens.store()
+    copy, _ = store.create("copy-example")
+    capture, _ = store.create("phone-example")
+    store.announce(copy.id, bank_id=home_move._pin().id, seq=1)      # noqa: SLF001
+    head = sync_log.head_seq(home)
+    page = {d["id"]: d for d in home_move.overview(home)["devices"]}
+    rows = {r["id"]: r for r in device_status.snapshot(home)["devices"]}
+    assert rows[None]["home"] is True and rows[None]["role"] == "server" and rows[None]["keepsCopy"] is True
+    assert rows[None]["behind"] is None
+    assert rows[copy.id]["home"] is False and rows[copy.id]["keepsCopy"] is True
+    assert rows[copy.id]["behind"] == page[copy.id]["behind"] == max(0, head - 1)
+    assert rows[capture.id]["keepsCopy"] is False and rows[capture.id]["behind"] is None
+    assert all(r["revoked"] is False for r in rows.values())

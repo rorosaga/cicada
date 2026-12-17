@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Backs the ⌘K Ask panel (G52, spec §5.9). `POST /ask` returns a grounded
 /// answer with wikilink-style citations and an explicit gap list — this VM

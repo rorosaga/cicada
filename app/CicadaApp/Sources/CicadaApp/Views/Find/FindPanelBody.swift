@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The palette's body — field, Find/Ask switch, and the grouped rows or the
 /// Ask answer (G136; round-3 design §3). Exposed on its own so the upcoming
@@ -25,6 +26,8 @@ struct FindPanelBody: View {
 
     @FocusState private var fieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(Store.self) private var store: Store?
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
 
     /// R-IB6 — the palette always shows its rows; a page shows only its field until
     /// there is something to show (the first keystroke, or Ask). Design H2: the
@@ -140,6 +143,12 @@ struct FindPanelBody: View {
             .onChange(of: model.selection) { _, key in
                 guard let key else { return }
                 proxy.scrollTo(key)
+                // Speed 2026-12-04: the selected page row (the top hit as results land, or an arrow's) is read ahead,
+                // so ⏎ opens it whole.
+                switch model.results.row(for: key)?.destination {
+                case .entity(let id)?, .entityInClusters(let id)?: store?.prefetchEntity(id)
+                default: break
+                }
                 if let text = model.selectionAnnouncement { AccessibilityNotification.Announcement(text).post() }
             }
         }
@@ -151,7 +160,7 @@ struct FindPanelBody: View {
                     // Only what a search actually reaches (final review,
                     // finding 4): conversations and beliefs arrive with the
                     // server tier (G136 S4), so they are named now.
-                    ? "Type to find anything Cicada remembers — people, projects, conversations, beliefs, saved links, questions and settings."
+                    ? "Type to find anything Cicada remembers: people, projects, conversations, beliefs, saved links, questions and settings."
                     : "Nothing matches “\(trimmed)”.")
             .font(CicadaTheme.bodyFont)
             .foregroundStyle(CicadaTheme.textSecondary)
@@ -194,6 +203,17 @@ struct FindPanelBody: View {
         }
         if let verb = FindRowText.secondaryVerb(row.secondary) {
             Button(verb) { if let destination = model.activate(row.key, secondary: true) { run(destination) } }
+        }
+        // Ruling 98: a conversation the search found can be deleted from here, with the same two choices; the search
+        // runs again so the row is gone.
+        if case .conversation(let target) = row.destination {
+            let ids = ConversationDeleteRequest.deletable([target.span.doc])
+            if !ids.isEmpty {
+                Divider()
+                Button(Copy.RecentlyDeleted.delete, role: .destructive) {
+                    appRouter?.requestDelete(.episodes(ids) { model.setQuery(model.query) })
+                }
+            }
         }
     }
 

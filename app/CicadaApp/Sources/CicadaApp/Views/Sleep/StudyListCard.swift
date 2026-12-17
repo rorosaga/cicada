@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - Pure state for one queue row (G125 v3 Task 6)
 
@@ -24,6 +25,20 @@ enum QueueRowState: Equatable {
     case done
     /// In the queue but left out of THIS cycle by the episode cap.
     case nextCycle
+}
+
+/// The number on a source's mark (owner 2026-11-23: "the number of items in the consolidation queue can be a circle
+/// like those that say how many notifications you have in an app, on top of the logo"): what is still to read —
+/// the pile while idle, what is left while a cycle reads it, the pile a cycle left for the next; none once read.
+func queueBadgeCount(_ state: QueueRowState, row: StudyRow) -> Int? {
+    let n: Int
+    switch state {
+    case .waiting(let count): n = count
+    case .reading(let read, let total, _): n = total - read
+    case .nextCycle: n = row.count
+    case .done: return nil
+    }
+    return n > 0 ? n : nil
 }
 
 func queueRowState(_ row: StudyRow) -> QueueRowState {
@@ -128,7 +143,7 @@ func nextRunSentence(_ schedule: ScheduleConfig, nextSleepAt: String?,
     if let when = nextRunWhen(schedule, nextSleepAt: nextSleepAt, locale: locale, timeZone: timeZone) {
         return "Next run \(when)"
     }
-    return schedule.mode == "after_import" ? "Next run after the next import" : "Next run —"
+    return schedule.mode == "after_import" ? "Next run after the next import" : Copy.nextRunUnknown
 }
 
 /// "What is waiting for the next cycle", grouped by source (G125 — replaces
@@ -166,10 +181,14 @@ struct StudyListCard: View {
     /// lifts its spine, and a spine under the pointer tints its row. `nil`
     /// outside the Sleep page, where there is no pile to link to.
     var room: RoomModel? = nil
+    /// The sources open when the list first appears (a review render; the page opens none).
+    var initiallyOpen: Set<String> = []
 
     /// Which origins are disclosed. Local UI state, not persisted — a fresh
     /// visit to the page starts every row collapsed.
     @State private var expandedOrigins: Set<String> = []
+    /// The source card under the pointer: its ring and fill lift (hover is a fill, never a lift — R-HS15).
+    @State private var hoveredOrigin: String?
 
     /// PR #19 review (moved verbatim from `SleepQueueCard`, R11): a missing
     /// `store.status` is not one state, it's two — a fetch still in flight
@@ -192,12 +211,14 @@ struct StudyListCard: View {
     }
 
     /// The Waiting tab's rows (the Details section "What's waiting" until the Sleep redesign, 2026-10-16): the tab
-    /// names the list, so the section draws no label of its own. R-HS15: rows, no card (DR-37); the error line is a
+    /// names the list, so the section draws no label of its own. A card per source (owner 2026-11-23, DESIGN_RULES §9,
+    /// amends R-HS15's rows); the error line is a
     /// quiet meta line, not `danger` (DR-7 keeps `danger` for destructive actions). The video queue's row retired with
     /// Details: the Videos tab is that queue's one place (DR-38).
     var body: some View {
         SleepDetailsSection(title: "") {
             content
+                .onAppear { if expandedOrigins.isEmpty { expandedOrigins = initiallyOpen } }
             // G179 — the ticked Messages conversations Sleep has not read, as stacked pictures: on the Messages source
             // row when there is one (owner, 2026-10-16: one row, never a second line), else on a row of their own.
             MessagesWaitingRow(inline: rows.contains { $0.origin == MessagesWatcher.channel })
@@ -248,70 +269,98 @@ struct StudyListCard: View {
                     .padding(.horizontal, CicadaTheme.scaled(10))
                     .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
             } else {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                // Owner 2026-11-23 — a big card per source, and inside it a card per episode (`EpisodeCard`).
+                LazyVStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                     columnHeads
-                    ForEach(rows) { row in
-                        rowView(row)
-                        if expandedOrigins.contains(row.origin) {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(episodesForOrigin(row.origin, in: episodes)) { ep in
-                                    EpisodeRow(item: ep)
-                                }
-                            }
-                            // The mock's 45 pt indent, less the row's own 10.
-                            .padding(.leading, CicadaTheme.scaled(35))
-                        }
-                    }
+                    ForEach(rows) { row in sourceCard(row) }
                 }
             }
         }
     }
 
-    /// The two right-hand columns' widths, one place: a row, the heads and the list's last row (`SleepWaitingList`) share them.
+    /// One source as a card: its row on top, and when open its episodes as cards inside it, newest first.
+    private func sourceCard(_ row: StudyRow) -> some View {
+        let open = expandedOrigins.contains(row.origin)
+        return VStack(alignment: .leading, spacing: 0) {
+            rowView(row)
+            if open {
+                LazyVStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                    // A chat's sittings stand as one card (owner 2026-11-23); everything else is a card each.
+                    ForEach(ChatGroups.entries(episodesForOrigin(row.origin, in: episodes))) { entry in
+                        switch entry {
+                        case .chat(let group): ChatCard(group: group)
+                        case .episode(let ep): EpisodeCard(item: ep)
+                        }
+                    }
+                }
+                .padding(.horizontal, CicadaTheme.spacingSM)
+                .padding(.bottom, CicadaTheme.spacingSM)
+                .transition(.opacity)
+            }
+        }
+        .sourceCardChrome(lit: hoveredOrigin == row.origin || room?.hoveredOrigin == row.origin)
+    }
+
+    /// The age column's width, one place: a row, the head and the list's last row (`SleepWaitingList`) share it.
     static let ageColumn: CGFloat = 76
-    static let countColumn: CGFloat = 56
+    /// A source card's inner edge: its row, the column heads above the cards, and the list's last card share it.
+    static var cardInset: CGFloat { CicadaTheme.spacingMD }
 
     /// The right-hand block of a row: the age and the count are two fixed columns, so a name is never run into its age
     /// and the counts line up down the list (the head says "Oldest", so a row says "4d", never "just now old").
     private func rightBlock(_ row: StudyRow) -> some View {
-        HStack(spacing: CicadaTheme.spacingSM) {
+        HStack(spacing: CicadaTheme.spacingMD) {
+            trailing(row)
             Text(row.oldestAge ?? "")
                 .font(CicadaTheme.metaFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .lineLimit(1)
                 .frame(width: CicadaTheme.scaled(Self.ageColumn), alignment: .trailing)
-            trailing(row)
-                .frame(minWidth: CicadaTheme.scaled(Self.countColumn), alignment: .trailing)
         }
     }
 
-    /// ROR-118 round 2 - the two columns named once, over the first row, in the columns' own widths.
+    /// ROR-118 round 2 - the age column named once, over the first row, in its own width. The count left its column
+    /// for the mark's badge (owner 2026-11-23).
     private var columnHeads: some View {
         HStack(spacing: CicadaTheme.spacingSM) {
             Spacer(minLength: 0)
             Text(Copy.SleepV5.columnOldest)
                 .frame(width: CicadaTheme.scaled(Self.ageColumn), alignment: .trailing)
-            Text(Copy.SleepV5.columnItems)
-                .frame(minWidth: CicadaTheme.scaled(Self.countColumn), alignment: .trailing)
         }
         .font(CicadaTheme.metaFont)
         .foregroundStyle(CicadaTheme.textSecondary)
-        .padding(.horizontal, CicadaTheme.scaled(10))
+        .padding(.horizontal, Self.cardInset)
         .padding(.bottom, CicadaTheme.spacingXS)
         .accessibilityHidden(true)
     }
 
     /// One mark footprint down the list (ROR-118 round 2): an app's own icon, or the SF stand-in inside a quiet tile
     /// of the same size, so the column never mixes a glyph with an icon.
+    static var markSize: CGFloat { CicadaTheme.scaled(24) }
+
     @ViewBuilder
-    private func mark(_ origin: String) -> some View {
-        let size = CicadaTheme.scaled(22)
+    static func mark(_ origin: String, size: CGFloat = markSize) -> some View {
         if OriginMark.hasRealMark(origin) {
             OriginMark(origin: origin, size: size)
         } else {
             OriginMark(origin: origin, size: size * 0.64)
                 .frame(width: size, height: size)
                 .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(CicadaTheme.bgBadge))
+        }
+    }
+
+    /// The mark with what waits on it (owner 2026-11-23; §9): the rail's neutral numeral (`RailBadge`, never a colour —
+    /// DR-5), at the mark's top-trailing corner, knocked out of the card's `surface` by 2 pt.
+    static func badgedMark(_ origin: String, count: Int?) -> some View {
+        mark(origin).overlay(alignment: .topTrailing) { badge(count) }
+    }
+
+    @ViewBuilder
+    static func badge(_ count: Int?, knockout: Color = CicadaTheme.surface) -> some View {
+        if let count {
+            RailBadge(count: count, style: .corner, knockout: knockout)
+                .fixedSize()
+                .offset(x: CicadaTheme.scaled(9), y: -CicadaTheme.scaled(7))
         }
     }
 
@@ -325,12 +374,11 @@ struct StudyListCard: View {
                 }
             }
         } label: {
-            // R-HS15 — one 36 pt row (DR-34): the chevron, the source's real mark (DR-52), its
-            // name, the oldest age inline, and the trailing state.
+            // R-HS15 — one row (DR-34): the source's real mark (DR-52) wearing what waits as its badge, its name, the
+            // run's state, and the oldest age. No chevron (owner 2026-11-23): the card opens on a click anywhere.
             HStack(spacing: CicadaTheme.spacingSM) {
-                DisclosureChevron(isOpen: expandedOrigins.contains(row.origin))
-
-                mark(row.origin)
+                Self.badgedMark(row.origin, count: queueBadgeCount(queueRowState(row), row: row))
+                    .padding(.trailing, CicadaTheme.spacingXS)
 
                 Text(row.label)
                     .font(CicadaTheme.rowFont)
@@ -345,14 +393,15 @@ struct StudyListCard: View {
 
                 rightBlock(row)
             }
-            .padding(.horizontal, CicadaTheme.scaled(10))
-            .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine + 12))
+            .padding(.horizontal, Self.cardInset)
+            .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine + 16))
             .contentShape(Rectangle())
         }
         .buttonStyle(.cicadaPlain)
-        // The stronger of the two fills: `bgHover` was barely visible on this ground.
-        .rowHoverFill(hovering: false, selected: room?.hoveredOrigin == row.origin)
-        .onHover { inside in room?.hover(origin: row.origin, inside: inside) }
+        .onHover { inside in
+            if inside { hoveredOrigin = row.origin } else if hoveredOrigin == row.origin { hoveredOrigin = nil }
+            room?.hover(origin: row.origin, inside: inside)
+        }
         .help(chatsLine(row) ?? "")
         .accessibilityLabel([Self.rowAccessibilityLabel(row), chatsLine(row)].compactMap { $0 }.joined(separator: ", "))
     }
@@ -400,8 +449,9 @@ struct StudyListCard: View {
             Image(systemName: "checkmark")
                 .font(CicadaTheme.icon(.inline))
                 .foregroundStyle(CicadaTheme.textTertiary)
-        case .waiting(let count):
-            countText(UsageFormat.count(count))
+        case .waiting:
+            // The pile is the mark's badge (owner 2026-11-23); the row says nothing more while idle.
+            EmptyView()
         case .reading(let read, let total, let fill):
             countText("\(UsageFormat.count(read)) / \(UsageFormat.count(total))")
                 .background(alignment: .bottom) { microFill(fill) }
@@ -432,5 +482,18 @@ struct StudyListCard: View {
         .frame(height: 3)
         .padding(.bottom, -1)
         .accessibilityHidden(true)
+    }
+}
+
+/// A source card on the Sleep page (owner 2026-11-23): `surface` in a `radiusLarge` shape with a ring (DR-9, DR-12),
+/// one step below the episode cards it holds (`bgOption`), so a card inside a card still reads as two layers. `lit`
+/// (the pointer on it, or its spine's in the room) lifts the ring — depth is a ring, never a shadow or a fill (DR-9, DR-48).
+extension View {
+    func sourceCardChrome(lit: Bool) -> some View {
+        let shape = CicadaTheme.shape(CicadaTheme.radiusLarge)
+        return self
+            .background(shape.fill(CicadaTheme.surface))
+            .overlay(shape.strokeBorder(CicadaTheme.ring(lit ? .strong : .resting), lineWidth: 1))
+            .clipShape(shape)
     }
 }

@@ -697,7 +697,7 @@ def test_record_meta_holds_an_exclusive_file_lock_while_it_rewrites(workspace, m
     drop each other's entries (atomic rename buys atomicity, not merge safety).
     `flock` is per open-file-description, so a second `open()` — here standing
     in for the other process — must not be able to take it."""
-    import fcntl
+    from api.services import oslock
 
     real_write_meta = logo_service.write_meta
     observed: list[bool] = []
@@ -706,9 +706,9 @@ def test_record_meta_holds_an_exclusive_file_lock_while_it_rewrites(workspace, m
         lock_path = logo_service.logos_dir(bank) / logo_service.LOCK_FILENAME
         with open(lock_path, "a+") as other:
             try:
-                fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                oslock.flock(other.fileno(), oslock.LOCK_EX | oslock.LOCK_NB)
                 observed.append(False)
-                fcntl.flock(other.fileno(), fcntl.LOCK_UN)
+                oslock.flock(other.fileno(), oslock.LOCK_UN)
             except OSError:
                 observed.append(True)
         real_write_meta(bank, meta)

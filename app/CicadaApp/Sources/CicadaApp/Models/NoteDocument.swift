@@ -203,7 +203,7 @@ enum NoteAlignment {
     static func afterMarker(_ s: [Unicode.Scalar], _ at: Int) -> Int? {
         func gap(_ c: Unicode.Scalar) -> Bool { c == " " || c == "\t" || c == "\u{00A0}" }
         var j = at
-        if "•◦▪‣∙·*-–—☐☑☒✓✔".unicodeScalars.contains(s[j]) {
+        if "•◦▪‣∙·*-–\u{2014}☐☑☒✓✔".unicodeScalars.contains(s[j]) {
             j += 1
         } else {
             while j < s.count, s[j].value >= 48, s[j].value <= 57, j - at < 6 { j += 1 }
@@ -690,7 +690,7 @@ enum NoteHTML {
         private static func isSpace(_ c: UInt8) -> Bool { c == 32 || c == 9 || c == 10 || c == 13 || c == 12 }
 
         private static let named: [String: String] = [
-            "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{00A0}", "ndash": "–", "mdash": "—",
+            "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{00A0}", "ndash": "–", "mdash": "\u{2014}",
             "hellip": "…", "lsquo": "‘", "rsquo": "’", "ldquo": "“", "rdquo": "”", "bull": "•", "middot": "·",
         ]
 

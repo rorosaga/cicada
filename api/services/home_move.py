@@ -11,8 +11,10 @@ that evidence is written down before the step that depends on it:
 
 1. **The move, on the old home** (:func:`start_move`): ``handoff.json`` ``leaving`` first (fsynced) — from that
    instant every bank writer is refused here (``replica_guard.blocks``), the app's writes and the tool door answer
-   503 ``home_moving`` (a device's outbox and the hooks' spool keep them; they re-target to the new home by
-   themselves, since they carry the bank's id, not an address); a running Sleep is parked (cancelled at its next safe
+   503 ``home_moving`` (a device's outbox and the hooks' spool keep them; a queued session goes to the new home
+   by itself, since its entry names the bank's id as well as an address: a copy's follower sends an entry that names the
+   bank it follows wherever its home is now, and a computer that becomes the home drains its own into itself,
+   :func:`drain_own_spool`); a running Sleep is parked (cancelled at its next safe
    point; what it filed stays filed, the rest waits); writers already admitted are waited out (``write_admission``);
    what is still uncommitted here is carried in one commit of its own, with no author; then the signed record naming
    the target is committed **alone, as the last commit this home makes**, and ``handoff.json`` says ``left``.
@@ -65,6 +67,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
+
 HANDOFF = "handoff.json"
 PROMOTE = "promote.json"
 DEMOTE = "demote.json"
@@ -95,14 +99,16 @@ def peer_after_offline_s() -> float:
 PEER_TIMEOUT_S = 3.0
 #: ``/sync/keys`` pages one pull reads at most (5,000 keys a page): 8 days of a busy group's writes.
 KEYS_PAGES_MAX = 64
-#: A device counts as online when it reached the home this recently.
-ONLINE_WITHIN_S = 120.0
+#: A device that keeps a copy counts as online when it reached the home this recently. The one rule lives in
+#: ``device_status.is_connected`` (the Sleep page's two routes both ask it); this is its copy window, kept by name.
+from api.services.device_status import COPY_ONLINE_WITHIN_S as ONLINE_WITHIN_S  # noqa: E402
 #: A move's refusal stays on the Sleep page this long.
 REFUSAL_SHOWN_S = 300.0
 #: A home that recorded a move whose target has not taken over after this long may take its memory back.
 TAKE_BACK_AFTER_S = 60.0
 
 MOVING_TEXT = ("Your memory is moving to {to}. Changes wait a moment and go there; reading works as before.")
+BRINGING_TEXT = ("Your memory is going into {to}'s. Changes wait a moment and then go there; reading works as before.")
 MOVED_TEXT = ("Your memory moved to {to}. This computer now follows it; changes go there.")
 SUPERSEDED_TEXT = ("{to} took over your memory while this computer was away. This computer now follows it; what "
                    "was changed here meanwhile is set aside and offered to it.")
@@ -190,8 +196,32 @@ CLOSED_ROLES = frozenset({"leaving", "sealed", "left", "superseding", "supersede
 
 
 def writes_closed() -> bool:
-    """Is this computer closed to new writes because its home is moving or moved away? (The doors' question.)"""
-    return handoff() is not None
+    """Is this computer closed to new writes because its home is moving or moved away, or is taking in a second
+    home's memory (`bring_in_apply`'s window)? (The doors' question.)"""
+    return handoff() is not None or _merging()
+
+
+def _merging() -> bool:
+    from api.services import bring_in_apply
+
+    return bring_in_apply.doors_closed()
+
+
+def sleep_closed() -> bool:
+    """Does this computer start no Sleep run? Its home is moving or moved, or a bring-in is open (its joins
+    included)."""
+    from api.services import bring_in_apply
+
+    return writes_closed() or bring_in_apply.sleep_held()
+
+
+def closed_code() -> str:
+    """The wire code of a closed door: ``home_merging`` while a bring-in holds the bank, else ``home_moving``."""
+    state = handoff()
+    if state is None:
+        return "home_merging" if _merging() else "home_moving"
+    # A second home being brought into another (`bring_in_source`): sealed with the move's states, its own code.
+    return "home_merging" if state.get("kind") == "bring_in" else "home_moving"
 
 
 def writes_sealed() -> bool:
@@ -202,9 +232,15 @@ def writes_sealed() -> bool:
 
 
 def closed_text() -> str:
+    from api.services import bring_in_apply
+
+    if handoff() is None and bring_in_apply.window() is not None:
+        return bring_in_apply.closed_text()
     state = handoff() or {}
     to = ((state.get("to") or {}).get("name")) or "another computer"
     phase = state.get("phase")
+    if state.get("kind") == "bring_in":
+        return BRINGING_TEXT.format(to=to)
     if phase in ("superseding", "superseded"):
         return SUPERSEDED_TEXT.format(to=to)
     return (MOVED_TEXT if phase == "left" else MOVING_TEXT).format(to=to)
@@ -251,8 +287,9 @@ def ensure_own_identity() -> str | None:
 
 
 def own_door() -> dict | None:
-    """Where this computer's home-network door answers (ruling 51f): ``{port, key, lan, tailnet}``, or ``{}`` when no
-    door is open here (an empty one clears what the registry held). Never logged."""
+    """Where this computer's home-network door answers (ruling 51f): ``{port, key, lan, tailnet}`` and, when Cicada's
+    own tailnet node forwards it, ``node`` (the node's tailnet name, ruling 51g g2); ``{}`` when no door is open here
+    (an empty one clears what the registry held). Never logged."""
     import sys as _sys
 
     mod = _sys.modules.get("api.services.sync_door")
@@ -262,7 +299,7 @@ def own_door() -> dict | None:
         got = mod.own_routes()
     except Exception:  # noqa: BLE001
         return {}
-    return {k: got[k] for k in ("port", "key", "lan", "tailnet")} if got else {}
+    return {k: got[k] for k in ("port", "key", "lan", "tailnet", "node") if k in got} if got else {}
 
 
 def own_address() -> str | None:
@@ -704,7 +741,7 @@ def carry_uncommitted(memory_path: Path) -> int:
     current: dict[str, bytes | None] = {}
     for rel in sorted(wanted):
         try:
-            current[rel] = (memory_path / rel).read_bytes() if (memory_path / rel).is_file() else None
+            current[rel] = private_store.read_bytes(memory_path / rel) if (memory_path / rel).is_file() else None
         except OSError:
             current[rel] = None
     if not current:
@@ -736,7 +773,9 @@ def _untracked(memory_path: Path) -> list[str]:
                              capture_output=True, timeout=60).stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return []
-    return [p for p in out.split("\0") if p]
+    # A folder with its own git repository is listed as one path ending in "/" (another bank kept under this one's
+    # root, a copy of the home): it is not this bank's file.
+    return [p for p in out.split("\0") if p and not p.endswith("/")]
 
 
 def _close(memory_path: Path, phase: str, to: dict, term_: int, **extra) -> None:
@@ -785,9 +824,6 @@ def _move(memory_path: Path, to: dict, me: str, bank_id: str | None) -> None:
             raise
         sha = _head(memory_path)    # the record landed before the error: closed for good, go on handing off
         carried = 0
-    # Phase 3b: the relay group moves with the history — the membership names the target, and the group record (who
-    # joined when) goes to the target alone, sealed to it (``Home.hand_off``). Nothing when no relay runs.
-    _relay_hand_off(to)
     # 3. The record is the last commit this home made: it says so, and waits for the target to take it up.
     _close(memory_path, "left", to, new_term, recordSha=sha, closedFor=round(time.monotonic() - t_closed, 3))
     _step(phase="left", recordSha=sha, carried=carried, recordAt=time.time())
@@ -834,6 +870,13 @@ def _wait_and_demote(memory_path: Path, to: dict, new_term: int) -> None:
         status, peer = _ask_row(to, "/sync/peer", _own_token())
         if status == 200 and isinstance(peer, dict) and peer.get("role") == "home" \
                 and int(peer.get("term") or 0) >= new_term:
+            # Phase 3b: the relay group moves with the history — the membership names the target, and the group record
+            # (who joined when) goes to the target alone, sealed to it (``Home.hand_off``). Nothing when no relay runs.
+            # Only now: the target pulls the record from this computer over the relay, and while this computer is
+            # still the group's home that pull is answered. Handed off before, the target took the group first and
+            # then asked "the home" — itself — for the record, so the move stalled for as long as the machine was
+            # busy (dev CI 5 Dec, `test_the_home_moves_over_the_relay`, 1 in 4 under load).
+            _relay_hand_off(to)
             _step(phase="demoting", homeAt=time.time())
             demote(memory_path, to, new_term)
             return
@@ -1199,28 +1242,71 @@ def at_start(memory_path: Path) -> None:
     admitted_log.prune(memory_path)
     from api.services import runtime_layout
 
-    if (runtime_layout.cicada_home() / "spool" / "tx").is_dir():
+    home = runtime_layout.cicada_home()
+    if (home / "spool" / "tx").is_dir() or _spool_holds_sessions(home):
         threading.Thread(target=_flush_own_outbox, name="cicada-home-own-outbox", daemon=True).start()
+
+
+def _spool_holds_sessions(home: Path) -> bool:
+    """The hooks' spool holds a session or a turn post (never a read of a body)."""
+    from api.hooks import hook_client
+
+    try:
+        spool = hook_client.spool_module()
+        return any((spool._read(p) or {}).get("route") in {"/capture/session", "/capture/turn"}   # noqa: SLF001
+                   for p in spool.entries(home))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _own_env() -> tuple[str, dict]:
+    """``(this backend's loopback address, the environment that makes ``replica.request`` send to it)``: the same
+    device token and the same transport a copy sends to its home with, aimed at this computer's own door."""
+    from api.services import runtime_layout
+
+    base = runtime_layout.local_backend_url()
+    return base, {"CICADA_REPLICA_OF": base, "CICADA_HOME": str(runtime_layout.cicada_home())}
+
+
+def drain_own_spool(environ: dict | None = None) -> None:
+    """A computer that just became the home (a hand-off or a take-over) may hold sessions the hooks queued while it was
+    a copy, for the home it had: they follow the bank, not the address. The `/capture/session` and `/capture/turn`
+    entries naming this computer's own bank (and none that name another) are sent to its own backend, through the
+    follower's own sender (``replica._flush_hook_spool``), each landing once and then removed; with no device token
+    of its own nothing is sent and the entries wait."""
+    from api.services import bank_registry, replica, runtime_layout
+
+    base, env = _own_env() if environ is None else (environ["CICADA_REPLICA_OF"], environ)
+    if not runtime_layout.replica_token(env):
+        return
+    bank_id = bank_registry._active_record(Path(_settings().memory_root))[2]   # noqa: SLF001
+    if not bank_id:
+        return
+    replica._flush_hook_spool(base=base, banks=(bank_id,), environ=env)   # noqa: SLF001
 
 
 def _flush_own_outbox() -> None:
     """A computer that just became the home may still hold writes it queued while it was a copy (its home was closed
     to move them): they are applied here now, in order, through this computer's own doors, each keyed once — sent with
-    its own device token to its own loopback backend, as a copy sends to its home."""
+    its own device token to its own loopback backend, as a copy sends to its home. The sessions its hooks queued go
+    the same way (:func:`drain_own_spool`)."""
     import urllib.request
 
     from api.services import replica, runtime_layout, tx_outbox
 
-    if not tx_outbox.entries():
-        return
-    base = runtime_layout.local_backend_url()
+    base, env = _own_env()
     for _ in range(60):                      # the backend is starting: wait until it answers
         try:
             with urllib.request.urlopen(f"{base}/healthz", timeout=2):
                 break
         except Exception:  # noqa: BLE001
             time.sleep(0.5)
-    env = {"CICADA_REPLICA_OF": base, "CICADA_HOME": str(runtime_layout.cicada_home())}
+    try:
+        drain_own_spool(env)
+    except Exception as exc:  # noqa: BLE001 — tried again at the next start
+        logger.info(f"home move: own capture spool drain skipped ({type(exc).__name__})")
+    if not tx_outbox.entries():
+        return
 
     def here(entry):
         try:
@@ -1483,7 +1569,49 @@ def announce_body(memory_path: Path, seq: int | None) -> dict:
     # Phase 3b: the commit the copy is at, so the home can coalesce a lagging device's deltas from there.
     return {"signKey": device_key.public_jwk(create=True), "address": own_address() or "", "door": own_door() or {},
             "bankId": pin.id if pin is not None else None, "seq": seq,
-            "head": sync_service.git_head(Path(memory_path)) or None}
+            "head": sync_service.git_head(Path(memory_path)) or None, "build": _own_build(), "setup": _own_setup(),
+            "keys": _own_keys(), "jobs": _own_jobs()}
+
+
+def _own_jobs() -> dict | None:
+    """G252: which jobs this copy's person lets agents run here (``device_jobs``), so the home can ask it."""
+    try:
+        from api.services.device_jobs import remote
+
+        return remote.allows_part()
+    except Exception:  # noqa: BLE001 — a switch is never worth a missed announcement
+        return None
+
+
+def _own_build() -> dict | None:
+    """2026-11-30: the Cicada this copy runs, for the main machine's Devices row (``device_builds``)."""
+    from api.services import build_info
+
+    try:
+        return build_info.report()
+    except Exception:  # noqa: BLE001 — a version is never worth a missed announcement
+        return None
+
+
+def _own_setup() -> dict | None:
+    """2026-11-30: what is set up on this copy (``device_setup``), from its cache, for its Devices detail."""
+    try:
+        from api.config import get_settings
+        from api.services import device_setup
+
+        return device_setup.announce_part(get_settings())
+    except Exception:  # noqa: BLE001 — nor is a list of sign-ins
+        return None
+
+
+def _own_keys() -> dict | None:
+    """2026-11-30: this copy's API keys as hints and salted fingerprints (``device_keys``), never a key."""
+    try:
+        from api.services import device_keys
+
+        return device_keys.announce_part()
+    except Exception:  # noqa: BLE001 — nor are key hints
+        return None
 
 
 # --- the old home comes back -------------------------------------------------------------------------------------------
@@ -1513,6 +1641,9 @@ def _peer_loop(memory_path: Path) -> None:
         try:
             if role(memory_path) == "home":
                 check_peers(memory_path)
+                from api.services import bring_in_remote
+
+                bring_in_remote.retry_pending(memory_path)
         except Exception as exc:  # noqa: BLE001
             logger.info(f"home move: peer check skipped ({type(exc).__name__})")
         _PEER_STOP.wait(PEER_EVERY_S)
@@ -1711,9 +1842,9 @@ def _offers(memory_path: Path, theirs, fork: str, old: str, head_ref: str, *, wa
                 continue
             calls += 1
     fields = [f for f in _git_read(memory_path, "diff", "--name-status", "-z", "--no-renames", fork, old,
-                                   "--", "episodes/").split("\0") if f]
+                                   "--", private_store.REL_PREFIX).split("\0") if f]
     paths = [p for status, p in zip(fields[0::2], fields[1::2])
-             if not status.startswith("D") and p.startswith("episodes/ep_") and p.endswith(".md")]
+             if not status.startswith("D") and private_store.is_rel(p, "ep_")]
     blobs = git_service._blobs_at(memory_path, old, paths) if paths else {}   # noqa: SLF001
     me = my_device_id()
     episodes = 0
@@ -1734,11 +1865,12 @@ def _offers(memory_path: Path, theirs, fork: str, old: str, head_ref: str, *, wa
 
 # --- the Sleep page ------------------------------------------------------------------------------------------------------
 
-def overview(memory_path: Path) -> dict:
-    """``GET /sync/home``: the device that runs consolidation (the home) with its state, every other device with
-    whether it is online and how far behind its copy is, and what a move or a take-over would say. One computer that
-    shares nothing gets ``{"shared": false}`` and the Sleep page shows nothing new."""
-    from api.services import demo_guard, device_status, replica, sync_log
+def group(memory_path: Path, now: datetime | None = None) -> dict:
+    """The facts of the group as this computer knows them, asked once by ``GET /sync/home`` (:func:`overview`) and by
+    ``GET /devices/status`` (``device_status.snapshot``) so the two routes never compute them two ways: the role, the
+    home's id, its seq, the registry rows and the pin. One computer that shares nothing (or a demo bank) is
+    ``{"shared": False, "role": ...}``."""
+    from api.services import demo_guard, replica, sync_log
 
     me_role = role(memory_path)
     if me_role == "local" or demo_guard.is_demo(memory_path):
@@ -1747,7 +1879,6 @@ def overview(memory_path: Path) -> dict:
     rec = record(memory_path)
     me = my_device_id() if me_role != "home" else ensure_own_identity()
     rows = registry(memory_path)
-    now = datetime.now(timezone.utc)
     if me_role == "replica":
         state = replica.state()
         home_seq = state.get("homeSeq") if isinstance(state.get("homeSeq"), int) else state.get("seq")
@@ -1759,19 +1890,46 @@ def overview(memory_path: Path) -> dict:
         home_id = (rec.to if me_role in CLOSED_ROLES and rec is not None and rec.to != me else me)
         home_online = me_role == "home"
         home_sleep = None
+    return {"shared": True, "role": me_role, "pin": pin, "rec": rec, "me": me, "rows": rows, "home_seq": home_seq,
+            "home_id": home_id, "home_online": home_online, "home_sleep": home_sleep,
+            "now": now or datetime.now(timezone.utc)}
+
+
+def copy_facts(r: dict, pin, home_seq) -> tuple[bool, int | None]:
+    """Does this registry row keep a copy of THIS memory, and how many changes behind the home is it (``None`` when
+    unknown or not a copy)."""
+    keeps = bool(r.get("copy_bank_id")) and (pin is None or r.get("copy_bank_id") == pin.id)
+    behind = None
+    if keeps and isinstance(home_seq, int) and isinstance(r.get("copy_seq"), int):
+        behind = max(0, home_seq - r["copy_seq"])
+    return keeps, behind
+
+
+def overview(memory_path: Path, now: datetime | None = None) -> dict:
+    """``GET /sync/home``: the device that runs consolidation (the home) with its state, every other device with
+    whether it is online and how far behind its copy is, and what a move or a take-over would say. One computer that
+    shares nothing gets ``{"shared": false}`` and the Sleep page shows nothing new. A device's ``online`` is
+    ``device_status.is_connected`` — the same answer ``GET /devices/status`` gives for it."""
+    from api.services import agent_seen, device_status, replica
+
+    g = group(memory_path, now)
+    if not g["shared"]:
+        return g
+    me_role, pin, rec, me, rows = g["role"], g["pin"], g["rec"], g["me"], g["rows"]
+    home_seq, home_id, home_online, home_sleep, now = (g["home_seq"], g["home_id"], g["home_online"],
+                                                      g["home_sleep"], g["now"])
     home_row = row(rows, home_id) or {}
+    sightings = agent_seen.devices()
     devices = []
     for r in rows:
         if r.get("revoked_at") or r.get("kind") not in (None, "full") or r.get("id") == home_id:
             continue
         if r.get("copy_bank_id") and pin is not None and r.get("copy_bank_id") != pin.id:
             continue
-        keeps = bool(r.get("copy_bank_id"))
-        seen = _parse(r.get("copy_at")) or _parse(r.get("last_used_at"))
-        online = bool(seen and (now - seen).total_seconds() <= ONLINE_WITHIN_S)
-        behind = None
-        if keeps and isinstance(home_seq, int) and isinstance(r.get("copy_seq"), int):
-            behind = max(0, home_seq - r["copy_seq"])
+        keeps, behind = copy_facts(r, pin, home_seq)
+        seen = device_status.last_seen(r.get("copy_at"), r.get("last_used_at"),
+                                       (sightings.get(r.get("id")) or {}).get("lastSeen"))
+        online = device_status.is_connected(seen, keeps, now)
         if r.get("id") == me and me_role == "replica":
             state = replica.state()
             behind, online = state.get("behind"), True

@@ -62,6 +62,7 @@ from api.services.claims import (
     write_claims,
 )
 from api.services.id_utils import sanitize_id
+from api.services import private_store
 
 KIND = "paper"
 ORIGIN = folder_source.ORIGIN
@@ -87,7 +88,7 @@ DOI_URL_RE = re.compile(rf"https?://(?:dx\.)?doi\.org/{_DOI}", re.IGNORECASE)
 DOI_TAG_RE = re.compile(rf"\bdoi:\s?{_DOI}", re.IGNORECASE)
 BULLET_RE = re.compile(
     r"^[ \t]*[-*+][ \t]+\[(?P<title>[^\]\n]+)\]\((?P<url>[^)\s]+)\)[ \t]*"
-    r"(?:(?:—|–|--|-|:)[ \t]*(?P<note>\S.*?))?[ \t]*$")
+    r"(?:(?:\u2014|–|--|-|:)[ \t]*(?P<note>\S.*?))?[ \t]*$")
 H2_RE = re.compile(r"^##[ \t]+(?P<h>.+?)[ \t]*#*[ \t]*$")
 FENCE_RE = re.compile(r"^[ \t]*(`{3}|~{3})")
 # arXiv mints DOIs of the form 10.48550/arXiv.<id>; those ARE the arXiv paper.
@@ -394,7 +395,7 @@ def ensure_page(memory_path: Path, key: PaperKey, *, title: str | None, section:
     }
     path = page_path(memory_path, entity_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    markdown_parser.write(path, fm, f"## Summary\nSaved paper — {name}.")
+    markdown_parser.write(path, fm, f"## Summary\nSaved paper: {name}.")
     index_aliases(idx, key, entity_id, title=name, episode_id=episode_id)
     return entity_id, True, True, True
 
@@ -784,7 +785,7 @@ def reparse_folder(memory_path: Path, folder: dict, *, tombstoned: dict[str, str
 
 
 def _reparse_folder_locked(memory_path: Path, folder: dict, *, tombstoned: dict[str, str] | None) -> dict:
-    index, _ = episode_staging.scan(memory_path / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(memory_path))
     mine = {sid: e for sid, e in index.items() if e.fm.get("folder_id") == folder["id"]}
     touched = {sid: e.id for sid, e in mine.items() if not e.fm.get("source_deleted_at")}
     renamed_to = {str(prev): sid for sid in touched

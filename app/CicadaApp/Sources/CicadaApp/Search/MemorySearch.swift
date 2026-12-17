@@ -94,18 +94,27 @@ struct MemorySearchHit: Decodable, Equatable, Sendable {
 /// `building | unavailable` means claims and conversations are empty on
 /// purpose, and the palette hides those groups rather than showing them empty.
 struct MemorySearchResponse: Decodable, Equatable, Sendable {
+    /// G259 — the one hit the server says answers the query (a saved thing the person asked for): its kind and id.
+    struct Top: Decodable, Equatable, Sendable {
+        let kind: String
+        let id: String
+    }
+
     let results: [MemorySearchHit]
     let totals: [String: Int]
     let mode: String
     let indexState: String
+    let top: Top?
 
-    enum CodingKeys: String, CodingKey { case results, totals, mode, indexState }
+    enum CodingKeys: String, CodingKey { case results, totals, mode, indexState, top }
 
-    init(results: [MemorySearchHit] = [], totals: [String: Int] = [:], mode: String = "prefix", indexState: String = "ready") {
+    init(results: [MemorySearchHit] = [], totals: [String: Int] = [:], mode: String = "prefix", indexState: String = "ready",
+         top: Top? = nil) {
         self.results = results
         self.totals = totals
         self.mode = mode
         self.indexState = indexState
+        self.top = top
     }
 
     init(from decoder: Decoder) throws {
@@ -114,6 +123,7 @@ struct MemorySearchResponse: Decodable, Equatable, Sendable {
         totals = (try? c.decodeIfPresent([String: Int].self, forKey: .totals)) ?? [:]
         mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "hybrid"
         indexState = try c.decodeIfPresent(String.self, forKey: .indexState) ?? "ready"
+        top = try? c.decodeIfPresent(Top.self, forKey: .top)
     }
 }
 

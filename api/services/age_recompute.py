@@ -37,6 +37,7 @@ from typing import Callable
 from loguru import logger
 
 from api.models.schemas import DecayClass
+from api.services import claim_watermarks
 from api.services import (
     claims, decay_policy, decay_tuning, episode_time, git_service, markdown_parser, page_lock, write_admission,
 )
@@ -126,10 +127,12 @@ def _age_bucket(said: date, today: date) -> str:
     return AGE_BUCKETS[-1][0]
 
 
-def _recompute_claims(body: str, subject_about, multiplier: float, untimed, result: Survey) -> str:
-    """The page body with its open claims charged their proven silence; only changed fence lines rewritten."""
+def _recompute_claims(body: str, subject_about, multiplier: float, untimed, result: Survey, *,
+                      per_claim: Callable[[Claim], float] | None = None, watermarks: dict | None = None) -> str:
+    """The page body with its open claims charged their proven silence; only changed fence lines rewritten.
+    ``per_claim`` (ROR-129): each fact's own multiplier — its class, else its page's — instead of the page's alone."""
     match = claims._CLAIMS_BLOCK_RE.search(body or "")
-    if match is None or multiplier <= 0:
+    if match is None or (multiplier <= 0 and per_claim is None):
         return body
     payload = match.group("payload")
     if not payload.strip() or payload.strip() == "[]":
@@ -137,8 +140,6 @@ def _recompute_claims(body: str, subject_about, multiplier: float, untimed, resu
     if not claims.is_jsonl_payload(payload):
         result.claims_skipped_legacy_fence += 1   # `migrate_claims_jsonl` converts it; never re-rendered here
         return body
-    from api.services.claim_reconciler import _said, _said_refs
-
     lines = payload.split("\n")
     changed = False
     for i, line in enumerate(lines):
@@ -146,34 +147,47 @@ def _recompute_claims(body: str, subject_about, multiplier: float, untimed, resu
             continue
         try:
             raw = json.loads(line)
+            claim_watermarks.apply_raw(watermarks, raw)   # a date a decay pass kept off the page (`claim_watermarks`)
             claim = Claim.from_dict(raw)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, AttributeError):
             continue   # an unreadable line is kept byte for byte
         if not isinstance(raw, dict) or not open_(claim) or is_event(claim):
             continue
-        said, learned = _day(_said(claim, untimed)), _day(claim.recorded_at)
-        if said is None or learned is None or learned <= said:
+        mult = per_claim(claim) if per_claim is not None else multiplier
+        if not charge_proven(raw, claim, subject_about, mult, untimed):
             continue
-        rate = claim_rate(claim, subject_about, multiplier, untimed=untimed)
-        new_conf = decay_policy.charge(
-            claim.confidence, rate, decay_policy.Silence((learned - said).days, 0, learned),
-            nudge_threshold=NUDGE_THRESHOLD,
-            conversations=decay_policy.conversations(_said_refs(claim), untimed=untimed))
-        if new_conf >= claim.confidence:
-            continue
-        raw["confidence"] = new_conf
-        if new_conf < NUDGE_THRESHOLD and decay_policy.heard_late(said, learned) and not raw.get("faded_by_age"):
-            raw["faded_by_age"] = learned.isoformat()   # its age took it below the line: Sleep never asks
-        # The gap is charged: the next pass measures from no earlier than the day it was read.
-        watermark = max([d for d in (_day(claim.decayed_through), learned) if d is not None])
-        raw["decayed_through"] = watermark.isoformat()
         lines[i] = claims._jsonl_line(raw)
         changed = True
         result.claims_lowered += 1
-        result.claims_below_nudge += new_conf < NUDGE_THRESHOLD
+        result.claims_below_nudge += raw["confidence"] < NUDGE_THRESHOLD
     if not changed:
         return body
     return body[:match.start("payload")] + "\n".join(lines) + body[match.end("payload"):]
+
+
+def charge_proven(raw: dict, claim: Claim, subject_about, mult: float, untimed) -> bool:
+    """Charge one open fact the silence its conversations prove (latest dated conversation -> the day Cicada read it)
+    at ``mult``, in ``raw`` (its fence line's dict): confidence lowered, ``faded_by_age`` when that takes it under the
+    question line (so Sleep never asks), the watermark no earlier than the read day. ``True`` when it was lowered."""
+    from api.services.claim_reconciler import _said, _said_refs
+
+    said, learned = _day(_said(claim, untimed)), _day(claim.recorded_at)
+    if said is None or learned is None or learned <= said or mult <= 0:
+        return False
+    rate = claim_rate(claim, subject_about, mult, untimed=untimed)
+    new_conf = decay_policy.charge(
+        claim.confidence, rate, decay_policy.Silence((learned - said).days, 0, learned),
+        nudge_threshold=NUDGE_THRESHOLD,
+        conversations=decay_policy.conversations(_said_refs(claim), untimed=untimed))
+    if new_conf >= claim.confidence:
+        return False
+    raw["confidence"] = new_conf
+    if new_conf < NUDGE_THRESHOLD and decay_policy.heard_late(said, learned) and not raw.get("faded_by_age"):
+        raw["faded_by_age"] = learned.isoformat()   # its age took it below the line: Sleep never asks
+    # The gap is charged: the next pass measures from no earlier than the day it was read.
+    watermark = max([d for d in (_day(claim.decayed_through), learned) if d is not None])
+    raw["decayed_through"] = watermark.isoformat()
+    return True
 
 
 def survey(memory_path, *, today: date | None = None, settings=None) -> Survey:
@@ -189,6 +203,7 @@ def survey(memory_path, *, today: date | None = None, settings=None) -> Survey:
             dirty = frozenset()
     added = added_days(memory_path)
     untimed = episode_time.untimed_ids(memory_path)
+    watermarks = claim_watermarks.load(memory_path)
     tuning = decay_tuning.load(memory_path)
     alpha, floor = decay_policy.spacing_params(settings)
     subject = decay_policy.subject_lookup(memory_path, tuning=tuning)
@@ -266,7 +281,10 @@ def survey(memory_path, *, today: date | None = None, settings=None) -> Survey:
                     result.floored_repeats += unfloored < new_conf
 
         about = subject(path.stem)
-        new_body = _recompute_claims(body, about, decay_policy.claim_multiplier(about.decay_class), untimed, result)
+        new_body = _recompute_claims(
+            body, about, decay_policy.claim_multiplier(about.decay_class), untimed, result,
+            per_claim=lambda c, _a=about: decay_policy.fact_multiplier(c.decay_class, c.class_by, _a.decay_class, _a.entity_type),
+            watermarks=watermarks)
         if new_body != body and "learned_on" not in new_fm:
             # The page's claims were charged: mark it so a second run never charges them again.
             new_fm["learned_on"] = max(said, added.get(path.name, said)).isoformat()

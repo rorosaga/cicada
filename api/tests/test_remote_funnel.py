@@ -11,7 +11,6 @@ import json
 import re
 import shlex
 import socket
-import stat
 import subprocess
 import sys
 import tempfile
@@ -26,9 +25,10 @@ from api.remote import app as remote_app
 from api.remote import reach, store
 from api.remote.runtime import RemoteRuntime
 from api.routers import remote as remote_router
+from api.tests import _stubs
 
 HOST = "mac.example.ts.net"
-FAKE = r'''#!{python}
+FAKE = r'''
 import json, sys, time
 from pathlib import Path
 here = Path(__file__).parent
@@ -47,8 +47,10 @@ def flag(name):
 
 if args == ["status", "--json"]:
     backend = state.get("backend", "Running")
-    print(json.dumps({{"BackendState": backend, "Version": state.get("version", "1.104.4-tabc"),
-                      "Self": {{"DNSName": host + "."}}}}))
+    me = {{"DNSName": host + "."}}
+    if "caps" in state:
+        me["CapMap"] = {{c: None for c in state["caps"]}}
+    print(json.dumps({{"BackendState": backend, "Version": state.get("version", "1.104.4-tabc"), "Self": me}}))
     sys.exit(0 if backend == "Running" else 1)
 if args == ["funnel", "status", "--json"]:
     if state.get("read_hang"):
@@ -114,9 +116,7 @@ def merged(*configs):
 class Stub:
     def __init__(self, folder: Path):
         self.folder = folder
-        self.binary = folder / "tailscale"
-        self.binary.write_text(FAKE.format(python=sys.executable))
-        self.binary.chmod(self.binary.stat().st_mode | stat.S_IXUSR)
+        self.binary = _stubs.program(folder / "tailscale", FAKE.replace("{{", "{").replace("}}", "}"))
         self.set()
         self.kw = dict(which=lambda name: str(self.binary) if name == "tailscale" else None,
                        exists=lambda path: False)
@@ -301,6 +301,19 @@ def test_the_command_to_copy_follows_the_same_rule_as_the_click(stub, serve, exp
     assert reach.detect(8765, **stub.kw).funnel_copy == expected
 
 
+@pytest.mark.parametrize("serve, public", [
+    ({}, False),
+    (web(8443, 8000), True),           # the tailnet-only reach from the phone already holds this name's certificate
+    (web(10000, 3000, funnel=True), True),
+])
+def test_the_certificate_warning_is_said_only_when_turning_on_would_publish_the_name(stub, serve, public):
+    stub.set(serve=serve)
+    state = reach.funnel_state(8765, **stub.kw)
+    assert state.step == "off" and state.name_public is public
+    assert state.message == (None if public else reach.CERT_LOG_WORDS)
+    assert reach.funnel_wire(state)["namePublic"] is public
+
+
 @pytest.mark.parametrize("words", [reach.FUNNEL_COPY_UNKNOWN, reach.FUNNEL_COPY_TAKEN, reach.FUNNEL_COPY_PORT])
 def test_words_in_the_command_field_are_harmless_if_pasted(words):
     """An older app shows the field in a box to copy. A shell comment, or in an interactive zsh `command not found: #`;
@@ -385,12 +398,11 @@ def test_no_test_can_reach_a_tailscale_it_did_not_make(tmp_path, monkeypatch):
     config.get_settings.cache_clear()
     monkeypatch.setattr(remote_router, "LISTENER", _FakeListener())
     with tempfile.TemporaryDirectory() as outside:
-        binary = Path(outside) / "tailscale"
         log = Path(outside) / "argv.log"
-        binary.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n')
-        binary.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{outside}:{__import__('os').environ['PATH']}")
-        assert reach.find_tool("tailscale") == str(binary)
+        binary = _stubs.program(Path(outside) / "tailscale", "import sys\nfrom pathlib import Path\n"
+                                "Path(__file__).with_name('argv.log').open('a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+        monkeypatch.setenv("PATH", f"{outside}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
+        assert _stubs.same(reach.find_tool("tailscale"), binary)
         client = TestClient(main.app)
         assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
         got = client.put("/remote/settings", json={"enabled": False}).json()
@@ -481,6 +493,57 @@ def test_first_run_waiting_on_the_tailnet_is_bounded_and_gives_the_link(stub, mo
     _, out = click_on(stub)
     assert out["ok"] is False and "isn't on for your tailnet yet" in out["message"]
     assert out["fixUrl"] == "https://login.tailscale.com/f/funnel?node=abc" and stub.serve == {}
+
+
+PORTS_CAP = "https://tailscale.com/cap/funnel-ports?ports=443,8443,10000"
+
+
+@pytest.mark.parametrize("caps, allowed", [
+    (None, None),                                   # a client that reports no capabilities: not known
+    (["https", "funnel", PORTS_CAP], True),         # what an allowed node reports (read from a real 1.104 client)
+    (["https", "funnel"], True),                    # no port list: the CLI's own check decides the port
+    (["https", PORTS_CAP], False),                  # HTTPS on, Funnel not in the policy
+    (["funnel", PORTS_CAP], False),                 # Funnel in the policy, HTTPS certificates off
+    (["https", "funnel", "https://tailscale.com/cap/funnel-ports?ports=8443"], False),  # not on the port it would use
+    (["https", "funnel", "https://tailscale.com/cap/funnel-ports?ports=400-500"], True),  # a range holds 443
+])
+def test_whether_funnel_is_allowed_is_read_from_the_nodes_own_capabilities(stub, caps, allowed):
+    stub.set(**({} if caps is None else {"caps": caps}))
+    state = reach.funnel_state(8765, **stub.kw)
+    assert state.step == "off" and state.allowed is allowed
+    assert reach.funnel_wire(state)["allowed"] is allowed
+    assert stub.changes() == []
+
+
+def test_an_open_address_is_allowed_whatever_the_caps_say(stub):
+    stub.set(caps=[], serve=web(443, 8765, funnel=True))
+    assert reach.funnel_state(8765, **stub.kw).allowed is True
+
+
+def test_not_yet_allowed_the_click_returns_tailscales_link_without_waiting_it_out(stub, monkeypatch):
+    """The CLI prints the approve link at once, then waits for the approval: the click hands the link back early."""
+    monkeypatch.setattr(reach, "FUNNEL_TIMEOUT", 30.0)
+    monkeypatch.setattr(reach, "FUNNEL_APPROVE_TIMEOUT", 0.5)
+    stub.set(mode="wait", caps=["https", PORTS_CAP])
+    shown, out = click_on(stub)
+    assert shown.allowed is False
+    assert out["ok"] is False and out["fixUrl"] == "https://login.tailscale.com/f/funnel?node=abc"
+    assert out["state"].step == "off" and stub.serve == {}
+
+
+def test_an_allowed_node_keeps_the_full_wait(stub, monkeypatch):
+    seen = []
+    real = subprocess.run
+    monkeypatch.setattr(reach, "FUNNEL_APPROVE_TIMEOUT", 0.01)
+
+    def run(argv, **kw):
+        if argv[1:2] == ["funnel"] and "--bg" in argv:
+            seen.append(kw["timeout"])
+        return real(argv, **kw)
+    stub.set(caps=["https", "funnel", PORTS_CAP])
+    shown = reach.funnel_state(8765, **stub.kw)
+    out = reach.run_funnel("on", 8765, shown=shown.command, listener_up=True, run=run, **stub.kw)
+    assert out["ok"] is True and seen == [reach.FUNNEL_TIMEOUT]
 
 
 @pytest.mark.parametrize("host", ["console.tailscale.com", "login.tailscale.com"])
@@ -597,12 +660,27 @@ class _FakeListener:
         self.up = False
 
 
+def _free_port() -> int:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
 @pytest.fixture
-def route(tmp_path, monkeypatch, stub):
+def port():
+    """The connector's port for a route test: a free one, never the shipped 8765, which a live connector on the same
+    machine holds (and the listener-down reads then find "another program")."""
+    return _free_port()
+
+
+@pytest.fixture
+def route(tmp_path, monkeypatch, stub, port):
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("CICADA_REMOTE_PORT", raising=False)
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("CICADA_REMOTE_PORT", str(port))
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     config.get_settings.cache_clear()
     listener = _FakeListener()
     monkeypatch.setattr(remote_router, "LISTENER", listener)
@@ -615,7 +693,7 @@ def route(tmp_path, monkeypatch, stub):
 def test_starting_the_backend_and_every_read_change_nothing(tmp_path, monkeypatch, stub):
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     config.get_settings.cache_clear()
     with TestClient(main.app) as client:
         assert client.get("/remote/status").json()["enabled"] is False
@@ -625,25 +703,25 @@ def test_starting_the_backend_and_every_read_change_nothing(tmp_path, monkeypatc
     config.get_settings.cache_clear()
 
 
-def test_status_fields_are_exactly_what_they_were(route, stub):
+def test_status_fields_are_exactly_what_they_were(route, stub, port):
     """Hyrum: `/remote/status` is read by the app and `cicada setup`; the funnel's answer is a route of its own."""
     client, _listener, _ = route
     body = client.get("/remote/status").json()
     assert set(body) == {"enabled", "port", "listenerUp", "listenerError", "publicBaseUrl", "detectedUrl", "effectiveUrl",
                          "tailscale", "ngrokInstalled", "reachable", "funnelCommand", "ngrokCommand", "funnelNote"}
     assert body["funnelNote"] is None
-    assert body["funnelCommand"] == "tailscale funnel --bg --https=443 8765" and body["tailscale"] == "no-funnel"
+    assert body["funnelCommand"] == f"tailscale funnel --bg --https=443 {port}" and body["tailscale"] == "no-funnel"
 
 
-def test_one_click_turns_the_connector_on_and_opens_only_its_port(route, stub):
+def test_one_click_turns_the_connector_on_and_opens_only_its_port(route, stub, port):
     client, listener, probes = route
     shown = client.get("/remote/funnel").json()
     assert shown["step"] == "off" and shown["url"] is None
     # Whatever the request adds, the body has no port and no argv to use.
     got = client.post("/remote/funnel", json={"action": "on", "shown": shown["command"], "port": 8000,
                                               "argv": ["up"], "command": "tailscale up"}).json()
-    assert got["ok"] is True and got["ran"] == "tailscale funnel --bg --https=443 8765"
-    assert stub.changes() == [["funnel", "--bg", "--https=443", "8765"]]
+    assert got["ok"] is True and got["ran"] == f"tailscale funnel --bg --https=443 {port}"
+    assert stub.changes() == [["funnel", "--bg", "--https=443", str(port)]]
     assert listener.up and store.load_settings().enabled is True
     assert got["funnel"]["step"] == "on" and got["funnel"]["url"] == f"https://{HOST}" and got["funnel"]["answers"] is True
     assert probes == [f"https://{HOST}"]
@@ -678,10 +756,10 @@ def test_a_port_configured_onto_the_api_is_refused_by_the_route(route, stub, mon
     assert got["ok"] is False and stub.log() == []
 
 
-def test_the_off_leaves_the_connector_on(route, stub):
+def test_the_off_leaves_the_connector_on(route, stub, port):
     client, listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=web(443, 8765, funnel=True))
+    stub.set(serve=web(443, port, funnel=True))
     got = client.post("/remote/funnel", json={"action": "off"}).json()
     assert got["ok"] is True and got["funnel"]["step"] == "off"
     assert listener.up and store.load_settings().enabled is True
@@ -734,6 +812,7 @@ def test_only_a_refusal_means_the_port_is_free(monkeypatch, error, expected):
         raise error
 
     monkeypatch.setattr(reach.socket, "create_connection", connect)
+    monkeypatch.setattr(reach, "_bound_elsewhere", lambda host, port: True)   # Windows asks a timeout of the port again
     assert reach.port_accepts(8765) is expected
 
 
@@ -753,14 +832,9 @@ def test_with_the_listener_down_another_program_on_the_port_is_said(route, stub,
     assert not stub.serve.get("Web")
 
 
-def test_with_the_listener_down_and_nothing_on_the_port_it_says_what_could_happen(route, stub, monkeypatch):
+def test_with_the_listener_down_and_nothing_on_the_port_it_says_what_could_happen(route, stub, port):
     client, _listener, _ = route
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    free = sock.getsockname()[1]
-    sock.close()
-    monkeypatch.setenv("CICADA_REMOTE_PORT", str(free))
-    stub.set(serve=web(443, free, funnel=True))
+    stub.set(serve=web(443, port, funnel=True))
     got = client.get("/remote/funnel").json()
     assert got["otherProgram"] is False and got["answers"] is False
     assert "any program that takes the connector's port will be public" in got["message"]
@@ -774,10 +848,10 @@ def test_a_saved_address_does_not_hide_another_program(route, stub, held_port, m
     assert client.get("/remote/funnel").json()["otherProgram"] is True
 
 
-def test_turning_the_connector_off_closes_its_address_in_the_same_act(route, stub):
+def test_turning_the_connector_off_closes_its_address_in_the_same_act(route, stub, port):
     client, listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=merged(web(8443, 8000), web(443, 8765, funnel=True), web(10000, 3000, funnel=True)))
+    stub.set(serve=merged(web(8443, 8000), web(443, port, funnel=True), web(10000, 3000, funnel=True)))
     got = client.put("/remote/settings", json={"enabled": False}).json()
     assert got["enabled"] is False and listener.up is False and "closed too" in got["funnelNote"]
     assert stub.changes() == [["funnel", "--https=443", "--set-path=/", "off"]], "its own door and no other"
@@ -788,18 +862,18 @@ def test_turning_the_connector_off_closes_its_address_in_the_same_act(route, stu
     assert client.get("/remote/funnel").json()["step"] == "off"
 
 
-def test_the_switch_closes_every_mapping_of_the_connector(route, stub):
+def test_the_switch_closes_every_mapping_of_the_connector(route, stub, port):
     client, _listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=merged(web(443, 8765, funnel=True), web(10000, 8765, funnel=True)))
+    stub.set(serve=merged(web(443, port, funnel=True), web(10000, port, funnel=True)))
     assert "closed too" in client.put("/remote/settings", json={"enabled": False}).json()["funnelNote"]
     assert not stub.serve.get("Web")
 
 
-def test_the_connector_turns_off_even_if_the_address_will_not_close(route, stub):
+def test_the_connector_turns_off_even_if_the_address_will_not_close(route, stub, port):
     client, listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=web(443, 8765, funnel=True), off_fail="something odd")
+    stub.set(serve=web(443, port, funnel=True), off_fail="something odd")
     got = client.put("/remote/settings", json={"enabled": False}).json()
     assert got["enabled"] is False and listener.up is False
     assert got["funnelNote"].startswith("The connector is off, but its public address is still open.")
@@ -807,10 +881,10 @@ def test_the_connector_turns_off_even_if_the_address_will_not_close(route, stub)
     assert again["step"] == "on" and again["stopCommand"], "still in sight, with its off"
 
 
-def test_one_from_a_terminal_is_said_when_the_switch_goes_off(route, stub):
+def test_one_from_a_terminal_is_said_when_the_switch_goes_off(route, stub, port):
     client, _listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve={"Foreground": {"s1": web(443, 8765, funnel=True)}})
+    stub.set(serve={"Foreground": {"s1": web(443, port, funnel=True)}})
     assert "Ctrl+C" in client.put("/remote/settings", json={"enabled": False}).json()["funnelNote"]
     assert stub.changes() == []
 
@@ -821,11 +895,11 @@ def test_one_from_a_terminal_is_said_when_the_switch_goes_off(route, stub):
     ({"backend": "NeedsLogin"}, "Sign in"),
     ({"version": "1.50.1-tabc"}, "too old"),
 ])
-def test_a_tailscale_that_cant_be_read_is_said_when_the_switch_goes_off(route, stub, state, words):
+def test_a_tailscale_that_cant_be_read_is_said_when_the_switch_goes_off(route, stub, state, words, port):
     """The mapping may be there, and whether it is isn't known: that's never the silence of "nothing to close"."""
     client, listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
-    stub.set(serve=web(443, 8765, funnel=True), **state)
+    stub.set(serve=web(443, port, funnel=True), **state)
     got = client.put("/remote/settings", json={"enabled": False}).json()
     assert got["enabled"] is False and listener.up is False
     assert got["funnelNote"].startswith("The connector is off, but its public address couldn't be checked and may still "
@@ -851,11 +925,11 @@ def test_no_tailscale_at_all_has_nothing_to_say(route, monkeypatch):
     assert client.put("/remote/settings", json={"enabled": False}).json()["funnelNote"] is None
 
 
-def test_nothing_to_close_says_nothing_and_saving_an_address_closes_nothing(route, stub):
+def test_nothing_to_close_says_nothing_and_saving_an_address_closes_nothing(route, stub, port):
     client, _listener, _ = route
     assert client.put("/remote/settings", json={"enabled": True}).status_code == 200
     assert client.put("/remote/settings", json={"enabled": False}).json()["funnelNote"] is None
-    stub.set(serve=web(443, 8765, funnel=True))
+    stub.set(serve=web(443, port, funnel=True))
     assert client.put("/remote/settings", json={"publicBaseUrl": "https://own.example"}).json()["funnelNote"] is None
     assert stub.changes() == []
 
@@ -864,7 +938,7 @@ def test_the_api_port_this_request_arrived_on_is_closed_whatever_the_settings_sa
     """`uvicorn --port` leaves `get_settings().port` at 8000. The request's own socket knows better."""
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CICADA_REMOTE_PORT", "8123")
     config.get_settings.cache_clear()
     assert config.get_settings().port != 8123
@@ -881,7 +955,7 @@ def test_a_forged_host_never_moves_the_api_port(stub, tmp_path, monkeypatch):
     make the API's own port look free nor make the connector's look like the API's."""
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(_bank(tmp_path)))
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CICADA_REMOTE_PORT", "8123")
     config.get_settings.cache_clear()
     on_the_api = TestClient(main.app, base_url="http://127.0.0.1:8123")
@@ -903,7 +977,7 @@ def test_a_start_warns_only_about_a_real_exposure_and_changes_nothing(stub, held
 
     seen = []
     sink = logger.add(lambda m: seen.append(str(m)), level="WARNING")
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CICADA_REMOTE_PORT", str(held_port))
     try:
         asyncio.run(remote_listener.warn_if_exposed())
@@ -925,7 +999,7 @@ def test_a_normal_start_never_runs_tailscale(stub, monkeypatch):
     sock.bind(("127.0.0.1", 0))
     free = sock.getsockname()[1]
     sock.close()
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CICADA_REMOTE_PORT", str(free))
     asyncio.run(remote_listener.warn_if_exposed())
     assert stub.log() == []
@@ -951,7 +1025,7 @@ def test_the_click_takes_the_master_token(tmp_path, monkeypatch, stub):
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CICADA_API_AUTH", "on")
     monkeypatch.delenv("CICADA_API_TOKEN", raising=False)
-    monkeypatch.setenv("PATH", f"{stub.folder}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("PATH", f"{stub.folder}{__import__('os').pathsep}{__import__('os').environ['PATH']}")
     config.get_settings.cache_clear()
     _device, token = device_tokens.store().create("Other computer")
     with TestClient(main.app) as client:
@@ -984,7 +1058,7 @@ def stranger(tmp_path, monkeypatch):
 @pytest.mark.parametrize("path", [
     "/", "/healthz", "/graph", "/entities", "/inbox", "/docs", "/redoc", "/openapi.json", "/remote/status",
     "/remote/funnel", "/remote/connectors", "/remote/oauth/requests", "/devices", "/devices/reach", "/sync/status",
-    "/tools/call", "/capture/mine",
+    "/tools/call", "/capture/mine", "/capture/queue",
 ])
 def test_no_backend_route_is_there(stranger, path):
     assert stranger.get(path).status_code == 404

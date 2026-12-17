@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // DR-77 / ruling 48 part 14 (part B, 2026-10-29): the History tab. The owner, 2026-10-28: "take a little inspiration
 // from GitKraken-like graphs: a line traced through time showing how the page changed; hover gives the details (who,
@@ -10,10 +11,16 @@ import SwiftUI
 // Sleep row always shows up to four of its changed lines. Hovering a row (or focusing it) shows who, what changed and
 // when; a click pins that card with the change itself.
 //
+// G118 slice 4: above the rows (All and Sleep), *What Cicada decided*: what Sleep decided on this page on its own and
+// the deciding model's own why (`WhatCicadaDecidedSection`, read from `/sources/overview`'s `decisions` through
+// `ProvenanceCache`, ETagged), left out on a page with none. A tab that shows them is not empty: they count in its chip
+// and it draws no empty line.
+//
 // Speed: nothing here runs when the card opens. The tab reads `GET /entities/{id}/history?summary=true&limit=30` when it
 // is first shown (one `git log -p`, `page_history`), and "Older changes" the next 30.
 
 struct EntityHistoryView: View {
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
     let entityId: String
     /// The page's conversations by session id (`ProvenanceSummary.episodeByConversation`), for each row's
     /// "Show in conversation".
@@ -26,6 +33,8 @@ struct EntityHistoryView: View {
     }
     /// Tests and screenshots hand the rows in; the live tab reads them.
     var initial: HistoryPager? = nil
+    /// Tests and screenshots hand the decisions in; the live tab reads them from the page's sources overview.
+    var initialDecisions: [PageDecision]? = nil
 
     @State private var pager = HistoryPager()
     @State private var loading = false
@@ -33,6 +42,9 @@ struct EntityHistoryView: View {
     @State private var tab: HistoryBucket?
     @State private var hovered: String?
     @State private var pinned: String?
+    @State private var decisions: [PageDecision] = []
+    @State private var decisionsFor: String?
+    @Environment(ProvenanceCache.self) private var provenanceCache: ProvenanceCache?
 
     private var shown: [EntityHistoryEntry] { HistoryBucket.filter(pager.rows, tab) }
 
@@ -41,16 +53,48 @@ struct EntityHistoryView: View {
             if pager.loaded, !pager.rows.isEmpty {
                 TextTabs(tabs: tabs, selection: $tab)
             }
+            if Self.showsDecisions(decisions, under: tab) {
+                WhatCicadaDecidedSection(decisions: decisions).id(entityId)
+            }
             content
         }
         .frame(maxWidth: CicadaTheme.scaled(760), alignment: .leading)
         .task(id: entityId) { await loadFirst() }
+        .task(id: entityId) { await loadDecisions() }
+    }
+
+    /// Sleep's decisions show under All and Sleep, never under another writer's filter, and not at all when there are none.
+    static func showsDecisions(_ decisions: [PageDecision], under tab: HistoryBucket?) -> Bool {
+        !decisions.isEmpty && (tab == nil || tab == .sleep)
+    }
+
+    /// The line a tab with no change to draw says.
+    enum EmptyLine: Equatable { case noCommits, noneHere }
+
+    /// Nil when the tab draws a change, and nil when it draws Cicada's decisions: those are not "nothing".
+    static func emptyLine(_ rows: [EntityHistoryEntry], decisions: [PageDecision], under tab: HistoryBucket?) -> EmptyLine? {
+        if showsDecisions(decisions, under: tab) { return nil }
+        if rows.isEmpty { return .noCommits }
+        return HistoryBucket.filter(rows, tab).isEmpty ? .noneHere : nil
+    }
+
+    /// What Sleep decided here: the held answer stays on a failure (never blank), a gone page has none.
+    private func loadDecisions() async {
+        if decisionsFor != entityId { decisions = []; decisionsFor = entityId }
+        if let initialDecisions { decisions = PageDecisionWords.rows(decisions: initialDecisions); return }
+        guard let provenanceCache else { return }
+        switch await provenanceCache.sourcesOverview(entityId: entityId) {
+        case let .loaded(overview): decisions = PageDecisionWords.rows(overview)
+        case .gone: decisions = []
+        default: break
+        }
     }
 
     private var tabs: [TextTab<HistoryBucket>] {
         // Counts only once every change is read: a count over the newest 30 would say less than is there (DR-38).
         // A tab with nothing under it is not drawn once everything is read (DR-38: no "You 0"), unless it is selected.
-        let counts: [HistoryBucket?: Int] = pager.hasMore ? [:] : HistoryBucket.counts(pager.rows)
+        let counts: [HistoryBucket?: Int] = pager.hasMore ? [:]
+            : HistoryBucket.counts(pager.rows, decisions: decisions.count)
         return [TextTab(id: nil, label: Copy.Graph.all, count: counts[nil])]
             + HistoryBucket.allCases
             .filter { b in pager.hasMore || tab == b || (counts[Optional(b)] ?? 0) > 0 }
@@ -66,14 +110,14 @@ struct EntityHistoryView: View {
             }
         } else if !pager.loaded {
             SectionLoading(text: Copy.Graph.historyLoading)
-        } else if pager.rows.isEmpty {
+        } else if emptyLine == .noCommits {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 Text(Copy.Graph.noCommitsTitle).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary)
                 Text(Copy.Graph.noCommitsDetail).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
             }
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                if shown.isEmpty {
+                if emptyLine == .noneHere {
                     Text(Copy.Graph.historyNoneHere).font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
                         .padding(.bottom, CicadaTheme.spacingMD)
@@ -96,6 +140,8 @@ struct EntityHistoryView: View {
             }
         }
     }
+
+    private var emptyLine: EmptyLine? { Self.emptyLine(pager.rows, decisions: decisions, under: tab) }
 
     private struct Group { let day: String; let rows: [EntityHistoryEntry] }
 
@@ -122,6 +168,13 @@ struct EntityHistoryView: View {
                 if inside { hovered = id } else if hovered == id { hovered = nil }
             }
             .onTapGesture { pinned = pinned == id ? nil : id }
+            // Ruling 98: a change's conversations can be deleted from here, with the same two choices.
+            .contextMenu {
+                let ids = HistoryConversation.episodes(sessions: entry.sessions, openEpisode: openEpisode)
+                if !ids.isEmpty {
+                    Button(Copy.RecentlyDeleted.delete, role: .destructive) { appRouter?.requestDelete(.episodes(ids)) }
+                }
+            }
             .focusable()
             .onKeyPress(.return) { pinned = pinned == id ? nil : id; return .handled }
             .popover(isPresented: Binding(get: { hovered == id || pinned == id },
@@ -209,12 +262,18 @@ struct HistoryRow: View {
                         .monospacedDigit()
                 }
                 let detail = HistoryRowWords.detail(entry)
-                if !detail.isEmpty || !entry.sessions.isEmpty || entry.undoable {
+                let traced = TraceWords.label(entry.trace) != nil
+                if !detail.isEmpty || !entry.sessions.isEmpty || entry.undoable || traced {
                     HStack(spacing: CicadaTheme.spacingMD) {
                         if !detail.isEmpty {
                             Text(detail).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                         }
-                        ShowInConversationLink(sessionIds: entry.sessions, openEpisode: openEpisode)
+                        // G118 slice 3: who began the agent turn that made this change. When it opens the person's
+                        // words, "Show in conversation" would open the same conversation: it steps aside (DR-38).
+                        TraceMark(trace: entry.trace, subjectId: entityId.isEmpty ? nil : entityId)
+                        if !TraceWords.opensConversation(entry.trace) {
+                            ShowInConversationLink(sessionIds: entry.sessions, openEpisode: openEpisode)
+                        }
                         if entry.undoable, !entityId.isEmpty {
                             HistoryUndoButton(entry: entry, entityId: entityId, onUndone: onUndone)
                         }
@@ -227,7 +286,7 @@ struct HistoryRow: View {
                                 Text(line.sign == "+" ? "+" : "−")
                                     .font(CicadaTheme.metaFont.weight(.semibold))
                                     .foregroundStyle(CicadaTheme.textSecondary)
-                                Text(line.text)
+                                PageLineText(line.text)
                                     .font(CicadaTheme.metaFont)
                                     .foregroundStyle(CicadaTheme.textSecondary)
                                     .lineLimit(1)
@@ -312,7 +371,7 @@ struct HistoryHoverCard: View {
             if let lines = entry.summary?.lines, !lines.isEmpty {
                 VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        Text("\(line.sign == "+" ? "+" : "−") \(line.text)")   // count-lint:ok — a sign and prose
+                        PageLineText("\(line.sign == "+" ? "+" : "−") \(line.text)")   // count-lint:ok — a sign and prose
                             .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(2)
                     }
                 }
@@ -349,11 +408,14 @@ struct HistoryUndoButton: View {
     @State private var undoing = false
     @State private var undoProblem: String?
 
+    /// G245: a join Sleep made of a first name and the person who newly appeared the same week — "Not them", its own route.
+    private var arrival: Bool { entry.join == "arrival" }
+
     var body: some View {
         HStack(spacing: CicadaTheme.spacingSM) {
-            TextButton(title: Copy.Graph.historyUndo) { undo() }
+            TextButton(title: arrival ? Copy.Arrivals.notThem : Copy.Graph.historyUndo) { undo() }
                 .disabled(undoing)
-                .help(Copy.Graph.historyUndoHelp)
+                .help(arrival ? Copy.Arrivals.notThemHelp : Copy.Graph.historyUndoHelp)
             if undoing { ProgressView().controlSize(.small) }
             if let undoProblem {
                 Text(undoProblem).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
@@ -369,8 +431,9 @@ struct HistoryUndoButton: View {
         Task {
             defer { undoing = false }
             do {
-                let answer = try await APIClient.shared.undoJoin(entityId: entityId, commitHash: entry.commitHash)
-                store?.toast = Copy.Graph.historyUndone(kind)
+                let answer = arrival ? try await APIClient.shared.undoArrivalJoin(entityId: entityId)
+                                     : try await APIClient.shared.undoJoin(entityId: entityId, commitHash: entry.commitHash)
+                store?.toast = arrival ? Copy.Arrivals.undone : Copy.Graph.historyUndone(kind)
                 await graphVM?.loadGraph()
                 if answer.removed.contains(entityId) {
                     // The page itself was the split's new page: go back to the one it came from, never a dead card.

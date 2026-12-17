@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// "Consolidate reads everything" (G163, TODO ruling 13) — the app half over the server's real wire.
 ///
@@ -109,7 +110,7 @@ final class SleepDrainTests: XCTestCase {
         let status = try scenario("cancelled")
         XCTAssertTrue(status.cancelled)
         let line = roomSentence(context(status, mood: .hungry))
-        XCTAssertEqual(line.tail, "Stopped — 3 filed stay filed; the rest wait.")
+        XCTAssertEqual(line.tail, "Stopped: 3 filed stay filed; the rest wait.")
         XCTAssertFalse(try XCTUnwrap(line.tail).contains("nothing was lost"))
     }
 
@@ -128,10 +129,7 @@ final class SleepDrainTests: XCTestCase {
     // MARK: Cancel and the bank switch
 
     func test_cancelDoesNotPromiseToStopAfterTheBatchOrThatNothingIsLost() {
-        XCTAssertNil(controlCaption(isRunning: false, draining: true))
-        XCTAssertEqual(controlCaption(isRunning: true, draining: true), Copy.cancelDrainCaption)
-        XCTAssertEqual(controlCaption(isRunning: true), Copy.cancelCaption)
-        for text in [Copy.cancelDrainCaption, Copy.cancelDrainExplainer] {
+        for text in [Copy.cancelDrainExplainer] {
             XCTAssertFalse(text.localizedCaseInsensitiveContains("after this batch"), text)
             XCTAssertFalse(text.localizedCaseInsensitiveContains("nothing is lost"), text)
         }
@@ -139,9 +137,9 @@ final class SleepDrainTests: XCTestCase {
     }
 
     func test_aRefusedBankSwitchShowsTheServersSentenceNotAGenericToast() {
-        let body = #"{"detail":"Cicada is reading — stop it first, or wait for it to finish, then switch."}"#
+        let body = #"{"detail":"Cicada is reading. Stop it first, or wait for it to finish, then switch."}"#
         XCTAssertEqual(BankSwitchFailure.message(APIError.httpError(409, body)),
-                       "Cicada is reading — stop it first, or wait for it to finish, then switch.")
+                       "Cicada is reading. Stop it first, or wait for it to finish, then switch.")
         XCTAssertEqual(BankSwitchFailure.message(APIError.httpError(409, "")), Copy.bankSwitchWhileReading)
         XCTAssertEqual(BankSwitchFailure.message(APIError.httpError(404, #"{"detail":"no bank ids"}"#)),
                        BankSwitchFailure.generic, "a 404's detail names ids and is never shown")

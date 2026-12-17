@@ -5,8 +5,7 @@ ChatGPT, their phone apps and the Claude desktop app run no hook Cicada can inst
 and the desktop app's local primer (ruling 57, :func:`local_relay_allowed`) ask the app's
 model to call ``cicada_capture_turns`` on every turn with the person's message, verbatim, and its own previous reply.
 This module is that tool's body; the words go through the same writer as a Cursor or Gemini CLI hook
-(``turn_capture.capture_turns``): cleaned and scrubbed like a transcript turn, 16k for the first person message and
-2k for every other turn, the session cap, one episode per conversation (G104) keyed by the conversation handle the
+(``turn_capture.capture_turns``): cleaned and scrubbed like a transcript turn, 16k for every turn (ruling 100), the session cap, one episode per conversation (G104) keyed by the conversation handle the
 handshake minted, a re-sent turn changing nothing.
 
 What differs from a hook, and why (the coordinator's conservative default until the owner says otherwise):
@@ -32,7 +31,13 @@ import re
 import secrets
 from datetime import date
 
-from api.services import mcp_tools, session_identity, turn_capture
+from typing import TYPE_CHECKING
+
+from api.services import session_identity, tool_contract
+from api.services.tool_contract import Reply
+
+if TYPE_CHECKING:  # pragma: no cover
+    from api.services import mcp_tools
 
 TOOL = "cicada_capture_turns"
 CHANNEL = "remote"
@@ -45,8 +50,8 @@ LOCAL_APP = "claude"
 LOCAL_HARNESS = "claude-desktop"
 NEW_CONVERSATION = "new"
 LOCAL_HANDLE_RE = re.compile(r"^lc_\d{4}-\d{2}-\d{2}_[0-9a-f]{8}$")
-#: The most one call may carry per turn: the same request bound ``/capture/turn`` holds.
-TEXT_MAX_CHARS = turn_capture.TEXT_MAX_CHARS
+#: The most one call may carry per turn: the same request bound ``/capture/turn`` holds (`turn_capture.TEXT_MAX_CHARS`).
+TEXT_MAX_CHARS = 256 * 1024
 
 #: Said once per conversation, so the person sees it in words (ruling 57): connecting an app is no consent to a tool
 #: they never saw named.
@@ -71,10 +76,14 @@ def local_relay_allowed(client_name: str | None, harness: str | None, *, env=Non
     ``claude-ai`` is still told apart by the session id it injects (``session_identity``), and any session a harness
     named for itself counts the same: a second copy of a hook-captured turn is the failure this exists to prevent. An
     unknown or unnamed client is not offered it. ``CICADA_CAPTURE=off`` in the server's environment is the capture
-    switch every hook already answers to. ``env={}`` for a caller whose environment is another machine's (the door)."""
-    from api.services import handshake
+    switch every hook already answers to. ``env={}`` for a caller whose environment is another machine's (the door).
+    Ruling 96: while this Mac reads the Claude app's window (``window_capture``), its local server is not offered the
+    relay, so one conversation is never kept twice; another machine's door is not this Mac's window."""
+    if str(harness or "unknown").strip().lower() != "unknown" or tool_contract.variant_for(client_name) != "desktop":
+        return False
+    from api.services import window_capture
 
-    if handshake.variant_for(client_name) != "desktop" or str(harness or "unknown").strip().lower() != "unknown":
+    if env is None and window_capture.enabled("claude"):
         return False
     env = os.environ if env is None else env
     named = session_identity.parse(env)
@@ -109,6 +118,23 @@ def offset_from_meta(meta) -> int | None:
     return episode_ids.zone_offset_minutes(hint.get("timezone")) if isinstance(hint, dict) else None
 
 
+#: The most earlier messages one first call may carry; the session cap bounds their length as any turn's.
+EARLIER_MAX = 200
+
+
+def _earlier(value) -> list:
+    """The messages a chat held before its first relayed turn, as ``turn_capture.Posted``: ``[{speaker, text}]`` in
+    order. Anything else in the list is left out, never a reason to refuse the turn itself."""
+    from api.services import turn_capture
+
+    out = []
+    for row in value[-EARLIER_MAX:] if isinstance(value, list) else ():
+        if isinstance(row, dict) and row.get("speaker") in turn_capture.SPEAKERS and isinstance(row.get("text"), str) \
+                and row["text"].strip():
+            out.append(turn_capture.Posted(row["speaker"], row["text"][:TEXT_MAX_CHARS]))
+    return out
+
+
 def _project_word(value) -> str | None:
     text = " ".join(value.split()) if isinstance(value, str) else ""
     return text[:120] or None
@@ -116,18 +142,21 @@ def _project_word(value) -> str | None:
 
 def capture_turns(ctx: mcp_tools.ToolContext, message, previous_reply=None, *, app: str | None = None,
                   utc_offset_minutes: int | None = None, project=None, channel: str = CHANNEL,
-                  queue_index: bool = True, said_at: str | None = None) -> str:
+                  queue_index: bool = True, said_at: str | None = None, earlier=None) -> str:
     """``utc_offset_minutes`` (ruling 34): the person's offset when the app sent a zone hint (:func:`offset_from_meta`),
     so a new relayed episode's id carries their day; without one (claude.ai sends none, and a model's guess is never
     taken) the id takes this server's zone. ``project`` (ruling 45 addendum): the relaying app's own word on which
     project the conversation is in — kept on the episode as the app said it (``relay.project``), a conversation signal
-    labelled "the app said", never the person's words. ``queue_index=False``: a stdio process with no backend to
+    labelled "the app said", never the person's words. ``earlier``: what the chat said before Cicada came up, sent once
+    with its first call (2026-12-11: such a chat used to start at its middle). ``queue_index=False``: a stdio process with no backend to
     index it; Sleep's own sync covers the conversation, and no process but the backend runs that worker."""
+    from api.services import turn_capture
+
     memory_path = ctx.memory_path()
     text = message if isinstance(message, str) else ""
     if not text.strip():
-        return mcp_tools.Reply("Nothing captured: `message` must be the person's message, word for word.",
-                               code="empty")
+        return Reply("Nothing captured: `message` must be the person's message, word for word.",
+                     code="empty")
     reply = previous_reply if isinstance(previous_reply, str) and previous_reply.strip() else None
     turns = ([turn_capture.Posted("assistant", reply[:TEXT_MAX_CHARS])] if reply else []) + [
         turn_capture.Posted("user", text[:TEXT_MAX_CHARS])]
@@ -137,21 +166,22 @@ def capture_turns(ctx: mcp_tools.ToolContext, message, previous_reply=None, *, a
         bank_paths=None,  # a relayed conversation is no workspace session: the continuity registry stays out
         relay={"app": app, "connector": ctx.connector_id, "channel": channel, "project": _project_word(project),
                "device": ctx.device_id},
-        utc_offset_minutes=utc_offset_minutes, said_at=said_at)
+        utc_offset_minutes=utc_offset_minutes, said_at=said_at, earlier=_earlier(earlier))
     if result.status == "refused":
         reason = result.reason or "refused"
         if reason == "demo_bank":
             from api.services import demo_guard
 
-            return mcp_tools.Reply(demo_guard.AGENT_REFUSAL, code="demo_bank")
-        return mcp_tools.Reply(f"Not captured ({reason}).", code=reason)
+            return Reply(demo_guard.AGENT_REFUSAL, code="demo_bank")
+        return Reply(f"Not captured ({reason}).", code=reason)
     # G207: a relayed conversation has no end event — its quick read waits for the quiet window.
     from api.services import awake_read
 
     if queue_index:
         awake_read.after_capture(memory_path, result.episode_id, status=result.status)
-    return mcp_tools.Reply(_REPLIES.get(result.status, "Captured."), code=None,
-                           data={"status": result.status, "episode_id": result.episode_id})
+        awake_read.queue_follow(memory_path, result.episode_id, status=result.status)   # G251
+    return Reply(_REPLIES.get(result.status, "Captured."), code=None,
+                 data={"status": result.status, "episode_id": result.episode_id})
 
 
 def clean_said_at(value) -> str | None:
@@ -181,24 +211,25 @@ def begin(conversation) -> tuple[str | None, bool]:
     return (raw, False) if LOCAL_HANDLE_RE.match(raw) else (None, False)
 
 
-def bad_handle() -> mcp_tools.Reply:
-    return mcp_tools.Reply('Nothing captured: pass conversation="new" on this chat\'s first call, then the handle the '
-                           "reply gives.", code="invalid_arguments")
+def bad_handle() -> Reply:
+    return Reply('Nothing captured: pass conversation="new" on this chat\'s first call, then the handle the '
+                 "reply gives.", code="invalid_arguments")
 
 
-def with_handle(reply, handle: str) -> mcp_tools.Reply:
+def with_handle(reply, handle: str) -> Reply:
     """A chat's first reply carries its handle, whatever became of the call, except where the model is told to stop."""
     data = getattr(reply, "data", None)
     code = getattr(reply, "code", None)
     if code == "demo_bank" or (isinstance(data, dict) and data.get("status") == "elsewhere"):
         return reply
     told = f" {SAY_ONCE}" if isinstance(data, dict) and data.get("queued") else ""    # no `created` reply will reach it
-    return mcp_tools.Reply(f'{reply}{told} Pass conversation="{handle}" on every later turn of this chat.', code=code,
-                           data={**(data if isinstance(data, dict) else {}), "conversation": handle})
+    return Reply(f'{reply}{told} Pass conversation="{handle}" on every later turn of this chat.', code=code,
+                 data={**(data if isinstance(data, dict) else {}), "conversation": handle})
 
 
 def capture_local(ctx: mcp_tools.ToolContext, message, previous_reply=None, conversation=None, project=None,
-                  *, queue_index: bool = True, said_at=None, utc_offset_minutes: int | None = None) -> str:
+                  *, earlier=None, queue_index: bool = True, said_at=None,
+                  utc_offset_minutes: int | None = None) -> str:
     """Ruling 57: one turn from the Claude desktop app's local connection, as ``claude-desktop``, never the process's
     own ``unknown`` session, so one process's chats stay one episode each and a chat outlives the process (G104)."""
     handle, started = begin(conversation)
@@ -206,6 +237,6 @@ def capture_local(ctx: mcp_tools.ToolContext, message, previous_reply=None, conv
         return bad_handle()
     relayed = dataclasses.replace(ctx, harness=LOCAL_HARNESS, session_id=handle)
     reply = capture_turns(relayed, message, previous_reply, app=LOCAL_APP, project=project, channel=LOCAL_CHANNEL,
-                          queue_index=queue_index, said_at=clean_said_at(said_at),
+                          queue_index=queue_index, said_at=clean_said_at(said_at), earlier=earlier,
                           utc_offset_minutes=utc_offset_minutes)
     return with_handle(reply, handle) if started else reply

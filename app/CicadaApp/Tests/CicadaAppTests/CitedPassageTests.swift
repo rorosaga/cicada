@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// QA 2026-10-16 (P1): the Reader said "1 of 3 cited here" and moved between the spans, but no turn showed the wash or
 /// the underline — from an entity chip and from the Inbox alike. Cause: the passage was a selectable `Text`, and on
@@ -30,6 +31,11 @@ final class CitedPassageTests: XCTestCase {
         let selectable = try Self.accentPixels(CitedSpan.text(segments).foregroundStyle(Color.white)
             .textSelection(.enabled).citedSpans())
         XCTAssertGreaterThan(plain, 200, "the wash and underline draw on a plain Text")
+        if selectable > 0 {
+            // macOS 27 lets the renderer reach a selectable Text (measured: 1698 accent pixels). The cause this test pins
+            // is gone there; `CitedPassage` stays one attributed Text, which draws on every macOS.
+            throw XCTSkip("this macOS lets a renderer reach a selectable Text")
+        }
         XCTAssertEqual(selectable, 0, "a selectable Text never reaches the renderer")
     }
 
@@ -66,6 +72,9 @@ final class CitedPassageTests: XCTestCase {
                     let oneText = try Self.rawPixels(Text(CitedSpan.fallback(long)).font(CicadaTheme.quoteFont)
                         .lineSpacing(CicadaTheme.quoteLineSpacing).foregroundStyle(Color.white)
                         .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                        // Selectable like the passage: a selectable `Text` wraps on its own engine, so the reference
+                        // must be one too, or a borderline width (320 pt at 1.4×) breaks a line differently.
+                        .textSelection(.enabled)
                         .environment(\.layoutDirection, direction), width: width)
                     let passage = try Self.rawPixels(CitedPassage(segments: long, color: .white)
                         .environment(\.layoutDirection, direction), width: width)
@@ -82,7 +91,7 @@ final class CitedPassageTests: XCTestCase {
     /// The passage is one `Text`: no second copy laid out behind it (the copy is what drifted).
     func test_thePassageDrawsNoSecondCopy() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp/Views/Common/CitedSpan.swift")
+            .deletingLastPathComponent().appendingPathComponent("Sources/CicadaUI/Common/CitedSpan.swift")
         let source = try String(contentsOf: root, encoding: .utf8)
         let body = try XCTUnwrap(source.range(of: "struct CitedPassage: View {")).upperBound
         let rest = source[body...]
@@ -95,7 +104,7 @@ final class CitedPassageTests: XCTestCase {
     func test_noSelectablePassageCarriesTheRendererDirectly() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp")
-        for file in ["Views/Provenance/ReaderColumn.swift", "Views/Inbox/InboxFocusCard.swift"] {
+        for file in ["Views/Provenance/ReaderColumn.swift", "Views/Inbox/QuestionEvidenceView.swift"] {
             let source = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
             // `RevealingPassage` is `CitedPassage` with a person's number tokens shown (G81).
             XCTAssertTrue(source.contains("CitedPassage(") || source.contains("RevealingPassage("), file)

@@ -168,7 +168,7 @@ def library_items(data: dict) -> list[RawItem]:
                 name, by = entry.get("name"), entry.get("show")
             if not str(name or "").strip():
                 continue
-            title = " ".join(str(name).split()) + (f" — {' '.join(str(by).split())}" if str(by or "").strip() else "")
+            title = " ".join(str(name).split()) + (f" by {' '.join(str(by).split())}" if str(by or "").strip() else "")
             out.append(RawItem(url=url, title=title[:300], channel=str(by or "") or None, folder=folder,
                                origin=SAVED_ORIGIN, defer_enrich=True))
     return out
@@ -196,7 +196,7 @@ def playlist_items(data: dict) -> list[RawItem]:
             url = open_url(uri)
             if url is None or not str(name or "").strip():
                 continue
-            title = " ".join(str(name).split()) + (f" — {' '.join(str(by).split())}" if str(by or "").strip() else "")
+            title = " ".join(str(name).split()) + (f" by {' '.join(str(by).split())}" if str(by or "").strip() else "")
             out.append(RawItem(url=url, title=title[:300], channel=str(by or "") or None, folder=folder,
                                added=saved_at.from_iso8601(entry.get("addedDate")), origin=SAVED_ORIGIN,
                                defer_enrich=True))

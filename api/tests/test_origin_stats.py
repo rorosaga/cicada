@@ -9,6 +9,7 @@ touched. No network.
 from __future__ import annotations
 
 from api.services import origin_stats
+from api.tests._own_parses import own_parses
 
 
 def _write_episode(memory, episode_id, *, origin=None, timestamp="2026-01-01T00:00:00Z"):
@@ -191,6 +192,6 @@ def test_aggregate_origins_uses_index_not_reparse(tmp_path, monkeypatch):
     (tmp_path / "episodes" / "ep1.md").write_text("---\nid: ep1\norigin: claude-code\ntimestamp: '2026-08-01'\n---\nx\n")
     (tmp_path / "entities" / "a.md").write_text("---\nid: a\nsource_episodes: [ep1]\n---\nx\n")
     first = origin_stats.aggregate_origins(tmp_path)
-    before = bank_index.parse_count
+    parsed = own_parses(tmp_path, monkeypatch)
     second = origin_stats.aggregate_origins(tmp_path)
-    assert first == second and bank_index.parse_count == before
+    assert first == second and parsed == []

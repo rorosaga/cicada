@@ -34,6 +34,20 @@ final class CicadaRuntimeTests: XCTestCase {
         XCTAssertEqual(otherValue.distribution, .developer, "exactly `release`")
     }
 
+    /// G278: a source install's memory is where install.sh said, or one already in the checkout; never a new folder there.
+    func testADeveloperMemoryIsNeverANewFolderInTheCheckout() {
+        func memory(_ env: String?, existing: String? = nil) -> String {
+            CicadaRuntime.developerMemoryDefault(codeRoot: URL(fileURLWithPath: "/R/cicada"), homeDirectory: Self.home,
+                                                 fileExists: { $0 == existing }, envFile: env)
+        }
+        let mine = Self.home.appendingPathComponent("cicada/memory").path
+        XCTAssertEqual(memory(nil), mine)
+        XCTAssertEqual(memory("OTHER=1\n"), mine)
+        XCTAssertEqual(memory("CICADA_MEMORY_PATH=/D/memory\n", existing: "/R/cicada/memory/.git"), "/D/memory")
+        XCTAssertEqual(memory(nil, existing: "/R/cicada/memory/.git"), "/R/cicada/memory")
+        XCTAssertEqual(memory(nil, existing: "/R/cicada/memory"), mine, "an empty leftover folder is not a memory")
+    }
+
     func testADeveloperBuildKeepsTheG88LadderAndTodaysShapes() {
         let runtime = CicadaRuntime.resolve(
             infoValue: { $0 == "CicadaRepoRoot" ? "/R/cicada" : nil },
@@ -41,7 +55,7 @@ final class CicadaRuntimeTests: XCTestCase {
             homeDirectory: Self.home, fileExists: { $0 == "/R/cicada" })
         XCTAssertEqual(runtime.distribution, .developer)
         XCTAssertEqual(runtime.codeRoot.path, "/R/cicada")
-        XCTAssertEqual(runtime.memoryRootDefault, "/R/cicada/memory")
+        XCTAssertEqual(runtime.memoryRootDefault, Self.home.appendingPathComponent("cicada/memory").path)
         XCTAssertEqual(runtime.pythonPath, "/R/cicada/api/.venv/bin/python")
         XCTAssertEqual(runtime.mcpCommand.command, "/R/cicada/api/.venv/bin/python")
         XCTAssertEqual(runtime.mcpCommand.args, ["/R/cicada/mcp/server.py"])

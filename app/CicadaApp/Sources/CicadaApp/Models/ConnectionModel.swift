@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G217 / G212 / G213 — the connection model's wire, decoded leniently (a backend a field ahead or behind never blanks a
 // page). None of these is a Store domain: `/providers` is static per release (fetched once, kept in memory),
@@ -108,7 +109,7 @@ struct DeviceStatusResponse: Decodable, Equatable {
     }
 }
 
-struct DeviceStatusRow: Decodable, Equatable, Identifiable {
+struct DeviceStatusRow: Codable, Equatable, Identifiable {
     /// Nil for the server itself (it holds no device token).
     var deviceId: String?
     var name: String
@@ -125,18 +126,24 @@ struct DeviceStatusRow: Decodable, Equatable, Identifiable {
     var keyBound: Bool?
     /// Review 2026-10-29 (additive): when its token was locked to its key.
     var keyBoundAt: String?
+    /// Ruling 111b (additive): a phone unused for 60 days, refused until it is paired again.
+    var lapsed: Bool?
+    /// Owner 2026-12-04 (additive; nil from an older backend): the SF Symbol the person picked for this machine in its
+    /// Edit sheet, or the backend's default for it (`DeviceIcon`).
+    var icon: String?
     var id: String { deviceId ?? "server" }
     var isServer: Bool { role == "server" }
 
     init(deviceId: String?, name: String, role: String = "device", current: Bool = false, connected: Bool = false,
-         how: String? = nil, lastSeenAt: String? = nil, queue: Int = 0, kind: String? = nil, keyBound: Bool? = nil) {
+         how: String? = nil, lastSeenAt: String? = nil, queue: Int = 0, kind: String? = nil, keyBound: Bool? = nil,
+         icon: String? = nil) {
         self.deviceId = deviceId; self.name = name; self.role = role; self.current = current
         self.connected = connected; self.how = how; self.lastSeenAt = lastSeenAt; self.queue = queue
-        self.kind = kind; self.keyBound = keyBound
+        self.kind = kind; self.keyBound = keyBound; self.icon = icon
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, role, current, connected, how, lastSeenAt, queue, kind, keyBound, keyBoundAt
+        case id, name, role, current, connected, how, lastSeenAt, queue, kind, keyBound, keyBoundAt, lapsed, icon
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -151,11 +158,73 @@ struct DeviceStatusRow: Decodable, Equatable, Identifiable {
         kind = c.lenient(.kind)
         keyBound = c.lenient(.keyBound)
         keyBoundAt = c.lenient(.keyBoundAt)
+        lapsed = c.lenient(.lapsed)
+        icon = c.lenient(.icon)
+    }
+    /// Written only to keep the last list for the Devices page's next open (`DevicesSettingsView.lastRows`).
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(deviceId, forKey: .id)
+        try c.encode(name, forKey: .name); try c.encode(role, forKey: .role); try c.encode(current, forKey: .current)
+        try c.encode(connected, forKey: .connected); try c.encodeIfPresent(how, forKey: .how)
+        try c.encodeIfPresent(lastSeenAt, forKey: .lastSeenAt); try c.encode(queue, forKey: .queue)
+        try c.encodeIfPresent(kind, forKey: .kind); try c.encodeIfPresent(keyBound, forKey: .keyBound)
+        try c.encodeIfPresent(keyBoundAt, forKey: .keyBoundAt); try c.encodeIfPresent(icon, forKey: .icon)
+        try c.encodeIfPresent(lapsed, forKey: .lapsed)
     }
 }
 
 /// `GET /devices/reach` (G212, 2026-10-29): where this Mac stands on the person's own overlay, the one next step, and
 /// — with `check=true` — whether its served address answers the way a phone would see it.
+/// Ruling 51g (G132): Cicada's own Tailscale node, as `GET /devices/tailnet` says it.
+struct TailnetNode: Decodable, Equatable {
+    /// `missing` | `disabled` | `off` | `starting` | `needs_login` | `running`.
+    var state: String = "off"
+    /// The person turned it on (the switch the backend keeps).
+    var on: Bool = false
+    var hostname: String?
+    /// Tailscale's sign-in page while `needs_login`.
+    var authUrl: String?
+    var dnsName: String?
+    /// The HTTPS address that reaches this Mac's Cicada, once `https` is `available`.
+    var url: String?
+    /// `pending` (`httpsError`: the certificate failed and is tried again) | `available` (a handshake on `url` worked) |
+    /// `off` (`httpsError`: MagicDNS or HTTPS is off for the tailnet).
+    var https: String = "off"
+    var httpsError: String?
+    /// The Tailscale account the node signed in with, shown on the person's own screen only.
+    /// Kept by the backend after a sign-in, so it is there while serving is off too (2026-12-05); gone on sign-out.
+    var login: String?
+    /// A control server the person named (Headscale); nil is Tailscale's own.
+    var controlUrl: String?
+
+    enum CodingKeys: String, CodingKey {
+        case state, on, hostname, authUrl, dnsName, url, https, httpsError, login, controlUrl
+    }
+    init(state: String = "off", on: Bool = false, hostname: String? = nil, authUrl: String? = nil, dnsName: String? = nil,
+         url: String? = nil, https: String = "off", httpsError: String? = nil, login: String? = nil,
+         controlUrl: String? = nil) {
+        self.state = state; self.on = on; self.hostname = hostname; self.authUrl = authUrl; self.dnsName = dnsName
+        self.url = url; self.https = https; self.httpsError = httpsError; self.login = login
+        self.controlUrl = controlUrl
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = try c.decodeIfPresent(String.self, forKey: .state) ?? "off"
+        on = try c.decodeIfPresent(Bool.self, forKey: .on) ?? false
+        hostname = try c.decodeIfPresent(String.self, forKey: .hostname)
+        authUrl = try c.decodeIfPresent(String.self, forKey: .authUrl)
+        dnsName = try c.decodeIfPresent(String.self, forKey: .dnsName)
+        url = try c.decodeIfPresent(String.self, forKey: .url)
+        https = try c.decodeIfPresent(String.self, forKey: .https) ?? "off"
+        httpsError = try c.decodeIfPresent(String.self, forKey: .httpsError)
+        login = try c.decodeIfPresent(String.self, forKey: .login)
+        controlUrl = try c.decodeIfPresent(String.self, forKey: .controlUrl)
+    }
+}
+
+enum TailnetAction: String { case on, off, logout }
+
 struct DeviceReach: Decodable, Equatable {
     /// `missing` | `not-running` | `logged-out` | `stopped` | `running`.
     var tailscale: String = "missing"
@@ -251,6 +320,9 @@ struct PairingQR: Codable, Equatable {
     var v: Int
     var url: String?
     var code: String
+    /// G279: names this home's keys, so the phone that scans it can tell this home from another at that address. Absent
+    /// from a home older than that, and then left out of the QR.
+    var home: String?
 }
 
 struct PairingState: Decodable, Equatable {

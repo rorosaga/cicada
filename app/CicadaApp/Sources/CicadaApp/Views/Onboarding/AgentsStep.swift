@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Onboarding v2, step 3 (G217, ruling 36 D3): one row per provider umbrella (`GET /providers`, as the Agents page
 /// lists them) holding the products of it found on this machine (`AgentStepRows`: the backend's wiring says it is
@@ -17,6 +18,7 @@ import SwiftUI
 /// one remembered *Other agents* disclosure (DR-39). DR-5, DR-39, DR-40, DR-48, DR-52, DR-66.
 struct AgentsStep: View {
     let live: AgentLiveProbe
+    var rerun = false
 
     @State private var model = AgentsSetupModel()
     @State private var expanded: String?
@@ -72,6 +74,16 @@ struct AgentsStep: View {
             }
             // "Then try it" follows a connection: before one there is nothing for the words to be said to.
             if anyConnected || live.firstCall != nil { tryIt }
+            // G92 (owner 2026-12-05): what agents may do, two plain choices, both off until the person turns one on.
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                    Text(Copy.AgentHarness.sectionTitle).font(CicadaTheme.font(size: 17, weight: .semibold))
+                        .foregroundStyle(CicadaTheme.textPrimary).accessibilityAddTraits(.isHeader)
+                    Text(Copy.AgentHarness.sectionSubline).font(CicadaTheme.bodyFont)
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                }
+                AgentHarnessChoices(place: .onboarding, permissionPlace: .onboardingPermissions(rerun: rerun))
+            }
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                 DisclosureHeader(title: Copy.agentsOther, isOpen: otherOpen,
                                  font: CicadaTheme.font(size: 15, weight: .medium)) {

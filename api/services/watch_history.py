@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Iterable
 from urllib.parse import urlparse
 
+from api.services import private_store
 from api.services import episode_ids, episode_scrub, episode_staging, history_index, markdown_parser, media_ingestor
 from api.services.media_ingestor import RawItem
 
@@ -398,7 +399,8 @@ def rows_signature(memory_path: Path) -> tuple:
                 for e in it:
                     if e.name.endswith(".json"):
                         st = e.stat()
-                        out.append((platform, e.name, st.st_ino, st.st_mtime_ns, st.st_size))
+                        # inode(), not st_ino: a DirEntry's stat on Windows leaves st_ino 0 (G187)
+                        out.append((platform, e.name, e.inode(), st.st_mtime_ns, st.st_size))
         except OSError:
             continue
     out.sort()
@@ -458,13 +460,13 @@ def render(platform: str, day: date, rows: list[dict]) -> str:
     name = PLATFORMS[platform]
     n = len(rows)
     lines = [f"# Watched on {name} · {day.strftime('%A')} {day.isoformat()}", "",
-             f"{n} video{'s' if n != 1 else ''} watched on {name} this day — what was watched, not something saved.",
+             f"{n} video{'s' if n != 1 else ''} watched on {name} this day: what was watched, not something saved.",
              ""]
     for r in rows:
         clocks = ", ".join(c for c in (_clock(t) for t in r["times"]) if c)
         head = f"{clocks} · " if clocks else ""
         title = r["title"] or r["url"].rsplit("=", 1)[-1]
-        by = f" — {r['channel']}" if r["channel"] else ""
+        by = f": {r['channel']}" if r["channel"] else ""
         again = f" (watched {len(r['times'])} times)" if len(r["times"]) > 1 else ""
         minutes = _dwell(r.get("dwell_s")) // 60
         front = f" · {minutes} min on screen" if minutes else ""
@@ -491,7 +493,7 @@ def record(memory_path: Path, watches: Iterable[Watch], *, bank: str | None = No
         result.kept += 1
     if not groups:
         return result
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     keys = sorted(groups)
     for start in range(0, len(keys), DAYS_PER_STEP):
@@ -529,7 +531,7 @@ def record(memory_path: Path, watches: Iterable[Watch], *, bank: str | None = No
             # (`seen`): its rows file moves, its episode does not (never re-queued).
             for (platform, day), rows in rows_by_day.items():
                 if write_rows(memory_path, platform, day, rows):
-                    result.paths.append(str(rows_path(memory_path, platform, day).relative_to(Path(memory_path))))
+                    result.paths.append(rows_path(memory_path, platform, day).relative_to(Path(memory_path)).as_posix())
             staged = episode_staging.stage(drafts, episodes_dir, bank=bank)
         for verdict, draft in zip(staged.verdicts, drafts):
             if verdict == "created":
@@ -619,25 +621,25 @@ def render_month(platform: str, month: str, days: list[tuple[date, list[dict]]])
     lines = [f"# Watched on {name} · {label}", "",
              f"{total} video{'s' if total != 1 else ''} watched on {name} over {len(days)} "
              f"day{'s' if len(days) != 1 else ''} in {label} ({len(videos)} different), counted from the day-by-day "
-             f"watch history — a record to look up, not a conversation.", ""]
+             f"watch history: a record of what was watched, not a conversation.", ""]
     ranked = sorted(channels.values(), key=lambda c: (-c["videos"], -len(c["days"]), c["name"].casefold()))
     if ranked:
         lines += ["## Channels watched most"]
-        lines += [f"- {c['name']} — {c['videos']} video{'s' if c['videos'] != 1 else ''} on {len(c['days'])} "
+        lines += [f"- {c['name']}: {c['videos']} video{'s' if c['videos'] != 1 else ''} on {len(c['days'])} "
                   f"day{'s' if len(c['days']) != 1 else ''}" for c in ranked[:TOP_CHANNELS]]
         lines.append("")
     returned = sorted((c for c in channels.values() if len(c["weeks"]) >= 2),
                       key=lambda c: (-len(c["weeks"]), -c["videos"], c["name"].casefold()))
     if returned:
         lines += ["## Came back to across weeks"]
-        lines += [f"- {c['name']} — in {len(c['weeks'])} different weeks" for c in returned[:TOP_RETURNED]]
+        lines += [f"- {c['name']}: in {len(c['weeks'])} different weeks" for c in returned[:TOP_RETURNED]]
         lines.append("")
     again = sorted((v for v in videos.values() if len(v["days"]) >= 2),
                    key=lambda v: (-len(v["days"]), v["title"].casefold()))
     if again:
         lines += ["## Watched on more than one day"]
         for v in again[:TOP_REWATCHED]:
-            by = f" — {v['channel']}" if v["channel"] else ""
+            by = f": {v['channel']}" if v["channel"] else ""
             on = ", ".join(d.isoformat() for d in sorted(v["days"]))
             lines.append(f"- {v['title']}{by} · {len(v['days'])} days: {on}")
         lines.append("")
@@ -654,7 +656,7 @@ def rollup(memory_path: Path, *, months: Iterable[tuple[str, str]] | None = None
     these ``(platform, YYYY-MM)``; ``None`` = every month the bank's history holds. A month whose words did not move
     writes nothing (the stager's hash). Pure files; the caller commits ``paths``."""
     out = RollupResult()
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     if not episodes_dir.is_dir():
         return out
     want = set(months) if months is not None else None
@@ -757,7 +759,7 @@ def channel_line(memory_path: Path, names: Iterable[str]) -> str | None:
             else f"{hit['first'].isoformat()} to {hit['last'].isoformat()}")
     return (f"**Watch history:** {hit['videos']} video{'s' if hit['videos'] != 1 else ''} from a {where} channel "
             f"named {hit['name']}, on {hit['days']} day{'s' if hit['days'] != 1 else ''}, {span} (counted from the "
-            "watch history at read time — a record, not a mention: it never keeps this page from fading).")
+            "watch history at read time: a record, not a mention; it never keeps this page from fading).")
 
 
 # --- looking it up: the lines a question about watching is answered from (owner ruling 2026-10-18) ---------------
@@ -965,7 +967,7 @@ def _rows_at(memory_path: Path, day: date, clock: int | None, *, limit: int) -> 
     lines = [f"Watched on {day.isoformat()} ({_WEEKDAYS[day.weekday()]}){asked}:"]
     for platform, _day, url, channel, title, _first, times, stem in ranked[:limit]:
         at = ", ".join(c for c in (_clock(t) for t in times) if c)
-        by = f" — {channel}" if channel else ""
+        by = f": {channel}" if channel else ""
         far = " (not near the asked time)" if clock is not None and distance((platform, _day, url, channel, title,
                                                                                 _first, times, stem)) > NEAR_MINUTES else ""
         lines.append(f"{at or 'time unknown'} · {title or url}{by} ({PLATFORMS[platform]}){far} [{stem}]")
@@ -993,7 +995,7 @@ def _matching_rows(memory_path: Path, query: str, *, limit: int, span: "Span | N
         if not n:
             continue
         at = ", ".join(c for c in (_clock(t) for t in times) if c)
-        by = f" — {channel}" if channel else ""
+        by = f": {channel}" if channel else ""
         line = f"{day.isoformat()}{' ' + at if at else ''} · {title or url}{by} ({PLATFORMS[platform]}) [{stem}]"
         hits.append((n, day.isoformat(), at, line))
     if not hits:
@@ -1293,20 +1295,20 @@ def summarize(memory_path: Path, query: str, span: Span) -> list[str]:
     ranked = sorted(channels.values(), key=lambda c: (-c["videos"], -len(c["days"]), c["name"].casefold()))
     if ranked:
         out.append(f"Channels watched most ({min(len(ranked), RANGE_CHANNELS)} of {len(ranked):,}):")
-        out += [f"- {name(c)} — {_plural(c['videos'], 'video')} on {_plural(len(c['days']), 'day')} in "
+        out += [f"- {name(c)}: {_plural(c['videos'], 'video')} on {_plural(len(c['days']), 'day')} in "
                 f"{_plural(len(c['weeks']), 'week')}, {c['first'][0].isoformat()} to {c['last'][0].isoformat()}"
                 for c in ranked[:RANGE_CHANNELS]]
     returned = sorted((c for c in channels.values() if len(c["weeks"]) >= 2),
                       key=lambda c: (-len(c["weeks"]), -c["videos"], c["name"].casefold()))
     if returned:
         out.append("Came back to in the most different weeks:")
-        out += [f"- {name(c)} — in {_plural(len(c['weeks']), 'week')}" for c in returned[:RANGE_RETURNED]]
+        out += [f"- {name(c)}: in {_plural(len(c['weeks']), 'week')}" for c in returned[:RANGE_RETURNED]]
     again = sorted((v for v in videos.values() if len(v["days"]) >= 2),
                    key=lambda v: (-len(v["days"]), v["title"].casefold()))
     if again:
         out.append("Watched on the most different days:")
         for v in again[:RANGE_REWATCHED]:
-            by = f" — {v['channel']}" if v["channel"] else ""
+            by = f": {v['channel']}" if v["channel"] else ""
             out.append(f"- {v['title']}{by} · {len(v['days'])} days, first {min(v['days']).isoformat()}, last "
                        f"{max(v['days']).isoformat()}")
     keys = sorted(periods)
@@ -1324,7 +1326,7 @@ def summarize(memory_path: Path, query: str, span: Span) -> list[str]:
         out.append("The channel(s) the question names, in this range:")
         for key in focus:
             c = channels[key]
-            out.append(f"- {name(c)} — {_plural(c['videos'], 'video')} on {_plural(len(c['days']), 'day')}; first "
+            out.append(f"- {name(c)}: {_plural(c['videos'], 'video')} on {_plural(len(c['days']), 'day')}; first "
                        f"watched {c['first'][0].isoformat()} ({_clip_title(c['first'][1])}); last watched "
                        f"{c['last'][0].isoformat()} ({_clip_title(c['last'][1])})")
     return out
@@ -1369,7 +1371,7 @@ def summary(result: RecordResult) -> str:
 def totals(memory_path: Path, platform: str = "youtube") -> tuple[int, int]:
     """``(videos, days)`` the bank's history holds for a platform — summed from the days' frontmatter (one cached
     read of the episodes directory, ``bank_index``), for a channel row's count."""
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     if not episodes_dir.is_dir():
         return 0, 0
     index, _ = episode_staging.scan(episodes_dir)

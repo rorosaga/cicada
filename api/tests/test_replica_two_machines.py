@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from test_headless_two_machines import Backend, Mcp, _base_env, _cli
+from test_headless_two_machines import PATIENCE, Backend, Mcp, _base_env, _cli
+from api.tests._modes import has_mode
 
 
 class Machine(Backend):
@@ -35,7 +36,7 @@ class Machine(Backend):
     def token(self) -> str:
         return (self.cicada_home / "api_token").read_text().strip()
 
-    def call(self, method: str, path: str, body=None, token: str | None = None, timeout: float = 15):
+    def call(self, method: str, path: str, body=None, token: str | None = None, timeout: float = 15 * PATIENCE):
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(f"{self.url}{path}", data=data, method=method, headers={
             "Authorization": f"Bearer {token or self.token}", "Content-Type": "application/json"})
@@ -56,7 +57,7 @@ def _git(cwd: Path, *args: str) -> str:
 
 
 def _wait(predicate, timeout: float = 30.0, every: float = 0.2):
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout * PATIENCE
     while time.monotonic() < deadline:
         got = predicate()
         if got:
@@ -115,6 +116,7 @@ def _mcp_env(replica: Machine) -> dict:
             "CICADA_REPLICA_OF": replica.extra["CICADA_REPLICA_OF"], "CICADA_MEMORY_PATH": str(replica.memory)}
 
 
+@pytest.mark.slow
 def test_a_computer_keeps_a_copy_reads_it_and_writes_through_the_home(pair):
     home, replica, made, other, other_head = pair
     state = _caught_up(home, replica)
@@ -183,6 +185,7 @@ def test_a_computer_keeps_a_copy_reads_it_and_writes_through_the_home(pair):
         mcp.proc.wait(timeout=10)
 
 
+@pytest.mark.slow
 def test_the_person_keeps_a_copy_with_a_pairing_code_and_a_restart(tmp_path):
     """The app's path: on the home, "Pair a device" (a computer's code); on the other computer, the home's address and
     that code (`PUT /sync/replica`), then a restart of its own backend — which comes back as a replica and copies."""
@@ -200,7 +203,7 @@ def test_the_person_keeps_a_copy_with_a_pairing_code_and_a_restart(tmp_path):
         status, body = other.call("PUT", "/sync/replica", {"home": home.url, "code": pairing["code"]})
         assert status == 200 and body["restart"] is True, body
         token = (other.cicada_home / "device_token").read_text().strip()
-        assert token.startswith("cic_dev_") and oct((other.cicada_home / "replica_of").stat().st_mode & 0o777) == "0o600"
+        assert token.startswith("cic_dev_") and has_mode((other.cicada_home / "replica_of"), 0o600)
         assert other.call("POST", "/sync/replica/restart")[1] == {"restarting": True}
 
         def following():

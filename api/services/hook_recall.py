@@ -29,18 +29,21 @@ Rails:
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import threading
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, timezone
+from functools import partial
 from pathlib import Path
 
 from loguru import logger
 
 from api.services import (
     bank_registry, continuity, continuity_sessions, episode_ids, handshake, mcp_tools, page_use, recall_text,
-    saved_lookup, search_index, state_dictionary, telemetry, text_fold,
+    saved_lookup, saved_words, search_index, state_dictionary, telemetry, text_fold,
 )
 from api.services.claims import is_current, is_record, parse_claims
 
@@ -81,9 +84,14 @@ SEMANTIC_K = 30
 SEMANTIC_CHARS = 2_000
 
 REASONS = ("injected", "primer", "no_terms", "no_match", "recently_shown", "index_not_ready", "no_bank",
-           "timeout", "error", "reading", "topic", "saved", "unread")
+           "timeout", "error", "reading", "topic", "saved", "unread", "not_typed", "rule")
+#: A harness runs the prompt hook for text it wrote itself too (Claude Code: a background task reporting back). Such a
+#: prompt opens with the harness's own notice and then the tag capture knows it by, so the tag is looked for here.
+NOT_TYPED_HEAD_CHARS = 1_000
 # The topic leg (2026-10-29): a message that names no page gets at most TOPIC_LINES current claims its words find.
 TOPIC_LINES = 3
+#: Ruling 86 (b): the longest the note's question card may be (the card clips its quote first).
+NOTE_QUESTION_CHARS = 700
 TOPIC_PER_PAGE = 2
 #: The message's own subject words read for the leg, from its end (the question closes a message).
 TOPIC_TERMS = 16
@@ -111,12 +119,21 @@ CONTINUITY_SOURCES = ("startup", "clear")
 SESSION_SOURCES = ("startup", "resume", "clear", "compact", "fork")
 #: Tokens the primer leaves free when a block will ride beside it.
 CONTINUITY_RESERVE = 300
+#: What the note's own header takes of the same rail. Fitted to all of it, the primer and its header came to 1,827 and the
+#: session got one line saying the primer did not fit: about 190 of the 470 starts that got a note (G274, 2026-12-11).
+HEADER_RESERVE = len(recall_text.PRIMER_HEADER) // 4 + 2
 #: The registry's slice of a request's deadline; the time kept after assembly
 #: for composition; the least left for the post-assembly `continues` write.
 REGISTRY_SLICE_S = 0.05
 ASSEMBLY_RESERVE_S = 0.12
 CONTINUES_MIN_S = 0.03
-CONTINUITY_STATES = ("latest", "explicit", "ambiguous", "none", "skipped_source", "no_room", "deadline", "error")
+#: ``kept``: the pointer came from the session list as last read, because the look at what is new ran past the budget.
+#: ``kept_none``: that list was read and holds no session for this folder (a new folder or worktree: no pointer is the
+#: right note), and the look at what is new did not finish. ``kept_cold``: this process holds no list yet (it is still
+#: warming up after a restart) or the session it named changed since, and the look did not finish. ``deadline`` is then
+#: left for a start whose budget ran out before the list was asked: the primer or the registry took it.
+CONTINUITY_STATES = ("latest", "explicit", "ambiguous", "none", "skipped_source", "no_room", "kept", "kept_none",
+                     "kept_cold", "deadline", "error")
 REGISTRY_STATES = ("ok", "busy", "skipped", "error", "unavailable", "none")
 
 #: Folded words that name nothing (R-H2, R-H3): English and Spanish function
@@ -153,6 +170,8 @@ class Injection:
     continuity: str = "none"
     rendering: str = "none"
     registry: str = "none"
+    #: G274: the key of the rule it carries, for the route to mark told once it went out.
+    rule: str | None = None
 
     @property
     def tokens(self) -> int:
@@ -162,6 +181,71 @@ class Injection:
     @classmethod
     def none(cls, reason: str) -> "Injection":
         return cls(None, (), reason)
+
+
+class Ready:
+    """What a note has finished so far (G149, 2026-12-08): the route sends it when the budget runs out, instead
+    of nothing. The note is built leg by leg (the pages it names, then the saved hits, then a conversation Sleep has not
+    read); each finished leg is offered here, so a leg that overruns (a long message, pages read back in after a pause)
+    costs only itself. Live on 2026-12-07, 17 of 20 long messages timed out and sent nothing, though on a copy of the bank
+    their pages took ~50 ms of a 4,000-character message's note and the unread leg ~150."""
+
+    __slots__ = ("note", "bank", "registry", "stages", "at", "cpu_ms", "_arrived", "_cpu0")
+
+    def __init__(self) -> None:
+        self.note: Injection | None = None
+        self.bank: str | None = None
+        #: A session start's registry write, once it is done: the ledger row of a note sent late still says how it went.
+        self.registry: str | None = None
+        #: Where the time went (2026-12-15, brief start_latency): milliseconds per finished stage (:data:`STAGES`), the
+        #: stage still running when the row was written (``at``: the one a late note was held up in), and the CPU the
+        #: note's own thread used. Wall time far above that CPU is a thread waiting for its turn (the machine or this
+        #: process's other threads), not a slow step. Numbers and enums only.
+        self.stages: dict[str, int] = {}
+        self.at: str | None = None
+        self.cpu_ms: int | None = None
+        self._arrived = time.perf_counter()
+        self._cpu0: float | None = None
+
+    def begun(self) -> None:
+        """The note's thread has started: the wait before it is the ``queue`` stage."""
+        self.stages["queue"] = int((time.perf_counter() - self._arrived) * 1000)
+        self._cpu0 = time.thread_time()
+
+    @contextlib.contextmanager
+    def stage(self, name: str):
+        self.at = name
+        t = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.stages[name] = self.stages.get(name, 0) + int((time.perf_counter() - t) * 1000)
+            if self._cpu0 is not None:
+                self.cpu_ms = int((time.thread_time() - self._cpu0) * 1000)
+            self.at = None
+
+
+#: The request's :class:`Ready`, set by :func:`respond` for the note's own thread.
+_READY: contextvars.ContextVar[Ready | None] = contextvars.ContextVar("hook_recall_ready", default=None)
+
+
+#: The stages a note's time is told in (the ledger keeps only these names). ``queue``: from the request's arrival to its
+#: thread's start; ``bank``: which bank answers; the rest are the start's own steps in order, then a prompt's legs.
+STAGES = ("queue", "bank", "primer", "registry", "kept", "walk", "reading", "continues", "rule", "note")
+
+
+def _stage(name: str):
+    """Time one stage of the request's note on its :class:`Ready` (none: nothing is timed)."""
+    ready = _READY.get()
+    return ready.stage(name) if ready is not None else contextlib.nullcontext()
+
+
+def _offer(note: Injection) -> Injection:
+    """Keep ``note`` as the request's best finished note when it says something; returns it unchanged."""
+    ready = _READY.get()
+    if ready is not None and note.text:
+        ready.note = note   # one reference swap: the route reads whichever note was last whole
+    return note
 
 
 @dataclass(frozen=True)
@@ -183,6 +267,16 @@ def prompt_window(prompt: str) -> str:
     if len(prompt) <= HEAD_CHARS + TAIL_CHARS:
         return prompt
     return prompt[:HEAD_CHARS] + "\n" + prompt[-TAIL_CHARS:]
+
+
+def typed(prompt: str) -> bool:
+    """False for a prompt the harness wrote and nobody typed: one that carries, near its start, a tag capture drops as
+    unasked (``transcript_extract.UNASKED_TAGS``, a background task's report). The note is for the person's message;
+    the words of an agent's report name pages nobody asked about."""
+    from api.services import transcript_extract
+
+    head = (prompt or "")[:NOT_TYPED_HEAD_CHARS]
+    return not any(f"<{tag}>" in head or f"<{tag} " in head for tag in transcript_extract.UNASKED_TAGS)
 
 
 def prompt_terms(prompt: str) -> tuple[list[str], list[str]]:
@@ -224,13 +318,17 @@ _COMMON: dict[str, tuple[float, frozenset[str]]] = {}
 _COMMON_LOCK = threading.Lock()
 
 
-def common_name_words(reader: "search_index.Reader", memory_path: Path) -> frozenset[str]:
+def common_name_words(reader: "search_index.Reader", memory_path: Path, *, fresh: bool = False) -> frozenset[str]:
     """The words at least :data:`COMMON_NAME_PAGES` page names share (folded), from the index's entity rows, cached
-    per bank for :data:`COMMON_TTL_S`. Derived from the bank, never a list of nouns."""
+    per bank for :data:`COMMON_TTL_S`. Derived from the bank, never a list of nouns. Inside a prompt's note an older
+    answer is served and renewed after it (`search_index.warm_reads`); ``fresh`` counts now."""
     key, now = str(memory_path), time.monotonic()
     with _COMMON_LOCK:
         hit = _COMMON.get(key)
-    if hit and now - hit[0] < COMMON_TTL_S:
+    if hit and not fresh and now - hit[0] < COMMON_TTL_S:
+        return hit[1]
+    if hit and not fresh and search_index._AS_IS.get():
+        search_index.request_catch_up(Path(memory_path))
         return hit[1]
     import json
 
@@ -345,16 +443,39 @@ def message_subject(prompt: str, named: tuple[str, ...]) -> set[str]:
     return {t for t in text_fold.subject_terms(prompt_window(prompt)) if t not in STOPWORDS} - names
 
 
+#: A page's live claim rows per file and its stat (G149, 2026-12-07): the pages a message names come back message after
+#: message (the project being worked on), and a big page's parse took ~140 ms of the 300 ms note.
+_CLAIM_ROWS: "OrderedDict[str, tuple[tuple[int, int], list[tuple[str, dict]] | None]]" = OrderedDict()
+_CLAIM_ROWS_LOCK = threading.Lock()
+CLAIM_ROWS_PAGES = 128
+
+
 def _live_claim_rows(memory_path: Path, ref: str) -> list[tuple[str, dict]] | None:
-    """A bounded hook page read: old FTS metadata cannot undo a closure."""
+    """A bounded hook page read: old FTS metadata cannot undo a closure. Read again whenever the file changes."""
     from api.services import markdown_parser
+    path = memory_path / "entities" / f"{ref}.md"
     try:
-        parsed = markdown_parser.parse(memory_path / "entities" / f"{ref}.md")
-        if parsed.frontmatter.get("status") == "dropped":
-            return None
-        return [(c.text, search_index.claim_payload(c)) for c in parse_claims(parsed.body) if not is_record(c)]
+        st = path.stat()
+    except OSError:
+        return None
+    key, stamp = str(path), (st.st_mtime_ns, st.st_size)
+    with _CLAIM_ROWS_LOCK:
+        hit = _CLAIM_ROWS.get(key)
+        if hit is not None and hit[0] == stamp:
+            _CLAIM_ROWS.move_to_end(key)
+            return None if hit[1] is None else list(hit[1])
+    try:
+        parsed = markdown_parser.parse(path)
+        rows = (None if parsed.frontmatter.get("status") == "dropped" else
+                [(c.text, search_index.claim_payload(c)) for c in parse_claims(parsed.body) if not is_record(c)])
     except Exception:
         return None
+    with _CLAIM_ROWS_LOCK:
+        _CLAIM_ROWS[key] = (stamp, rows)
+        _CLAIM_ROWS.move_to_end(key)
+        while len(_CLAIM_ROWS) > CLAIM_ROWS_PAGES:
+            _CLAIM_ROWS.popitem(last=False)
+    return None if rows is None else list(rows)
 
 
 def _page_note(doc: search_index.Doc, claim_rows: list[tuple[str, dict]],
@@ -429,15 +550,37 @@ def _open_question(reader: search_index.Reader, pages: list[PageNote], today: st
     from api.services import bank_index, inbox_ask_gate
 
     names = {p.id: p.name for p in pages}
-    items = [d for d in reader.inbox_docs()
-             if mcp_tools.nudge_visible(d.meta, wanted=frozenset(names), today=today, memory_path=memory_path)]
+    asked, may_ask = _ASKED_SKIP.get()
+    if not may_ask:
+        return None, None   # ruling 86 (f): this session had its share
+    # Ruling 86 (d): by meaning when the loaded search model and the questions' vectors can answer now (no load here).
+    from api.services import inbox_ask_gate as _gate
+    from api.services import question_meaning
+
+    meaning = question_meaning.margins(memory_path, prompt) if memory_path is not None and prompt else None
+
+    def _candidate(d) -> bool:
+        if meaning is None or str(d.meta.get("kind") or "") in _gate.IDENTITY_KINDS:
+            return mcp_tools.nudge_visible(d.meta, wanted=frozenset(names), today=today, memory_path=memory_path)
+        return (meaning.get(d.ref, -1.0) >= question_meaning.NAMED_MARGIN
+                and mcp_tools.nudge_visible(d.meta, wanted=frozenset(), today=today, memory_path=memory_path))
+
+    items = [d for d in reader.inbox_docs() if d.ref not in asked and _candidate(d)]
     if not items:
         return None, None
     # The same order the app and the agent's ask mode serve (`question_order`, ruling 70), never the stored priority. The
     # tables are built only when there is more than one item to choose between.
     from api.services import question_order
 
-    if len(items) > 1 and memory_path is not None:
+    if meaning is not None:
+        # The closest in meaning first; a fading question only after every other (ruling 86 (e)), the weightiest first.
+        def _key(d):
+            if str(d.meta.get("kind") or "") == "decay":
+                return (1, -question_meaning.fading_weight(memory_path, dict(d.meta), meaning.get(d.ref, 0.0)), d.ref)
+            return (0, -meaning.get(d.ref, -1.0), d.ref)
+
+        items.sort(key=_key)
+    elif len(items) > 1 and memory_path is not None:
         by_ref = {d.ref: d for d in items}
         rows = []
         for d in items:
@@ -458,9 +601,27 @@ def _open_question(reader: search_index.Reader, pages: list[PageNote], today: st
             if entry is not None:
                 fm = {**entry.frontmatter, **{k: v for k, v in fm.items() if v not in (None, "")}}
             fm = inbox_ask_gate.with_page_names(memory_path, fm)
-        if not inbox_ask_gate.relevant(fm, prompt, names, everyday=inbox_ask_gate.everyday(memory_path, fm))[0]:
+        margin = meaning.get(item.ref) if meaning is not None else None
+        if not inbox_ask_gate.relevant(fm, prompt, names, everyday=inbox_ask_gate.everyday(memory_path, fm),
+                                       margin=margin)[0]:
             continue
         entity_id = str(item.meta.get("entity_id") or "")
+        names.setdefault(entity_id, str(item.meta.get("entity_name") or entity_id))
+        fading = str(item.meta.get("kind") or "") == "decay"
+        if memory_path is not None:
+            # Ruling 86 (b): the same card every door hands (`nudge_card`): the question as a person would ask it, when it
+            # came up and what was said there — built off the request path, read here when ready (`cached_note`).
+            from api.services import nudge_card
+
+            if (card := nudge_card.cached_note(memory_path, item.ref)) is not None:
+                if fading:
+                    from api.services import fading_offers
+
+                    fading_offers.offered(memory_path, item.ref)   # ruling 86 (e): counted toward parking its page
+                return clip(card, NOTE_QUESTION_CHARS), item.ref
+            nudge_card.warm_note(memory_path, item.ref, names[entity_id], today)
+        if fading:
+            continue   # a fading question's words exist only in its card (served at read): next prompt, once built
         words = clip(str(item.meta.get("question") or ""), QUESTION_CHARS)
         return recall_text.question_line(names[entity_id], item.ref, entity_id, words), item.ref
     return None, None
@@ -550,14 +711,15 @@ def _topic_weights(reader: "search_index.Reader", stems: list[str]) -> tuple[dic
     :data:`TOPIC_COMMON_SHARE` of the claims weighs nothing and finds nothing."""
     import math
 
-    n = int(reader.conn.execute("SELECT count(*) FROM clm").fetchone()[0])
+    n = search_index.row_count(reader.conn, "clm")
     weights: dict[str, float] = {}
     rows: dict[str, set[int]] = {}
     if not n:
         return weights, rows
     for s in stems:
-        found = {int(r) for (r,) in reader.conn.execute(
-            f"SELECT rowid FROM clm WHERE clm MATCH ? LIMIT {TOPIC_DF_CAP}", (f'{{title aliases keywords}} : "{s}"*',))}
+        found = set(search_index.rowids_at_once(
+            reader.conn, f"SELECT rowid FROM clm WHERE clm MATCH ? LIMIT {TOPIC_DF_CAP}",
+            (f'{{title aliases keywords}} : "{s}"*',)))
         if not found or len(found) >= TOPIC_DF_CAP or len(found) > max(TOPIC_COMMON_FLOOR, TOPIC_COMMON_SHARE * n):
             continue
         weights[s] = math.log((n + 1) / (len(found) + 0.5))
@@ -696,7 +858,7 @@ def _semantic_claim_ranks(memory_path: Path, prompt: str) -> dict[str, int] | No
 
 def compose_topic(lines: list[TopicLine]) -> str:
     out = [recall_text.TOPIC_HEADER]
-    out += [f"- {ln.text} — {ln.name} (`{ln.page}`" + (f", since {ln.since}" if ln.since else "") + ")"
+    out += [f"- {ln.text}, {ln.name} (`{ln.page}`" + (f", since {ln.since}" if ln.since else "") + ")"
             for ln in lines]
     out.append(recall_text.TOPIC_FOOTER)
     return "\n".join(out)
@@ -748,8 +910,11 @@ def _with_saved(reader, memory_path: Path, prompt: str, note: Injection, *, rece
         return note
     while hits:
         lines = [clip(saved_lookup.line(h), SAVED_LINE_CHARS) for h in hits]
-        block = "\n".join([recall_text.SAVED_HEADER, *lines, recall_text.SAVED_FOOTER])
-        text = f"{note.text}\n\n{block}" if note.text else block
+        block = "\n".join([recall_text.SAVED_HEADER, *lines, saved_words.note_footer()])
+        # G246: a save the message is plainly about (every hit here: two rare words, `Hit.strong`) leads a topic note,
+        # whose lines are claims found by words with no strength of their own; a page the message NAMES leads it.
+        lead = note.text and note.reason == "topic" and any(h.strong for h in hits)
+        text = (f"{block}\n\n{note.text}" if lead else f"{note.text}\n\n{block}") if note.text else block
         if len(text) // 4 <= MAX_TOKENS:
             ids = tuple(h.page or h.episode or h.id for h in hits)
             return replace(note, text=text, injected=(*note.injected, *ids),
@@ -777,11 +942,22 @@ def shown_line(note: Injection) -> str | None:
 UNREAD_LINES = 2
 UNREAD_LINE_CHARS = 280
 UNREAD_RESERVE_S = 0.06
+#: The note's own deadline comes this long before the route stops waiting for it (`capture.hook_context_answer`): the
+#: answer still crosses from its thread back to the event loop, and a note done at 301 ms is a timeout.
+HANDOFF_S = 0.015
+#: The unread leg gives up this long before the deadline: what is left composes the note and sends it.
+UNREAD_FINISH_S = 0.03
+#: The page notes stop being built this long before the deadline, keeping those already built (a long message names
+#: many pages; their claim rows took ~140 ms at 2,500 characters).
+PAGES_FINISH_S = 0.08
+#: The open question's pointer is looked for only with this much left: by meaning it scores every inbox item against the
+#: message (~150 ms at 2,500 characters on the owner-sized bank), and the pages' note goes out without it.
+QUESTION_RESERVE_S = 0.12
 UNREAD_POOL = 12
 
 
 def _unread_turn_lines(memory_path: Path, prompt: str, *, recent: frozenset[str],
-                       session_id: str | None) -> list[tuple[str, str]]:
+                       session_id: str | None, until: float | None = None, clock=time.monotonic) -> list[tuple[str, str]]:
     """``[(episode, line)]`` from conversations Sleep has not read yet: the person's own turn holding the message's rare
     words together (``ask_sources.rare_word_turns``, engine-free). Never this session's own conversation (it would hand
     the agent its own turn back), a save with no reason (ruling 62) or a record no one said. Retrieval, not belief: no
@@ -794,7 +970,8 @@ def _unread_turn_lines(memory_path: Path, prompt: str, *, recent: frozenset[str]
 
     out: list[tuple[str, str]] = []
     for ep, turn, fm, text in ask_sources.rare_word_turns(memory_path, window, UNREAD_LINES, recent=recent,
-                                                          session_id=session_id, pool=UNREAD_POOL):
+                                                          session_id=session_id, pool=UNREAD_POOL, until=until,
+                                                          clock=clock):
         said = clip(" ".join(text[turn.content_start:turn.end].split()), UNREAD_LINE_CHARS)
         day = str(fm.get("timestamp") or "")[:10] or ep[3:13]
         out.append((ep, f"- [{ep}] ({day}, not yet read by Sleep): {said}"))
@@ -808,12 +985,14 @@ def _with_unread(memory_path: Path, prompt: str, note: Injection, *, recent: fro
     if deadline is not None and deadline - clock() < UNREAD_RESERVE_S:
         return note
     try:
-        hits = _unread_turn_lines(memory_path, prompt, recent=recent | frozenset(note.injected), session_id=session_id)
+        hits = _unread_turn_lines(memory_path, prompt, recent=recent | frozenset(note.injected), session_id=session_id,
+                                  until=None if deadline is None else deadline - UNREAD_FINISH_S, clock=clock)
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
         logger.warning(f"hook-context: unread leg failed ({type(exc).__name__})")
         return note
     while hits:
         block = "\n".join([recall_text.UNREAD_HEADER, *(line for _ep, line in hits), recall_text.UNREAD_FOOTER])
+        # An unread conversation's lines are no saved hits and have no strength: they always follow the note.
         text = f"{note.text}\n\n{block}" if note.text else block
         if len(text) // 4 <= MAX_TOKENS:
             return replace(note, text=text, injected=(*note.injected, *(ep for ep, _line in hits)),
@@ -824,11 +1003,15 @@ def _with_unread(memory_path: Path, prompt: str, note: Injection, *, recent: fro
 
 def prompt_context(memory_path: Path, prompt: str, *, recent: frozenset[str] = frozenset(),
                    deadline: float | None = None, clock=time.monotonic, session_id: str | None = None) -> Injection:
-    """The note for one message: :func:`_named_or_topic_note`, plus any conversation still waiting for Sleep."""
-    note = _named_or_topic_note(memory_path, prompt, recent=recent, deadline=deadline, clock=clock)
+    """The note for one message: :func:`_named_or_topic_note`, plus any conversation still waiting for Sleep. A prompt
+    nobody typed (:func:`typed`) gets none."""
+    if not typed(prompt):
+        return Injection.none("not_typed")
+    note = _offer(_named_or_topic_note(memory_path, prompt, recent=recent, deadline=deadline, clock=clock))
     if note.reason in ("no_terms", "index_not_ready"):
         return note
-    return _with_unread(memory_path, prompt, note, recent=recent, session_id=session_id, deadline=deadline, clock=clock)
+    return _offer(_with_unread(memory_path, prompt, note, recent=recent, session_id=session_id, deadline=deadline,
+                               clock=clock))
 
 
 def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[str] = frozenset(),
@@ -864,8 +1047,8 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
                 ranked.append((_rank_key(doc.meta, strength, bm25, lately.get(doc.ref, 0.0)), strength, doc))
         if not ranked:
             # Nothing named: the topic leg — a few current claims the message's words find (2026-10-29).
-            return _with_saved(reader, memory_path, prompt, _topic_injection(
-                reader, memory_path, prompt, recent=recent, deadline=deadline, clock=clock),
+            return _with_saved(reader, memory_path, prompt, _offer(_topic_injection(
+                reader, memory_path, prompt, recent=recent, deadline=deadline, clock=clock)),
                 recent=recent, deadline=deadline, clock=clock)
         ranked.sort(key=lambda r: r[0])
         fresh = [(strength, doc) for _key, strength, doc in ranked if doc.ref not in recent]
@@ -882,6 +1065,8 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
         named = tuple(" ".join(text_fold.words(str(d.meta.get("name") or d.ref))) for _s, d in fresh[:MAX_PAGES * 2])
         about = message_subject(prompt, named)
         for _strength, doc in fresh:
+            if notes and deadline is not None and deadline - clock() < PAGES_FINISH_S:
+                break   # the pages already built go out; one more would cost the note
             claim_rows = _live_claim_rows(memory_path, doc.ref)
             if claim_rows is None:
                 continue
@@ -893,14 +1078,16 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
         if not notes:
             return _with_saved(reader, memory_path, prompt, Injection.none("no_match"),
                                recent=recent, deadline=deadline, clock=clock)
-        question, inbox_id = _open_question(reader, notes, date.today().isoformat(), memory_path=memory_path,
-                                            prompt=prompt_window(prompt))
+        question, inbox_id = None, None
+        if deadline is None or deadline - clock() >= QUESTION_RESERVE_S:   # a pointer the note can go without
+            question, inbox_id = _open_question(reader, notes, date.today().isoformat(), memory_path=memory_path,
+                                                prompt=prompt_window(prompt))
         text, shown, kept = fit(notes, question)
         if not text:
             return _with_saved(reader, memory_path, prompt, Injection.none("no_match"),
                                recent=recent, deadline=deadline, clock=clock)
         return _with_saved(reader, memory_path, prompt,
-                           Injection(text, tuple(p.id for p in shown), "injected", inbox_id if kept else None),
+                           _offer(Injection(text, tuple(p.id for p in shown), "injected", inbox_id if kept else None)),
                            recent=recent, deadline=deadline, clock=clock)
 
 
@@ -954,6 +1141,105 @@ class RecentPages:
 RECENT = RecentPages()
 
 
+class AskedQuestions:
+    """Ruling 86 (f), never nag: per session, the questions a note already carried. One rides a note at most once per
+    session within :data:`ASKED_TTL_S`, and a session gets at most :data:`ASKED_PER_SESSION` of them. Process-local,
+    bounded to ``MAX_SESSIONS`` (least recently used out), thread-safe; ids only."""
+
+    def __init__(self, sessions: int = MAX_SESSIONS):
+        self._sessions = sessions
+        self._lock = threading.Lock()
+        self._data: OrderedDict[str, dict[str, float]] = OrderedDict()
+
+    def state(self, session_id: str | None, now: float | None = None) -> tuple[frozenset[str], bool]:
+        """``(ids not to carry again, whether another may ride)`` for this session."""
+        if not session_id:
+            return frozenset(), True
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            seen = {k: t for k, t in (self._data.get(session_id) or {}).items() if now - t < ASKED_TTL_S}
+        return frozenset(seen), len(seen) < ASKED_PER_SESSION
+
+    def remember(self, session_id: str | None, item_id: str | None, now: float | None = None) -> None:
+        if not session_id or not item_id:
+            return
+        with self._lock:
+            entry = self._data.setdefault(session_id, {})
+            entry[item_id] = time.monotonic() if now is None else now
+            self._data.move_to_end(session_id)
+            while len(self._data) > self._sessions:
+                self._data.popitem(last=False)
+
+
+#: Ruling 86 (f): how long a question that rode a note stays out of that session's notes, and how many a session gets.
+ASKED_TTL_S = 12 * 3600.0
+ASKED_PER_SESSION = 3
+ASKED = AskedQuestions()
+#: The asking session's state for one note (`respond` sets it around `prompt_context`).
+_ASKED_SKIP: contextvars.ContextVar[tuple[frozenset[str], bool]] = contextvars.ContextVar(
+    "hook_asked_skip", default=(frozenset(), True))
+
+
+class _RulesTold:
+    """G274: per session, since when this process has known it (its start, else the first message seen here) and the
+    rules learned since that it was told. Process-local: after a restart it counts from the next message, so a rule
+    may be missed there, never said twice."""
+
+    def __init__(self, sessions: int = MAX_SESSIONS):
+        self._sessions, self._lock = sessions, threading.Lock()
+        self._data: OrderedDict[str, tuple[str, frozenset[str]]] = OrderedDict()
+
+    def state(self, session_id: str, now: str) -> tuple[str, frozenset[str]]:
+        with self._lock:
+            entry = self._data.setdefault(session_id, (now, frozenset()))
+            self._data.move_to_end(session_id)
+            while len(self._data) > self._sessions:
+                self._data.popitem(last=False)
+            return entry
+
+    def begin(self, session_id: str, now: str) -> None:
+        with self._lock:
+            self._data.pop(session_id, None)
+        self.state(session_id, now)
+
+    def remember(self, session_id: str, key: str) -> None:
+        with self._lock:
+            since, told = self._data.get(session_id, ("", frozenset()))
+            self._data[session_id] = (since, told | {key})
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
+RULES_TOLD = _RulesTold()
+
+
+def rule_news(memory_path: Path, session_id: str, cwd: str | None) -> dict | None:
+    """A rule another session learned since this one began (``working_rules.news_for``): one small file, no bank walk and
+    no model. Never raises."""
+    from api.services import working_rules
+
+    try:
+        since, told = RULES_TOLD.state(session_id, datetime.now(timezone.utc).isoformat())
+        return working_rules.news_for(memory_path, session_id=session_id, cwd=cwd, since=since, told=told)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"rule news skipped: {type(exc).__name__}")
+        return None
+
+
+def with_rule(inj: Injection, news: dict | None) -> Injection:
+    """The note with the rule under it when both fit :data:`MAX_TOKENS`; the rule alone when there is no note. With no
+    room it waits for the next message (the route marks one told only when it went out)."""
+    if news is None:
+        return inj
+    block = f"{recall_text.RULE_HEADER}\n{news['text']}"
+    if not inj.text:
+        return replace(inj, text=block, reason="rule", rule=news["key"])
+    text = f"{inj.text}\n\n{block}"
+    return replace(inj, text=text, rule=news["key"]) if len(text) // 4 <= MAX_TOKENS else inj
+
+
 class _ReadingSeen:
     """Per-session memory of how many waiting links the hook last mentioned (G166).
 
@@ -966,11 +1252,30 @@ class _ReadingSeen:
 
     #: How much the derived (allowed-site) count must grow before a running session hears it again.
     REPEAT_STEP = 10
+    #: G245 (track C1): a list that stays due is said again on a later prompt of the same session only this long after
+    #: it was last said — a floor, never every prompt. A different list newly due is said at once.
+    LIST_REPEAT_S = 900.0
 
     def __init__(self, sessions: int = MAX_SESSIONS):
         self._sessions = sessions
         self._lock = threading.Lock()
         self._data: OrderedDict[str, tuple[int, int]] = OrderedDict()
+        self._lists: OrderedDict[str, tuple[tuple[str, ...], float]] = OrderedDict()
+
+    def lists_told(self, session_id: str) -> tuple[tuple[str, ...], float] | None:
+        """The due lists this session was last told, and when (a monotonic stamp), or ``None``."""
+        with self._lock:
+            return self._lists.get(session_id)
+
+    def lists_to_say(self, session_id: str, names: tuple[str, ...], *, now: float) -> bool:
+        """Say these due lists now? Always at a session's start; otherwise when one was not said yet or the floor
+        since the last time has passed. Nothing due is nothing to say."""
+        if not names:
+            return False
+        told = self.lists_told(session_id)
+        if told is None:
+            return True
+        return bool(set(names) - set(told[0])) or now - told[1] >= self.LIST_REPEAT_S
 
     def told(self, session_id: str) -> int:
         with self._lock:
@@ -980,16 +1285,29 @@ class _ReadingSeen:
         with self._lock:
             return self._data.get(session_id, (0, 0))[1]
 
-    def remember(self, session_id: str, waiting: int, asks: int | None = None) -> None:
+    def remember(self, session_id: str, waiting: int, asks: int | None = None,
+                 lists: tuple[str, ...] | None = None, *, at: float | None = None) -> None:
+        """``lists`` (G245): the due lists just said (``()`` forgets them, ``None`` leaves what is kept)."""
         with self._lock:
             held = self._data.pop(session_id, (0, 0))
             self._data[session_id] = (waiting, held[1] if asks is None else asks)
             while len(self._data) > self._sessions:
                 self._data.popitem(last=False)
+            if lists is not None:
+                self._lists.pop(session_id, None)
+                if lists:
+                    self._lists[session_id] = (tuple(lists), _mono() if at is None else at)
+                while len(self._lists) > self._sessions:
+                    self._lists.popitem(last=False)
 
     def clear(self) -> None:
         with self._lock:
             self._data.clear()
+            self._lists.clear()
+
+
+def _mono() -> float:
+    return time.monotonic()
 
 
 READING_SEEN = _ReadingSeen()
@@ -1011,15 +1329,15 @@ def waiting_links(memory_path: Path, *, include_words_origin: bool = True) -> in
 
 
 def with_reading_note(inj: Injection, memory_path: Path, session_id: str, *, event: str,
-                      deadline: float | None = None) -> Injection:
+                      deadline: float | None = None, harness: str | None = None) -> Injection:
     """G166: append one sentence — "N links are waiting in Cicada's reading queue for
     an agent to read" — to the note (or make it the whole note), only while agent
     reading is on and more links wait than this session was last told (see
     ``_ReadingSeen``). Per request, never stored, never in ``_state.md``. It rides
     beside the page note rather than inside its 400-token budget: it is one
     sentence, and it is what makes the person's "Ask an agent" reach an agent that
-    was never told to look."""
-    line, seen = reading_line_for(memory_path, session_id, event=event, deadline=deadline)
+    was never told to look. G245: the same sentence names a list that is due."""
+    line, seen = reading_line_for(memory_path, session_id, event=event, deadline=deadline, harness=harness)
     if line is None:
         return inj
     READING_SEEN.remember(session_id, *seen)
@@ -1028,16 +1346,28 @@ def with_reading_note(inj: Injection, memory_path: Path, session_id: str, *, eve
     return replace(inj, text=f"{recall_text.READING_HEADER}\n{line}", reason="reading")
 
 
-def reading_line_for(memory_path: Path, session_id: str, *, event: str,
-                     deadline: float | None = None) -> tuple[str | None, tuple[int, int] | None]:
-    """The reading sentence this request would carry, and the ``(waiting,
-    asks)`` to remember IF it is sent — the caller remembers only what it
-    actually returns (G110: the SessionStart compositor may drop it, and then
-    the first prompt must still hear it)."""
-    from api.services import reading_queue
+def reading_line_for(memory_path: Path, session_id: str, *, event: str, deadline: float | None = None,
+                     harness: str | None = None) -> tuple[str | None, tuple | None]:
+    """The reading sentence this request would carry, and what to remember IF it is sent — ``(waiting, asks)``, plus the
+    due lists said when there were any (``READING_SEEN.remember(session_id, *seen)``; G110: the SessionStart
+    compositor may drop it, and then the first prompt must still hear it).
+
+    G245 (track C1): a list the person turned on that is due to be read (X Bookmarks, YouTube Watch later…) is named in
+    their terms, **only to a harness that has recorded a list read before** (``saved_lists.readers``). Cicada has no
+    table of which harness can drive a browser and cannot see an agent's tools (ruling 14), so a recorded read is the
+    one thing it knows; every other harness hears what it always did — "N links are waiting", a due list among the N —
+    so a first read can start from normal use, and a list nobody has read is never silent. A list that stays due is said again on a later prompt of the same session, at most once per
+    ``READING_SEEN.LIST_REPEAT_S`` (a list newly due is said at once), never on every prompt."""
+    from api.services import reading_queue, saved_lists
 
     asks, derived = reading_queue.counts(memory_path, warm_only=True,
                                          deadline=None if deadline is None else deadline - READING_RESERVE_S)
+    # A harness that has recorded a list read hears the due lists by name, and they are no longer "links". Any other
+    # harness hears the count as before, the lists among its asks: a first read can still start from normal use.
+    names = ()
+    if harness and harness in saved_lists.readers(memory_path):
+        names = tuple(reading_queue.lists_due(memory_path))
+        asks = max(0, asks - len(names))
     known = derived is not None  # a cold cache leaves the derived part unknown, never zero
     waiting = asks + (derived or 0)
     told = READING_SEEN.told(session_id)
@@ -1050,85 +1380,213 @@ def reading_line_for(memory_path: Path, session_id: str, *, event: str,
     elif not known and asks < told_asks:
         READING_SEEN.remember(session_id, told, asks)
         told_asks = asks
-    if waiting <= 0:
-        return None, None
-    if event == "user_prompt_submit" and told > 0:
+    if not names and READING_SEEN.lists_told(session_id) is not None:
+        READING_SEEN.remember(session_id, told, told_asks, ())   # the list was read or paused: the next due one is new
+    say_lists = READING_SEEN.lists_to_say(session_id, names, now=_mono())
+    say_links = waiting > 0
+    if say_links and event == "user_prompt_submit" and told > 0:
         new_ask = asks > told_asks
         grew = known and waiting - told >= READING_SEEN.REPEAT_STEP
-        if not (new_ask or grew):
-            return None, None
-    return recall_text.reading_line(waiting), (waiting, asks)
+        say_links = new_ask or grew
+    if not (say_links or say_lists):
+        return None, None
+    line = recall_text.reading_line(waiting if say_links else 0, lists=names if say_lists else ())
+    seen = (waiting, asks) if say_links else (told, told_asks)
+    return line, (*seen, names) if say_lists else seen
+
+
+#: How old the kept count of tracked sources due may be before a start counts it again, after its answer (brief
+#: start_latency, 2026-12-15): counting walks every page's frontmatter and lists the pages folder twice, ~70 ms with every
+#: page parsed on a 15,000-page bank and several times that on a busy Mac, inside every start's budget.
+REFRESH_KEEP_S = 60.0
+#: A count found old is counted again this long after the request that found it: never beside its answer.
+KEPT_COUNT_AFTER_S = 1.0
+
+
+class _KeptRefresh:
+    """The number of tracked sources due for the person's agent, as last counted, per bank and per state of the person's
+    switches (a change of those is counted at once, as before). A start reads it; an old one is counted again in the
+    background."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by: dict[str, tuple[float, object, int]] = {}
+        self._running: set[str] = set()
+
+    @staticmethod
+    def count(memory_path: Path) -> int | None:
+        from api.services import source_refresh
+
+        items = source_refresh.agent_due(memory_path, warm_only=True)
+        return None if items is None else len(items)
+
+    def keep(self, memory_path: Path, consent=None) -> int | None:
+        from api.services import source_refresh
+
+        consent = consent if consent is not None else source_refresh.Consent.load()
+        n = self.count(memory_path)
+        if n is not None:   # a cold cache says nothing and keeps nothing
+            with self._lock:
+                self._by[str(memory_path)] = (time.monotonic(), consent, n)
+        return n
+
+    def _later(self, memory_path: Path) -> None:
+        key = str(memory_path)
+        with self._lock:
+            if key in self._running:
+                return
+            self._running.add(key)
+
+        def run() -> None:
+            try:
+                self.keep(memory_path)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug(f"hook-context: refresh count not kept ({type(exc).__name__})")
+            finally:
+                with self._lock:
+                    self._running.discard(key)
+
+        timer = threading.Timer(KEPT_COUNT_AFTER_S, run)
+        timer.daemon = True
+        timer.start()
+
+    def read(self, memory_path: Path) -> int | None:
+        from api.services import source_refresh
+
+        consent = source_refresh.Consent.load()
+        with self._lock:
+            kept = self._by.get(str(memory_path))
+        if kept is None or kept[1] != consent:
+            return self.keep(memory_path, consent)
+        if time.monotonic() - kept[0] >= REFRESH_KEEP_S:
+            self._later(memory_path)
+        return kept[2]
+
+    def keep_if_old(self, memory_path: Path) -> None:
+        with self._lock:
+            kept = self._by.get(str(memory_path))
+        if kept is None or time.monotonic() - kept[0] >= REFRESH_KEEP_S:
+            self.keep(memory_path)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._by.clear()
+
+
+KEPT_REFRESH = _KeptRefresh()
 
 
 def refresh_line_for(memory_path: Path) -> str | None:
     """G61, ruling 26: the SessionStart sentence on tracked sources due for the person's own agent — only while their
-    Reading-the-web switches allow it, counted from the warm frontmatter cache (a cold cache says nothing). Never
-    raises; never stored."""
+    Reading-the-web switches allow it, counted from the warm frontmatter cache (a cold cache says nothing), read from the
+    count an earlier start or the recall process kept (:data:`KEPT_REFRESH`). Never raises; never stored."""
     try:
-        from api.services import source_refresh
-
-        items = source_refresh.agent_due(memory_path, warm_only=True)
+        n = KEPT_REFRESH.read(Path(memory_path))
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
         logger.warning(f"hook-context: refresh count failed ({type(exc).__name__})")
         return None
-    return recall_text.refresh_line(len(items)) if items else None
+    return recall_text.refresh_line(n) if n else None
 
 
 def _slice(deadline: float, seconds: float) -> float:
     return min(deadline, time.monotonic() + seconds)
 
 
+def _primer(memory_path: Path, harness: str, reserve: int) -> str:
+    variant = harness if harness in handshake.VARIANTS else "generic"
+    return handshake.load_or_build(Path(memory_path), variant=variant, reserve=reserve)[0]
+
+
+def _has_pointer(ctx) -> bool:
+    return ctx is not None and (ctx.selection.chosen is not None or ctx.selection.kind == "ambiguous")
+
+
+def keep_start_ready(root: Path, memory_path: Path, harness: str = "claude-code") -> None:
+    """What a session start reads, read while nothing waits (the recall process, warming up and idling): both primers
+    (the one a pointer rides beside is fitted smaller) and the list of sessions."""
+    for reserve in (HEADER_RESERVE, CONTINUITY_RESERVE):
+        _primer(memory_path, harness, reserve)
+    continuity.keep_ready(memory_path, bank_paths=continuity_sessions.bank_paths_for(Path(root)))
+    # The reading sentence's counts, kept for the starts and the prompts to read (brief start_latency): each walks every
+    # page, so only an old one is counted again.
+    from api.services import reading_queue
+
+    reading_queue.keep_counted(Path(memory_path))
+    KEPT_REFRESH.keep_if_old(Path(memory_path))
+
+
+def offer_primer(memory_path: Path, harness: str) -> str:
+    """The primer, whole, kept as this request's ready note (:class:`Ready`) before anything else is looked up."""
+    text = _primer(memory_path, harness, HEADER_RESERVE)
+    _offer(Injection(f"{recall_text.PRIMER_HEADER}\n\n{text}", (), "primer", continuity="deadline"))
+    return text
+
+
 def session_start_note(memory_path: Path, *, harness: str, session_id: str, cwd: str | None, source: str | None,
-                       bank_paths, deadline: float) -> Injection:
+                       bank_paths, deadline: float, plain: str | None = None) -> Injection:
     """The whole SessionStart note (G110 slice 1a, plan C4): the primer, where
     the last session in this folder stopped, and the reading sentence — one
     compositor, measured as the final string, inside ``handshake.MAX_TOKENS``.
 
-    The block is assembled only for ``startup``/``clear`` (never for a missing
+    Each better note is offered as soon as it is whole (:class:`Ready`): the primer, then with the pointer from the session
+    list as last read (``kept``), then with the one found by looking at what is new, then with the reading sentence. A
+    late step costs only itself: on 2026-12-11 the pointer was late in 5 of 5 starts, behind a walk of every file.
+
+    The block is found only for ``startup``/``clear`` (never for a missing
     or unknown ``source``) and a ``cwd``; it reads the pinned ``memory_path`` only. When a block is
     sent for one session (not a question) and time remains, the registry
-    records ``continues`` for this session (first write wins)."""
-    ctx, state = None, "skipped_source"
+    records ``continues`` for this session (first write wins).
+
+    The primer comes first and is offered as it is (:class:`Ready`, G274): it is a cached read of ~10 ms, while finding
+    where the last session stopped walks every captured conversation. Built last, a late walk took the primer with it:
+    708 of 1,178 session starts on one machine got nothing."""
+    plain = offer_primer(memory_path, harness) if plain is None else plain
+    ctx, kept, state = None, None, "skipped_source"
+
+    def note(found, line: str | None = None, state: str | None = None) -> tuple[Injection, bool]:
+        has_block = _has_pointer(found)
+        text, rendering, reading_kept = recall_text.compose_note(
+            recall_text.PRIMER_HEADER, _primer(memory_path, harness, CONTINUITY_RESERVE) if has_block else plain,
+            block_for=(lambda room: continuity.startup_block(found, max_chars=room)) if has_block else None,
+            reading=line, max_tokens=handshake.MAX_TOKENS)
+        if has_block and rendering == "none":
+            state = "no_room"
+        return Injection(text, (), "primer", continuity=state or "none", rendering=rendering), reading_kept
+
     if source in CONTINUITY_SOURCES and cwd:
+        find = partial(continuity.pointer, memory_path, bank_paths=bank_paths, session_id=session_id, cwd=cwd)
         try:
-            ctx = continuity.assemble(memory_path, bank_paths=bank_paths, harness=harness, session_id=session_id,
-                                      cwd=cwd, deadline=deadline - ASSEMBLY_RESERVE_S)
-            state = "none"
+            with _stage("kept"):
+                kept = find(deadline=None, kept=True)
+                asked = "kept_cold" if kept is None else "kept" if _has_pointer(kept) else "kept_none"
+                _offer(note(kept, state=asked)[0])   # the ledger tells a start that got this far from one that did not
+            with _stage("walk"):
+                ctx = find(deadline=deadline - ASSEMBLY_RESERVE_S)
+            state = ctx.selection.kind if _has_pointer(ctx) else "none" if ctx.complete else asked
         except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
             logger.warning(f"hook-context: continuity failed ({type(exc).__name__})")
-            state = "error"
-    has_block = ctx is not None and (ctx.chosen is not None or ctx.selection.kind == "ambiguous")
-    variant = harness if harness in handshake.VARIANTS else "generic"
-    primer, _meta = handshake.load_or_build(Path(memory_path), variant=variant,
-                                            reserve=CONTINUITY_RESERVE if has_block else 0)
-    line, seen = reading_line_for(memory_path, session_id, event="session_start", deadline=deadline)
-    refresh = refresh_line_for(memory_path)
-    if refresh:
-        line = f"{line}\n\n{refresh}" if line else refresh
-    block_for = (lambda room: continuity.startup_block(ctx, max_chars=room)) if has_block else None
-    text, rendering, reading_kept = recall_text.compose_note(recall_text.PRIMER_HEADER, primer, block_for=block_for,
-                                                             reading=line, max_tokens=handshake.MAX_TOKENS)
+            ctx, state = (kept, "kept") if _has_pointer(kept) else (None, "error")
+        _offer(note(ctx, state=state)[0])   # before the counts below: they walk every page, and a late one took the pointer with it
+    with _stage("reading"):
+        line, seen = reading_line_for(memory_path, session_id, event="session_start", deadline=deadline,
+                                      harness=harness)
+        refresh = refresh_line_for(memory_path)
+        if refresh:
+            line = f"{line}\n\n{refresh}" if line else refresh
+        whole, reading_kept = note(ctx, line, state)
     if reading_kept and seen:
         READING_SEEN.remember(session_id, *seen)
-    if has_block:
-        if rendering == "none":
-            state = "no_room"
-        else:
-            state = ctx.selection.kind
-    elif ctx is not None and not ctx.complete:
-        state = "deadline"
-    if rendering not in ("none", "ambiguous") and ctx is not None and ctx.chosen is not None \
-            and deadline - time.monotonic() >= CONTINUES_MIN_S:
+    if whole.rendering == "pointer" and deadline - time.monotonic() >= CONTINUES_MIN_S:
         # Its own slice, short of the deadline: a held lock never costs the note.
-        continuity_sessions.apply(memory_path, bank_paths=bank_paths, harness=harness, session_id=session_id,
-                                  events={"continues": ctx.chosen.episode_id},
-                                  deadline=_slice(deadline - CONTINUES_MIN_S / 2, REGISTRY_SLICE_S))
-    return Injection(text, (), "primer", continuity=state, rendering=rendering)
-
+        with _stage("continues"):
+            continuity_sessions.apply(memory_path, bank_paths=bank_paths, harness=harness, session_id=session_id,
+                                      events={"continues": ctx.selection.chosen[1]["id"]},
+                                      deadline=_slice(deadline - CONTINUES_MIN_S / 2, REGISTRY_SLICE_S))
+    return whole
 
 def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: str,
             deadline: float, cwd: str | None = None, source: str | None = None,
-            start: str | None = None, workspace=None) -> tuple[Injection, str | None]:
+            start: str | None = None, workspace=None, ready: Ready | None = None) -> tuple[Injection, str | None]:
     """The route's one worker call: the bank a capture would write into
     (``bank_registry.capture_bank``, R-H16) — resolved ONCE and pinned for the
     whole request — then the primer or the note. SessionStart resets the
@@ -1138,11 +1596,29 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     G110 slice 1a: before any assembly, one bounded registry transaction records
     the session start (``started_at``, the cwd's hash) or the prompt's arrival
     (``last_prompt_at``) — ``start`` is the request's arrival time — inside a
-    slice of the deadline; a busy or slow registry never costs the answer."""
+    slice of the deadline; a busy or slow registry never costs the answer.
+
+    ``ready``: each finished part of the note is kept there as it is built (:class:`Ready`), for the route to send if
+    the whole note misses its budget (a session start's finished part is the primer)."""
     root = Path(root)
-    target = bank_registry.capture_bank(root)
+    if ready is not None:
+        ready.begun()
+    ready_token = _READY.set(ready)
+    try:
+        return _respond(root, event=event, harness=harness, session_id=session_id, prompt=prompt, deadline=deadline,
+                        cwd=cwd, source=source, start=start, workspace=workspace, ready=ready)
+    finally:
+        _READY.reset(ready_token)
+
+
+def _respond(root: Path, *, event: str, harness: str, session_id: str, prompt: str, deadline: float, cwd: str | None,
+             source: str | None, start: str | None, workspace, ready: Ready | None) -> tuple[Injection, str | None]:
+    with _stage("bank"):
+        target = bank_registry.capture_bank(root)
     if target is None:
         return Injection.none("no_bank"), None
+    if ready is not None:
+        ready.bank = target.name
     bank_paths = continuity_sessions.bank_paths_for(root)
     start = start or episode_ids.utc_now_iso()
     from api.services import workspace_identity
@@ -1150,24 +1626,80 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     workspace_event = {"workspace_identity": observed} if observed else {}
     if event == "session_start":
         RECENT.reset(session_id)
-        READING_SEEN.remember(session_id, 0, 0)
+        READING_SEEN.remember(session_id, 0, 0, ())
+        RULES_TOLD.begin(session_id, datetime.now(timezone.utc).isoformat())
+        with _stage("primer"):
+            plain = offer_primer(target.path, harness)
         events = {"started_at": start, **workspace_event}
         if cwd:
             events["cwd_hash"] = continuity_sessions.cwd_hash(cwd)
-        registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
-                                             session_id=session_id, events=events,
-                                             deadline=_slice(deadline, REGISTRY_SLICE_S))
+        with _stage("registry"):
+            registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
+                                                 session_id=session_id, events=events,
+                                                 deadline=_slice(deadline, REGISTRY_SLICE_S))
+        if ready is not None:
+            ready.registry = registry
         note = session_start_note(target.path, harness=harness, session_id=session_id, cwd=cwd,
                                   source=source if source in SESSION_SOURCES else None, bank_paths=bank_paths,
-                                  deadline=deadline)
+                                  deadline=deadline, plain=plain)
         return replace(note, registry=registry), target.name
-    registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness, session_id=session_id,
-                                         events={"last_prompt_at": start, **workspace_event},
-                                         deadline=_slice(deadline, REGISTRY_SLICE_S))
-    note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
-                          session_id=session_id)
-    note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline)
+    with _stage("registry"):
+        registry = continuity_sessions.apply(target.path, bank_paths=bank_paths, harness=harness,
+                                             session_id=session_id, events={"last_prompt_at": start, **workspace_event},
+                                             deadline=_slice(deadline, REGISTRY_SLICE_S))
+    # Ruling 86 (a): a prompt's note serves the index as it is; the catch-up runs in the background for the next one.
+    with _stage("rule"):
+        news = rule_news(target.path, session_id, cwd)
+    token = _ASKED_SKIP.set(ASKED.state(session_id))
+    try:
+        _offer(with_rule(Injection.none("rule"), news))   # whatever the rest costs
+        with _stage("note"), search_index.serving_as_is():
+            note = prompt_context(target.path, prompt, recent=RECENT.recent(session_id), deadline=deadline,
+                                  session_id=session_id)
+    finally:
+        _ASKED_SKIP.reset(token)
+    note = with_rule(note, news)
+    with _stage("reading"):
+        note = with_reading_note(note, target.path, session_id, event=event, deadline=deadline, harness=harness)
     return replace(note, registry=registry), target.name
+
+
+def session_starts(days: int = 7, *, today=None) -> dict:
+    """How the last ``days`` days' session starts went, per harness, from the ledger's enums: ``{harness: {"starts",
+    "empty", "bare", "late"}}``. ``empty``: the session got nothing. ``bare``: a note with no primer in it, only a line
+    saying so (told by its size: a primer is never under 400 tokens). ``late``: it got the primer, but not where the last
+    session in its folder stopped. Counts only, for `cicada status` and the problem report: in October to December 2026 60% of
+    the starts on one machine were empty, and nothing anywhere said so."""
+    from datetime import date, timedelta
+
+    today = today or date.today()
+    out: dict[str, dict[str, int]] = {}
+    for e in telemetry.read_events(today - timedelta(days=days - 1), today):
+        refs = e.refs if e.kind == telemetry.HOOK_RECALL_KIND and isinstance(e.refs, dict) else {}
+        if refs.get("event") != "session_start" or refs.get("reason") == "no_bank":
+            continue
+        row = out.setdefault(str(refs.get("harness") or "unknown"), {"starts": 0, "empty": 0, "bare": 0, "late": 0})
+        row["starts"] += 1
+        row["empty"] += refs.get("reason") in ("timeout", "error")
+        got = refs.get("reason") == "primer"
+        bare = got and refs.get("tokens") != ">400"
+        row["bare"] += bare
+        # ``kept_none`` is not late: the list said this folder has no session, and a new folder has nothing to point to.
+        row["late"] += got and not bare and refs.get("continuity") in ("deadline", "kept_cold", "error")
+    return out
+
+
+def session_start_lines(days: int = 7, *, today=None) -> list[str]:
+    """One line per harness for a person to read; none when no session started."""
+    from api.services import agent_name
+
+    lines = []
+    for harness, n in sorted(session_starts(days, today=today).items()):
+        whole = n["starts"] - n["empty"] - n["bare"] - n["late"]
+        lines.append(f"Session starts, last {days} days, {agent_name.name(harness)}: {n['starts']}, {whole} with the "
+                     f"whole note, {n['late']} without where the last one stopped, {n['bare']} with a line but no primer, "
+                     f"{n['empty']} with nothing")
+    return lines
 
 
 LATENCY_BUCKETS = ((50, "<50"), (100, "50-100"), (200, "100-200"), (300, "200-300"))
@@ -1184,8 +1716,20 @@ def _model_id(model: str | None) -> str | None:
     return m if m and len(m) <= 80 and all(c.isalnum() or c in "._:/-[]" for c in m) else None
 
 
+def _stage_refs(ready: Ready | None) -> dict:
+    """The stage clock for the ledger: known stage names to whole milliseconds, the stage a late note was held up in,
+    and the note thread's CPU. Nothing else."""
+    if ready is None:
+        return {}
+    stages = {k: int(v) for k, v in dict(ready.stages).items() if k in STAGES and isinstance(v, int)}
+    out = {"stages": stages, "late_in": ready.at if ready.at in STAGES else None}
+    if isinstance(ready.cpu_ms, int):
+        out["cpu_ms"] = ready.cpu_ms
+    return out
+
+
 def record(event: str, harness: str, result: Injection, *, latency_ms: int, model: str | None,
-           bank: str | None) -> None:
+           bank: str | None, ready: Ready | None = None) -> None:
     """One ``hook_recall`` ledger row (R-H9): ids, enums and buckets only,
     filed beside ``read``. Never raises: the ledger never costs a prompt."""
     try:
@@ -1201,7 +1745,8 @@ def record(event: str, harness: str, result: Injection, *, latency_ms: int, mode
                   "continuity": result.continuity if result.continuity in CONTINUITY_STATES else "none",
                   "rendering": result.rendering if result.rendering in ("full", "compact", "pointer", "ambiguous",
                                                                           "none") else "none",
-                  "registry": result.registry if result.registry in REGISTRY_STATES else "none"}))
+                  "registry": result.registry if result.registry in REGISTRY_STATES else "none",
+                  **_stage_refs(ready)}))
     except Exception:  # noqa: BLE001
         pass
 
@@ -1210,6 +1755,12 @@ def reset() -> None:
     """Forget every session window and cached model id (tests)."""
     RECENT.clear()
     READING_SEEN.clear()
+    RULES_TOLD.clear()
+    KEPT_REFRESH.clear()
+    from api.services import reading_queue
+
+    with reading_queue._warm_lock:
+        reading_queue._derived_kept.clear()
     with _MODELS_LOCK:
         _MODELS.clear()
     with _COMMON_LOCK:

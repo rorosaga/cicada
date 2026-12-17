@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G150 R-B26 — the demo scenario's backlog wire, generated from a fresh `demo_bank.populate(today=2026-09-23)` by
 /// `api/tests/test_backlog_app_fixture.py`, which also fails on any drift (R-PP27's precedent). Synthetic only.

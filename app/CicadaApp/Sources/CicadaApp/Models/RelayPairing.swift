@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // G132 phase 3b — the relay (off by default) and pairing a computer through it. None of this is a Store domain: the
 // relay setting and a pairing live outside every bank (`$CICADA_HOME/sync`), so they are read on demand and kept in

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import shutil
 import socket
 import subprocess
 import threading
@@ -18,6 +19,7 @@ import pytest
 
 from api.services import claims, claims_jsonl_migration as mig, evidence, sleep_cycle, write_admission
 from api.services.claims import Claim, Evidence
+from api.tests import _stubs
 from api.tests.test_claims_jsonl import legacy_fence
 
 PROSE = "## Summary\nAlpha-project is a synthetic fixture.\n"
@@ -293,6 +295,9 @@ def test_a_backend_slow_every_time_is_named_slow_not_sleep(quick_probe, monkeypa
 
 def test_no_backend_is_named_unreachable_after_the_retries(quick_probe, monkeypatch, bank, capsys):
     monkeypatch.setenv("CICADA_PORT", str(_free_port()))
+    # Windows refuses a closed loopback port only after about 2 s (it retries the connect): a wait past that, as the
+    # real 8 s is, tells "not there" from "slow". A Mac refuses at once, so the longer wait costs nothing there.
+    monkeypatch.setattr(quick_probe, "PROBE_TIMEOUT_S", 5.0)
     assert quick_probe.backend_running() is True
     assert "not reachable" in quick_probe.backend_problem()
     assert quick_probe.main(["--bank", str(bank), "--apply"]) == 3
@@ -335,7 +340,9 @@ def test_the_command_dry_runs_by_default_and_prints_counts_only(bank, tmp_path):
     import sys
 
     server = _serve(200, b'{"status": "idle", "writing": false}')
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"), "CICADA_HOME": str(tmp_path / "home" / ".cicada"),
+    git = Path(shutil.which("git") or "/usr/bin/git").parent   # the commit needs git: Windows has none on a bare PATH
+    env = {"PATH": _stubs.search_path(git), "HOME": str(tmp_path / "home"),
+           "CICADA_HOME": str(tmp_path / "home" / ".cicada"),
            "CICADA_PORT": str(server.server_address[1]), "CICADA_TELEMETRY": "off"}
     repo = Path(__file__).resolve().parents[2]
     before = _snapshot(bank)

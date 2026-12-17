@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-V6 / plan R8: `AVPlaybackController.swift` is the ONLY new file that may
 /// import AVFoundation, so the rest of the app stays testable without one.
@@ -17,7 +18,7 @@ import XCTest
 /// a lint that teaches people not to write the docstring.
 final class AVImportLintTests: XCTestCase {
     private static let allowed = [
-        "Views/Common/AVPlaybackController.swift",
+        "CicadaUI/Common/AVPlaybackController.swift",
         "Views/Capture/Sheets/WalkthroughPanel.swift",
         // Meaning index 2 (2026-10-28): the one reader of a recording or video the person adds (transcription and
         // frame sampling). Not a media surface; every AVFoundation call sits behind `Transcribing`/`FrameSampling`,
@@ -49,10 +50,9 @@ final class AVImportLintTests: XCTestCase {
 
     func testOnlyTheControllerImportsAVFoundation() throws {
         let sources = sourcesRoot
-        let all = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
+        let all = SourceWalk.files(under: sources)
             .filter { $0.pathExtension == "swift" }
-            .filter { url in !Self.allowed.contains(where: { url.path.hasSuffix($0) }) } ?? []
+            .filter { url in !Self.allowed.contains(where: { url.path.hasSuffix($0) }) }
         XCTAssertFalse(all.isEmpty, "found no sources under \(sources.path) — the lint would pass vacuously")
         for file in all {
             let text = try String(contentsOf: file, encoding: .utf8)

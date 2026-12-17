@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
-/// §5.3 STATE 1 — C's focus card (DR-42, DR-43): the header, the question stated once, the quote
-/// hero, where it came from in a person's words, the extractor's guess, the answers, the hint and
-/// Not now. Every kind renders here (`FocusCardVariant`, R-DI15). It never sends anything: an
+/// §5.3 STATE 1 — C's focus card (DR-42, DR-43): the header, the question stated once, the evidence
+/// (`QuestionEvidenceView`: the quote, or the conversation as bubbles, and where it came from in a person's
+/// words), the extractor's guess where it still says something, the answers, the hint and Not now. Every kind renders here (`FocusCardVariant`, R-DI15). It never sends anything: an
 /// answer goes to `onAnswer`, and the Store holds it for its Undo window (R-DI2). The page keys it
 /// by `item.id`, so a swap is a fresh card whose seeded state never animates on mount (DR-65).
 struct InboxFocusCard: View {
@@ -22,7 +23,6 @@ struct InboxFocusCard: View {
 
     enum Field: Hashable { case other, answer, merge }
 
-    @Environment(ProvenanceRouter.self) private var provenance: ProvenanceRouter?
     @Environment(Store.self) private var store
     @Environment(InboxViewModel.self) private var inboxVM: InboxViewModel?
     @State private var selection: QuestionSelection
@@ -53,15 +53,17 @@ struct InboxFocusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Text(item.askText)
+            PageLineText(item.askText)
                 .font(CicadaTheme.displayFont(size: 22))
                 .tracking(CicadaTheme.displayTracking(size: 22))
                 .foregroundStyle(CicadaTheme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            quote
-            sourceLine
-            if let guess = InboxGuess.text(item) {
+            QuestionEvidenceView(item: item)
+            legacyBody
+            // DR-38 — a same-one question's guess is the Merge button's own help; a card that asks for a choice keeps
+            // the extractor's line, which says how sure the proposal behind its first row is.
+            if variant != .merge, let guess = InboxGuess.text(item) {
                 Label(guess, systemImage: "sparkles")
                     .labelStyle(.titleAndIcon)
                     .font(CicadaTheme.metaFont)
@@ -72,7 +74,7 @@ struct InboxFocusCard: View {
             hintRow
             checkRows
             if item.allowDefer, variant != .informational, variant != .legacyDecay {
-                TextButton(title: Copy.Inbox.notNowSevenDays, keyHint: "L", help: Copy.Inbox.notNowHelp) {
+                TextButton(title: Copy.Inbox.notNowSevenDays, help: Copy.Inbox.notNowHelp) {
                     onAnswer(QuestionResolution(action: "defer", remindDays: 7))
                 }
                 .padding(.top, CicadaTheme.scaled(20))
@@ -156,8 +158,11 @@ struct InboxFocusCard: View {
                     .font(CicadaTheme.metaFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .lineLimit(1)
+                    .layoutPriority(-1)   // yields to "Asked …" below
             }
-            Spacer(minLength: CicadaTheme.spacingSM)
+            Spacer(minLength: 0)   // the HStack's own spacing is the gap; a minimum here made the row wider than a narrow card
+            // 2026-11-24 — who asked and when, in the row that already exists, so no answer moves (§9).
+            AskedByLine(item: item)
             if let onClose {
                 IconButton(systemName: "xmark", help: Copy.Inbox.close, action: onClose)
             }
@@ -166,28 +171,16 @@ struct InboxFocusCard: View {
         .padding(.bottom, CicadaTheme.spacingSM)
     }
 
-    // MARK: The quote hero (DR-18, R-DI11, R-DI22)
+    // MARK: The legacy body — the evidence above it is `QuestionEvidenceView` (DR-18, DR-54, R-DI11, R-DI22)
 
     @ViewBuilder
-    private var quote: some View {
-        if let segments = QuoteSegments.of(item) {
-            // Selectable and washed: a selectable `Text` never reaches the span renderer, so the washes ride `CitedPassage`.
-            RevealingPassage(segments: segments)
-                .quoteBlock()
-                .padding(.top, CicadaTheme.scaled(20))
-            if QuoteSegments.isDerived(item) {
-                Text(Copy.Provenance.derivedCaption)
-                    .font(CicadaTheme.metaFont)
-                    .foregroundStyle(CicadaTheme.textTertiary)
-                    .padding(.top, CicadaTheme.spacingXS)
-            }
-        }
-        if InboxBodyPreview.shows(item, hasQuote: QuoteSegments.of(item) != nil) {
+    private var legacyBody: some View {
+        if InboxBodyPreview.shows(item, hasQuote: QuestionEvidence.of(item, links: store.linkIndex) != .none) {
             // Owner defect 2 (2026-09-03) survives: a long legacy body shows three lines and "Show all N".
             // Cleaned line by line: `clean` joins lines with a space, which would fold the three kept
             // lines back into the one run-on paragraph the collapse exists to prevent.
             let collapsed = CollapsedLines(item.body)
-            Text((showAllLines ? collapsed.lines : collapsed.head).map { ExcerptText.clean($0) }.joined(separator: "\n"))
+            Text((showAllLines ? collapsed.lines : collapsed.head).map { ExcerptText.clean($0, links: store.linkIndex) }.joined(separator: "\n"))
                 .font(CicadaTheme.detailBodyFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -201,39 +194,6 @@ struct InboxFocusCard: View {
                 .padding(.leading, -CicadaTheme.scaled(10))
             }
         }
-    }
-
-    // MARK: The source line (DR-54) and "Show in conversation ›"
-
-    private var sourceLine: some View {
-        HStack(spacing: CicadaTheme.spacingSM) {
-            if let origin = InboxSourceLine.markOrigin(item) {
-                OriginMark(origin: origin, size: CicadaTheme.scaled(14)).markHover()
-            }
-            Text(InboxSourceLine.full(item))
-                .font(CicadaTheme.metaFont)
-                .foregroundStyle(CicadaTheme.textTertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: CicadaTheme.spacingSM)
-            if let provenance,
-               let target = item.cause?.readerTarget(subjectId: item.entityId.isEmpty ? nil : item.entityId) {
-                let showing = provenance.isPresented && provenance.current?.episode == target.episode
-                Button { showing ? provenance.close() : provenance.open(target) } label: {
-                    HStack(spacing: CicadaTheme.scaled(3)) {
-                        Text(showing ? Copy.Inbox.hideConversation : Copy.Provenance.showInConversation)
-                        Image(systemName: showing ? "chevron.left" : "chevron.right").font(CicadaTheme.icon(.inline))
-                    }
-                }
-                .buttonStyle(.cicadaPlain)
-                .font(CicadaTheme.metaMediumFont)
-                .foregroundStyle(CicadaTheme.accentText)
-                .help(showing ? Copy.Inbox.hideConversationHelp : Copy.Inbox.showConversationHelp)
-            }
-        }
-        .frame(minHeight: CicadaTheme.scaled(22))
-        .help(InboxSourceLine.help(item) ?? "")
-        .padding(.top, CicadaTheme.scaled(QuoteSegments.of(item) == nil ? 10 : 12))
     }
 
     // MARK: The answers
@@ -274,7 +234,7 @@ struct InboxFocusCard: View {
                             // Say it once (review of #363) — a draft keeps its question open on a rail re-click.
                             .onChange(of: otherText) { _, now in inboxVM?.noteDraft(item.id, now) }
                             .onDisappear { inboxVM?.noteDraft(item.id, "") }
-                        NeutralButton(title: Copy.Inbox.submit, keyHint: "⏎",
+                        NeutralButton(title: Copy.Inbox.submit,
                                       isDisabled: otherText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                       disabledHelp: Copy.Inbox.submitNeedsText, action: submitOther)
                     }
@@ -354,7 +314,7 @@ struct InboxFocusCard: View {
 }
 
 /// The Other… row (DR-42): `OptionRow`'s anatomy with a pencil where the radio sits, "Other…" in
-/// 14 medium `textSecondary` and `KeyHint("O")`. At rest `bgOption` + the resting ring; expanded or
+/// 14 medium `textSecondary` (O focuses it; the key is not printed, 2026-12-01). At rest `bgOption` + the resting ring; expanded or
 /// highlighted, the 1.5 pt accent ring (DR-5 use 3). A click opens the field.
 struct OtherRow: View {
     let expanded: Bool
@@ -378,7 +338,6 @@ struct OtherRow: View {
                     .font(CicadaTheme.font(size: 14, weight: .medium))
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                KeyHint("O")
             }
             .padding(.leading, CicadaTheme.scaled(14))
             .padding(.trailing, CicadaTheme.scaled(12))

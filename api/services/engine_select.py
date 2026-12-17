@@ -9,7 +9,7 @@ Precedence, and the reason for each rung:
   1. ``llm_mode`` of ``"agent"``, ``"codex"`` or ``"local"`` — deliberate
      configuration in ``api/.env``; it wins, and nothing is probed.
   2. G122 — a ``sleep-engine`` pref written by ``PUT /sleep/engine`` (the
-     Settings → Intelligence engine picker), read only when the env var was never
+     Settings → Sleep engine picker), read only when the env var was never
      set at all (``settings.model_fields_set``, R2) and only for a real
      ``Settings`` object (never the duck-typed stand-ins several hermetic
      Sleep tests pass) — so a UI choice can promote the configured mode
@@ -22,7 +22,7 @@ Precedence, and the reason for each rung:
      engine (ruling 36 D1 removed the local rung) (``NO_ENGINE``), never a metered API key by itself. A resolved copy then carries ``no_engine_reason`` and every
      call built from it refuses before it is made (``providers.resolve_llm_fn``).
   4. ``"byok"`` — the person CHOSE an API key (``CICADA_LLM_MODE=byok`` or the picker): it defers to the
-     ``use_for_sleep`` pref — once the Claude card's **Use for Sleep** toggle, now Settings → Intelligence' "Use my
+     ``use_for_sleep`` pref — once the Claude card's **Use for Sleep** toggle, now Settings → Sleep' "Use my
      Claude plan when I start a cycle", shown only under the API key card because this is the only rung that reads
      it (G139 final review) — and otherwise reads with the key.
 
@@ -30,9 +30,10 @@ Trigger scope (spec §7, fix round 1 H1/H2; ruling 4): ``resolve_llm_mode``/``re
 ``user_triggered`` flag — ``POST /sleep/trigger`` passes ``True`` (the default), the nightly cron
 (``sleep_scheduler._run_if_idle``) passes ``False``. On a scheduled cycle a plan rung (a Settings-chosen ``agent`` or
 ``codex``, Auto's plan rungs, the Claude toggle) opens only through the person's switch (ruling 4b, below). With it off
-the schedule never touches a plan's probe; it gets the local model, a key the person chose, or — 2026-10-19 — no engine
-(``SCHEDULE_DEGRADED``), never a metered key by itself. An explicit ``CICADA_LLM_MODE=agent|codex|local`` still wins on
-a scheduled cycle: deliberate dotfile configuration, unaffected by who pressed Run.
+the schedule never touches a plan's probe; it gets a model on this machine or a key the person chose, or —
+2026-10-19 — no engine (``SCHEDULE_DEGRADED``), never a metered key by itself. An explicit
+``CICADA_LLM_MODE=agent|codex|local`` still wins on a scheduled cycle: deliberate dotfile configuration, unaffected by
+who pressed Run.
 
 Ruling 4 covers BOTH plans (spec Decision 3, R-E20), through one tuple: ``SUBSCRIPTION_MODES``.
 
@@ -58,7 +59,7 @@ CODEX_CONNECTION_ID = "chatgpt-plan"
 OLLAMA_CONNECTION_ID = "ollama-local"
 
 # G122 — the pseudo-connection id `Registry.set_pref`/`.prefs()` read/write
-# the Settings → Intelligence engine picker's choice under. Not a real adapter id
+# the Settings → Sleep engine picker's choice under. Not a real adapter id
 # (`Registry.get` would raise `KeyError` for it) — `set_pref`/`prefs()` never
 # validate `connection_id` against `adapters()` (see registry.py), so an
 # ordinary dict key here is all this needs.
@@ -69,23 +70,24 @@ SLEEP_ENGINE_PREF_KEY = "sleep-engine"
 # same change that put it under ruling 4's guard (Task 4, SUBSCRIPTION_MODES).
 ENGINE_LABELS = {"agent": "claude-cli", "codex": "codex-cli", "local": "ollama", "byok": "litellm",
                  # G49/G50 — the person's own signed-in Cursor, OpenCode and Grok CLIs (`cli_engines`).
-                 "cursor": "cursor-cli", "opencode": "opencode-cli", "grok": "grok-cli"}
+                 "cursor": "cursor-cli", "opencode": "opencode-cli", "grok": "grok-cli",
+                 # Ruling 91 (2026-12-01): the person's own signed-in Antigravity CLI, `agy -p`.
+                 "antigravity": "antigravity-cli"}
 #: The modes that run the person's own signed-in agent CLI headless (`cli_engines`), beside Claude's and Codex's.
-CLI_ENGINE_MODES = ("cursor", "opencode", "grok")
-CLI_ENGINE_LABELS = ("cursor-cli", "opencode-cli", "grok-cli")
+CLI_ENGINE_MODES = ("cursor", "opencode", "grok", "antigravity")
+CLI_ENGINE_LABELS = ("cursor-cli", "opencode-cli", "grok-cli", "antigravity-cli")
 #: Every mode whose calls are a CLI subprocess on a plan (``providers``' CLI seam).
 CLI_MODES = ("agent", "codex", *CLI_ENGINE_MODES)
 #: The engine label of a resolved copy whose selection found nothing it may use (ruling 2026-10-19: Auto never falls
 #: to a metered key by itself). Never stamped on a call: every call from such a copy refuses first.
 NO_ENGINE_LABEL = "none"
 #: Why a resolved Auto has no engine (a person-started run, or a scheduled one whose plan is open).
-NO_ENGINE = ("no Sleep engine chosen — no plan is signed in, the local model isn't running, and an API key is used "
-             "only when you choose it")
+NO_ENGINE = "No engine for Sleep yet. Sign in to a plan, or choose a key or a local model in Settings → Sleep."
 #: The engine label of an UNRESOLVED Auto (a ``Settings`` no one resolved): never "litellm" — it reads with no key
 #: until resolved, and a call built from it refuses (``UNRESOLVED_AUTO``).
 AUTO_LABEL = "auto"
-UNRESOLVED_AUTO = ("Cicada had not chosen an engine for this call (Auto, unresolved) — it never falls to an API key by "
-                   "itself. Connect your plan, or choose an engine in Settings → Intelligence (`cicada sleep engine --mode "
+UNRESOLVED_AUTO = ("Cicada had not chosen an engine for this call (Auto, unresolved): it never falls to an API key by "
+                   "itself. Connect your plan, or choose an engine in Settings → Sleep (`cicada sleep engine --mode "
                    "…` on a server).")
 
 #: Engine label → (connection id, billing) for the two plan engines — the one
@@ -100,12 +102,14 @@ PLAN_ENGINES: dict[str, tuple[str, str]] = {
     "cursor-cli": ("cursor-plan", "subscription"),
     "opencode-cli": ("opencode-plan", "subscription"),
     "grok-cli": ("grok-plan", "subscription"),
+    "antigravity-cli": ("antigravity-plan", "subscription"),
 }
 #: The plans whose usage windows a run can watch (the reserve line): Claude reports its windows on every call, the
-#: ChatGPT plan through its read-only snapshot. The Cursor, OpenCode and Grok CLIs report none.
+#: ChatGPT plan through its read-only snapshot. The Cursor, OpenCode, Grok and Antigravity CLIs report none.
 RESERVE_ENGINES = ("claude-cli", "codex-cli")
 PLAN_NAMES: dict[str, str] = {"claude-cli": "Claude plan", "codex-cli": "ChatGPT plan",
-                              "cursor-cli": "Cursor plan", "opencode-cli": "OpenCode plan", "grok-cli": "Grok plan"}
+                              "cursor-cli": "Cursor plan", "opencode-cli": "OpenCode plan", "grok-cli": "Grok plan",
+                              "antigravity-cli": "Antigravity plan"}
 
 
 def engine_label(settings: Settings) -> str:
@@ -144,7 +148,7 @@ def no_engine_sentence(why: str | None) -> str:
     its own (``engine_readiness.cli_fix_for_error``), for a server where there is no app."""
     if why == SCHEDULE_USER_ONLY:
         return ("Scheduled runs don't use the engine you chose: it reads only when you start a read yourself. Start a "
-                "read, or choose another engine for scheduled runs in Settings → Intelligence. What was waiting is "
+                "read, or choose another engine for scheduled runs in Settings → Sleep. What was waiting is "
                 "still waiting.")
     if why == SCHEDULE_DEGRADED:
         return (f"{SCHEDULE_DEGRADED_LEAD}: your plan is off for scheduled runs and no key is chosen. Turn on "
@@ -152,11 +156,11 @@ def no_engine_sentence(why: str | None) -> str:
     if why == SCHEDULE_CURSOR_THIRD_PARTY:
         return ("Scheduled runs use Cursor only with its own models, and the model you chose there is billed "
                 "separately at list price. Start a read yourself, or choose one of Cursor's own models in Settings → "
-                "Intelligence. What was waiting is still waiting.")
+                "Sleep. What was waiting is still waiting.")
     # Ruling 46: an installed tool Auto skipped says why, after the sentence (``_cli_rungs``' notes ride ``NO_ENGINE``).
     notes = why[len(NO_ENGINE):].strip() if why and why.startswith(NO_ENGINE) else ""
     return (f"{NO_ENGINE_LEAD}: no plan is signed in, and an API key is used only when you choose it. Connect a plan "
-            "or choose a key in Settings → Intelligence. What was waiting is still waiting."
+            "or choose a key in Settings → Sleep. What was waiting is still waiting."
             + (f" {notes}" if notes else ""))
 
 
@@ -240,13 +244,16 @@ SUBSCRIPTION_MODES = ("agent", "codex", *CLI_ENGINE_MODES)
 #: (ruling 46, same day) reached by Auto's ladder. Grok is user-started only and never on Auto (review of #494) until
 #: a live sign-in shows what a subscription call reports: a key override on a built-in model cannot be told apart
 #: before the call.
-SCHEDULE_PLAN_MODES = ("agent", "codex", "cursor", "opencode")
+#: Ruling 91 (owner, 2026-12-01): Antigravity, when chosen, through the same switch — Google's terms name headless
+#: ``agy -p`` from another harness as permitted, and every call turns AI credits off, so a run never buys more. Never
+#: Auto's rung yet.
+SCHEDULE_PLAN_MODES = ("agent", "codex", "cursor", "opencode", "antigravity")
 #: Why a scheduled run has no engine: the chosen plan reads only when the person starts a read.
-SCHEDULE_USER_ONLY = "scheduled cycle — this Sleep engine reads only when you start a read"
+SCHEDULE_USER_ONLY = "scheduled cycle: this Sleep engine reads only when you start a read"
 
 #: Why a scheduled run resolved to the metered engine: ruling 4 kept it off a plan because the person's switch is
 #: off. ``sleep_cycle`` reads it to name the switch as a fix when that engine then refuses every call.
-SCHEDULE_DEGRADED = "scheduled cycle — Sleep engine selection is user-triggered only"
+SCHEDULE_DEGRADED = "scheduled cycle: Sleep engine selection is user-triggered only"
 
 
 def scheduled_plan_allowed(registry) -> bool:
@@ -272,7 +279,7 @@ _VALID_PREF_MODES = ("auto", "agent", "codex", "byok", "local", *CLI_ENGINE_MODE
 
 
 def _prefs_mode(registry) -> str | None:
-    """The mode a Settings → Intelligence engine picker (G122) wrote, or ``None``
+    """The mode a Settings → Sleep engine picker (G122) wrote, or ``None``
     when there is no pref, the file is unreadable, or the stored value isn't
     one of the modes this module knows how to resolve. Defensive like
     ``use_for_sleep`` above — a corrupt or hand-edited prefs file must never
@@ -290,6 +297,7 @@ def _prefs_mode(registry) -> str | None:
 #: Ruling 36 D1 (2026-10-22): the local rung is gone — a model on this machine runs only when the person picks it.
 #: Ruling 46 (owner, 2026-10-28): Cursor, then OpenCode, after the two plans — each only installed and signed in (for
 #: OpenCode, with a GitHub Copilot or OpenCode Go model). Grok is never a rung.
+#: Ruling 91 (owner, 2026-12-01): Antigravity is not a rung yet — chosen only, until the owner has run it for a week.
 _AUTO_LADDER = (CLAUDE_CONNECTION_ID, CODEX_CONNECTION_ID, "cursor-plan", "opencode-plan")
 
 
@@ -319,7 +327,7 @@ def powered_connection_id(settings, registry, connected_ids) -> str | None:
 
     A person present is assumed (user-triggered), so ruling 4's scheduled
     degradation is not applied here: the card answers "what runs when I
-    press Consolidate", and the Settings → Intelligence card already shows the
+    press Consolidate", and the Settings → Sleep card already shows the
     scheduled line separately (G122). The ``byok`` fallthrough names the key
     card the configured API model bills (``telemetry.connection_for_model``,
     the join ``consumption_stats`` already uses), so a default install's
@@ -426,6 +434,51 @@ def _model_overrides(registry, mode: str) -> dict:
         return {}
     if entry.get("mode") != mode:
         return {}
+    updates = _slot_overrides(entry, mode)
+    roles = _role_overrides(entry, mode, updates)
+    if roles:
+        updates["role_models"] = roles
+    return updates
+
+
+def _role_overrides(entry: dict, mode: str, slots: dict) -> dict[str, str]:
+    """Ruling 85: the model stored for each role with a slot of its own (``roles.<role>.model``), for the mode that wrote
+    the entry. A local engine has one model for every stage and no roles. On a key a role's model must be billed to the
+    key the main model is (``engine_roles.same_source``): one that is not is left out, so the role follows the Reader's
+    model rather than reaching a key the person did not choose for it."""
+    from api.services import engine_roles
+
+    stored = entry.get("roles")
+    if mode == "local" or not isinstance(stored, dict):
+        return {}
+    out: dict[str, str] = {}
+    for role in engine_roles.CHOOSABLE:
+        choice = stored.get(role)
+        model = str((choice or {}).get("model") or "").strip() if isinstance(choice, dict) else ""
+        if model:
+            out[role] = model
+    if mode == "byok" and out:
+        main = str(slots.get("litellm_model") or "").strip()
+        # With no main model stored the env's model reads: the caller (`role_models_for`) checks against that one.
+        if main:
+            out = {role: model for role, model in out.items() if engine_roles.same_source(main, model)}
+    return out
+
+
+def role_models_for(settings, updates: dict) -> dict:
+    """``{"role_models": …}`` narrowed to the key the resolved main model bills, when the stored entry named no main model
+    of its own (the environment's reads): the same rule as :func:`_role_overrides`, applied where the model is known."""
+    from api.services import engine_roles
+
+    roles = updates.get("role_models")
+    if not roles or "litellm_model" in updates:
+        return {}
+    main = str(getattr(settings, "litellm_model", "") or "").strip()
+    kept = {role: model for role, model in roles.items() if not main or engine_roles.same_source(main, model)}
+    return {} if kept == roles else {"role_models": kept}
+
+
+def _slot_overrides(entry: dict, mode: str) -> dict:
     model = entry.get("model")
     disambiguation = entry.get("disambiguation_model")
     if mode == "agent":
@@ -461,6 +514,24 @@ def _model_overrides(registry, mode: str) -> dict:
     return {}
 
 
+#: G281: the key the person chose is sealed on this computer and can't be opened. Nothing else reads in its place.
+KEY_LOCKED = ("The saved API key can't be opened on this computer. Paste it again in Settings → Sleep. What was waiting is "
+              "still waiting.")
+
+
+def _key_out_of_reach(model: str) -> str | None:
+    """:data:`KEY_LOCKED` when ``model`` bills a key that is kept but can't be opened now; ``None`` when there is a key,
+    or none was ever given (that is the provider's refusal to say), or the person signs in instead."""
+    if not model:
+        return None
+    from api.services import anthropic_credential, anthropic_models
+    from api.services.connections import byok, secrets
+
+    if anthropic_models.is_claude(model) and anthropic_credential.uses_signin():
+        return None
+    return KEY_LOCKED if secrets.sealed_away(byok.provider(byok.provider_for_model(model)).env) else None
+
+
 def _one_provider_key(settings, updates: dict) -> dict:
     """G237: a Claude key reads every stage on its own provider. A model pinned for one stage in the environment, or the
     shipped judge default, belongs to another provider's key the person may not hold: the merges and the judge would
@@ -480,12 +551,12 @@ def _one_provider_key(settings, updates: dict) -> dict:
                 or "").strip()
     pinned = "litellm_disambiguation_model" in getattr(settings, "model_fields_set", ())
     if judge and byok.provider_for_model(judge) != provider and not pinned:
-        out["litellm_disambiguation_model"] = anthropic_models.default_model()
+        out["litellm_disambiguation_model"] = anthropic_models.default_judge()
     return out
 
 
 def _prefs_allow_overage(registry) -> bool:
-    """R-E13: the Settings → Intelligence "Keep going on extra usage" choice.
+    """R-E13: the Settings → Sleep "Keep going on extra usage" choice.
     Defensive like ``_prefs_mode`` — an unreadable prefs file reads as "not
     opted in", never as a reason to spend extra usage."""
     if registry is None:
@@ -576,6 +647,29 @@ async def _connected(registry, connection_id: str) -> bool | None:
     return bool(getattr(status, "connected", False))
 
 
+async def claude_plan_beside(settings, registry=None, *, user_triggered: bool) -> tuple[object | None, str]:
+    """The person's Claude plan as a session of its own, whatever engine Sleep reads with (ruling 84: Cicada's own agent
+    is a Claude Code session, never one of Sleep's reads, so a person whose Sleep reads with a key still has it).
+    ``(a settings copy on the plan, "plan")`` when Claude Code is signed in here and, on a scheduled run, the person's
+    "Scheduled runs may use my plan" switch is on (ruling 4b); else ``(None, why)``: ``pinned`` (an operator's explicit
+    ``CICADA_LLM_MODE`` names another engine, and their word stands), ``scheduled_plan``, ``not_signed_in``.
+    Cache-first and bounded (``probe_claude_cheaply``); nothing is sent, and no key is reached or spent."""
+    if not hasattr(settings, "model_copy"):
+        return None, "no_engine"
+    pinned = "llm_mode" in getattr(settings, "model_fields_set", ())
+    if pinned and (getattr(settings, "llm_mode", None) or "").strip().lower() != "agent":
+        return None, "pinned"
+    if registry is None:
+        from api.services.connections.registry import get_registry
+
+        registry = get_registry(settings)
+    if not user_triggered and not scheduled_plan_allowed(registry):
+        return None, "scheduled_plan"
+    if not await _connected(registry, CLAUDE_CONNECTION_ID):
+        return None, "not_signed_in"
+    return settings.model_copy(update={"llm_mode": "agent"}), "plan"
+
+
 def scheduled_plan_pin(settings) -> bool:
     """True when an explicit ``CICADA_LLM_MODE=agent|codex`` dotfile pin — the one case
     ``resolve_llm_mode`` hands a scheduled run a plan — decides the scheduled engine. The
@@ -602,7 +696,7 @@ async def resolve_llm_mode(
     """
     configured = (getattr(settings, "llm_mode", None) or "byok").strip().lower()
 
-    # G122, rung 2: a Settings → Intelligence engine picker choice, read only for a
+    # G122, rung 2: a Settings → Sleep engine picker choice, read only for a
     # real ``Settings`` (never the duck-typed stand-ins several hermetic
     # Sleep tests pass — `model_fields_set` doesn't exist on those, so this
     # whole block, registry touch included, is skipped for them, R2) and
@@ -653,14 +747,14 @@ async def resolve_llm_mode(
     # `engine_detail` claimed the plan. A crash would have been safer than
     # that divergence; returning byok before ever probing is safer still.
     if not hasattr(settings, "model_copy"):
-        return "byok", "no Sleep engine chosen — using the configured API model"
+        return "byok", "no Sleep engine chosen: using the configured API model"
 
     # Fix round 1, L3: an unrecognized ``llm_mode`` (a typo, or a future
     # value this module doesn't know yet) must never silently escalate into
     # the agent rung — and (2026-10-19) never into a metered key either: no
     # engine, said in words, before the registry is ever touched.
     if configured not in ("byok", "auto"):
-        return "auto", f"unrecognized CICADA_LLM_MODE={configured!r} — choose an engine in Settings → Intelligence"
+        return "auto", f"unrecognized CICADA_LLM_MODE={configured!r}: choose an engine in Settings → Sleep"
 
     if registry is None:
         from api.services.connections.registry import get_registry
@@ -684,8 +778,8 @@ async def resolve_llm_mode(
         # Only the use_for_sleep switch (Engines, under API key) reaches here, and that
         # toggle is Claude-only (R-E20) — never a reason to reach for ChatGPT.
         if claude is None:
-            return "byok", "could not probe the Claude plan — using the API key you chose"
-        return "byok", "Claude plan is not connected — using the API key you chose"
+            return "byok", "could not probe the Claude plan, using the API key you chose"
+        return "byok", "Claude plan is not connected, using the API key you chose"
 
     # configured == "auto" from here — the default (2026-10-19). R-E20's ladder: the Claude plan, then the ChatGPT plan,
     # then Cursor and OpenCode (ruling 46; ruling 36 D1 removed the local rung: a model on this machine runs only when
@@ -698,11 +792,11 @@ async def resolve_llm_mode(
         if claude:
             if not user_triggered:
                 return "agent", "scheduled runs may use your plan (Settings → Sleep)"
-            return "agent", "Claude plan connected — running Sleep on your plan"
+            return "agent", "Claude plan connected: running Sleep on your plan"
     if codex_open:
         codex = await _connected(registry, CODEX_CONNECTION_ID)
         if codex:
-            return "codex", "ChatGPT plan signed in — running Sleep on your ChatGPT plan"
+            return "codex", "ChatGPT plan signed in: running Sleep on your ChatGPT plan"
     # Ruling 46: Cursor, then OpenCode — the same switch opens them on a schedule.
     landed, skipped = await _cli_rungs(registry, user_triggered=user_triggered, cli_wait=cli_wait)
     if landed is not None:
@@ -725,9 +819,9 @@ def _cli_landed_why(spec) -> str:
 
     if spec is cli_engines.CURSOR:
         # Ruling 46a: Auto runs Cursor only with its own models (`_cursor_own_models_only`).
-        return (f"Cursor signed in — running Sleep on your Cursor plan, with Cursor's own models. "
+        return (f"Cursor signed in: running Sleep on your Cursor plan, with Cursor's own models. "
                 f"{cli_engines.CURSOR_USAGE_NOTE}")
-    return "OpenCode signed in to a subscription — running Sleep on your OpenCode plan"
+    return "OpenCode signed in to a subscription: running Sleep on your OpenCode plan"
 
 
 async def _cli_rungs(registry, *, user_triggered: bool, cli_wait: float | None) -> tuple[tuple[str, str] | None, list[str]]:
@@ -801,7 +895,7 @@ async def retire_auto_local_rung(settings, registry, *, runner=None, timeout: fl
                                  new_install: bool = False) -> str | None:
     """Ruling 36 D1, once per install: Auto no longer reaches a local model. A person whose Auto read through one —
     nothing chosen, no plan signed in, a local model running — keeps reading with it: their choice becomes an explicit
-    ``local``, recorded (``AUTO_LOCAL_RECORD_KEY``, ``kept_local``) so Settings → Intelligence says so in one line,
+    ``local``, recorded (``AUTO_LOCAL_RECORD_KEY``, ``kept_local``) so Settings → Sleep says so in one line,
     never silently. A person with a plan signed in gets a ``checked`` record, so their local model is never adopted later.
 
     It writes only on a DEFINITE answer (re-review, 2026-10-22): the local model's own short probe, then both plans'
@@ -881,7 +975,7 @@ async def resolve_settings(
         # model/overage overrides read the same prefs. With `registry=None`
         # (every Sleep cycle, the link backfill, the maintenance endpoint)
         # `resolve_llm_mode` fetched its own and `_model_overrides(None, …)`
-        # returned {} — a model picked in Settings → Intelligence reached the
+        # returned {} — a model picked in Settings → Sleep reached the
         # preview and never the cycle.
         from api.services.connections.registry import get_registry
 
@@ -902,6 +996,10 @@ async def resolve_settings(
             updates["agent_allow_overage"] = True
     if mode == "byok":
         updates.update(_one_provider_key(settings, updates))
+        updates.update(role_models_for(settings, updates))
+        locked = _key_out_of_reach(str(updates.get("litellm_model") or getattr(settings, "litellm_model", "") or ""))
+        if locked:
+            updates["no_engine_reason"] = locked
     if mode == "cursor":
         # Ruling 46a holds whatever set the mode — the app's choice or a `CICADA_LLM_MODE` pin (a headless server's
         # .env): Cursor counts as chosen only when the operator pinned `cursor` itself, or the person picked it.
@@ -916,7 +1014,7 @@ async def resolve_settings(
 
 
 #: Ruling 46a — why a scheduled run has no engine: the person's Cursor choice is a model Cursor bills separately.
-SCHEDULE_CURSOR_THIRD_PARTY = "scheduled cycle — Cursor reads on a schedule only with its own models"
+SCHEDULE_CURSOR_THIRD_PARTY = "scheduled cycle: Cursor reads on a schedule only with its own models"
 
 
 def _cursor_own_models_only(settings, updates: dict, *, chosen: bool, user_triggered: bool) -> str | None:

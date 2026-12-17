@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// ⌘K panel (G52, spec §5.9): a question field over `POST /ask`, rendering a
 /// grounded markdown answer with wikilink-style citation chips, an explicit
@@ -174,7 +175,7 @@ struct AskPanel: View {
                     ForEach(answer.gapRows, id: \.id) { row in
                         HStack(alignment: .top, spacing: CicadaTheme.spacingSM) {
                             Text("•").foregroundStyle(CicadaTheme.textTertiary)
-                            Text(row.text)
+                            PageLineText(row.text)
                                 .font(CicadaTheme.metaFont)
                                 .foregroundStyle(CicadaTheme.textSecondary)
                         }
@@ -185,23 +186,28 @@ struct AskPanel: View {
     }
 
     private func citationChip(_ citation: AskCitation) -> some View {
-        Button {
+        let type = graphVM.nodes.first { $0.id == citation.entityId }?.type ?? .concept
+        // Onboarding UX polish (2026-12-04): a page with no picture drew an empty 20 pt slot inside the pill; the slot
+        // collapses and the pill's words sit evenly inside it.
+        let pictured = !EntityPictureLayout.isEmpty(type, picture: store.picture(for: citation.entityId, held: nil))
+        return Button {
             onSelectEntity(citation.entityId)
         } label: {
             HStack(spacing: 6) {
-                EntityPicture(id: citation.entityId, name: citation.entityName,
-                              type: graphVM.nodes.first { $0.id == citation.entityId }?.type ?? .concept, size: 20)
-                Text("[[\(citation.entityName)]]")
+                EntityPicture(id: citation.entityId, name: citation.entityName, type: type, size: 20,
+                              collapsesWhenEmpty: true)
+                // The page's own name, as the article's chip draws it — never `[[…]]` (2026-11-23).
+                Text(citation.entityName)
                     .font(CicadaTheme.metaMediumFont)
                     .foregroundStyle(CicadaTheme.accent)
             }
-            .padding(.leading, CicadaTheme.spacingXS)
+            .padding(.leading, pictured ? CicadaTheme.spacingXS : CicadaTheme.spacingSM)
             .padding(.trailing, CicadaTheme.spacingSM)
             .padding(.vertical, CicadaTheme.spacingXS)
             .background(Capsule().fill(CicadaTheme.accent.opacity(0.12)))
         }
         .buttonStyle(.cicadaPlain)
-        .help(citation.snippet)
+        .pageHelp(citation.snippet)
         .accessibilityLabel("Open \(citation.entityName)")
     }
 

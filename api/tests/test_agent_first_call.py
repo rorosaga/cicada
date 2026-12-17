@@ -82,5 +82,5 @@ def test_the_wire_carries_last_called_at_additively(env):
     body = AgentLiveResponse(**agent_live.snapshot(home=env["home"], python="/x", repo=Path("/r"))).model_dump(
         by_alias=True)
     codex = next(a for a in body["agents"] if a["id"] == "codex")
-    assert set(codex) == {"id", "connected", "lastSeenAt", "via", "lastCalledAt"}
+    assert set(codex) == {"id", "connected", "lastSeenAt", "via", "lastCalledAt", "configured"}
     assert codex["lastCalledAt"]

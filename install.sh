@@ -20,13 +20,17 @@
 #   codex CLI is present) — merged in, never clobbering other hooks; re-run
 #   after moving the repo. --uninstall removes it.
 #   It also registers the G149 recall hooks (hooks.SessionStart + hooks.UserPromptSubmit →
-#   api/hooks/recall.py) the same way; CICADA_RECALL=off skips them.
+#   api/hooks/recall.py) the same way; CICADA_RECALL=off skips them, and the G244 source-edit hook
+#   (hooks.PostToolUse on Claude Code's file tools → api/hooks/source_edit.py).
 #   Claude Code's door is the Cicada plugin when it is enabled, installed and able to run a
 #   Cicada (owner 2026-10-19; `registry.py plugin`): it carries the MCP server, the skill and
 #   every Claude Code hook, so this script registers none of them for Claude Code and removes
 #   the ones it registered before (no double fire). An enabled plugin that cannot run keeps
 #   this script's entries, with a warning naming the fix (never zero doors). Codex, Cursor,
 #   the venv, the backend and the memory folder stay this script's either way.
+#   Google Antigravity (when its `agy` command is present) gets one Antigravity plugin carrying the
+#   MCP server, the skill, the capture hook and (unless CICADA_RECALL=off) the recall hooks, built
+#   under $CICADA_HOME and installed by `agy plugin install` (api/hooks/antigravity_plugin.py).
 #
 # Test/override env vars (default to real locations):
 #   CICADA_MEMORY_PATH   memory dir            (default: ~/cicada/memory)
@@ -66,12 +70,17 @@ MCP_SERVER="$REPO/mcp/server.py"
 HOOK_SCRIPT="$REPO/api/hooks/capture.py"
 HOOKS_REGISTRY="$REPO/api/hooks/registry.py"
 CURSOR_REGISTRY="$REPO/api/hooks/cursor_registry.py"
+ANTIGRAVITY_PLUGIN="$REPO/api/hooks/antigravity_plugin.py"
 # The registered command, quoted per path so a space in $HOME survives the
 # harness's `sh -c`. One function so install, uninstall and doctor agree.
 hook_command() { printf '"%s" "%s" --harness %s' "$VENV_PY" "$HOOK_SCRIPT" "$1"; }
 RECALL_SCRIPT="$REPO/api/hooks/recall.py"
 # G149: the recall hook's command — `agent_wiring.recall_hook_command`, character for character.
 recall_command() { printf '"%s" "%s" --harness %s' "$VENV_PY" "$RECALL_SCRIPT" "$1"; }
+# G244: the PostToolUse hook that records an agent's edit of a watched source file (Claude Code's file tools).
+SOURCE_EDIT_SCRIPT="$REPO/api/hooks/source_edit.py"
+SOURCE_EDIT_MATCHER='Edit|Write|MultiEdit|NotebookEdit'
+source_edit_command() { printf '"%s" "%s" --harness %s' "$VENV_PY" "$SOURCE_EDIT_SCRIPT" "$1"; }
 # The Claude Code plugin (owner 2026-10-19): `registry.py plugin` prints "<state>: <detail>" — on (enabled, installed
 # and able to run a Cicada: Claude Code's door, and this script registers no Claude Code hook or MCP entry), off, or
 # broken (enabled but it would run nothing: this script's entries stay). Read-only (-B: not even a bytecode cache); the
@@ -183,12 +192,13 @@ if [ "$DO_UNINSTALL" -eq 1 ]; then
   fi
 
   if [ -x "$VENV_PY" ]; then
-    step "Removing the session-capture and recall hooks"
+    step "Removing the session-capture, recall and source-edit hooks"
     run "$VENV_PY" "$HOOKS_REGISTRY" uninstall --settings "$CLAUDE_SETTINGS" || true
     [ -f "$CODEX_HOOKS" ] && { run "$VENV_PY" "$HOOKS_REGISTRY" uninstall --settings "$CODEX_HOOKS" || true; }
     [ -f "$CODEX_AGENTS_MD" ] && { run "$VENV_PY" "$HOOKS_REGISTRY" agents-md-uninstall --settings "$CODEX_AGENTS_MD" || true; }
     [ -f "$CURSOR_HOOKS" ] && { run "$VENV_PY" "$CURSOR_REGISTRY" uninstall --settings "$CURSOR_HOOKS" || true; }
-    ok "Capture and recall hooks removed (if they existed)"
+    command -v agy >/dev/null 2>&1 && { run "$VENV_PY" "$ANTIGRAVITY_PLUGIN" uninstall || true; }
+    ok "Capture, recall and source-edit hooks removed (if they existed)"
   else
     warn "venv missing — remove the api/hooks/capture.py and api/hooks/recall.py entries from $CLAUDE_SETTINGS by hand"
   fi
@@ -223,6 +233,8 @@ hdr "1. Preflight"
 missing=0
 if command -v uv >/dev/null 2>&1; then
   ok "uv present ($(command -v uv))"
+elif [ -x "$VENV_PY" ]; then
+  ok "no uv needed: the Python environment is already here ($VENV)"   # a release bundle's (headless-install.sh)
 else
   err "uv not found — install with: curl -LsSf https://astral.sh/uv/install.sh | sh"
   missing=1
@@ -283,13 +295,35 @@ if [ "$(uname -m)" = "arm64" ] && [ "${MACOS_MAJOR:-0}" -ge 15 ] 2>/dev/null; th
   fi
 fi
 
+# --- 2c. Cicada's tailnet node (ruling 51g) ---
+# Built from tailnet/ when Go is here; nothing starts until the person clicks Connect in Settings > Devices.
+hdr "2c. Tailnet node"
+if [ -x "$REPO/tailnet/bin/cicada-tailnet" ] && [ ! -f "$REPO/tailnet/go.mod" ]; then
+  ok "tailnet node present (built with the release)"
+elif command -v go >/dev/null 2>&1; then
+  step "Building the tailnet node"
+  if run make -C "$REPO" tailnet; then
+    ok "tailnet node ready"
+  else
+    warn "Could not build the tailnet node; 'make tailnet' retries. Devices still pair through your own Tailscale app or the home network"
+  fi
+else
+  warn "No Go here: the tailnet node is not built. Install Go and run 'make tailnet', or pair through your own Tailscale app"
+fi
+
+# --- 2d. The Secure Enclave helper (G281) ---
+# Seals the saved keys for this Mac once the person turns that on (Settings > Privacy). A release brings it built.
+if [ "$(uname -s)" = "Darwin" ] && [ -f "$REPO/enclave/main.swift" ] && command -v swiftc >/dev/null 2>&1; then
+  run make -C "$REPO" enclave || warn "Could not build the key helper; 'make enclave' retries. Keys stay in their private file"
+fi
+
 # --- 3. Memory tree + git ---
 hdr "3. Memory directory"
 if [ -n "$CLIENT_OF" ]; then
   # Owner decision 4 (2026-10-16): a client holds no bank, so it gets no empty one either.
   ok "This machine's memory lives on a server ($CLIENT_OF) — no local memory folder"
 else
-for sub in entities nudges clarifications inbox episodes hubs sources leann; do
+for sub in entities nudges clarifications inbox episodes hubs sources; do
   d="$MEMORY_PATH/$sub"
   if [ -d "$d" ]; then
     : # already there
@@ -298,7 +332,12 @@ for sub in entities nudges clarifications inbox episodes hubs sources leann; do
     run mkdir -p "$d"
   fi
 done
-ok "Subdirs present (entities nudges clarifications inbox episodes hubs sources leann)"
+ok "Subdirs present (entities nudges clarifications inbox episodes hubs sources)"
+# G276: the memory is this account's alone. Never a home folder given by mistake; the backend does the same at every
+# start (api/services/private_folder.py) and tightens what is inside.
+if [ "$MEMORY_PATH" != "$HOME" ] && [ "$MEMORY_PATH" != / ]; then
+  run chmod go-rwx "$MEMORY_PATH" || true
+fi
 
 if [ -d "$MEMORY_PATH/.git" ]; then
   ok "memory is already a git repo"
@@ -510,6 +549,19 @@ for ev in PreCompact SessionEnd; do
   fi
 done
 
+# G244 (ruling 76): the same hook family's PostToolUse entry — after Claude Code's file tools edit a file, the edit of a
+# watched source file is recorded with its harness and session. It does nothing for a file outside a watched folder,
+# and costs no request for one (the folder list is cached). The plugin carries it when it is on; `registry.py
+# uninstall` (no --hook) removes it with the others.
+if [ "$PLUGIN_ON" -eq 1 ]; then
+  ok "Claude Code's source-edit hook comes from its plugin"
+elif run "$VENV_PY" "$HOOKS_REGISTRY" install --settings "$CLAUDE_SETTINGS" --event PostToolUse \
+    --matcher "$SOURCE_EDIT_MATCHER" --command "$(source_edit_command claude-code)"; then
+  ok "Claude Code PostToolUse source-edit hook registered in $CLAUDE_SETTINGS (idempotent)"
+else
+  warn "Could not register the PostToolUse source-edit hook in $CLAUDE_SETTINGS — fix the file and re-run ./install.sh"
+fi
+
 # --- 5c. Implicit recall hooks (G149) ---
 # SessionStart sends the primer and UserPromptSubmit a short note of what memory
 # holds about names in the message, so recall no longer depends on a model
@@ -552,6 +604,22 @@ if [ -d "$HOME/.cursor" ] && [ "$(printf '%s' "${CICADA_RECALL:-}" | tr '[:upper
     ok "Cursor sessionStart context registered (MCP setup and saving chats are separate, on the Agents page)"
   else
     warn "Cursor hooks config needs repair — unchanged; use the Agents page or fix $CURSOR_HOOKS"
+  fi
+fi
+
+# Google Antigravity: one plugin carries its MCP server, the skill, the capture hook and the recall hooks; `agy` itself
+# installs it (Antigravity is the only writer of its own folder). Re-running rebuilds and reinstalls it, so a moved
+# checkout or a new Cicada is picked up.
+if command -v agy >/dev/null 2>&1 && [ -x "$VENV_PY" ]; then
+  hdr "5d. Antigravity"
+  agy_recall=(--recall "$(recall_command antigravity)")
+  [ "$(printf '%s' "${CICADA_RECALL:-}" | tr '[:upper:]' '[:lower:]')" = "off" ] && agy_recall=()
+  agy_server="$("$VENV_PY" -c 'import json,sys; print(json.dumps({"command": sys.argv[1], "args": [sys.argv[2]], "env": {"CICADA_MEMORY_PATH": sys.argv[3]}}))' "$VENV_PY" "$MCP_SERVER" "$MEMORY_PATH")"
+  if run "$VENV_PY" "$ANTIGRAVITY_PLUGIN" install --capture "$(hook_command antigravity)" ${agy_recall[@]+"${agy_recall[@]}"} \
+      --server "$agy_server" --skill "$REPO/SKILL.md" --logo "$REPO/plugins/cicada/.claude-plugin/icon.png"; then
+    ok "Antigravity has Cicada through its plugin (MCP server, skill, capture${agy_recall:+ and recall} hooks)"
+  else
+    warn "Could not install Antigravity's Cicada plugin — the reason is above; the rest of the install goes on"
   fi
 fi
 
@@ -651,6 +719,7 @@ else
 fi
 [ "$DO_SKILL" -eq 1 ] && [ "$PLUGIN_ON" -ne 1 ] && echo "  skill:         $CLAUDE_SKILLS_DIR/cicada/SKILL.md"
 [ "$DO_CLI" -eq 1 ] && echo "  command line:  ~/.local/bin/cicada -> $REPO/scripts/cicada"
+command -v agy >/dev/null 2>&1 && echo "  Antigravity:   the Cicada plugin (~/.gemini/config/plugins/cicada), installed by agy"
 if [ -n "$CLIENT_OF" ]; then
   echo "  token:         this device's own, in ${CICADA_HOME:-$HOME/.cicada}/device_token or CICADA_API_TOKEN ('cicada device add <name>' on the server)"
   echo

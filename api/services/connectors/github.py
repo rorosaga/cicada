@@ -302,10 +302,6 @@ def _star(row: dict) -> dict | None:
     return None
 
 
-async def read_repo(client: tier2.Client, full_name: str) -> dict:
-    return await client.get(f"repos/{full_name}") or {}
-
-
 async def read_readme(client: tier2.Client, full_name: str) -> dict | None:
     """The repository's README record (``content`` base64), or ``None`` when it has none (404)."""
     try:

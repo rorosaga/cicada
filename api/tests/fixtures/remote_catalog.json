@@ -9,6 +9,8 @@
     {"id": "cursor", "harness": "cursor", "delivery": "header"},
     {"id": "vscode", "harness": "vscode", "delivery": "header"},
     {"id": "gemini-cli", "harness": "gemini-cli", "delivery": "header"},
+    {"id": "gemini", "harness": "gemini-web", "delivery": "link"},
+    {"id": "muse", "harness": "muse", "delivery": "both"},
     {"id": "other", "harness": "remote-app", "delivery": "both"}
   ],
   "scopes": [
@@ -17,6 +19,7 @@
     {"id": "record", "default": true},
     {"id": "sources", "default": false},
     {"id": "answer", "default": false},
-    {"id": "ask", "default": false}
+    {"id": "ask", "default": false},
+    {"id": "reminders", "default": false}
   ]
 }

@@ -39,6 +39,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from loguru import logger
+from api.services import private_store
 
 #: The chat's bounds — what the app may send and what a turn hands the model.
 MAX_MESSAGE = 2000
@@ -55,7 +56,7 @@ _ITEM_RE = re.compile(r"^inbox-[A-Za-z0-9._-]{1,120}$")
 MOVES = ("stay", "next", "later", "pass", "stop")
 
 SYSTEM_PROMPT = (
-    "You are Cicada, the person's own memory, catching up with them in a short, warm chat — a conversation, never an "
+    "You are Cicada, the person's own memory, catching up with them in a short, warm chat, a conversation, never an "
     "interrogation. You are asking about ONE open question (CURRENT). Read what they just said in context. When their "
     "words clearly answer, return the readings: they are applied at once and the app says what was noted, so never "
     "ask them to confirm what they just told you, and never say yourself that you noted anything. A hedge such as \"I "
@@ -64,7 +65,7 @@ SYSTEM_PROMPT = (
     "answers, never just one. When their words leave something unclear (a mixed status such as one thing working and "
     "another paused is not a clean answer), return no reading for that part and say in plain words what is unclear; "
     "if it does not answer CURRENT but touches an UPCOMING question, you may move to it naturally. Never invent facts, "
-    "never guess who someone is, never push — 'not now' is fine. One or two short sentences at most. Never mention "
+    "never guess who someone is, never push: 'not now' is fine. One or two short sentences at most. Never mention "
     "inboxes, options, keys or tools.\n"
     "Reply with JSON only: {\"reply\": str, \"readings\": [{\"item_id\": str|null, \"option_key\": str|null, "
     "\"answer\": str|null, \"quote\": str} | {\"join\": [str, str], \"quote\": str}], "
@@ -426,7 +427,7 @@ def _instant(value) -> str:
     return when_mod.utc_z(at.astimezone(timezone.utc))
 
 
-def record(memory_path: Path, session_id: str, turns: list) -> dict:
+def record(memory_path: Path, session_id: str, turns: list, phone_device_id: str | None = None) -> dict:
     """Keep the chat as one episode per session. ``{status, episodeId}``; ``status`` is ``demo`` (nothing written in
     a demo bank), ``empty`` (the person said nothing yet) or the stager's ``created`` / ``updated`` / ``unchanged``."""
     from api.services import demo_guard, episode_ids, episode_staging
@@ -451,8 +452,10 @@ def record(memory_path: Path, session_id: str, turns: list) -> dict:
     draft = episode_staging.EpisodeDraft(
         title="Catching up with Cicada", source_id=f"catchup:{sid}", timestamp=first,
         original_date=episode_ids.id_day(first),
-        source="companion_app", origin="catchup", turns=kept, extra={"session_id": sid},
+        source="companion_app", origin="catchup", turns=kept,
+        # A paired phone's chat says so (phone parity slice 4): `via` and its device, ids only.
+        extra={"session_id": sid, **({"via": "phone", "device": phone_device_id} if phone_device_id else {})},
         queue_for_sleep=True, writer="companion_app")
-    result = episode_staging.stage([draft], Path(memory_path) / "episodes", bank=Path(memory_path).name)
+    result = episode_staging.stage([draft], private_store.folder(Path(memory_path)), bank=Path(memory_path).name)
     status = "created" if result.created else "updated" if result.updated else "unchanged"
     return {"status": status, "episodeId": result.episode_ids.get(draft.source_id)}

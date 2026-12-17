@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G191 — "What made you save this?": when the question is asked (the trigger rules), what the panel does with each
 /// tap, key and timer (its state), where it sits, and the center that ties them to the API. Synthetic bookmarks only.
@@ -33,12 +34,31 @@ final class SaveWhyTests: XCTestCase {
 
     // MARK: - The trigger rules
 
+    /// The notch shows the mark of the source the save was noticed in: a browser its installed icon, a source with a
+    /// saved list its bundled logo (so a later trigger for X or Instagram needs no new wiring), and a source with
+    /// neither nothing at all, never a stand-in glyph.
+    func testTheNotchShowsTheSourcesOwnMarkOrNothing() {
+        let yes: (String) -> Bool = { _ in true }, no: (String) -> Bool = { _ in false }
+        let chrome = SavedBookmarkLookup.origin(forChannel: "chrome-bookmarks")
+        XCTAssertEqual(SaveWhySourceMark.rung(for: chrome, appInstalled: yes, bundled: yes),
+                       .app(bundleId: "com.google.Chrome"))
+        XCTAssertEqual(SaveWhySourceMark.rung(for: chrome, appInstalled: no, bundled: yes), .bundled(name: "chrome"))
+        for (origin, logo) in [("x-bookmarks", "x"), ("instagram-saved", "instagram"), ("linkedin-saved", "linkedin"),
+                               ("pinterest", "pinterest"), ("reddit-saved", "reddit"), ("tiktok-saved", "tiktok"),
+                               ("youtube-playlist", "youtube")] {
+            XCTAssertEqual(SaveWhySourceMark.rung(for: origin, appInstalled: yes, bundled: yes), .bundled(name: logo))
+        }
+        XCTAssertNil(SaveWhySourceMark.rung(for: chrome, appInstalled: no, bundled: no))
+        XCTAssertNil(SaveWhySourceMark.rung(for: "", appInstalled: yes, bundled: yes))
+        XCTAssertNil(SaveWhySourceMark.rung(for: "no-such-source", appInstalled: yes, bundled: yes))
+    }
+
     func testOneBookmarkMadeAMomentAgoIsAsked() {
         XCTAssertEqual(SaveWhyPolicy.decide(inputs(result([fresh()]))), .ask(fresh()))
     }
 
     func testTheSwitchIsOffByDefaultAndOffNeverAsks() {
-        let defaults = UserDefaults(suiteName: "SaveWhyTests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!
         XCTAssertFalse(SaveWhyPrefs(defaults: defaults).enabled, "G191 (7): on only after the owner tries it")
         XCTAssertEqual(SaveWhyPolicy.decide(inputs(result([fresh()]), enabled: false)), .skip(.off))
     }
@@ -116,17 +136,64 @@ final class SaveWhyTests: XCTestCase {
     }
 
     /// G191 v3 — one tap and leaving is an answer: the panel waits for more (no linger that closes it under the
-    /// person's hand) and a click elsewhere keeps the tap. 2026-10-19: a tap stops every timer.
+    /// person's hand) and leaving keeps the tap. 2026-10-19: a tap stops every timer. 2026-11-25: a click elsewhere
+    /// starts a quiet wait instead of closing at once, and the answer goes when it ends.
     func testOneTapAndLeavingIsAnAnswer() {
         var s = panel()
         XCTAssertEqual(SaveWhyPanelState.opening(), [.startTimer(SaveWhyPolicy.askTimeout)])
+        XCTAssertTrue(s.countsDown, "untouched: the bar shows")
         XCTAssertEqual(s.send(.tapReason("design")), [.stopTimer])
+        XCTAssertFalse(s.countsDown, "touched: no bar")
         XCTAssertEqual(s.phase, .answered)
-        XCTAssertEqual(s.send(.timeout), [], "no timer closes a touched panel")
+        XCTAssertEqual(s.send(.timeout), [], "no timer closes a panel the person is in")
         let answer = SavedWhyAnswer(reasons: ["design"])
-        XCTAssertEqual(s.send(.clickOutside), [.post(answer), .close])
+        XCTAssertEqual(s.send(.clickOutside), [.startTimer(SaveWhyPolicy.awayCooldown)])
+        XCTAssertTrue(s.isOpen)
+        XCTAssertFalse(s.countsDown, "the wait shows no bar")
+        XCTAssertEqual(s.send(.timeout), [.post(answer), .close])
         XCTAssertEqual(s.phase, .closed(.answered(answer)))
         XCTAssertEqual(s.send(.tapReason("product")), [], "a closed panel ignores everything")
+    }
+
+    /// Owner 2026-11-25 — "every time you hop out of it, it has some sort of cooldown before it disappears … and the
+    /// cooldown resets every time I click on it again."
+    func testAClickBackEndsTheWaitAndTheNextClickAwayStartsItAgain() {
+        var s = panel()
+        _ = s.send(.draftChanged("half"))
+        XCTAssertEqual(s.send(.clickOutside), [.startTimer(SaveWhyPolicy.awayCooldown)])
+        XCTAssertTrue(s.away)
+        XCTAssertEqual(s.send(.clickOutside), [], "a second click elsewhere does not push the wait back")
+        // Back on the panel, anywhere on it: the wait is over and nothing closes it while they are there.
+        XCTAssertEqual(s.send(.touch), [.stopTimer])
+        XCTAssertFalse(s.away)
+        XCTAssertEqual(s.send(.timeout), [], "a wait that was ended closes nothing")
+        XCTAssertTrue(s.isOpen)
+        // Away again: the whole wait, from the beginning.
+        XCTAssertEqual(s.send(.clickOutside), [.startTimer(SaveWhyPolicy.awayCooldown)])
+        // A tap, a word or the field ends it too.
+        XCTAssertEqual(s.send(.tapReason("design")), [.stopTimer])
+        XCTAssertEqual(s.send(.clickOutside), [.startTimer(SaveWhyPolicy.awayCooldown)])
+        XCTAssertEqual(s.send(.engage), [.stopTimer])
+        XCTAssertEqual(s.send(.clickOutside), [.startTimer(SaveWhyPolicy.awayCooldown)])
+        XCTAssertEqual(s.send(.timeout),
+                       [.post(SavedWhyAnswer(reasons: ["design"], text: "half")), .close], "what was chosen is kept")
+    }
+
+    /// Owner 2026-11-25 — "the notification doesn't go away on the first click": an untouched question is closed by
+    /// its bar alone, and a click on the panel itself (not a chip, not the field) is the person reaching for it.
+    func testAClickElsewhereNeverClosesAnUntouchedQuestionAndAClickOnItStopsTheBar() {
+        var s = panel()
+        XCTAssertEqual(s.send(.clickOutside), [], "the bar decides")
+        XCTAssertTrue(s.isOpen)
+        XCTAssertTrue(s.countsDown)
+        XCTAssertEqual(s.send(.timeout), [.close], "the bar filled: it leaves, silently")
+        var touched = panel()
+        XCTAssertEqual(touched.send(.touch), [.stopTimer])
+        XCTAssertFalse(touched.countsDown)
+        XCTAssertEqual(touched.send(.timeout), [])
+        XCTAssertEqual(touched.send(.clickOutside), [.startTimer(SaveWhyPolicy.awayCooldown)])
+        XCTAssertEqual(touched.send(.timeout), [.close], "nothing chosen: nothing posted")
+        XCTAssertEqual(touched.phase, .closed(.dismissed))
     }
 
     /// G191 v3 — the chips are toggles: any number on, in the panel's order whatever the tap order; a second tap
@@ -165,7 +232,7 @@ final class SaveWhyTests: XCTestCase {
     }
 
     func testClosingWithNothingChosenIsSilent() {
-        for event in [SaveWhyPanelState.Event.escape, .clickOutside, .timeout, .submit] {
+        for event in [SaveWhyPanelState.Event.escape, .timeout, .submit] {
             var s = panel()
             XCTAssertEqual(s.send(event), [.close], "\(event) posts nothing")
             XCTAssertEqual(s.phase, .closed(.dismissed))
@@ -282,7 +349,7 @@ final class SaveWhyTests: XCTestCase {
 
     @MainActor
     func testTheCenterAsksPostsTheAnswerAndANewBookmarkReplacesTheOpenQuestion() async {
-        let defaults = UserDefaults(suiteName: "SaveWhyTests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!
         let prefs = SaveWhyPrefs(defaults: defaults)
         prefs.enabled = true
         let api = FakeSavedWhyAPI()
@@ -330,7 +397,7 @@ final class SaveWhyTests: XCTestCase {
     /// The debug harness shows the panel for a sample bookmark at once, past every rule, and writes nothing.
     @MainActor
     func testThePreviewShowsAtOnceAndWritesNothing() async {
-        let defaults = UserDefaults(suiteName: "SaveWhyTests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!
         let prefs = SaveWhyPrefs(defaults: defaults)   // the switch is off: the preview does not care
         let api = FakeSavedWhyAPI()
         let presenter = FakePresenter()
@@ -364,9 +431,30 @@ final class SaveWhyTests: XCTestCase {
         XCTAssertEqual(SaveWhyPreview.browsers.map(\.channel), ["chrome-bookmarks", "safari-bookmarks"])
     }
 
+    /// Owner 2026-12-03: with the switch for every notch panel off, a fresh bookmark is not asked about and the
+    /// question's rate limit is not spent; the bookmark itself is synced as before.
+    @MainActor
+    func testTheNotchSwitchHoldsTheQuestionBack() async {
+        let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!
+        let prefs = SaveWhyPrefs(defaults: defaults)
+        prefs.enabled = true
+        defaults.set(false, forKey: NotchSwitch.key)
+        let center = SaveWhyCenter(prefs: prefs, api: FakeSavedWhyAPI(), presenter: FakePresenter(),
+                                   now: { [now] in now })
+        center.bubbleSeen(channel: "chrome-bookmarks")
+        XCTAssertFalse(center.isShowing)
+        await center.noticed(result([fresh()]), live: true)
+        XCTAssertEqual(center.lastDecision, .skip(.off))
+        XCTAssertFalse(center.isShowing)
+        XCTAssertNil(prefs.lastAsked)
+        defaults.set(true, forKey: NotchSwitch.key)
+        await center.noticed(result([fresh()]), live: true)
+        XCTAssertTrue(center.isShowing)
+    }
+
     @MainActor
     func testTheCenterMutesASiteForGood() async {
-        let defaults = UserDefaults(suiteName: "SaveWhyTests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!
         let prefs = SaveWhyPrefs(defaults: defaults)
         prefs.enabled = true
         let center = SaveWhyCenter(prefs: prefs, api: FakeSavedWhyAPI(), presenter: FakePresenter(),
@@ -381,7 +469,7 @@ final class SaveWhyTests: XCTestCase {
 
     @MainActor
     func testAnAnswerRefusedWhileSleepWritesIsHeldAndSentWithItsOwnTime() async {
-        let defaults = UserDefaults(suiteName: "SaveWhyTests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!
         let prefs = SaveWhyPrefs(defaults: defaults)
         prefs.enabled = true
         let api = FakeSavedWhyAPI()
@@ -391,7 +479,7 @@ final class SaveWhyTests: XCTestCase {
 
         await center.noticed(result([fresh()]), live: true)
         center.send(.tapReason("design"))
-        center.send(.clickOutside)
+        center.leave()
         await center.settle()
         XCTAssertEqual(center.heldCount, 1, "a 409 holds the answer instead of losing it")
         XCTAssertEqual(SaveWhyOutbox(defaults: defaults).entries.first?.at, now, "held with the time it was given")
@@ -414,7 +502,7 @@ final class SaveWhyTests: XCTestCase {
 
     @MainActor
     func testAHeldAnswerIsDroppedWhenRefusedForGoodOrADayOld() async {
-        let defaults = UserDefaults(suiteName: "SaveWhyTests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("SaveWhyTests.\(UUID().uuidString)")!
         let outbox = SaveWhyOutbox(defaults: defaults)
         outbox.hold(.init(url: "https://alpha.example/a", answer: SavedWhyAnswer(reasons: ["design"]), at: now))
         outbox.hold(.init(url: "https://beta.example/b", answer: SavedWhyAnswer(reasons: ["product"]),

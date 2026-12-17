@@ -242,6 +242,19 @@ def test_sleep_engine_and_options_change_through_the_backend(env, monkeypatch, c
     assert _json(server.seen[-1]) == {"batchSize": 10, "reservePct": None}
 
 
+def test_sleep_engine_gives_a_role_its_own_model_and_takes_it_back(env, monkeypatch, capsys):
+    engine = {"mode": "agent", "model": "sonnet", "source": "prefs", "roles": [
+        {"role": "reader", "slot": "main", "model": "sonnet", "chosen": False},
+        {"role": "writer", "slot": "main", "model": "haiku", "chosen": True}]}
+    with _backend(env, monkeypatch, {("GET", "/sleep/engine"): (200, {**engine, "roles": []}),
+                                     ("PUT", "/sleep/engine"): (200, engine)}) as server:
+        code, out = _run(["sleep", "engine"], capsys)
+        assert code == 0 and out["text"] == "Sleep reads with: agent · sonnet (set by prefs)", "unchanged with no role chosen"
+        code, out = _run(["sleep", "engine", "--writer", "haiku", "--researcher", "reader"], capsys)
+    assert code == 0 and out["text"].splitlines() == ["Sleep reads with: agent · sonnet (set by prefs)", "Writer: haiku"]
+    assert _json(server.seen[-1]) == {"mode": "agent", "roles": {"writer": {"model": "haiku"}, "researcher": None}}
+
+
 def test_settings_owner_keeps_what_it_was_not_given(env, monkeypatch, capsys):
     owner = {"name": "Alex Example", "handle": "alex", "email": None}
     with _backend(env, monkeypatch, {("GET", "/settings/owner"): (200, owner),
@@ -314,6 +327,8 @@ PERSON_ARGV = {
     "feed poll": ["feed", "poll"],
     "projects new": ["projects", "new", "Alpha Garden"],
     "settings owner": ["settings", "owner", "--name", "Alex Example"],
+    "rules change": ["rules", "change", "ab12cd", "Run every test"],
+    "rules remove": ["rules", "remove", "ab12cd"],
     "numbers switch": ["numbers", "switch", "--state", "on"],
     "numbers new-vault": ["numbers", "new-vault"],
     "picture set": ["picture", "set", "bob-example", "PICTURE"],
@@ -332,13 +347,25 @@ PERSON_ARGV = {
     "skills off": ["skills", "off", "release-notes", "codex"],
     "skills refresh": ["skills", "refresh", "macos-harness"],
     "skills remove": ["skills", "remove", "release-notes"],
+    # G76 (2026-12-05): Cicada's own skill in the person's agents; runs here, so the backend sees nothing either way.
+    "skill setup": ["skill", "setup"],
+    "skill remove": ["skill", "remove"],
     "skills publish": ["skills", "publish", "release-notes", "--agent", "codex"],
     "device add": ["device", "add", "laptop"],
     "device revoke": ["device", "revoke", "ab12cd34"],
     "device pair": ["device", "pair"],
+    "ui": ["ui"],
     # G132 phase 2: moving the home and taking it over act as the person.
     "home move": ["home", "move", "bravo-laptop"],
+    "backup on": ["backup", "on", "bravo-laptop"],
+    "backup off": ["backup", "off"],
+    "backup now": ["backup", "now"],
+    "backup restore": ["backup", "restore", "20261215T050000Z"],
     "home take-over": ["home", "take-over", "--yes", "--behind", "0"],
+    # G132 bring-in: bringing in, and taking back, another computer's memory act as the person.
+    "home bring-in-device": ["home", "bring-in-device", "bravo-laptop"],
+    "home bring-in-apply": ["home", "bring-in-apply", "bi_20261210_0000abcd"],
+    "home bring-in-undo": ["home", "bring-in-undo", "bi_20261210_0000abcd"],
     "agent add": ["agent", "add", "Texting Agent"],
     "setup": ["setup"],
     "agent revoke": ["agent", "revoke", "ab12cd34"],
@@ -350,6 +377,8 @@ PERSON_ARGV = {
     "funnel off": ["funnel", "off"],
     "github connect": ["github", "connect"],
     "github project": ["github", "project", "bob-example/alpha-project"],
+    "jobs on": ["jobs", "on", "test"],
+    "jobs off": ["jobs", "off", "test"],
     "maintenance move-watched-rows": ["maintenance", "move-watched-rows", "--apply"],
 }
 
@@ -376,6 +405,19 @@ def test_a_person_command_refuses_from_an_agents_shell(env, monkeypatch, capsys,
         code, out = _run(argv, capsys)
     assert code == 1 and out["code"] == "person_only", out
     assert all(r["method"] == "GET" for r in server.seen), server.seen   # nothing was changed
+
+
+def test_ui_prints_the_address_and_a_code_never_the_code_in_the_address(env, monkeypatch, capsys):
+    """G187 (ruling 32): `cicada ui` asks for a full device's code and keeps it out of the address it opens."""
+    for key in ("CLAUDE_CODE_SESSION_ID", "CICADA_SESSION_HARNESS", "CODEX_THREAD_ID", "CODEX_SANDBOX"):
+        monkeypatch.delenv(key, raising=False)
+    answer = {"code": "ABCD2345", "kind": "full", "pairing": {"id": "p1", "expiresAt": "2026-12-09T20:10:00+00:00"}}
+    with _backend(env, monkeypatch, {("POST", "/devices/pairing"): (201, answer)}) as server:
+        code, out = _run(["ui"], capsys)
+    assert code == 0, out
+    assert out["data"]["url"].endswith("/ui/") and "ABCD" not in out["data"]["url"]
+    assert "ABCD-2345" in out["text"]
+    assert _json([r for r in server.seen if r["method"] == "POST"][0]) == {"kind": "full"}
 
 
 def test_reading_a_person_row_without_changing_it_is_allowed_from_an_agents_shell(env, monkeypatch, capsys):
@@ -435,6 +477,7 @@ def test_import_never_reads_a_file_under_the_harness_transcript_folder(env, monk
     transcript.parent.mkdir(parents=True)
     transcript.write_text("{}")
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))   # where `~` is on Windows (G187)
     with _backend(env, monkeypatch) as server:
         code, out = _run(["import", str(transcript)], capsys)
     assert code == 1 and out["code"] == "refused" and server.seen == []
@@ -513,11 +556,28 @@ def test_find_with_no_kind_never_asks_for_pictures(env, monkeypatch, capsys):
     assert code == 0 and asked[-1] == ["image"]
 
 
+def test_read_daily_prints_one_shell_line_and_starts_nothing(env, capsys):
+    """G245 (owner 2026-11-24, answer 6): one line for the person's own scheduler, the prompt as one quoted word, none of
+    Cicada's flags. Nothing starts, schedules or times anything; `--prompt` and `--program` change only what is printed."""
+    import shlex
+
+    from api.services import reading_prompt
+
+    code, out = _run(["read", "daily"], capsys)
+    assert code == 0 and "\n" not in out["text"].strip()
+    assert shlex.split(out["text"]) == ["claude", "-p", reading_prompt.daily_prompt()]
+    assert out["data"]["command"] == out["text"]
+    code, out = _run(["read", "daily", "--prompt"], capsys)
+    assert code == 0 and out["text"] == reading_prompt.daily_prompt()
+    code, out = _run(["read", "daily", "--program", "my-app run"], capsys)
+    assert code == 0 and shlex.split(out["text"])[:2] == ["my-app", "run"]
+
+
 def test_bank_reads_never_call_the_backend(env, monkeypatch, capsys):
     with _backend(env, monkeypatch) as server:
         for argv in (["page", "list"], ["graph"], ["inbox", "all"], ["bank", "list"], ["feed", "list"],
                      ["sleep", "history"], ["page", "history", "alpha-project"], ["coverage", "pictures"],
-                     ["coverage", "sources", "--ids"]):
+                     ["coverage", "sources", "--ids"], ["read", "daily"]):
             code, out = _run(argv, capsys)
             assert code == 0, (argv, out)
     assert server.seen == []
@@ -530,11 +590,11 @@ def test_every_exposed_row_has_a_handler_and_a_place():
 
     for row in cli_map.exposed():
         assert row.name in cli.COMMANDS, row.name
-        assert row.via in ("bank", "backend", "both"), row.name
+        assert row.via in ("bank", "backend", "both", "local"), row.name
         if row.app:
             assert row.tool is None and row.exposed
         if row.person:
-            assert row.mutates and row.via in ("backend", "both"), row.name
+            assert row.mutates and row.via in ("backend", "both", "local"), row.name
 
 
 def test_the_agent_skill_keeps_the_app_commands_out_of_its_table():
@@ -605,7 +665,7 @@ def test_a_demo_bank_capture_refusal_is_the_demo_exit(env, monkeypatch, capsys):
 def test_a_picture_over_the_servers_bound_is_refused_with_its_sentence(env, monkeypatch, capsys, tmp_path):
     picture = tmp_path / "big.png"
     picture.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
-    sentence = "That picture is too large — Cicada keeps pictures under 512 KB."
+    sentence = "That picture is too large. Cicada keeps pictures under 512 KB."
     with _backend(env, monkeypatch, {("POST", "/entities/bob-example/picture"): (413, {"detail": sentence})}):
         code, out = _run(["picture", "set", "bob-example", str(picture)], capsys)
     assert code == 1 and out["code"] == "refused" and out["text"] == sentence

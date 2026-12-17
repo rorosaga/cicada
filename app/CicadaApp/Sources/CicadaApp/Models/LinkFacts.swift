@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// What Cicada knows about one URL a page links to (`GET /entities/{id}/links`, owner rulings 2026-10-14): every fact a
 /// link card draws. Nothing was fetched to answer — a URL Cicada never read carries only its site.

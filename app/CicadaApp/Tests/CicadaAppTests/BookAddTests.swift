@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-116 — adding a book on the Mac: the number a barcode or a field holds, and where a book came in from. Invented
 /// numbers with valid check digits; no camera is opened.

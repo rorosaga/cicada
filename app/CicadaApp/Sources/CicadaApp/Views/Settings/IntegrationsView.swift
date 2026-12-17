@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// the Sources page (G126) — a categorized, logo-first page over the
 /// existing `GET /sources/channels` / `GET /sources/overview` registry,
@@ -403,7 +404,7 @@ private struct IntegrationHarnessRow: View {
                 Text(source.label)
                     .font(CicadaTheme.rowFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
-                Text("Captured automatically — no setup needed")
+                Text("Captured automatically, no setup needed")
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
             }
@@ -438,12 +439,12 @@ private struct IntegrationExportOnlyRow: View {
                 Text(tile.title)
                     .font(CicadaTheme.rowFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
-                Text("Import only — no standing connection")
+                Text("Import only, no standing connection")
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
             }
             Spacer()
-            Button("Import in Sleep →", action: onImport)
+            Button("Import in Sleep", action: onImport)
                 .buttonStyle(.bordered)
         }
         .padding(.horizontal, CicadaTheme.spacingMD)

@@ -31,7 +31,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from api.services import episode_ids, episode_scrub, episode_staging, evidence, markdown_parser
+from api.services import episode_ids, episode_scrub, episode_staging, evidence, markdown_parser, private_store
 from api.services import meeting_transcripts
 from api.services.episode_staging import EpisodeDraft, Turn
 from api.services.id_utils import sanitize_id
@@ -166,7 +166,7 @@ def replay_pending_todos(memory_path: Path, *, skip: set[str] = frozenset()) -> 
         pending = load_todos_pending(memory_path)
         if not pending:
             return {"replayed": 0, "written": 0, "paths": []}
-        index, _ = episode_staging.scan(memory_path / "episodes")
+        index, _ = episode_staging.scan(private_store.folder(memory_path))
         touched: dict[str, str] = {}
         meeting_todos: dict[str, list[str]] = {}
         for sid in pending:
@@ -484,7 +484,7 @@ def ingest(memory_path: Path, payload: dict, settings: dict, *, defer_todos: boo
     """Stage one posted batch. ``defer_todos`` (a Sleep cycle is running): the
     episodes land now, the to-do claims wait in ``todos_pending`` (finding 5)."""
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     owner_names = {n.casefold() for n in settings.get("owner_speaker_names") or []}
     todos: dict[str, list[dict]] = {}
     for todo in payload.get("todos") or []:

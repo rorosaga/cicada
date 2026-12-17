@@ -81,3 +81,33 @@ def test_a_drain_that_reads_nothing_decays_nothing(tmp_path, monkeypatch):
     rig = install(monkeypatch)
     _drain(memory)
     assert rig.prune_calls == [] and rig.link_calls == 0
+
+
+def test_a_drain_writes_page_prose_once_in_its_last_batch(tmp_path, monkeypatch):
+    """Cost lever 1 (`prose_owed`): the batches before the last merge and leave pages owed; the last writes them."""
+    memory = seed_bank(tmp_path, episode_ids(7))
+    rig = install(monkeypatch)
+    _drain(memory)
+    assert rig.prose_calls == ["defer", "defer", "all"], "no finishing pass when the last batch wrote every page"
+
+
+def test_pages_left_owed_get_one_finishing_pass_on_the_persons_model(tmp_path, monkeypatch):
+    memory = seed_bank(tmp_path, episode_ids(7))
+    rig = install(monkeypatch)
+    real = sleep_cycle._run_batch
+    seen = []
+
+    async def spy(settings_, batch_id, memory_path, *, user_triggered, batch=None):
+        if batch.prose == "all" and not batch.decay_only:
+            batch.prose = "own"   # as if the last batch were read on the lighter model
+        out = await real(settings_, batch_id, memory_path, user_triggered=user_triggered, batch=batch)
+        if batch.prose == "defer":
+            sleep_cycle._state.prose_deferred = 2
+        seen.append((batch_id.rsplit("_", 1)[-1], batch.prose, batch.decay, batch.decay_only))
+        return out
+
+    monkeypatch.setattr(sleep_cycle, "_run_batch", spy)
+    _drain(memory)
+    assert seen[-1] == ("prose", "all", False, True), "decay already ran: the pass writes prose only"
+    assert rig.prose_calls == ["defer", "defer", "own", "all"]
+    assert sleep_cycle.get_sleep_state().drain.prose_owed == 0

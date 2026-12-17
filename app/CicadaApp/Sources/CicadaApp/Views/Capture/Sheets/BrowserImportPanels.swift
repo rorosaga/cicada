@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Shared by the Safari/Chrome flows and the Feed strip's "Sync now" (R1):
 /// read the file(s) off-main, POST bytes through `Store.perform`, return the
@@ -214,7 +215,7 @@ struct SafariTabsPanel: View {
                     }
                     HStack(spacing: CicadaTheme.spacingSM) {
                         Button(stage == .importing ? "Importing…" : "Import \(selectedCount) \(selectedCount == 1 ? "tab" : "tabs")") { importSelected() }
-                            .buttonStyle(.borderedProminent)
+                            .prominentPillStyle()
                             .disabled(stage == .importing || selectedCount == 0)
                             .accessibilityLabel("Import \(selectedCount) tabs")
                         if stage == .importing { ProgressView().controlSize(.small) }
@@ -302,7 +303,7 @@ struct BookmarkFolderPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
             Text(browser == .safari
-                 ? "Tick the folders to import — Favorites, Bookmarks Menu and Reading List are all here. Only URLs Cicada hasn't seen become new items."
+                 ? "Tick the folders to import. Favorites, Bookmarks Menu and Reading List are all here. Only URLs Cicada hasn't seen become new items."
                  : "Tick the folders to import from Chrome's default profile. Only URLs Cicada hasn't seen become new items.")
                 .font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -323,7 +324,7 @@ struct BookmarkFolderPanel: View {
                     let count = selection.selectedCount(in: tree)
                     HStack(spacing: CicadaTheme.spacingSM) {
                         Button(stage == .importing ? "Importing…" : "Import \(count) \(count == 1 ? "bookmark" : "bookmarks")") { importSelected() }
-                            .buttonStyle(.borderedProminent)
+                            .prominentPillStyle()
                             .disabled(stage == .importing || count == 0)
                             .accessibilityLabel("Import \(count) bookmarks")
                         if stage == .importing { ProgressView().controlSize(.small) }

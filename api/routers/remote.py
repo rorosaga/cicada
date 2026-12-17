@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, HTTPException, Request
+from loguru import logger
 from starlette.concurrency import run_in_threadpool
 
 from api.config import get_settings
@@ -22,7 +23,7 @@ from api.models.schemas import (RemoteConnectorCreatedOut, RemoteConnectorIn, Re
                                 RemoteSignInWaitingOut, RemoteStatusOut)
 from api.remote import catalog, oauth, reach, store
 from api.remote.listener import LISTENER
-from api.services import telemetry
+from api.services import auth, telemetry
 
 router = APIRouter(prefix="/remote")
 
@@ -32,14 +33,20 @@ def _out(connector: catalog.Connector) -> RemoteConnectorOut:
         id=connector.id, label=connector.label, app=connector.app, scopes=sorted(connector.scopes),
         created_at=connector.created_at, expires_at=connector.expires_at, revoked_at=connector.revoked_at,
         last_used_at=connector.last_used_at, last_client=connector.last_client, state=connector.state(),
-        auth=connector.auth,
+        auth=connector.auth, approved_via="phone" if connector.approved_device else None,
+        approved_device=connector.approved_device,
     )
 
 
-def _auth_event(connector: catalog.Connector, event: str) -> None:
+def auth_event(connector: catalog.Connector, event: str, phone=None) -> None:
+    """The ledger's line for a connector's life, as ids. Ruling 103: one a paired phone made says so (`via`, `device`)."""
+    refs = {"connector_id": connector.id, "app": connector.app, "event": event}
+    if phone is not None:
+        refs.update(via="phone", device=phone.id)
+        logger.info("Remote connector {} {} from the phone (device {})", connector.id, event, phone.id)
     telemetry.record(telemetry.UsageEvent(
         kind="connector_auth", stage="remote", connection=None, engine=None, model=None, bank=None,
-        billing="free", invocations=0, refs={"connector_id": connector.id, "app": connector.app, "event": event},
+        billing="free", invocations=0, refs=refs,
     ))
 
 
@@ -48,7 +55,7 @@ async def _reach() -> tuple[reach.Reach, str | None]:
     return found, (store.load_settings().public_base_url or found.funnel_url)
 
 
-NO_ADDRESS = "no public address yet — set up a way to reach this Mac first"
+NO_ADDRESS = "no public address yet: set up a way to reach this Mac first"
 
 
 async def _base_or_409() -> str:
@@ -228,7 +235,7 @@ async def create_connector(req: RemoteConnectorIn) -> RemoteConnectorCreatedOut:
             app=req.app, label=req.label, scopes=req.scopes, expires_in_days=req.expires_in_days)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    _auth_event(connector, "created")
+    auth_event(connector, "created")
     return _created(connector, token, base)
 
 
@@ -239,27 +246,33 @@ async def rotate_connector(connector_id: str) -> RemoteConnectorCreatedOut:
     if existing is None:
         raise HTTPException(404, "no such connector")
     if existing.state() != "active":
-        raise HTTPException(409, f"this connector is {existing.state()} — make a new one instead")
+        raise HTTPException(409, f"this connector is {existing.state()}. Make a new one instead")
     if existing.auth == "oauth":
-        raise HTTPException(409, "this app signed in — it renews its own access; revoke it to end it")
+        raise HTTPException(409, "this app signed in. It renews its own access; revoke it to end it")
     base = await _base_or_409()  # the old secret keeps working until a new one can be shown
     try:
         connector, token = db.rotate(connector_id)
     except KeyError as exc:
         raise HTTPException(404, "no such connector") from exc
     except ValueError as exc:
-        raise HTTPException(409, f"this connector is {exc} — make a new one instead") from exc
-    _auth_event(connector, "rotated")
+        raise HTTPException(409, f"this connector is {exc}. Make a new one instead") from exc
+    auth_event(connector, "rotated")
     return _created(connector, token, base)
 
 
 @router.delete("/connectors/{connector_id}", response_model=RemoteConnectorOut)
-def revoke_connector(connector_id: str) -> RemoteConnectorOut:
+def revoke_connector(connector_id: str, request: Request) -> RemoteConnectorOut:
+    phone = auth.phone_device(request)
+    db = store.ConnectorStore()
+    # Ruling 103: a phone removes a connected app, the rows `GET /remote/connectors` lists; an agent token (G213) is
+    # never one of them, so to a phone it does not exist.
+    if phone is not None and (found := db.get(connector_id)) is not None and found.auth == "api":
+        raise HTTPException(404, "no such connector")
     try:
-        connector = store.ConnectorStore().revoke(connector_id)
+        connector = db.revoke(connector_id)
     except KeyError as exc:
         raise HTTPException(404, "no such connector") from exc
-    _auth_event(connector, "revoked")
+    auth_event(connector, "revoked", phone)
     return _out(connector)
 
 
@@ -270,6 +283,9 @@ def revoke_connector(connector_id: str) -> RemoteConnectorOut:
 # (security review of #359). Waiting requests are listed as "one waits", to deny.
 
 _WRONG_CODES = oauth.Bucket(10, 10)  # a typo is fine; a guessing loop on this machine is not
+#: Ruling 103: each paired phone has a bucket of its own, the Mac's shape, so a lost phone guessing codes neither gets
+#: more tries than the Mac nor locks the Mac's own typing out. By device id; a revoked phone is refused before this.
+_PHONE_WRONG_CODES: dict[str, oauth.Bucket] = {}
 
 
 def _oauth() -> oauth.OAuthServer:
@@ -277,9 +293,26 @@ def _oauth() -> oauth.OAuthServer:
     return oauth.OAuthServer(db.path, connectors=db)
 
 
-def _code_or_429() -> None:
-    if not _WRONG_CODES.take():
-        raise HTTPException(429, "too many codes that matched nothing — wait a minute")
+def _bucket(request: Request) -> oauth.Bucket:
+    phone = auth.phone_device(request)
+    if phone is None:
+        return _WRONG_CODES
+    return _PHONE_WRONG_CODES.setdefault(phone.id, oauth.Bucket(10, 10))
+
+
+_TOO_MANY = "too many codes that matched nothing. Wait a minute"
+
+
+def _code_or_429(request: Request) -> None:
+    if not _bucket(request).take():
+        raise HTTPException(429, _TOO_MANY)
+
+
+def _not_spent_or_429(request: Request) -> None:
+    """A phone whose wrong codes used up its bucket is not asked about another code until it refills, so a guessing
+    loop learns nothing from a 429 (ruling 103). The Mac's own typing keeps today's answer."""
+    if auth.phone_device(request) is not None and not _bucket(request).ready():
+        raise HTTPException(429, _TOO_MANY)
 
 
 @router.get("/oauth/requests", response_model=list[RemoteSignInWaitingOut])
@@ -288,25 +321,28 @@ def list_sign_ins() -> list[RemoteSignInWaitingOut]:
 
 
 @router.post("/oauth/match", response_model=RemoteSignInOut)
-def match_sign_in(req: RemoteSignInCodeIn) -> RemoteSignInOut:
+def match_sign_in(req: RemoteSignInCodeIn, request: Request) -> RemoteSignInOut:
+    _not_spent_or_429(request)
     found = _oauth().match(req.user_code)
     if found is None:
-        _code_or_429()
+        _code_or_429(request)
         raise HTTPException(404, "no sign-in is waiting with that code")
     return RemoteSignInOut(**vars(found))
 
 
 @router.post("/oauth/approve", response_model=RemoteConnectorOut)
-def approve_sign_in(req: RemoteSignInApproveIn) -> RemoteConnectorOut:
+def approve_sign_in(req: RemoteSignInApproveIn, request: Request) -> RemoteConnectorOut:
+    _not_spent_or_429(request)
+    phone = auth.phone_device(request)
     try:
         connector = _oauth().approve(req.user_code, scopes=req.scopes, expires_in_days=req.expires_in_days,
-                                     label=req.label)
+                                     label=req.label, app=req.app or None, device=phone.id if phone else None)
     except KeyError as exc:
-        _code_or_429()
-        raise HTTPException(404, "no sign-in is waiting with that code — it was answered or it expired") from exc
+        _code_or_429(request)
+        raise HTTPException(404, "no sign-in is waiting with that code: it was answered or it expired") from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    _auth_event(connector, "created")
+    auth_event(connector, "created", phone)
     return _out(connector)
 
 
@@ -316,9 +352,11 @@ def deny_all_sign_ins() -> dict:
 
 
 @router.post("/oauth/requests/{ref}/deny")
-def deny_sign_in(ref: str) -> dict:
+def deny_sign_in(ref: str, request: Request) -> dict:
     try:
         _oauth().deny(ref)
     except KeyError as exc:
-        raise HTTPException(404, "this sign-in is gone — it was answered or it expired") from exc
+        raise HTTPException(404, "this sign-in is gone: it was answered or it expired") from exc
+    if (phone := auth.phone_device(request)) is not None:
+        logger.info("Remote sign-in {} denied from the phone (device {})", ref, phone.id)
     return {"status": "denied"}

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // Part B of the entity-page redesign (ruling 48 parts 5, 6 and 14; DR-77; 2026-10-29): the History tab's rows, a
 // place's map state and "In short". The wire is `page_history`, `place_coordinates` and `page_blocks.summary`.
@@ -80,8 +81,9 @@ enum HistoryBucket: String, CaseIterable, Hashable {
         rows.filter { tab == nil ? of($0) != .upkeep : of($0) == tab }
     }
 
-    /// Each tab's count over the rows read so far.
-    static func counts(_ rows: [EntityHistoryEntry]) -> [HistoryBucket?: Int] {
+    /// What each tab draws over the rows read so far: its changes, plus Cicada's decisions under All and Sleep, the two
+    /// tabs that show them (`EntityHistoryView.showsDecisions`).
+    static func counts(_ rows: [EntityHistoryEntry], decisions: Int = 0) -> [HistoryBucket?: Int] {
         var out: [HistoryBucket?: Int] = [nil: 0]
         for b in allCases { out[b] = 0 }
         for row in rows {
@@ -89,6 +91,8 @@ enum HistoryBucket: String, CaseIterable, Hashable {
             out[b, default: 0] += 1
             if b != .upkeep { out[nil, default: 0] += 1 }
         }
+        out[nil, default: 0] += decisions
+        out[.sleep, default: 0] += decisions
         return out
     }
 }
@@ -101,7 +105,7 @@ enum HistoryRowWords {
         switch ContributorIdentity.kind(author: e.author, serverKind: e.authorKind) {
         case "user": return Copy.you
         case "system": return "Cicada"
-        case "harness": return OriginIconography.label(for: e.author)
+        case "harness": return AgentName.cap(AgentName.name(harness: e.author))   // ruling 106
         case "unknown": return Copy.Graph.historyBeforeProvenance
         default: return ModelNames.display(e.author)
         }
@@ -120,6 +124,7 @@ enum HistoryRowWords {
         case "merge": return "\(name) \(Copy.Graph.historyMerged)"
         case "split": return "\(name) \(Copy.Graph.historySplit)"
         case "undo": return "\(name) \(Copy.Graph.historyUndidJoin)"
+        case "arrival": return "\(name) \(Copy.Arrivals.historyJoined(e.joinedAs))"   // G245
         default: break
         }
         if e.changeType == .created { return "\(name) \(Copy.Graph.historyWrotePage)" }
@@ -144,7 +149,12 @@ enum HistoryRowWords {
         var parts: [String] = []
         switch HistoryBucket.of(e) {
         case .sleep where !e.sessions.isEmpty: parts.append("Read \(n(e.sessions.count, "conversation", "conversations"))")
-        case .agents: parts.append(e.via == "remote" ? Copy.Graph.historyRelayed : Copy.Graph.historyFromAgent)
+        // Ruling 106: an agent's change names the agent. A harness author is already named by `sentence`; a model or
+        // an untrailered author does not say which agent sent it, and the line says so.
+        case .agents where e.via == "remote": parts.append(Copy.Graph.historyRelayed)
+        case .agents where ContributorIdentity.kind(author: e.author, serverKind: e.authorKind) != "harness":
+            parts.append(Copy.Graph.historyFrom(AgentName.unknown))
+        case .agents: break
         case .you: parts.append(e.via == "inbox" ? Copy.Graph.historyFromInbox : Copy.Graph.historyInCicada)
         default: break
         }

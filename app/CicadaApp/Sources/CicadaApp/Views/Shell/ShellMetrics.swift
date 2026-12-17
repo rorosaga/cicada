@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The shell's numbers and its pure decisions (DESIGN_RULES §5.1, §5.5). Views render these;
 /// NavRailTests reads them. Every dimension is at uiScale 1 and scales through
@@ -9,13 +10,29 @@ enum ShellMetrics {
     static let railWidth: CGFloat = 56
     static let sidebarWidth: CGFloat = 208
     static let railCell: CGFloat = 36          // at a 40 pt pitch (a 4 pt gap)
-    static let sidebarRow: CGFloat = 32
+    /// Owner 2026-11-23 ("sure", the sidebar wears the soft-card look): taller rows with air between them (was 32).
+    static let sidebarRow: CGFloat = 40
+    /// The extra space between two groups of pages, never a line (DR-11): the groups sit this far apart.
+    static let groupGap: CGFloat = 12
     static let railInset: CGFloat = 10         // (56 − 36) / 2
+    /// Owner 2026-11-24 — the icon tile each page wears, in the sidebar and in the rail's 36 pt cell (`NavTilePalette`).
+    static let navTile: CGFloat = 24
+    /// The gap between a labelled row's tile and its name.
+    static let navTileGap: CGFloat = 10
     static let commandBarWidth: CGFloat = 520
     static let commandBarHeight: CGFloat = 32
 
     static func navWidth(labelled: Bool) -> CGFloat {
         CicadaTheme.scaled(labelled ? sidebarWidth : railWidth)
+    }
+
+    /// The pages grouped by space, in the rail's own (⌘) order: each group is a contiguous run of `AppTab.allCases`, so
+    /// grouping never moves a page or a digit (DR-22) — what you look at (Home, Graph, Clusters), what feeds and tends
+    /// memory (Sleep, Sources), what acts on it (Projects, Agents, Traces). A hidden page leaves its group
+    /// shorter; a group left empty draws no gap.
+    static func navGroups(_ shown: [AppTab]) -> [[AppTab]] {
+        let groups: [[AppTab]] = [[.home, .graph, .clusters], [.sleep, .sources], [.projects, .agents, .traces, .chats]]
+        return groups.map { group in shown.filter { group.contains($0) } }.filter { !$0.isEmpty }
     }
 }
 
@@ -26,7 +43,9 @@ enum RailItem {
     /// A tenth page would get none (⌘0 is Actual Size), and no shortcut moves to make room (DR-22). Never a
     /// two-character key (`Character("10")` would trap).
     static func keyDigit(for tab: AppTab) -> String? {
-        guard tab.onRail else { return nil }   // ruling 48 (2): ⌘6 stays unused, nothing moves into it
+        // Ruling 48 (2): ⌘6 stays unused, nothing moves into it. G260 S4: Clusters left the rail for the Graph page's
+        // switch but keeps ⌘3, so a hand on it still lands on Graph › Clusters.
+        guard tab.onRail || tab == .clusters else { return nil }
         let n = digit(for: tab)
         return n <= 9 ? String(n) : nil
     }
@@ -40,18 +59,6 @@ enum RailItem {
         if count > 0 { label += ", \(UsageFormat.count(count)) pending" }
         if busy { label += ", \(Copy.railConsolidating)" }
         return label
-    }
-}
-
-/// ⌘ map A (owner, 2026-10-16) — Skills took the retired Feed's ⌘4, so for one release the first time ⌘4 lands on
-/// Skills the window says where the Feed went, once per viewer and never again (`UserDefaults`, a per-viewer
-/// convenience: losing it only shows the line once more). Only the key says so: a click on the rail's Skills cell is
-/// someone who meant Skills.
-enum FeedMovedHint {
-    static let shownKey = "cicada.hint.feedMovedToSleep"
-
-    static func shouldShow(tab: AppTab, commandHeld: Bool, alreadyShown: Bool) -> Bool {
-        tab == .skills && commandHeld && !alreadyShown
     }
 }
 
@@ -72,10 +79,12 @@ struct ShellChrome: Equatable {
     /// G152 — the tour is modal like the Settings panel, but the titlebar stays lit: its first stop points at the
     /// command bar. Inert, not dimmed (ruling R-DT10).
     var tourActive = false
+    /// G275 — the app lock: the titlebar keeps its height and shows none of its items.
+    var locked = false
 
-    var itemsHidden: Bool { welcomeShowing }
-    var itemsDisabled: Bool { welcomeShowing || settingsOpen || tourActive }
-    var itemOpacity: Double { welcomeShowing ? 0 : (settingsOpen ? 0 : 1) }
+    var itemsHidden: Bool { welcomeShowing || locked }
+    var itemsDisabled: Bool { welcomeShowing || settingsOpen || tourActive || locked }
+    var itemOpacity: Double { welcomeShowing || settingsOpen || locked ? 0 : 1 }
 }
 
 extension View {

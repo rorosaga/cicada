@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-10-07 — the rail and the titlebar band are one frame around a page panel with a rounded top-leading
 /// corner. This writes it offscreen, never launching the app: a mock window (the AppKit band as its window colour, mock

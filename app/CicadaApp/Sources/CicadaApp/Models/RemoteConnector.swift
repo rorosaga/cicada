@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G135 — the remote connector, as the app sees it. Wire types decode the
 // camelCase `/remote/*` payloads; everything the page DECIDES is a pure
@@ -101,13 +102,34 @@ enum RemoteSignInText {
         }
     }
 
-    /// What the person typed, forgiving case, spaces and the dash; nil until it can be a code.
+    /// What the person typed or pasted, as the code it names; nil until it can be one. Spaces of every kind,
+    /// invisible characters, any dash, width and case are forgiven, and a code inside longer pasted text ("Code:
+    /// ABCD-EFGH") is found. The backend's `OAuthServer.normalize_code` follows the same rule (owner 2026-12-02: a
+    /// pasted code with a leading space showed nothing).
     static func normalizedCode(_ raw: String) -> String? {
-        let allowed = Set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        let folded = raw.uppercased().filter { !$0.isWhitespace && $0 != "-" }
-        guard folded.count == 8, folded.allSatisfy(allowed.contains) else { return nil }
-        return String(folded.prefix(4)) + "-" + String(folded.suffix(4))
+        let folded = raw.precomposedStringWithCompatibilityMapping.uppercased()
+        let compact = String(folded.unicodeScalars.filter(isCodeScalar).map(Character.init))
+        if isCode(compact) { return dashed(compact) }
+        let range = NSRange(folded.startIndex..., in: folded)
+        let found = codeInText.matches(in: folded, range: range)
+        guard found.count == 1, let a = Range(found[0].range(at: 1), in: folded),
+              let b = Range(found[0].range(at: 2), in: folded) else { return nil }
+        let joined = String(folded[a]) + String(folded[b])
+        return isCode(joined) ? dashed(joined) : nil
     }
+
+    private static let alphabet = Set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    /// Two runs of four from the alphabet, at most three separators between, no letter or digit touching either end.
+    private static let codeInText = try! NSRegularExpression(
+        pattern: "(?<![A-Z0-9])([A-HJ-NP-Z2-9]{4})[^A-Z0-9]{0,3}([A-HJ-NP-Z2-9]{4})(?![A-Z0-9])")
+
+    private static func isCodeScalar(_ s: Unicode.Scalar) -> Bool {
+        ("A"..."Z").contains(s) || ("0"..."9").contains(s)
+    }
+
+    private static func isCode(_ s: String) -> Bool { s.count == 8 && s.allSatisfy(alphabet.contains) }
+
+    private static func dashed(_ s: String) -> String { String(s.prefix(4)) + "-" + String(s.suffix(4)) }
 }
 
 struct RemoteStatus: Codable, Equatable {
@@ -152,6 +174,11 @@ struct RemoteFunnel: Codable, Equatable {
     var otherProgram: Bool? = nil
     var fixUrl: String? = nil
     var others: [Other]? = nil
+    /// Does the tailnet let this Mac use Funnel yet (read from Tailscale's own node capabilities)? `false`: the click
+    /// gets Tailscale's approve link, once. nil: not known, or an older backend.
+    var allowed: Bool? = nil
+    /// This Mac's name already has a certificate in use, so turning the address on publishes nothing new.
+    var namePublic: Bool? = nil
 
     var isOpen: Bool { step == "on" }
     /// Drawn with the switch off too: the switch closes the connector's own door, but one can outlive it (it failed, it
@@ -199,7 +226,7 @@ struct RemoteFunnelRun: Codable, Equatable {
 /// What a connector may do, in plain verbs (R-R22). Order is the backend's
 /// `catalog.SCOPES`, pinned by `api/tests/fixtures/remote_catalog.json`.
 enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
-    case search, read, record, sources, answer, ask
+    case search, read, record, sources, answer, ask, reminders
 
     var id: String { rawValue }
 
@@ -211,6 +238,7 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
         case .sources: "Raw conversations"
         case .answer: "Answer questions"
         case .ask: "Ask"
+        case .reminders: "Reminders"
         }
     }
 
@@ -222,6 +250,7 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
         case .sources: "Read what you said, word for word."
         case .answer: "Record your answers to Cicada's questions as yours."
         case .ask: "Let Cicada write answers for it. Uses your plan."
+        case .reminders: "Read what you asked to be reminded of today, in your words."
         }
     }
 
@@ -235,12 +264,16 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
         case .sources: "read raw conversations"
         case .answer: "answer questions"
         case .ask: "ask"
+        case .reminders: "read today's reminders"
         }
     }
 
     var isDefault: Bool { self == .search || self == .read || self == .record }
 
     static var defaults: Set<RemoteScope> { Set(allCases.filter(\.isDefault)) }
+
+    /// What Muse starts with (owner 2026-12-09): it can find, read and ask, and saves nothing until the person adds Record.
+    static var museDefaults: Set<RemoteScope> { [.search, .read, .ask, .reminders] }
 
     static func summary(_ scopes: Set<RemoteScope>) -> String {
         let verbs = allCases.filter(scopes.contains).map(\.verb)
@@ -290,6 +323,11 @@ enum RemoteApp: String, CaseIterable, Identifiable {
     case cursor
     case vscode
     case geminiCLI = "gemini-cli"
+    /// The Gemini app on the web (owner 2026-12-02). It signs in unverified, so only the person names it Gemini.
+    case gemini
+    /// Muse (Meta's agent app, owner 2026-12-09). It adds a server from a chat request and signs in registered, so only
+    /// the person names it Muse.
+    case muse
     case other
 
     var id: String { rawValue }
@@ -305,6 +343,8 @@ enum RemoteApp: String, CaseIterable, Identifiable {
         case .cursor: "Cursor"
         case .vscode: "GitHub Copilot"
         case .geminiCLI: "Gemini CLI"
+        case .gemini: "Gemini"
+        case .muse: "Muse"
         case .other: "Other app"
         }
     }
@@ -320,14 +360,16 @@ enum RemoteApp: String, CaseIterable, Identifiable {
         case .cursor: "cursor"
         case .vscode: "vscode"
         case .geminiCLI: "gemini-cli"
+        case .gemini: "gemini-web"
+        case .muse: "muse"
         case .other: "remote-app"
         }
     }
 
     var delivery: String {
         switch self {
-        case .claude, .chatgpt, .perplexity, .grok: "link"
-        case .other: "both"
+        case .claude, .chatgpt, .perplexity, .grok, .gemini: "link"
+        case .other, .muse: "both"
         default: "header"
         }
     }
@@ -359,7 +401,7 @@ enum RemoteApp: String, CaseIterable, Identifiable {
             return [
                 .init(text: "Open claude.ai → Settings → Connectors → Add custom connector."),
                 .init(text: "Name it Cicada, paste this link and leave sign-in off.", snippet: link),
-                .init(text: "That's it — it shows up in the Claude app on your phone too."),
+                .init(text: "That's it. It shows up in the Claude app on your phone too."),
             ]
         case .chatgpt:
             return [
@@ -402,7 +444,18 @@ enum RemoteApp: String, CaseIterable, Identifiable {
             return [
                 .init(text: "Add this to .vscode/mcp.json:",
                       snippet: "{\n  \"servers\": {\n    \"cicada-remote\": {\n      \"type\": \"http\",\n      \"url\": \"\(mcpURL)\",\n      \"headers\": { \"Authorization\": \"Bearer ${input:cicada-token}\" }\n    }\n  },\n  \"inputs\": [\n    { \"type\": \"promptString\", \"id\": \"cicada-token\", \"description\": \"Cicada token\", \"password\": true }\n  ]\n}"),
-                .init(text: "VS Code asks for the token the first time — paste this:", snippet: token),
+                .init(text: "VS Code asks for the token the first time. Paste this:", snippet: token),
+            ]
+        case .gemini:
+            return [
+                .init(text: "On gemini.google.com: Settings → Connected Apps → Custom apps → Add a custom app."),
+                .init(text: "Paste this address, then follow its sign-in. It shows a code to type in Cicada.", snippet: mcpURL),
+            ]
+        case .muse:
+            return [
+                .init(text: "Open a chat with Muse and send this message, with the address inside:",
+                      snippet: "Please add this MCP server as a connector, so you can read my memory in Cicada: \(mcpURL)"),
+                .init(text: "When Muse asks for a key, paste this in its secure prompt, as the Authorization: Bearer value:", snippet: token),
             ]
         case .geminiCLI:
             return [
@@ -440,78 +493,23 @@ enum RemoteConnectorText {
         }
     }
 
-    static func lastUsed(_ c: RemoteConnector, now: Date = .now, locale: Locale = .autoupdatingCurrent) -> String {
+    /// A client's own name repeats the row's when its first word is the row's name: "gemini", "claude-ai".
+    static func sameName(_ client: String, _ rowName: String?) -> Bool {
+        guard let rowName, !rowName.isEmpty else { return false }
+        let first = client.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).first.map(String.init)
+        return first == rowName.lowercased()
+    }
+
+    /// `rowName`: the name the row already shows (Connected apps' provider rows), so a client named after it
+    /// ("claude-ai" on Claude's row) is not said twice.
+    static func lastUsed(_ c: RemoteConnector, now: Date = .now, locale: Locale = .autoupdatingCurrent,
+                         rowName: String? = nil) -> String {
         guard let used = date(c.lastUsedAt) else { return "Never used" }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
         formatter.locale = locale
         let when = formatter.localizedString(for: used, relativeTo: now)
-        if let client = c.lastClient, !client.isEmpty { return "Last used \(when) by \(client)" }
+        if let client = c.lastClient, !client.isEmpty, !sameName(client, rowName) { return "Last used \(when) by \(client)" }
         return "Last used \(when)"
-    }
-}
-
-/// What the Reach card says (R-R32). `.off` hides the card.
-enum RemoteReach: Equatable {
-    case off
-    case problem(String)
-    case reachable(String)
-    case checking(String)
-    case unreachable(String)
-    case setUp(message: String, command: String?)
-    /// Ruling 59: Tailscale is ready; the one click runs exactly this command.
-    case funnelReady(command: String)
-    /// Ruling 59: open, and a probe through the address just answered. The only state that names the address.
-    case funnelOpen(String)
-    case funnelChecking
-    case funnelWaiting(String)
-    /// Ruling 59: what stands in the way, in the backend's words.
-    case funnelBlocked(String)
-    /// The connector is down and another program holds its port: that program is public. First, over a bind failure,
-    /// which is the same fact seen from the listener's side.
-    case funnelExposed(String)
-
-    /// `funnel` is nil for an older backend without the route: the page is what it was, the command to copy.
-    static func of(_ s: RemoteStatus, funnel: RemoteFunnel? = nil) -> RemoteReach {
-        guard s.enabled else { return .off }
-        if funnel?.otherProgram == true, let message = funnel?.message { return .funnelExposed(message) }
-        if let error = s.listenerError { return .problem("Cicada couldn't open its door: \(error).") }
-        if let funnel, s.publicBaseUrl == nil, !funnel.isAbsent {
-            switch funnel.step {
-            case "on":
-                switch funnel.answers {
-                case .some(true): if let url = funnel.url { return .funnelOpen(url) }
-                case .some(false): return .funnelWaiting(funnel.message ?? "")
-                case .none: break
-                }
-                return .funnelChecking
-            case "off":
-                if let command = funnel.command { return .funnelReady(command: command) }
-            default:
-                if let message = funnel.message { return .funnelBlocked(message) }
-            }
-        }
-        if let url = s.effectiveUrl {
-            switch s.reachable {
-            case .some(true): return .reachable(url)
-            case .some(false): return .unreachable(url)
-            case .none: return .checking(url)
-            }
-        }
-        switch s.tailscale {
-        case "no-funnel":
-            return .setUp(message: "Tailscale is installed. Run this once in Terminal to open a door to Cicada only:",
-                          command: s.funnelCommand)
-        case "stopped":
-            return .setUp(message: "Tailscale is installed but not running. Open Tailscale, then run this once in Terminal:",
-                          command: s.funnelCommand)
-        default:
-            if s.ngrokInstalled {
-                return .setUp(message: "Run this in Terminal. ngrok can see what passes through it; Tailscale can't.",
-                              command: s.ngrokCommand)
-            }
-            return .setUp(message: "Install Tailscale (free) to give this Mac a private address, then come back here.",
-                          command: nil)
-        }
     }
 }

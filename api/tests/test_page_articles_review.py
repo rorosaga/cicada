@@ -135,15 +135,16 @@ def test_free_text_and_a_legacy_lead_survive_a_sleep_article(tmp_path, monkeypat
 # Also: the contradiction check on article pages -----------------------------------------------------------------
 
 
-def test_a_summary_only_update_still_gets_its_contradiction_check_on_an_article_page(tmp_path, monkeypatch):
+def test_a_summary_only_update_gets_no_contradiction_check_on_an_article_page(tmp_path, monkeypatch):
+    """G98 (2026-12-06): a page's prose is never set against an update's summary for a question, article page or not."""
     import test_page_articles_sleep as sleep_tests
 
     contradiction = "checking whether two descriptions"
     _, calls, first = sleep_tests.run(tmp_path, monkeypatch,
                                       fields=sleep_tests._fields(summary="alpha-project moved to a beta in March."))
-    assert sum(contradiction in c for c in calls) == 1           # writer on, summary only (no `description`)
+    assert not any(contradiction in c for c in calls)
     for articles in (True, False):                               # an article page, writer on or off
         _, calls, _ = sleep_tests.run(tmp_path / str(articles), monkeypatch, articles=articles,
                                       fields=sleep_tests._fields(summary="alpha-project left the beta in May."),
                                       page=first.body, fm=first.frontmatter, sources=("ep_2026-05-01_001",))
-        assert sum(contradiction in c for c in calls) == 1
+        assert not any(contradiction in c for c in calls)

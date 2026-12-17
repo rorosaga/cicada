@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// F-10 (round-4 decisions 6, 8, 11; R-HO16, R-HO17) — Settings → General's groups and words, the new *Show in menu
 /// bar*, and the command bar without its stack glyph.
@@ -42,7 +43,7 @@ final class SettingsGeneralF10Tests: XCTestCase {
     }
 
     func testTheMenuBarPreferenceDefaultsToShown() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "cicada.test.menubar.\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(TestDefaults.suite("cicada.test.menubar.\(UUID().uuidString)"))
         XCTAssertTrue(MenuBarPreference.isVisible(defaults))
         defaults.set(false, forKey: MenuBarPreference.defaultsKey)
         XCTAssertFalse(MenuBarPreference.isVisible(defaults))

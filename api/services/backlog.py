@@ -34,7 +34,6 @@ The rails, each a G150 ruling:
 """
 from __future__ import annotations
 
-import fcntl
 import os
 import re
 import unicodedata
@@ -47,6 +46,7 @@ from pathlib import Path
 import yaml
 from loguru import logger
 
+from api.services import oslock
 from api.services import bank_index, markdown_parser
 
 BACKLOG_DIR = "backlog"
@@ -150,10 +150,9 @@ def who_label(by: str | None) -> str:
         return "You"
     if value == CICADA:
         return "Cicada"
-    from api.services.source_overview import HARNESS_LABELS, UNKNOWN
+    from api.services import agent_name
 
-    label = HARNESS_LABELS.get(value) if value != UNKNOWN else None
-    return label or "An agent"
+    return agent_name.cap(agent_name.name(value))   # ruling 106: named, or "An unknown agent"
 
 
 def author_of(note: Note) -> str:
@@ -316,7 +315,7 @@ def resolve_item(memory_path: Path, ref: str, project: str | None = None) -> tup
         return {"action": "not_found", "error": f"no backlog item {iid}"}
     if len(holders) > 1:
         both = ", ".join(f"{h}/{iid}" for h in holders)
-        return _error(f"{iid} is on more than one backlog ({both}) — name it as <project>/{iid}")
+        return _error(f"{iid} is on more than one backlog ({both}); name it as <project>/{iid}")
     return holders[0], iid
 
 
@@ -604,7 +603,7 @@ def _claim(path: Path, text: str) -> bool:
     and check-then-write would let two of them take one number."""
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         return False
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -618,10 +617,10 @@ def _locked(path: Path):
     — two processes appending notes to one item never lose one."""
     fd = os.open(path, os.O_RDWR)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        oslock.flock(fd, oslock.LOCK_EX)
         yield fd
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        oslock.flock(fd, oslock.LOCK_UN)
         os.close(fd)
 
 
@@ -667,14 +666,14 @@ def add_item(memory_path: Path, *, project: str, title: str, description: str = 
             return _error(links_ok)
         clean_title = _title(_scrub(title, bank))
         if not clean_title:
-            return _error("give the item a title — the brief task, in one line; nothing was written")
+            return _error("give the item a title, the brief task, in one line; nothing was written")
         if item_id is None:
             folded = fold_title(clean_title)
             clash = next((i for i in list_items(memory_path, stem)
                           if i.status in OPEN_STATUSES and fold_title(i.title) == folded), None)
             if clash is not None:
                 return {"action": "duplicate", "item_id": clash.id, "project": stem,
-                        "error": f"{clash.id} already holds this — add what you found to it as a note"}
+                        "error": f"{clash.id} already holds this; add what you found to it as a note"}
         day, at = _clock(now, tz_name)
         by = author_id(author)
         item = Item(id="", project=stem, title=clean_title, status=status, triage=triage, paid=bool(paid),
@@ -710,6 +709,24 @@ def add_item(memory_path: Path, *, project: str, title: str, description: str = 
     except Exception as exc:  # noqa: BLE001 — never raise on a normal input
         logger.warning(f"backlog.add_item failed: {_where(exc)}")
         return _error(f"it didn\'t work ({type(exc).__name__}); nothing was written", failed=True)
+
+
+def carry_in(memory_path: Path, project: str, item: Item) -> str:
+    """Another home's item on this project's backlog (a reviewed bring-in, ruling 109): the whole item as it was, its
+    state, dates, authors and notes, under its own id when that is free here, else the project's next one. ``project``
+    is the page's file stem; the caller re-pointed the ids the item names. The memory-relative path, for its commit."""
+    memory_path = Path(memory_path)
+    item.project = project
+    folder = _folder(memory_path, project)
+    if not _claim(folder / f"{item.id}.md", _render(item)):
+        got = project_page(memory_path, project)
+        prefix = prefix_for(memory_path, project, got[1] if isinstance(got, tuple) else {})
+        n = next_number(memory_path, project, prefix)
+        item.id = f"{prefix}{n}"
+        while not _claim(folder / f"{item.id}.md", _render(item)):
+            n += 1
+            item.id = f"{prefix}{n}"
+    return item.path
 
 
 def _update(memory_path: Path, project: str, item: str, change) -> dict:

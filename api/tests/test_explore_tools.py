@@ -6,7 +6,6 @@ Synthetic bank and pictures only; every network connection the backend might ope
 from __future__ import annotations
 
 import json
-import socket
 from pathlib import Path
 
 import pytest
@@ -14,6 +13,7 @@ import pytest
 from _explore_fixtures import DARK, add_site, bank_with_sites, enable_reading
 from api.services import (demo_guard, explore_candidates, explore_queue, explore_skill, image_decode, mcp_tools,
                           media_ingestor, reading_settings, site_captures, skill_catalog, sync_service)
+from api.tests import _net
 
 needs_sips = pytest.mark.skipif(not image_decode.available(), reason="macOS's sips decodes images here")
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,12 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
     """Exploring never fetches anything from the backend or the MCP server: the agent's browser does the visiting."""
-    def refuse(self, address):
-        if isinstance(address, tuple) and address and address[0] not in ("127.0.0.1", "::1", "localhost"):
-            raise AssertionError(f"exploring opened a network connection to {address!r}")
-        raise OSError("no network in this test")
-
-    monkeypatch.setattr(socket.socket, "connect", refuse)
+    _net.refuse_connect(monkeypatch, "exploring")
 
 
 @pytest.fixture
@@ -54,7 +49,7 @@ def _token(reply: str) -> str:
 
 def _url(reply: str) -> str:
     line = next(l for l in reply.splitlines() if l.startswith("1. "))
-    return line[3:].split(" — ")[0]
+    return line[3:].split(": ")[0].split(" \u2014 ")[0]
 
 
 # --------------------------------------------------------------------------- the candidate set
@@ -97,8 +92,11 @@ def test_the_why_the_merged_g191_writer_stores_steers_the_depth(tmp_path):
     look = saved_why.attach(memory, url="https://look.bob-example.org/", at="2026-10-14T09:00:00Z",
                             answer=saved_why.validate(memory, reasons=["design", "read_later"], project=None,
                                                       text="the type scale"))
-    # G191 v3 added `edited_at` (when the person last changed the answer).
-    assert set(look["saved_why"]) == {"reasons", "labels", "project", "text", "at", "added_at", "edited_at"}
+    # G191 v3 added `edited_at` (when the person last changed the answer); the 2026-11-23 site-saves work added `via`
+    # (the origin key the answer came from) and `before` (the words an edited answer held earlier), always on the wire;
+    # the taste ladder (2026-12-05) added `stance` and the three taste rows, always on the wire too.
+    assert set(look["saved_why"]) == {"reasons", "labels", "project", "text", "at", "added_at", "edited_at", "via",
+                                      "before", "stance", "feels", "feels_like", "ingredients"}
     saved_why.attach(memory, url="https://proj.bob-example.org/", at="2026-10-14T09:05:00Z",
                      answer=saved_why.validate(memory, reasons=[], project="alpha-project", text=None))
     from api.services import bank_index

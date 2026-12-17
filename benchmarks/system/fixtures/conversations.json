@@ -87,7 +87,7 @@
     "day": 0,
     "turns": [
       "beta-project runs-on secondary-machine.",
-      "The work moved to a new phase on this day."
+      "beta-project moved-from primary-machine."
     ]
   }
 }

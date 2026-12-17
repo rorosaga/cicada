@@ -1,15 +1,17 @@
 import asyncio
 import hashlib
+import os
 import re
 from datetime import date
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.models.schemas import (
+    CorrectionRestoreResponse,
     EntityRelevance,
     PageBlameResponse,
     SourcesOverview,
@@ -18,7 +20,9 @@ from api.models.schemas import (
     EntityContextResponse,
     EntityBands,
     EntityDecay,
+    ClaimModel,
     EntityDecayUpdate,
+    FactKeepRequest,
     EntityDiff,
     EntityHistoryEntry,
     EntityMedia,
@@ -71,6 +75,7 @@ from api.services import (
     quiet_pages,
     repo_context,
     repo_observations,
+    saved_posts,
     same_name,
     source_refresh,
     sync_service,
@@ -78,7 +83,7 @@ from api.services import (
     telemetry,
     write_admission,
 )
-from api.services.claims import claims_block_start, served_prose, strip_claims_block
+from api.services.claims import MalformedClaimsBlockError, claims_block_start, served_prose, strip_claims_block
 from api.services.hub_builder import _one_line_summary
 from api.services.id_utils import build_name_index, resolve_entity_id
 from api.services.wikilink_resolver import extract_wikilinks
@@ -165,25 +170,29 @@ def _page_file(memory_path: Path, entity_path: Path) -> tuple[markdown_parser.Pa
     after = entity_path.stat()
     stamp = (before.st_mtime_ns, before.st_size)
     if entry is not None and stamp == (after.st_mtime_ns, after.st_size) == (entry.mtime_ns, entry.size):
-        return markdown_parser.ParsedMarkdown(frontmatter=dict(entry.frontmatter), body=split[1].strip()), raw
+        fm = dict(markdown_parser.with_provenance(entry.frontmatter, split[0]))   # the cache's header is lean
+        return markdown_parser.ParsedMarkdown(frontmatter=fm, body=split[1].strip()), raw
     return markdown_parser.parse(entity_path, ledger=False), raw
 
 
 def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_match: str | None) -> dict:
     """Everything the card reads but its history, in one worker thread under one shared directory scan (the ETag's
     fingerprints and the relevance line's name index list ``entities/`` and ``episodes/`` once between them)."""
-    from api.services.claims import parse_claims
+    from api.services import claim_reads
 
     memory_path = settings.memory_path
     alpha, floor = decay_policy.spacing_params(settings)
     with sync_ticker.request_scans(memory_path):   # the SSE walk's listings when its gate allows (speed 2026-10-29)
         # G227: `same_name.SHAPE` rides the ETag so a held card takes one 200 with `qualifier`/`displayName`; the
         # qualifier itself moves with the `entities` directory the ETag already stats.
-        etag = page_blocks.card_etag(memory_path, entity_id, extra=f"{alpha}|{floor}|{same_name.SHAPE}")
+        # G246: a post that earns its page, or loses a reason, changes what this page's Related lines show and no file the
+        # ETag stats; `saved_posts.stamp` moves with it ("" until the flip, so the ETag is what it was).
+        etag = page_blocks.card_etag(memory_path, entity_id,
+                                     extra=f"{alpha}|{floor}|{same_name.SHAPE}|{saved_posts.stamp(memory_path)}"
+                                     if saved_posts.HIDE_POSTS else f"{alpha}|{floor}|{same_name.SHAPE}")
         if if_none_match == etag:
             return {"etag": etag, "not_modified": True}
-        # The page file alone: the card shows prose and reads claims from `/claims`, so an owner-sized page's ledger
-        # (`claims_ledger`) is never opened here.
+        # The page file alone for the prose and Source; the claims below are the page's whole set (`claim_reads`).
         parsed, raw = _page_file(memory_path, entity_path)
         fm = parsed.frontmatter
         decay_class, decay_rate = decay_policy.resolve(fm)
@@ -212,8 +221,8 @@ def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_ma
             # Review r1 #4: withhold only the fence. The frontmatter and prose stay verbatim, so every frontmatter
             # reader (a location's declared lat/lon, a media block) keeps its input; Source and Copy read `/raw`.
             raw, raw_omitted = raw[:fence], True
-        try:
-            claims = parse_claims(parsed.body or "")
+        try:   # every claim, its ledger's too, parsed once per version (the fence alone was 38 of 6,000 on a hub)
+            claims = claim_reads.page_claims(entity_path) or []
         except Exception:  # noqa: BLE001 — an unreadable fence reads as a page with no claims
             claims = []
         relevance = page_relevance.for_page(memory_path, entity_id, fm=fm, body=parsed.body, claims=claims).to_dict()
@@ -237,7 +246,8 @@ def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_ma
             "version": fm.get("version", 1),
             # F4: prose only — the fence is machine data the card reads from `/claims`, and on the owner's page it was
             # 2.5 MB shipped twice per open.
-            "markdown_content": served_prose(parsed.body)[0],
+            # G246: no `## Related` entry names a saved post drawn as a row (it opens no page); nothing is rewritten.
+            "markdown_content": saved_posts.filter_related(memory_path, served_prose(parsed.body)[0]),
             "raw_markdown": raw,
             "raw_omitted": raw_omitted,
             "media": _build_media_block(fm, parsed.body, entity_id=entity_id),
@@ -255,7 +265,7 @@ def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_ma
             "picture": picture.url,
             "picture_source": picture.source,
             "picture_inputs": PictureInputsModel(**picture_inputs.to_fields()),
-            "quiet": quiet_pages.page_is_quiet(memory_path, entity_id),
+            "quiet": quiet_pages.page_is_dimmed(memory_path, entity_id),
             "relevance": EntityRelevance(**relevance),
             # G227: the qualifier when another page shares this title, and the name to show.
             **_same_name_fields(memory_path, entity_id, fm.get("name", entity_id.replace("-", " ").title())),
@@ -355,10 +365,14 @@ async def get_entity_logo(
 
 
 _PREVIEW_SEMAPHORE = asyncio.Semaphore(4)
+# A page the person opened asks for its own cover through its own two slots, so it never waits behind the first-time
+# fetches of every list row drawn at once (4 slots x a 4 s fetch budget each is the queue a late row sits in).
+_PREVIEW_OPEN_SEMAPHORE = asyncio.Semaphore(2)
 
 
 @router.get("/entities/{entity_id}/preview")
-async def get_entity_preview(entity_id: str, request: Request, settings: Settings = Depends(get_settings)):
+async def get_entity_preview(entity_id: str, request: Request, opened: bool = Query(False, alias="open"),
+                             settings: Settings = Depends(get_settings)):
     """A media page's own picture — the saved page's image, a provider's thumbnail, a YouTube still or a saved PDF's
     first page (`media_preview`) — served from Cicada's store outside the bank. The first request fetches it once
     (under the picture-fetch gate, the ToS rail and `net_guard`); every later one is the stored copy, so a dead link
@@ -367,7 +381,7 @@ async def get_entity_preview(entity_id: str, request: Request, settings: Setting
     memory_path = settings.memory_path
     if not (memory_path / "entities" / f"{entity_id}.md").is_file():
         raise HTTPException(404, f"Entity {entity_id} not found")
-    async with _PREVIEW_SEMAPHORE:
+    async with (_PREVIEW_OPEN_SEMAPHORE if opened else _PREVIEW_SEMAPHORE):
         path = await media_preview.ensure_preview(memory_path, entity_id)
     if path is None or not path.is_file():
         raise HTTPException(404, "no preview for this entity")
@@ -380,17 +394,17 @@ async def get_entity_preview(entity_id: str, request: Request, settings: Setting
     return Response(content=data, media_type=media_type, headers=headers)
 
 
-PICTURE_BUSY = "Sleep is updating your memory — try the picture again in a moment."
+PICTURE_BUSY = "Sleep is updating your memory. Try the picture again in a moment."
 #: One picture write at a time in this process (`projects._write_lock`'s reason): an upload and a quick "Use initials"
 #: would otherwise both read the page, and the second rewrite — or its `_drop_uploads` — would land between the first's
 #: write and its commit, leaving that commit to stage a file that is already gone.
 _PICTURE_LOCK = write_admission.TransactionLock()   # taken inside admitted transactions (writer loop)
 
 
-SOURCE_BUSY = "Sleep is updating your memory — try the source change again in a moment."
+SOURCE_BUSY = "Sleep is updating your memory. Try the source change again in a moment."
 
 
-PAGE_BUSY = "Sleep is updating your memory — try again in a moment."
+PAGE_BUSY = "Sleep is updating your memory. Try again in a moment."
 
 
 def _admits(busy: str):
@@ -525,7 +539,7 @@ async def set_entity_picture_from_pdf(entity_id: str, file: UploadFile, settings
         raise HTTPException(400, "Cicada draws a PDF's first page for saved items only.")
     data = await file.read(pdf_page.MAX_PDF_BYTES + 1)
     if len(data) > pdf_page.MAX_PDF_BYTES:
-        raise HTTPException(413, "That PDF is too large — Cicada reads PDFs up to 32 MB.")
+        raise HTTPException(413, "That PDF is too large. Cicada reads PDFs up to 32 MB.")
     if not pdf_page.looks_like_pdf(data):
         raise HTTPException(400, "That file isn't a PDF.")
     png = await asyncio.to_thread(pdf_page.render_first_page, data)
@@ -594,7 +608,12 @@ def _build_media_block(frontmatter: dict, body: str, *, entity_id: str | None = 
     url = media.get("url")
     media_type = media.get("media_type")
     is_file = media.get("kind") == "file"      # an added recording, video or photo has no link (`media_pages`)
-    if not media_type or not (url or is_file):
+    # A book added with no ISBN (an Apple Books or Goodreads entry) has no catalogue link either: its page still needs
+    # the block, or the app never learns it is a book and draws no head, cover or description (app-fixes-1109).
+    is_book = media.get("kind") == "book"
+    # G246 (ruling 81): a list of saved posts has no link either; its block (`kind: list`) is how the card knows to read it.
+    is_list = media.get("kind") == "list"
+    if not media_type or not (url or is_file or is_book or is_list):
         return None
 
     description = None
@@ -692,17 +711,16 @@ async def get_entity_citation(entity_id: str, n: int, at: int | None = None, cla
     open: reference ``n`` as cited by the article line ending at ``at`` (or by belief ``claim``), with who, when and the
     located words. The numbering is the card's own (``page_citations``, cached per page), so a marker and its popover
     can never disagree."""
-    from api.services import page_citations
-    from api.services.claims import parse_claims
+    from api.services import claim_reads, page_citations
 
     entity_path = settings.memory_path / "entities" / f"{entity_id}.md"
     if not entity_path.is_file():
         raise HTTPException(404, f"Entity {entity_id} not found")
 
     def read() -> dict | None:
-        parsed = markdown_parser.parse(entity_path, ledger=False)
-        try:
-            claims = parse_claims(parsed.body or "")
+        parsed = markdown_parser.parse(entity_path, ledger=False)   # the prose its markers are in
+        try:   # every claim, its ledger's too: the card numbers its sources from the same set
+            claims = claim_reads.page_claims(entity_path) or []
         except Exception:  # noqa: BLE001
             claims = []
         return page_citations.detail(settings.memory_path, entity_id, n, at=at, claim_id=claim,
@@ -722,15 +740,18 @@ async def get_entity_citation(entity_id: str, n: int, at: int | None = None, cla
 async def get_entity_commit_diff(
     entity_id: str,
     commit_hash: str,
+    since: str | None = None,
     settings: Settings = Depends(get_settings),
 ):
-    """Added/removed lines for one entity file at one commit (backlog A1)."""
+    """Added/removed lines for one entity file at one commit (backlog A1). ``?since=<commit>`` widens it to the span
+    from that commit's parent to this one — a page a Sleep run changed in several batches, as one change (Past reads,
+    owner 2026-11-23)."""
     entity_path = settings.memory_path / "entities" / f"{entity_id}.md"
     if not entity_path.exists():
         raise HTTPException(404, f"Entity {entity_id} not found")
 
     return await git_service.get_entity_commit_diff(
-        entity_id, commit_hash, settings.memory_path
+        entity_id, commit_hash, settings.memory_path, since=since
     )
 
 
@@ -766,6 +787,63 @@ async def update_entity_decay(
         _rewrite_page_and_commit, settings.memory_path, entity_id, lambda fm: fm.update(fields), message)
 
     return await get_entity(entity_id, settings=settings)
+
+
+CORRECTION_RESTORE_DEMO = "this is the demo memory, made up for the tour: nothing in it was archived by a correction"
+
+
+@router.post("/entities/{entity_id}/restore-correction", response_model=CorrectionRestoreResponse)
+@_admits(PAGE_BUSY)
+async def restore_corrected_page(entity_id: str, settings: Settings = Depends(get_settings)):
+    """G104 slice 3 (T3) — put back a page a correction archived (`revision_cascade`: the conversation it rested on was
+    edited and no longer says it): its prior status and confidence, read from the page's own ``archived_by`` stamp. A
+    page decay archived carries none and is refused (409 ``not archived by a correction``); 404 no such page. Committed
+    alone as the person (trigger ``user/restore_correction``). 409 in a demo bank or while Sleep holds the pages. The
+    questions the correction withdrew come back through "Settled by Sleep", not here."""
+    from api.services import demo_guard, revision_cascade
+
+    memory_path = settings.memory_path
+    if demo_guard.is_demo(memory_path):
+        raise HTTPException(409, CORRECTION_RESTORE_DEMO)
+
+    def write() -> dict:
+        with page_lock.page_lock(memory_path):
+            try:
+                result = revision_cascade.restore(memory_path, entity_id)
+            except revision_cascade.Refused as exc:
+                raise HTTPException(404 if exc.code == "missing" else 409, str(exc)) from None
+            if (memory_path / ".git").exists():
+                git_service.commit_touched_sync(memory_path, revision_cascade.commit_message(entity_id),
+                                                result["paths"])
+        return result
+
+    result = await run_in_threadpool(write)
+    return CorrectionRestoreResponse(entity_id=entity_id, status=result["status"], confidence=result["confidence"])
+
+
+@router.post("/entities/{entity_id}/claims/{claim_id}/keep", response_model=ClaimModel)
+@_admits(PAGE_BUSY)
+async def keep_fact(
+    entity_id: str,
+    claim_id: str,
+    request: FactKeepRequest,
+    settings: Settings = Depends(get_settings),
+):
+    """"Keep this fact" (ROR-129, owner 2026-11-06): mark ONE fact evergreen as the person's word (``keep`` true), or let
+    it fade again by its page's class (false — also the undo of an evergreen the extraction model proposed). A fact
+    has its own relevance apart from its page: a kept fact never fades or asks, never holds its page up, and a
+    retrieval never revives the page. Committed alone, ``Cicada-Author: user``, trigger ``user/companion_app``
+    (`fact_keep`). 404: no such page or open fact; 409 while Sleep holds the pages (G177)."""
+    from api.services import fact_keep, transclusion_resolver
+
+    try:
+        claim = await run_in_threadpool(fact_keep.set_keep, settings.memory_path, entity_id, claim_id, request.keep)
+    except fact_keep.FactNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except MalformedClaimsBlockError as exc:
+        # A line of this page's facts cannot be read: change nothing rather than rewrite the block without it.
+        raise HTTPException(409, "This page's facts could not all be read, so nothing was changed.") from exc
+    return transclusion_resolver.claim_to_model(claim, turns=None)
 
 
 # --- Places (ruling 48 part 6; vision item 5 part B) -------------------------------------------------------------------
@@ -846,9 +924,11 @@ async def delete_entity_coordinates(entity_id: str, settings: Settings = Depends
 
 # Detect an absolute filesystem path inside a location entity's body when no
 # ``path:`` frontmatter key is present (TODO: Sleep should extract this into
-# frontmatter — see ``get_entity_location``). POSIX-only, anchored at a slash
-# or ``~/``; intentionally conservative.
+# frontmatter — see ``get_entity_location``). Anchored at a slash or ``~/``;
+# intentionally conservative. On Windows (G187) a drive path (``C:\x`` or
+# ``C:/x``) is one too.
 _BODY_PATH_RE = re.compile(r"(?<!\S)(~?/[^\s`'\"()]+)")
+_BODY_PATH_WINDOWS_RE = re.compile(r"(?<!\S)(~?/[^\s`'\"()]+|[A-Za-z]:[\\/][^\s`'\"()]*)")
 
 
 def _detect_location_path(frontmatter: dict, body: str) -> str | None:
@@ -863,7 +943,7 @@ def _detect_location_path(frontmatter: dict, body: str) -> str | None:
         text = str(declared).strip()
         if text:
             return text
-    match = _BODY_PATH_RE.search(body or "")
+    match = (_BODY_PATH_WINDOWS_RE if os.name == "nt" else _BODY_PATH_RE).search(body or "")
     return match.group(1) if match else None
 
 
@@ -1094,6 +1174,8 @@ def _sources_payload(memory_path: Path, entity_id: str) -> EntitySourceList:
             s.pop("recheck_days", None)
         # G61 "Where to check" (ruling 36 D5): the chip row's words, derived; the icon by the existing icon rule only.
         s["proposed"] = fact_sources.is_proposed(s)
+        if not isinstance(s.get(fact_sources.ADOPTED), str):
+            s.pop(fact_sources.ADOPTED, None)
         if not isinstance(s.get("evidence"), dict):
             s.pop("evidence", None)
         s["link_kind"], s["label"] = source_proposals.link_kind(s)
@@ -1102,16 +1184,28 @@ def _sources_payload(memory_path: Path, entity_id: str) -> EntitySourceList:
     return EntitySourceList(entity_id=entity_id, sources=rows)
 
 
-async def _commit_sources(memory_path: Path, entity_id: str, verb: str, extra: tuple[str, ...] = ()) -> None:
-    paths = [f"entities/{entity_id}.md", *extra]
-    message = git_service.build_commit_message(
-        f"{verb} fact source {date.today().isoformat()}",
-        [f"{p}: updated (trigger: user/companion_app)" for p in paths],
-        authors=["user"],
-    )
-    # Scoped, never ``git add -A``: adding one fact source must not sweep an
-    # unrelated dirty file in memory/ into an "Add fact source" commit.
-    await git_service.commit_paths(memory_path, message, paths)
+async def _write_sources(memory_path: Path, entity_id: str, write) -> None:
+    """The person's change to a page's sources and its commit as ONE page-lock section, in a worker thread (G183), so
+    what ``write`` reads is what it changes and no other page writer commits the change under its own name in between.
+    ``write()`` returns ``(verb, other bank-relative paths it wrote)``. An edit already on a path is committed apart
+    first, unauthored."""
+    def run() -> None:
+        with page_lock.page_lock(memory_path):   # under the caller's admission: no Sleep window opens here
+            before = git_service.snapshot_dirty_sync(memory_path)
+            verb, extra = write()
+            if not (memory_path / ".git").exists():
+                return
+            paths = [f"entities/{entity_id}.md", *extra]
+            message = git_service.build_commit_message(
+                f"{verb} fact source {date.today().isoformat()}",
+                [f"{p}: updated (trigger: user/companion_app)" for p in paths],
+                authors=["user"],
+            )
+            # Scoped, never ``git add -A``: adding one fact source must not sweep an
+            # unrelated dirty file in memory/ into an "Add fact source" commit.
+            git_service.commit_touched_sync(memory_path, message, paths, before=before)
+
+    await asyncio.to_thread(run)
 
 
 @router.get("/entities/{entity_id}/sources", response_model=EntitySourceList)
@@ -1150,8 +1244,8 @@ async def get_entity_sources_overview(
     page = resolve_entity_file(memory_path, entity_id)
     if page is None or not page.exists():
         raise HTTPException(404, f"Entity {entity_id} not found")
-    etag = sync_service.etag_for(memory_path, "entities", "episodes",
-                                 extra=f"{page_sources.SHAPE}|{page.stem}|{current_day()}")
+    etag = await sync_service.etag_for_async(memory_path, "entities", "episodes",
+                                             extra=f"{page_sources.SHAPE}|{page.stem}|{current_day()}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     return await run_in_threadpool(page_sources.overview, memory_path, page)
@@ -1221,7 +1315,8 @@ async def get_entity_links(
     page = resolve_entity_file(memory_path, entity_id)
     if page is None or not page.exists():
         raise HTTPException(404, f"Entity {entity_id} not found")
-    etag = sync_service.etag_for(memory_path, "entities", "sources", "design", extra=f"{page_links.SHAPE}|{page.stem}")
+    etag = await sync_service.etag_for_async(
+        memory_path, "entities", "sources", "design", extra=f"{page_links.SHAPE}|{page.stem}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
 
@@ -1324,22 +1419,25 @@ async def add_entity_source(
     if not (request.ref or "").strip():
         raise HTTPException(400, "ref is required")
 
-    try:
-        fact_sources.add_source(
-            settings.memory_path,
-            entity_id,
-            request.ref,
-            kind=request.kind,
-            predicate=request.predicate,
-            added_by="user",
-            access=request.access,
-            accepted=request.accepted,
-            only_me=request.only_me,
-            entity=request.entity,
-        )
-    except fact_sources.InvalidSource as exc:
-        raise HTTPException(400, str(exc)) from exc
-    await _commit_sources(settings.memory_path, entity_id, "Add")
+    def add():
+        try:
+            fact_sources.add_source(
+                settings.memory_path,
+                entity_id,
+                request.ref,
+                kind=request.kind,
+                predicate=request.predicate,
+                added_by="user",
+                access=request.access,
+                accepted=request.accepted,
+                only_me=request.only_me,
+                entity=request.entity,
+            )
+        except fact_sources.InvalidSource as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return "Add", ()
+
+    await _write_sources(settings.memory_path, entity_id, add)
     return _sources_payload(settings.memory_path, entity_id)
 
 
@@ -1361,28 +1459,29 @@ async def change_entity_source(
         raise HTTPException(404, f"Entity {entity_id} not found")
     if not (request.ref or "").strip():
         raise HTTPException(400, "ref is required")
-    removing = next((s for s in fact_sources.list_sources(settings.memory_path, entity_id)
-                     if str(s.get("ref", "")).strip() == request.ref.strip()
-                     and fact_sources.same_predicate(s.get("predicate"), request.predicate)), None)
-    result = fact_sources.change_source(
-        settings.memory_path, entity_id, request.ref, request.predicate,
-        actor=fact_sources.USER, action=request.action, reason=request.reason,
-        new_ref=request.new_ref, new_predicate=request.new_predicate, access=request.access,
-        entity=request.entity if "entity" in request.model_fields_set else fact_sources._UNSET,
-        accepted=request.accepted, only_me=request.only_me,
-    )
-    if result.action == "not_found":
-        raise HTTPException(404, result.message)
-    if result.action in ("refused", "not_yours"):
-        raise HTTPException(400, result.message)
-    extra: tuple[str, ...] = ()
-    if result.action == "removed":
+    def change():
+        removing = next((s for s in fact_sources.list_sources(settings.memory_path, entity_id)
+                         if str(s.get("ref", "")).strip() == request.ref.strip()
+                         and fact_sources.same_predicate(s.get("predicate"), request.predicate)), None)
+        result = fact_sources.change_source(
+            settings.memory_path, entity_id, request.ref, request.predicate,
+            actor=fact_sources.USER, action=request.action, reason=request.reason,
+            new_ref=request.new_ref, new_predicate=request.new_predicate, access=request.access,
+            entity=request.entity if "entity" in request.model_fields_set else fact_sources._UNSET,
+            accepted=request.accepted, only_me=request.only_me,
+        )
+        if result.action == "not_found":
+            raise HTTPException(404, result.message)
+        if result.action in ("refused", "not_yours"):
+            raise HTTPException(400, result.message)
+        if result.action != "removed":
+            return "Change", ()
         from api.services import contacts_local
 
         refused = contacts_local.remember_removal(settings.memory_path, entity_id, removing or {})
-        extra = (refused,) if refused else ()
-    await _commit_sources(
-        settings.memory_path, entity_id, "Remove" if result.action == "removed" else "Change", extra)
+        return "Remove", (refused,) if refused else ()
+
+    await _write_sources(settings.memory_path, entity_id, change)
     return _sources_payload(settings.memory_path, entity_id)
 
 
@@ -1404,7 +1503,7 @@ async def refresh_entity_source(
 
     memory_path = settings.memory_path
     if demo_guard.is_demo(memory_path):
-        raise HTTPException(409, "this is the demo memory, made up for the tour — there are no real sources to check")
+        raise HTTPException(409, "this is the demo memory, made up for the tour: there are no real sources to check")
     if not (memory_path / "entities" / f"{entity_id}.md").exists():
         raise HTTPException(404, f"Entity {entity_id} not found")
     ref = (request.ref or "").strip()
@@ -1414,21 +1513,24 @@ async def refresh_entity_source(
     if entry is None:
         raise HTTPException(404, "No source with that link and fact on this page")
     if request.every_days is not None or request.clear:
-        def cadence() -> None:
+        def cadence():
             source_refresh.set_every(memory_path, entity_id, ref, request.predicate,
                                      None if request.clear else request.every_days)
+            return "Change", ()
 
         async def body():
-            await asyncio.to_thread(cadence)
-            await _commit_sources(memory_path, entity_id, "Change")
+            await _write_sources(memory_path, entity_id, cadence)
         await write_admission.run_admitted(memory_path, body, refuse=lambda: SleepWriting(SOURCE_BUSY))
         return _sources_payload(memory_path, entity_id)
     if not source_refresh.tracked(entry):
         raise HTTPException(400, "Only a source you added or took, or one Cicada's own read confirmed, is re-checked")
     if source_refresh.checker(entry) == source_refresh.AGENT:
+        def mark():
+            source_refresh.mark_asked(memory_path, entity_id, ref, request.predicate)
+            return "Ask to re-check", ()
+
         async def ask():
-            await asyncio.to_thread(source_refresh.mark_asked, memory_path, entity_id, ref, request.predicate)
-            await _commit_sources(memory_path, entity_id, "Ask to re-check")
+            await _write_sources(memory_path, entity_id, mark)
         await write_admission.run_admitted(memory_path, ask, refuse=lambda: SleepWriting(SOURCE_BUSY))
         return _sources_payload(memory_path, entity_id)
     item = await asyncio.to_thread(source_refresh.asked_item, memory_path, entity_id, ref, request.predicate)
@@ -1438,7 +1540,7 @@ async def refresh_entity_source(
         from api.services import sleep_cycle
 
         if f"entities/{entity_id}.md" in await sleep_cycle._dirty_paths(memory_path):
-            raise HTTPException(409, "this page has changes that are not saved yet — try again in a moment")
+            raise HTTPException(409, "this page has changes that are not saved yet; try again in a moment")
     # The fetch first, outside admission (no admission spans a fetch, G183); then the write and its commit admitted.
     planned = await source_refresh.observe_due(memory_path, budget=1, only=item)
     report = source_refresh.Report()
@@ -1469,21 +1571,27 @@ async def delete_entity_source(
     entity_path = settings.memory_path / "entities" / f"{entity_id}.md"
     if not entity_path.exists():
         raise HTTPException(404, f"Entity {entity_id} not found")
-    # The same list `delete_source` indexes (every dict entry, file order) — `list_sources` also drops ref-less ones.
-    raw = markdown_parser.parse(entity_path).frontmatter.get("sources") or []
-    current = [s for s in raw if isinstance(s, dict)] if isinstance(raw, list) else []
-    removing = current[index] if 0 <= index < len(current) else None
-    # G61 S3-a: the person's removal is remembered like an agent's (`sources_removed`, by `user`) — an older client's
-    # index delete included — so no machine writer puts the key back. A Contacts card keeps its own memory (below).
-    remembered = None if str((removing or {}).get("ref") or "").startswith("addressbook://") else fact_sources.USER
-    if not fact_sources.delete_source(settings.memory_path, entity_id, index, remembered_by=remembered):
-        raise HTTPException(404, f"No source at index {index} on {entity_id}")
-    # Round-4 final review, finding 1: a Contacts entry the person removes stays removed — the next Contacts sync
-    # would otherwise put it back under the person's own name. Committed with the removal, one `user` commit.
-    from api.services import contacts_local
 
-    refused = contacts_local.remember_removal(settings.memory_path, entity_id, removing or {})
-    await _commit_sources(settings.memory_path, entity_id, "Remove", (refused,) if refused else ())
+    def remove():
+        # The same list `delete_source` indexes (every dict entry, file order) — `list_sources` also drops ref-less
+        # ones. Read under the same lock as the delete, so the entry remembered below is the one removed.
+        raw = markdown_parser.parse(entity_path).frontmatter.get("sources") or []
+        current = [s for s in raw if isinstance(s, dict)] if isinstance(raw, list) else []
+        removing = current[index] if 0 <= index < len(current) else None
+        # G61 S3-a: the person's removal is remembered like an agent's (`sources_removed`, by `user`) — an older
+        # client's index delete included — so no machine writer puts the key back. A Contacts card keeps its own
+        # memory (below).
+        remembered = None if str((removing or {}).get("ref") or "").startswith("addressbook://") else fact_sources.USER
+        if not fact_sources.delete_source(settings.memory_path, entity_id, index, remembered_by=remembered):
+            raise HTTPException(404, f"No source at index {index} on {entity_id}")
+        # Round-4 final review, finding 1: a Contacts entry the person removes stays removed — the next Contacts sync
+        # would otherwise put it back under the person's own name. Committed with the removal, one `user` commit.
+        from api.services import contacts_local
+
+        refused = contacts_local.remember_removal(settings.memory_path, entity_id, removing or {})
+        return "Remove", (refused,) if refused else ()
+
+    await _write_sources(settings.memory_path, entity_id, remove)
     return _sources_payload(settings.memory_path, entity_id)
 
 
@@ -1497,8 +1605,8 @@ async def get_entity_context(
 
     Returns the entity plus the cheap next-hops a small LLM needs to traverse
     without loading the whole graph: which hubs it belongs to, neighbors
-    (LEANN + related + resolved wikilinks), source-episode excerpts, and an
-    ordered ``next_hops`` action list. Degrades gracefully when LEANN is absent.
+    (the vector index + related + resolved wikilinks), source-episode excerpts, and an
+    ordered ``next_hops`` action list. Degrades gracefully when the vector index is absent.
     """
     memory_path = settings.memory_path
     entities_dir = memory_path / "entities"
@@ -1554,7 +1662,7 @@ def _hubs_for_entity(memory_path: Path, entity_id: str) -> list[str]:
     return out
 
 
-def _leann_entity_neighbors(memory_path: Path, query: str, top_k: int) -> list[dict]:
+def _vector_entity_neighbors(memory_path: Path, query: str, top_k: int) -> list[dict]:
     """Vector entity hits, or [] when the index is unavailable (caller degrades)."""
     try:
         from api.services.vector_index import SqliteVecIndexer
@@ -1605,13 +1713,13 @@ def _build_neighbors(
     name_index: dict[str, str],
     top_k: int,
 ) -> tuple[list[ContextNeighbor], list[str]]:
-    """Merge LEANN + related + resolved wikilinks, deduped, with an ordered id list."""
+    """Merge the vector index + related + resolved wikilinks, deduped, with an ordered id list."""
     fm = markdown_parser.parse(entities_dir / f"{entity_id}.md").frontmatter or {}
 
-    # (id, via, score) candidates in priority order: LEANN, related, wikilink.
+    # (id, via, score) candidates in priority order: vector, related, wikilink.
     candidates: list[tuple[str, str, float | None]] = []
     query = f"{name} {body[:200]}".strip()
-    for hit in _leann_entity_neighbors(memory_path, query, top_k):
+    for hit in _vector_entity_neighbors(memory_path, query, top_k):
         candidates.append((hit["id"], "leann", hit["score"]))
     for ref in fm.get("related", []) or []:
         rid = resolve_entity_id(entities_dir, str(ref), name_index)
@@ -1641,7 +1749,7 @@ def _build_neighbors(
 def _build_episodes(
     memory_path: Path, name: str, source_episodes: list, top_k: int
 ) -> list[ContextEpisodeExcerpt]:
-    """Excerpts from source_episodes plus a couple of LEANN episode hits."""
+    """Excerpts from source_episodes plus a couple of the vector index episode hits."""
     episodes_dir = memory_path / "episodes"
     out: list[ContextEpisodeExcerpt] = []
     seen: set[str] = set()

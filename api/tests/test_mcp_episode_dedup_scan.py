@@ -51,7 +51,12 @@ def test_existing_episode_text_is_scanned_without_holding_capture_lock(bank, mon
     assert seen == [existing]
 
 
-@pytest.mark.parametrize('race', ['new', 'replace_same_size', 'edit_same_size', 'grow'])
+# Windows' stat has no change time (st_ctime is when the file was made), so an in-place edit of the same size whose
+# mtime is put back is invisible to a stat there; the other races are seen on every system (G187).
+_EDIT_UNSEEN = pytest.mark.skipif(os.name == "nt", reason="Windows' stat has no change time to see a put-back mtime")
+
+
+@pytest.mark.parametrize('race', ['new', 'replace_same_size', pytest.param('edit_same_size', marks=_EDIT_UNSEEN), 'grow'])
 def test_duplicate_raced_between_scan_and_lock_is_refused_and_only_delta_is_read(
         bank, monkeypatch, race):
     unchanged = _write(bank, 1)

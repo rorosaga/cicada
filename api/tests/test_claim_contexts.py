@@ -95,7 +95,11 @@ def test_an_edge_whose_claim_has_no_real_context_carries_none(tmp_path):
 
 
 def _reset_graph_cache():
+    """A new process: these tests change the code that derives a node, which in life is a restart (and a kept page read
+    from older code is dropped by its code mark, `header_snapshot`)."""
     graph_builder._CACHE.update({"key": None, "value": None})
+    with graph_builder._PAGE_READS_LOCK:
+        graph_builder._PAGE_READS.clear()
     bank_index.invalidate()
 
 

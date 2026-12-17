@@ -17,16 +17,18 @@ from dataclasses import dataclass
 NO_ENGINE = "no_engine"            # no plan open to scheduled runs, no local model, and no API key chosen (or no key)
 PLAN_SIGNED_OUT = "plan_signed_out"  # scheduled runs may use the chosen plan, but it is not signed in here
 LOCAL_DOWN = "local_down"          # the local model Sleep is pinned to is not running
+KEY_LOCKED = "key_locked"          # the chosen API key is sealed on this computer and can't be opened (G281)
 PLAN_NOT_CHOSEN = "plan_not_chosen"  # scheduled runs may use the signed-in plan, but Sleep reads with a keyless model
 
 #: The command-line fix for each, offering a plan first (owner decision 2).
 CLI_FIX = {
     NO_ENGINE: ("Connect your plan on this machine (`cicada engine connect claude-plan`, or `chatgpt-plan`) and leave "
                 "scheduled runs on it (`cicada sleep schedule --use-plan on`, the default), or choose an API model as "
-                "Sleep's engine with its key (`cicada sleep engine --mode byok`, the key in Settings → Intelligence → Plans & keys or "
+                "Sleep's engine with its key (`cicada sleep engine --mode byok`, the key in Settings → Sleep or "
                 "~/.cicada/secrets.env)."),
     PLAN_SIGNED_OUT: ("Sign in to your plan on this machine: `cicada engine connect claude-plan` (or "
                       "`chatgpt-plan`)."),
+    KEY_LOCKED: "Paste it again in Settings → Sleep.",
     LOCAL_DOWN: "Start the local model, or choose another engine (`cicada sleep engine --mode …`).",
     PLAN_NOT_CHOSEN: ("Choose your plan as Sleep's engine: `cicada sleep engine --mode agent` (Claude) or "
                       "`--mode codex` (ChatGPT)."),
@@ -82,7 +84,15 @@ def key_missing(settings) -> bool:
         return True   # an UNRESOLVED Auto: a call from it would fall to the API model, never chosen (2026-10-19)
     if mode != "byok":
         return False
-    return not secrets.has_secret(key_env(getattr(settings, "litellm_model", "") or ""))
+    model = getattr(settings, "litellm_model", "") or ""
+    from api.services import anthropic_models
+
+    if anthropic_models.is_claude(model):
+        # The Anthropic API engine reads the credential the person chose: their key, or their sign-in (2026-12-05).
+        from api.services import anthropic_credential
+
+        return not anthropic_credential.usable()
+    return not secrets.has_secret(key_env(model))
 
 
 async def scheduled_problem(settings, registry=None) -> Problem | None:
@@ -95,6 +105,8 @@ async def scheduled_problem(settings, registry=None) -> Problem | None:
         from api.services.connections.registry import get_registry
 
         registry = get_registry(settings)
+    if getattr(resolved, "no_engine_reason", "") == engine_select.KEY_LOCKED:
+        return Problem(KEY_LOCKED, "Scheduled runs can't read: the saved API key can't be opened on this computer.")
     if engine_select.no_engine(resolved):
         # Auto (the default, 2026-10-19) found nothing a scheduled run may use, and it never falls to a key by itself.
         if engine_select.scheduled_plan_allowed(registry):
@@ -135,4 +147,4 @@ async def scheduled_problem(settings, registry=None) -> Problem | None:
 
 ASK_NO_ENGINE = ("Cicada has no engine to answer with on this machine: no plan is connected, no local model is "
                  "running, and no API key is chosen (or it has no key). Connect your plan (`cicada engine connect "
-                 "claude-plan`, or `chatgpt-plan`) or choose an API model with its key (Settings → Intelligence).")
+                 "claude-plan`, or `chatgpt-plan`) or choose an API model with its key (Settings → Sleep).")

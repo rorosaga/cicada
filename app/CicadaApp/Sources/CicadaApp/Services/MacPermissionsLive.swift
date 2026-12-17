@@ -5,6 +5,7 @@ import Contacts
 import EventKit
 import Foundation
 import UserNotifications
+import CicadaUI
 
 /// The Permissions step's live seams: the only code that reads or asks for the rows' permissions. The probe never
 /// calls a prompting API; the asker runs only from a row's own button. Tests inject fakes (`MacPermissionsTests`).
@@ -99,7 +100,7 @@ struct LiveMacPermissionAsker: MacPermissionAsker {
         case .notifications:
             guard ReminderAvailability.current else { return }
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-        case .chrome, .notes:
+        case .chrome, .notes, .systemEvents:
             guard case .automation(let bundleId) = permission.way,
                   let launch = await Self.launchQuietly(bundleId) else { return }
             _ = await Task.detached(priority: .userInitiated) {

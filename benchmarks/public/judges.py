@@ -20,6 +20,8 @@ import re
 import string
 from collections import Counter
 
+from benchmarks.public.datasets import PERSONAL_DATASETS
+
 # --------------------------------------------------------------------------------------------------------------- #
 # Mem0's LLM-as-a-Judge (LoCoMo J)
 # --------------------------------------------------------------------------------------------------------------- #
@@ -150,6 +152,39 @@ PERSONAL_TEMPLATE = ("I will give you a question about a particular person, a re
 
 def personal_prompt(question: str, reference: str, response: str) -> str:
     return PERSONAL_TEMPLATE.format(question, reference, response)
+
+
+# --------------------------------------------------------------------------------------------------------------- #
+# One question, whichever set it is from
+# --------------------------------------------------------------------------------------------------------------- #
+
+#: The judge each set is scored by, model and votes (an answer is right when most say so), chosen on 10 Dec 2026
+#: against answers two blind readers marked. On LongMemEval one haiku vote failed 44 right answers of 720 and three
+#: sonnet votes 4; on LoCoMo the two made 12 and 11 mistakes in 600, so it keeps the cheaper one.
+AGREED = {"locomo": ("haiku", 1), "longmemeval-s": ("sonnet", 3)}
+
+#: LoCoMo's adversarial items carry no reference, so the abstention judge is told this.
+LOCOMO_UNANSWERABLE = "The conversation never says this; the question's premise is not supported."
+
+
+def question_prompt(dataset: str, q: dict, response: str) -> str:
+    """The judge prompt for one answer. A LoCoMo question that cannot be answered, by the set (category 5) or by a gold
+    correction, goes to LongMemEval's abstention judge: Mem0's prompt has none."""
+    if dataset == "locomo":
+        if q["abstention"]:
+            why = LOCOMO_UNANSWERABLE if q.get("category_id") == 5 else q["answer"]
+            return lme_prompt("abstention", q["question"], why, response, abstention=True)
+        return mem0_prompt(q["question"], q["answer"], response)
+    if dataset in PERSONAL_DATASETS:
+        return personal_prompt(q["question"], q["answer"], response)
+    return lme_prompt(q["category"], q["question"], q["answer"], response, abstention=q["abstention"])
+
+
+def question_label(dataset: str, q: dict, reply: str) -> bool | None:
+    """The verdict in the judge's reply, by the parser that belongs to ``question_prompt``'s prompt."""
+    if dataset == "locomo" and not q["abstention"]:
+        return parse_mem0(reply)
+    return parse_lme(reply) if reply else None
 
 
 # --------------------------------------------------------------------------------------------------------------- #

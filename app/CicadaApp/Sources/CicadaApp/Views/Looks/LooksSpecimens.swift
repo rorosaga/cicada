@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Looks polish (owner, 2026-10-15: "an Aa with the font and the name would be cool, or fonts if several") — the Type
 /// section's specimens: one per family the page renders, a large "Aa", the family's name, and where it is used.

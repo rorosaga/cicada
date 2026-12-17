@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -10,6 +11,7 @@ from _continuity_fixtures import sid
 from api.services import continuity, continuity_sessions, markdown_parser
 from test_continuity_on_demand import env  # noqa: F401
 import test_continuity_on_demand as a1
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -89,7 +91,7 @@ def test_subfolder_selects_root_checkout_before_newer_workers(env, repos, source
     note = start(env, destination, repos["sub"], observation(repos["sub"], repos["root"], repos["common"]))
     assert root["episodeId"] in note
     assert "root role sentinel" not in note and "worker role sentinel" not in note
-    assert parsed == [root["episodeId"]]
+    assert parsed == [], "a pointer names the conversation; it never reads one"
     ctx = continuity.assemble(env["memory"], bank_paths=(env["memory"],), harness=None, session_id=None,
                               cwd=str(repos["sub"]))
     assert ctx.chosen.episode_id == root["episodeId"]
@@ -187,6 +189,10 @@ def test_backend_only_parses_supplied_values(env, repos, monkeypatch):
 
 @pytest.mark.parametrize("source,destination", [("claude-code", "codex"), ("codex", "claude-code")])
 def test_real_hooks_subfolder_read_after_first_stop_keeps_source(env, repos, monkeypatch, source, destination):
+    # The hooks read git for real here, inside their own 100 ms budget; a loaded Mac misses it and the hook records a
+    # failed hint, as designed (2026-12-09: 12 of 12 runs under load). What is under test is what a read hint
+    # carries, not that budget, so it is lifted.
+    monkeypatch.setattr(sys.modules[a1.RECALL.observe_if_needed.__module__], "TIMEOUT_S", 30.0)
     monkeypatch.setattr(a1, "CWD", str(repos["root"]))
     root = a1._stop(env, source, a1.A, [("user", "root role sentinel"), ("assistant", "State: next alpha checks")])
     monkeypatch.setattr(a1, "CWD", str(repos["sub"]))
@@ -205,7 +211,7 @@ def test_real_hooks_subfolder_read_after_first_stop_keeps_source(env, repos, mon
     assert len(hints) == 2
     for path in hints:
         assert set(json.loads(path.read_text())) == {"cwd_hash", "observed_at"}
-        assert str(repos["root"]) not in path.read_text() and path.stat().st_mode & 0o777 == 0o600
+        assert str(repos["root"]) not in path.read_text() and has_mode(path, 0o600)
 
 
 @pytest.mark.parametrize("malformed", [False, True])

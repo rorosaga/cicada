@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// §5.3 / §10 — the Clusters list in its three styles: one line while find is open (STATE 0 is the grid, F-11), two
 /// lines beside a card, titles beside a card and the Reader. Each row its picture and, beside a card, its age
@@ -19,6 +20,7 @@ struct ClustersListColumn: View {
     let focusDetail: () -> Void
     let escape: () -> Void
     let showEverything: () -> Void
+    var lists: ClusterListActions = .none
 
     @Environment(Store.self) private var store
 
@@ -119,6 +121,13 @@ struct ClustersListColumn: View {
         case .more(let type, let count):
             TextButton(title: Copy.Lists.showAll(count)) { showTab(type) }
                 .padding(.leading, CicadaTheme.scaled(2))
+        case .list(let list, let isOpen):
+            ClusterListLine(list: list, isOpen: isOpen,
+                            toggle: { Instant.run { lists.toggle(list.id) } },
+                            openPage: list.pageId.map { id in { lists.openPage(id) } })
+        case .moreMembers(let id, let count):
+            TextButton(title: Copy.Lists.showAll(count)) { lists.showAll(id) }
+                .padding(.leading, CicadaTheme.scaled(10))
         }
     }
 }
@@ -156,6 +165,8 @@ struct ClusterRow: View {
     var reservesPicture = true
     let open: () -> Void
 
+    @Environment(Store.self) private var store: Store?
+
     private var nameColor: Color {
         selected ? CicadaTheme.textPrimary : entity.quiet ? CicadaTheme.quietName : CicadaTheme.textSecondary
     }
@@ -180,6 +191,7 @@ struct ClusterRow: View {
             }
         }
         .listRowSurface(height: ListRowSurface.height(style), selected: selected)
+        .prefetchesPage(entity.id)
     }
 
     private var name: some View {
@@ -201,7 +213,7 @@ struct ClusterRow: View {
                               collapsesWhenEmpty: !reservesPicture)
                     .opacity(pictureOpacity)
                 name.frame(maxWidth: CicadaTheme.scaled(ColumnLayout.textMaxWidth), alignment: .leading)
-                if let detail = ClustersModel.detail(entity, showsType: showsType) {
+                if let detail = ClustersModel.detail(entity, showsType: showsType, links: store.links) {
                     Text(detail).font(CicadaTheme.metaFont).foregroundStyle(metaColor).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -220,7 +232,7 @@ struct ClusterRow: View {
                             .monospacedDigit()
                             .foregroundStyle(metaColor)
                     }
-                    if let detail = ClustersModel.detail(entity, showsType: showsType) {
+                    if let detail = ClustersModel.detail(entity, showsType: showsType, links: store.links) {
                         Text(detail).font(CicadaTheme.metaFont).foregroundStyle(metaColor).lineLimit(1)
                     }
                 }

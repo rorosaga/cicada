@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G162 — "What Cicada has from this video", inside a saved video's detail column (the Feed) and the entity card's
 /// media block (M6). What the server says Cicada holds — a `Tag`, who recorded it (data: the harness's app, the model
@@ -57,7 +58,7 @@ struct VideoBlock: View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             SectionLabel(Copy.Videos.blockTitle)
             HStack(spacing: CicadaTheme.spacingSM) {
-                if let tag = VideoWords.stateTag(state.state) { Tag(text: tag) }
+                if let tag = VideoWords.stateTag(state.state, by: state.recordedBy) { Tag(text: tag) }
                 if state.state != .none, let line = attribution(state) {
                     if let harness = state.recordedBy { OriginMark(origin: harness, size: CicadaTheme.scaled(12)) }
                     Text(line)
@@ -68,6 +69,7 @@ struct VideoBlock: View {
             }
             if state.state == .recorded { tertiary(Copy.Videos.basisNotGiven) }
             statusLine(actions.status)
+            if let why = VideoWords.mentionLine(state) { tertiary(why) }
             if state.state == .none { tertiary(Copy.Videos.onlyMetadata) }
             if let sleep = VideoWords.sleepLine(state) { bodyLine(sleep) }
             if let quote = record.flatMap(VideoQuote.first) { quoteView(quote) }
@@ -122,7 +124,7 @@ struct VideoBlock: View {
                     .font(CicadaTheme.icon(.inline))
                     .foregroundStyle(CicadaTheme.warning)
                     .accessibilityHidden(true)
-                Text(Copy.Videos.couldntDo(reason))
+                Text(Copy.Videos.couldntDo(VideoWords.agentName(state?.claimedBy), reason))
                     .font(CicadaTheme.detailBodyFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

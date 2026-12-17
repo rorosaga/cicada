@@ -1,7 +1,7 @@
 # API design
 
 Moved word for word from `CLAUDE.md` on 2026-10-01, when that file passed Claude Code's size limit (it is loaded into every
-session). **`CLAUDE.md` keeps the rails and the map; this file keeps the detail.** A rail stated there binds here too. When
+session). **`rails.md` keeps the rails, `CLAUDE.md` the map; this file keeps the detail.** A rail stated there binds here too. When
 a change makes this file wrong, update it in the same PR (repository paths below are relative to the repository root).
 
 35 routers mounted in `api/main.py`, plus repo-context and maintenance endpoints. **Read the routers
@@ -45,7 +45,7 @@ and `Cicada-Author: user` — a second door onto one writer, as the CLI is (ruli
 carries `qualifier` and `displayName` ("<name> (<qualifier>)") on `GET /graph` nodes (omitted otherwise; node shape
 `+same-name`, folded into the node's `contentHash` only when present), `GET /entities/{id}` (null / the bare name
 otherwise; `same_name.SHAPE` rides the card ETag's `extra`), `GET /search` entity and media hits, `GET /projects/{id}`
-page rows (`g141-9`), `GET /sleep/runs/{id}/items` page rows (`items-2`, in its ETag) and `/ask` citations. **A book's `byline`
+page rows (`g141-9`), `GET /sleep/runs/{id}/items` page rows (`items-2`, in its ETag; `items-5` adds `change`/`episodes`, `items-6` `steps` and `faded`) and `/ask` citations. **A book's `byline`
 (ROR-135):** `GET /graph` nodes of a `media.kind: book` page carry its `book.authors` joined, capped at 120 characters (omitted
 otherwise; node shape `+byline`, folded into `contentHash` only when present) — the graph's hover card names the author
 from it (`features.md`, "The hover card"). `GET /inbox` items add
@@ -71,6 +71,13 @@ repointed}`; 400 nothing picked or a type outside the set, 404 no such page or n
 or already undone. History rows (`?summary=true`) add `join` and `undoable`. `GET /entities/{retired-id}` answers the
 page it became, `X-Cicada-Redirected-From: <retired-id>` (`page_redirects`).
 
+**A list of saved posts' block (G246, ruling 81; `page_blocks` `blocks-8`).** `blocks.list` is present on a list's own page only (`list_pages.block`,
+`media.kind: list`): `{site, stream, folder, channel, label, source, count, newest, lastReadAt, why, recent}` read from the saves on every serve and never
+stored on the page — `count` and `newest` are the items route's `all` and `latest` for `stream=`/`folder=`, `lastReadAt` this Mac's last read of the list (outside
+every bank), `why` the folder's reason in the person's words, `recent` the five newest rows (`title`, `author`, `posted`, `saved`, `host`) for an agent and the CLI (the app
+draws its cards from the items route under the same address). It rides the card (`order` lists `list`), and is pinned on both sides by `api/tests/fixtures/list_block.json`
+(`test_list_pages.py`, `ListPageCardTests.swift`). It is an `include` kind on both agent doors (`page_blocks.KINDS`, both schemas; Track 2b), and `for_caller` strips `recent` and `why` for a caller without `sources`, flagging `recentWithheld`. `EntityMedia` of such a page has an empty `url` and `kind: list`.
+`GET /sources/streams` asks the list pages' writer to catch up in the background and writes nothing itself (a no-op until the flip, on a replica and on a demo bank). **A stream row names its page (Track 2b; additive, nothing renamed).** `page` is the id of the page that stands for a list of posts and `folderPages` (`{folder name: page id}`) each folder's, both only for a list that is drawn (`list_pages.stream_pages`, from `list_pages.state`): absent while `HIDE_POSTS` is off, before the page is made, for a list of works and for a list with nothing in it, so the body and its digest ETag are what they were until a page exists and move only when the answer does. **A post site's "Saved another way" (Track 3; additive).** With the flip on, `x`, `instagram`, `linkedin`, `reddit`, `pinterest` and `tiktok` each carry one more stream, `<site>.another-way` (kind `saved`, how `app`, owner `backend`, control `setup`, state `on`, health `read`, no switch), only while it holds a post; `stream=<site>.another-way` on the items route lists its posts, a check answers `noted`, and the site's items route without `stream` lists the union of what its origins brought and this stream, each page once. `GET /sources/overview` counts that union for a source with no channel; its ETag then folds in `another-way` (nothing before). Measured on 6,000 synthetic media pages, the membership pass cold about 0.43 s off and 0.47 s on, warm 17 ms either way. An item row of a list (`GET /sources/channels/{id}/items`, `stream=`/`folder=`) gains `keep` (`row` or `kept`, from `keep_as_page.facts` over one `saved_posts.verdict` per request) only once the flip is on; the route's ETag then folds in `saved_posts.stamp` (nothing before). Measured on a synthetic bank of 3,000 saves in one list, `stream=` and `folder=`, 20 rows, inside the route's shared scans: warm 27 ms before and after with the constant off or on; cold about 0.5 s before and off, about 0.1 s more with it on (the one verdict).
 **The card's blocks and its ETag (vision item 5, 2026-10-28; `page_blocks`).** `GET /entities/{id}` carries
 `blocks: {shape, order, relevance, sources, coordinates, looks, ongoing, ongoingTotal, history}` — which blocks the
 page has (`order`, in the page order the redesign proposal draws: why it matters, where to check, the type block,
@@ -89,10 +96,16 @@ write-time G118 provenance (`section_provenance`, matched under each line's exac
 line's end in the served prose (Python `str` offsets, the app's `WikiRow` ranges), at most 3,000 (`markersTotal` the
 real count) — the first six `refs` (`n`, `kind` `conversation|web|page`, `title`, `origin`, `harness`,
 `correspondent`, `first`/`last` said, `episodeId`, `conversationId`; one reference per conversation, a session's or an
-import's episodes together, numbered in reading order), the counts behind References' closing line (`total`,
+import's episodes together, numbered in reading order), `markKeys` + `refMarks` (**`blocks-7`, owner 2026-11-23**: the
+mark every reference wears where it is cited — the distinct keys (`page_citations.mark_key`: `web`, `page`, else the
+agent's product, else the channel) and per reference, by number order, an index into them — for ALL references, so a
+passage's cluster of marks never needs a References line; the card's ETag moves with `SHAPE`, and the client mapping
+is unchanged: `EntityCardCache` decodes the block, an older backend's missing keys decode empty), the counts behind References' closing line (`total`,
 `conversations`, `web`, `pages`), and — only when the prose cites nothing — up to twelve `beliefs` as sentences
 (`claimId`, `text`, `refs`, `until`, `inferred`, `verbatim`; `beliefsTotal` null when part of them is in the claims
-ledger, which the card never reads). Nothing is matched by similarity: which line a source backs was decided when the
+ledger, which the card never reads). **Ruling 94 (d):** each belief row also says `faded`, and a page whose prose
+cites carries its faded facts (at most five, newest said first, same row shape) in `older` with `olderTotal`; `for_caller`
+drops `older`, so an agent reads the facts through the claims as before. Nothing is matched by similarity: which line a source backs was decided when the
 page was written; the numbering is derived on read and cached per page by its file, ledger and `episodes` stamps (cold
 p50 0.21 ms / p95 1.4 ms, held 0.03 ms on an owner-scale copy). **`GET /episodes/{id}/spans`** (ROR-16, `source_spans.for_source`, `storage.md`): every span pointing into one source,
 grouped by page, each page's spans in document order and the pages by where they first point. Offsets and ids, no words
@@ -144,7 +157,7 @@ backs, though it still counts toward the conversations), `links[]` (the `## Link
 the evidence the Reader opens), `conversations` (`total`, `firstSaid`/`lastSaid`, `apps[]` by harness else origin:
 conversations, beliefs and passages backed, last said — grouped by `provenance.conversation_groups`, the grouping
 `/provenance` uses, so the totals agree), `factsTotal`, `factsWithSource` and `lastChecked` (the newest `verified`
-or `checked` stamp). Engine-free, never fetches, writes nothing; bounded so an owner-sized page answers in kilobytes,
+or `checked` stamp), and `decisions[]` (G118 slice 4, shape `page-sources-3`, additive: what Sleep decided on this page on its own and why, newest first, at most 20 — `{what: close|archive|merge|fold, why, by, byKind: model|rule, at, rule?, engine?, ref?, claim?, text?}`; `why` is the deciding model's or rule's line, never the person's words; `storage.md`). Engine-free, never fetches, writes nothing; bounded so an owner-sized page answers in kilobytes,
 and linear in beliefs + episodes (episode → beliefs/passages inverted once; review B1: ~170 ms warm at 5,900 beliefs over
 3,000 conversations). The card reads it when the section opens or the beliefs list shows, never on every open.
 ETag over `entities`+`episodes` with `extra` = `page_sources.SHAPE|<page>|<today>` (what is a current belief moves at
@@ -174,11 +187,18 @@ Disconnect are the tier-2 connector routes (`/sources/connectors/github…`). Fo
 Both writes refuse a demo bank (`refuse_capture_into_demo`). The CLI's `cicada github repos | add | project` call these
 routes as the person (`require_person`).
 
+**Spotify on this Mac (G32, 2026-12-10).** `POST /sources/spotify/listening/sync` takes `{plays: [{endedAt, title, by,
+album, kind, ms, uri}]}` (≤ 500, else 413), the finished plays the app saw Spotify's Mac app report, into the listening
+days (`listening_history.sync_mac`); a row out of range is counted in `ignored`, never guessed. Capture, refused in a
+demo bank; one commit per call scoped to the days it wrote; `sync_state`'s `spotify-listening` row counts the days.
+
 **Ways in (G232, 2026-11-04).** `GET /sources/ways-in` and `GET /sources/ways-in/{source}` (`spotify`, `reddit`,
 `pinterest`, `tiktok`, `instagram`; 404 otherwise) describe a source page's connect area — the official connection as
 the one `primary` action, the browser toggle and the file import as `ways`, and each way not offered with its reason
 (`app.md`, G232 line; `network.md`, "Ways in, per source"). Read-only: no write, no fetch; every action is an existing
 route (the connector routes, `PUT /reading/settings`, `POST /sources/upload`).
+
+**One owner per concept (G19; Neon's review, 2026-12-09).** A rule the backend applies in more than one place has one function, and `api/tests/test_one_owner_lint.py` fails on a second spelling: Bearer parsing `auth.bearer_token` (DPoP too: `auth.credential`), a stored token's digest `auth.hash_token`, a fetch's host check `net_guard.is_fetchable_url`, a run's id `sleep_cycle.new_cycle_id`, the paused card and a lingering drain `sleep_queue.paused_run` / `active_drain`, the claims fence strip `claims.strip_claims_block`, an episode file name `episode_ids.EPISODE_STEM_RE`, a page's Related section `hub_pages.RELATED_SECTION_RE` and an episode's `content_hash` `episode_staging.content_hash`. A copy that differs on purpose is listed in the lint with its reason. `test_input_boundary_fuzz.py` keeps hostile input at these owners (FTS5 syntax, YAML and fence injection, names that leave their folder, SSRF spellings, a result that closes its own block).
 
 **Auth.** Every endpoint except `GET /healthz`, `POST /capture/telegram`, an OAuth adapter's
 `GET /sources/connectors/{id}/callback` (and, G232, Reddit's while the build carries its app's client id —
@@ -190,7 +210,10 @@ webhook is exempt because Telegram's servers cannot send the header — today it
 Telegram being configured, not by a per-request secret (**see G57**). Each OAuth callback lands in
 the user's browser, which likewise cannot send the header, so it is gated by its own single-use,
 10-minute `state` nonce; `auth.py::_is_oauth_callback_path` resolves the exemption live against the
-connectors registry rather than hardcoding a literal per adapter. **`/healthz` is open but says more to a token**
+connectors registry rather than hardcoding a literal per adapter. The web UI's own files (`GET /ui`, `GET /ui/…`,
+G187) are open too: they are code from `api/web/`, never memory, served under a this-origin-only content security
+policy, and every route the page then reads sends its browser's device token (`headless.md`, "the web UI").
+**`/healthz` is open but says more to a token**
 (owner decision 3, 2026-10-16): without one (or with a wrong one) it answers only `status`, `version`, `bankId` and
 `bankIds`; the memory's path and root, the counts, the embedding mode and model and the index state are filled only for
 the master or an active device token (`auth.bearer_admits`; `response_model_exclude_none`, so an absent field is
@@ -222,10 +245,16 @@ token: each device gets its own **named, hashed, revocable** token (`device_toke
 `$CICADA_HOME/devices/devices.db`, 0700/0600, sha256 only, `cic_dev_<id>_<secret>`, no expiry, revocation immediate).
 Issuing is the person's act on the server (`POST /devices` answers `sameName`, the active devices already called that,
 for the client to warn about): `cicada device add <name>` (person-only) or `POST /devices` with the master
-token, which answers the token once (201); `GET /devices` lists (no token), `DELETE /devices/{id}` revokes. A device
+token, which answers the token once (201); `GET /devices` lists (no token), `DELETE /devices/{id}` revokes, and
+`PATCH /devices/{id} {name?, icon?}` (owner 2026-12-04, the Mac's Edit sheet after Rex's Edit Host) renames a device or
+changes its picture, `this` for the server's own row (kept in `devices/this_machine.json`, which also names it to the
+group); `icon` is one of `device_tokens.ICONS` (Rex's host pictures `globe`, `server.rack`, `cloud`, `macbook`,
+`macmini`, `macstudio`, `desktopcomputer`, then `iphone`, `ipad`; `null` = the default), 400 off the list, and every
+`/devices/status` and `/capture/devices` row carries the resolved `icon`, so the phone draws the same. A device
 token opens every route but `/devices*` and the `POST`/`PUT`/`PATCH` writes under `/remote` (403: minting, rotating
 or turning on a G135 connector would leave a credential that outlives the device's revocation; a device may still read
-and revoke) and `auth.require_token` puts the device on `request.state.device` — the
+and revoke; ruling 103 lets a paired phone, and only a phone, approve a sign-in by its typed code, see **Connected apps
+from a phone**) and `auth.require_token` puts the device on `request.state.device` — the
 only way the server learns a call came from another of the person's machines; nothing in a header or body can claim
 it. `/devices*` touch no bank (`bank_binding.NO_BANK_WRITE`). On the client the token is `CICADA_API_TOKEN`, else
 `$CICADA_HOME/device_token` (0600, put there by the person), read by `runtime_layout.client_token` for the hooks, the
@@ -243,33 +272,80 @@ spent by the first redeem in the statement that checks it, is kept only as its s
 `pairings`), and at most five wait at once (409 past that). Unknown, used, cancelled and expired codes are one 404;
 `/pair` answers at most ten a minute (429). `GET /devices/pairing/{id}` says `waiting | paired | cancelled | expired`
 (and the device once paired, so the app closes its QR); `DELETE /devices/pairing/{id}` cancels. All outside every
-bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three keys and `v: 1`, the code's alphabet and
+bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s keys (`v`, `url`, `code`, and `home` since G279, which
+a phone app from before it ignores) and `v: 1`, the code's alphabet and
 `XXXX-XXXX` spelling, `state`'s four words; not stable — the 10-minute life, the five-code cap, the rate.
 
 **A phone is capture-only; the QR knows this machine's tailnet name (G212, owner 2026-10-22).** (TODO ruling 51,
 2026-10-29, makes the phone a full device in G132's phase 4 — decided, not built; until then this is what runs.)
+- **Said as it is (2026-12-10).** Where a phone is paired, the person reads what it may do, in words: `cicada device
+  pair` and `cicada setup` from `device_tokens.PHONE_CAN`, the Mac's sheet from `Copy.DevicesPage.phoneCan`. A route
+  added to a phone's list fails `test_phone_can_words.py` until a part of the sentence covers it. The 403's "may only
+  send captures" stays word for word: shipped phone apps match it.
 - **Kinds.** `POST /devices/pairing` takes `kind: "capture"` (the default — a phone) or `"full"` (another computer);
   the answer adds `kind` and the pairing and device wires carry it. `cicada device add` and `POST /devices` issue
   `full`, as before; a store from before the column reads every device as `full`. A **capture** token reaches exactly
-  `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38) and `GET /capture/mine`
-  (`auth.CAPTURE_ROUTES`, exact paths) — every
+  `POST /sources/save`, `POST /capture/note`, `POST /capture/file` (G91, ruling 38), `GET /capture/mine`,
+  `GET /capture/queue`, `GET /capture/devices`, `GET /capture/save-options`, `GET /capture/sleep`, `GET /capture/privacy`,
+  `GET /inbox/catchup/queue`, `POST /inbox/catchup/turn` and `POST /inbox/catchup/record` (`auth.CAPTURE_ROUTES`,
+  exact paths) — and, since phone parity slice 5 (ruling 102, owner 2026-12-06, the phone may write a listed set), the
+  Mac's own `GET`/`PUT /settings/owner`, `/sleep/schedule`, `/sleep/run-options` and `/sleep/engine` and `GET /providers`
+  (see **Settings from a phone** below) — and Sleep's four run buttons `POST /sleep/trigger`, `/sleep/cancel`,
+  `/sleep/run/end` and `/sleep/parked/retry` (the Mac's own handlers, each logging "from the phone" with the device id; the rest of
+  Sleep's writes stay 403 except the settings listed there), the connected apps of ruling 103 (`GET /remote/status`,
+  `GET /remote/connectors`, `POST /remote/oauth/match` and `POST /remote/oauth/approve`; see **Connected apps from a
+  phone**), and the sources of ruling 104 (see **Sources from a phone**) — plus
+  `GET /capture/mine/{episode}`, `GET /capture/pages/{page}` and `POST /inbox/inbox-{n}/resolve` (`auth.CAPTURE_ROUTE_PATTERNS`, one id each, never a
+  prefix; the pages route is ruling 95, 2026-12-02: a phone reads every page, read-only; the resolve route is owner D2,
+  2026-12-06: a phone answers Sleep's questions, by the file's own id only) — every
   other route, the device routes included, is 403 "this device may only send captures" — and `/healthz` gives it the
   open answer (status, version, bank ids; never the memory's path or counts). So a phone validates its token with
   `GET /capture/mine`, not `GET /devices`.
-- **The QR's `url`.** `qr` is still exactly `{v: 1, url, code}`. With no `url` in the request the backend fills it from
+- **The home's key in the QR, and the sealed door inside HTTPS (G279, ruling 111d; `carried_door`).** `qr.home` is 43
+  letters: the base64url sha256 of `"cicada-home-key-v1\0"`, the door's X25519 key and the home's P-256 signing key (x, y).
+  A phone that reads it checks that the computer at `url` holds those keys before it sends the code, and from then on
+  talks to it through the door of `network.md` ("The door"): same handshake, same frames, carried by three open posts.
+  `POST /door/keys {home}` answers `{v, key, sign}` to whoever names the right fingerprint, else 404. `POST /door/hello`
+  takes the hello's bytes and answers a 16-byte session id and the reply. `POST /door/frames/<session id in hex>` takes one
+  request's frames (`Q B* E`) and streams the answer's (`S B* E`); anything that does not open is a 404 and ends the session.
+  The pairing hello's tag is an HMAC keyed by `HKDF(code, "cicada-door-code-v1")`, and the code itself goes only inside. The phone
+  gets its id and no token. **Before a caller is known** every refusal is one 404 (429 when limited) that says less than
+  `/healthz`: the hello is read to its fixed length in 3 s, 32 at once; a failed handshake costs its source three of ten
+  tokens (one back every 2 s), a good one nothing, and all failures together 3,000 a minute, because behind Cicada's own
+  node a caller can name any source; a guessed code spends `/pair`'s ten a minute. Sessions: 128, 8 a device, 2 minutes
+  idle, an hour at most, in memory. It is open whenever the backend is, adds no port, and needs no setting.
+  **Both ways round:** a phone app from before reads `v`, `url` and `code` and posts to `/pair` as ever; a home from before
+  sends no `home` and a newer app pairs as today. `POST /devices/me/report` answers `homeKey: true`, so a phone paired the
+  old way can tell its person once that pairing again makes the link stronger. **Pairing again in place:** a hello that
+  proves a code is a pairing even from a phone the home knows, and one that holds its row's key keeps that row (its name
+  and last use renewed, what it held before still good, in case the answer never reaches it). **Typing the address and the code** carries
+  no key: that pairing rests on the address's certificate, Tailscale's word on which computer holds the name, and a code
+  that works once in ten minutes; it does not prove the home.
+- **A removed device is told so (G279).** A 401 to the removed device itself (its very token, or its own key over a carrier)
+  carries `Cicada-Device: removed`; no other refusal does, 60 days unused included. A phone deletes what it keeps only on that.
+- **The QR's `url`.** With no `url` in the request the backend fills it from
   the person's own `tailscale serve` of the backend port: one bounded (2 s), read-only `tailscale funnel status
   --json` — the same ServeConfig read `GET /remote/status` already makes, no new command, no LocalAPI socket
   (`reach.tailnet_backend`). The ServeConfig is the only local answer that proves an address reaches the backend; the
   machine's DNS name alone would put a URL in the QR that leads nowhere until the port is served. A serve that is also
   **funnelled** is never used (`reach.public: true`): the backend has no public port (G181). The answer's `reach`
-  (`{tailscale, url, public, serveCommand}`, null when the request named a `url`) says what the person would run when
+  (`{tailscale, url, public, serveCommand, via, skipped}`, null when the request named a `url`) says what the person would run when
   nothing serves the port: `tailscale serve --bg --https=8443 <port>` — tailnet only, 8443 because 443 is where the
-  G135 listener's funnel goes and a port is served or funnelled, never both. Cicada never runs it.
+  G135 listener's funnel goes and a port is served or funnelled, never both. Cicada never runs it. **Only an address
+  that answered (2026-12-11):** Cicada's own node first, once a handshake on it worked (up to 6 s for one nearly
+  ready), then the served address once this backend read its own `/healthz` through it; one left out is in
+  `reach.skipped` as `{via: node|serve, url, why}`, `why` in words for the person. A `url` the person names is theirs
+  and is not checked.
 - **A thought in the person's words: `POST /capture/note`** `{text, title?, id?}` (demo-gated, Awake: no Sleep gate, no
   model). One `user:` turn — the person's own words, never `origin: mcp` — staged through `episode_staging` (scrub,
   one writer, `source_id` `note:<device>:<id>`), queued for Sleep, `device` stamped; `origin: phone` from a capture
   device, `note` from any other token. Its identity is `id`, else the `Idempotency-Key`, else the words themselves.
-  Answers `{status: created|updated|unchanged, episodeId}`. Links stay on `POST /sources/save` `{url, note?}`.
+  `at` (aware ISO, optional) is when a paired phone wrote it: its outbox may hold a note for days, so the turn, the
+  timestamp and the episode's id day say that time (decay counts from when it was said). `saved_at.capture_instant`
+  bounds it, here and on `POST /sources/save`'s own `at` (a link saved with no reason; a `why.at` wins): never naive,
+  never in the future (60 s of skew), never before the device was paired. A time outside that is ignored, never a 422,
+  and the arrival time stands. An older Mac ignores the field.
+  Answers `{status: created|updated|unchanged, episodeId}`. Links stay on `POST /sources/save` `{url, note?, why?}`. **A link carries its reason (G91, 2026-11-30):** `why: {reasons[]?, text?, at?}` is the reason given with the save (the phone's share sheet: one act, one queued item), written by `saved_why.attach` — the writer behind `POST /sources/saved-why` — in the save's own commit for a new link, alone for one already saved (a new dated reason; the same `at` again replaces itself). `via` is `phone` from a capture-only token, never the client's word. `at` is when the person saved it on the device: aware, not in the future, **not bounded by age** (an outbox never expires), and it dates a new link's episode too. When `why.text` is given, `note` is not written (it is what a server from before the field keeps); a reason of keys alone leaves `note` a note. The answer adds `savedWhy`; an empty or unknown reason or a bad time is a 422 before anything is fetched or written.
   **A voice note (G91, ruling 38, 2026-10-23):** `kind: "voice"` (default `"text"`) when the phone transcribed the
   person's speech on the device — no audio is ever sent, and no model runs here; the episode records `note_kind:
   voice` and its default title is "Voice note". A typed note records nothing new; an older server ignores the field.
@@ -280,8 +356,15 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
   MAX_BYTES`; `request_limits` refuses a declared body past 26 MB before it is spooled), empty is 400. Images are kept
   exactly as sent, HEIC included: the server keeps no image library, a headless Linux host has no `sips`, and a
   re-encode would lose the person's original for nothing capture needs.
+  - **A picture is a save (2026-12-01, `saved_images`):** an image's episode is `origin: saved-image` with sections, not
+    a turn (`capture-and-sleep.md`, "A picture saved from the phone"). It also takes `why` (JSON `{reasons?, text?,
+    at?}`, the link save's reason; 422 when out of shape), `text` (the words the phone read from it, the picture's),
+    `text_by` and `preview` (a JPEG ≤ 1600 px a side and ≤ 600 KB, kept as `<sha256>.preview.jpg` beside the bytes; 422
+    otherwise), and answers `message`. `GET /capture/pictures/{episode}` serves the preview, else the picture
+    (`?full=true`: the picture as sent), read from the episode's record, never a path a request names; not a capture
+    route, so a capture-only phone token gets 403. A PDF or a text file is as below.
   - **Where the bytes live:** outside every bank and git repo, `$CICADA_HOME/files/<bank>/<sha256>.<ext>` (0700/0600,
-    content-addressed, written atomically before the episode), never served back. The rail is the one site captures
+    content-addressed, written atomically before the episode), never served back but a saved picture's (below). The rail is the one site captures
     and Messages photos keep: pixels the scrub cannot clean never enter the bank, so **no thumbnail in the bank either**
     (a site capture showing the person's account keeps even its thumbnail outside). A photo's EXIF stays with it.
   - **What the bank holds:** one episode through `episode_staging` (scrub, one id rule, queued for Sleep, `device`
@@ -295,13 +378,126 @@ bank (`NO_BANK_WRITE`). **Hyrum, mode A:** stable — the paths, `qr`'s three ke
     is G195's and G91's later business.
 - **`GET /capture/mine`** (a device token): the asking device's newest captures, at most 20 of the newest 500
   episodes — `{captures: [{id, title, timestamp, processed, url}]}`, never a body, never another device's.
+- **`GET /capture/mine/{episode}`** (a device token; 2026-12-02, the phone's detail view): ONE of the asking device's
+  own captures in detail: `{id, title, url, origin, kind, timestamp, deviceName, text, why, state, pages, claims}`.
+  `text` is the person's own lines of it (its `user:` turns, at most 4000 characters), `why` the reason as
+  `saved_why.wire` gives it, `state` `waiting | read | consolidated` (read and at least one page lists it), `pages`
+  `[{id, name, type}]` and `claims` `[{id, text, pageId, pageName}]` what `provenance.episode_citations` says this
+  capture taught (current beliefs, at most 30). Any episode the asking device did not write (another device's, a
+  source's, a missing one) is the same 404: a phone reads no other device's or source's capture.
+- **`GET /capture/pages/{page}`** (a device token; ruling 95, owner 2026-12-02, the phone's page view): ONE page of the
+  memory, read-only, as the Mac's card shows it: `{id, name, type, status, prose, claims, whereToCheck, related}`.
+  `prose` is the page's text without its claims fence (`served_prose`, at most 6000 characters), `claims`
+  `[{id, text, predicate, context, observer, validFrom}]` its current beliefs (`/entities/{id}/claims`'s selection,
+  events left out, at most 200), `whereToCheck` `[{ref, kind, label, linkKind, proposed, entity}]` its declared sources
+  (`/entities/{id}/sources`'s rows, cut), `related` `[{id, name, type}]` the related pages that exist (at most 40). A
+  merged-away id answers the page it became; anything else missing is 404. It writes nothing, and every page write stays
+  403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
+  one, bearer and relay alike.
+- **`GET /capture/devices`** (2026-12-02, the phone's Devices screen): `GET /devices/status`'s rows, one rule for
+  connected, cut to `{id, name, icon, role, kind, current, connected, linkState, how, lastSeenAt, home, keepsCopy,
+  revoked, queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a
+  full device's.
+- **`GET /capture/queue`** (a device token; 2026-11-30, the phone's read-only Sleep tab): what waits for tonight's
+  Sleep, as **counts** per source, the asking phone's own items, and (ruling 101, 2026-12-06) **every waiting item by
+  title** — `{total, sources: [{origin, count, mine}], mine: [{id, title, url, timestamp, waitingSince, state, origin}],
+  items: [{id, title, origin, state, reason, attempts, change, waitingSince, device}], kept, keptPerNight}`. `items`
+  is newest first; `change` is `new`, `updated` or `removed` (`episode_revision.waiting_state`, as `/sleep/episodes`);
+  `device` is the sender's own name (the home's name for this computer). It never carries a link, a preview or a body
+  for anyone's item, and only the phone's own captures open by id; a Cicada without `items` keeps the phone's earlier
+  screen. The rows and the rules are `GET /sleep/queue`'s, one
+  selection (`sleep_queue.collect`: the older-saves pile is `kept`, what no model reads is no row), cut to the rows
+  that still WAIT (`sleep_queue.waiting`, 2026-12-02): a `filed` row a finished drain still lists is done and is no
+  count, the Mac's own rule (its Queue hides `filed`), so the phone and the Mac say the same number with the same
+  split; `sources` is those rows grouped by
+  `sleep_cycle.queue_origin` (the key the Mac's Sleep page groups by), largest first, ties by key, `mine` the number of
+  that source's rows the asking device sent (`device` stamp equal to its id); `mine[]` is the asking device's own waiting
+  items, newest first, with the queue's `state` (`waiting | reading | read | filed | could_not_be_read | parked`).
+  **The limit a capture-only token keeps (a lost phone reads no memory):** an item another device or source sent is a
+  number in `count`, never an id, a title, a link or a time; the asking device's own link is the one URL it sees.
+  Frontmatter only (the bank index), never a body; the master token has no device and gets 400. Hyrum, mode A: stable —
+  the five keys, the three `sources` keys, the `mine` keys; not stable — the order inside a tie.
+- **Settings from a phone** (2026-12-06, phone parity slice 5, ruling 102; `test_capture_settings.py`). Ten exact pairs
+  join `auth.CAPTURE_ROUTES`: `GET`/`PUT /settings/owner` (name, handle, email; the commit's body says `via: phone
+  <device id>`), `GET`/`PUT /sleep/schedule`, `GET`/`PUT /sleep/run-options`, `GET`/`PUT /sleep/engine`, `GET /providers`
+  and `GET /capture/privacy` (`{connectorFetch, feedFetch, logoFetch, telemetry}`, booleans from the functions that
+  enforce them; not `/status`, which also counts the inbox). The Mac's handlers answer, unchanged for the master token and a
+  full device. A phone's `PUT /sleep/engine` is held by `sleep_engine_prefs.phone_choice_refusal`: Auto, or a card that is
+  available and connected (the API-key card needs a key on the Mac); never `allowOverage: true`; anything else is 403
+  with a sentence and nothing is stored. Each phone write logs `via phone <id>`. Still 403 to a phone, and tested:
+  `/connections*`, `/devices/{id}`, `/storage*`, `/settings/editors`, `/settings/agent-folders`, `POST
+  /sleep/engine/models/refresh`, `/status`.
+- **`GET /inbox/unreadable`** (2026-12-11): `{count, items: [{id, reason}]}`, the open questions whose file the inbox cannot
+  show (`reason`: `format`, or `value:<field>`), never a word of them. On demand, like `GET /inbox/settled`: no ETag, no
+  Store domain. The app says the number under the Inbox's questions (`features.md`, "Open decisions").
+- **`GET /inbox/catchup/queue`** (any token; a phone's since 2026-12-06, phone parity slice 4, owner D2): the questions Cicada
+  asks in a sentence, in the served order (`question_order`, the most used pages first), with the one-tap answers under
+  each — `{total, pages, items: [{itemId, kind, variant, entityId, entityName, line, reason, onPage, options: [{key,
+  label}], taps: [{id, label, role: answer | notNow | skip, resolution | null, noted?, itemId?}], words, mergeSame,
+  mergeDifferent, chain?, pairs?}]}`. `catchup_queue` is the Mac's `HomeQuestions` (`askable`, `leads`) and
+  `CatchupAnswers` (`chips`, `ownWords`, `noted`) in Python, pinned row for row by `test_catchup_queue.py`: a
+  divergence, a fold, an agent's request, a shown-never-asked conflict and a merge with no other side are not in it (they
+  wait in the Mac's list). A `resolution` is the resolve route's own body (`action`, `answer`, `optionKey`, `remindDays`,
+  `mergeTarget`, `mergeSurvivor`); `words` says how typed words settle the question (the phone fills `answer`), null when
+  it takes none. Never a cause, a quote or a row of evidence. Hyrum, mode A: stable — the keys above; not stable —
+  which questions are in it (the order and the filter follow the Mac's).
+- **A phone's answer** (`POST /inbox/inbox-{n}/resolve`, 2026-12-06, owner D2): the route is the Mac's own, the id is the
+  file's own (`inbox-012`; an agent's request, a group or a decision has another shape and stays 403), and the answer is
+  the person's, so a kind only the person answers (`sensitive`, `chat_follow`, `page_edit`) takes it; an agent still gets
+  403. The route stamps it from the token that signed the request, never from the body (`via` is overwritten with
+  `phone`, `deviceId` with the device's id, on every call): the commit carries `Cicada-Via: phone <device id>`, the
+  ledger's resolution row `via: phone` and `device`, and the catch-up chat's episode (`POST /inbox/catchup/record`)
+  `via` and `device`. A held answer's Undo is the phone's own (it sends nothing until its window passes), as the Mac's.
+- **Connected apps from a phone** (2026-12-06, phone parity slice 6, ruling 103 amending ruling 32, on ruling 102's list;
+  `test_phone_connect.py`). A paired phone reads `GET /remote/status` and `GET /remote/connectors`, removes one with
+  `DELETE /remote/connectors/{id}` (8 lower-case letters or digits; an agent token, never listed, is 404 to a phone), and
+  approves a sign-in the way the Mac does: `POST /remote/oauth/match` with the code its own browser page shows, then
+  `POST /remote/oauth/approve` (the phone asks for Face ID first), or `POST /remote/oauth/requests/{ref}/deny` with the
+  `ref` the match gave (`rq_` + 16 hex). The POSTs sit under the master token's write prefix, so they are let through
+  for a capture-kind device alone (`auth.PHONE_REMOTE_WRITES`); a full device is still 403 there, and every other
+  `/remote` route (Funnel, `/remote/settings`, a link connector's create and rotate, the waiting list, deny-all) is 403
+  to a phone, which a test walking the router holds. The connector a phone approved says so: `approvedVia: "phone"` and
+  `approvedDevice` (its id; both null for the Mac's), stored in the row's `approved_device`. **Removing the phone ends
+  them (2026-12-10):** `DELETE /devices/{id}` revokes every app that phone approved, with its tokens, and names them in
+  `endedApps` and `text`; the Mac's own and another phone's stay. The ledger's
+  `connector_auth` event adds `via`/`device` for a phone's approve and revoke, and a deny logs a line. Wrong codes are
+  limited per phone (10 a minute, the Mac's own bucket's shape, kept apart from it), and a phone that spent its bucket is
+  answered 429 before its code is looked at, so a guessing loop learns nothing.
+- **Sources from a phone** (2026-12-06, phone parity slice 7, ruling 104 / DECISION 5, amending rulings 95 and 32 for
+  sources; `test_phone_sources.py`). A paired phone reads `GET /sources/connectors` (the rows the Mac shows; never a
+  credential's value), and for a connector id in the registry (exact ids, `auth._phone_source_route`) starts a sign-in
+  with `POST /sources/connectors/{id}/authorize` (its answer's `redirect` is the loopback address the phone's app listens
+  on; additive, the Mac reads `authorizeUrl` and `state` as before), hands back what it caught with
+  `POST /sources/connectors/{id}/finish` `{state, code}` or `{state, error}` (answers the connector's status; 400 in words
+  for an unknown, spent, expired, other-device or Mac-started state, or a sign-in that ended without a code; the body is read
+  by hand, so no refusal echoes it), and chooses what a new connection reads with `GET …/{id}/containers` and
+  `PUT …/{id}/scope`. GitHub: `GET`, `POST` and `DELETE /sources/github/connect`, `POST /sources/github/connect/poll` and
+  `POST /sources/github/connect/installation`. A source that needs the Mac first (Google's client file, an app's own
+  credentials, a token source) answers the phone 409 "Set up <source> on the Mac first."; a phone starts at most 5
+  sign-ins a minute (429). Credentials, the client file, Sync now, Disconnect and every other sources route stay 403 to a
+  phone (a test walks both routers). A connect from the phone writes `connected_via: "phone"` and `connected_device` into
+  the connector's `sync_state.json` entry; a connect on the Mac clears them.
+- **`GET /capture/sleep`** (a device token or the master's; 2026-12-06, phone parity slice 1, ruling 95: reads): Sleep's
+  state for the phone's room and Queue — `{status, stage, paused, cancelled, error, run: {read, total, perSource:
+  [{origin, read, total}]} | null, lastCycleAt, scheduleOn, unprocessed, restedPercent, mood, sky, drain, cancelling, canContinue, continueWaits}`. `drain` is whether the running cycle reads
+  everything waiting in batches (its one control is Pause, else Cancel), `cancelling` a stop already asked,
+  `canContinue` whether a paused run can be continued (false for an engine that needs a fix), `continueWaits` that a
+  weekly plan limit's reset is still ahead (ruling 102). `stage` is the
+  active stage 1-5 while it runs (else null); `error` is only whether the last cycle failed (never its text); `run` is
+  the cycle's `queue_by_origin` / `read_by_origin` while it runs, largest first; `scheduleOn` is the schedule's
+  `enabled` (the lamp); `unprocessed` and `restedPercent` are `sleep_debt`'s. `mood` (`awake | sleeping | digesting |
+  happy | hungry | reading | error`) is `sleep_mood.derive`, a port of the Mac's `deriveSleepPageMood` without its
+  upload-in-flight hint, pinned by `test_sleep_mood.py` row for row; "just finished" is `SleepState.finished_monotonic`
+  under 6 s. `sky` is `mist` while a cycle runs, `cheer` for one that just finished and was not cancelled, else `none`
+  (the phone draws a rainbow or a shooting star by its own clock). Counts and words only: no title, no item.
+  Hyrum, mode A: stable — the twelve keys, the mood and sky words; not stable — `perSource`'s order inside a tie.
 - **`Idempotency-Key`** on `POST /sources/save`, `POST /capture/note` and `POST /capture/file`: a resend with the same key gets the first
   answer and writes nothing (`idempotency`). Measured on a scratch server: a link with a note resent **without** a key
   writes one more "Note on …" episode; with the key, none. Keys are scoped to the sender (`device:<id>` or `server`),
   the pinned bank's id (a replay after a bank switch runs in the bank now open) and the route, kept as sha256 with the answer's JSON in `$CICADA_HOME/idempotency/keys.db` (outside every bank),
   for 24 h; only a 2xx is kept, so a refused save (Sleep, a bad link) runs again.
-- **Hyrum, mode A:** stable — the two kind words, `CAPTURE_ROUTES`' four routes (`/capture/file` added 2026-10-23, an
-  addition only: no route left the set), `qr`'s keys, `reach`'s four keys, the note and mine shapes, the note's two
+- **Hyrum, mode A:** stable — the two kind words, `CAPTURE_ROUTES`' routes (`/capture/file` added 2026-10-23 and
+  `/capture/queue` 2026-11-30, `/capture/sleep` 2026-12-06, additions only: no route left the set), `qr`'s keys, `reach`'s four keys, the note and mine shapes, the note's two
   `kind` words, the file route's form fields and answer keys, the episode's `file:` record keys, the header name; not
   stable — the 24 h TTL, the 20/500 limits, the suggested 8443, the 25 MB cap, the `$CICADA_HOME/files` layout.
 
@@ -326,12 +522,31 @@ party: no relay, no account, no public port (the T3-Connect comparison is in the
   DEVICE_SELF_ROUTES`: any device token, about itself only; `NO_BANK_WRITE`) binds an unbound device once — the same key
   again is `changed: false`, another key 409 (a new key is a new pairing), the master token 400 — and may narrow it to
   capture-only. So an already-paired phone keeps working, reads "not yet key-bound", and upgrades by itself.
+  **Until then a phone only sends (ruling 111b, 2026-12-10).** A `capture` token with no key reaches
+  `auth.UNBOUND_PHONE_ROUTES` alone (save, note, file, book, and its own recent captures): a copy of it works anywhere,
+  so it reads no page and changes nothing. Every other route is the 403 phone apps already read as "not yet".
   **A `full` device is never key-bound yet** (review 2026-10-29): its hooks, MCP server and CLI share its one token and
   cannot sign, so binding it could only break that computer's capture. `/pair` with a proof that would mint `full`, and
   `/devices/me/key` on a `full` device without `narrow: "capture"`, answer 409 `{code: "full_device", detail}`; the code
   still waits and nothing changes. A token someone else bound first is a lockout only the person ends: the phone says
   so ("revoke <name> on your Mac, then pair again"), and after a pairing the Mac offers to revoke an older active row of
   the same name, behind Revoke's own confirmation.
+- **Face ID the home checks (ruling 111b).** `POST /devices/me/presence-key {jwk}` keeps the thumbprint of a second key
+  the phone's Secure Enclave uses only after Face ID or the passcode: a bound phone only, once (another key is 409, pair
+  again), never the phone's everyday key. From then on `auth.PRESENCE_ROUTES` (`POST /remote/oauth/approve`,
+  `POST /sources/github/connect`, `PUT /sleep/engine`) and a source's `authorize` need a `Cicada-Presence` header: the
+  `DPoP` shape signed by that key, plus `bh`, the body's sha256, so a yes to one request is no yes to another. Without
+  it: 403 with the reason in `Cicada-Presence-Error` (the enum above, or `wrong_body`). A phone whose app is older than
+  this sends no key and stays as it was; the device row's `faceIdChecked` says which.
+  **The check is the same by every way in** (2026-12-11): a request the relay or the sealed door carried needs the header
+  too (its proof names no token, since none travels). Until then those two skipped it
+  (`test_phone_access`, every guarded route by every carrier).
+- **60 days unused, pair again (ruling 111b).** A `capture` device with no admitted request for
+  `device_tokens.UNUSED_PHONE_DAYS` is a 401 that says so; a refused try is not a use. Its rows carry `lapsed`. Never a
+  computer, whose hooks run with nobody there to pair it.
+- **A browser (G187).** `POST /pair` takes `browser: true` from the web UI: the device row is marked `browser` (on the
+  wire `browser: true`, present only on a browser's row, and the `globe` icon unless the person chose one), it is otherwise a `full` device, and it opens no
+  home-network door (a browser reaches this API only). A registry from before the column imports as not a browser.
 - **Narrower scopes.** `POST /pair` takes `kind`: a device may only narrow its code (a phone asks for `capture`, so a
   computer's code shown by mistake still mints a capture-only phone), never widen it. Audit 2026-10-29: `capture`
   reaches exactly `CAPTURE_ROUTES`, `/healthz`'s open answer and the self route; `/v1/*` refuses device tokens (a
@@ -440,7 +655,7 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
 - The device rides three reads, ids only (the app names it from `GET /devices`): `GET /sources` rows (`device`, from
   the save's episode; `SHAPE` `device-1` moves the ETag once, and the app's `SnapshotCache.schema` is 3 in the same
   change), `GET /entities/{id}/provenance` conversations (`device`, the newest one in the group) and
-  `GET /episodes/{id}/text` (`device`). The last two are not Store domains.
+  `GET /episodes/{id}/text` (`device`). The last two are not Store domains. **Meetings (2026-11-23):** a meeting transcript's `/episodes/{id}/text` also carries `meeting` (`recorder`, `summaryTurn`, `summaryWriter`, `durationS`, `app`, `attendees` as a count, `voicesSplitBy`, `voices`) and each meeting speaker turn's `speaker` is the name to show with `speakerKind` (`named`/`numbered`/`group`/`unknown`) — derived on read, additive; `GET /sleep/episodes` shape `episodes-4` and `GET /sources/overview` shape `overview-v19` group and mark a recorder's meetings by the recorder (`app.md`). A meeting's `/sleep/episodes` row carries `meeting` (`app`, `durationS`, `attendees` as a count; `meeting_transcripts.queue_brief`) and its `preview` is the recorder's summary in plain words (`summary_plain`), shape `episodes-9` (2026-11-23) — additive, the client mapping unchanged.
 - `CICADA_API_BASE`, else the app's `$CICADA_HOME/api_base` (written only on the person's click in Settings → Devices,
   0600): `runtime_layout._raw_base` and its stdlib twin `hook_client.raw_base` read the file only from the real
   environment or one that names its own `CICADA_HOME`, so a test's bare dict never reaches a home.
@@ -489,6 +704,9 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   ids and hyphenated slugs not on the keep list (channel and agent ids); a line where a name, URL or email still
   survives keeps only its structure (time, level, logger, exception class, file:line) and reads `[message withheld]`.
   It sends nothing; the app shows it before the person copies, saves or sends it.
+  The logs it reads stay bounded (G273, `log_trim`): at start, a backend whose own stdout or stderr is one of those
+  `backend*.log` files past 20 MB keeps its last 2 MB (from a line start) in `<name>.1` and starts the file again from
+  empty, its descriptor moved to offset 0 so the app's non-append handle leaves no hole. Only its own descriptors.
 - `PUT /sources/catch-up` (G229, 2026-11-03) — the app's word on the sync its readers do after it was closed:
   `{session, openedAt, awaySince?, readers: [{channel, label, state: reading|done|failed, fix?}], done}`, the whole word
   each time (idempotent). Held in memory per (reporter, bank) by `reader_catch_up` — the reporter is the device whose
@@ -497,14 +715,99 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   Answers `{catchUp}` (the reporter's view, below). Demo bank 409 (`_DEMO_GATE`); write-admission class `outside`;
   replica `local`. `fix` is kept only on a `failed` reader.
 - `GET /devices/status` — `{devices: [{id, name, role: server|device, current, connected, how, lastSeenAt, queue,
-  catchUp}], connectedWithinSeconds}`. `catchUp` (G229) is that machine's live sync or null: `{state: reading|done,
+  parked, home, keepsCopy, behind, revoked, catchUp}], connectedWithinSeconds, copyConnectedWithinSeconds}` — the one list
+  of machines the Sleep page's top bar draws (2026-11-24). **One liveness rule** (`device_status.is_connected`, also what
+  `GET /sync/home` calls a device's `online`): the newest of its token use, last request and copy report is within
+  `copyConnectedWithinSeconds` (120) when it keeps a copy (it polls its home) or `connectedWithinSeconds` (600) when it
+  does not (a capture-only device speaks only when it has something to send). **`queue` adds up**: every waiting
+  conversation (`history_index.waits_for_model`, parked included) is in exactly one row, so `sum(queue)` is the Waiting
+  tab's `X-Total-Count` and the headline's `debt.unprocessedCount`, and `sum(queue) - sum(parked)` is `readableCount`; a
+  revoked device, or an id the store never knew (`Removed device`), keeps a last row with `revoked: true` while
+  conversations from it still wait. `home` is the machine that runs Sleep and writes (with nothing shared, the server
+  row), `keepsCopy` and `behind` (changes behind the home, `null` when unknown or not a copy) come from
+  `home_move.group` / `copy_facts`, the facts `GET /sync/home` is built from. `GET /sleep/queue` rows carry `device`
+  too, so a filter by machine works on the queue. The older keys are unchanged. `catchUp` (G229) is that machine's live sync or null: `{state: reading|done,
   openedAt, awaySince, doneAt, readers, arrived, new}` — `arrived` = waiting episodes whose file changed between
   `awaySince` and `openedAt` (null without `awaySince`), `new` = since `openedAt` (frozen at `doneAt`), both from the
   same `bank_index` header scan as `queue`, never from the app: this server first, named by its own Computer Name (macOS `scutil`, else the host name),
   then each active device token by the name the person gave it. `how` is read from the device's last request
   (`agent_seen.how_from_request`: a Tailscale Serve header or tailnet address → `tailscale`, another private address →
   `lan`, a device token on loopback → `ssh`), stamped in `auth.require_token` once a minute. `queue` = that machine's
-  episodes still waiting for Sleep (`device` frontmatter; none = this server). Device tokens may read it. No ETag.
+  episodes still waiting for Sleep (`device` frontmatter; none = this server). `unsent` (B3, additive; int or null) = how
+  many captures and transactions that machine says it holds and has not delivered (waiting + held; `device_unsent`,
+  said in its `POST /sync/devices/me` `unsent` or beside a `/capture/session` post, counts only); null = it never
+  reported, always for the server row. Device tokens may read it. No ETag.
+  **Builds (2026-11-30, additive):** every row carries `build` (`{version, commit, committedAt, updater?}` or null —
+  `commit` 12 characters, null on a release bundle; `updater` `{updatedAt, checkedAt}` is a dev install's auto-updater
+  read from its file times, so a stuck one shows as a `checkedAt` that stops moving) and `update`
+  (`current|behind|ahead|unknown`, `device_builds.compare`: a lower version is behind; the same version on two checkouts
+  is told apart by commit time; a release bundle by version alone; a `capture` device (a phone, its own app line) is shown, never compared; a copy, which does not hold the main machine's build,
+  says `unknown`). A copy's row adds `syncedAt` (when its copy last caught up; null otherwise). The main machine's row
+  adds `awake` (`keep_awake.snapshot()`: `{on, state, level: ok|warn, words, until}`, null where unread) for the
+  Caffeinate mug on its chip. The server's own build is `build_info.own()` — `VERSION`, and a checkout's `HEAD` read
+  once per process from Cicada's own code folder.
+- `POST /devices/me/report {build?, unsent?}` (2026-11-30) — any device token, a phone's capture token too
+  (`auth.DEVICE_SELF_ROUTES`), says what Cicada it runs (`build`, `build_info.report` shape) and what it holds unsent
+  (`unsent`, `{waiting, held, rejected}`); a field in another shape is dropped. Answers `{ok, kept: {build, unsent}}`;
+  the master token 400. Kept in `$CICADA_HOME/sync/device_builds.json` (0600, versions, ids and times only) and
+  `device_unsent.json`; a copy also sends `build` in every `POST /sync/devices/me`. Write-admission `outside`; replica
+  `refuse`. `build.updatable` says whether a press can start that install's own updater (a dev or server checkout's
+  launchd/systemd unit, `build_info.run_updater`).
+- `POST /devices/{device_id}/update` (2026-11-30, master token only) — the Devices row's one-press Update. Nothing is
+  sent to the device: the press is kept as a time (`device_builds.request_update`,
+  `$CICADA_HOME/sync/device_update_requests.json`), the device's next `POST /sync/devices/me` is answered
+  `update: {requestedAt}`, and the copy starts its OWN updater once per press (`replica._carry_out_update`, a fixed
+  `launchctl kickstart -k` / `systemctl --user restart --no-block`, the press remembered in
+  `$CICADA_HOME/sync/update_handled` so the restart it causes does not start it again). The request ends when the device
+  reports the main machine's build, or after an hour. 202 `{requestedAt}`; 404 for an unknown or revoked device; 409
+  `{code: "update_not_possible", detail}` in words for a phone, a computer that never reported, one whose updater a
+  press cannot start (a release app updates itself) or one already current. A `/devices/status` row carries
+  `updateRequestedAt` while a press is open on a computer that is behind. Write-admission `outside`; replica `refuse`.
+- **Live link (2026-11-30).** Every `/devices/status` row carries `linkState`: `connected` | `reconnecting` | `offline` |
+  `idle` (a phone between sends, never `offline`), one rule in `device_live.link_state`. The home hears each device on
+  every request (its token, a relay-carried frame, the door) in memory (`device_live.heard`, never on disk); a copy asks
+  every 10 s, so `connected` is heard within 25 s and a copy quiet longer but within two minutes is `reconnecting`. After
+  a restart, before a device is heard again, the durable `agent_seen` sighting stands. The server's own row adds `relay`
+  (`null` when no relay link runs, else `connected` / `reconnecting`), handed over by `sync_relay_link` itself
+  (`device_live.relay_link`, so nothing outside the relay side imports it). `/sync/events` sends `devices`
+  (`{changed: true}`) when any link changes (`device_live.signature`, memory only); the app reads `/devices/status` again.
+- **Setup per machine (2026-11-30).** Each row carries `setup`: `{items: [{id, kind: engine|agent|integration, label,
+  state: ok|not_connected|missing|needs_fix|through_main, fix}], checkedAt, checkRequestedAt}` or `null` (a phone, or a
+  computer that has not said it). Each computer builds its own (`device_setup`) from the probes its Settings use — the
+  plan sign-ins and a key's card (`connections.registry`), the agents installed there (`agent_wiring.probe`), GitHub
+  (on another computer `through_main`, G252) — cached ten minutes, refreshed off the event loop; a copy sends it as
+  `setup: {items, checkedAt}` on `POST /sync/devices/me`, and the home keeps the latest (`$CICADA_HOME/sync/
+  device_setup.json`, 0600). Never an account, email, key or path: `clean` keeps only the known shape. `fix` is
+  `{kind: "command", command}` (a fixed line to run on that computer: `cicada setup`, a sign-in's own command — a
+  sign-in is never done for the person), `{kind: "open", target}` (a Settings pane on the main machine) or
+  `{kind: "check_again"}`. **`POST /devices/setup/check {device}`** (master token): `null` probes this server now → 200
+  `{setup}`; a computer's id keeps the press as a time → 202 `{requestedAt}` and its next announcement is answered
+  `setupCheck: {requestedAt}`, so it probes again and announces at once; the press ends when a list probed after it
+  arrives (or after an hour). 404 unknown or removed; 409 `setup_check_not_possible` for a phone. Write-admission
+  `outside`; replica `refuse`.
+- **Keys per machine (2026-11-30, owner; coordinator's yes to copying main's key and to "main may manage my keys" on by
+  default).** Each row carries `keys`: `{managed, items: [{provider, label, hint, sameAsMain, verifiedAt, waiting}],
+  refused}` or `null` (a phone, or before a computer said). A computer says its keys with its announcement as hints
+  and fingerprints (`device_keys`: sha-256 of the key salted with the shared memory's id, 16 hex), so "same key as
+  main" is a comparison of hashes; no route serves a fingerprint or a key. **`PUT /devices/{id}/keys/{provider}`**
+  `{"from": "main"}` (the key this machine uses) or `{"key": ...}`, **`DELETE`** the same path (master token): 202
+  `{requestedAt}`; the change is held **in memory only** (never on disk, gone after an hour or a restart); the
+  computer's next announcement is answered `keys: {waiting}`, it asks **`POST /sync/devices/me/keys`** with its own
+  token over its own route and gets `{changes}` once. There it is checked with the provider (`key_check`) and saved
+  through `connections.byok` (`secrets.env`, 0600) only when not refused; a refusal comes back as `refused`. 404 unknown
+  device or provider; 409 `key_change_not_possible` in words (a phone, no key here to copy, a computer that manages its
+  own keys); 422 a key that is not one line. **`GET`/`PUT /sync/keys-managed {on}`** — on THIS computer, whether the
+  main machine may change its keys (on by default; `$CICADA_HOME/sync/keys_managed_by_main`; master token, a copy
+  answers it itself). A key for a computer is used only where the person picks it as an engine (ruling 31).
+- **Jobs agents may run on a computer (G252; `network.md`, "Test runs").** **`GET`/`PUT /sync/jobs-allowed {kind, on}`**
+  — on THIS computer, which kinds of job agents may run here (`test`; off by default; `$CICADA_HOME/sync/jobs.json`;
+  the PUT is this server's own token only, `auth.MASTER_ONLY_WRITE_PREFIXES`, and a copy answers it itself); the answer is
+  `{kinds: {test: {on, jobsToday, minutesToday, maxJobs, maxMinutes, jobMinutes, running}}}`; off kills a running job.
+  A computer's announcement carries `jobs: {test: bool}`; when the home asks it to run one, the answer carries `jobs:
+  {waiting, cancel}`, and it calls **`POST /sync/devices/me/jobs`** (`{jobs: [{id, kind, repo, sha256, size, script}]}`,
+  each once), **`GET /sync/devices/me/jobs/{id}/archive`** (the code, `application/gzip`) and **`POST
+  /sync/devices/me/jobs/{id}/result`** (`{state, exit, seconds, command, step, failed, tail, output_bytes, why, words,
+  outcome}`), all with its own token as a full computer (403 otherwise; 404 a job not its own).
 - **Agent requests (G205).** `POST /agent-requests {site, reason?, agent?, kind?: "sign_in"}` → 201 `{id, kind, agent,
   agentName, umbrella, logo, site, reason, createdAt, notification: {id, title, body, openUrl}}`; 422 for a non-host
   site or an unknown kind; 409 in a demo bank. A `needs_login` from `cicada_record_read` or `cicada_record_check` files
@@ -516,6 +819,17 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   `via: "agent"` or a relayed quote rides along. Never served in a demo bank; agents never see the kind
   (`APP_ONLY_INBOX_KINDS`). The requests file's mtime folds into the `inbox` sync component only once one exists, so
   `/inbox`'s ETag moves with it and a bank that never had one keeps its old stamp.
+- **The Anthropic API's credential is the person's choice (2026-12-05, G237).** `GET /connections/anthropic-signin` is
+  the row for their own `ant` sign-in: `login.mode: "ant"` (the app installs Anthropic's signed `ant` release if it is
+  missing, then runs `ant auth login` in their browser; the backend never does), status from `ant auth status`, Sign out
+  through `ant auth logout`. `PUT /connections/{byok-anthropic|anthropic-signin}/prefs {credential: "key"|"signin"}`
+  chooses (400 on any other row, 422 on another value); both rows and `GET /sleep/engine` carry it (`credential`,
+  `anthropicCredential`). No route reads or returns a token.
+- **Keys sealed to this Mac (G281).** `GET /connections/sealed-keys` → `{available, on, problem, names}`;
+  `PUT {on}` seals the saved keys or puts them back in `secrets.env` (`network.md`). `names` are the cards to connect
+  again when `problem` says the keys can't be opened, never a value. 409 `{code: "keys_sealed", detail}` in words, with
+  every key where it was; 403 from another device (each computer seals its own). A key card's `keyStore` adds `sealed`,
+  and `unopened` on a card that is not connected: kept, but this Mac can't open it.
 - **Keys are checked before they are saved (G50/G215).** `PUT /connections/byok-<p>/key {key, check?: true}` first makes
   one free, authenticated GET of the provider's own model list (OpenRouter: its key endpoint) on a fixed host
   (`key_check.PROBES`), 6 s, through `net_guard`, nothing logged: 422 "This key was refused by <brand>" (401/403; 400 for
@@ -544,7 +858,7 @@ stdio server's `Error: …`), 404 for an unknown tool and 403 for a tool the com
 `/banks` and `/sleep/episodes` (not a Store domain, below) all return an `ETag` and honor `If-None-Match` with a `304`. This matters: `/graph` on the
 live bank is ~1.8 MB. **Ship the ETag and its client mapping together** — `GET /inbox` ETags over
 `inbox`+`entities`+`episodes`, and `VersionVector.swift` maps `entities` and `episodes` onto
-`.inbox`; change one half, change both. `/graph`'s `extra` carries a node-shape tag
+`.inbox`; change one half, change both. `/graph`'s `extra` carries, once `saved_posts.HIDE_POSTS` is on, the earned-post stamp and `include_posts` (G246: a reason stamped on a save moves no folder the ETag stats; the key is unchanged while off) and, for a bank that files saves in a folder, `|filed:` `saved_posts.lists_stamp` (a folder's list is made of them); with it on the stamp and the ETag share one listing of each folder and the stamp answers from per-file records, stored outside the bank so a cold start stays cheap (`features.md`), and a node-shape tag
 (`graph.NODE_SHAPE`), bumped when a node gains a field a client must see or the body changes for
 the same files (F1's context filter and fence strip; `+previews` when a media node's `picture` became the stored
 preview path; `+quiet`, owner ruling 2026-10-20, when a node gained `quiet` — omitted when false, derived from the
@@ -554,6 +868,140 @@ the node's `contentHash` only when true, so a lit node's hash is unchanged; `GET
 `saved-why-2`, G191 v3: items gained `savedWhyHistory`, `lastSavedAt` and `captureThumb`). Neither moved a component,
 so `VersionVector` was unchanged by those — but G191 v3 also folds the `captures` component into `/sources`' ETag (a
 new site capture gives a bookmark's row its thumbnail), so `VersionVector` maps `captures` → `.sources`.
+**Reading a chat app's window (ruling 96, G255; `local_sources`, `window_capture`).** `GET /sources/chat-window`
+answers `{apps: {<app>: {on, at}}}` for every app ruling 96 lets the Mac app read (today `claude`). `PUT
+/sources/chat-window` `{app, on}` sets one switch in `$CICADA_HOME/chat_window_switch.json` and answers the record
+(`{app, on, at, by}`); an app it does not know is 422, a device token 403 (each computer turns on reading its own
+windows). While an app is off, `POST /capture/turn` refuses this Mac's turns under its harness (`window_off`, 400); a
+device's are its own computer's to allow.
+
+**The person's Delete (ruling 97; `episode_delete`).** `DELETE /chats/{id}` (every conversation under the row, and the
+row's own marks), `DELETE /sleep/episodes/{id}` (one conversation, from Sleep's waiting cards) and `DELETE
+/capture/mine/{id}` (a device's own capture only: any other is 404; the one `DELETE` a capture-only token may make,
+`auth.CAPTURE_ROUTE_PATTERNS`). Each answers `{id, deleted, read, unread, committed}`, counts only; 404 for no such
+row, 409 while Sleep holds the pages or when the older version could not be committed (then nothing changed). Demo
+banks refuse. A deleted episode is gone from `GET /chats`, every queue and `GET /capture/mine/{id}`. **Ruling 98:**
+`?forget=true` on `DELETE /chats/{id}` and `DELETE /sleep/episodes/{id}` also removes what only those conversations
+taught (`episode_forget`) and adds `forgotten: {pages_removed, pages_kept, claims_removed, claims_trimmed,
+lines_removed, edges_removed, hub_entries_removed, held_names_changed, questions_removed, files_changed, committed}`.
+`GET /chats/{id}/forget` and `GET /sleep/episodes/{id}/forget` are its dry run: the same counts plus `kept_because`
+(enums), nothing written.
+
+**Recently Deleted (ruling 98; `recently_deleted`, `routers/recently_deleted.py`).** `POST /recently-deleted`
+`{episodes: [ep ids], forget}` is the Delete for any conversations, read or waiting, from anywhere the app shows one;
+`POST /recently-deleted/preview` `{episodes}` its dry run (the forget counts). `GET /recently-deleted` answers
+`{entries: [{id, kind: delete|forget, state: requested|deleted, title, day, at, by, counts, conversations, days_left}],
+days: 30}`, requests first. `POST /recently-deleted/{id}/restore` (409 with a sentence when a file changed since in the
+same places; nothing written), `POST .../confirm` (an agent's request, run as the person's Delete) and `POST
+.../dismiss`. Every Delete answer gains `entry` and `masked` (how many waiting conversations were masked). Demo banks
+refuse every write.
+`POST /recently-deleted/{id}/delete-now` and `POST /recently-deleted/empty` (Delete All) answer 202 and run the hard
+delete in the background (409 while Sleep writes or one already runs). `GET /recently-deleted` then carries
+`emptying: {step, entries, running}` and `problem` (a sentence, or null). Delete All with nothing listed masks any older
+version of a conversation that still names something deleted (`capture-and-sleep.md`, "Emptying is a hard delete").
+
+**Storage (G258, owner 2026-12-05; `storage_usage`, `routers/storage.py`).** `GET /storage` answers at once with the
+last snapshot (in memory, else `$CICADA_HOME/storage_usage.json`), with an ETag (a 304 when unchanged; the app's
+`StorageModel` holds it in memory, not a Store domain), and starts one measure in the background when it is over a minute
+old: `{format: 1, measuredAt, totalBytes, measuring, appReported, groups: [{id, label, bytes}], banks: [{name, active,
+bytes, rows, recentlyDeleted: {count, bytes}}], rows: [{id, group, label, bytes, clearable, note}]}`. Ids and plain labels
+only: no file name or path. `POST /storage/refresh` (202) measures now; `POST /storage/clear` `{kind: word_index | logos
+| previews | working}` clears one disposable row and answers `{kind, freedBytes}` (any other kind is a 422);
+`PUT /storage/app` `{caches, support}` is the app's own totals, which only the app measures. The server's own token only
+(`auth.MASTER_ONLY_PREFIXES`): a device's token and the remote connector never reach it; no MCP tool reads it.
+
+**What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
+answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,
+lastReadAt, pausedUntil, checkRequestedAt, count, folderCount, depth, switch, why, channel}]}]}` — the plan's section 2.1
+(`docs/plans/2026-11-24-sources-redesign.md`); a field name is a contract the app codes against. `id` is the app
+catalogue's (`SourceCatalogEntry.id`, `browser:<id>`, `overview:harness:<name>`); a stream id is `<source>.<stream>`, frozen
+once shipped. `channel` (an addition) names the `/sources/channels/{channel}/items` channel the stream's rows live under.
+The ETag is a digest of the body (the `/reading/settings` precedent: a pause lapsing changes it with no clock of its own);
+the body is computed per request from small stores plus two cached passes. **Browser lists are derived from the tables
+that name them** — `saved_lists.PLATFORMS` (a key with a `base` attribute groups under that site and shares its pause),
+`youtube_lists.LISTS`, `substack_lists.LISTS` — so a list added there appears with no second edit; everything else is the
+static table in `source_streams._static_specs`, its state from the channel rows and the connectors. `how` is the way in
+use: a connector the person connected (X, Reddit, Pinterest) makes the same stream `account`. **`count` is list
+membership** (`id_utils.page_lists`: a post bookmarked first and liked later counts on both; a post first kept by another door, a plain saved link, counts on a list that later saw it when its own site — `reading_hosts.site_of` of its `media.url` — is the list's source AND its lists name the list's label, never a browser bookmark folder's, so a label two sites share is never one site's alone; the items route's `stream` filter takes the same members), from one pass over the media
+pages kept under `bank_index.derived`, never a scan per request; a history's is its days, LinkedIn's connections' the
+kept directory's size. **A count of zero with no last read is `null`** (unknown: nobody has read it; a read that found nothing records its day, so "read and empty" stays `0`) — the app draws no number for it. `folderCount` counts the site's own folders (`save_folders`; a playlist is one). The route
+writes nothing and is a plain read on a copy.
+**`GET /sources/linkedin-connections/list` (G245, ruling 78 (c), owner 2026-11-24).** The person's LinkedIn connections in the
+order they were made — `query` (words of a name or headline), `since`, `until` (days, inclusive; an undated row is outside any
+range), `offset`, `limit` (≤ 200) → `{rows: [{id, name, headline, url, day, precision, page}], total, offset, next, kept,
+exportedOn, readOn, bank}`; `precision` is `day`, `week` or `month` (a page that said "3 weeks ago" is a day counted back from
+the day it was read), `page` the one person page the row is when there is exactly one (the tail's matching rules, one index of
+the pages per request). **The one route that names a connection**, so it amends the sentence that the directory's API gives
+"its day and size, never a name" for it alone (`GET /sources/linkedin-connections` still does): the local API only (never on
+`/mcp`, `/v1` or any remote door), 409 on a demo bank, nothing written, wiped by `DELETE /sources/linkedin-connections` and by
+trashing the bank. A copy answers from its own directory and the route is not in `replica_routes.GET_FROM_HOME`, like the
+Contacts page's book (`contacts_book`) whose scoping it follows; the home's directory reaches an agent through the tool's
+`replica: home` row (`mcp.md`). Not a Store domain: the ETag is a digest of the body and a client caches it in memory, so no
+`VersionVector` mapping is needed. `POST /sources/linkedin-connections/import`'s reply gains `doubted` (a name-only match refused
+for a same-name doubt, a count).
+**`GET /sources/follows/list` and `DELETE /sources/follows/{site}` (G245, ruling 79 (b), owner 2026-11-24).** The accounts the
+person follows on X, from `follows-x.json` outside every bank — `site` (default `x`; another is 404), `query` (words of a
+name or handle), `gone` (the accounts no longer followed instead), `offset`, `limit` (≤ 200) → `{rows: [{id, name, handle, url,
+day, page, proposed, goneOn}], total, offset, next, kept, gone, readOn, wholeOn, site, siteName, bank}`; `day` is the day the
+current stretch of following began, `page` the one page of a person, organisation or tool the account is when there is exactly
+one (the tail's rules), `proposed` that only the name says so. **The one route that names a followed account**, like the
+connections' list: the local API only (never `/mcp`, `/v1` or any remote door), 409 on a demo bank, nothing written, wiped by the
+delete and by trashing the bank, not in `replica_routes.GET_FROM_HOME` (a copy answers from its own directory); the ETag is a
+digest of the body and a client caches it in memory only. The DELETE is the person's "Forget": it removes every account, handle
+and link the site's file holds (pages keep what they gained), answers `{forgotten: <accounts kept>, bank}`, is `FORWARD` on a
+copy and admitted (409 while Sleep may be reading it). The stream `x.following` (kind `following`) counts the accounts
+followed now (not the gone), and its kind is in `source_streams.KINDS`.
+`POST /sources/streams/check` (body `{sources?: [ids]}`, none or empty = every source; demo bank 409, `FORWARD` on a
+replica) is the backend's half of a check: a browser list that is on and not paused is stamped `check_requested_at` (the
+lists' `due` serves it first, inside the daily bound, never lifting a pause — `mcp.md`), an app's stream is only reported
+(`app`), a stream read through a sign-in runs that connector's own sync once. It answers the rows of the sources asked
+about plus `checked: [{stream, result}]`, `result` one of `requested`, `signed_out`, `couldnt_read`, `paused`, `app`,
+`read`, `failed`, `off`, `not_connected`, `noted`.
+**Every save, one filter (G260 S2, shape `saved-items-1`).** `GET /saved/items` takes `source` (a `/sources/overview`
+id holding saves), `stream` (one of that source's stream ids), `folder` (a name, any case), `order` (`newest` |
+`oldest`), `q` (the find, as the items route's), `offset` and `limit` (≤ 200); an unknown source, stream or order is
+404, and a stream without a source is 404 (a stream is always one source's). A source's saves are exactly the rows its
+own items route lists (`channel_items.filtered_rows`), so a source page's "All N" and this list filtered to it agree;
+with no source it is their union, each save once under the first source that lists it. The body: `filter` (echoed),
+`sources` (`[{id, label, mark, channel, count, latest}]`, every saved source holding anything, newest first), `all`
+(every save, each once), for a chosen source `streams` (`[{id, label, count}]`, list-membership streams holding
+anything) and `folders` (`[{name, count}]`, the site's own folders among its rows, a stream's own list never one, at
+most 40, biggest first), then `total` (what the filter and find keep), `within` (before the find), `latest`, `offset`,
+`limit` and `items`: the items route's rows plus `source` and, when the save has a stored picture, `preview`
+(`/entities/{id}/preview?v=…`, `media_preview.served_path`: its own picture, else the tile its list's agent posted, G260 S1). Read-only, engine-free, nothing fetched; NOT a Store
+domain: the ETag rides `sources`, `episodes` and `entities` plus both shapes, the filter, the page, the mention-asks
+stamp and the earned stamp, and the app keeps each answer in memory (`SavedItemsModel`). Measured on a bank copy of
+~5,200 saves in 12 sources, inside the route's shared scans: about 70 ms warm.
+**Look-alikes (G260 S3).** `GET /sources/saved/{media_entity_id}/like?k=` (1–24, default 8): the saves from every
+source that look like this one, best first, `{of, basis, items: [{id, title, url, site, picture, score}]}`. `basis` is
+`picture` (its picture against every other save's, the local picture index) or `words` (its page's words, when it has no
+picture there), `null` when it has neither; `picture` is the API path the tile loads (the indexed picture, else
+`media_preview.served_path`); `score` is the lift (`image_index.neighbours`, `storage.md` "Look-alikes"). 404: not a
+live saved page. Read-only and local: nothing embedded or fetched, the id never logged, no ETag (the card reads it once
+when it opens). The same body as `cicada_find_saved(like=<id>)` (`look_alikes.find`, `mcp.md`).
+**Search the saves by words or a picture (G260 S8).** `POST /saved/find` `{q?, image_base64?, k?}` (exactly one of `q`
+and `image_base64`; `k` 1–24, default 24): `{by: "words" | "picture", items: [{id, title, url, site, picture, score, via}],
+unavailable?}`, best first (`look_alikes.search`). `via` lists what matched (`picture`: the text or the picture is
+close to its picture's vector; `words`: close to its page's words). `unavailable` is `picture_model` (the encoder is
+not installed: never fetched by this route) or `unreadable`. 400: neither or both, bad base64, not a PNG or JPEG, over
+4 MB. A POST so neither the words nor the picture lands in a URL or an access log; read-only and local, nothing kept.
+The ordinary find on `GET /saved/items?q=` also adds the saves whose picture or words the find is close to (at most
+24, after the saves whose words match), and its ETag rides the picture index's stamp for a find.
+
+
+**No Map route (G260).** `GET /saved/map` (every save at once, for Graph › Map's canvas) shipped in S4 and was
+removed when the Map was dropped (owner 2026-12-05 19:10): Graph › Grid reads `/saved/items` pages as Sources › Saved
+does.
+**Items by stream and folder (G245, shape `g161-23`).** `GET /sources/channels/{id}/items` takes `stream` (a stream id;
+404 for an unknown one) and `folder` (a name, any case, within it — a bookmark folder, a collection, a playlist): `all`
+is then that stream's or folder's. A stream that is the whole channel (a history, Notes) keeps every row. A saved-list
+row (a media page of a list origin, or a member of a list another door kept first) gains `lists` (the labels of the lists it is on: its page's `folder:` and
+`collections:`), `folders` (the site's own, `save_folders`, minus any already a list), `depth` (deepest first, ruling 78 (e):
+`watched` = the person's own agent recorded a watch of the link; `asked` = the person talked about it and an ask waits for
+their agent on the video or reading queue, honoured now (`mention_asks.waiting_hashes`, one read of each queue file per
+request); `read` = Sleep read its save, or an agent recorded a read of its page; `kept` = indexed, no model has read it; the items ETag
+also carries both queue files' mtimes, so a removed ask moves it) and `posted` (the post's own day: the `posted` the record tool kept in the save's episode frontmatter, else a
+url-index `posted_at` or `published_at`; the row's `day` stays the day it was kept). **Shape `g161-25`:** the row also carries `author` — who wrote the post as the list showed it (the record tool's `author`, kept on the save's page as `media.channel` — one line, at most 60 characters, given once to a save kept before it, never rewritten; an X handle wears its `@`), absent when the list showed none; `lists` names a list by its stream's own label (LinkedIn's saved posts, filed under the export's "Saved Items", are listed as "Saved posts"; only the display changes, never the stored name or the membership). `folder` is never logged (`main._REDACTED_PARAMS`).
 **Where an item lives (G161, ROR-111, shape `g161-17`).** A row on `GET /sources/channels/{id}/items` whose item records
 a place carries `place`: its kind alone (`notes`, `github`, `web`), never the URL or a note's id, so a list stays titles
 only. `GET /sources/channels/{id}/items/{item}/place` answers one listed item on the person's click:
@@ -563,10 +1011,53 @@ ETag, not a Store domain, never cached, nothing fetched. Only an http(s) link wi
 A note's place is Notes' own `x-coredata://` id from the notes index or the episode's header, never a body. A locked note
 is never listed, so it never answers, and the route is not on the remote connector.
 
+**His groups of saves (G260 S5, shape `saved-items-2`).** `/saved/items` takes `group` (a group id,
+`other`, or `none` for the saves not in a group yet; an unknown one answers 404), put `group` on each row that sits in
+one, and answer `groups`: his live groups in the order he made them, then Other and none, each with its count under
+the filter before the group and the find. Their ETags ride `saved_groups.stamp`. `GET /saved/groups` lists his groups
+(id, name, named_by, technique, description) and `undo` (op, action, label, or null); `GET /saved/groups/of/{save}`
+answers one save's `group` and `by`. Writes (each inside write admission, 409 while Sleep holds the pages or on a
+clash, `detail.existing` naming the group that holds a name): `POST /saved/groups` `{name, description?,
+technique?}`, `PATCH /saved/groups/{id}` `{name}`, `POST /saved/groups/{id}/merge` `{into}`, `POST
+/saved/groups/{id}/split` `{name, saves}`, `DELETE /saved/groups/{id}`, `PUT /saved/groups/placements` `{saves,
+group}` (null takes them out), `POST /saved/groups/undo` `{op?}`. Each answers `op`, `action` and the new `undo`. The
+store is `storage.md`'s *His groups of saves*.
+
+**The standing rules (G274).** `GET /memory/rules` → `{rules: [{id, rule, day, agent, notes, own, shown}]}` in the order
+a session is shown them (`shown`: within the primer's ten). `PUT /memory/rules/{id}` `{rule}` puts one in the person's
+words, `DELETE /memory/rules/{id}` removes it; both answer `{was, rule}`, write the person's block inside write
+admission (409 while Sleep holds the pages, or on a demo), and 422 on an id that is gone or words that are no rule. An
+id is of the rule's words, so it changes when they do. The CLI is `cicada rules list`, `rules change <id> "<words>"` and
+`rules remove <id>`, the last two refused from an agent's shell.
+
+**Sleep's suggested groups (G260 S6).** `GET /saved/groups/suggestion` → `{suggestion: {id, made, basis, total, groups:
+[{key, name, description, count, examples: [{id, title}]}]} | null, asked}` (ETag'd on `group_suggest.stamp`; nothing in it is
+his until accepted). `POST /saved/groups/suggestion/ask` sets Sleep's *look again* flag (no model runs here), `POST
+.../dismiss` `{id}` closes the pending one (404 when it is gone), and `POST .../accept` `{id, groups: [{name,
+description}]}` (inside write admission, 409 while Sleep holds the pages) makes his final list in one action, answering
+`groups`, `skipped` (`{name, why: taken|ingredient|other|empty}`) and `undo`. The inbox serves one `group_suggestion` item
+above the questions while one waits (derived, like `agent_request`; resolve `optionKey` `look` leaves it, `dismiss` closes
+it; an agent may not answer it). On a replica all three writes forward to the home.
+
+**Sleep sorts his saves (G260 S7).** `GET /saved/groups` (shape `saved-groups-2`) adds `sorted`: `{op, label, placed, at}`
+for Sleep's newest sorting that is not taken back, or null. `POST /saved/groups/undo-sort` `{op?}` (inside write admission)
+puts every save of that night back where it was, except those he moved since (`back` counts them); 409 when Sleep sorted
+again meanwhile or there is nothing to undo. The inbox serves at most one `group_question` item above the questions (derived
+from `$CICADA_HOME/group-sorting/<bank>.json`, like `group_suggestion`; never beside one); `POST /inbox/{id}/resolve` takes
+`optionKey` `make` (his own name in `answer`; 409 for a taken name or an ingredient's, 409 while Sleep holds the pages) or
+`dismiss`; an agent may not answer it; 404 once it is gone.
+
 **Where a source's items live (2026-11-04, shape `g161-16`).** `GET /sources/channels/{id}/collections` answers `{channel,
 accounts: [{name, provider, count, collections: [{id, name, count, latest}]}]}` for `notes`, `calendar-local` and
 `reminders-local`, and no accounts for any other channel the bank knows; an unknown channel is a 404. `notes` adds
-`locked`, how many locked notes the last read found (G234; `sync_state.json` moves `sources`, so the ETag moves with it). Read-only and
+`locked`, how many locked notes the last read found (G234; `sync_state.json` moves `sources`, so the ETag moves with it).
+**Shape `g161-24` (A.4, G245), additive:** for `notes` and `notion-api` each collection also carries `path` (names outermost
+first), `parent` (the holding folder's id or null), `children`, `depth` and `total` (with everything under it), and the
+`collections` array is already the tree walked top-down in the owning app's order (`notion-api`: one unnamed account, plus
+`unfiled`); `notes` adds `pinsRead` (true/false, null before any read said) here and on its `items`, whose rows carry
+`modifiedAt` and `snippet` and list by the modified instant, pinned first (`collection` = a parent folder lists its own
+notes and everything under it, so the page's `total` for a folder is the rows it lists; `count` stays its own); `notion-api` lists by last edited. `POST
+/sources/sync-notes` takes `noteFolderPaths` and `noteFolders` beside the dump (`capture-and-sleep.md`). Read-only and
 engine-free. Its ETag is `sources` + `episodes` with `extra` = `channel_items.SHAPE|collections|<channel>|<digest of the
 kept names>`, and `GET …/items?collection=<id>` narrows a page under its own ETag. Neither is a Store domain, so no
 `VersionVector` mapping: `ChannelItemsCache` revalidates when a page opens and whenever the channels move, and a 304 or a
@@ -593,7 +1084,7 @@ came in days after its own date carries `received` (that day), and `GET /episode
 same rule (ETag extra `recv1`; the app's `EpisodeText.receivedAt` and `ChannelItem.received`). Sources v3 (2026-10-19, shape `g161-3`): a saved link's row adds `host`, `site` and `why` (the newest *Ask why* answer, read only for the page served), and a channel-less saved import is listed by its Sources row id; `GET /sources/overview` rows carry `intent` (`saved` | `captured`, ETag shape `overview-v3`; `app.md`, "Sources page — v3"). `GET /sources/saved/{media_entity_id}/site-icon` serves a saved link's own site icon, asked of that site only (owner ruling 2026-10-19; `storage.md`); 404 = draw the monogram; `GET /sources/saved/episodes/{episode_id}/site-icon` serves the same for a Waiting row of a saved link with no page yet (2026-10-20), and `GET /sources` items carry `siteKey` (shape `site-key-1`), `GET /sleep/episodes` rows `site` (`episodes-2`) and `device`, the device id that posted it, null for this server (`episodes-3`, G212: the Sleep page's machines strip) — client mappings unchanged, both are in-memory reads. Sources v4 (2026-10-19, shapes `g161-4` / `overview-v4`): an overview row adds `waiting`, `faces` and `facesMore`, and its ETag folds in `photos` (a chat face carries its photo's hash) — `VersionVector` maps `photos` to `.sourcesOverview` in the same PR; a list row drops a trailing " · <its day>", a Messages row carries `chat`, a watched day `videos` (month summaries unlisted). Review of #358 (shape `g161-5`): Messages lists one row per chat (`kind: chat`, `sittings`), a saved row's faces come from the set its list lists and only while its count is above zero, and the items ETag folds in `photos` too (`messages_photos.stamp` hashes every stored photo). New: `GET /sources/watch-history/days/{episode}` (a day's videos, ETag, not a Store domain), `GET /sources/watch-history/days/{episode}/videos/{video_id}/thumbnail`, `GET /sources/saved/{media_entity_id}/still` (marks-2: a saved YouTube video's still by its page's id, the same store; items shape `g161-6` adds `video` on such a row and `host`/`site` on a saved link's waiting episode row; the overview's ETag folds the `siteIcons` sync component — the own-site icon index, mapped by `VersionVector` to `.sourcesOverview` in the same PR — because a saved row's faces put cached icons first), `GET /sources/messages/chats/{conversation}/sittings` (ETag, not a Store domain) and `GET /sources/messages/chats/{conversation}/photo` (404 = no picture; `storage.md`). `POST /sources/sync-bookmarks` gained `leftMarked`;
 `removalsProposed` stays on the wire and is always 0 for bookmarks. `GET /sources/saved-why/options` serves the four
 reasons and an always-empty `projects`; `POST`/`PUT /sources/saved-why` still accept a retired reason (`technique`) and a
-project (an edit may keep an archived one). **G191 v7 (2026-10-23):** the options add `more`, the 38-reason bank the panel
+project (an edit may keep an archived one). **The taste ladder (2026-12-05, owner yes):** `POST`/`PUT /sources/saved-why`, a save's `why` and a picture's `why` add `stance` (`like` default, `reject` = "Not for me") and `feels`, `feelsLike`, `ingredients` (at most 5 each, 40 characters each; 422 past that or for an unknown stance); a reject or one pick is a reason on its own. Stored only when said (`stance` only when `reject`), so an answer without them is unchanged; `savedWhy` always carries `stance` and the three lists. The section adds `- Not for me.` first, then `- Feels …`, `- Feels like …`, `- Ingredient: …`; `reason_of`'s line carries the same words. The options add `taste: {feels, feelsLike, ingredients: [{label, uses, last, sites}], designSites, maxItems, maxChars}` (`save_taste.options`: his past picks, his typed words by fixed patterns, `design/techniques/*.md` names; by code, cached on the episodes' headers; Feels' cold start is six plain words, the other two rows stay empty until he has one). A client sends the taste fields only when the options carry `taste` (an older backend refuses unknown fields). A paired phone reads the same body at `GET /capture/save-options` (a capture-token read, ruling 95) and keeps it in its App Group, so the share sheet never waits on the network. Find (`search_service`) and `saved_lookup` rank a save whose reason starts `Not for me.` (index `meta.stance`) below every like, unless the query asks for what he didn't like. project (an edit may keep an archived one). **G191 v7 (2026-10-23):** the options add `more`, the 38-reason bank the panel
 suggests from (`saved_why.MORE`; `reasons` is unchanged, so an older app shows the same four); a bank key is accepted and
 stored exactly like a fixed one (its key in `saved_why`, its label as the person's line in the section). The two sides
 share `api/tests/fixtures/saved_why_reasons.json`. New, read-only (`NONE` in the write-admission table):
@@ -601,6 +1092,8 @@ share `api/tests/fixtures/saved_why_reasons.json`. New, read-only (`NONE` in the
 reason to the link's title, host and path (never its query) by EmbeddingGemma **only when it is already installed**
 (`onnx_embedder.find(PREFERRED_ID)`; never a download, a bundled-model fallback or a metered embedding service), else
 `basis: none`. Nothing written, nothing logged.
+
+**G246 (ruling 81, Track K).** `GET /sources/keep-as-page?url=` (or `?entity=<page id>` for a row of a list, which holds no link; Track 2b: the same on `POST`'s `entity`, one of the two, 422 for neither, the save found as the oldest episode naming the page) → `{state: none|row|kept|page, canUndo, becauseOf[], mediaEntityId}` (always `none` while `saved_posts.HIDE_POSTS` is off) and `POST /sources/keep-as-page {url, kept=true}` → `{status: kept|undone|unchanged, state…, episodeId}`: 404 for a link not saved or a save with no page, 409 in a demo bank, while Sleep holds the pages, or for "Back to a row" when another sign holds the page; `FORWARD` on a replica, `_DEMO_GATE`d, admitted. `GET /graph` gained `hiddenPosts` (an int, 0 while off and with `include_posts`); no ETag moved, since neither field changes while the constant is off.
 
 **G191 v3 bookmark writes** (both 409 in a demo bank and while Sleep holds the pages, both committed alone as
 `Cicada-Author: user`): `PUT /sources/saved-why` `{url, at, reasons[], project?, text?}` changes the one answer given at
@@ -672,6 +1165,16 @@ writing turn on (`agentMaxConcurrency`, `sleepResolveConcurrency`, `summarySynth
 The backend logs the same names once at startup. No Settings page shows them since 2026-10-22 (settings defaults,
 `app.md`): they are a developer's to read, here and in that log.
 
+**How long a waiting item has waited (2026-12-02).** A conversation Sleep read that went on afterwards is waiting again
+for its new turns only, so its age is not its `timestamp` (when it began) but `waitingSince`
+(`episode_waiting.waiting_since`): its first turn after Sleep last read it, else its last capture after that, else when
+it was read; one Sleep never read waits from its `timestamp`. When Sleep read it is `read_at`, stamped beside
+`processed: true` by the Sleep cycle and kept through a re-queue; an episode read before the stamp answers from the
+bank's last `Sleep cycle` commit (one `git log`, 30 days, on its own thread). `waitingSince` rides `GET /sleep/queue`
+rows, `GET /capture/queue`'s `mine[]` and `GET /sleep/episodes?processed=false` rows (shape `episodes-13`), and
+`sleep_debt` ("Overdue") ages from it. `GET /sleep/queue` also answers `waiting`, the count of its rows that are not
+`filed` (`total` still counts them, unchanged for old clients).
+
 **`GET /sleep/episodes` (2026-10-19)** answers a bare list of episode rows, as before. With no query it is every
 episode (the original shape, kept for any client still asking); `processed=false` is only the waiting ones — what the
 app asks for (`APIClient.fetchEpisodeQueue(etag:)`: the Sleep page's Waiting rows and count fallback, a source's queue
@@ -681,13 +1184,33 @@ this route — Sleep › Past reads runs (`/sleep/history`, `/sleep/runs/{id}`, 
 and `processed=false`, and a source's conversations are `/conversations/recent` (≤ 200, filtered before its cap). A
 surface that one day lists read episodes pages here instead of downloading them all.
 
+**What a run's corrections reached (G104 slice 3, TODO ruling 75).** `GET /sleep/runs/{id}` carries `corrections`
+(`SleepRunCorrections`, shape `corrections-1`): `null` when no conversation the run read was revised, never zeros; else
+conversations revised, claims withdrawn / superseded, passages rewritten, pages archived (each `{page, episode,
+restorable}`, `restorable` read live), aliases dropped, held items dropped (claims and prose of a name not yet on a
+page), questions withdrawn, and pages kept with the `revision_cascade.SUPPORTS` enum that kept them — ids, enums and
+counts only. `POST /entities/{id}/restore-correction` undoes one archive the cascade made (`{entityId, status,
+confidence}`; 404 no such page, 409 a page not archived by a correction or while Sleep holds the pages), committed as
+the person so the rule never archives it again; demo-gated and forwarded by a replica. `POST /sources/folders/{id}/sync`
+answers `resend` (relpaths): files of a meeting whose held file was deleted, which the app drops from its manifest and
+posts again (or reports deleted). A span, provenance row and page citation carry `sourceRemoved` (boolean) when the
+source episode was deleted (`source_spans` shape `spans2`, `page_blocks` `blocks-7`, provenance `removed1`).
+**`POST /capture/source-edit`** (G244, TODO ruling 76; demo-gated, Awake: no Sleep gate, no model, the capture token or a
+device token) `{folder_id, relpath, sha256, harness, session_id, transcript_path?, tool, at}` → `{status: "attached" |
+"held" | "refused", episodes, reason?}`: an agent's own file tool edited a file in a watched folder, and its hook posts the
+file's hash and never its words; `held` waits for the folder sync to stage that hash (7 days), `refused` names an enum
+(`reason`: an unknown folder, a path outside its globs, a session or harness the route will not take). The backend never
+opens `relpath` (the `~/Library` rail). A span, provenance row and page citation carry `correctedBy`
+(`{harness, model?, at} | null`) beside `sourceRemoved` (`source_spans`); a run's `corrections.revised` entries may carry
+`by` (the harness). The route is a capture write, so `/v1` generation and `/mcp` have no tool for it.
+
 **What one consolidation read and wrote (owner 2026-10-26, the run card).** `GET /sleep/runs/{id}/items` (a run's batch
 commits, from its `sleep_run` ledger rows; 404 for an unknown run) and `GET /sleep/history/{commit}/items` (one Sleep
 cycle's commit; 404 for a decay, inbox or non-Sleep commit) answer `SleepConsolidated`: `conversations` (id, title,
 origin, timestamp), `created` / `updated` pages (id, name, type, `gone`), `questionsRaised` / `questionsSettled` (id,
 title, kind, entityId, status), whole `counts` and `truncated` (each list ≤ 200). Read from the bank's history — each
 commit's own file list (`diff-tree --root --name-status -M`: an episode's `processed` flip, a page added or modified, an
-`inbox/inbox-*.md` added, an item moved under `inbox/settled/`) — never a model. Sleep's settles are commits of their own (`Inbox settled by Sleep (<kind>) <date>`, `inbox_tend`), never inside a batch commit, so the settled questions come from those commits inside the run's window (`started_at` → `finished_at`, or the cycle's commit less its duration → the commit, plus a 300 s grace for the per-drain tidy; `sleep_consolidated.settle_commits`) — a person's `Inbox resolution` is never one; names and titles are read from the bank
+`inbox/inbox-*.md` added, an item moved under `inbox/settled/`) — never a model. Sleep's settles are commits of their own (`Inbox settled by Sleep (<kind>) <date>`, or `(<n> questions)` for a pass's settles together, `inbox_tend`; every record added in one is listed), never inside a batch commit, so the settled questions come from those commits inside the run's window (`started_at` → `finished_at`, or the cycle's commit less its duration → the commit, plus a 300 s grace for the per-drain tidy; `sleep_consolidated.settle_commits`) — a person's `Inbox resolution` is never one; names and titles are read from the bank
 now. ETag over `git_head`, `entities`, `episodes`, `inbox`, `telemetry` and `sleep_consolidated.SHAPE`; the client mapping
 is `APIClient.fetchSleepConsolidated(_:etag:)` → `SleepViewModel.consolidated` (a 304 keeps its copy). `/sleep/history`'s
 `run` gained the whole run's `created`, `updated`, `questionsRaised`, `usageSummary` and `models` (`cycle_usage._run_figures`).
@@ -697,6 +1220,107 @@ waiting list 5 KB / 45 ms, a 304 ~25 ms. ETag over `episodes` with `extra` = `sl
 mtime>` (a folder file's row copies its path from that registry). Not a Store domain: no `VersionVector` mapping —
 `SleepViewModel` holds the rows and the tag in memory, sends `If-None-Match` on every `load()` and drops both on a bank
 switch.
+
+**The pages per source (owner 2026-11-24, items-5).** Additive on the run card's body, `sleep_consolidated.SHAPE` bumped to
+`items-5`. A page row says `change` (`created` | `updated` | `archived` | `removed`) and `episodes`, the ids of THIS run's
+conversations that fed it (its `source_episodes` ∩ the run's own, never another run's); a conversation row says `pages`
+(the ids of the listed pages it fed, so every id resolves in a list; a page past the 200 cap is not linked) and the Waiting
+row's facts — `device` (`null` is the home), `site` (a saved link's own site key) and `meeting` (`{app, durationS,
+attendees}`) — from the one `episode_copy.row_facets` that `GET /sleep/episodes` also builds its rows with. The body gains
+`archived` and `removed` beside `created` / `updated`, and `counts` gains `archived` and `removed`; a page is in exactly one
+list by its final state in the run (removed > archived > created > updated), and each count is its list's whole length.
+**Removed** is a deleted page file (a rename's source counts: `-M` pairs a merged-away page with a look-alike new one); its
+name, type and sources come from its last version (`git show <commit>^:entities/<id>.md`, one call a page) and it is
+`gone`. **Archived** is read from the diffs, never from the page's status today (a later run may have restored or archived
+it): a `status:` line changing to `archived` in a run commit (one `diff-tree -p -G^status:` a commit that modified a page), or
+in the batch's own `Sleep cycle … (decay)` commit, which `_finalize` makes first and which the run ledger does not list — it
+is tied to a run commit only when it is the first non-`State snapshot` commit before it and no more than 600 s earlier
+(`DECAY_TIE_S`); a commit another writer made between them leaves it untied and the page unreported, never wrongly reported.
+A page the decay commit only re-scored is not listed (decay is not a read). Cost per run commit: its file list, one
+`git log -n 4`, one status diff (skipped with no modified page) and one for its decay commit. (The manifest's `sessions:`
+value is comma-split by `parse_cycle_body`, but nothing here reads the manifest, so that truncation does not matter to this
+route.) The app's fixture `sleep-run-items.json` is this route's wire over a synthetic bank (`test_sleep_v5_app_fixtures`).
+
+**A count is a count of real changes; every page says what caused it (owner 2026-11-24, items-6).** The owner opened a
+run and read "1,864 pages updated" and a raw diff of two JSON lines that differ in a key far off to the right, and asked
+what influenced the change. The measured run's main commit touched 1,939 entity files: 1,930 only moved claim
+bookkeeping (`decayed_through` on 5,225 claims, `confidence` also on 812: silence), 3 only frontmatter stamps, ~5 changed in
+substance. `sleep_consolidated.SHAPE` is `items-6`; **the meaning of `updated` changed** (a client that read "files git
+saw" now reads pages really changed).
+
+*One classification* (`page_change`, from each commit's `-U0` patch — git, never a model) of what a commit did to a page:
+`created` / `removed` (the file's own add and delete), **bookkeeping** (`last_referenced`, `learned_on`,
+`decayed_through`, `version`, `enrichment_attempted`/`enrichment_status`, `read_late`, the ledger's `claims_ledger` stamp;
+on a claim `decayed_through`, `read_late`, `recorded_at`/`recorded_ts`, `session_id(s)`, `authored_by`, `origin`,
+`premises`, `date_basis`, `participants`, evidence offsets that move inside the same conversations) — **not a change:
+counted nowhere, listed nowhere** (only `counts.bookkeeping`, a diagnostic), **fade** (`confidence` / `faded_by_age` on a
+claim or the page, a page moving between `active` and `decaying`: silence alone — its own quiet list) and **substance**
+(a fact added, withdrawn or changed in a field a person reads; prose; `status` to archived/restored; name, type, aliases,
+tags, sources, decay class; a conversation newly named in `source_episodes` **or taken out of it** (a revision cascade, a merge); a change to `related`, `sources_removed`, `aliases_removed` or `aliases_kept`, which the person or a cascade decided; `decay_rate` alone is derived from `decay_class` and stays bookkeeping). A page's claims are its fence **plus its
+ledger file** (`entities/<id>.claims.jsonl`): both patches are read, a claim that moved between them cancels, and a page
+whose ledger appeared or went is compared in full. The fast path reads claim lines (JSON) and `key: value` frontmatter
+lines and parses no page — a `key: value` line counts as frontmatter only above the page's closing `---` (one `git cat-file --batch` for the few pages that have such a line; a paragraph reading `version: 2 of the plan` is prose); any other changed line (prose, a list item, a fence marker) sends that one page to
+`page_change.compare`, which parses both versions (`git cat-file --batch`). A page across a run's commits is in exactly one
+list by its final state: removed > archived > created > updated > faded > bookkeeping.
+
+*What changed* on the opened card (`GET /sleep/runs/{id}/items`, `GET /sleep/history/{commit}/items`): `updated` is
+substance only; the body gains `faded` (a list of page rows, ≤ 200, the same `CAP`); `counts` gains `faded` and
+`bookkeeping` (whole counts: `created`, `updated`, `archived`, `removed`, `faded` are each their list's whole length).
+*Why*: every page row (all five lists) gains `steps` — the run's commits that changed it named from a closed set, oldest
+first, each once: `reading` (the batch's own manifest trigger `sleep/extraction`, `sleep/promotion`…), `decay`
+(the batch's `(decay)` commit, or `sleep/decay`; **every page in `faded` is `decay`**, whatever its commit's trigger says), `conflict` (`sleep/conflict_resolution`), `settled` (a question Sleep
+settled: `Inbox settled by Sleep`, `Titled by a nickname by Sleep`), `join` (`sleep/dedup`, a same-name review, an arrival
+join, a merge or split, a dedup sweep), `source_check` (`Source refresh`, `Site check`, `Where to check`, `Source links`),
+`link_enrichment`, `summary` (`In short`, `Recording notes`), `web` (`Web check`, `Web context`), `expiry` (`Expiry`,
+`Follow-ups`), `import` (`LinkedIn connections`, `Contacts`, `Followed accounts`), and `other` — a trigger or a manifest
+Cicada cannot name (never a guess). The tail's commits are found in the run's window (`sleep_consolidated.window`, one
+`git log` with the `Cicada-Author` trailer; a commit whose author is `user` is never one, whatever its subject; a finished
+window is remembered); their page changes join the survey. A client shows `episodes` first (the conversations of THIS run
+that fed it) and `steps` only when `episodes` is empty.
+
+*The closed card* (`GET /sleep/history`, `GET /sleep/history/{commit}`): a sleep entry's `entitiesCreated` /
+`entitiesUpdated` and its new `entitiesArchived` / `entitiesRemoved` / `entitiesFaded`, and `run.created` / `run.updated`
+and `run.archived` / `run.removed` / `run.faded` are `sleep_consolidated.figures` — **the same survey the opened card
+counts**, so the two never disagree (before, a plain cycle's number was the manifest's file lines and a run's Stage 2's
+resolver tally). Concurrent (3 at a time), a number git cannot give leaves the entry's own.
+
+*One page's change*: `GET /sleep/runs/{id}/pages/{entity_id}/change` and `GET /sleep/history/{commit}/pages/{entity_id}/change`
+answer `SleepPageChange` (404 for a page no commit of the run touched, a person's own edit included; an id that is not a
+filename stem is 404 before git). It is the run's own commits that touched the page, in the order the run met them, each compared with its own parent and
+composed (`page_change.compose`): a fact the run changed and put back, or made and withdrew, is listed (the card never says
+nothing changed for a page the list calls updated), and a commit by the person or another writer between two batches stays
+out of it. A page the run created or removed is its first version against its last:
+`page` (the opened card's row: `change`, `episodes`, `steps`, `commits`), `change` (`created` | `updated` | `archived` |
+`removed` | `faded` | `bookkeeping`), `conversations` (the conversations named — the run's own first, then any a fact's
+evidence names — each a `SleepConsolidatedConversation` plus `inRun`), `facts` (`added`, `withdrawn`, `changed`: each
+`{claim, changes, conversation, inRun}` where `claim` is the one claim wire `transclusion_resolver.claim_to_model`, a
+changed fact's `claim` is its NEW state and `changes` is `[{field, before, after, added, removed}]` over `text, subject,
+predicate, object, valid_from, valid_to, expected_end, superseded_by, supersedes, status, target, context, source_trust,
+observer, epistemic, confidence, sources` (`added`/`removed` conversation ids) and `details` (a field with no sentence);
+`conversation` is the conversation its own evidence names — one that exists in the bank, one of this run's first;
+`faded` the count of facts that only lost or regained confidence, never listed; `counts`; `truncated`), `prose`
+(`blocks: [{op, markdown, heading, level, before, after, segments}]` — the page's own markdown split into headings,
+paragraphs and top-level list items; `op` `context` (one unchanged block either side of a change), `added`, `removed` or
+`edited` (`before`/`after` and `segments: [{op: equal|added|removed, text}]`, a link kept whole, concatenating `equal` and
+`removed` gives the old paragraph and `equal` and `added` the new); `heading` the heading text a block sits under (inline
+markdown), `level` > 0 only on a heading block; `counts`; `truncated`), `other` (`[{field, before, after, added,
+removed}]`: `status`, `name`, `type`, `decay_class` before → after; `aliases`, `tags`, `sources` added/removed), `otherDetails`
+(further changed keys with no sentence, counted never named), `empty` (nothing in substance) and `truncated`. A created or
+removed page is its whole text and every fact (`other` is empty). **No bookkeeping key, no frontmatter, no raw diff, no
+claim id outside the claim wire.** Bounded: `MAX_FACTS` (80) of each kind, `page_change.MAX_BLOCKS` (60) changed blocks,
+`BLOCK_CHARS` (2,000) a block; `counts` stay whole and `truncated` says when something was cut. `/entities/{id}/history/…/diff`
+is unchanged and no longer what the Sleep page opens.
+
+*Fast, and remembered.* A commit never changes, so `commit_changes.classify_commit` keeps its answer — ids, enums and
+statuses only, no text — as `$CICADA_HOME/sleep/<bank>/changes/<sha>.json` (outside every bank, never in git, rebuilt when
+missing, damaged or stale (`VERSION`), never an error), with the commit's `(decay)` tie and, for a finished window or run
+(older than its end + grace + 15 min), the window's steps (`window-…`) and the run's figures (`figures-…`). Measured on a
+synthetic run of 2,000 touched pages / ~11,000 claim lines (one page with a 5,000-claim ledger; a 13 MB patch), 5 changed in
+substance, 285 faded, three fresh processes each: the items body's first call **0.37–0.40 s before, 0.48–0.63 s after**
+(once per commit: the patch is read, 2 pages are parsed, the answer remembered), its repeat **0.13–0.17 s before, 0.008 s
+after**; `figures` warm 3 ms; one page's change 20 ms (0.25 s for the page whose ledger holds 5,000 claims). A cold run is
+three to four git calls a commit (`test_sleep_page_change` pins the calls and that the bookkeeping pages are never parsed). The app's fixtures `sleep-run-items.json`,
+`sleep-history-run.json` and `sleep-page-change.json` are these routes' wire (`test_sleep_v5_app_fixtures`).
 
 **Unit tests reach no backend (2026-10-19).** Under XCTest `APIClient.shared` is `APIClient.pointingAtNothing()`: a
 session whose transport (`NoBackendURLProtocol`) fails every request with `cannotConnectToHost` before a byte leaves the
@@ -713,6 +1337,14 @@ updater's token file, log and Trash never resolve to the person's; and `SleepPro
 `GET /status` has no ETag (the app refetches it whenever the vector's `sleep` component moves). Its `sleep.writing`
 (G177) is `sleep_cycle.is_writing()` — the predicate behind every "Sleep is running" 409 — and the SSE `sleep` event and
 the `sleep` component carry it too, so the app's write controls follow a drain's write window, not `running`.
+**A refused scheduled night is a `notice`, never an `error` (2026-11-26).** `GET /sleep/status` and `GET /status`
+(`sleep.notice`) carry `notice: {kind, text, detail, retryAt, tries, maxTries, gaveUp} | null` beside `error`. `kind` is
+`scheduled_run_refused` today (a client that does not know a kind shows its `text`); `text` is the one line the page
+shows (at most about 90 characters, local times, "last night" only when true); `detail` is the full sentence (the line's
+help and VoiceOver hint); `retryAt` is the next try as an aware local ISO time, `null` once every try was spent
+(`gaveUp`). It is derived on read from `schedule.json`'s record (`sleep_catch_up.refusal`), absent while a run is live,
+and absent whenever `error` is set (a real error wins). The refusal never writes the run's `error`. The app decodes it
+leniently (an older backend sends none).
 `GET /sleep/status`'s paused run and the compact SSE paused block also carry `engineKind` (`transient | needs_fix`,
 null outside an engine pause); legacy engine records default to `needs_fix`. The paused `sleep` component hashes
 the kind and diagnosis, and its existing `VersionVector.swift` mapping to `.status` ships with the wire change.
@@ -722,6 +1354,37 @@ bank reads (the pair it pinned at its start): `$CICADA_HOME/connections.json` is
 `PUT /sleep/engine` that did not come from the app moved nothing. No `VersionVector` mapping — the app's
 `SleepEngineRefresh` reloads `GET /sleep/engine` on it; that body's `runKeepsEngine` is true while such a run reads on
 an engine other than the one its kind (manual or scheduled) resolves to now.
+
+**The four roles of a Sleep (ruling 85, 2026-11-30; `engine_roles`).** Every model call is made
+under a `stage`, and one table (`engine_roles.ROLE_BY_STAGE`) says which role that stage plays: `reader` (extraction,
+the quick read, link, recording and meeting reads), `writer` (page rewrites, In short, a book's line, a source-grounded
+rewrite), `judge` (name and value decisions, the fact fold, inbox tending, skills) or `researcher` (the web check, web
+context). `ask` and `catchup` are the person's own questions and have no role. `GET /sleep/engine` carries `roles`:
+one row per role with the engine `slot` it follows (`main` or `small`), the `model` it runs on, `chosen` (that model is
+the role's own stored choice) and `choosable` (a `PUT` may give it one). **A choice (step b).** The Reader's model is
+`model` and the Judge's is `disambiguationModel`, the two slots that existed before roles and mean what they meant. The
+Writer and the Researcher take a model of their own: `PUT /sleep/engine` `{mode, roles: {writer: {model}, researcher:
+{model}}}`; a role given as `null` (or with a `null` model) follows the Reader's model again, a role not named is
+kept, and an omitted `roles` changes nothing. Stored as `roles` in the `sleep-engine` pref, for the mode that wrote it:
+a change of mode, or of the key a `byok` model bills, drops every stored role unless the same `PUT` names roles. 422,
+with nothing written: `reader` or `judge` in `roles` (the sentence names the field), an unknown role, a model id the
+engine refuses, `auto` or `local` (no engine for a role to attach to; one model reads every step), and on a key a model
+billed to another key than the main model's (same source only, for now). 409 under a `CICADA_LLM_MODE` pin, where a
+stored role would be read by nothing; clearing is never refused. **Routing** is one place, the provider door
+(`providers.resolve_llm_fn` asks `engine_roles.model_for(settings, stage)` for every engine family): a chosen Writer
+writes `merge` and `rewrite`, a chosen Researcher runs `web_check` and `web_context` (over the Claude plan's lookup
+tier); every other stage keeps the model its call site picks, so a step the code reads on the light model (In short, a
+book's line) stays there and a second look by the main model is never moved. With nothing chosen every call is sent on
+the model it was sent on before. A batch of old bulk saves runs on its one lighter model whatever a role chose
+(`light_reads`); on a key a role's model needs a price before the run starts (`sleep_spend.guard_for`); a tool's
+pre-flight checks it like the main model (`cli_engines.preflight`). The CLI: `cicada sleep engine --writer MODEL
+--researcher MODEL` (`reader` goes back). `GET /sleep/runs/{id}` and `GET /sleep/history/{commit}` carry `usage.roles`: per role, `calls`, `failedCalls`,
+tokens, `costUsd`, `equivCostUsd`, `basis` (`mixed` when a role's calls ran on two bills), its `models` (most calls
+first) and `stages`; a role nothing called is absent, and a call with no role is in no row, so the rows can sum to less
+than the run's total. `GET /sleep/runs/{id}` also carries `writer` (ruling 85a, `writer_tier.Live`): the run's pages
+by how they were written, `light`, `main`, `redone` (tried light, written again by the main model) and `redoneWhy`
+(`invalid`, `check`, `error`), or `null` when no page was written with the light tier on. The run detail's shape tag is
+`writer-1`. A stage a call site names that the table does not know fails `test_engine_roles`.
 
 **`GET/PUT /sleep/engine` and the person's own tools (G49/G50, 2026-10-28).** `mode` accepts `cursor`, `opencode` and
 `grok` beside `auto|agent|codex|byok|local`; their model ids pass the CLI id charset, and an OpenCode model off a
@@ -739,7 +1402,8 @@ saved choice (first, so a tap keeps it), then the small, standard and top tiers,
 key's own Models API answer (`catalogue.source: your key`) or a documented floor (`documented`); `modelNote` says when a saved id
 moved forward. `POST /sleep/engine/models/refresh` with `byok` re-reads it when a Claude key is held (422 otherwise, as for any
 other key). A key's save reads it in the background, and a run on the key once a day. `modelPrices[…].basis` names where a price
-Cicada keeps was read (ruling 12); `providers[…].defaultModel` for Anthropic is the list's small tier.
+Cicada keeps was read (ruling 12); `providers[…].defaultModel` for Anthropic is the list's standard tier (Sonnet, owner 2026-11-23, as the plan's
+`agent_model`); Sleep's judge on a Claude key stays the small tier (`anthropic_models.default_judge`).
 
 **The model catalogue on every card (vision item 4, 2026-10-28; `model_catalogue`).** Each candidate gains an
 optional `catalogue`: `{engine, source, asOf, drift, models: [{id, source, asOf, family, firstSeen, new, resolvesTo,
@@ -821,7 +1485,7 @@ domains (the app's `VideoStateCache` revalidates on `VideoRefresh`, no `VersionV
 component is `<queue file mtime>:<how many leases, failed rows and finished batches have come due>`: a lease lapsing
 writes nothing, yet changes the body, so the count is what moves the tag; both reads carry `nextChangeAt` so the app
 schedules one revalidation there. The queue's writes (`PUT|DELETE /videos/queue/{key}`, `POST …/retry`,
-`POST /videos/run/handoff`) touch no bank file: no commit, no 409 while Sleep runs, and none sits under `/capture/` or
+`POST /videos/run/handoff`) touch no bank file (an item with a mention ask carries `origin: "mention"`, ruling 78 (e), `mcp.md`): no commit, no 409 while Sleep runs, and none sits under `/capture/` or
 `/sources/`, so queueing works in a demo bank (the demo's queue is a picture of the flow: `cicada_video_claim` and
 `cicada_record_watch` refuse it). `GET /videos/run/prompt?count=&method=` is the pure preview.
 
@@ -844,7 +1508,29 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   `name`, `marketplace`, `version`, `scope`, `enabled` true/false/null, `installedAt`, `updatedAt`, `harness`,
   `canToggle: false`, `note`, and `skills` — `name`, one-line `description`, `userOnly` for
   `disable-model-invocation`); `weight` is `{agents: [{id, label, skills, fromPlugins, userOnly,
-  descriptionTokens}], basis, estimate: true}`. Field order is not a contract.
+  descriptionTokens}], basis, estimate: true}`. Field order is not a contract. **Additive 2026-12-01 (owner, managing
+  skills):** each installed row carries `usage` `{lastUsedAt, inUse}` and the rows come **ordered by use** — in use
+  (loaded within 30 days) most-loaded first, then the rest by last use, never-used last; `archived` lists archived
+  skills `[{id, name, description, archivedAt, folders}]`. A saved `available` the installed tool already meets reads
+  `current` (`_settled`), and Update of a tool skill clears its saved result.
+- **Use (`skill_usage`), read-only.** The one record any agent keeps is Claude Code's: `~/.claude.json`'s `skillUsage`
+  (`usageCount`, `lastUsedAt` per skill; a `plugin:name` load counts for `name`). Only that key is read (never a
+  transcript, never another key), cached by mtime, never stored or served as a number. No other agent keeps one, so a
+  skill only they have reads "not used lately".
+- **Skills are pages (owner 2026-12-14, ruling 114).** Each installed and archived row carries `pageId`, the id of its
+  `type: skill` page (`skill_page_ids.page_id_for`: the hyphenated name, or `<name>-skill` when a page of another kind already
+  holds that id). `POST /skills/pages` → `{state, created, adopted, foreign}` writes the pages that are missing, one
+  `Cicada-Author: user` commit (`skill_pages.sync`; HELD under write admission, `busy` while Sleep writes, `demo` writes
+  nothing); with every page there it locks and writes nothing. Plugins' skills get no page. Only the routers that serve the
+  person's own action import `skill_pages` (`agent_methods.py`, `skills.py`); no Sleep step does.
+- `GET /skills/{name}/text` — `{name, markdown}`: the whole SKILL.md after its frontmatter, for the detail.
+- `POST /skills/{name}/archive` — every copy of the skill (links stay links) and its library copy move to
+  `$CICADA_HOME/skills-archive/<day>/<name>-<id>/` with a `manifest.json`; it stops loading in every agent.
+  `POST /skills/archived/restore {id}` puts each copy back where it was; a place something else now holds is left
+  alone and that copy stays archived (`skipped`). Nothing is deleted.
+- **Linked skills.** A skill an agent has as a symlink (a repo the person develops it in) is given to another agent as
+  a link to the same folder, and a link turned off is unlinked with its target remembered (`skills/links.json`), so the
+  skill can be linked again.
 - **Plugins (`skill_plugins`), read-only.** From Claude Code's own files under the agent home:
   `.claude/plugins/installed_plugins.json` (v2 `{version, plugins: {id: [entries]}}`, and the older flat shapes), the
   user `settings.json`'s `enabledPlugins`, each plugin's `.claude-plugin/plugin.json`, and its skills' SKILL.md
@@ -908,14 +1594,19 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   also withheld when it alone is over 16 KiB, and a page whose older claims live in its ledger sends its frontmatter
   alone (its prose is `markdownContent`; owner page 2026-10-14: 490 KB → ~275 KB on a synthetic page of the measured
   shape). The card's decay pace reads only the page's own conversations' `source:` lines (`episode_time.untimed_among`,
-  one awk pass), never a YAML parse of every episode — that scan was 4.4 s of a 4.4 s cold first open there. A client
+  one awk pass), never a YAML parse of every episode — that scan was 4.4 s of a 4.4 s cold first open there. What the
+  pass read is kept per episode file at its stamp (2026-12-04; it was kept per state of the folder, which every captured
+  turn moves, so a big page re-read all its conversations on each open while one ran: the card after a turn 0.7 → 0.35 s
+  on a 5 MB synthetic owner page). A client
   never treats that head as the file, and never substitutes a reconstruction when `/raw` fails (`RawFile`).
   Neither is a Store domain: no ETag, no `VersionVector` mapping.
 - `GET /entities/{id}/history/{commit}/diff` — a file's FIRST commit has no parent, so `git show`
   diffs it against the empty tree and it comes back all-adds; a MERGE commit needs `--first-parent`,
   else git emits a combined (`--cc`) `@@@` diff the parser can't read and the endpoint silently
   returns nothing. `truncated` is the UNION of three caps; `linesTruncated` specifically means "the
-  ordered list was cut" and is what a client renders its banner on.
+  ordered list was cut" and is what a client renders its banner on. `?since=<commit>` (Past reads, 2026-11-23) widens
+  it to one span — `since`'s first parent (the empty tree for a root) to `{commit}`, through `git diff` — so a page a run
+  changed in several batches reads as one change; `since` is hash-checked like `{commit}`.
 - `GET /conversations/recent` is **CAPPED** (limit ≤ 200) and is never a membership test; filters
   (`harness`, `origin`, and `q`, a title filter) apply BEFORE the cap; `harness` names an overview row, the partition
   its count uses, never the episode's field (ROR-109). Use `GET /conversations/{id}` to
@@ -923,7 +1614,12 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
 - `GET /search` runs in the threadpool. `mode=prefix` (the per-keystroke pass) is FTS only and never
   loads the embedding model; `mode=hybrid` (the default) fuses FTS with the stored vectors and reports
   `mode: lexical` when no vector index answered. `totals` are exact **lexical** counts — semantic
-  neighbours are ranked, never counted. An `indexState` other than `ready`/`stale` means entities and
+  neighbours are ranked, never counted. **A described thing (G259):** a hybrid query of four words or more is also matched by any of its content words
+  (`search_service.described_terms`: function words and the hint words `post`, `saved`, a site's name … out), so a
+  sentence finds what it describes; a site the query names lifts that site's saves (`PLATFORM_LIFT`), never filters;
+  a query that asks for a saved thing (`asks_for_saved`) carries the additive `top: {kind: media, id}`, its best saved
+  match (absent otherwise). A media hit's snippet is the post's words or the person's reason, never the generated
+  "Saved …" line, and a save episode's never its filing lines. An `indexState` other than `ready`/`stale` means entities and
   media only, from the frontmatter cache. **Pictures** (vision item 3, 2026-10-28) are a kind of their own,
   asked for by name (`kinds=image`, or `images` / `pictures`) and never in the default or in "every kind" (`search_service.OPT_IN_KINDS`, outside `KINDS`, so `cicada find` with no `--kind` is unchanged): hybrid only (prefix returns
   none and never reaches the picture index), ranked by their lift over the query's mean across every picture and
@@ -954,7 +1650,7 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   go through between a drain's batches:** `PUT /entities/{id}/decay`, `PATCH /entities/{id}/repos` (which commits only
   its page, never `git add -A`), every `POST /inbox/{id}/resolve` action — a defer too — and the deprecated
   `/nudges/{id}/resolve` and `/clarifications/{id}` that route through it, and `POST /maintenance/dedup-sweep` (a dry
-  run too; G183), `PUT /settings/owner` and every project, backlog, entity source and picture write. Each asks while
+  run too; G183), `PUT /settings/owner`, `POST /entities/{id}/restore-correction` (G104 slice 3) and every project, backlog, entity source and picture write. Each asks while
   holding the bank's write admission and keeps it through its commit, on the writer loop (a cancelled
   request, or its loop's teardown, does not release it early); Sleep sets its flag and then waits out every holder before it reads a page, and
   pauses rather than read past one it waited 60 s for (`storage.md`, "Write admission"). The sweep asks per merge,
@@ -992,6 +1688,34 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   also makes the next tick walk at once, so the gate reopens within a second. Another process's write reaches the
   watcher within its debounce (~0.4 s); until then a request sees what the stream sees. Owner's bank copy, load ≈ 20:
   `GET /inbox` 304 p95 68 → 1.1 ms, 200 p95 65 → 5.2 ms with the gate open.
+- **Reads that arrive together share one run (2026-12-04, `fresh_flight`).** On 2026-12-04 the live backend (10,000
+  pages, 11,000 conversations, ten agents' hooks, the app and a second device) answered `GET /projects` in 28 s, then
+  153 s: every caller walked the bank itself and several rebuilt the inbox and `_state.md` side by side, so twenty
+  worker threads fought over one interpreter. The rule now: **a caller is answered by a run that started no earlier
+  than it arrived** (as exact as running alone; its own earlier write is in it; the order is a counter, never a clock,
+  because Windows' monotonic clock steps every 15.6 ms); one run per key at a time, at most one
+  queued. It covers a folder's walk (`bank_index._scan_shared`; a walk that finds the same files hands back the same
+  listing object, so its fingerprint and the parse cache answer by identity), the inbox build (`load_inbox`) and the
+  state refresh (`state_dictionary.refresh`, where only the caller that ran it commits). Never a result older than
+  the call: an allowance of a few seconds for `GET /state` served a new ETag over an old body and was taken out.
+  `search_index.ensure_fresh` walks for at most one caller at a time (another gets `stale`, the index as it is) and not
+  at all while the bank watcher, this process's writes and the index's generation all stand where its last walk found
+  the index current. Owner-scale synthetic bank under capture churn, twenty concurrent readers: see the PR for numbers.
+  `test_read_stampede.py` fails when concurrent reads walk once per caller again.
+- **A folder is listed in bulk (2026-12-11, `folder_list`).** CPython gives the interpreter lock up around every `readdir`
+  and `stat`, and beside a thread that is computing it comes back only after the switch interval (1 ms here): one walk of
+  16,280 conversations took 58 ms alone and 22.8 s beside one busy thread, so lookups that arrived together, and everything
+  while Sleep computed, waited on folder walks. `bank_index` and the capture's session lookup now ask `folder_list.listed`:
+  `getattrlistbulk` on macOS, `getdents64` plus a `statx` that keeps the lock on Linux. Names, nanosecond times, sizes and
+  order are the walk's. A system or a volume without the call, an error, or an answer that does not add up walks the folder
+  from the start: a bulk listing is whole or not used. A file removed during a walk no longer ends it (the rest of the
+  folder used to go missing from that listing). A new reader of `entities/` or `episodes/` uses `bank_index.listing` or
+  `folder_list.listed`, never its own `os.scandir`.
+- **The word index's rows are read in one step (2026-12-11, `search_index.rows_at_once`, `rowids_at_once`).** `sqlite3`
+  gives the interpreter lock up around every row it steps to, so a loop over one row per conversation waited as a folder
+  walk did: 16,280 rows took 18 ms alone and 8.6 s beside one busy thread, and 28 ms once SQLite gathers them into one
+  value. A read whose row count grows with the bank, or with a word's, uses these (`test_index_rows_at_once.py` counts
+  the rows Python steps over); one bounded by what a reply shows may loop.
 - **The tick walks the bank on a file-change event or every 10 s (2026-10-16, owner decision 2).** `bank_watch` keeps
   one watcher per bank — `watchfiles` (already installed by `uvicorn[standard]`): FSEvents on macOS, inotify on Linux —
   over the bank and its machine-local Sleep folder, counting reported changes except git's own (`.git/`) and the index
@@ -1006,11 +1730,14 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   tick 31 → 3.3 ms; an outside in-place edit reaches the stream in ~640 ms either way. FSEvents also reports writes
   made just *before* a watcher started, late (0.4–1.9 s measured on a loaded machine), and under contention any report
   can take seconds (up to ~2.9 s with five watchers, ~10 s with five suites at once; 2026-10-18): harmless here (an
-  extra walk, or the fallback walk), but `test_sync_watch.py` failed 1–2 of 12 on every run on a loaded machine. Its
-  tests no longer sleep or wait a fixed time for the OS: `_settle` writes a marker the watcher never counts and waits
-  for it to be reported (events arrive in order, so nothing older is in flight), and whether a change was *reported*
-  is read from the watcher's count; the fallback test drives the ticker's clock. The watcher now looks at every path
-  of a batch (no short-circuit) so a marker is always seen.
+  extra walk, or the fallback walk), but `test_sync_watch.py` failed 1–2 of 12 on every run on a loaded machine.
+  2026-12-09: with fseventsd backlogged (21 GB, 140% CPU) a new stream reported nothing for 20 s and more, not even
+  to a bare native FSEvents client, and what it did report came out of order across directories, so a test waiting
+  on the OS cannot be made reliable. Its tests now play the OS with a fake notifier and wait on the watcher's own
+  batch count (`BankWatch.wait_batches`), never a sleep; one test watches the real OS end to end, strict on Linux,
+  and on macOS a skip naming the backlog when no write is reported in 30 s; the fallback test drives the ticker's
+  clock. The notifier is made in `BankWatch.__init__`, not on its thread: a start slower than the old 5 s wait left a
+  watcher marked failed whose thread then opened a stream nothing would stop.
 - **Compressed only for another machine (2026-10-16, owner decision 3).** `response_compression.RemoteGZipMiddleware`
   gzips (level 1) a response for a client that asked for it and is on another machine: a non-loopback peer, a request
   a proxy forwarded (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `Tailscale-User-Login` — `tailscale serve` in front
@@ -1057,11 +1784,22 @@ stamp differs, the older version cannot be committed, or Sleep holds the pages; 
 `{removed, failed, files, committed, left, still_found, stayed}` (`still_found`: files, conversations included, still holding
 what it was to take out: a distinctive value anywhere, any other on a line that speaks of a secret, tied or not; `stayed`: tokens left in other files on purpose, unsure or
 common in the bank). A row in the card's own resolve that could not be done answers 409 and stays.
-**Saves kept for lookup (ruling 62, 2026-11-04).** `GET /sleep/queue` and each row of `GET /sources/overview` carry `kept`:
-the saves indexed with no model read, unread until the person talks about one (`history_index.kind` `saved`,
-`capture-and-sleep.md`, *The lean pass*). `SHAPE` `overview-v17` moves the overview's ETag with the field and the app decodes
-it leniently; `/sleep/queue` has no ETag and is not a Store domain. Neither lists a kept save as waiting, and
-`GET /sleep/episodes?processed=false` no longer lists one a run has not retired yet. The hook's `reason` gains `saved`.
+**`POST /agent-label-pages/archive` (G264):** the one-time sweep `scripts/agent_label_pages.py --apply` calls: `{plan, keep?}`,
+`plan` the dry run's stamp over the ids it would archive, `keep` page ids to spare. Archives the pages Sleep made from an
+agent's own label (`agent_label_sweep`) in one admitted transaction and one Cicada commit; 409 while Sleep holds the pages
+or when the plan moved since the dry run. Answers counts only: `{archived, kept}`.
+**The older saves not read yet (ruling 62, 2026-11-04; the meaning of `kept` changed by ruling 80, 2026-11-24).** `GET /sleep/queue`
+and each row of `GET /sources/overview` carry `kept` and **`keptPerNight`** (additive; the fields keep their names for every
+other client): `kept` is the number of saves in the older pile (`history_index.save_state == "pile"`, a post of a saved list
+too, never a record another service keeps) — Sleep reads about `keptPerNight` of them a night, newest first, and one first when
+the person talks about it (`saved_words.pile_line`; `keptPerNight` is `history_index.SAVES_PER_DAY`, the one constant). It
+used to count saves "kept for lookup" and read by no model. A save waiting for tonight is an ordinary row of the queue and of
+`GET /sleep/episodes?processed=false`, not counted in `kept`. `GET /sleep/kept` lists exactly those (same predicate). A row of
+a saved list on `GET /sources/channels/{id}/items` carries `depth`: `read`, `kept` (not read yet), `empty` (nothing to read
+yet: a title and a link), `record` (another service's record, kept and never read), `asked` or `watched`; `kept` used to mean
+"indexed, no model reads it" (no `SHAPE` was renamed). On `GET /sources/streams` a saved list's `depth` is `read`; `index`
+(the wire's word, kept) is a stream Cicada keeps and never reads because the person did not save it (watch history, follows,
+connections, owned repositories, tabs open on another device). The hook's `reason` gains `saved`.
 
 **`GET /contributors` folds only new commits (speed, 2026-11-06).** `git_service.get_contributors` keeps the per-author
 aggregate and the HEAD it was folded at, per bank, in the process; a new HEAD costs `git log <old>..HEAD` (when the old
@@ -1073,3 +1811,189 @@ page (~2 s at 4,400 links on a 9,000-page memory) and was an `async def` doing t
 waited behind it (2.6 s measured). The build runs in `run_in_threadpool` and the built list is kept per `(bank, sort)`
 under the ETag it was built for (the one a 304 already trusts), for five minutes at most because relevance decays with
 the day. Warm `?sort=relevance` 1,938 → 128 ms; a page read during a rebuild waits ≤ 565 ms, not 2.6 s.
+
+**Nothing that scales with the bank runs on the event loop in a handler (G238, 2026-11-24).** An ETag walks the folders its
+keys name (a listing and a stat of every file, the inbox parsed): 70 to 140 ms at 6,600 pages, 3,500 conversations and
+700 inbox files on an idle Mac, and the stack sample of a starved backend sat in exactly that `scandir` loop. An `async def`
+handler asks `await sync_service.etag_for_async(...)` (a worker thread, the request's context with it) and a helper that
+already is a function goes through `run_in_threadpool`; `test_etag_off_loop.py` fails on a bare `sync_service.etag_for(`
+in a coroutine. `GET /sleep/episodes` and `/sleep/kept` read their rows in a function on a thread (a body per row, 200 ms at
+3,500), `GET /state` its `inputs_version`, `GET /skills` its noticed pages and `GET /sync/transport` the tailnet probe (a
+`tailscale` subprocess, 2 s bound). Found by running a scratch backend on a synthetic memory of that size with a heartbeat on
+the loop and a thread sampling its stack whenever the heartbeat was 50 ms late. Left on the loop then: the fork of `git remote
+get-url` under `GET /contributors` (about 70 ms, scales with the process, not the bank); gone since 2026-12-06, below.
+
+**The app's polls do no blocking work on the loop, and a poll that finds nothing changed costs almost nothing (event_loop,
+2026-12-06).** The Mac app polls about twenty routes every few seconds while it is open. On a copy of the owner's bank and
+home (12,000 conversations, 6,600 pages), polled the way the app polls it with its stream open, the loop lost 17 s a
+minute: 178 stalls over 100 ms in three minutes, the worst 532 ms, `/healthz` p99 394 ms, with almost every poll a 304.
+Four causes. (1) Every poll stat-walked whole folders in worker threads, under the interpreter lock, for folders that had
+not moved, and the loop waited for the lock: a **read request** (GET, HEAD, OPTIONS: `local_writes.CountWrites` sets
+`bank_index.READS_MAY_REUSE`) now answers a folder's listing from its last walk while the bank's watcher has reported no
+change since that walk began, this process wrote nothing since, no Sleep run is under way and the walk is younger than
+`bank_watch.FALLBACK_S`: the stream tick's own rule (`sync_ticker.reusable_listings`), for every read. With no watcher
+(the app closed, `CICADA_SYNC_WATCH=off`) every read walks, as before. (2) The Sleep debt re-walked every waiting
+conversation's times on each `/status`, `/sleep/status` and stream tick: `sleep_debt` keeps the walk while the parsed
+episode list is the same object (`bank_index.shared_files`) and works out only the hours anew. (3) `asyncio.create_subprocess_exec`
+forks on the loop's own thread, 12 to 40 ms at a gigabyte: `git_service._run_git` spawns its reads in a worker thread.
+(4) The consumption folds, the contributors fold, `git_head` and a dozen small settings files were read on the loop: in
+worker threads now, and the connections' prefs file is read again only when its stamp moves. After: no stall over 100 ms,
+the worst 31 ms, `/healthz` p99 64 ms; an unchanged poll costs 2 to 10 ms (`/sleep/status` was 516, `/inbox` 96,
+`/status` 97). **`test_polled_routes_off_loop.py`** runs every polled route on a synthetic bank and fails on a file opened,
+a folder listed, a process started or a sleep on the loop's thread; a route the app starts polling joins its `POLLED`.
+Not caught there: CPU on the loop with no I/O, such as FastAPI's validation and encoding of a big response (pydantic-core,
+tens of ms for the 2 to 6 MB bodies, paid only on a 200). Still slow and left: a cold first call after a restart (each
+route's first read parses its folders) and the warm-ups in the first half minute, which starve the loop for up to 0.7 s.
+
+**What that left: big encodes, a restart's full collections, the Sleep figures (loop_rest, 2026-12-07).** Measured the
+same way (a scratch backend over a copy of the owner's bank and home, restarted with its caches warm, every polled route
+fetched once and then the app's polling for two minutes, `/healthz` probed every 250 ms). Three causes. (1) FastAPI
+validates and encodes an `async def` route's value on the loop's thread: 66 ms for the 17 MB `/graph`, 13 for the
+5.8 MB `/sources`, 9 for the 3.3 MB `/inbox`. pydantic-core encodes without the interpreter lock, so `off_loop.install`
+hands FastAPI's own `serialize_response` to a thread of its own when the value holds more than `BIG_NODES` items: the
+same function with the same arguments, so the bytes, headers and ETags are the same (`test_off_loop.py` compares them);
+on the loop's thread it now costs 0.1 to 0.4 ms, and a `/graph` 200 on the scratch server holds the loop at most 19 to
+24 ms (was 60 to 63; its first after a restart 226 → 32). The remote gzip of a body over 256 KB is made there too. (2)
+The 100 to 350 ms stalls after a restart were not the loop's work: they were full garbage collections (31 in the first
+minute and a half, each 50 to 180 ms with the lock held, each freeing nothing) while the caches filled, plus several
+threads parsing at once while the loop waited its turn for the lock. `gc_tuning.spread_full_collections` waits for 1,000
+younger collections between two full ones instead of 10 (a full collection forced after two and a half minutes found 9
+objects to free, so nothing piles up), and `off_loop.share_the_lock` makes a thread hand the lock over every 1 ms, not 5. (3) `/status` reads the last Sleep's date from `get_sleep_history(limit=50)`, which counted
+every one of the 50 runs' pages (`sleep_consolidated.figures`), classifying any commit not yet remembered on the loop's
+thread: after a night's Sleep, or with that cache empty, the first `/status` held the loop for seconds (51 s of stalls
+over 50 ms in a restart's first 75 s, the worst 1.7 s). `/status` now asks for `entries_only`, and `classify_commit`
+parses, classifies and reads its cache in worker threads (`git cat-file` spawned from one too). **Before → after
+(three runs before, one each after):** after a restart's first second, the worst stall 150 to 330 ms → 56 ms, stalls
+over 100 ms 11 to 15 → 0, stalls over 50 ms in the first 75 s 22 to 29 (2.9 to 3.5 s of them) → 4 (0.45 s); with the
+commit cache empty the worst 1.7 s → 60 ms and the first `/status` 30 s (timed out) → 0.3 s; the first calls' total
+12 to 15 s → 10 s; under the polling the worst loop lag 22 to 162 ms → 11 ms, `/healthz` p99 16 ms either way.
+**Left:** the lifespan's own start-up before the first answer (up to 0.5 s of the loop, nothing to answer yet), and
+stalls of 50 to 60 ms while the warm-ups parse beside the first calls.
+
+**A restart starts from what the last run parsed (2026-12-04, `header_snapshot`).** Every read model starts from
+`bank_index`'s cache of each file's header, and that cache lived in memory only: after a restart the first `/projects`,
+`/graph`, `/state` and `/inbox` waited while about 21,000 headers were parsed again (17 s of CPU on the owner's memory, 25
+to 55 s to the first answers with the warm-ups beside them). The cache is now written every two minutes while it changes,
+and at shutdown, to `$CICADA_HOME/cache/headers/<hash of the bank's path>.pickle` (0700 folder, 0600 file, outside every
+bank and git), and a cold folder takes a header from it **only when the file's `(mtime_ns, size)` is the one recorded**,
+the same stamp rule the cache itself keeps. Other per-file caches ride in the same file through `keep()`:
+`project_timeline`'s turn times, `sensitive_hold`'s per-conversation offsets (a kind and two numbers, never a value),
+`source_spans`' held offsets for the conversations the inbox cites (keyed on the conversation's body hash; offsets
+only), and `graph_builder`'s page reads (a page's summary line and its facts' fields: the same kind of bank data as the
+headers, 2026-12-04); each checks its stamp or hash on use. The shutdown save is forced, since these fill after the
+headers settle. No conversation text is kept: the inbox's cut excerpts stay in memory. Every part carries a hash of the source files that computed it, so an upgrade that changes
+the parser or a finder drops what the older code made. The unpickler takes builtins and `datetime` types only; a
+missing, refused or old snapshot is a cold start, never an error; deleting a bank deletes its snapshot. Off under pytest
+unless `CICADA_HEADER_SNAPSHOT` is set. Measured on a synthetic 8,800-file bank, the four first reads after a restart all
+at once: `/inbox` 9.1 s → 1.8 s, `/projects` 18.1 → 2.9 s, `/state` 16.2 → 5.9 s, `/graph` 18.4 → 6.2 s
+(`api/tests/test_header_snapshot.py`).
+
+**A stuck backend says where (2026-11-25).** On the first night's Sleep after a week of merges the event loop spun at 100%
+CPU for thirteen minutes: connections were accepted and never answered, the log was silent, and a native sample showed
+only the interpreter's own frames (a generator feeding a list, long substring searches), which names no code. Nothing may
+attach a debugger to a person's backend, so the process answers a signal itself: `kill -USR1 <pid>` writes every thread's
+Python stack (file, line and function names, never a value) to `backend.err.log` and changes nothing else; it works while
+the loop is blocked, because `faulthandler` writes from the handler in C (`stack_dump`, installed at start). That night's
+cause was not found before the restart: the next time, send the signal first.
+**Amended 2026-12-04: the signal's dump reads the stacks under the interpreter lock.** `faulthandler`'s all-threads dump
+walks other threads' frames from a C handler without the lock, which Python documents as unsafe: the third of three
+dumps sent to the live backend while about twenty worker threads were busy ended in a segmentation fault, mid-line of
+the dump. The signal now runs a Python handler on the main thread that reads `sys._current_frames()` and writes with
+`os.write`: a loop spinning in Python answers at once, a main thread inside one long C call answers when it returns.
+`faulthandler` stays for a real crash only. `test_stack_dump.py` sends forty dumps to sixteen churning threads.
+**A stuck loop ends itself (2026-12-04, `loop_watchdog`).** The same day the live backend listened for 47 minutes and
+answered nothing, one thread at 95 % CPU and no log line, and launchd saw a running process, so nothing restarted it.
+A thread outside the loop now asks it every 5 s to run one callback. A loop that does not run it within
+`CICADA_LOOP_WATCHDOG_S` seconds (default 90, `0` off; off under pytest unless set), nor a fresh one within 10 s more,
+is stuck. The thread then writes the stacks the signal would (under the interpreter lock), writes
+`CICADA_HOME/backend-restart.json` (`at`, `silent_s`: never a path or a bank's word), takes each bank's git writer lock
+for up to 20 s in all so a commit in flight finishes, and exits with code 75. launchd's `KeepAlive` and the unit's
+`Restart=always` start it again. The second ask is for sleep: a timed wait can end the moment the Mac wakes. A C call
+that holds the interpreter lock for the whole stall stops the thread too. The app reads the mark (`app.md`, "A backend that ended itself").
+`test_loop_watchdog.py` runs a real process whose loop blocks.
+
+**`POST /sources/site-change` (G221, owner 2026-11-25)** — the same body as the two routes below, for a click that
+changed a site's save control when nothing on the page said which way. The record decides (`site_saves.on_list`): a
+post held as on the person's list is marked as `site-unsave` marks it, any other is stored as `site-save` stores it.
+Answers `{direction: saved|unsaved, save, unsave}` with that route's own body in the matching field; 422 and 409 are
+theirs. A guess from what Cicada holds, never from the page; the app teaches itself nothing from it.
+
+**`POST /sources/site-words` (G221, ruling 77e, 2026-11-26)** — a save click on a post its page names by no link
+(LinkedIn's feed). Body `{site, words}`: `site` a key of `site_later.SITES`, `words` what the post's block showed, one
+run of text a line (never the person's words). A save Cicada holds whose own first words are among them is that post,
+and the call answers as `site-change` does for its link. Any other post **is a save at once** (amended 2026-11-30):
+stored as `site-save` stores one, under a placeholder address on the site's own host (`?cicada-later=<key>`, never a
+post's address; `site_saves.target` takes it), with the scrubbed, capped words as the post's, unread so the night's
+Sleep takes it; the answer is `{direction: saved, save}` with that address as `save.url`, and `POST` and
+`PUT /sources/saved-why` take it like any saved link's. Outside every bank only a pointer is kept
+(`$CICADA_HOME/site_later.json`, 0600: the words, 30 days at most, 40 per memory), and the list is asked for at the
+agent's next chance. When `cicada_record_saved_list` shows a post whose words the held block contains, the save is
+given that link in place before the rows are written (`later_saves.give_link`: the index row under the link's own
+key with the placeholder as its alias, the episode's and the page's address), in the read's own commit, so the row is
+a post already in memory; a post already kept by its link is left as a second save, never merged. The same words sent
+again are the same post and the record decides the direction (`site-change` by the placeholder address). **While
+Sleep holds the pages** nothing is written: the reply's `save` has an empty `episodeId`, `saved-why` keeps the answer
+beside the pointer, the same words sent again take the save back, and `land_held_saves` writes the save with its
+answers when the pages are free (retried every five minutes, and run at the backend's start); a list read that comes
+first attaches the answers to the row it wrote. A placeholder address is never a page for an agent to read
+(`reading_hosts.classify`). 422 for another site or fewer than 40 letters; 409 in a demo bank, or for a save already
+in the bank sent again while Sleep holds the pages. No model reads any of it, and nothing is fetched.
+
+**`POST /sources/site-save` and `POST /sources/site-unsave` (G221, ruling 77, 2026-11-23)** — a save the person made
+inside a site, noticed by the app from the control they clicked (`app.md`, "A save inside a site"). Body
+`{site, url, text?, folders?, removeFolders?}`: `site` is `x`, `instagram`, `tiktok`, `reddit` (and any other key of
+`saved_lists.PLATFORMS` with a list label), `github` or `youtube` (a video, by `watch_history.watch_url`'s one link,
+under `youtube-playlist` — the row `cicada_record_youtube_list` writes; its list label is the first of `folders`, the
+playlist the person chose, else Watch later); `url` the post's own link in any spelling; `text` the post's
+own words as its page showed them (a preview, scrubbed, never the person's words). `site_saves.target` decides the
+row: the site's own origin and list label with `saved_lists.canonical`'s link and aliases — the row
+`cicada_record_saved_list` and the site's connector write for the same post, never a second (one Instagram post is
+one row by `/p/`, `/reel/` or `/tv/`); a starred repository is a saved link under `github-starred`, which the GitHub
+connector's next sync makes the repository's page in place. Nothing is fetched and no model runs; like every save
+from a platform's list Sleep reads it (ruling 80), and `POST /sources/saved-why` against the returned `url` adds the
+person's own words to it. Answers `{status: created|duplicate, url, title, origin, episodeId,
+mediaEntityId, addedAt, folders, reason}`. **Unsave** takes the same body and removes nothing: the save's episode
+gains `left_site_at`, served as one more `leftBrowser` entry named for the site and as `unsavedAt`, cleared when the
+post is saved again; `{status: marked|unchanged|unknown, url}`. **Ruling 87 (2026-11-30):** a save no model has read
+is withdrawn by the same write (`processed_by: unsaved`, `unsaved_from: waiting|pile`: out of the queue and the pile,
+never read, nothing deleted) and put back where it waited when saved again; one already read keeps what it taught.
+`unsavedAt` (ISO instant, null while kept; shape `unsaved-1`) is one field for every source, on `/sources` rows and
+`/episodes/{id}/text`; an unsaved row's `relevance` is half a kept save's. The same mark is
+written by a re-read of the site's list (`unsaved_lists`: a whole read, or the top of a list ordered newest saved
+first for a save whose click was seen; more than one read may take is a held end, settled by the next full read, G262), by the bookmark sync (gone from every browser) and by the stars sync. Both: 422 for an unknown site or a link that is not a post of it;
+409 in a demo bank or while Sleep holds the pages; committed alone as the person (`user/site_save`,
+`user/site_unsave`). Tests: `api/tests/test_site_save.py`.
+
+**Folders of a save (G221, 2026-11-23).** `POST /sources/site-save` also takes `folders` (the site's own folder names the
+post is filed in, joined to the save's folders on that one episode) and `removeFolders`, and answers `folders` (the post's
+folders under that site now) and `reason` (`own`, `folder` or null: a client need not ask again for either); a post saved
+before is a `duplicate` that is filed, never a second row. `GET /sources/save-folders?site=x` lists a site's folders —
+`{site, origin, saves, unfiled, folders: [{name, saves, indexOnly, reason}]}`, `indexOnly` being what a reason would make
+readable. `POST` and `PUT /sources/save-folder-reason` `{site, folder, reasons, text, dryRun, confirm}` give a folder ONE
+reason or change it (the earlier words stay under `reason.before`) and answer `{origin, folder, reason, changed, applied,
+needsConfirm, counts: {saves, makesReadable, alreadyReadable, noLongerReadable}}`; `DELETE ?site=&folder=` clears it (404
+for none). 422 for an empty or unknown reason or a site with no saves, 409 in a demo bank or while Sleep holds the pages;
+committed alone as the person. `GET /sources` items gain `saveFolders` and `folderWhy` (the shape version `save-folders-1`).
+Design in `storage.md`.
+
+## Reminders (G272, ruling 108)
+
+- `GET /reminders` — open reminders and those closed in the last 7 days, each with `alerts` (open, timed, held by
+  Cicada, not held back as an agent's words): the phone app schedules a local notification for each `alerts` row,
+  so no push server runs. `noticed` beside it: each project's next dated milestone within 14 days, from
+  `_state.md`, shown quietly and never scheduled (decision 2). ETag over the item files, `_state.md`, the shape,
+  the zone's name and today's local date; the phone keeps it (its client mapping).
+- `POST /reminders/{id}/done` · `/drop` · `/later {due}` — the person's taps, `Cicada-Author: user`, trigger
+  `user/companion_app`, one commit each; 409 while Sleep writes. A repeating reminder marked done moves to its next
+  time. `done` takes an optional `{at}` (when it was really done; a `taken` schedule counts the next from it).
+- Each row also carries its schedule (2026-12-15): `everyMinutes`, `until`, `count`, `doneCount`, `anchor`,
+  `endsOnDone`, `lastDoneAt`, and `upcoming`: the next occurrences within 48 h (at most 8) for an `alerts` row, so the
+  phone schedules a course ahead and it keeps alerting while the Mac sleeps. A row past its schedule's end has no
+  `due` and never alerts. The shape stamp is `g272-3`.
+- `later` beside the list (slice c): this week's few saves to come back to (`id`, `title`, `url`, `day`, `folder`,
+  `kind` watch | read), shown quietly and never scheduled. `POST /reminders/later/{save_id}/done|skip|drop` is the
+  person's tap, on the paired phone's allowlist too; the save is never touched.
+- The remote scope **`reminders`** (G135 table, off by default) reaches `cicada_reminders` alone (`mcp.md`).
+- A paired phone's capture-only token reaches `GET /reminders` and the three taps by id (`auth.CAPTURE_ROUTES`,
+  `CAPTURE_ROUTE_PATTERNS`), nothing else of it.
+

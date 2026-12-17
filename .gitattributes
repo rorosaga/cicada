@@ -1,0 +1,5 @@
+# G187: every text file checks out with LF on Windows too, so a file's bytes (a hashed word list, a fixture an
+# evidence span points into) do not differ by machine. Binary files are found by git and left alone.
+* text=auto eol=lf
+# Stored with CRLF; its bytes stay as they are.
+app/assets/logo-set/rss.svg -text

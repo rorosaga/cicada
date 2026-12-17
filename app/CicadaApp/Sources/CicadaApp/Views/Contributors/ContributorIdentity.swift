@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// How a `Cicada-Author` is *named and marked* in the contributors list —
 /// pure, view-free and tested, so the three places a contributor is rendered

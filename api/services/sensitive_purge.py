@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 from loguru import logger
 
+from api.services import private_store
 from api.services import claims, episode_scrub, markdown_parser, sensitive_text
 
 #: Never a value's home: git, the conversations (each its own row), `.awake` (dropped with its row) and binaries.
@@ -57,13 +58,14 @@ def _cites(entry: dict, tied: tuple[str, ...]) -> bool:
 
 
 def _walk(value, marks: dict[str, str], *, key=None, speaks: bool = False, tied: tuple[str, ...] = ()):
-    """``(value, changes)`` through a loaded structure. Keys and ids stay. A list item that was nothing but the value goes
+    """``(value, changes)`` through a loaded structure. Keys and ids stay. A field whose name says it is a secret
+    (``password: <word>``) speaks of one, as its line would. A list item that was nothing but the value goes
     (an alias of ``[removed: password]`` names nothing); a scalar field keeps its mark. A claim citing the conversation
     (``tied``) with the value as its whole object is about that value, whatever its predicate calls it."""
     if isinstance(value, str):
         if episode_scrub._is_key_field(key):
             return value, 0
-        return sensitive_text.take_out(value, marks, speaks=speaks)
+        return sensitive_text.take_out(value, marks, speaks=speaks or sensitive_text.key_names_a_secret(key))
     if isinstance(value, dict):
         obj = value.get("object")
         here = (speaks or any(isinstance(v, str) and sensitive_text.speaks_of_a_secret(v) for v in value.values())
@@ -226,7 +228,7 @@ def clean_file(path: Path, marks: dict[str, str], *, tied_ids: tuple[str, ...] |
     """Take ``marks``' values out of one file, atomically. Raises when the file cannot be written, so a removal can stop
     while the value is still findable. An unreadable or unparsable file is left, never damaged."""
     try:
-        text = path.read_text(encoding="utf-8")
+        text = private_store.read_text(path)
     except (OSError, UnicodeDecodeError):
         return False
     new = _new_text(path, text, marks, tied_ids)
@@ -261,9 +263,9 @@ def residue(memory_path: Path, values, tied_ids: tuple[str, ...] = ()) -> int:
         return 0
     marks = {**{v: "x" for v in free}, **guarded}
     found = 0
-    for path in (*bank_files(Path(memory_path)), *sorted((Path(memory_path) / "episodes").glob("*.md"))):
+    for path in (*bank_files(Path(memory_path)), *private_store.paths(private_store.folder(Path(memory_path)), "*.md")):
         try:
-            text = path.read_text(encoding="utf-8")
+            text = private_store.read_text(path)
         except (OSError, UnicodeDecodeError):
             continue
         if (any(sensitive_text.holds(text, v) for v in free)

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G141 PJ-5, v2 (owner 2026-10-19; DESIGN_RULES §9, §10) — the Projects page: a list page in progressive columns
 /// (§5.3). STATE 0 is Current — the projects in motion as calm two-line rows, sub-projects indented under them, then
@@ -71,7 +72,7 @@ struct ProjectsPage: View {
         let lines = entries.compactMap(\.line)
         let counts = ProjectsModel.counts(rows, today: today)
         let openId = columns.openId
-        ProgressiveColumns(hasDetail: openId != nil, hasTrailing: provenance.isPresented || trailing != nil,
+        ProgressiveColumns(panel: "projects", hasDetail: openId != nil, hasTrailing: provenance.isPresented || trailing != nil,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
             EyebrowRow(eyebrow: cache.list.map { ProjectsModel.eyebrow(partial: $0.partial) } ?? Copy.Projects.page,
                        horizontalPadding: openId == nil && !provenance.isPresented ? plan.gutter : CicadaTheme.spacingXL) {

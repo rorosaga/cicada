@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import CicadaUI
 
 /// Design taste (2026-10-14) — the looks' in-memory cache, `BacklogCache`'s twin: every look and the ones opened,
 /// revalidated with the server's ETag when a page that shows looks appears, a write lands, or a sync event moves

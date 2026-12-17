@@ -21,6 +21,7 @@ from api.services import (agentic_write, bank_index, chat_live, claim_pipeline, 
                           entity_resolver, episode_scrub, inbox_generator, inbox_service, markdown_parser, pending_store,
                           people_directory, phone_numbers, role_people, whatsapp_source)
 from api.services.claims import Claim, Evidence, parse_claims
+from api.tests._modes import has_mode
 
 SPEC = whatsapp_source.SPEC
 CHAT = chat_live.hash_id("15550000002@s.whatsapp.net")
@@ -120,7 +121,7 @@ def test_the_hash_needs_the_vaults_key(home, tmp_path, monkeypatch):
 def test_the_vault_is_private_and_outside_the_bank(bank, on):
     tok(bank, A)
     path = people_directory.path(bank.name, phone_numbers.VAULT_FILE)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert has_mode(path, 0o600)
     assert not str(path).startswith(str(bank))
     assert phone_numbers.reveal(bank.name, phone_numbers.mint_many(bank.name, [A]).values()) == {
         phone_numbers.mint_many(bank.name, [A])[A]: A}
@@ -1262,7 +1263,7 @@ def test_item_8_the_trash_keeps_the_vault_beside_the_bank_and_a_restored_bank_fi
     trashed.parent.mkdir(parents=True)
     phone_numbers.park_for_trash("alpha", trashed)
     parked = trashed.with_name(f"{trashed.name}.numbers.json")
-    assert parked.is_file() and stat.S_IMODE(parked.stat().st_mode) == 0o600
+    assert parked.is_file() and has_mode(parked, 0o600)
     people_directory.forget("alpha")
     assert not people_directory.path("alpha", phone_numbers.VAULT_FILE).exists()
     # restored by hand: the bank's own folder back, its numbers with it, the same key
@@ -1428,7 +1429,7 @@ def test_item_12_the_yes_is_recorded_with_who_and_when_and_private(home):
     record = phone_numbers.set_enabled(True)
     saved = json.loads(phone_numbers._switch_path().read_text())
     assert saved == record and saved["on"] is True and saved["by"] == "api-token" and saved["at"]
-    assert stat.S_IMODE(phone_numbers._switch_path().stat().st_mode) == 0o600
+    assert has_mode(phone_numbers._switch_path(), 0o600)
 
 
 def test_item_12_the_route_turns_it_on_and_a_device_cannot(client, monkeypatch):

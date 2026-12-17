@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 // SNSS bytes written by hand from Chromium's format (`command_storage_backend.cc`,
 // `session_service_commands.cc`, `base/token.cc`) — never read from a real profile.

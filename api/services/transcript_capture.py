@@ -31,8 +31,6 @@ transcript (or, for the last reply, the Stop hook) recorded them.
 
 from __future__ import annotations
 
-import hashlib
-import os
 import re
 import threading
 from dataclasses import dataclass
@@ -42,10 +40,11 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (
-    agent_turns, capture_commit, continuity_sessions, demo_guard, episode_ids, episode_staging, episode_title, evidence, markdown_parser,
-    sensitive_flags, session_stats, telemetry,
+    agent_turns, capture_commit, continuity_sessions, demo_guard, episode_delete, episode_ids, episode_staging, episode_title, evidence,
+    markdown_parser, sensitive_flags, session_stats, telemetry,
 )
 from api.services.transcript_extract import HARNESSES, Conversation, extract
+from api.services import private_store
 
 #: 256 MiB. The largest transcript seen on the author's machine during the
 #: 2026-09-03 schema peek was 85 MB; the cap is a ceiling against a runaway
@@ -73,7 +72,7 @@ _FM_KIND_RE = re.compile(r"^capture_kind:[ \t]*['\"]?([^'\"\r\n]*?)['\"]?[ \t]*$
 def _head_session(fp: Path) -> str | None:
     """The ``session_id`` of a transcript episode, read from its frontmatter's top-level lines (a regex, never a YAML
     parse), or ``None`` when the file is no transcript episode. A lookup confirms a hit with a real parse."""
-    text = fp.read_text(encoding="utf-8", errors="replace")
+    text = private_store.read_text(fp, errors="replace")
     if not text.startswith("---"):
         return None
     end = text.find("\n---", 3)
@@ -100,28 +99,23 @@ class _SessionIndex:
         with self.lock:
             seen: dict[str, tuple[int, int, str | None]] = {}
             try:
-                it = os.scandir(episodes_dir)
+                # In bulk (`folder_list`): a `stat` a file held every capture up for seconds beside a busy thread.
+                listing = private_store.listing(episodes_dir, (".md",))
             except OSError:
                 self.files = {}
                 return
-            with it:
-                for entry in it:
-                    name = entry.name
-                    if not (name.startswith("ep_") and name.endswith(".md")):
-                        continue
-                    try:
-                        st = entry.stat()
-                    except OSError:
-                        continue
-                    old = self.files.get(name)
-                    if old is not None and old[0] == st.st_mtime_ns and old[1] == st.st_size:
-                        seen[name] = old
-                        continue
-                    try:
-                        sid = _head_session(Path(entry.path))
-                    except OSError:
-                        continue
-                    seen[name] = (st.st_mtime_ns, st.st_size, sid)
+            for name, stamp in listing.items():
+                if not name.startswith("ep_"):
+                    continue
+                old = self.files.get(name)
+                if old is not None and old[:2] == stamp:
+                    seen[name] = old
+                    continue
+                try:
+                    sid = _head_session(Path(episodes_dir) / name)
+                except OSError:
+                    continue
+                seen[name] = (*stamp, sid)
             self.files = seen
 
     def candidates(self, session_id: str) -> list[str]:
@@ -155,7 +149,30 @@ def harness_root(harness: str) -> Path:
         return session_stats.transcripts_root()
     if harness == "codex":
         return Path.home() / ".codex" / "sessions"
+    if harness == "antigravity":
+        return Path.home() / ".gemini"
     raise TranscriptRefused("bad_harness")
+
+
+#: Antigravity keeps one data folder per surface under ``~/.gemini`` — the CLI (``agy``), the desktop app and the IDE
+#: (its hook reference, read 2026-11-30) — and each conversation's log in its own ``brain/<conversation id>`` folder.
+ANTIGRAVITY_APPS = ("antigravity-cli", "antigravity", "antigravity-ide")
+#: The compact log and the full one; the CLI's hook names the full one (agy 1.5.18), the docs the compact one.
+ANTIGRAVITY_LOGS = ("transcript_full.jsonl", "transcript.jsonl")
+
+
+def _antigravity_log(root: Path, path: Path, sid: str) -> Path:
+    """R2 for Antigravity: ``<root>/<app>/brain/<sid>/.system_generated/logs/<log>`` exactly, nothing deeper or
+    shallower, the session id the conversation's own folder. The compact log is read as its full sibling when that
+    exists (same folder, same checks): the compact one cuts long steps, and a cut person turn would be stored cut."""
+    parts = path.relative_to(root).parts
+    if (len(parts) != 6 or parts[0] not in ANTIGRAVITY_APPS or parts[1] != "brain" or parts[2] != sid
+            or parts[3:5] != (".system_generated", "logs") or parts[5] not in ANTIGRAVITY_LOGS):
+        raise TranscriptRefused("stem_mismatch")
+    full = path.with_name(ANTIGRAVITY_LOGS[0])
+    if path.name != full.name and full.is_file() and not full.is_symlink():
+        return full
+    return path
 
 
 def validate_transcript_path(harness: str, session_id: str, raw_path: str) -> Path:
@@ -186,6 +203,8 @@ def validate_transcript_path(harness: str, session_id: str, raw_path: str) -> Pa
         raise TranscriptRefused("stem_mismatch")
     if harness == "codex" and sid not in path.name:
         raise TranscriptRefused("stem_mismatch")
+    if harness == "antigravity":
+        path = _antigravity_log(root, path, sid)
     if path.stat().st_size > MAX_TRANSCRIPT_BYTES:
         raise TranscriptRefused("too_large")
     return path
@@ -196,7 +215,13 @@ TAIL_TURNS = 8
 #: G110: the capture metadata this writer owns, kept out of `content_hash` and
 #: always before `turns` (which stays the last key, R-PB4), so the continuity
 #: index reads them from an episode's head.
-META_KEYS = ("last_turn_at", "turn_count", "capture_gap", "capture_flags", "reply_gaps", "tail_turns")
+META_KEYS = ("last_turn_at", "turn_count", "capture_gap", "capture_flags", "reply_gaps", "tail_turns",
+             # G253 (ruling 92, `chat_marks`): who is talking — counts and salted hashes, never words.
+             "prompt_sources", "prompt_marks", "sent_marks",
+             # G118 slice 3: each Cicada tool call and the offset of the person turn that began it — ids, enums, offsets.
+             "agent_calls",
+             # G264: the session's own name (`claude -n`, `/rename`): an agent's label, which Stage 1 never makes a page.
+             "session_name")
 
 
 def capture_meta(conv: Conversation, body: str) -> dict:
@@ -236,7 +261,31 @@ def capture_meta(conv: Conversation, body: str) -> dict:
             entry["at"] = _utc(conv.turns[i].ts)
         tail.append(entry)
     meta["tail_turns"] = tail
+    if conv.prompt_sources:
+        meta["prompt_sources"] = dict(sorted(conv.prompt_sources.items()))
+    if conv.prompt_marks:
+        meta["prompt_marks"] = list(conv.prompt_marks)
+    if conv.sent_marks:
+        meta["sent_marks"] = list(conv.sent_marks)
+    if calls := _calls_meta(conv, offsets):
+        meta["agent_calls"] = calls
+    if conv.session_name:
+        meta["session_name"] = conv.session_name
     return meta
+
+
+def _calls_meta(conv: Conversation, offsets: list[int]) -> list[dict]:
+    """G118 slice 3 (trigger traces): ``[{call, tool, by, at?}]``, oldest first — a Cicada tool call's harness id, the
+    tool, who began the turn it was made in (``transcript_extract.Call.by``) and, when that turn is a person's turn the
+    body keeps, where its line starts. A turn the session cap dropped has no ``at``; the words are never copied."""
+    where = {id(t): offsets[i] for i, t in enumerate(conv.turns)}
+    out = []
+    for c in conv.calls or []:
+        entry = {"call": c.call, "tool": c.tool, "by": c.by}
+        if c.turn is not None and id(c.turn) in where:
+            entry["at"] = where[id(c.turn)]
+        out.append(entry)
+    return out
 
 
 def _apply_meta(fm: dict, meta: dict, continues: str | None, workspace: dict | None = None) -> bool:
@@ -408,6 +457,16 @@ def _place_turns(fm: dict, sidecar: list[dict]) -> None:
         fm["turns"] = sidecar
 
 
+def with_meta(fm: dict, meta: dict) -> dict:
+    """A copy of ``fm`` with ``meta``'s keys set and the turn sidecar kept the last key (R-PB4): for a writer that adds
+    capture metadata to an episode already written (`chat_marks.backfill`)."""
+    out = {k: v for k, v in fm.items() if k != "turns"}
+    out.update(meta)
+    if "turns" in fm:
+        out["turns"] = fm["turns"]
+    return out
+
+
 def _last_offset(conv: Conversation, body: str) -> int | None:
     """Where the body's LAST turn starts — `_body` joins `"{role}: {text}"`
     chunks with `\\n`, so it is the body's length minus that chunk's."""
@@ -489,7 +548,7 @@ def _is_session_episode(fp: Path, session_id: str) -> bool:
     3 s timeout. A session id is a UUID, so "not in the bytes" is an exact
     miss and only the one real candidate pays for a parse."""
     try:
-        if session_id not in fp.read_text(encoding="utf-8", errors="replace"):
+        if session_id not in private_store.read_text(fp, errors="replace"):
             return False
         fm = markdown_parser.parse(fp).frontmatter
     except Exception:  # noqa: BLE001 - one malformed episode must not block capture
@@ -576,6 +635,7 @@ def capture_transcript(
     hook_event: str | None = None,
     workspace=None,
     host: str | None = None,
+    revise_only: bool = False,
 ) -> CaptureResult:
     """Validate (R2), extract, and write or update the session's one episode (R3).
 
@@ -623,6 +683,9 @@ def capture_transcript(
     # what an episode already stores is a stale snapshot (a flush or Stop that
     # stalled while a newer one committed) and must not replace it.
     read_bytes = 0
+    from api.services import chat_marks
+
+    chat_marks._salt()   # G253: this install's salt, made before the extraction that marks who is talking
     with path.open("rb") as fh:
         def lines():
             nonlocal read_bytes
@@ -630,7 +693,7 @@ def capture_transcript(
                 read_bytes += len(raw)
                 yield raw.decode("utf-8", "replace")
         conv = extract(harness, lines(), keep_assistant=keep_assistant,
-                       host=envelope_host(host, memory_path / "episodes", harness, session_id))
+                       host=envelope_host(host, private_store.folder(memory_path), harness, session_id))
     from api.services import workspace_identity
     observed = workspace_identity.parse(cwd, workspace)
     if observed and bank_paths is not None and conv.turns:
@@ -641,7 +704,7 @@ def capture_transcript(
         row = continuity_sessions.get(memory_path, harness, session_id, bank_paths=bank_paths) or {}
         registry_workspace = row.get("workspace_identity") or {}
 
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     # Audit K01/A01: the process lock orders this backend's threads; the episode
     # lock makes find-or-create one step across processes (one episode per
     # session, G104) and fences the update against Sleep's retirement.
@@ -650,7 +713,7 @@ def capture_transcript(
         result = write_session(memory_path, harness=harness, session_id=session_id, conv=conv, existing=existing,
                                cwd=cwd, bank=bank, effort=effort, bank_paths=bank_paths, hook_event=hook_event,
                                registry_workspace=registry_workspace, read_bytes=read_bytes, source_path=path,
-                               extra=host_extra(host))
+                               extra=host_extra(host), revise_only=revise_only)
     saw_host(host, result)
     return result
 
@@ -667,7 +730,7 @@ def stored_host(path: Path | None) -> str | None:
     if path is None:
         return None
     try:
-        with path.open("rb") as fh:
+        with private_store.open_bytes(path) as fh:
             head = fh.read(_HOST_SCAN_BYTES).decode("utf-8", "replace")
     except OSError:
         return None
@@ -770,7 +833,7 @@ def capture_posted(
     if bank_paths is not None:
         row = continuity_sessions.get(memory_path, harness, sid, bank_paths=bank_paths) or {}
         registry_workspace = row.get("workspace_identity") or {}
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with _lock, episode_ids.episode_lock(episodes_dir):
         existing = _find_session_episode(episodes_dir, harness, sid) if conv.turns else None
         result = write_session(memory_path, harness=harness, session_id=sid, conv=conv, existing=existing,
@@ -789,7 +852,7 @@ def _bytes_if(memory_path: Path, path: Path) -> bytes | None:
     if not capture_commit.recording(memory_path):
         return None
     try:
-        return path.read_bytes()
+        return private_store.read_bytes(path)
     except OSError:
         return None
 
@@ -798,7 +861,7 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
                   cwd: str | None, bank: str | None, effort: str | None, bank_paths, hook_event: str | None,
                   registry_workspace, read_bytes: int | None = None, source_path: Path | None = None,
                   extra: dict | None = None, stored=None, source_size: int | None = None,
-                  utc_offset_minutes: int | None = None) -> CaptureResult:
+                  utc_offset_minutes: int | None = None, revise_only: bool = False) -> CaptureResult:
     """Write or update the session's ONE episode from ``conv`` (R3, G104).
 
     The caller holds ``_lock`` and the bank's episode lock and has found
@@ -811,7 +874,7 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
     is the already-parsed ``existing`` when the caller read it. A new episode's id carries the conversation's first
     day in the person's zone (ruling 34, ``episode_ids.id_day``): this machine's, or ``utc_offset_minutes`` when a
     client posted its own; an existing episode keeps its id."""
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     kept = conv.summary["kept"]
     extra = dict(extra or {})
     if not conv.turns:
@@ -820,10 +883,20 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
 
     if existing is not None:
         stored = stored if stored is not None else markdown_parser.parse(existing)
+        # Ruling 97: the person deleted this conversation; what it says next is not kept in it.
+        if episode_delete.is_deleted(stored.frontmatter):
+            _record(harness, session_id, "unchanged", conv, bank, event=hook_event)
+            return CaptureResult("deleted", None, 0, 0, conv.summary)
         # G235: text the person took out stays out, though the transcript still says it.
         sensitive_flags.reapply_conversation(conv, stored.frontmatter)
+    # Ruling 98 (4): a turn naming something the person deleted is masked before it is stored, every recapture again.
+    from api.services import delete_tombstone
+
+    delete_tombstone.mask_turns(conv.turns, memory_path)
     body = _body(conv)
-    content_hash = hashlib.sha256(body.encode()).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(body)
     now = episode_ids.utc_now_iso()
     meta = capture_meta(conv, body)
     continues = _continues(memory_path, harness, session_id, bank_paths)
@@ -868,9 +941,14 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
     if read_bytes is not None and (source_path is not None or source_size is not None) \
             and _superseded(fm, read_bytes, source_path, source_size):
         _record(harness, session_id, "superseded", conv, bank, event=hook_event)
-        logger.info(f"capture: {episode_id} already holds a later read of this {harness} session — kept")
+        logger.info(f"capture: {episode_id} already holds a later read of this {harness} session; kept")
         return CaptureResult("superseded", episode_id, kept["user"], kept["assistant"], conv.summary)
     if fm.get("content_hash") == content_hash:
+        if revise_only:
+            # The one-time recapture (``session_recapture``) writes a changed BODY only: a session already whole is
+            # left byte for byte, its metadata with it.
+            _record(harness, session_id, "unchanged", conv, bank, event=hook_event)
+            return CaptureResult("unchanged", episode_id, kept["user"], kept["assistant"], conv.summary)
         moved = _apply_meta(fm, meta, continues, registry_workspace)
         if any(fm.get(k) != v for k, v in extra.items()):
             fm.update(extra)

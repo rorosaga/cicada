@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import oslock
 from api.models.schemas import (
     Contributor,
     ContributorCommit,
@@ -58,6 +60,7 @@ UNKNOWN_AUTHOR = "unknown"
 # by the same contract as the author trailer: it carries no entity id, so
 # ``_infer_change_type`` / ``_build_description`` never see it.
 SESSION_TRAILER = "Cicada-Session"
+CALL_TRAILER = "Cicada-Call"
 _SESSION_RE = re.compile(rf"^{SESSION_TRAILER}:\s*(.+?)\s*$")
 
 # Engine trailer (G74(a) Task 6). Records WHICH ENGINE drove a Sleep commit —
@@ -77,6 +80,10 @@ _SESSION_RE = re.compile(rf"^{SESSION_TRAILER}:\s*(.+?)\s*$")
 # it. Verified against git 2.50.1: empty string (not an error) when the
 # trailer is absent, one bare value with no key/prefix when present.
 ENGINE_TRAILER = "Cicada-Engine"
+
+# Phone parity slice 4 (2026-12-06): which phone gave an answer, `Cicada-Via: phone <device id>`. Like the others it
+# carries no entity id, so no reader of a commit's manifest sees it; absent for every answer given on the Mac.
+VIA_TRAILER = "Cicada-Via"
 
 # Cap on session trailers in ONE commit. `build_commit_message` does not cap —
 # the call site does (sleep_cycle._collect_session_ids), so a caller that
@@ -160,6 +167,8 @@ def build_commit_message(
     authors: list[str] | None = None,
     sessions: list[str] | None = None,
     engine: str | None = None,
+    via: str | None = None,
+    call: str | None = None,
 ) -> str:
     """Assemble a structured commit message with optional trailers.
 
@@ -195,6 +204,9 @@ def build_commit_message(
     if eng:
         trailers.append(f"{ENGINE_TRAILER}: {eng}")
 
+    if (via or "").strip():
+        trailers.append(f"{VIA_TRAILER}: {via.strip()}")
+
     seen_sessions: set[str] = set()
     for s in sessions or []:
         sid = (s or "").strip()
@@ -202,6 +214,10 @@ def build_commit_message(
             continue
         seen_sessions.add(sid)
         trailers.append(f"{SESSION_TRAILER}: {sid}")
+
+    # G118 slice 3: the agent tool call that made this write (`write_trace`), after its session; absent otherwise.
+    if (call or "").strip():
+        trailers.append(f"{CALL_TRAILER}: {call.strip()}")
 
     if trailers:
         parts.append("\n".join(trailers))
@@ -519,9 +535,25 @@ def _user_avatar_url(handle: str | None) -> str | None:
 # worker thread for the whole add → status → commit sequence: a thread lock, so
 # loop tasks, the threadpool, `asyncio.run` bridges on other threads and sync
 # startup migrations all queue on the same object (R-B4); the whole sequence, so
-# a `status` check and its commit never straddle another writer. The backend is
-# one process (R-B1); across processes git's own index.lock is the guard, and
+# a `status` check and its commit never straddle another writer.
+#
+# Across processes (G266, 2026-12-08): a one-off script committed to the live
+# bank beside the running backend, and only git's index.lock stood between
+# them. The stdio MCP server, the CLI, repair and backfill scripts and bench
+# runs all open banks too. So the outermost hold also takes an `flock` on
+# `<gitdir>/cicada-writer.lock` (WRITER_LOCK): every process that commits
+# through `git_service` meets there, whatever its CICADA_HOME. The kernel drops
+# an flock when its holder dies, so a killed writer never blocks the bank. A
+# bank with no `.git` yet has nothing to commit; its file lock is taken by the
+# first hold after `git init` creates one. Git's own index.lock stays the last
+# guard against a writer outside `git_service` (a terminal's `git commit`), and
 # only its "File exists" refusal is retried (R-B2).
+#
+# **Lock order** (one list, `write_admission` and `page_lock` say the same):
+# write admission, then `page_lock`, then this lock (the thread lock, then the
+# file lock), then `episode_lock`. A thread holding this lock never asks for
+# admission or the page lock for the first time: `held_by_me` is what they
+# check (`lock_order_violation`).
 
 #: Subcommands that write the index, the working tree or a ref. `_run_git`
 #: routes these through the lock; `test_git_write_lock.py`'s lint refuses a
@@ -545,17 +577,210 @@ INDEX_LOCK_BACKOFF_S: tuple[float, ...] = (0.1, 0.25, 0.5, 1.0)
 #: The retry's clock — a seam, so the suite never sleeps.
 _sleep = time.sleep
 
-_WRITE_LOCKS: dict[str, threading.RLock] = {}
+#: The file every process's writer of a bank flocks, inside the bank's git directory: never tracked, never in the
+#: tree, and gone with the history it guards. Not a name git itself uses for a lockfile.
+WRITER_LOCK = "cicada-writer.lock"
+#: A writer that has waited this long for another process says so once, naming the holder's pid.
+WRITER_WAIT_LOG_S = 10.0
+
+
+def _git_dir(key: str) -> str | None:
+    """The bank's git directory: ``.git`` itself, or the one a worktree's ``.git`` file names; ``None`` for a bank
+    with no git yet (or one whose ``.git`` cannot be read)."""
+    dot = os.path.join(key, ".git")
+    if os.path.isdir(dot):
+        return dot
+    try:
+        with open(dot, encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    target = os.path.join(key, line[len("gitdir:"):].strip())
+    return target if os.path.isdir(target) else None
+
+
+#: What a bank's repo is told on Windows, once per process, the first time this process holds its writer lock.
+#: Git for Windows ships with ``core.autocrlf=true``: a checkout, a reset or a stash pop would rewrite every page with
+#: CRLF line ends, and a span minted on the LF bytes would no longer point at its words. ``core.longpaths`` lets git
+#: itself pass 260 characters.
+BANK_REPO_ON_WINDOWS = (("core.autocrlf", "false"), ("core.longpaths", "true"))
+_BANK_REPO_TOLD: set[str] = set()
+
+
+def keep_bank_bytes(gitdir: str, *, windows: bool | None = None) -> bool:
+    """On Windows, write :data:`BANK_REPO_ON_WINDOWS` into the bank's own git config (the repo's, never the
+    person's global one: their other repos keep their own choice). Under the writer lock, so before any commit or
+    checkout this process makes. True when it wrote. A failure is logged and tried again on the next hold."""
+    if not (oslock.WINDOWS if windows is None else windows) or gitdir in _BANK_REPO_TOLD:
+        return False
+    try:
+        for name, value in BANK_REPO_ON_WINDOWS:
+            subprocess.run(["git", f"--git-dir={gitdir}", "config", name, value], check=True, capture_output=True,
+                           timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning(f"git: could not set the bank's line-end settings ({type(exc).__name__})")
+        return False
+    _BANK_REPO_TOLD.add(gitdir)
+    return True
+
+
+def _flock(fd: int, deadline: float | None, key: str) -> bool:
+    """``LOCK_EX`` on ``fd`` by ``deadline`` (monotonic; ``None`` waits for ever). Polls rather than blocks so a long
+    wait can say who holds it, and a timed acquire keeps its timeout."""
+    delay, began, said = 0.002, time.monotonic(), False
+    while True:
+        try:
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
+            return True
+        except BlockingIOError:
+            pass
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            return False
+        if not said and now - began >= WRITER_WAIT_LOG_S:
+            said = True
+            try:
+                holder = oslock.pread(fd, 32, 0).decode("ascii", "replace").strip() or "unknown"
+            except OSError:
+                holder = "unknown"
+            logger.warning(f"git writer lock: waiting {now - began:.0f}s for another process (pid {holder}) "
+                           f"to finish its commit to {os.path.basename(key)}")
+        wait = delay if deadline is None else min(delay, max(0.0, deadline - now))
+        time.sleep(wait)
+        delay = min(delay * 2, 0.05)
+
+
+_HELD_BY_THREAD = threading.local()
+
+
+class BankWriteLock:
+    """One bank's git writer lock: re-entrant within a thread, exclusive across threads (an ``RLock``) and across
+    processes (an ``flock`` on :data:`WRITER_LOCK`, taken by the outermost hold). Used like an ``RLock``: ``with``,
+    ``acquire(blocking, timeout)``, ``release()``."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+        self._rlock = threading.RLock()
+        self._depth = 0          # touched only by the thread holding _rlock
+        self._fd: int | None = None
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if not blocking:
+            deadline: float | None = time.monotonic()
+            got = self._rlock.acquire(False)
+        else:
+            timeout = -1 if timeout is None or timeout < 0 else timeout
+            deadline = None if timeout < 0 else time.monotonic() + timeout
+            got = self._rlock.acquire(True, timeout)
+        if not got:
+            return False
+        try:
+            if self._fd is None and not self._take_file(deadline):
+                self._rlock.release()
+                return False
+        except BaseException:
+            self._rlock.release()
+            raise
+        self._depth += 1
+        _held_keys().add(self.key)
+        return True
+
+    def _take_file(self, deadline: float | None) -> bool:
+        """The cross-process half, once per outermost hold — or on a later re-entrant hold once ``git init`` made the
+        git directory. True when held, or when there is no git directory to hold one in."""
+        gitdir = _git_dir(self.key)
+        if gitdir is None:
+            return True
+        fd = os.open(os.path.join(gitdir, WRITER_LOCK), os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            if not _flock(fd, deadline, self.key):
+                os.close(fd)
+                return False
+            try:   # who holds it, for a waiter's log line only
+                os.ftruncate(fd, 0)
+                oslock.pwrite(fd, str(os.getpid()).encode(), 0)
+            except OSError:
+                pass
+        except BaseException:
+            os.close(fd)
+            raise
+        self._fd = fd
+        keep_bank_bytes(gitdir)
+        return True
+
+    def release(self) -> None:
+        if not self._rlock._is_owned():   # noqa: SLF001 — the RLock's own refusal, before any count moves
+            raise RuntimeError("cannot release un-acquired lock")
+        self._depth -= 1
+        if self._depth == 0:
+            _held_keys().discard(self.key)
+            fd, self._fd = self._fd, None
+            if fd is not None:
+                try:
+                    oslock.flock(fd, oslock.LOCK_UN)   # explicit: a forked child sharing the descriptor must not keep it
+                finally:
+                    os.close(fd)
+        self._rlock.release()
+
+    def _is_owned(self) -> bool:
+        return self._rlock._is_owned()   # noqa: SLF001
+
+    def __enter__(self) -> "BankWriteLock":
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
+def _held_keys() -> set[str]:
+    keys = getattr(_HELD_BY_THREAD, "keys", None)
+    if keys is None:
+        keys = _HELD_BY_THREAD.keys = set()
+    return keys
+
+
+_WRITE_LOCKS: dict[str, BankWriteLock] = {}
 _WRITE_LOCKS_GUARD = threading.Lock()
 
 
-def write_lock(memory_path) -> threading.RLock:
-    """The one lock every git writer of this bank holds (R-B1). Keyed by the
-    resolved path, so `bank`, `bank/` and a symlink to it are one bank.
-    Re-entrant: a caller already holding it may call `commit_paths_sync`."""
+def write_lock(memory_path) -> BankWriteLock:
+    """The one lock every git writer of this bank holds, in every process (R-B1, G266). Keyed by the resolved path, so
+    `bank`, `bank/` and a symlink to it are one bank. Re-entrant: a caller already holding it may call
+    `commit_paths_sync`."""
     key = os.path.realpath(os.fspath(memory_path))
     with _WRITE_LOCKS_GUARD:
-        return _WRITE_LOCKS.setdefault(key, threading.RLock())
+        lock = _WRITE_LOCKS.get(key)
+        if lock is None:
+            lock = _WRITE_LOCKS[key] = BankWriteLock(key)
+        return lock
+
+
+def held_by_me(memory_path) -> bool:
+    """Does THIS thread hold the bank's git writer lock?"""
+    return os.path.realpath(os.fspath(memory_path)) in _held_keys()
+
+
+#: Raise on a lock-order violation instead of logging it (the suite sets it; production logs once and carries on, as
+#: it did before the lock reached across processes).
+STRICT_LOCK_ORDER = False
+_ORDER_SAID: set[str] = set()
+
+
+def lock_order_violation(memory_path, wanted: str) -> None:
+    """Called by write admission and the page lock before a FIRST hold: this thread holding the bank's git writer
+    lock while it asks for one of them is the order reversed, a deadlock once another process holds that lock and
+    waits for this one."""
+    if not held_by_me(memory_path):
+        return
+    text = f"lock order: {wanted} asked for while holding the bank's git writer lock"
+    if STRICT_LOCK_ORDER:
+        raise RuntimeError(text)
+    if wanted not in _ORDER_SAID:
+        _ORDER_SAID.add(wanted)
+        logger.warning(text)
 
 
 def _index_lock_busy(stderr: str) -> bool:
@@ -567,6 +792,100 @@ def _index_lock_busy(stderr: str) -> bool:
 def _spawn(memory_path: Path, args: tuple[str, ...]) -> subprocess.CompletedProcess:
     """The one place a mutating git command starts (a test seam)."""
     return subprocess.run(["git", *args], cwd=str(memory_path), capture_output=True)
+
+
+# --- Commands too big for an argv (G85, G181) ------------------------------------------------------------------------
+# A Sleep commit's message carries one manifest line per file (about 90 bytes each) and a path-scoped commit also names
+# every path, so a run that touches ~1,500 pages has a message past Linux's per-argument limit (MAX_ARG_STRLEN, 128 KiB
+# — `execve` answers E2BIG for ONE string longer than that) and one that touches ~10,000 pages passes macOS's whole
+# argv + environment limit (1 MiB; Linux's is about 2 MiB). The bounds below are what `_spawn` is ever handed; they sit
+# under both limits with room for the environment, and a command inside them is spawned exactly as it always was.
+# Windows starts a program with ONE command line of at most 32,767 characters (WinError 206 past it), the environment
+# apart; a UTF-8 byte count is never below its UTF-16 length, so the bounds there are byte counts under it (G187).
+#: The longest one argument `_spawn` may be handed (Linux: 131,072; this leaves a quarter of it free).
+ARG_BYTES_MAX = 28_000 if os.name == "nt" else 96 * 1024
+#: The longest whole argv (each string's bytes + its NUL + its pointer): a quarter of macOS's 1 MiB, which the
+#: environment shares.
+ARGV_BYTES_MAX = 30_000 if os.name == "nt" else 256 * 1024
+#: Subcommands whose trailing ``-- <paths>`` git can read from a file instead (``--pathspec-from-file``, git 2.25):
+#: the same single command, so the same atomicity — a refusal half-way leaves the index as the argv form would.
+_PATHSPEC_FILE_COMMANDS = frozenset({"add", "commit", "reset", "restore", "rm", "checkout"})
+#: Read-only listings whose output for a set of paths is the concatenation of its output for any split of them.
+_CHUNKED_READS = frozenset({"ls-files", "ls-tree", "status"})
+#: A listing whose chunks may name one entry twice (overlapping pathspecs) — git names each entry once.
+_DEDUPED_READS = frozenset({"ls-files", "ls-tree"})
+
+
+def _argv_bytes(args) -> int:
+    return sum(len(os.fsencode(a)) + 1 + 8 for a in ("git", *args))
+
+
+def _oversized(args) -> bool:
+    return (any(len(a) > ARG_BYTES_MAX // 4 and len(os.fsencode(a)) > ARG_BYTES_MAX for a in args)
+            or _argv_bytes(args) > ARGV_BYTES_MAX)
+
+
+def _describe(args) -> str:
+    """The command as an error names it: a message or a path list is never repeated whole."""
+    return " ".join(a if len(a) <= 2000 else f"{a[:200]}…[{len(a)} characters]" for a in args)
+
+
+@contextlib.contextmanager
+def _fitted(args: tuple[str, ...]):
+    """``args`` as an equivalent command no longer than the bounds, or ``None`` when git has no such form.
+
+    The message goes in a file (``commit -F``, ``commit-tree -F``; the same bytes `-m` would carry, ending in the
+    newline `-m` adds — a commit object is identical either way) and the trailing paths in a NUL-separated file
+    (``--pathspec-from-file`` with ``--pathspec-file-nul``, so no path is ever quoted or split). The files live in a
+    private folder outside the bank, removed on the way out."""
+    sub = args[0] if args else ""
+    head, paths = list(args), None
+    if "--" in head and sub in _PATHSPEC_FILE_COMMANDS:
+        cut = head.index("--")
+        head, paths = head[:cut], head[cut + 1:]
+    msg_at = head.index("-m") if sub in ("commit", "commit-tree") and "-m" in head[:-1] else -1
+    if msg_at < 0 and paths is None:
+        yield None
+        return
+    folder = tempfile.mkdtemp(prefix="cicada-git-")
+    try:
+        if msg_at >= 0:
+            body = os.fsencode(head[msg_at + 1])
+            note = Path(folder) / "message"
+            note.write_bytes(body if body.endswith(b"\n") else body + b"\n")
+            head[msg_at:msg_at + 2] = ["-F", str(note)]
+        if paths is not None:
+            listing = Path(folder) / "paths"
+            listing.write_bytes(b"".join(os.fsencode(p) + b"\0" for p in paths))
+            head += [f"--pathspec-from-file={listing}", "--pathspec-file-nul"]
+        yield None if _oversized(head) else tuple(head)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _git_chunked(memory_path: Path, args: tuple[str, ...]) -> str | None:
+    """A read listing too many paths for one argv, run as several and joined; ``None`` when it cannot be split."""
+    if args[0] not in _CHUNKED_READS or "--" not in args:
+        return None
+    cut = args.index("--")
+    head, paths = args[:cut + 1], args[cut + 1:]
+    room = ARGV_BYTES_MAX - _argv_bytes(head)
+    chunks: list[list[str]] = [[]]
+    used = 0
+    for p in paths:
+        size = len(os.fsencode(p)) + 1 + 8
+        if chunks[-1] and used + size > room:
+            chunks.append([])
+            used = 0
+        chunks[-1].append(p)
+        used += size
+    if any(_oversized((*head, *c)) for c in chunks):
+        return None   # one path alone is past the bound: nothing to split
+    out = "".join(_git_sync(memory_path, *head, *c) for c in chunks)
+    if args[0] in _DEDUPED_READS:
+        sep = "\0" if "-z" in args else "\n"
+        out = sep.join(dict.fromkeys(out.split(sep)))
+    return out
 
 
 #: G132 phase 3b (review of #569): the commits this context made, in order, while a caller asked to know them
@@ -608,20 +927,28 @@ def _git_sync(memory_path: Path, *args: str) -> str:
 
         if replica_guard.blocks():
             raise _replica_refusal()
+    if _oversized(args):
+        # A message or a path list past the bounds (above): the same command through files, or a read in pieces.
+        joined = _git_chunked(memory_path, args)
+        if joined is not None:
+            return joined
+        with _fitted(args) as short:
+            if short is not None:
+                return _git_sync(memory_path, *short)
     for delay in (*INDEX_LOCK_BACKOFF_S, None):
         try:
             proc = _spawn(memory_path, args)
         except OSError as exc:
-            raise GitError(f"git {' '.join(args)} failed: {exc}") from exc
+            raise GitError(f"git {_describe(args)} failed: {exc}") from exc
         if proc.returncode == 0:
             _note_commit(memory_path, args)
             return proc.stdout.decode(errors="replace")
         stderr = proc.stderr.decode(errors="replace")
         if delay is None or not _index_lock_busy(stderr):
-            raise GitError(f"git {' '.join(args)} failed: {stderr}")
-        logger.info(f"git {args[0]}: another git process holds this bank's index — retrying in {delay}s")
+            raise GitError(f"git {_describe(args)} failed: {stderr}")
+        logger.info(f"git {args[0]}: another git process holds this bank's index, retrying in {delay}s")
         _sleep(delay)
-    raise GitError(f"git {' '.join(args)} failed")  # unreachable: the last try has no delay
+    raise GitError(f"git {_describe(args)} failed")  # unreachable: the last try has no delay
 
 
 def run_git_write_sync(memory_path, *args: str) -> str:
@@ -757,6 +1084,23 @@ def _with_ledgers(memory_path: Path, paths: list[str]) -> list[str]:
     return list(dict.fromkeys([*paths, *present, *(w for w in absent if w in known)]))
 
 
+def _report_to_settle(memory_path: Path, paths: list[str]) -> None:
+    """A commit inside a Sleep settle says which paths it is about to stage (`settle_guard.reported`): they are what the
+    settle wrote, and what a failed commit puts back. Nothing else happens outside a settle."""
+    from api.services import settle_guard
+
+    if settle_guard.active() is not None:
+        settle_guard.reported(memory_path, paths)
+
+
+def _landed_to_settle() -> None:
+    """The commit inside a Sleep settle ran to its end (`settle_guard.landed`): the settle is a fact from here on."""
+    from api.services import settle_guard
+
+    if settle_guard.active() is not None:
+        settle_guard.landed()
+
+
 def commit_paths_sync(memory_path, message: str, paths) -> None:
     """Stage and commit ONLY ``paths`` (memory-relative), never ``git add -A``,
     under the bank's write lock (R-B1, R-B4).
@@ -771,17 +1115,58 @@ def commit_paths_sync(memory_path, message: str, paths) -> None:
     memory_path = Path(memory_path)
     with write_lock(memory_path):
         paths = _with_ledgers(memory_path, paths)
+        _report_to_settle(memory_path, paths)
         _git_sync(memory_path, "add", "--", *paths)
         if not _git_sync(memory_path, "status", "--porcelain", "--", *paths).strip():
             return  # Nothing to commit
         _git_sync(memory_path, "commit", "-m", message, "--", *paths)
+        _landed_to_settle()
+
+
+SYNC_STATE_REL = "sync_state.json"
+
+
+def commit_sync_state_apart_sync(memory_path) -> bool:
+    """Commit ``sync_state.json`` ALONE, authored ``cicada``, when it is dirty (G183). ``True`` when a commit landed.
+
+    Every source sync stamps the file (``sync_state.record_*``) and none commits it, so it stayed dirty until the next
+    ``git add -A`` writer swept it into its own commit under that writer's author: 164 of the live bank's 207 commits
+    that touch it are Sleep batches, 42 are Notes syncs. A bookkeeping stamp no one chose is committed apart, like
+    ``_state.md``. Never raises: a bank with no git of its own, or a refused commit, leaves it for the next try."""
+    memory_path = Path(memory_path)
+    if not (memory_path / SYNC_STATE_REL).exists():
+        return False
+    try:
+        with write_lock(memory_path):
+            if not _git_sync(memory_path, "status", "--porcelain", "--", SYNC_STATE_REL).strip():
+                return False
+            message = build_commit_message(
+                f"Sync state {date.today().isoformat()}",
+                [f"{SYNC_STATE_REL}: updated (trigger: sync/state)"],
+                authors=["cicada"],
+            )
+            _git_sync(memory_path, "add", "--", SYNC_STATE_REL)
+            _git_sync(memory_path, "commit", "-m", message, "--", SYNC_STATE_REL)
+            return True
+    except Exception as exc:  # noqa: BLE001 — bookkeeping never fails the writer that called it
+        logger.warning(f"sync_state commit failed: {type(exc).__name__}")
+        return False
+
+
+async def commit_sync_state_apart(memory_path) -> bool:
+    """:func:`commit_sync_state_apart_sync` in a worker thread, for the sync routes that just stamped the file."""
+    return await asyncio.to_thread(commit_sync_state_apart_sync, memory_path)
 
 
 def commit_changes_sync(memory_path, message: str) -> str | None:
     """Stage all changes and commit under the bank's write lock. The new commit
-    hash, or ``None`` when there was nothing to commit."""
+    hash, or ``None`` when there was nothing to commit.
+
+    ``sync_state.json`` goes first, alone and under its true author, so the sweep below never stamps this writer's
+    name on a source sync's stamp (the G85 smear on a different file)."""
     memory_path = Path(memory_path)
     with write_lock(memory_path):
+        commit_sync_state_apart_sync(memory_path)
         _git_sync(memory_path, "add", "-A")
         if not _git_sync(memory_path, "status", "--porcelain").strip():
             return None  # Nothing to commit
@@ -797,12 +1182,16 @@ def _git_env_sync(memory_path: Path, env: dict, *args: str) -> str:
 
     if replica_guard.blocks():
         raise _replica_refusal()
+    if _oversized(args):
+        with _fitted(args) as short:   # `commit-tree -m <a Sleep-sized message>` becomes `-F <file>`
+            if short is not None:
+                return _git_env_sync(memory_path, env, *short)
     try:
         proc = subprocess.run(["git", *args], cwd=str(memory_path), capture_output=True, env=env)
     except OSError as exc:
-        raise GitError(f"git {' '.join(args)} failed: {exc}") from exc
+        raise GitError(f"git {_describe(args)} failed: {exc}") from exc
     if proc.returncode != 0:
-        raise GitError(f"git {' '.join(args)} failed: {proc.stderr.decode(errors='replace')}")
+        raise GitError(f"git {_describe(args)} failed: {proc.stderr.decode(errors='replace')}")
     return proc.stdout.decode(errors="replace")
 
 
@@ -902,8 +1291,9 @@ def _blobs_at(memory_path: Path, rev: str, paths: list[str]) -> dict[str, bytes]
     return got
 
 
-def _write_atomically(path: Path, data: bytes) -> None:
-    """The page rule: a temp file beside it, then ``os.replace`` — a reader sees the old file or the new one."""
+def _write_atomically(path: Path, data: bytes, *, mode: int | None = None) -> None:
+    """The page rule: a temp file beside it, then ``os.replace`` — a reader sees the old file or the new one. ``mode``
+    (permission bits) is the file's own when the caller is putting a file back as it was; ``None`` leaves the default."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.cicada-apply")
     try:
@@ -911,9 +1301,17 @@ def _write_atomically(path: Path, data: bytes) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
+        if mode is not None:
+            os.chmod(tmp, mode)
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+#: A second home's history a bring-in kept (G132, ruling 109, `bring_in_apply.MERGED_REF`): it rides in the pack that
+#: carries the bring-in's closing commit (and in every first copy), so a copy, and the next home after a move, holds it.
+#: A glob that matches nothing in a bundle fetches nothing.
+MERGED_REFSPEC = "+refs/cicada/merged/*:refs/cicada/merged/*"
 
 
 def fast_forward_sync(memory_path, bundle: Path, *, expect: str | None = None, rewrite: bool = False) -> dict:
@@ -929,7 +1327,7 @@ def fast_forward_sync(memory_path, bundle: Path, *, expect: str | None = None, r
     with write_lock(memory_path):
         finish_interrupted_apply_sync(memory_path)   # a cut-short apply is finished first, never read as dirty
         _git_sync(memory_path, "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle),
-                  f"+HEAD:{HOME_REF}")
+                  f"+HEAD:{HOME_REF}", MERGED_REFSPEC)
         new = _git_sync(memory_path, "rev-parse", "--verify", "-q", f"{HOME_REF}^{{commit}}").strip()
         if expect and new != expect:
             raise GitError("the bundle's head is not the one the home named")
@@ -1063,9 +1461,12 @@ def bootstrap_from_bundle_sync(target: Path, bundle: Path) -> str:
         raise GitError("the copy's folder already exists")
     target.parent.mkdir(parents=True, exist_ok=True)
     _git_sync(target.parent, "init", "-q", "-b", "main", target.name)
+    from api.services import private_folder
+
+    private_folder.close(target)   # G276: before the home's history is written into it
     try:
         with write_lock(target):
-            _git_sync(target, "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle), f"+HEAD:{HOME_REF}")
+            _git_sync(target, "fetch", "-q", "--no-tags", "--no-write-fetch-head", str(bundle), f"+HEAD:{HOME_REF}", MERGED_REFSPEC)
             head = _git_sync(target, "rev-parse", "--verify", "-q", f"{HOME_REF}^{{commit}}").strip()
             _git_sync(target, "reset", "-q", "--hard", head)
     except BaseException:
@@ -1105,6 +1506,7 @@ def commit_touched_sync(memory_path, message: str, paths, *, before: dict[str, b
         return
     with write_lock(memory_path):
         paths = _with_ledgers(memory_path, paths)
+        _report_to_settle(memory_path, paths)
         missing = [p for p in paths if not (memory_path / p).exists()]
         known = set()
         if missing:
@@ -1146,6 +1548,7 @@ def commit_touched_sync(memory_path, message: str, paths, *, before: dict[str, b
         if not _git_sync(memory_path, "status", "--porcelain", "--", *stage).strip():
             return
         _git_sync(memory_path, "commit", "-m", message, "--", *stage)
+        _landed_to_settle()
 
 
 #: What a resolution can rewrite: pages, its own item, and the bank's root files (`_merge_rejected.yaml`, the
@@ -1243,13 +1646,18 @@ async def _run_git(memory_path: Path, *args: str) -> str:
         # R-B1: a write through the async helper (`inbox_service`'s `git mv` /
         # `git rm`) queues on the same lock as every commit.
         return await asyncio.to_thread(run_git_write_sync, memory_path, *args)
+    # A read runs in a worker thread, spawn included (event_loop, 2026-12-06): `asyncio.create_subprocess_exec` forks
+    # on the loop's own thread, 12-40 ms for a backend of a gigabyte, and the app's polls start several git reads a
+    # second, each one holding every other request for its fork.
+    return await asyncio.to_thread(_run_git_read, memory_path, args)
+
+
+def _run_git_read(memory_path: Path, args: tuple[str, ...]) -> str:
     try:
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            *args,
+        proc = subprocess.run(
+            ["git", *args],
             cwd=str(memory_path),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+            capture_output=True,
             # R-B3: `git status` otherwise takes the index lock to refresh its
             # stat cache — the very lock a Cicada writer then finds held.
             env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
@@ -1258,12 +1666,11 @@ async def _run_git(memory_path: Path, *args: str) -> str:
         # cwd missing (e.g. a bank/memory dir not yet scaffolded) -> treat like
         # "no git history" rather than crashing the caller.
         raise GitError(f"git {' '.join(args)} failed: {exc}") from exc
-    stdout, stderr = await proc.communicate()
     if proc.returncode != 0:
-        raise GitError(f"git {' '.join(args)} failed: {stderr.decode(errors='replace')}")
+        raise GitError(f"git {' '.join(args)} failed: {proc.stderr.decode(errors='replace')}")
     # ``errors="replace"`` so a non-UTF-8 entity file (porcelain blame embeds the
     # raw file bytes) degrades gracefully instead of raising a 500.
-    return stdout.decode(errors="replace")
+    return proc.stdout.decode(errors="replace")
 
 
 async def get_entity_history(
@@ -1323,6 +1730,7 @@ async def entity_history(
         records += await _older_survivors(memory_path, entity_file, entity_path, records)
 
     entries: list[EntityHistoryEntry] = []
+    join = None     # G118 slice 3: one trace join per request, built on the first commit that names a call
     for record in records:
         parts = record.split("\x1f", 3)
         if len(parts) < 4:
@@ -1349,6 +1757,15 @@ async def entity_history(
         sessions = _parse_entity_sessions(body, entity_id)
 
         author_kind, author_provider = author_identity(author)
+        # G118 slice 3: an agent write's commit names its tool call (`Cicada-Call:`) beside its one session; the join
+        # turns the pair into the person's turn that asked for it (`write_trace`). No trailer, no trace.
+        trace = None
+        if call := _parse_call(body):
+            if join is None:
+                from api.services import turn_authorship
+
+                join = turn_authorship.TurnAuthorship(memory_path)
+            trace = join.trace(_parse_sessions(body), call)
         entries.append(EntityHistoryEntry(
             date=date,
             change_type=change_type,
@@ -1361,9 +1778,21 @@ async def entity_history(
             sessions=sessions,
             trigger=(trigger := _parse_entity_trigger(body, entity_id)),
             via=history_via(trigger),
+            trace=trace,
         ))
 
     return entries, truncated
+
+
+_CALL_RE = re.compile(rf"^{CALL_TRAILER}:\s*([A-Za-z0-9_-]{{8,80}})\s*$")
+
+
+def _parse_call(body: str) -> str | None:
+    """G118 slice 3: the ``Cicada-Call:`` trailer of an agent write's commit, else None."""
+    for line in body.splitlines():
+        if m := _CALL_RE.match(line.strip()):
+            return m.group(1)
+    return None
 
 
 #: Owner page, 2026-10-14: ``git blame`` over a page rewritten by hundreds of Sleep commits diffs every multi-MB
@@ -1491,7 +1920,7 @@ def _build_description(subject: str, body: str, entity_id: str) -> str:
     # Look for entity-specific line in body
     for line in body.splitlines():
         if entity_id in line.lower():
-            return f"{line.strip()} — {reason}" if reason else line.strip()
+            return f"{line.strip()}: {reason}" if reason else line.strip()
     return subject
 
 
@@ -1586,7 +2015,7 @@ def _parse_unified_diff(
 
 
 async def get_entity_commit_diff(
-    entity_id: str, commit_hash: str, memory_path: Path
+    entity_id: str, commit_hash: str, memory_path: Path, since: str | None = None
 ) -> EntityDiff:
     """Per-commit diff for one entity file (backlog A1, context lines in G69).
 
@@ -1625,6 +2054,8 @@ async def get_entity_commit_diff(
         return EntityDiff(added="", removed="", truncated=False)
 
     entity_file = f"entities/{entity_id}.md"
+    if since is not None:
+        return await _entity_span_diff(entity_file, since, commit_hash, memory_path)
     try:
         out = await _run_git(
             memory_path,
@@ -1650,6 +2081,42 @@ async def get_entity_commit_diff(
         lines=lines,
         lines_truncated=lines_truncated,
     )
+
+
+#: git's empty tree: the base of a span whose first commit is the root (no ``^`` to diff from).
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+async def _entity_span_diff(entity_file: str, since: str, until: str, memory_path: Path) -> EntityDiff:
+    """One page's change across a span of commits (owner 2026-11-23, Past reads' "what changed"): ``since``'s first
+    parent to ``until``, so a page a run changed in several batches reads as one before → after. ``since`` is
+    validated like ``commit_hash``; a root ``since`` diffs from the empty tree. A span may include another writer's
+    commit to the same page in between — Sleep holds the write window per batch, so that is rare, and the diff is
+    still the page's real before → after. Empty (never an error) when git cannot answer."""
+    if not _COMMIT_HASH_RE.match(since):
+        return EntityDiff(added="", removed="", truncated=False)
+    try:
+        base = (await _run_git(memory_path, "rev-parse", "--verify", "--quiet", "--end-of-options",
+                               f"{since}^1")).strip()
+    except GitError:
+        base = ""
+    try:
+        out = await _run_git(
+            memory_path,
+            "diff",
+            "--no-color",
+            f"--unified={DIFF_CONTEXT_LINES}",
+            "--end-of-options",
+            base or _EMPTY_TREE,
+            until,
+            "--",
+            entity_file,
+        )
+    except GitError:
+        return EntityDiff(added="", removed="", truncated=False)
+    lines, added, removed, truncated, lines_truncated = _parse_unified_diff(out)
+    return EntityDiff(added="\n".join(added), removed="\n".join(removed), truncated=truncated, lines=lines,
+                      lines_truncated=lines_truncated)
 
 
 #: bank path -> (the HEAD folded, the per-author aggregate at it): `get_contributors` folds only new commits.
@@ -1718,10 +2185,28 @@ async def get_contributors(
             )
         except GitError:
             return []
-        # author -> aggregation state; a copy of the kept one, so two requests folding the same range never double count
-        agg = {a: {"commits": st["commits"], "files": set(st["files"]), "entities": set(st["entities"]),
-                   "last": st["last"]} for a, st in (held[1].items() if base and held else ())}
+        # The fold (a copy of the kept state, then every new commit's files) runs in a worker thread: the whole history
+        # is tens of thousands of paths, and on the loop it held every other request (event_loop, 2026-12-06).
+        agg = await asyncio.to_thread(_fold_contributors, out, held[1] if base and held else None, sep, rec)
 
+    _CONTRIBUTOR_AGG[key] = (head, agg)
+
+    # Resolve the user-avatar handle once (explicit setting wins; else origin
+    # remote), and only pay the git remote lookup if there's actually a `user`
+    # contributor to show an avatar for.
+    user_handle = (github_user or "").strip() or None
+    if user_handle is None and USER_AUTHOR in agg:
+        user_handle = await _origin_github_handle(memory_path)
+    user_avatar = _user_avatar_url(user_handle)
+
+    return await asyncio.to_thread(_contributor_rows, agg, user_avatar)
+
+
+def _fold_contributors(out: str, kept: dict | None, sep: str, rec: str) -> dict[str, dict]:
+    """``author -> {commits, files, entities, last}``: ``kept`` (copied, so two requests folding the same range never
+    double count) plus every commit record in ``out``."""
+    agg = {a: {"commits": st["commits"], "files": set(st["files"]), "entities": set(st["entities"]),
+               "last": st["last"]} for a, st in (kept or {}).items()}
     for record in out.split(rec):
         if not record.strip():
             continue
@@ -1747,17 +2232,10 @@ async def get_contributors(
                     state["entities"].add(f)
             if date > state["last"]:
                 state["last"] = date
+    return agg
 
-    _CONTRIBUTOR_AGG[key] = (head, agg)
 
-    # Resolve the user-avatar handle once (explicit setting wins; else origin
-    # remote), and only pay the git remote lookup if there's actually a `user`
-    # contributor to show an avatar for.
-    user_handle = (github_user or "").strip() or None
-    if user_handle is None and USER_AUTHOR in agg:
-        user_handle = await _origin_github_handle(memory_path)
-    user_avatar = _user_avatar_url(user_handle)
-
+def _contributor_rows(agg: dict[str, dict], user_avatar: str | None) -> list[Contributor]:
     contributors = []
     for author, s in agg.items():
         kind = _classify_author_kind(author)
@@ -1856,6 +2334,28 @@ async def get_contributor_commits(
     return commits
 
 
+#: (name, bank) -> ((git head, extra), value): a `git log` walk of the whole history, kept until the head moves. The
+#: `/consumption/*` and `/contributors/*` reads each ran one per request (their ETag already follows the head, but only
+#: spares the client). One entry per name and bank, so it never grows; process-local and disposable.
+_head_memo: dict[tuple[str, str], tuple[tuple[str, str], object]] = {}
+
+
+async def head_memo(name: str, memory_path: Path, build, *, extra: str = ""):
+    """``await build()``, kept while the bank's git head and ``extra`` stand. A bank with no readable head, and a ``None`` (a failed walk), is never
+    cached. The value is shared between callers: they read it, never change it."""
+    from api.services import sync_service
+
+    head = await asyncio.to_thread(sync_service.git_head, memory_path)   # a file read: off the loop
+    slot = (name, str(memory_path))
+    hit = _head_memo.get(slot)
+    if head and hit is not None and hit[0] == (head, extra):
+        return hit[1]
+    value = await build()
+    if head and value is not None:
+        _head_memo[slot] = ((head, extra), value)
+    return value
+
+
 async def top_written_entities(memory_path: Path, *, limit: int = 10) -> tuple[list[dict], int]:
     """Entity pages ranked by how many commits touched them (G124 R13).
 
@@ -1867,6 +2367,15 @@ async def top_written_entities(memory_path: Path, *, limit: int = 10) -> tuple[l
     """
     if not (memory_path / ".git").exists():
         return [], 0
+    # Counted once per head for every limit; each call slices its own top rows.
+    counted = await head_memo("top_written", memory_path, lambda: _count_written(memory_path))
+    if counted is None:
+        return [], 0
+    rows, scanned = counted
+    return rows[: max(1, int(limit or 10))], scanned
+
+
+async def _count_written(memory_path: Path) -> tuple[list[dict], int] | None:
     rec = "\x1e"
     try:
         out = await _run_git(
@@ -1874,7 +2383,7 @@ async def top_written_entities(memory_path: Path, *, limit: int = 10) -> tuple[l
             f"--format={rec}%ad", "--date=short", "--name-only",
         )
     except GitError:
-        return [], 0
+        return None
     counts: dict[str, int] = {}
     last: dict[str, str] = {}
     scanned = 0
@@ -1896,7 +2405,7 @@ async def top_written_entities(memory_path: Path, *, limit: int = 10) -> tuple[l
     # count show the page that was written most recently first, then by id.
     rows.sort(key=lambda r: (r["last_written"], r["entity_id"]), reverse=True)
     rows.sort(key=lambda r: -r["commits"])
-    return rows[: max(1, int(limit or 10))], scanned
+    return rows, scanned
 
 
 _MANIFEST_LINE_RE = re.compile(r"^(?P<path>[^:\s][^:]*?):\s+(?P<action>\w+)\s*\((?P<rest>.*)\)\s*$")
@@ -1987,7 +2496,8 @@ def _entry_from(commit_hash: str, date: str, subject: str, body: str) -> SleepHi
 _history_cache: dict[tuple[str, str, int], list[SleepHistoryEntry]] = {}
 
 
-async def get_sleep_history(memory_path: Path, limit: int = 15) -> list[SleepHistoryEntry]:
+async def get_sleep_history(memory_path: Path, limit: int = 15, *,
+                            entries_only: bool = False) -> list[SleepHistoryEntry]:
     """The last ``limit`` consolidations, newest first (G125 R4).
 
     One ``git log -n <limit>`` filtered by git's own ``--grep`` (the two
@@ -2009,11 +2519,16 @@ async def get_sleep_history(memory_path: Path, limit: int = 15) -> list[SleepHis
     ``date.fromisoformat`` rejects a datetime string (measured, CPython
     3.12.11 — unsliced, this endpoint and ``get_sleep_cycle_detail`` both 500
     the moment the format changes).
+
+    ``entries_only`` (loop_rest, 2026-12-07): the commits' own fields (hash, date, subject, body's counts) without the
+    ledger's durations and usage or the pages' figures, for a caller that reads only those (``/status``'s last
+    Sleep). The figures classify every run's commits: after each night's Sleep, the polled ``/status`` paid for 50
+    entries' worth to read one date. Everything after the ``git log`` runs in worker threads either way.
     """
     from api.services import cycle_usage, sleep_history, sync_service, telemetry
 
     limit = max(1, int(limit))
-    key = (str(memory_path), sync_service.git_head(memory_path), limit)
+    key = (str(memory_path), await asyncio.to_thread(sync_service.git_head, memory_path), limit)
     cached = _history_cache.get(key)
     if cached is None:
         sep, rec = "\x1f", "\x1e"
@@ -2046,6 +2561,8 @@ async def get_sleep_history(memory_path: Path, limit: int = 15) -> list[SleepHis
         _history_cache[key] = entries
         cached = entries
     out = [e.model_copy() for e in cached]
+    if entries_only:
+        return out
     # Bound the telemetry join the same way the git side is bounded: only
     # scan months that could possibly contain one of THESE entries' commits,
     # never the whole machine-global ledger (the exact class of cost this
@@ -2056,9 +2573,18 @@ async def get_sleep_history(memory_path: Path, limit: int = 15) -> list[SleepHis
         # A day early: a cycle that ran across midnight UTC has calls on the
         # day before its commit. One ledger read serves both joins.
         oldest = min(date.fromisoformat(e.date[:10]) for e in out) - timedelta(days=1)
-        events = telemetry.read_events(start=oldest)
-        sleep_history.attach_durations(out, events)
-        cycle_usage.attach_usage(out, events, memory_path=memory_path)
+        run_commits: dict[str, list[str]] = {}
+
+        def _join() -> None:   # the ledger's read and both joins, in a worker thread (loop_rest, 2026-12-07)
+            events = telemetry.read_events(start=oldest)
+            sleep_history.attach_durations(out, events)
+            cycle_usage.attach_usage(out, events, memory_path=memory_path, run_commits=run_commits)
+
+        await asyncio.to_thread(_join)
+        # Owner 2026-11-24: the card's page counts are the opened card's (real changes, never file lines).
+        from api.services import sleep_consolidated
+
+        await sleep_consolidated.apply_figures(memory_path, out, run_commits)
     return out
 
 
@@ -2091,7 +2617,11 @@ async def get_sleep_cycle_detail(memory_path: Path, commit: str) -> SleepCycleDe
     )
     events = telemetry.read_events(start=date.fromisoformat(detail.date[:10]) - timedelta(days=1))
     sleep_history.attach_durations([detail], events)
-    cycle_usage.attach_usage([detail], events, detail=True, memory_path=memory_path)
+    run_commits: dict[str, list[str]] = {}
+    cycle_usage.attach_usage([detail], events, detail=True, memory_path=memory_path, run_commits=run_commits)
+    from api.services import sleep_consolidated
+
+    await sleep_consolidated.apply_figures(memory_path, [detail], run_commits)
     return detail
 
 
@@ -2208,12 +2738,17 @@ def commit_resolution_sync(
     # Sleep's settle (ruling 29) is Sleep's: the model that judged it, or `cicada` for an engine-free rule.
     authors = list(actor.authors) if actor is not None else ["user", *([relayed_by] if relayed_by else [])]
     message = build_commit_message(subject, body_lines, authors=authors, sessions=sessions,
-                                   engine=actor.engine if actor is not None else None)
+                                   engine=actor.engine if actor is not None else None, via=inbox_actor.via_trailer())
     touched = [line.split(": ", 1)[0].strip() for line in body_lines if ": " in line]
     touched += list(paths or [])
     if actor is not None:
         touched += list(actor.extra_paths)
         inbox_actor.write_record(actor)
+        if actor.defer is not None:
+            # A Sleep pass's settle rides in the pass's one commit (`inbox_tend.batch`, G113 2026-12-07).
+            actor.defer(body_lines, touched, authors)
+            actor.committed = True
+            return
     commit_touched_sync(memory_path, message, touched, before=before,
                         kept_subject=f"Uncommitted edit kept apart {date_str}", kept_trigger="inbox/kept-apart")
     if actor is not None:

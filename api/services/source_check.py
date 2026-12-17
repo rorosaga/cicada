@@ -170,7 +170,7 @@ def _target(source: dict, matched: bool) -> Target:
     else:
         rungs = (RUNG_AGENT_LOCAL,)
     return Target(ref=ref, kind=kind, access=access, added_by=_added_by(source), predicate_matched=matched,
-                  accepted=bool(source.get("accepted")), rungs=rungs, own_session_only=refused,
+                  accepted=fact_sources.taken(source), rungs=rungs, own_session_only=refused,
                   verified=bool(source.get("verified")), entity=str(source.get("entity") or "").strip() or None)
 
 
@@ -193,7 +193,7 @@ def targets_for(sources, predicate: str | None, *, person_only: bool,
         return tuple(_target(s, True) for s in matched[:MAX_TARGETS])
     usable = [s for s in fact_sources.as_sources(sources) if not s.get("only_me")]
     if person_only:
-        usable = [s for s in usable if _added_by(s) == fact_sources.USER or s.get("accepted")]
+        usable = [s for s in usable if _added_by(s) == fact_sources.USER or fact_sources.taken(s)]
     first_url = next((s for s in usable if str(s.get("kind") or "") == fact_sources.KIND_URL), None)
     return (_target(first_url, False),) if first_url is not None else ()
 

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G230 — repositories on the graph: the wire's shapes, the Sources panel's decisions and model, the repository card's
 /// words. No network: the model runs on `Deps`, every date is passed in with its locale.

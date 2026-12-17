@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DG14 … R-DG16 — the entity column's header and tabs, pure, plus one fit test.
 final class EntityHeaderTests: XCTestCase {

@@ -1,10 +1,9 @@
 import contextvars
 import datetime
-import errno
 import os
 import pickle
 import re
-import secrets
+import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -12,6 +11,8 @@ from pathlib import Path
 from typing import Iterator
 
 import yaml
+
+from api.services import private_store
 
 # The fences `write` emits: `---` alone on the first line, then `---` alone on a
 # later line. L final review (finding 2): the old `content.split("---", 2)` cut
@@ -96,6 +97,7 @@ def write_yaml(filepath: Path, data) -> None:
     path = Path(filepath)
     with _yaml_files_lock:
         _yaml_files.pop(str(path), None)
+        _yaml_written.pop(str(path), None)
     stamp = _replace(path, text.encode("utf-8"))
     # What was written is what a parse of it returns (the safe dumper writes only plain YAML types, and quotes a
     # string that would read back as another type), so the next :func:`load_yaml_file` is a copy, not a parse. The
@@ -106,6 +108,43 @@ def write_yaml(filepath: Path, data) -> None:
         return
     with _yaml_files_lock:
         _yaml_files[str(path)] = (stamp, snapshot)
+        _yaml_written[str(path)] = stamp
+
+
+#: path -> the stamp :func:`write_yaml` left: the file holds exactly the dump of what it was given, while it stays.
+_yaml_written: dict[str, tuple[int, int, int]] = {}
+
+
+def write_yaml_if_changed(filepath: Path, data) -> bool:
+    """:func:`write_yaml`, unless the file already holds exactly these bytes: :func:`write_yaml` itself wrote it (its
+    stamp unchanged since) from data the same as ``data`` in every key, order and type. Returns whether it wrote. A
+    file any other writer made is rewritten, so the bytes are always the dump of ``data`` (speed 2026-12-06: Stage 5.7
+    re-dumped a 36k-row ``graph_edges.yaml``, ~2 s, on batches that changed none of its rows)."""
+    path = Path(filepath)
+    try:
+        stamp = _file_stamp(path)
+    except OSError:
+        stamp = None
+    with _yaml_files_lock:
+        written = _yaml_written.get(str(path))
+        hit = _yaml_files.get(str(path))
+    if stamp is not None and written == stamp and hit is not None and hit[0] == stamp \
+            and same_data(pickle.loads(hit[1]), data):
+        return False
+    write_yaml(path, data)
+    return True
+
+
+def same_data(a, b) -> bool:
+    """``a`` and ``b`` dump to the same YAML: equal, with dict keys in the same order and every value of the same type
+    (``1 == 1.0 == True``, and ``==`` ignores key order; a dump does not)."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return len(a) == len(b) and list(a) == list(b) and all(same_data(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(same_data(x, y) for x, y in zip(a, b))
+    return a == b
 
 
 @dataclass
@@ -227,20 +266,30 @@ def _stamp_or_none(path: str):
     return (st.st_ino, st.st_mtime_ns, st.st_size)
 
 
-def parse(filepath: Path, *, ledger: bool = True) -> ParsedMarkdown:
+def parse(filepath: Path, *, ledger: bool = True, held: bool = True) -> ParsedMarkdown:
     """Parse a markdown file with YAML frontmatter delimited by --- fences.
 
     An entity page whose claims overflowed into its ledger (``claims_ledger``) comes back with the ledger's claims
     folded into its fence, so every reader sees the page's whole claim set. ``ledger=False`` — a frontmatter-only
     scan — never opens the ledger (the body is then the page file's own).
 
+    An entity page whose decay state a pass held off it (``decay_held``) comes back with that state: its exact
+    ``confidence`` and ``decayed_through``. ``held=False`` is the page as the file holds it (that module's writer).
+
     Inside :func:`page_cache` (one Sleep batch), a file unchanged since its last parse is a copy, not a parse."""
     cache = _page_cache_var.get()
+    parsed = None
     if cache is not None and not cache.closed:
         path = os.path.abspath(os.fspath(filepath))
         if cache.covers(path):
-            return _parse_cached(cache, filepath, path, ledger)
-    return _parse(filepath, ledger=ledger)
+            parsed = _parse_cached(cache, filepath, path, ledger)
+    if parsed is None:
+        parsed = _parse(filepath, ledger=ledger)
+    if held and isinstance(parsed.frontmatter, dict) and "confidence" in parsed.frontmatter:
+        from api.services import decay_held
+
+        decay_held.fold(filepath, parsed.frontmatter)
+    return parsed
 
 
 def _parse_cached(cache: PageCache, filepath: Path, path: str, ledger: bool) -> ParsedMarkdown:
@@ -274,7 +323,7 @@ def _parse_cached(cache: PageCache, filepath: Path, path: str, ledger: bool) -> 
 
 
 def _parse(filepath: Path, *, ledger: bool = True) -> ParsedMarkdown:
-    content = filepath.read_text(encoding="utf-8")
+    content = private_store.read_text(filepath)
     split = split_frontmatter(content)
     if split is None:
         return ParsedMarkdown(body=content)
@@ -295,28 +344,46 @@ _LEDGER_STAMP = "claims_ledger"   # `claims_ledger.STAMP`, spelled here so a pla
 #: An episode's per-message ``turns: [{offset, ts, speaker, …}]`` sidecar (R-PB4), a top-level key its writers keep
 #: last. ``header`` parses a frontmatter without it.
 _TURNS_LINE = re.compile(r"^turns:[ \t]*(.*)$", re.M)
+#: An entity page's ``section_provenance`` block: which conversation each line of its prose came from. A lean header
+#: (``header(lean=True)``, ``bank_index``'s cache) leaves it out: ~35% of a page header's memory on a 14.8k-page bank,
+#: and only a reader of one page's prose needs it (Neon, 9 Dec).
+PROVENANCE = "section_provenance"
+_PROVENANCE_LINE = re.compile(r"^section_provenance:[ \t]*(.*)$", re.M)
+
+#: Frontmatter keys whose string values repeat across tens of thousands of files: a header holds one shared copy.
+_INTERN_VALUE_KEYS = frozenset({
+    "type", "status", "decay_class", "origin", "source", "harness",
+    "capture_kind", "evidence_kind", "processed_by", "kind", "provider",
+})
 
 
-def header(filepath: Path) -> tuple[dict, bool]:
-    """A file's frontmatter WITHOUT its ``turns`` sidecar, and whether it had one — for a cache of every episode's
-    header (``bank_index``), which the sidecar would otherwise dominate (2026-10-16 perf: 99,844 rows, 53 MB and
-    3.6 s of a cold parse over 3,850 synthetic episodes; 5.5 MB and 0.5 s without). Every other key is exactly what
-    :func:`parse` returns; a reader that needs the sidecar parses the file (``bank_index.with_turns``)."""
-    return header_of(filepath.read_text(encoding="utf-8"))
+class _LeftOut:
+    """What a lean header holds in place of ``section_provenance`` while ``LEAN_GUARD`` is on (the test suite): every
+    use raises, so a reader or writer handed a lean header where it needed the block fails loudly instead of reading
+    "no provenance" (and a writer dropping it). Production headers simply lack the key."""
+
+    __slots__ = ()
+
+    def _refuse(self, *_args, **_kwargs):
+        raise AssertionError("section_provenance was left out of this bank_index header: read the page itself "
+                             "(IndexedFile.frontmatter_with_provenance or markdown_parser.parse)")
+
+    __bool__ = __len__ = __iter__ = __getitem__ = __contains__ = __eq__ = __getattr__ = __reduce__ = _refuse
+    __hash__ = None
 
 
-def header_of(content: str) -> tuple[dict, bool]:
-    split = split_frontmatter(content)
-    if split is None:
-        return {}, False
-    text = split[0]
-    match = _TURNS_LINE.search(text)
+LEFT_OUT = _LeftOut()
+#: On in the test suite (``conftest``): a lean header holds ``LEFT_OUT`` where it left the block out.
+LEAN_GUARD = False
+
+
+def _cut_block(text: str, pattern: re.Pattern[str]) -> tuple[str, str | None]:
+    """``text`` without the top-level key block ``pattern`` opens, and that block (``None`` when there is none). The
+    block runs to the next line that opens another top-level key: a block sequence's ``- `` items sit at column 0 or
+    deeper, every continuation is indented, and a blank line belongs to it."""
+    match = pattern.search(text)
     if match is None:
-        fm = yaml.load(text.strip(), Loader=_SAFE_LOADER) or {}
-        _normalize_dates(fm)
-        return fm, False
-    # The block runs to the next line that opens another top-level key: a block sequence's `- ` items sit at column
-    # 0 or deeper, every continuation is indented, and a blank line belongs to it.
+        return text, None
     end = len(text)
     i = text.find("\n", match.start())
     i = len(text) if i == -1 else i + 1
@@ -328,17 +395,83 @@ def header_of(content: str) -> tuple[dict, bool]:
             end = i
             break
         i = j + 1
-    cut = text[:match.start()] + text[end:]
+    return text[:match.start()] + text[end:], text[match.start():end]
+
+
+def _intern(fm: dict) -> dict:
+    out: dict = {}
+    for key, value in fm.items():
+        key = sys.intern(key) if isinstance(key, str) else key
+        if isinstance(value, str) and key in _INTERN_VALUE_KEYS:
+            value = sys.intern(value)
+        out[key] = value
+    return out
+
+
+def provenance_of(frontmatter_text: str):
+    """The ``section_provenance`` block alone, parsed from a file's raw frontmatter text (``None`` when it has none)."""
+    if "section_provenance:" not in frontmatter_text:
+        return None
+    _, block = _cut_block(frontmatter_text, _PROVENANCE_LINE)
+    if not block:
+        return None
+    try:
+        parsed = yaml.load(block.strip(), Loader=_SAFE_LOADER)
+    except yaml.YAMLError:
+        return None
+    return parsed.get(PROVENANCE) if isinstance(parsed, dict) else None
+
+
+def with_provenance(frontmatter: dict, frontmatter_text: str) -> dict:
+    """A lean header made whole again: ``frontmatter`` itself when it lacks nothing, else a copy with the block parsed
+    from the same file's ``frontmatter_text``."""
+    held = dict.get(frontmatter, PROVENANCE)
+    if held is not None and held is not LEFT_OUT:
+        return frontmatter
+    out = {k: v for k, v in dict.items(frontmatter) if v is not LEFT_OUT}
+    prov = provenance_of(frontmatter_text)
+    if prov is not None:
+        out[PROVENANCE] = prov
+    return out
+
+
+def header(filepath: Path, *, lean: bool = False) -> tuple[dict, bool]:
+    """A file's frontmatter WITHOUT its ``turns`` sidecar, and whether it had one — for a cache of every episode's
+    header (``bank_index``), which the sidecar would otherwise dominate (2026-10-16 perf: 99,844 rows, 53 MB and
+    3.6 s of a cold parse over 3,850 synthetic episodes; 5.5 MB and 0.5 s without). ``lean`` also leaves out an entity
+    page's ``section_provenance`` (:func:`with_provenance` restores it). Every other key is exactly what :func:`parse`
+    returns; a reader that needs the sidecar parses the file (``bank_index.with_turns``)."""
+    return header_of(private_store.read_text(filepath), lean=lean)
+
+
+def header_of(content: str, *, lean: bool = False) -> tuple[dict, bool]:
+    split = split_frontmatter(content)
+    if split is None:
+        return {}, False
+    text = split[0]
+    cut, turns = _cut_block(text, _TURNS_LINE)
+    prov = None
+    if lean:
+        cut, prov = _cut_block(cut, _PROVENANCE_LINE)
+    if turns is None and prov is None:
+        fm = yaml.load(text.strip(), Loader=_SAFE_LOADER) or {}
+        _normalize_dates(fm)   # a header that is not a mapping raises here, and the index skips the file
+        return _intern(fm), False
     try:
         fm = yaml.load(cut.strip(), Loader=_SAFE_LOADER) or {}
     except yaml.YAMLError:
         fm = None
-    if not isinstance(fm, dict):   # an unusual layout: the whole parse, the sidecar dropped after
+    if not isinstance(fm, dict):   # an unusual layout: the whole parse, the left-out blocks dropped after
         fm = yaml.load(text.strip(), Loader=_SAFE_LOADER) or {}
     if isinstance(fm, dict):
         fm.pop("turns", None)
+        if lean:
+            fm.pop(PROVENANCE, None)
         _normalize_dates(fm)
-    return fm, True
+        fm = _intern(fm)
+        if prov is not None and LEAN_GUARD:
+            fm[PROVENANCE] = LEFT_OUT
+    return fm, turns is not None
 
 
 def body_of(filepath: Path, content: str, frontmatter: dict) -> str:
@@ -373,29 +506,12 @@ def _render(frontmatter: dict, body: str) -> bytes:
 
 
 def _stage(target: Path, data: bytes) -> str:
-    """The whole document in a hidden sibling temp file, fsynced (audit A02).
-
-    ``.<name>.<random>.tmp`` never matches a ``*.md`` scan. Created with mode
-    ``0o666`` so the umask applies exactly as it did for ``Path.write_text``.
-    A failed write removes the temp file and re-raises."""
-    tmp = str(target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp"))
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-    except BaseException:
-        _unlink_quietly(tmp)
-        raise
-    return tmp
+    """The whole document in a hidden sibling temp file, fsynced, 0600 (audit A02, G276): ``private_store.stage``."""
+    return private_store.stage(target, data)
 
 
 def _unlink_quietly(path: str) -> None:
-    try:
-        os.unlink(path)
-    except OSError:
-        pass
+    private_store.unlink_quietly(path)
 
 
 def _replica_check() -> None:
@@ -403,6 +519,16 @@ def _replica_check() -> None:
     from api.services import replica_guard
 
     replica_guard.check("page")
+
+
+def _inbox_check(filepath, frontmatter: dict) -> None:
+    """A NEW inbox question the inbox could not show is refused here, whoever writes it (`inbox_shape`). One already on
+    disk may be written again as it is: the reader takes the older words."""
+    path = Path(filepath)
+    from api.services import inbox_shape
+
+    if inbox_shape.is_item(path) and not path.exists():
+        inbox_shape.check(frontmatter)
 
 
 def _person_page_body(filepath, frontmatter: dict, body: str) -> str:
@@ -433,6 +559,7 @@ def write(filepath: Path, frontmatter: dict, body: str) -> None:
     the page and lines it loses after it (``claims_ledger.write_plan``), so a crash between the two leaves a claim in
     both files, never in neither."""
     _replica_check()
+    _inbox_check(filepath, frontmatter)
     body = _person_page_body(filepath, frontmatter, body)
     frontmatter, body, ledger = _split_ledger(Path(filepath), frontmatter, body)
     before = after = None
@@ -444,7 +571,11 @@ def write(filepath: Path, frontmatter: dict, body: str) -> None:
             _replace(claims_ledger.path_for(filepath), before)
     _replace(filepath, _render(frontmatter, body))
     if after == b"":   # the writer kept no line in the ledger: the page holds them all now
+        from api.services import settle_guard
+
+        settle_guard.writing(claims_ledger.path_for(filepath))
         _unlink_quietly(str(claims_ledger.path_for(filepath)))
+        settle_guard.wrote(claims_ledger.path_for(filepath), None)
         _wrote()
     elif after:
         _replace(claims_ledger.path_for(filepath), after)
@@ -464,6 +595,9 @@ def _replace(filepath: Path, data: bytes) -> tuple[int, int, int]:
     _forget(filepath)
     if target != Path(filepath):
         _forget(target)
+    from api.services import settle_guard
+
+    settle_guard.writing(target)   # inside a Sleep settle: the page as it is now is its picture (a no-op anywhere else)
     tmp = _stage(target, data)
     _wrote()
     try:
@@ -472,7 +606,8 @@ def _replace(filepath: Path, data: bytes) -> tuple[int, int, int]:
         except FileNotFoundError:
             pass
         st = os.stat(tmp)
-        os.replace(tmp, target)
+        private_store.replace(tmp, target)
+        settle_guard.wrote(target, data)
     except BaseException:
         _unlink_quietly(tmp)
         raise
@@ -497,21 +632,18 @@ def write_new(filepath: Path, frontmatter: dict, body: str) -> None:
     or not at all. A filesystem without hard links falls back to an
     ``O_EXCL`` create, which still never replaces a file."""
     _replica_check()
+    _inbox_check(filepath, frontmatter)
     target = Path(filepath)
     data = _render(frontmatter, _person_page_body(target, frontmatter, body))
     _forget(target)
+    from api.services import settle_guard
+
+    settle_guard.writing(target)
     tmp = _stage(target, data)
     _wrote()
     try:
-        os.link(tmp, target)
-    except FileExistsError:
-        raise
-    except OSError as exc:
-        if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK):
-            raise
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
+        private_store.link_new(tmp, target, data)
+        settle_guard.wrote(target, data)
     finally:
         _unlink_quietly(tmp)
         _wrote()

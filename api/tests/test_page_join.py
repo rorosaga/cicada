@@ -433,3 +433,54 @@ def test_with_read_the_preview_answers_and_a_record_only_call_only_ever_proposes
     finally:
         config.get_settings.cache_clear()
     assert not (bank / "entities" / "tool-x-2.md").exists()
+
+
+def _joined(bank):
+    """Two pages merged before a merge kept the person's yes: the redirect is there, the kept yes is not."""
+    from api.services import merge_rejections
+
+    _page(bank, "tool-x-app", {"name": "Tool X App", "type": "tool"}, "## Summary\nAn editor.\n")
+    _git(bank, "add", "-A")
+    _git(bank, "commit", "-qm", "two names")
+    page_join.merge(bank, "tool-x-app", "tool-x", by_sleep=True)
+    assert merge_rejections.same_rows(bank) == []
+
+
+def test_merging_a_name_already_merged_there_keeps_the_yes(bank):
+    from api.services import mcp_tools, merge_rejections
+
+    _joined(bank)
+    page = (bank / "entities" / "tool-x.md").read_bytes()
+    out = mcp_tools.merge_pages(_ctx(bank), "tool-x-app", "tool-x", "they are one thing")
+    assert "yes is now kept" in out
+    assert merge_rejections.said_same(bank, "Tool X App") == "tool-x"
+    assert (bank / "entities" / "tool-x.md").read_bytes() == page
+    log = _git(bank, "log", "-1", "--format=%B", "--name-only")
+    assert log.startswith(page_join.SUBJECT_KEPT) and "Reason: they are one thing" in log
+    assert "Cicada-Author: claude-code" in log and "entities/" not in log and _clean(bank)
+    head = _git(bank, "rev-parse", "HEAD")
+    assert "Nothing to change" in mcp_tools.merge_pages(_ctx(bank), "tool-x-app", "tool-x", "again")
+    assert _git(bank, "rev-parse", "HEAD") == head
+
+
+def test_a_page_into_itself_and_an_unlisted_agent_still_change_nothing(bank):
+    from api.services import mcp_tools, merge_rejections
+
+    _joined(bank)
+    assert "into itself" in mcp_tools.merge_pages(_ctx(bank), "tool-x", "tool-x", "same")
+    mcp_tools.merge_pages(_ctx(bank, harness="other-agent"), "tool-x-app", "tool-x", "same")
+    assert merge_rejections.same_rows(bank) == []
+    with pytest.raises(page_join.JoinError):
+        page_join.keep(bank, "tool-x-app", "alpha-project")
+
+
+def test_undoing_the_merge_takes_back_a_yes_kept_after_it(bank):
+    from api.services import mcp_tools, merge_rejections
+
+    _joined(bank)
+    mcp_tools.merge_pages(_ctx(bank), "tool-x-app", "tool-x", "they are one thing")
+    sha, kind = page_join.latest(bank, "tool-x")
+    assert kind == "merge"
+    page_join.undo(bank, sha)
+    assert (bank / "entities" / "tool-x-app.md").is_file()
+    assert merge_rejections.said_same(bank, "tool-x-app") is None and _clean(bank)

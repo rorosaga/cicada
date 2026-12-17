@@ -22,7 +22,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from api.services import episode_scrub, episode_staging, history_index, text_fold
+from api.services import episode_scrub, episode_staging, history_index, text_fold, private_store
 
 #: The browsers whose session files the app reads (R-SR3). Brave, Comet and Dia likely share Chrome's session code
 #: and Vivaldi's stacks are its own — each waits for G160's check on a real install.
@@ -90,7 +90,7 @@ def identity(group: dict) -> str:
 def body_for(title: str, color: str, browser: str, tabs: list[tuple[str, str]], total: int) -> str:
     lines = [f"# Tab group: {title or 'Unnamed group'}", "",
              f"**Browser:** {BROWSERS[browser]}", f"**Colour:** {color}", f"**Open tabs:** {total}", ""]
-    lines += [f"- {name or url} — {url}" for name, url in tabs]
+    lines += [f"- {name or url}: {url}" for name, url in tabs]
     if total > len(tabs):
         lines.append(f"- …and {total - len(tabs)} more tabs")
     return "\n".join(lines)
@@ -125,17 +125,24 @@ def sync(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict:
             title=heading, source_id=sid, source="tab-group", origin=origin_for(browser),
             body=body_for(title, color, browser, tabs[:MAX_TABS], total=len(tabs)),
             extra={"browser": browser, "profile": profile, "tab_group_color": color},
-            # Ruling 62: a group's title and links are a save with no reason: indexed, read by no model.
+            # Ruling 80: a group is a save, its title and tabs its own words: read once, by Sleep, tonight when it is one
+            # of a few, in the pile when a browser's whole set arrives at once. A later change to the group is an update
+            # in place, never a second read (`EpisodeDraft.save_entry`). `queue_for_sleep=False` is ruling 62's
+            # (kill switch `history_index.SAVES_READ`): indexed, read by no model.
             queue_for_sleep=False, processed_by=history_index.INDEXED_BY,
             writer=SCRUB_WRITER))
         posted.add(sid)
         tabs_total += len(tabs)
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)
-        gone = sorted(sid for sid, entry in index.items()
-                      if sid.startswith(prefix) and sid not in posted and not entry.fm.get("source_deleted_at"))
+        # Ruling 80: a group new to the bank is read tonight, unless a browser's whole set of them arrives at once.
+        entry = "pile" if sum(1 for d in drafts if d.source_id not in index) > history_index.BULK_ITEMS else "waiting"
+        for d in drafts:
+            d.save_entry = entry
+        gone = sorted(sid for sid, held in index.items()
+                      if sid.startswith(prefix) and sid not in posted and not held.fm.get("source_deleted_at"))
         result = episode_staging.stage(drafts, episodes_dir, deleted_source_ids=gone, bank=bank)
     episode_scrub.record(SCRUB_WRITER, scrubbed, bank=bank)
     return {"created": result.created, "updated": result.updated, "unchanged": result.skipped,

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings, as a panel inside the main window (DR-33; the owner, 2026-09-23: "a window inside
 /// the app, like the one in claude desktop app"). It replaced the `Settings{}` scene.
@@ -63,7 +64,7 @@ struct SettingsPanel: View {
                 // past legibility: 0.9 black over the scrim leaves page text unreadable in both modes.
                 ZStack {
                     CicadaTheme.scrimPanel
-                    Color.black.opacity(SettingsPanelLayout.backdropDim)
+                    CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)
                 }
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
@@ -73,9 +74,13 @@ struct SettingsPanel: View {
                     sidebar
                         .frame(width: CicadaTheme.scaled(SettingsPanelLayout.sidebarWidth))
                         .frame(maxHeight: .infinity)
+                        .layoutPriority(1)
                         .background(CicadaTheme.bgPane)
                     detail
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                        // Item 3 (app-fixes-1109): a page that cannot shrink further is cut at its own edge, never spilled
+                        // over the sidebar or past the panel.
+                        .clipped()
                         .columnEdge(.leading)
                 }
                 .frame(width: size.width, height: size.height)
@@ -143,7 +148,9 @@ struct SettingsPanel: View {
                                                            hoveredSection = SettingsSidebarHover.next(
                                                                hoveredSection, row: section, inside: inside)
                                                        }) {
-                                        selection = section
+                                        withAnimation(CicadaMotion.pageIn(reduceMotion: reduceMotion)) {
+                                            selection = section
+                                        }
                                         pickedSinceTyping = true
                                         focus.endSettle()
                                     }
@@ -178,7 +185,8 @@ struct SettingsPanel: View {
                                     liveValue: { SettingsLiveValue.text(for: $0.id, liveInputs) },
                                     open: open)
             } else {
-                detailView
+                // DR-84: the detail is a page root; a sidebar click settles it in, a search or a key lands at once.
+                ZStack { detailView.pageRoot(selection) }
             }
         }
         .softBottomScrollEdge()
@@ -198,10 +206,10 @@ struct SettingsPanel: View {
         switch selection {
         case .general: SettingsGeneralView()
         case .you: YouView()
-        case .intelligence: IntelligenceView()
         case .sleep: SettingsSleepView()
         case .devices: DevicesSettingsView()
         case .privacy: PrivacyView()
+        case .storage: StorageSettingsView()
         }
     }
 

@@ -99,6 +99,9 @@ class Wire:
             except OSError:
                 client.close()
                 continue
+            # The 5 s is for the connect only: left on, it cut every answer that took longer, as a slower home's
+            # enrolment does on Windows (the home answered 200 and the copy heard nothing; G187).
+            upstream.settimeout(None)
             self.live += [client, upstream]
             mode = self.mode
             threading.Thread(target=self._pipe, args=(client, upstream, False), daemon=True).start()
@@ -166,6 +169,12 @@ def _relay_ready(m: Machine, members: int | None = None) -> bool:
     return bool(r.get("running") and r.get("connected") and (members is None or r.get("members") == members))
 
 
+def _relay_lines(m: Machine) -> list[str]:
+    """What the machine's relay link said: its log without the access lines, which bury it."""
+    return [line for line in m.log.read_text(errors="replace").splitlines()
+            if ("relay" in line.lower() and "HTTP/1.1" not in line) or "/sync/enrol" in line][-30:]
+
+
 def _following(m: Machine, home: Machine) -> bool:
     try:
         body = m.call("GET", "/sync/replica")[1] or {}
@@ -210,7 +219,7 @@ def trio(tmp_path):
             m.start()
         for m in (bravo, charlie):
             assert _wait(lambda m=m: _following(m, alpha), 60), m.log.read_text()[-3000:]
-            assert _wait(lambda m=m: _relay_ready(m), 30), m.log.read_text()[-3000:]
+            assert _wait(lambda m=m: _relay_ready(m), 30), (_transport(m), _relay_lines(m), _relay_lines(alpha))
         assert _wait(lambda: _relay_ready(alpha, members=3), 30), _transport(alpha)
         yield relay, alpha, bravo, charlie, wires, tokens
     finally:
@@ -221,6 +230,7 @@ def trio(tmp_path):
         relay.stop()
 
 
+@pytest.mark.slow
 def test_direct_first_then_the_relay_then_once_across_both(trio):
     relay, alpha, bravo, charlie, wires, _tokens = trio
     # 1. Direct: a commit at the home reaches the copy; the copy's write lands; the requests went direct.
@@ -258,6 +268,7 @@ def test_direct_first_then_the_relay_then_once_across_both(trio):
     assert b"Cut mid stream" not in raw and b"From bravo by relay" not in raw and b"alpha-project" not in raw
 
 
+@pytest.mark.slow
 def test_a_sleeping_home_is_caught_up_from_the_mailbox(trio):
     _relay, alpha, bravo, charlie, wires, _tokens = trio
     charlie.stop()
@@ -273,6 +284,7 @@ def test_a_sleeping_home_is_caught_up_from_the_mailbox(trio):
     assert stats["requests"]["relay"] >= 1 and stats["relay"]["waiting"] == 0, stats
 
 
+@pytest.mark.slow
 def test_revoke_takes_a_device_out_of_the_group(trio):
     _relay, alpha, bravo, charlie, wires, tokens = trio
     charlie_id = tokens[charlie].split("_")[2]
@@ -310,7 +322,7 @@ def trio_relay_only(tmp_path):
             _follow(m, wires[m].url, made["token"])
             m.start()
         for m in (bravo, charlie):
-            assert _wait(lambda m=m: _following(m, alpha) and _relay_ready(m), 60), m.log.read_text()[-3000:]
+            assert _wait(lambda m=m: _following(m, alpha) and _relay_ready(m), 60), (_transport(m), _relay_lines(m))
         _tool(alpha, "cicada_add_backlog_item", project="alpha-project", title="Setup item", description="x")
         for m in (bravo, charlie):
             assert _wait(lambda m=m: _following(m, alpha), 30)
@@ -324,6 +336,14 @@ def trio_relay_only(tmp_path):
         relay.stop()
 
 
+def _said(m, limit: int) -> str:
+    """A machine's own log lines (its services' words), access-log lines left out, the last ``limit`` characters."""
+    lines = [ln for ln in m.log.read_text().splitlines() if '"GET /' not in ln and '"POST /' not in ln
+             and '"PUT /' not in ln]
+    return "\n".join(lines)[-limit:]
+
+
+@pytest.mark.slow
 def test_the_home_moves_over_the_relay(trio_relay_only):
     _relay, alpha, bravo, charlie, _wires, tokens = trio_relay_only
     bravo_id = tokens[bravo].split("_")[2]
@@ -338,8 +358,15 @@ def test_the_home_moves_over_the_relay(trio_relay_only):
         except Exception:  # noqa: BLE001
             return False
 
-    assert _wait(bravo_home, 120), bravo.log.read_text()[-5000:] + alpha.log.read_text()[-3000:]
-    assert _wait(lambda: (_transport(bravo).get("relay") or {}).get("role") == "home", 60), _transport(bravo)
+    # A CI-only failure (2026-11-30, 3/3 locally) left a message of access-log lines alone: what each machine's relay
+    # link and move said is what tells a lost hand-off frame from a refused record, so keep those lines only.
+    assert _wait(bravo_home, 120), ("BRAVO\n" + _said(bravo, 6000) + "\nALPHA\n" + _said(alpha, 3000)
+                                    + "\nCHARLIE\n" + _said(charlie, 1500) + "\n" + json.dumps(_transport(bravo)))
+    # The relay group follows the history: ALPHA hands it off once BRAVO answers as the home (`home_move._wait_and_demote`),
+    # and BRAVO has just restarted in place, so ALPHA's poll can wait out one 30 s request timeout before its next try.
+    # On a busy machine that is past 60 s (dev CI 5 Dec; 1 in 10 here with 10 copies of this test running at once).
+    assert _wait(lambda: (_transport(bravo).get("relay") or {}).get("role") == "home", 180), (
+        "BRAVO\n" + _said(bravo, 3000) + "\nALPHA\n" + _said(alpha, 3000) + "\n" + json.dumps(_transport(bravo)))
     # The old home follows the new one, and so does CHARLIE — all over the relay.
     _tool(bravo, "cicada_add_backlog_item", project="alpha-project", title="Made on the new home", description="x")
     for m in (alpha, charlie):

@@ -1,7 +1,7 @@
 # Storage, claims, provenance and git
 
 Moved word for word from `CLAUDE.md` on 2026-10-01, when that file passed Claude Code's size limit (it is loaded into every
-session). **`CLAUDE.md` keeps the rails and the map; this file keeps the detail.** A rail stated there binds here too. When
+session). **`rails.md` keeps the rails, `CLAUDE.md` the map; this file keeps the detail.** A rail stated there binds here too. When
 a change makes this file wrong, update it in the same PR (repository paths below are relative to the repository root).
 
 ### Markdown, not a database
@@ -21,6 +21,60 @@ staged file, `FileExistsError` if the name is taken) — what new episodes use (
 **A bank's boundary is its directory** (audit 2026-10-02 A04): exporting (`bank_registry.export_zip`) and
 duplicating (`duplicate_bank`) a bank never follow or copy a symlink, at any depth and whatever it points at, so a
 link inside a bank can never pull a file from outside it into an archive or a copy.
+
+**An export, plain or password-protected** (ruling 111d, G279; `api/services/sealed_export.py`). `POST /banks/{name}/export
+{"password"}` answers the same zip as `GET` does, inside an `age` file (`.zip.age`): age v1's own password mode (scrypt, then
+ChaCha20-Poly1305), through `pyrage`, pinned by hash. Any `age` program opens it, with no Cicada: `age -d -o memory.zip
+cicada-<bank>.zip.age`. The password is 12 characters or more, read by a child process on its standard input, never in
+an argument, a log or an answer, and nothing keeps it: lose it and nobody opens the file. The route answers this computer
+only. The file is opened again and compared before it is handed over. **The plain zip is never on disk:** it goes to that
+child as it is made, so a crash, a full disk, or a program holding a file open on Windows leaves none behind. The
+library works in memory: 2.1 GB for a 317 MB zip, 3.4 GB for 1 GB, over which it is refused in words. **What both kinds
+hold is the same, and the app says it:** the pages, the conversations and the whole git history, so a conversation deleted
+in the last 30 days is still in that history until Recently Deleted is emptied; hidden numbers are out, because the bank
+holds tokens and the vault is outside it. An export carries empty folders: `git gc` leaves `.git/refs` with no file in
+it, and without that folder git calls the exported history no repository (until 2026-12-11 it was lost that way).
+
+**One door for conversations** (G281 stage 2, slice 1; `api/services/private_store.py`). Every read, listing and write
+of a conversation goes through `private_store`, so a later slice can seal them behind it; until then each call does what
+the code it replaced did, byte for byte. A conversation is still named by `<memory>/episodes/<id>.md` (ids, citations by
+position, sync by hash, revisions), whatever is stored there. A memory may name its format in `_format.json`; none means
+format 1, plain. One this Cicada does not know, or an `episodes` that is not a folder (the sealed layout), is refused in
+words by every door call (`UnknownFormat`, 409 `memory_format`), never read as empty: a backend that starts on it answers
+every request but `/healthz` with why and writes nothing, and a switch to it is refused. A tripwire (an audit hook) sees
+any open, listing, rename or removal inside the folder that did not come through the door: in tests it raises and fails
+the test even when the code swallowed it; in the app it is logged once per place, by file and line. Files not moved yet
+are on `private_direct.STILL_DIRECT`, which only shrinks (`test_private_store_lint`); code that moves a memory's bytes
+without reading them (a size, a mode) walks it inside `private_store.raw`. Git and SQLite are out of the hook's sight and
+go through one function each as they move.
+
+**The memory folder is the person's alone** (G276, owner 2026-12-10; `api/services/private_folder.py`): folders 700,
+files 600. Made with the system's defaults it was 755 and 644, so any other account on the computer could read it. The top
+folder is shut when a memory is made (`scaffold_bank`, `duplicate_bank`, a copy's `bootstrap_from_bundle_sync`,
+`install.sh`) and again at every start, before anything else is done with it; that alone keeps other accounts out of
+everything below. 45 s after a start a background pass takes the others' bits off what is inside, which is also the upgrade
+for a memory made before this. New pages are born 0600 (`markdown_parser._stage`); a file written some other way (git's
+index, an editor) is shielded by its folder and tightened by the next start. It only removes others' access (`mode &
+0o700`): a git object stays read-only, a hook stays executable, git sees no change. Not a process umask, because the backend also
+runs programs that write in the person's own projects. Left alone: symlinks, a file with another hard link, another account's
+files, a file system with no modes (Windows, exFAT), and a "memory folder" that is the home folder or above it. It does not
+protect against a program running as the person, nor encrypt anything. A folder shared with another account on purpose stops
+being readable there at the next start.
+
+**A memory that moves keeps what Cicada keeps beside it** (G278, 2026-12-11; `api/services/memory_place.py`). Much of a
+bank's own state is in `$CICADA_HOME`, in files named by a hash of the bank's real folder: deletions (`tombstones/`,
+`recently_deleted/`), `sync/`, the connectors' cursors, `sleep/`, `continuity/`, the search model's choice and more. Moving
+the memory folder, or renaming the bank, used to leave all of it behind without a word, so a deleted conversation could be
+captured again. `memory_places.json` now notes each bank's id and folder, and the first step of every start renames the
+entries of a bank that moved (a rename in the app does it at once). Entries are found by the hash in their name, never from
+a list, so a store added later follows if it keeps one of these name shapes: `<bank>-<8 hex>` of `sleep_local.bank_key` or
+`continuity_sessions.bank_file_id`, or a cursor's `-<12 hex>`. A copy is not a move: while the old folder still holds the
+bank, its state stays there. Something already written under the new name is set aside as `.aside<n>`, never deleted. To
+move a memory by hand: stop the backend, move the folder, point `CICADA_MEMORY_PATH` (`api/.env`, the launchd plist or
+systemd unit, each agent's MCP entry) at the new one, start. A link at the old place keeps programs that started earlier on
+the same files, since every store resolves it. Such a link is also a trap: copying the old place copies the link.
+So a backend whose home is a scratch one (`HOME` is not the account's, or `CICADA_HOME` is in a temporary folder) refuses to
+start on a memory the account's own `memory_places.json` lists (`memory_place.refuse_live`).
 
 **An episode's two dates** (TODO ruling 39, owner 2026-10-24). `timestamp` is the item's own date where its source
 gives one (published, created, sent, saved, happened) and `received_at` is when Cicada received it, aware UTC, written
@@ -88,6 +142,43 @@ the event loop); while Sleep holds the pages nothing is appended and the next im
 agent's Watch later read appends inside its own admission and page lock. A list the page already holds changes
 nothing.
 
+**A list of saved posts has one small page of its own (G246, ruling 81, owner 2026-11-24: "maybe a small entity page that has all
+the saved posts would be good … i want to somehow see saved things somewhere even if i haven't referred to them yet";
+`list_pages`, behind `saved_posts.HIDE_POSTS`, off).** This amends the paragraph above only to the extent that a list of *posts*
+(a site's bookmarks, likes, reposts, saved posts — X, Instagram, LinkedIn, Reddit, Pinterest, TikTok) and each folder, collection
+or board such a site files saves into (`save_folders`) may have a page about the list itself; the page is no tag, no `member of`
+edge and no hub. **Ruling 81a (owner 2026-11-25) widens it to every kind of list, every saved thing keeping its own page**
+(`list_pages.kinds`): YouTube's Watch later, Liked videos, Playlists and each playlist (a folder of Playlists), Substack's saved,
+GitHub's stars and own repositories, each browser's bookmarks and each bookmark folder (the folder's full path as the page holds it),
+each feed (a folder of `rss.feeds`), each door's books, beside the post sites' lists and folders. **Which list a page is on and what
+sits inside it is one derived answer** (`list_pages.groups`, never stored): `lists` (key = the page id `page_id(stream, folder)`, so
+a list exists before its page; `parent`, `count`, `newest`, `mark`, `kind_noun`, `has_page`, `members` newest first by the item's
+own saved date with an unknown date last, `inside`), `of_page` (most specific first) and `earned_of`; a member is outside its list
+when `saved_posts.earned_saves` says it earned a place (ruling 81 (b)(ii)'s signs, asked of every saved item, not only posts). The
+graph, Clusters and Home read only that. The writer is on (`list_pages.ON`, 2026-11-26, after the graph's bubbles, #930); `False` turns it off.
+`list_pages` is the **one writer**: `type: media`, `media: {kind: list, media_type: list}` (no link), `origin: list` (never a
+list's own origin, or the page would be a member of its own stream), an id `list-<stream>[--<folder slug>-<hash>]` (a pure function
+of the list, so two computers agree; never `media-`, which `inject_media_edges` and `link_enrichment` glob), `tags: []`, the list's
+address in a `list:` block (`site`, `stream`, `folder`, `source` — the origin whose mark the page wears —, `label`, `named`) and one
+fixed sentence for a body ("Posts you bookmarked on X."). **Nothing that can go stale is on the page:** its count, newest day,
+last read (outside every bank, per Mac), a folder's reason and its newest rows are read from the saves every time the page is
+served (`list_pages.block`, one `channel_items.items` read, so the number is the one the cards say). It is born when the list's
+first item arrives and not before, written again only when the list's own name changes (a name the person gave stands), and
+archived with `retired_by: source-removed` when its source is removed (`retire_source`, one undoable commit; a page in any status
+holds its key and is never made again or woken). It is never a stream member, a hub member, a file or a link count
+(`source_overview.is_files_media` reads its origin), quiet, merged (`entity_merge` and `page_join` refuse), asked about
+(`inbox_service._subject_quiet`) or given facts by Sleep (`entity_resolver` treats it as a file page: its name is no one's). The
+writer runs only on the home (a replica refuses), never into a demo bank, inside write admission and the page lock, one commit per
+batch under `cicada` (`sync/list_pages`), retried while Sleep holds the pages. **Dark, it writes nothing**: no file is born while
+`HIDE_POSTS` is off, so no reader of the pages folder can show one; the first sync after the flip makes every list's page. Its
+triggers are the backend's start, a read of `GET /sources/streams`, a list read recorded (`cicada_record_saved_list`, after its own commit, only when
+it saved something), a save noticed in a site (`POST /sources/site-save`, after the save is stored) and the end of a Sleep run (beside the file
+pages' writer, after the write flag is down): each asks `list_pages.start_sync` with a short settle, so a burst is one run, in the writer's own
+commit, inside write admission, retried a minute later when Sleep holds the pages (all a no-op until the flip, on a replica and on a demo bank).
+No operation of the person's today removes a post list's source (turning a list off keeps its page, forgetting the followed accounts is a different
+list), so `retire_source` has no caller yet; a list whose stream leaves the table is retired by `sync` itself. An agent's write to such a page is
+refused on every door (`mcp.md`, "A list of saved posts' own page, for an agent").
+
 **Provenance never makes a hub.** Stage 5.6 makes any tag shared by `hub_tag_min_members` (5) active pages a
 `topic-<tag>` hub with a `member of` edge to each, and the media writer used to put `sanitize_id(folder)` in `tags`
 (the Netscape parser the raw folder name), beside the media type and the capture door's origin — so every list,
@@ -97,7 +188,12 @@ media type and door with enough saves became a hub. `id_utils.provenance_tags` n
 the page holds. `write_media_entity` no longer writes list tags; media-type and origin tags stay on the page (readers
 filter by them), but the hub tier (`hub_builder._topic_tags`) gathers no page by any provenance tag, so a bank's list
 and provenance hubs go at its next Sleep. A tag the person or Sleep wrote for meaning — any tag on a non-media page,
-any other tag on a media one — still makes its hub. An existing bank is repaired by `python -m
+any other tag on a media one — still makes its hub. **One topic is one hub (owner 2026-12-04, "clean these up"):**
+`hub_builder.tag_keys` folds a tag's spellings into one key (`Python` and `python`; `agents` into `agent` only when
+`agent` is a tag too, so `robotics` alone is never cut short), named as its pages spell it most (`topic_title`: `AI`,
+`Open source`); a tag that repeats a type hub (`tool`, `company`, `contact`… `TYPE_WORDS`) or says how a page arrived
+(`bookmark`, `saved`… `NOT_TOPICS`) on any page makes none. The retired files go at the next Sleep through the tier's
+own stale-file pass. An existing bank is repaired by `python -m
 api.scripts.repair_list_hubs --bank <path>` (dry run: counts only — pages to untag, tag hubs on disk, and those the
 regenerated tier drops by kind, `list_hubs`, `provenance_hubs`, `other_hubs`, or adds, `hubs_to_add`; `--apply`:
 strips only list tags, never `folder:`, `collections:`, the body or claims, regenerates the hub tier through
@@ -282,6 +378,8 @@ person's *Suggest what to move*). The first cut took 3.0 s cold, 2.3 s of it imp
 byte-identical.
 
 ### Decay classes (G66)
+Why a class and not a bare per-writer rate: a hardcoded float was invisible to the agent, fixed for the person, and
+decayed bookmarks that never become less true (moved here from CLAUDE.md's decisions table, 2026-12-03).
 One resolver, `api/services/decay_policy.py`. `resolve(fm)` returns `(class, rate)`: an explicit
 `decay_class:` wins; otherwise inferred from `type` (`media` → evergreen, `skill` → durable, else
 active) so legacy pages keep working. An explicit numeric `decay_rate:` still wins for the three
@@ -289,25 +387,77 @@ decaying classes; `evergreen` pins its rate to `0.0` unconditionally.
 
 | Class | Base entity rate/wk | Claim multiplier | Meaning |
 |---|---|---|---|
-| `evergreen` | 0.0 | 0.0 | Never fades. Artifacts (media/bookmarks) + anything the user pins. |
+| `evergreen` | 0.0 | 0.0 | Never fades — the *page*. Artifacts (media/bookmarks) + anything the user pins. Its facts fade by their own class, except on media (ruling 94). |
 | `durable` | 0.02 | 0.5 | Stable preferences, skills, long-lived concepts. |
 | `active` | 0.05 | 1.0 | Default for a belief about the user's life. |
-| `volatile` | 0.15 | 2.0 | Expected to change within weeks (role, status, current focus). |
+| `volatile` | 0.15 | 2.0 | A thing that is itself short-lived: an event, a trip, an application, an errand, a decision still being made. Never a person, a company or a project (below). |
 
-**Anti-pollution rail** (mirrors `PRODUCIBLE_ENTITY_TYPES`): Stage-1 may propose
+**Anti-pollution rail** (mirrors `PRODUCIBLE_ENTITY_TYPES`): for a *page*, Stage-1 may propose
 `durable|active|volatile` and **never `evergreen`** (`AGENT_PRODUCIBLE_DECAY_CLASSES`, enforced at
 extraction AND again in the create branch). Evergreen is reserved for ingest writers and the user,
 so an over-eager extractor can never stop the graph from archiving.
 
+**The class belongs to the thing, never to a fact about it** (2026-11-23). Stage 1 used to read `volatile` as "a fact you
+expect to change within weeks", so a sister who is moving flats, a friend just promoted and an employer the person had
+just joined were each classed volatile for the page's whole life: on the benchmark the employer, the sister and a
+colleague of three meetings faded 3x faster than a programming language, a colleague sat below the question line 18 days
+after the last meeting, and six weeks of silence would have archived the employer and the sister. A fact in motion is a
+claim (a value, a relationship) with its own dates and its own closing (`value_alignment`, `progress`); it never changes
+how fast the page fades. The extraction prompt now defines `volatile` as a short-lived *thing* and `active` as the right
+class for the people, companies, projects and tools the person has a relation with, and one rule holds it in code:
+`decay_policy.agent_class(value, entity_type)` refuses `volatile` for `person`, `company` and `project`
+(`ENDURING_TYPES`), at extraction (`entity_extractor.sanitize_decay_class`) and again where a page is born
+(`conflict_resolver.apply_changes`; the `project` word is read before ruling 56 writes the page as a `concept`). The
+page then takes the type's default (`active`). Rates, thresholds, the floor and the cap are unchanged. **Pages already in
+a bank keep their stored class** (the person's own pick through `PUT /entities/{id}/decay` is stored the same way, so a
+read-time rule could not tell it from a model's word; nothing rewrites a bank): the rule applies to every page born
+after it, and the person can still set any class by hand.
+
+**A fact has its own class (ruling 94, ROR-129).** `Claim.decay_class` (`evergreen|durable|active|volatile`, omitted when
+unset) and `Claim.class_by` (`model|user`). The extraction model gives one for every relationship and value (`fact_class`,
+any language, no word list; `decay_policy.fact_class_proposal`; required in the plan's schema) and **may say evergreen for a
+fact**: what is true for life, and a finished milestone of the person's life story (a school completed, something
+founded, a job or internship held; owner 2026-12-02), while a finished everyday act is volatile. A restatement carrying
+a class replaces a model's, never a person's (`claim_reconciler._merge_fact_class`). One resolver, `decay_policy.fact_class`:
+a media page's facts never fade; otherwise the fact's own class, else its page's, and **an evergreen page that is not media
+lends `active`** (the page never fades; its facts do). A fact that never fades keeps its clock at when it was said (the read
+day is never stamped), so letting it fade later charges its real age. **"Keep this fact"** (`fact_keep.set_keep`,
+`POST /entities/{id}/claims/{claim_id}/keep`, `{keep: bool}`): evergreen as the person's word, confidence at least 0.6, one
+commit as `user`; `keep: false` undoes it (or a model's evergreen) and the model cannot propose it again. A kept fact never
+holds its page up. **Fading never closes a fact:** `ClaimModel.faded` (`claims.is_faded`, below 0.2, not evergreen, not an
+event) is the page's cue to dim it and move it to the page's older part (quiet text at the end of the article, never a fold,
+`app.md`; `page_citations` flags `faded` and carries `older`); `cicada_get_perspective` lists it last under "Older, faded".
+A page that never fades raises no page-level "No recent mentions" item; a fact on it is charged **weekly**, not nightly
+(`FACT_CHARGE_MIN_DAYS`, measured: 1.5 MB against 9.8 MB packed a quarter on a 8.7k-line ledger). **A fact nobody has read for a class** (`class_by` unset: written
+before ruling 94, or by a writer that proposes none, such as an agent's claim) **on an evergreen page keeps not fading**
+until a model reads it: Stage 1 stamps `class_by: model` on every fact it writes (no class is its default, `active`), a
+restatement marks an unread fact read, and **Sleep reads the rest by itself** (owner 2026-12-02, `fact_class_pass.run_tail`,
+a tail step after In short): open, non-event facts with no class on an evergreen page that is not media, 60 a call, at most
+`CALLS_PER_RUN` calls a run (the rest waits for the next run, so an interrupted run resumes), with Stage 1's own rule. The
+same write charges each newly classed fact the silence its conversations prove (`age_recompute.charge_proven`: last said to
+the day Cicada read it, `faded_by_age` under the question line), so it fades by its real age, not from the read day. One
+commit a run (trigger `sleep/fact-classes`) under the model that answered: the undo. A fact the answer gave no class is read
+too, with none. Engine: Sleep's when it is a plan (ruling 4b's switch on a scheduled run) or a local model, else the
+person's Claude plan beside it (`engine_select.claude_plan_beside`); with only a metered key the step is skipped, said in
+words (`metered_only`), and those facts keep not fading. `api/scripts/read_fact_classes.py` is the report (dry run: the
+facts waiting, calls, tokens, engine, estimated cost) and `--apply` runs the same read now (a key only with
+`--allow-metered`). Measured on a copy of a real bank (owner's page, 9,414 unread facts): 157 calls on the plan.
+
 **Both engines honor it.** `conflict_resolver.resolve_and_prune` skips evergreen entities outright —
 no decay math, no nudge, never auto-archived, so a bookmark can't generate a "still interested?"
 question. `claim_reconciler._decay_claims` multiplies its per-epistemic × source_trust rate by the
-SUBJECT's class multiplier. Since G147 the class rate is the *base*: both engines multiply it by the
+fact's class multiplier (its own, else its SUBJECT's; see above). Since G147 the class rate is the *base*: both engines multiply it by the
 spacing factor and the per-type pace (see Temporal decay).
 
 ### Claims, evidence and provenance
 
 **Claims** are the machine-legible half: typed predicates, bi-temporal validity, observer and trust.
+
+**A claim brought in from a second home** (G132, ruling 109) keeps its id unless this bank already uses it anywhere;
+then it is re-minted `clm_<day>_m<digest>` (the digest of the source bank's id and the old id) and carries
+`merged_from: <source bank id>/<old id>`, which never changes and is omitted on every other claim. Its premises and
+supersession links follow the re-mint; its history, `valid_from`, authorship fields, decay class and the person's keep
+are unchanged (`bring_in_apply`).
 
 **Whose belief (observer).** `agent` is Cicada's own reading of a conversation (every Stage-1 claim by default), the
 owner's id is the person's own word (`user_stated`), and `external:<name>` is someone else's. Since G179 Stage 1 writes
@@ -360,7 +510,7 @@ owner's page carried ~5,900 claims, mostly a per-conversation activity log ("<ow
 4.7 MB file every reader and writer moved. The split is invisible above `markdown_parser`: `parse` of a page whose
 frontmatter carries the `claims_ledger: {claims, hash}` stamp folds the ledger's lines back in at the head of the
 fence (a line in both files byte for byte — a crash between the two writes — is read once), so all ~70 claim readers
-and writers see one set; `parse(..., ledger=False)` (a frontmatter scan, the card) never opens it. `parse` also marks the frontmatter dict it
+and writers see one set; `parse(..., ledger=False)` (a frontmatter or prose read) never opens it. **A claim read never takes the fence alone** (2026-12-09): it reads `claim_reads.page_claims` (the fold, parsed once per version of the page and its ledger) or a folded `parse`. A fence-alone read moved with every spill: a neighbour's Related label changed with no fact changed, and the card's blocks read 38 of a hub's 6,000 claims. `test_claims_one_read.py` finds a claim parse fed by a read without the ledger; four history and format readers are listed there with their reason. `parse` also marks the frontmatter dict it
 returns with the hash of the ledger it folded (`claims_ledger.READ`, never written to disk). `write` leaves in the
 ledger every line the body carries back byte for byte. A ledger line the body does not carry leaves the ledger only
 when the writer handed back that mark for the ledger as it still is — it read the whole set and wrote its change
@@ -385,6 +535,15 @@ before it is written; a rerun finishes an interrupted run, committing the pages 
 migration's bytes and nothing else; a Related link that is no edge and no `related:` slug keeps its line as it was;
 `hub_pages`).
 
+**A standing fact about someone else is a value too (2026-11-23).** The "standing facts" rule in Stage 1's
+prompt ended "it is theirs only when they said it of themselves", which the model read as the owner's facts alone: what
+the user says of a sister (she is starting a master's) reached her page as a Key Facts sentence and, in 3 of 4 reads of one
+conversation, never as a claim, so a later "she changed course" had nothing to replace. The rule now says the value rests on
+the user's own line (or a speaker's own, that speaker's) about themselves **or about someone else**, never on an assistant's
+guess; the same read gave the value in 6 of 6 and 6 of 6. A fact about a one-off person or thing stays held with the name
+(`pending_store`, `held_claims`) until the promotion rule is met: that is a claim waiting, not prose, and the benchmark
+reports it apart (`points_held`).
+
 **A value that changes is a claim a later value closes (stated values, 2026-10-17).** LongMemEval knowledge-update
 (G148): a count said as three and later as four, and a personal-best time said twice, both stayed as two undated lines
 of prose with no claim to supersede — Stage 1 emitted only entity-to-entity relationships, and an unseen predicate
@@ -393,12 +552,25 @@ a price, a size, a version or status in use — one current value of one thing, 
 like a relationship's quote and projected as a literal claim `value-of-<attribute slug>` (`claims.value_predicate`,
 `entity_extractor._value_claim`). The prefix with a literal object makes it single-valued by its own shape
 (`claims.is_value_claim`; `predicates.cardinality` answers `single`), never by a bank's vocabulary, so the trust table
-runs as for any single-valued key — a newer value supersedes, two values on the same day ask — under the owner's-words
+runs as for any single-valued key — a newer value supersedes — under the owner's-words
 rail (`inbox_tend.may_close`, review 2026-10-17): a value resting only on the assistant's or another speaker's words
 never closes one resting on the person's own (an evidence span in their turn, or their answer), in either order; it is
-asked about instead (`value_kept_for_persons_words` in the audit). Two Stage-1 reads name one attribute in other words, so a value adopts the predicate of
+asked about instead (`value_kept_for_persons_words` in the audit). **Two values of one day (2026-12-07, G98):** the one the person said last in a conversation both are spans of is the newer (`claim_reconciler.said_order`: a value wins only when a span in the person's own turn, evidence kind `user`, comes after every span of the other there), so a number they changed during one working session closes the earlier one (`supersede_said_later`), or, read after but said before, is kept as closed history (`superseded_said_earlier`); the closed claim carries `closed_why` (rule `said_later`, by `cicada`, the conversation as `ref`), a later value in an assistant's, an agent's or another speaker's turn orders nothing and still asks (owner 2026-12-08), and a claim the person picked is never ordered away. Measured on one night with no model: of 16 value questions raised, the first rule closed 7 on assistant turns; the person's turns close none of them. Two conversations of one day, or a value with no span, still ask: a long session can outlast one started after it (measured on the open pile: 2 of 12 such pairs had conversations that did not overlap in time). A question raised before this closes the same way only through a vetted row of `POST /inbox/tidy/apply` (rule `said_later`, `inbox_tend.said_later_decision`), undoable like any of Sleep's settles; Sleep's own policy never runs it. It is stricter than at arrival, because the question kept no span for the offered value: that value is located whole-word, only a held span the conversation still carries orders anything, and a pair whose values interleave, or with a third value, stays a question. Two Stage-1 reads name one attribute in other words, so a value adopts the predicate of
 the open value on its slot whose attribute words match (`claims.same_value_attribute`: the same words after filler
-such as "number of", or one set inside the other when the smaller has two or more — "age" never meets "dog age"). A
+such as "number of", or one set inside the other when the smaller has two or more — "age" never meets "dog age").
+**A value moves to the thing it measures (G148, 2026-11-23; `claims.route_values_to_their_thing`):** before Stage 3, a value
+whose attribute words beyond another page's open value attribute are all words of that page's id, the rest naming the
+same attribute, takes that page and that predicate — "half marathon goal time" on the person meets "goal finish time" on
+the race — when exactly one page and one value match; else it stays. Stage 1 is also told a value about a thing goes
+on the thing, a changed value is the new value, and the person's plans, decisions and scheduled dates are values. **Standing facts are values too (2026-11-23).** A trait of a person that links to no other entity (a diet, an allergy, a
+first language, a condition they manage, a job title), what a project or thing does, what someone is going to do (a leave, a
+degree, a visit) and a finding of a study were prose only: the extraction had a place for a link and a number, none for them
+(measured on the consolidation benchmark: a diet and an allergy stayed in Key Facts in 3 of 3 runs). Stage 1 is now told they are
+`values[]` on whoever they are about, the attribute naming the kind ("diet"; "job title", valued "<title> at <employer>", so a promotion or a move closes the old one); a kind a person can hold
+several of (allergies) gets one attribute per item, so one never replaces another; and "who someone is to the user" ("my partner")
+is a relationship of its own, never only a shared act. It is the person's only when they said it of themselves; another speaker's
+own line is that speaker's, an assistant's guess is nothing (the owner's-words rail is unchanged), and a changed trait is a
+newer value that closes the old one, which stays in History. Matching and reconciliation are unchanged. A
 value said before the one the page holds (a drain reads conversations in any order) is kept as closed history,
 `superseded_by` the first value said after it (so history never overlaps), never asked about (`superseded_on_arrival`). The value stays in key facts too — **until a later value replaces it** (owner
 2026-11-07, `replaced_facts`): in the write that closes the claim, a Key Facts bullet that says the replaced value (a whole-word
@@ -423,12 +595,15 @@ person's own statement under an agent's word, never one last said after the endi
 history; with none open, a label that is a synonym ("previously worked at") is closed history and any other ("left")
 keeps its own label. **An `over` label also ends its canonical's relatives (2026-10-23, benchmarks/newuser):** the
 seed's `also_ends` under a canonical (for `uses`: `depends-on`, `backed-by`, `runs-on`, `hosted-on`, `deployed-on`,
-`stores-data-in`, `stores-in`, `authenticates-with`, `integrates-with`) and any object-qualified label of the canonical
+`stores-data-in`, `stores-in`, `authenticates-with`, `integrates-with`; since 2026-11-23 also `written-in`,
+`is-written-in`, `implemented-in`, `coded-in`, `programmed-in`, `developed-in`) and any object-qualified label of the canonical
 or of one of those (`uses-for-auth-and-data`, `stores-data-in-<x>-postgres`; the longest listed prefix decides,
 `EndingFn.ended_by`) close on the same subject and object under the same guards, each keeping its own predicate — so
 "dropped Supabase" ends "uses for auth and data Supabase" and "depends on Supabase" too, where it used to end only a
 plain `uses`. A predicate two canonicals list ends nothing; a relative said after the ending stays current (the newest
-dated statement wins, ruling 26), and one said before it, read after, is closed history like the canonical.
+dated statement wins, ruling 26), and one said before it, read after, is closed history like the canonical. **An `over` ending also closes a value naming what ended (G148,
+2026-11-23):** an open value on the same subject whose whole literal is the ended thing ("implementation language:
+Python" beside "dropped Python") closes with it; a value naming anything else stays.
 `past` ("worked at", "interned at") reinforces an open place and never closes it — only the canonical itself, never a
 relative; with none open it is closed history, never a current place. **Order never decides:** a mention said on or before a departure already on
 the page (a "left" claim, or an ending record's own words) is kept as closed history, whatever order the claims are
@@ -447,6 +622,37 @@ person's. `promotion.exchanges` blanks the labels, so a label is no exchange, an
 carries **only** in a label (`promotion.label_only`) — Stage 2 drops it as a mention, so a folder is never a
 conversation for the 2+ rule (on the owner's bank copy: 4 pages existed only because folder names counted, one of them a
 `project`, and 59 episode-page pairs counted a folder as a conversation).
+
+**The folders a platform's own save is filed in, and a folder's one reason (G221, owner 2026-11-23; `save_folders`).** A
+save can sit in several folders on its site (X bookmark folders, Instagram collections, Pinterest boards, TikTok
+collections, YouTube playlists), and whichever door sees them reports them: `POST /sources/site-save`, a saved-list read
+(`cicada_record_saved_list`, a row's `folders`), later a connector. They are `save_folders: {<origin>: [<name>, ...]}` on
+the save's **episode** — keyed by the site's origin, not the episode's own, so a post a browser bookmark already saved is
+filed in place — names as the site shows them, named secrets scrubbed, one line, 80 characters, 30 a save. Filing a save
+into a folder or out of one is `save_folders.file_save`: one frontmatter edit on that one episode
+(`episode_staging.amend_frontmatter`, the episode lock), never a second episode and never a question. The fixed label of a
+platform's whole list stays `folder` (`Bookmarks`), because `history_index.LIST_FOLDERS` and `kind` key on it; a YouTube
+playlist save's own `folder` counts as its folder too. An Apple Note's `folder_path` and a live Notion page's `notion_path`
+/ `notion_database` (A.4, G245) are the same kind of label, in frontmatter and never in the body. A folder is a filing label under the rail above: no page, no claim,
+no link, never a conversation for the 2+ rule. **A folder's reason** is the person's own words about the folder — one,
+the shape of a save's answer (`reasons` keys from `saved_why.LABELS` and/or a few words, `at`, `edited_at`, `before`),
+scrubbed (writer `folder-reason`) — in `sources/folder_reasons.json`
+(`{"version": 1, "folders": {<origin>: {<name>: <reason>}}}`), committed alone as the person (`user/folder_reason`, the
+file and the saves it touched). **Inheritance is read, never copied:** a save with no reason of its own reads its
+folders' reasons (`save_folders.inherited`), and every reader says so — `saved_why.reason_of` returns a `Reason` whose
+`inherited_from` names the folders and whose text begins `From its folder "<name>":` (the reading queue, link
+enrichment), the explore plan's `because` says `from: folder`, a Sources channel row's `why` carries `fromFolders`, and
+`GET /sources` serves `saveFolders` and `folderWhy` (always `inherited: true`) while `savedWhy` stays the save's own. A
+save's own answer always wins, on any of its episodes. **What a reason does to a save (ruling 80: saving is already a reason, so Sleep reads every save).** A folder's reason is the
+person's reason for everything filed there: a save waiting for tonight carries it when it is read, and one in the older pile
+or holding nothing to read is queued for the next run ahead of the pile. The stamp is `readable_by_folder` (`{at, folders}`,
+in `PERSON_KEYS`, written by `save_folders` only). That is model work now instead of at the pile's pace, so it is counted first and never
+silent: `POST|PUT /sources/save-folder-reason` answers `counts.makesReadable`, `dryRun` writes nothing, and more than 100
+saves write nothing until `confirm` (`needsConfirm`). A save a model already read is never requeued; a save filed later
+into a folder that has a reason is stamped by the step that files it; a clear (`DELETE`) or a removal from the folder takes
+the stamp away; since ruling 80 a save that was waiting stays waiting (it is read tonight like any save, as its author's words) and a pile
+save or one with nothing to read is queued by the reason (`save_folders.reconcile_fm`). Tests:
+`api/tests/test_save_folders.py`.
 
 **Past roles (2026-10-27, G121):** a person's whole current state has a past tense, not only a job — the seed's
 endings cover `works-on` (endings only — "previously worked on", "no longer works on"…; never "worked on" as a past
@@ -484,7 +690,108 @@ seed's `uses` endings also read `replaced`, `replaces` and `switched from`, whic
 latest release, released version, release version, latest/current version, version;
 `predicates.value_attribute_group`); under one name the newer value closes the older on the usual value rules (the
 newest dated evidence wins, an older value read late is history, the person's own words never closed by an agent's).
-Nothing outside the list is joined.
+Nothing outside the list is joined **by words**.
+**A value said again in other words, or another language (2026-11-23; `value_alignment`):** words cannot join "price per
+postcard: 4 euros" to "prix des cartes: 5 euros" (nothing in common) and a list fits one case, so between Stage 1 and
+Stage 3 (`claim_pipeline`, after `route_values_to_their_thing`) Sleep's small judge reads the page. For each page that
+gains an attribute no open value on it is worded like, and that has another value it could be (same context and
+observer, no conversation in common — two values one conversation stated together are two things, in code, not by the
+judge's word), **one call** lists that page's values — the claim's own sentence and date, the new ones marked, the new
+attributes first, at most 40 lines — and asks, for each new line, which other line states the same attribute.
+**Each line carries the person's own words (2026-11-23):** the attribute's wording alone ("core language" beside
+"implementation language") left about one true join in six refused, and a refusal was never revisited, because the
+sentence says nothing of what the person did; their line does ("I rewrote it in Go and dropped the old version", "j'ai
+monté le prix à 5 euros"). Under each line the prompt, and the check, show the located span of its latest claim read back
+from the conversation (`value_alignment.Words`, through `source_spans.Source`): only a span of the person's own turn
+(`user`) that locates now — offsets inside the text, hash unchanged, no gap line, nothing `sensitive_text` is sure of —
+cut to 240 characters; an inference, an assistant's or another speaker's words, a stale span or one with no offsets is
+absent, never searched for, never fuzzy, and the line is then what it was (a call with no line carrying words gets exactly the
+prompts it got before: the note about the words is added only when some line has them). One read per conversation per batch, never
+more than the 40 listed lines. The words are shown to help read what a value is of, and the prompts say they never make
+two lines one attribute (two things raised the same way — the rent and the deposit — stay two; the check still decides).
+Nothing added per batch: same one call per page, same one check per proposal, same bounds, same door
+(`providers.resolve_llm_fn`, where the sensitive hold lives). A re-ask of every pair of unlike values on every
+page was weighed and not built (nearly all of them are truly different, so it would multiply calls); the second reading
+below asks only about the lines this call itself just refused. **Each
+join it proposes is then checked once more, alone** ("is the later a correction of the earlier, or can both be true?"):
+a join needs both answers, since a study's start date was once joined to its readout date on one wrong answer and the
+newer value closed the older. A new value in a confirmed group takes the predicate of the group's existing line (the
+latest said; else the earliest of the batch), and Stage 3 closes the older by the newer as for any same-attribute value:
+`valid_to`, `superseded_by`, nothing deleted, the owner's-words rail unchanged. Only a new claim is ever renamed; an
+answer naming no real line, a line not marked new, or a check that is not a plain yes changes nothing. Bounds: no call for
+a page with no new attribute or nothing to join it to, one per page per batch plus one per proposed join, 24 pages and 40
+checks a batch, inside Sleep's spend line (`value_match`, `sleep_spend.LINE_STAGES`); a failed call costs the rest of the
+batch its joins and nothing else (`value_aligned` in the audit; the capture path calls no model). A relationship and a
+value that say one fact (`lives-in` Grenoble beside `value-of-city-of-residence`: Grenoble) are not joined here: that
+needs a value to be recognised as a restatement of a relationship's object, a different write than a rename.
+**A refused value is read once more (2026-11-24; `value_alignment.align(reread=)`, `refused`, `REREAD`).** A pair the
+join refuses is never seen again: only a NEW attribute is asked about, and once the newer value is on the page the next
+restatement is worded like it, so the older one is never judged against anything again (both stayed current: two prices,
+two budgets, two languages). On 43 invented true pairs replayed 9 times the first reading and its check missed 23 of 387
+(5.9%), 19 of them at the **check**, which sampled "different" on pairs the first reading had proposed (budget / spending
+limit 4 of 9, job title / role 4 of 9); the first reading itself missed 4. So after the first reading and its check, a
+page that still holds a NEW line no join took gets **one more call** (`REREAD`, the cycle's main model: `judge_for(main=
+True)`; "a first reading found no other line, look again", the same lines, the same person's words, the same rails),
+and each join it proposes is checked **by the same reader**, alone; a join needs its yes to both. The newer value is then
+no longer new, so no later batch asks about the pair again: a pair is read twice at most, ever, and nothing is stored to
+know it. A value joined by it carries `"reading": "second"` in the audit. Bounds per batch: `MAX_REREADS` 24 pages and
+`MAX_REREAD_CHECKS` 24 checks, never a call for a page the first reading left nothing on, none inside the write window,
+the same spend line (`value_match`), a failed call costs the second reading and nothing else; no second reader (no
+engine) is exactly the first reading. **Measured** (`benchmarks/consolidation/value_join_battery.py`, 119 invented pairs
++ 4 pages, the small judge first, the person's own words behind each value): true joins 364 of 387 before; with the main
+model as second reader 375 of 387; with the small judge as second reader 209 of 215; false joins 0 of 576 (main), 0 of
+320 (small), and 0 of 608 more on 12 added look-alikes (home and office speed, daughter's and son's age, outbound and
+return flight, current and original mortgage, a ticket with and without fees; main) and 0 of 608 (small). Every miss left
+but one is the same pair, "preferred editor" beside "daily editor", which both readers refuse for a stated reason (a
+preference and what is in use are two things, so it stays two). The small judge as second reader rejoined as many as the
+main model (consistent with most first-check refusals being sampling noise, which a second sample passes), so the main model is not shown
+better at joining; it is chosen because its errors are independent of the first reading's, which is what a wrong join
+needs to be rare (the owner, 2026-11-24: "performance over price"). **On the real pipeline** (`consolidation` benchmark, 3 runs, 2026-11-24): updates correct 12 / 13 / 13 of 13 (the
+2026-11-23 baseline 12 / 13 / 12), the second reading ran on 1 to 4 pages a batch, joined 2 values in 3 runs (the log
+names the page, not the claim; the only chains closed there that the first reading plausibly missed are a planned study
+replaced by a later one, the older closed on the day the newer was said), cost $0.71 a run against $0.68
+and 177 model calls against 168. A small story (four plain values said again in other words, `value_join_battery`'s
+cousin) went through real Sleeps: a blog's old host stayed current beside the new one before, and was closed after.
+A pair that was doubled before this stays doubled:
+nothing sweeps the bank for them (a heal would be a one-time step the person runs, like `fact_fold_heal`).
+**A value that names what a conversation dropped (2026-11-23; `value_ended`):** the join above compares two values, and
+"core language: TypeScript" beside "implementation language: Python with Pillow" reads, fairly, as a part against a whole
+(40 replays of that pair: 24 refused, every reason "scope"; the benchmark's U3, 4 of 12 runs). What settles it is on the
+page, not in either value: the conversation also said it *dropped Python*, so Stage 3 had already closed the link to
+Python — and, since #779, a value whose WHOLE literal is "Python". For each ending an incoming claim brings (an `over`
+label on a node), the open older values on that page whose literal NAMES the dropped thing (its page id's words, whole and
+in order, among the literal's own; no attribute words, any language; never one the person wrote against an agent's
+ending, never one said in the ending's own conversation) are asked of Sleep's small judge **once each**, with the value's
+sentence and the ending's, and the person's own located words behind both (`value_alignment.Words`): does the ending
+make the value out of date, or can it still be true (a part, another purpose, a passing mention, it says more than what
+was dropped; "when unsure, it can still be true")? Only a plain yes is handed to Stage 3 (`reconcile_stage3(ended_values=)`),
+which closes the value exactly as it closes the link (`_place_ending`: `valid_to`, `superseded_by`, the owner's-words
+rail, an ending older than the value closing nothing). **Never re-asked:** a candidate exists only while the ending is
+incoming, so a refused value is asked again only when a conversation drops the thing again. Bounds: no call without a
+candidate, one per (ending, value), 24 a batch, inside `value_match`'s spend line. `benchmarks/consolidation/
+value_ended_battery.py` replays the real call on ten invented cases (four that must close, six that must stay: the API
+moved off Python while the scripts stay, a reason that mentions it, another purpose, another prototype, two languages at
+once, a passing mention). It does not touch V4 (a budget raised, "budget excluding flights" beside "budget"): that is a
+value-against-value scope doubt with no ending on the page, and stays the join step's.
+**What rested on the thing that ended (2026-11-24; `value_ended.scope_candidates`):** a person leaves an employer and
+names no new title: "job title at <employer>: data engineer" stayed current, and so did "leads the <employer> migration"
+and a page that names them its lead. Nothing ties such a claim to the job except what it names, so the same step reads one
+step further, by structure and in any language (the id's words, whole and in order, never a word list). For each `over`
+ending of a node ("left", "moved out of", "dropped") the open older claims asked are: the subject's value whose
+*attribute* names the thing (the literal case above is unchanged); the subject's other claim to the same object under
+another predicate ("runs its shop on Shopify" beside "dropped Shopify"); a claim whose object or sentence names it; a
+claim whose object is a page the memory ties to it (that page holds an open line naming it, shown to the judge); and
+another page's line that names the subject, on a page so tied (a project's "lead: <person>"). Never a belief Stage 3
+closes with the ending itself, a claim said after it or in its own conversation, or the person's own claim under an
+agent's ending. One judge call each, the person's located words behind the fact and the ending, and the same "when
+unsure, it can still be true" (a skill learned there, a friend who is still there, history, the employer's own fact stay).
+Values first, then these, 24 asks a batch together. A yes closes the claim in Stage 3 exactly as it closes the link
+(`_place_ending`: `valid_to` when it was said, `superseded_by`, undoable, nothing deleted), on whichever page it lives
+(`_on_other_pages`). No new question is ever raised: a doubt stays open. `benchmarks/consolidation/ended_scope_battery.py`
+replays the call on invented cases (the title, the project, the page's lead line, Spanish, a manager, a commute, a
+landlord, a platform's other use must close; a friend still there, a skill learned there, history, a degree, a flatmate,
+a home near the office, a mentee, a lesson, an own-page friendship must stay). A prose summary written from a settled
+question (a page's lead sentence) is not a claim and is not reached here.
 **A stated day (W7, 2026-10-23):** a Stage 1 relationship may carry `ends`, an absolute day the model resolves from the
 conversation's day ("my last day is a week from today"); anything but a real ISO date is dropped, so nothing relative is
 stored (`entity_extractor._stated_day`). On an `over` label it dates the ending (the job closes on the last day, not
@@ -577,6 +884,71 @@ also asks the backend's `/sleep/status` and **refuses on any answer but a clear 
 or server error, a malformed body). A dirty or unreadable page is skipped; one `Recover dropped claims <date>` commit
 of only the pages written, `Cicada-Author: cicada`, put back from HEAD on failure. A re-run finds nothing.
 
+**A close an edited conversation made marks itself (G104, review 4 F3, 2026-11-26).** `closed_by_revision: <episode
+id>` (a `Claim` field, omitted when unset, beside `recovered_by`) names the conversation whose revision closed the
+claim. Its writers are the revision rules' closes and nothing else: the same-slot replacement (`redated`) and the
+removed text's new value (`revised`) in `claim_reconciler._place_claim`, the pair rule's `revision_pairs.apply` (all
+three through `claim_reconciler._close_by_revision`, which writes the mark last), and the removed text's withdrawal in
+`episode_revision.settle`. **It names that close and no other:** any later write to `valid_to` or `superseded_by`, by
+any writer (a reopen, the person's pick in the inbox, Sleep's settle, an agent's withdrawal, a merge re-linking a
+renamed successor, an ordinary update through `_close`), drops it (`Claim.__setattr__`), and an entry read open
+carries none (`Claim.from_dict`, so a hand edit that reopened it leaves none behind). `claim_recovery` writes raw
+entries, but each is recovered history, which the one reader excludes. Its one reader is the edited-back rule
+(`claim_reconciler._edited_back`, `capture-and-sleep.md`, "A stale date beside the corrected one"), which undoes a
+close only when every closed link of the chain carries the mark naming this conversation; a bank written before the
+field has no marks and is never edited back. Where it travels: the page fence and the ledger past 64k characters (as
+a key of the claim's own line, only on a marked claim), a held line (`pending_store` writes `to_dict`; a held claim is
+open, so none carries it), a page split (the claim moves whole) and a merge (kept unless the successor's id is renamed,
+which drops it); the vector index's claim metadata copies `to_dict` (derived, disposable, read key by key). It is bookkeeping (`page_change.CLAIM_BOOKKEEPING`), never on the wire
+(`transclusion_resolver.claim_to_model` lists its fields; no wire shape or ETag moves), and left out of the page
+writer's prompt (`entity_orientation.context`, whose current claims never carry it). A page with no such close
+serializes byte for byte as before.
+
+**A claim the person picked says so (G104 shape 3, 2026-12-06).** `picked: <day>` (a `Claim` field, omitted when
+unset, beside `closed_by_revision`) is the day the person's own answer to a question kept this claim over another:
+the winner of a conflict pick (`inbox_service`'s conflict resolver, the option the person chose) and the claim a
+divergence answer keeps ("keep mine", or the new one on "update"). Sleep's settle through the same resolvers
+(`inbox_actor.is_sleep()`) never writes it, nor does any other writer. It is read only by the revision rules, which
+never replace or withdraw a claim that carries it: `revision_pairs.won_elsewhere` reads it as a win (a pick whose
+loser was already closed writes no `supersedes`), the same-slot rules in `claim_reconciler._place_claim` ask instead
+of replacing (`revised`) or let the re-read's day meet it as a restatement (`redated`), and `episode_revision.settle`
+keeps it as it keeps a claim another conversation also says (`capture-and-sleep.md`, "A stale date beside the
+corrected one"). Where it travels: as `closed_by_revision` (the fence, the ledger, a held line never, a split, a
+merge, the vector index's metadata); bookkeeping (`page_change.CLAIM_BOOKKEEPING`), never on the wire, and left out
+of the page writer's prompt (`entity_orientation.context`). A claim picked before the field existed has none; the
+links its pick wrote (`supersedes`) still count as a win for the pair rule and the edited-back rule, as before.
+
+**Why Sleep decided, and which model (G118 slice 4, 2026-12-07; `decision_why`).** When Sleep acts on its own the
+person could see what was said and when, never "Cicada concluded this because ..., by <model>". One shape,
+`{why, by, at, rule?, engine?, what?, ref?}` — `why` one line (≤ 240 characters, scrubbed), the deciding model's own
+words or an engine-free rule's sentence; `by` the model id, or `cicada` for a rule — is kept **beside what it explains,
+by the writer that already decides, in the same commit**; no new file, no new writer:
+- `Claim.closed_why` (omitted when unset): a claim a Sleep settle closed (`inbox_actor.stamp_close`, from the
+  conflict, clarification and follow-up resolvers when `inbox_actor.is_sleep()`) or a web check closed (`web_settle`).
+  It names THAT close, like `closed_by_revision`: any later write to `valid_to`/`superseded_by` drops it, an open claim
+  never carries it. Bookkeeping (`page_change.CLAIM_BOOKKEEPING`), out of the page writer's prompt
+  (`entity_orientation.context`). A close Stage 3's trust table makes keeps none: `superseded_by` and the newer claim's
+  spans already say why.
+- page frontmatter `decided: [row, ...]` (newest last, at most 12; git keeps the rest): `archive` (the decay rule, with
+  its numbers, `by: cicada`; a Sleep decay judge's line and model), `merge` (a Sleep "same" settle, `ref` the name
+  joined; or a join Stage 2's judge made, `rule: stage2_same`, its own reason and model, carried on the change as
+  `_join_why` and written by the page writer in the same write), `fold` (a Key Fact the fact fold took off the page, `ref` the bullet, why "said in full by: <holder>", the
+  small tier's model; only when the write really removed it — a new fact folded before it was written keeps no row).
+  A page merge keeps both pages' rows.
+- `settled.why` on an `inbox/settled/` record, only when a model decided: its own line beside the rule's `reason`
+  (which stays as it was), so the full-name, spelling and revisit joins, whose `reason` is a template quoting the
+  person, keep the model's reading too.
+
+**A why is the model's words, never the person's:** it is not an evidence row (`Evidence.kind: reasoning` remains the
+contributor's unlocated inference, offsets `-1`), and no reader that settles a question, counts the 2+ rule or extracts
+claims reads these keys. **Cost: no prompt token** — every model why kept is one the judge already returned and the
+code used to discard. **Read:** `GET /entities/{id}/sources/overview` → `decisions` (newest first, at most 20,
+`{what, why, by, byKind: model|rule, at, rule?, engine?, ref?, claim?, text?}`, SHAPE `page-sources-3`);
+`cicada_sources(<page>)` ends with "What Cicada decided (its own reasoning, not the person's words)" when there is
+any. Stage 2's judge returns its `same` as `entity_resolver.Verdict`, a plain `str` to every caller that carries the
+reason and model id the reply gave (a cached plain word or a rule's join keeps none). **Not yet kept:** a dedup sweep
+and the arrival join (not live) keep none.
+
 **A merge keeps both claim sets (audit 2026-10-05 P1-1).** `entity_merge.merge_entities` — the dedup sweep's and
 the inbox's one merge primitive — carries every claim the loser held into the winner's fence: re-subjected to the
 winner, a node object that named the loser repointed, and its observer, trust, sessions, evidence, validity and
@@ -599,7 +971,9 @@ survives (2026-10-21):** both pages' `kept_on` days are unioned (oldest first, t
 picture choice travels when the winner has none of its own (G146) — an upload's file moves to
 `assets/pictures/<winner>.<ext>`, "use initials" is copied, an upload mark whose file is gone does not travel, and a
 loser's upload that the winner's own choice outranks is removed (git keeps it), so no file nothing names is left behind;
-one plan (`entity_picture._merge_plan`) feeds the footprint and the writer. The inbox's
+one plan (`entity_picture._merge_plan`) feeds the footprint and the writer. The file is copied beside the winner's
+page write and the loser's removed beside its page's deletion (G146), so a merge that raises part-way, at a door with no
+rollback, leaves no page naming a picture that is not at its id. The inbox's
 rename-to-the-cleaner-slug branch repoints the same references (`rename_references`), which also moves the page's
 uploaded picture to its new id (`entity_picture.carry_on_rename`; the placeholder repair's `_rename_footprint` names
 it), and every inbox note lands above the fence. `episodes/` is never rewritten. **The dedup sweep commits its own merges (G183(e)):** `POST
@@ -657,6 +1031,46 @@ a turn marker inside it (an agent's `assistant:` note) still reads as a marker. 
 returns the declared `evidence_kind`, else `evidence.SAVE_KIND`, and every reader passes that as `override` (Stage 1,
 promotion, project birth, ruling 42, the card rule, the Reader, search hits, the inbox tend). Spans already stored keep
 their kind; the repair is a dry run awaiting the owner.
+**A save a model reads is read as its author's (G245, owner 2026-11-24, `saved_reading`).** Stage 1 is told it is a saved
+item whose "I", "my" and "the user" are the author's, dated by when it was posted (`posted`, else a feed's `published_at`;
+`source_dates.saved_note`: older than 90 days is written as of its month, no date is never written as current) and not by
+the day the person saved it; a claim whose located evidence is only the item's own words is observed by `external:<the
+save's channel, else its site, else its link's host>` — per author, so two authors' claims never share a belief slot — and
+is dated by the post day (`valid_from`); only a claim with a span in a section of the person's own words (`## Saved
+because`, `## Why it was saved`, `## User note`, a `## Note` that is not an agent's `assistant:` line — by heading, never by
+a line that reads like a turn marker, which `media_ingestor` quotes when it writes a description) is theirs. Nothing the
+post says lands on the owner's page (an owner or self-reference entity is dropped when the save holds no words of the
+person's; when it holds some, the entity keeps only the facts, aliases and status quote their own text contains as whole
+words and loses its summary, history, links, questions and tags, which nothing locates; an endpoint of a relationship or
+value is kept only on the person's own located words), no person page gains an alias from a post unless the person's words
+say it (as a whole word, never inside another),
+at most 8 entities are taken from one save, and a save raises no question (`ask_person` dropped). **A connector's post is a
+description, never a note (X and Pinterest):** the text rides `RawItem.preview` into `## Description`, the episode carries
+no `has_note`, and the tweet's `created_at` is its `posted` day. Episodes written the old way (`## User note` + `has_note`,
+origin `x-bookmarks` or `pinterest`) are put right by `connector_text.repair`, committed alone before the index's own commit
+so a later wake finds no revision; it is **on** (`connector_text.REPAIR`, with ruling 80's switch: it must run before a save is
+read, and a bank with no such row changes nothing). `python -m api.scripts.connector_text_dry_run --bank <path>` (counts only;
+`--ids` adds episode ids) still changes nothing whatever the constant says.
+**What a save may add, and how much (G245, ruling 80's plan, Track 2c; `saves_bounded`).** A claim "rests on saves alone"
+when its observer is somebody else's (`external:<author>`, never given to a claim with a span in the person's own words;
+a quote nothing locates is the author's too, in a save with a reason as in one without — the safe side: a stranger's words are
+never made Cicada's own reading or his, and two authors stating one fact in one run keep the first author's, `entities_to_claims`; and a claim Sleep wrote that every cited conversation of is a save with none of his words — a relation Stage 2's judge drew from two posts' descriptions, `reasoning` evidence — is the first such save's author's, `saves_bounded.attribute_to_authors`, in `claim_pipeline` right after Stage 1's projection)
+and every conversation it cites is a saved item, a save he wrote a reason on included (the claim is still the author's);
+one conversation of his also citing it makes it his. Three bounds, each one line to undo, derived on read from the episodes'
+own records (an episode that cannot be read is no save), nothing stored. (1) **At most 12 open such claims on one page**
+(`MAX_OPEN_CLAIMS`, in `claim_reconciler.reconcile_stage3` after the pass's placements, on the subjects a save-only claim
+was placed on): the newest by the post's own day (`posted`, else `published_at`, else the save's day) stay, an older one is
+closed with `valid_to` the day it was set aside, never deleted (git holds it; a re-read of it stays closed like any closed
+claim), and a claim the person stated, or one a conversation of his also cites, is never counted or closed. (2) **The same
+fact from several authors is one claim**: a claim's slot is keyed by its observer, so before placement a save-only claim
+with the predicate, context and object of an open save-only claim by another author is folded into it (`_reinforce`: every
+author's evidence and source, the first author's observer) instead of opening one per author. (3) **A name only saves
+carried keeps at most 3 held claims** (`pending_store.hold`, `saves_bounded.MAX_HELD_CLAIMS`): a line every one of whose
+conversations (`PendingEntity.episodes()`) is a save with no words of the person's takes a fourth at no price but the count; a
+line any conversation of his names keeps `MAX_HELD_CLAIMS` of 50, and a claim already held is never evicted. Nothing is
+silent: the claim pipeline returns `saves_folded` and `saves_closed` (the `save_folded` and `save_capped` audit entries) and
+`saves_held_capped` (of `claims_hold_capped`, what a saves-only line refused), Stage 2 returns `saves_names_held`, and Sleep
+carries all four into the `sleep_run` ledger row; each is also in a log line (the claim pipeline's for folded and closed, its hold summary for held-capped, Stage 2's complete line for `saves_names_held`) — integers, never a name or a word.
 **An agent's saved note is the agent's words (ruling 50, owner 2026-10-29).** A note an agent saved through a tool door
 — `cicada_save_episode` over stdio (`source: mcp`), the remote connector (`mcp-remote`), or `cicada save` from an
 agent's shell (`cli` with the harness or session it ran in; the CLI stamps a Codex sandbox's harness too) — is known by
@@ -665,7 +1079,11 @@ person (an unmarked line, a `user:` line the agent wrote) is `assistant`; a `spe
 line keeps its kind. Derived on read like a saved item, so the existing notes read right on the next consolidation;
 the person's own `cicada save` in their own terminal (no harness, no session) stays theirs. A claim resting on it is
 `external:<harness>` (`entity_extractor.assistant_observer`); a quote of the person located in a captured conversation
-still points at that conversation's own `user` span (G118). One marker grammar, `evidence._marker`, reads
+still points at that conversation's own `user` span (G118). **Read beside its conversation (2026-12-11, `note_conversation`):** nearly every
+such note was saved in a session whose transcript is here too, and each fact was stored twice in two wordings. Stage 1
+now sees the note after up to 12,000 characters of that conversation (what was said before the note, held back like any
+text an engine reads) and gives only what the note adds. The note itself is stored and searched as before.
+One marker grammar, `evidence._marker`, reads
 both line families, plus the chat importer's `attachment [<file name>]:` turn — the text Claude extracted from an
 upload, every line quoted (`> `) so it can open no turn — which is `page`, never the person's words. One module, `api/services/evidence.py`, does the work for every writer: locate
 is exact → whitespace-normalised → case-insensitive and **never fuzzy**; an unlocatable quote
@@ -680,7 +1098,11 @@ Each item/source value is one scalar; span tokens are `s0:<start>:<end>:<kind co
 Codes `u/a/p/r/s/m` expand to user/assistant/page/reasoning/speaker/media. Reasoning
 has `-1:-1`; spans have `0 <= start < end`. No copied quotes, claim references,
 writer/cycle fields or stored `derived` rows. The source table deduplicates document/hash
-pairs, including multiple revisions of the same episode, and refresh prunes unused pairs.
+pairs, including multiple revisions of the same episode, and refresh prunes unused pairs. A source keeps its key from
+one write to the next (`encode(records, previous)`, G171, 2026-12-07): a new pair takes a key no longer cited (lowest
+first, so a revised conversation's new body takes its old body's key), then the next number; the table is in key order.
+Readers resolve keys only through the table, so the numbers mean nothing. Numbered by first use, one fact added near the
+top renumbered every row after it: 72% of an ordinary night's entity diff lines were that renumbering.
 
 The item key hashes `_normalize_fact(text)` for lookup; the mandatory exact text guard
 prevents normalization from recertifying edited words. Summary is one item; list items
@@ -756,7 +1178,14 @@ itself), or else withdrawn by a born-closed `retracts` record written by Sleep (
 another conversation also says (before the read, or in the same batch), one the revision says again even in words that
 do not locate, the person's own, an agent's write (`recorded_ts`), an event, or anything a capped transcript's slid-out
 turn said is never closed this way. A withdrawn claim restated later is a fresh assertion, as
-for any withdrawal.
+for any withdrawal. **A span minted on a version Sleep never marked read (2026-12-08)** is placed the same way, from
+the version git holds under its own hash (`episode_revision.place_older`, `minted_versions`): a session that grew while
+Sleep read it is committed unread, so the version its spans name was never "the one Sleep read", and those spans,
+skipped by the re-anchor, read `stale` for good (measured on the live bank: 3,302 of 26,815 spans stale, 836 of them
+minted on an unread version). Its words gone, such a span stays as it was and never closes a claim. Spans stale from
+before re-anchoring existed were moved once by `scripts/stale_spans_repair.py` (`span_repair`: a per-span plan of ids
+and offsets, `moved` / `no_match` / `no_version`, then only the `moved` rows written in one `cicada` commit under write
+admission, refused while Sleep runs); one that does not move is left `stale`, never guessed.
 
 **The prose follows (G104 slice 2, owner 2026-11-03; `revision_prose`, `capture-and-sleep.md`).** On a page where the
 revision closed a claim, or whose passage was written from the version Sleep read and says a word the revision took
@@ -809,13 +1238,24 @@ key its writers keep last, and on 3,850 synthetic episodes it was 99,844 rows �
 does (the cut block runs to the next top-level key, so a hand-edited key after it is kept); an `IndexedFile` says
 `has_turns`, and a reader that places a span in its turn reads the file's sidecar through `bank_index.with_turns` (a
 small memo keyed on the file's stamp) or from a parse it already makes. First `/status` on that bank: 1.4–1.8 s →
-0.5 s.
+0.5 s. **Nor an entity page's `section_provenance` (2026-12-09, Neon):** the cache
+reads headers lean (`header(lean=True)`), leaving out the per-line provenance block, which only a reader of one page's
+prose needs; such a reader gets it from `IndexedFile.frontmatter_with_provenance` or a full parse. In the test suite a
+lean header holds a stand-in that raises on any use (`markdown_parser.LEAN_GUARD`), so a reader or writer that took the
+block from a cached header fails there instead of reading no provenance or writing a page without it. The header
+snapshot's format moved to 3: a process on older code rebuilds its headers from the files once.
 
 **One standard for a part of a source (ROR-16, `source_spans`).** A stored span is coordinates; whether they may be drawn is
 decided on read, against the source as it is now, by one judge (`Source.status`) answering in one shape (`SourceSpan`):
 `{source, status, kind, hash, at, claimId, current}`. `status` is `current`, `grown`, `derived` (each with `at`) or `stale`,
 `held`, `unlocated` (never with `at`; the citation opens the source and draws nothing). `current` is the claim's: whether
-it is still believed. `at` is `{type: "text", start, end}`, code points into `/episodes/{id}/text`; a recording's time
+it is still believed. **`sourceRemoved`** (G104 slice 3, TODO ruling 75 b) is a boolean beside `status`, never a status:
+true when the source episode carries `source_deleted_at` — the claim stays open and counted, and every door says
+"Removed from its source, kept as evidence" (`source_spans.removed_sentence`); provenance and page citations carry it too. **`correctedBy`** (G244, TODO ruling 76) sits beside it, `{harness, model?, at} | null`
+(`model` omitted when unknown, never guessed): an agent edited the words this span points into, derived on read from the
+episode's `contributions` frontmatter — a span of an episode whose current `content_hash` equals a contribution's and that
+overlaps its `ranges` carries it; once the body moved on the episode-level "edited by" stays and no span is marked. It
+never changes `status`, `kind` or the speaker. `at` is `{type: "text", start, end}`, code points into `/episodes/{id}/text`; a recording's time
 range or a PDF's page is a later `type`, which an older client decodes, leaves undrawn and still opens. **`held`** is a
 span touching what `sensitive_text` is sure of (G235), minus what the person left: no offsets and no excerpt on `/text`'s
 focus, `/span`, `/citations` or a popover's quote, and an excerpt whose neighbourhood holds a value carries no words. The
@@ -874,6 +1314,30 @@ Round 4 (C2–C4):
   rows of kind `media` carry it too.
 - `claim_to_model(claim, *, turns)` takes the request's join as a required keyword.
 - `AUTHOR_SHAPE` also rides `/episodes/{id}/text` and both `/projects` ETags.
+
+G118 slice 3 — trigger traces (`write_trace`): which turn made an agent write.
+
+- A harness names each tool call; Claude Code sends it as `_meta["claudecode/toolUseId"]` (`toolu_…`). The door
+  that runs the call (stdio `tools/call`, the remote runtime, the HTTP tool door, which a client's stdio server
+  forwards it to as `caller.call`) holds it in `write_trace.calling` for the call. Every write it makes stamps it
+  where its other provenance already lives: a claim's optional `call` (beside `recorded_ts`, through
+  `write_trace.call_for`, so an in-process writer never stamps one), the `Cicada-Call:` trailer of the write's
+  commit (after `Cicada-Session:`), and a saved episode's `call` key (`ToolContext.session_frontmatter`).
+- The capture (the only reader of a transcript) records each Cicada tool call it sees in the session episode's
+  `agent_calls: [{call, tool, by, at?}]`, a capture `META_KEYS` entry (outside `content_hash`, before `turns`, at most
+  400, newest kept). `by` is who began the agent turn the call was made in: `typed` (the person; `chat_marks.origin_of`),
+  `command` (the person's slash command, no kept line), `headless` (a script), `peer` (another agent), `none` (a
+  background task's notice opened the turn), `unknown` (before any message). `at` is the offset of that person turn's
+  `user:` line in the body; absent when the session cap dropped it. Ids, enums and offsets; never words.
+- The join is at read, in the request's `TurnAuthorship` (`trace(session_ids, call)`): session → capture episode →
+  `agent_calls` → the span of the person's words on that line, accepted only when a `user:` line starts exactly at
+  `at` (a moved body never highlights the wrong line). `ClaimModel.trace` and `EntityHistoryEntry.trace` carry
+  `{status, call, tool?, by?, episode?, start?, end?}`, null when the write named no call. `status`: `asked`,
+  `agent`, `unasked`, `pending` (the Stop that captures the turn comes after the call), never a guess from the clock.
+- Sleep's side today: each page's manifest line in a Sleep commit names the stage (`trigger: sleep/extraction`,
+  `sleep/promotion`, …), the source episode and its sessions, so a page's history leads from a change to the stage
+  and the conversation. Missing: no commit names the cycle (the subject carries the date and batch only, so a History
+  row cannot open its Sleep run), and a claim cannot name the commit or stage that wrote it except through page history.
 
 **Optional frontmatter keys**, each with a narrow meaning — don't conflate them:
 
@@ -1088,32 +1552,37 @@ Round 4 (C2–C4):
   workspace, a secret-bearing link, a video, a paper, an AI app's page), never a search engine's results page. Never a URL from a name,
   never a handle off a saved post's path. Skipped when the ref (in any spelling of the same profile) is already a source
   or in `sources_removed` under any fact, or past a cap; ≤ 4 a page a run; pages dirty before the run are skipped; one
-  `cicada` commit `Where to check <date>` (trigger `sleep/where-to-check`), restored on a failed commit. **One grouped
-  review (owner 2026-10-22, review of #422 — the dry run would have added 36 questions to an inbox of 218):** every
-  waiting proposal, an agent's too, is a row of ONE item — `kind: clarification`, `asks: sources`, `review: true`,
-  title "Confirm N links", `rows: [{id, page, page_name, page_type, ref, predicate, link_kind, label, added_by,
-  evidence?}]` (`id` a stable hash of page + link), options `yes` / `no` (all rows), `required_input: choice`; the step
-  adds and removes rows every run and removes the item when none waits, so it is idempotent. **Row order (ROR-137,
-  `source_proposals.review_order`):** the rows that put a picture on a page lead — a site in the `website` role, then a
-  person's own GitHub/X/Instagram/LinkedIn account, then every other place to check — and within a tier the page named
-  in the most conversations first; derived at each sync, never stored. The one exception is a
-  link Sleep may settle (`source_proposals.strict_quote`, below): it waits in a one-row item of its own (no `review`,
-  `entity_id` its page), which Sleep's tend settles through the resolver — undoable like every settle; an undone one
-  (`sleep_settle: undone`) stays the person's one-row question and is never folded into the review. **The answer**
-  (`inbox_service._resolve_where_to_check`): `row: <id>` on resolve answers that row, none answers every row; `yes`
-  takes the row's proposal on its page, `no` (or a dismiss) removes it with a `user` tombstone, so nothing proposes it
-  again; the item keeps the rows not answered; `skip` writes nothing; committed as the person's answer (trigger
-  `inbox/clarification/resolved:yes|no`). `GET /inbox` serves `rows` (camelCase) and `review` on these items.
-  **Sleep settles only by ruling 29, strictly** (`inbox_tend` rule `named_account`, engine-free, `strict_quote`): the
-  evidence is a located line of the person's own turn; it carries that very link; it names exactly ONE page, this one
-  (no other page's name or alias is in it); and the link's account name (GitHub, X, Instagram, LinkedIn) is the page's
-  name or an alias, normalised — co-occurrence is never proof ("<page-a> told me to follow <someone else's link>" goes
-  to the person; so does an id-only profile such as Scholar or ORCID). Anything else is `person_only` (no engine, no
-  record read, no trace row may settle it). **Wire:** `GET /entities/{id}/sources` adds `proposed`, `evidence`, and — derived for the card's chip row —
+  `cicada` commit `Where to check <date>` (trigger `sleep/where-to-check`), restored on a failed commit. **Cicada adopts what
+  the record backs; nothing is asked (ruling 90, owner 2026-12-01, amends ruling 36 D5's review).** After proposing, the
+  step runs `source_proposals.adopt_on` over every waiting entry on the page, an agent's too, and takes one itself — drops
+  `proposed`, sets `adopted: <reason>`, keeps `evidence` — only when `adopt_reason` holds: a person's profile whose account
+  name is the page's name or an alias, squashed, a LinkedIn id suffix ignored, a name of one short word never enough
+  (`named_account`, `handle_is_named`); an ORCID or Scholar id the person's own located line gives while naming exactly
+  this one page (`your_words`; never a handle — "<page-a> told me to follow <someone else's link>" names one page and
+  carries another's account); on the owner's page, the GitHub login that owns most of their synced repositories
+  (`your_github`, `github_repos.owned`); a repository named as its project or tool (`repo_name`); a saved link about the page
+  (`saved_about`); an agent's entry whose located words name this one page and carry the link (`agent_found`). An entry
+  carrying `match:` (a connection or follow matched by alias or name) and a `website` short of its homepage read
+  (ruling 40) are never adopted here. **One account per kind** (GitHub, X, Instagram, LinkedIn, Scholar, ORCID) on a
+  person's page: the best-backed one (named, then your GitHub, then your words), never beside a trusted one of that kind;
+  the rest stay held. **`fact_sources.trusted`** counts `adopted` like `accepted` (`fact_sources.taken`), so an adopted
+  link is the person's own account for a picture and tracked for ruling 26 — except `saved_about`
+  (`source_proposals.UNVISITED`): a reference whose read is already in the bank, listed and never re-visited
+  (`source_refresh.tracked`). **Held** entries stay `proposed: true`: never drawn (the page block leaves them out and
+  counts them in `proposed`), never asked about, adopted by a later run once the record backs them. **The person's no is
+  the row's Remove** (`sources/change` `action: remove`): a `user` tombstone no writer re-adds, and on that page that kind
+  of link then needs both a named account and the person's own line (`_removed_by_person`); for a saved link, one saved
+  with their own reason. **Older items retire:** the step removes every pending `asks: sources` item (the grouped
+  "Confirm N links" review, `review: true`, and each one-row question) except one the person took Sleep's settle back on
+  (`sleep_settle: undone`, still answered by `inbox_service._resolve_where_to_check` and settled by nothing) and one dirty
+  before the run; a link such an item holds is never adopted (`held_refs`). The log line is counts only.
+  **Wire:** `GET /entities/{id}/sources` adds `proposed`, `adopted` (the reason, or null), `evidence`, and — derived for the card's chip row —
   `linkKind` (`github | x | instagram | linkedin | scholar | orcid | repo | contacts | website | app | path | note`,
   `source_proposals.link_kind`), `label` and `iconSite` (the site key `…/sources/icon/{site}` serves, null wherever that
   route 404s — always on a person's page, G159). A dry run (`scripts/where_to_check_dry_run.py --memory <bank>
-  [--summary]`) lists what the step would propose, reading files only.
+  [--summary]`) lists what the step would propose, reading files only. The page block's row `state` adds `listed`
+  (trusted, nothing to visit: a note, a path, an app, a saved link), which the app draws with no word, as it does
+  `unconfirmed` (ruling 90 retired "not confirmed yet").
 - `website` (G61 S3-b) — the official-site ROLE: a `sources:` entry with `predicate: website`, many allowed. Stage 1 may
   propose ONE for a `company`, `tool` or `project` (an optional `website` field on the extracted entity;
   `site_sources.sanitize_website` keeps only an https origin of a public host that is not a platform (`PLATFORM_HOSTS`:
@@ -1167,7 +1636,7 @@ Round 4 (C2–C4):
   too loose on a real bank copy); the person's own located line whose link is the
   page's own name stands alone when the site exists but blocks bots. **Anything less is a proposal** (`proposed: true`,
   `evidence: {lookup: wikidata, item, reason}` or the record's span, reason `ambiguous | country_conflict |
-  homepage_unconfirmed | content_unconfirmed | matched_by_alias | record_names_another_site`) that joins the one "Confirm N links" review —
+  homepage_unconfirmed | content_unconfirmed | matched_by_alias | record_names_another_site`) that Cicada holds quietly (ruling 90; it was the "Confirm N links" review) —
   the tail re-syncs the review after the commit — and `verify` never stamps a proposal behind the person. An ambiguous
   match proposes only sites whose label is the page's name; a namesake found only through an alias proposes nothing. Only
   an entry Sleep itself first proposed for the same site (`sleeps_own_site`) is upgraded in place (never duplicated;
@@ -1202,7 +1671,7 @@ Round 4 (C2–C4):
   **A saved link's own site icon (owner ruling 2026-10-19).** A saved link's row (Sources › a saved source) shows its
   site's own icon, asked of **that site only** — never an icon service, so no one learns what the person saved:
   `GET /sources/saved/{media_entity_id}/site-icon`, asked by the app for a row of a list the person opened (never from
-  the Sleep cycle, never a whole bank; listing items fetches nothing). The site is the registrable domain of THIS link's own URL
+  the Sleep cycle, never a whole bank; listing items fetches nothing). The site is the host of THIS link's own URL, `www.` stripped (owner 2026-11-23: a page on a subdomain drew its parked parent domain's icon, where a browser tab shows the host's own; a subdomain with no icon falls back to its registrable domain's, each discovery in its own budget, a block stopping both)
   from the url index (`channel_items.saved_link_site` → `logo_service.own_site_domain`), for a live media page a `saved`
   source owns; a walled family, a private or reserved name is never asked (the row keeps its bundled mark or monogram).
   **Everywhere (owner 2026-10-20):** every surface that draws a saved link draws this mark (`app.md`, "One mark for a
@@ -1211,7 +1680,7 @@ Round 4 (C2–C4):
   non-conversation episode of a `saved` source (`channel_items.saved_episode_url` / `saved_episode_site`), with the same
   gate, fetch and per-site cache. Rows name the key the mark is drawn under — `siteKey` on `GET /sources` items (shape
   `site-key-1`; only on a page the media route serves, `channel_items.is_saved_link_page`), `site` on `GET /sleep/episodes` rows (`episodes-2`) and on `GET /episodes/{id}/text` (`site1`) — from
-  one function, `reading_hosts.mark_key` (a walled family's name, else the registrable domain); the icon is always asked
+  one function, `reading_hosts.mark_key` (a walled family's name, else the link's own host; a followed feed keeps its registrable domain — feeds are served from plumbing hosts); the icon is always asked
   by an id, never by that name. **A followed feed (ROR-108)** is a site the person chose, on the same footing, through its
   own door because a feed's items are captured, not saved: `GET /sources/feeds/{feed_id}/site-icon` reads the site from
   THAT feed's record (`channel_items.feed_site`), same gate, fetch and per-site cache, only from the RSS page's row, never
@@ -1515,6 +1984,19 @@ Round 4 (C2–C4):
 - On an episode (G133/G134): `turns` (the G118 per-turn sidecar), `evidence_kind`,
   `source_deleted_at`, and a section's `content_sha` — see the Awake rails; on a conversation, `turn_extras` and
   `unsent_turns` (2026-10-20, above).
+- On a meeting episode's `meeting` record (ROR-142 follow-up, 2026-11-23): `notes` (a recorder's or tool's italic lines
+  before the first speaker, at most 5), `voices_split_by` + `voices` (a tool that told the remote voices apart and how many
+  it found); and `processed_by: source-deleted` on a tombstoned episode nothing ever consolidated (`capture-and-sleep.md`,
+  "Meeting transcripts").
+- On an episode a folder source made (G244, TODO ruling 76): **`contributions`**, newest first, at most 20, each
+  `{harness, model, effort, session, at, content_hash, ranges}` — an agent edited the source file directly. `model` and
+  `effort` are the last agent turn of the hook's `transcript_path` when `transcript_capture.validate_transcript_path`
+  accepts it, else of the session's captured episode, else omitted — never guessed. `content_hash` is the episode's body
+  hash after the edit; `ranges` are the changed character ranges of that body against the body it replaced
+  (`episode_revision.diff`; from git via the revision's `previous_hash` when the sync landed first). Kept through later
+  edits and no part of `content_hash`. The record that has not met its episode yet waits keyed by `(folder_id, sha256)` for
+  7 days, outside every bank and git (`$CICADA_HOME`, like `page_reads`). `source_spans` derives `correctedBy` from it on
+  read.
 
 #### Book pages (G39, G233, 2026-11-04)
 
@@ -1660,6 +2142,57 @@ person's own home moves, documented, "not to work on yet".
 
 The reasoning and the owner's question are ruling 55's.
 
+### Backups on another of the person's computers (G282, owner 2026-12-14; `backup`, `backup_store`)
+
+Owner, 14 Dec: "maybe the backup can be a feature, and we can have a backup sync in one of the machines as an option".
+Off by default. Settings > Devices, *Back up to another computer*, or `cicada backup on <computer>`: one of the
+person's paired computers that runs Cicada (a full device) keeps dated versions of every memory this one holds, a demo
+or a copy of another computer's memory excepted. It is apart from live sync: a copy follows the home, a backup keeps
+what the home was.
+
+**Who does what.** The backup computer does everything, on the one schedule a copy runs (`backup.start`, a pass every
+10 minutes that acts only while the home names it): it asks `GET /backup/device/plan` (bank ids and names, ref names
+and commit ids, each memory's purge generation, restores asked for), fetches what its newest version lacks
+(`/backup/device/pack`, a git bundle), records the version, runs the keep rule, and reports (`/backup/device/report`:
+stamps, counts, sizes; the home keeps it in `$CICADA_HOME/backup/report.json`). A version is due once a day after
+05:00 on that computer's clock, or when the person asks (*Back up now*). The home answers only the computer chosen
+(`backup.check_device`) and has no route that changes or removes a version there.
+
+**The store** (on the backup computer): `$CICADA_HOME/backup/store/<bank id>/history.git`, a bare repository, and
+`versions.json`. A version is the home's refs at one moment under `refs/v/<UTC stamp>/…`, checked with `git fsck`
+before its record is written. Git names objects by their content, so damage or a deletion on the home arrives at worst
+as one more version; an older one never changes.
+
+**The keep rule** runs there with that computer's own counts (7 daily, 4 weekly, 6 monthly; the home never sends
+them): every version of the newest 24 hours (so *Back up now* never takes the place of that morning's), the newest
+version of each of the last 7 days that have one, the last 4 ISO weeks, the last 6 months, and always
+the newest. It counts versions, not the clock, so a home that is lost or stops sending never ages its last versions
+away. What no kept version reaches is pruned.
+
+**Hard delete (ruling 98 (3)).** Emptying Recently Deleted rewrites the home's history (`history_purge`) and, before
+its purge counter goes up, keeps the old-to-new commit map and the replaced blob ids (`backup.record_purge`, in the
+memory's `$CICADA_HOME/sync/<bank key>/purges/<generation>.json`; ids only). The backup computer sees the counter,
+fetches the map and the rewritten history, moves every version taken before it onto the rewritten commits, prunes, and
+checks every replaced blob is gone. So the keep rule and the hard delete meet this way: a deleted conversation lives on
+in no version, old or new, and the keep rule never has to wait for it to age out. Two exceptions, both said on the
+page: a map that would remove more than max(50, 5%) of a version's files is **held**, nothing changed (that is what
+damage looks like, and a backup is there to survive it); a version no map reaches (an emptying from before this
+feature) is **dropped**, never kept holding what was deleted.
+
+**Restore.** On the home, the person picks a version of the open memory (*Restore…*, or `cicada backup restore
+<stamp>`); the backup computer opens that version alone in a scratch repository, checks it, and sends it in 8 MB parts
+(`/backup/device/restore/{id}/part/{n}`, then `/done` with its SHA-256). The home checks the hash, makes a new memory
+of it (`<name>-restored-<date>`, a new bank id) and checks it again (`git fsck`, the head asked for); the person opens
+it when they choose. Nothing is ever written over the memory open now. On the backup computer, `cicada backup restore
+<stamp> --to <folder>` writes a plain memory folder, for when the home is gone.
+
+**Not in a version:** what is outside the bank's git (`~/.cicada`: keys and sign-ins, the numbers vault (ruling 55),
+Recently Deleted's list, indexes, which rebuild). **Encryption:** versions are plain on the backup computer, as the copy
+that computer may already keep. Nothing in the store needs a key: the keep rule and the purge work on commit and blob
+ids, so when stage 2 (G281) seals conversations, versions carry the sealed files as they are and the backup computer
+never needs the memory's key. Sealing a whole version for a computer that does not open the memory waits for G281's
+key and recovery words (slice 5).
+
 ### Backlogs (G150)
 
 A project's backlog is memory, not a table in some repository: **one markdown file per item** at
@@ -1685,6 +2218,119 @@ scrubbed (writer `backlog`), and an open item whose title matches a new one exac
 idea, later findings are notes. Both reads ETag over the `backlog` sync component (a stat walk) and `entities`; neither
 is a Store domain (`BacklogCache` in the app, like `ProjectsCache`). A note's model and effort are joined to its turn at
 read once round 4's per-turn join lands; until then a note names its harness.
+
+### Reminders (G272, ruling 108)
+
+A reminder the person asked for is **one markdown file per item** at `<bank>/reminders/R<n>.md`, frontmatter only,
+written by one module (`reminders`) behind every door: the prompt hook's rule, `cicada_remind` (stdio, remote, CLI,
+tool door) and the phone's `POST /reminders/{id}/done|drop|later`. Fields: `id`, `what`, `quote` (the person's words
+that asked, scrubbed), `due` (UTC ISO, or null: no time said, nothing alerts), `tz`, `state` (`open | done |
+dropped`), `repeat` (`daily | weekly`), `holder` (`cicada`, which the phone alerts on, or the assistant that delivers
+it itself), `via` (`hook | tool | app`), `made_by` (the commit's author), `harness`, `session`, `client`, `connector`,
+`mark` (the hook's message mark, so an agent's typed message is held back), the timestamps and a capped `log` of
+changes. Never an entity or a page, never read by Sleep. Ids are `R<n>`, max+1, claimed by an exclusive create. One
+item per ask: the hook's item and the same conversation's tool call quoting the same words fill one file. A
+repeating one marked done moves to its next time. Provenance is read back, never stored: the quote located as a span
+of the person's turn in the session's stored conversation, else relayed, else not yet stored.
+
+**Schedules (ruling 108, amended 2026-12-15).** `repeat` is also `every`, with `every_minutes` (1 hour to 7 days): a
+course of doses. Its end is `until` (inclusive) or `count`; `ends_on_done` makes a repeat stop on the first done ("until
+I tell you I've done it"). `anchor` says what the next time follows: `taken` (an interval's default) counts from
+`last_done_at`, so a dose done two hours late moves every later one; `clock` (daily and weekly) keeps the slot, and a
+done before it skips that occurrence. An occurrence that passed unmarked counts against `count`. Past its end the
+item has no next time (listed, never alerted) and the next done closes it ("done, schedule ended"). A length the
+person says ("for 7 days") counts from when they asked.
+
+**Read/watch-later taps (slice c).** `reminders/_later.md` (frontmatter `taps: {save_id: {state, at, until?}}`, same
+writer, never an item: ids are `R<n>` only) holds what the person did with a save the weekly pick offered: `done`,
+`skipped` for 7 days, or `dropped` from the pick. The save itself is never touched. The pick is derived
+(`later_pick`, nothing stored): at most 3 saves a week from the last 180 days, later-style folders first, then a hash
+of the ISO week and the save's id. It leaves out a video in the person's own watch history since and every tapped
+save. Older saves lapse out of the pick and stay in Saved.
+
+### His groups of saves (G260 S5)
+
+His categories of saves ("Food", "Talks", "Flash lighting") are **his decisions, stored as truth in the bank**: never
+an entity page, never a project, never derived. Two files under `<bank>/groups/`, **one writer**
+(`api/services/saved_groups.py`):
+
+- `groups.yaml`: every group ever made, in the order he made it. `id` (`g-<slug>-<hex>`, fixed at birth: a rename
+  never moves it), `name`, `named_by` (`person` once he made or renamed it; Sleep never renames such a group), `made`,
+  optional `description`, `technique` (an ingredient's key: a group made from an ingredient points at
+  `design/techniques/<key>.md` and leaves that file alone), `was` (his older names), `split_from`, and two tombstones,
+  `merged_into` and `deleted`, so a placement that names an old group still resolves. `other` is reserved: Other
+  always exists and is never renamed, merged away or deleted.
+- `placements.jsonl`: **append-only; no line is ever dropped.** A placement line puts one save in one group
+  (`{save, group, by: person|sleep|look, at, op}`); an op line records each of his actions with the group records it
+  changed (`before`) and the saves it moved with their state before (`moved`); an undo appends `by: undo` lines that
+  restore exactly those states and one `undo` op naming what it took back (`undoes`). Undo is a stack: it takes back
+  his newest action not yet undone, and refuses (409) when the app names an older one.
+
+**Reading.** The ledger is read in order: a `person` line sets a save's group and pins it, a `sleep` or `look` line
+(S7) moves only a save no `person` line pinned, an undo line restores. Placements hold ids, never names: a merged
+group's saves follow `merged_into`; a deleted group's saves are not in a group again (Sleep may sort them later;
+nothing he placed is moved into another group). A save with no line is *not in a group yet*. Memoised on both files'
+size and mtime (`saved_groups.stamp`), which the saves routes' ETags ride.
+
+**One vocabulary with the ingredients.** `saved_groups.resolve(name)` is the one resolver a name he types goes
+through, across groups and looks_mechanism's technique files, with `design_refs.technique_key` normalisation and the
+technique files' `aliases`. A new group named like an ingredient points at it under the ingredient's own name, and its
+looks that are saves (a look's `entity:`) join it as `sleep` placements, his to move; a rename or split to an
+ingredient's name is refused. An ingredient chip on a look takes a group's spelling when one holds the name
+(`saved_groups.spelling` in `design_refs.set_taste`).
+
+**Writes** are his clicks only (`routers/saved_groups.py`): `POST /saved/groups` (create), `PATCH
+/saved/groups/{id}` (rename), `POST /saved/groups/{id}/merge`, `POST /saved/groups/{id}/split`, `DELETE
+/saved/groups/{id}`, `PUT /saved/groups/placements` (move saves, or take them out of any group), `POST
+/saved/groups/undo`. Each runs inside the bank's write admission (409 while Sleep holds the pages), is refused in a
+demo bank, and commits `groups/` alone as `Groups: <what he did>` with `Cicada-Author: user`, trigger
+`user/companion_app`. No model is called anywhere. Sleep's sorting (S7) will write only `sleep` and `look` lines.
+
+**Sleep suggests groups (G260 S6, `api/services/group_suggest.py`).** Derived and disposable, so **not in the bank**:
+`$CICADA_HOME/group-suggestions/<bank>.json` holds the one pending suggestion (its groups with a one-line description for
+the sorter, an estimated count over every save, two examples and the sample's saves each would hold), whether he asked
+Sleep to look again, and when he dismissed or accepted one. It is made by Sleep's tail (`_group_suggest_safely`, after
+the look readings, only with a model) when the bank holds ≥ 150 saves and he has no group, or when he asked, and never
+twice while one waits; a dismissal waits for him to ask. **The sample** (no model): the saves' local vectors (the
+picture's where the index holds one, else the words') clustered by k-means (`image_index.save_vectors`); about 240 saves
+from every cluster (about the square root of its size, newest and oldest first) and every source; a save whose words
+may be sensitive (`sensitive_text`) is left out before any engine, and the engine layer holds back what is on record
+besides. **The engine** is the person's own (`design_reading.engine_for`: a plan first, a scheduled run on a plan only
+through ruling 4b's switch, a plan limit a pause, never a metered key nobody chose) and reads words: title, site, the
+list or folder, his own words from the reason he gave, the page's description, under one line per cluster. **Looks** go
+as pictures, as contact sheets of 48 numbered cells (≤ 1,280 px wide, at most two sheets), only to an engine that takes
+pictures and while `CICADA_LOOK_PICTURES` is not off (the ruling of 2026-12-05 for Looks); otherwise by their words.
+**What the answer may not be:** a group about people's bodies, looks, health, sexuality or ethnicity (`barred`, applied
+to every name and description whatever the prompt said), one under an ingredient's name or another group's (the shared
+resolver), a repeat, or Other; its saves wait for Other; each save in at most one group; 4 to 12 groups or none. Logs
+carry counts and enums only. **Acceptance** is `saved_groups.create_many`: the groups he left on the sheet (renamed,
+merged, removed or added) are made in ONE action (one Undo), `named_by: person`; an ingredient's or taken name is
+skipped and named; nothing is placed in any group (S7 sorts).
+
+**Sleep sorts his saves (G260 S7, `api/services/group_sort.py`).** Placements are his ledger's (`groups/placements.jsonl`),
+written only through `saved_groups.sort_saves`: ONE action a night (`action: sort`, `by: sleep`, the op line holds each
+save's state before and the count), a commit with the model in its `Cicada-Engine`/`Cicada-Author` trailers (trigger
+`sleep/group-sort`); inside the lock a save he pinned (his newest line, taking a save out of every group included), a group
+that is gone and a save already there are skipped. A sort op is not in `last_op` (his Undo stays his own);
+`saved_groups.undo_sort` takes Sleep's newest night back as `undo` lines, only for saves still where Sleep put them.
+**Two votes.** *Local* (no model, every exit): centroids per group from his placements and Sleep's word-voted ones
+(never a `look` one), in the picture space and the words space, centred on the space's mean, at least 3 seeds; a save is
+voted in its picture's space where it has one, else its words'; nearest centroid by cosine ≥ 0.25 and ≥ 0.05 ahead of the
+next. *Engine* (words, the person's engine on its small tier, plan first, a plan limit a pause): batches of 100 saves
+(≤ 70 a night) as one scrubbed line each against the group list with descriptions: a group tag, `other` or `unsure`; a
+Look's picture goes as a contact sheet only to an engine that takes pictures; a save whose words may be sensitive is not
+sent. **The rule:** engine sure of a group or of none → `sleep` (a group, or Other); engine unsure and local sure → `look`
+(lighter, tried again by the engine later); neither → Other by `sleep`; the engine did not read it → local alone may
+place it as `look`, else it waits unplaced. **Nightly:** the unplaced and the `look` ones never read; when his groups
+changed (a hash of live ids, names and descriptions kept outside the bank) Sleep's Other is read again too.
+**The one question.** When Sleep's Other holds ≥ 10 % of his saves, or a dense cluster of it (≥ 12 saves and ≥ 3 %,
+cosine to its centre ≥ 0.5, ≥ 0.35 when Other is over the tenth) sits outside every group, the engine is shown up to 30 of
+its saves and may name a group (1 to 4 words, never about bodies, looks, health, sexuality or ethnicity; not a taken name,
+an ingredient's, or one he declined). One derived card (`group_question`, outside the bank:
+`$CICADA_HOME/group-sorting/<bank>.json`, which also keeps the groups' hash, the saves the engine has not read, the
+declined names and when he last answered): *Make it a group* (his own name in the free text) makes the group his and puts
+those saves in it as `look` placements, in one Undo (`saved_groups.make_from`); *Not now* is remembered; nothing is
+asked again for 14 days, never while a suggestion waits. No engine, no question.
 
 ### Design references — looks, on the pages of the things they show (design taste, owner 2026-10-14; 2026-10-20)
 
@@ -1750,6 +2396,51 @@ record's `entity:`, a page's `## Looks` section) — what an interrupted run lea
 every file is re-read before it is written and dropped if it changed since the survey; commits come
 `COMMIT_STEP` paths at a time (a page with the looks moving onto it in one step). A look whose page is gone and that no
 rule places has its stale `entity:` cleared there (the board already reads it as unattached).
+
+**Why a look works (G196, owner 2026-12-05, `design_reading`).** "Classify the mechanism behind a look, not its
+aesthetic": the approach of a published talk on a taxonomy of visuals, taken without its category list. A look's
+record gains `reading: {aim, moves: [{name, how}], why, says, basis: picture | words, by: sleep | <harness>, model,
+at, of}`, rendered under `## Why it works` in its body (the record stays the truth; the body is its rendering). **Who
+writes it:** Sleep's tail (`_look_read_safely`, after the recording notes, the same engine rules: the engine's main model,
+a scheduled run on a plan only through ruling 4b's switch, a plan limit a pause, at most `look_read_per_run` looks
+(6; 0 off), demo banks none, one commit `Look readings <day>`, trigger `sleep/look-read`, the model as author, a failed
+commit putting every file back through `web_lookup.restore`); the person's click `POST /design/{id}/read` (the same read,
+committed alone, `design/read`); or the agent that saved the look (`cicada_save_design(reading=…)`, REST `reading`),
+stored as that agent's (`by`, `basis: picture`) and never read over by Sleep. **Pictures (ruling 68 (e) amended for
+Looks, owner 2026-12-05):** the screenshot and a save's other pictures (`more_images`, at most 3 beside it, under
+`assets/design/<id>.pic-<n>.<ext>`, committed and removed with the look) go to an engine that takes images (the Claude
+plan through the CLI's stream-json input, a Claude key as image blocks, a key whose model takes images), at most
+`MAX_PICTURES` = 4, each shrunk to 1,280 px JPEG by `image_decode.shrink_jpeg` (~1,400 input tokens each, ~6,000 a
+look); `CICADA_LOOK_PICTURES=off`, or an engine that takes none, reads the look from its words alone (title, site, the
+note and whose it is, the palette's words and roles, the computed type), `basis: words`, and the reply may say there is
+not enough (nothing written, not asked again until the words change). **Once per version:** `of` hashes the pictures'
+hashes, title, note and basis; a changed note is read again, a words reading is read once more from the pictures when
+they can go, a failure at most 3 times (`$CICADA_HOME/look-reads/<bank>.json`, outside every bank). **Vocabulary:** no
+list ships; each read is shown the move names already used (most used first) and reuses one when it is the same move;
+`design_refs.technique_key` (lowercase, punctuation and a leading article dropped) is a move's identity. **Moves the looks
+share** (`design_refs.sync_techniques`, rendered from the records alone, so always rebuildable): a move two or more looks
+use is `design/techniques/<key>.md` (frontmatter `name`, `looks`; a body of each look linked with how it does it and why it
+works there), removed when fewer than two remain; not an entity page and never read as a look (`list_refs` reads only
+`design/*.md`). A file the person named (`named_by: person`, `aliases`) keeps its name, folds its aliases' moves into it
+and stays while one look uses it (room for the save-reason work's renames; no door writes it yet); a move a person named
+on a look keeps `by`, and reading keys this module does not know ride along. **His taste on a look (G191, owner
+2026-12-05):** from the save sheet's ladder, written only by `design_refs.set_taste`: `stance: reject` (Not for me),
+`felt` and `felt_like` (his feelings and references, his words, never pages) and `ingredients` (moves he named). His
+ingredient is a move `by: person` (`design_refs.moves_of`): it counts toward the 2+ rule like a reading's, his name
+stands over a reading's for the same key, and a reading's `how` fills in its line. A reject's look is listed in the
+technique file under `## Against` (frontmatter `against`; `looks` stays the liked ones; the 2+ rule counts both).
+**Looks from saves** (`save_looks`, at Sleep, no model, nothing fetched): a link saved with *The design*, a taste chip
+or Not for me is offered once to `design_refs` as a look (`via: save`): the media page's stored preview (PNG or JPEG)
+as its picture, his reason's words as its note, on the save's own page only. The offered saves are kept outside the
+bank (`$CICADA_HOME/save-looks/<bank>.json`), so a removed look is never made again; a link that already has a look
+gets his taste on it; at most 20 new a night. **A phone picture he tagged** (owner 2026-12-05 evening, an amendment to the Looks ruling) is offered too, and only after `picture_check` passes (no model; the words the phone read on the device, so a chat, an email, a number or a password-like word keeps it out): the look's picture is a copy, at most 1,280 px on its long side, re-encoded as a JPEG with no EXIF; the original stays outside every bank (`capture_files`). One kept out is written `out:<why>` in the same ledger and its card says so (`save_looks.status`; `look` on `post_card` and `GET /capture/mine/{id}`). **Projects:** `projects:` lists the project
+pages a look was saved for (`design_refs.set_projects`; a project page that exists, never one made; an agent links only
+its own look); each such page's `## Looks` section lists it (`refs_for` reads `entity` or `projects`), so a project's
+Design section shows it; a read links a project the person's OWN note names by title or alias as whole words (no model).
+Doors: `PATCH /design/{id}` `projects`, `POST /design` `projects`, `cicada_save_design(projects=…)`; a page merge
+repoints it. **Search:** the reading's words join the word leg and the note vector (`design_refs.words`,
+`describe_for_embedding`), filler words ("of", "that") no longer score, `GET /design/techniques` lists every move with
+its looks, and the board's rows carry `reading` and `projects`.
 
 **What is read locally, with no model:** the palette and its words, and the CSS tokens of the snippets (regular
 expressions over the text as given; nothing is fetched or run). **The palette (looks v2, `design_palette`)** reads
@@ -2017,7 +2708,8 @@ traces/shots/<YYYY-MM-DD>/<id>.enc   the screenshot itself (downscaled JPEG), se
 **Key custody — interim, an owner ruling pending (G218).** `trace_keys.KeyProvider` is the one seam; `provider()`
 returns **`FileKeyProvider`: `$CICADA_HOME/traces.key`, 0600 in the 0700 home, outside `traces/`**, created with
 `O_EXCL` (never replaced silently), refused when another account could read it or another user owns it, overwritten
-then unlinked on Wipe. It protects a copy of the store, a backup or a sync folder; it does not protect against a process
+then unlinked on Wipe. On Windows (G187 W5) `provider()` returns `CredentialKeyProvider`, the key in Credential
+Manager under the home's hash (a file there keeps no mode bits to refuse). It protects a copy of the store, a backup or a sync folder; it does not protect against a process
 running as the person (nor does anything else that process can ask for — the sheet says so). Why not the stronger
 options yet, researched 2026-10-23:
 - *A Keychain item* binds its access to the reader's code signature. Every developer build re-signs the app, and the
@@ -2037,6 +2729,47 @@ remote listener serves only `/mcp` and `/v1`; no MCP tool, no Ask, no CLI reads 
 `main.py` imports it); search is a POST (the query never reaches an access log); a screenshot is served `no-store` and
 only to the app, which asks Touch ID first. `request_limits` bounds `/sources/traces/sync` and `/frames` at 4 MB. A
 threat-model page (Recall's lessons → Cicada's answers) is a later slice.
+
+**`sync_state.json` is committed apart, under `cicada` (G183, 2026-12-06).** Every source sync stamps it (`sync_state.record_*`)
+and none of them commits, so it stayed dirty until a `git add -A` writer swept it under its own name (on the live bank, 164 of the
+207 commits that touch it were Sleep batches, 42 Notes syncs). `git_service.commit_changes_sync` (the one sweep: Sleep's batch,
+the feed and Telegram commits) now commits it first, alone, authored `cicada` (`Sync state <date>`, trigger `sync/state`), so
+the sweep carries only its own files; the Notes and bookmark sync routes commit their stamp the same way right after writing it.
+A poll that only records a skip or an error leaves the stamp for the next sweep (a commit per poll would be noise). A bank with
+no git of its own, or a refused commit, leaves it dirty and never fails the writer. **One inbox allocator:**
+`inbox_generator._next_inbox_num` (an open, settled or decided number is never reused); `inbox_service`, `inbox_migration`,
+`role_people` and `clarification_manager` call it.
+
+**A claim's decay watermark may live in `_claim_watermarks.json` (G171, 2026-12-07).** A decay pass stamps every open
+claim's `decayed_through` with the day it charged through (each interval charged once, ruling 1). When a page's claims change
+in nothing else, as for a fact already at confidence 0, the page is not written: Stage 5.56 puts the date in this bank-root
+file instead (`claim_watermarks`), as `{claim id: (base, through)}`, grouped by `(through, base)` so a night changes a few
+group lines. The rule every reader applies: a claim's watermark is `through` while its page still holds `base`; any other
+date on the page is the page's own and wins. `reconcile_stage3` (every door), the claim pipeline's load and the line-level
+recompute writers (`age_recompute`, `read_on_time_recompute`, `fact_class_pass`) apply it. On a page Stage 5.56 writes for
+another claim, a claim whose line would change only its date keeps its line and gets an entry the same way
+(`claim_pipeline._hold_watermarks`, 2026-12-07); any other writer that writes the claims as handed out takes the date
+back, which retires the entry. Keyed by claim id, so a merge that moves a claim keeps it. The
+file is rewritten after each batch from the pages as reconciled, and committed in the decay commit under `cicada` (else
+it rides the batch's commit). Losing it costs dates, never a claim: the page's older dates are charged again from there,
+capped as live silence always is. Measured on a copy of the live bank: the decay batch wrote 3,037 pages, now 1,381 and
+the file (~130 KB, 4,200 entries).
+
+**A page's exact decay state may live in `_decay_held.json`; a claim's confidence too (G171, 2026-12-08).** A decay
+change that moves a page's `confidence` by less than the percent it shows, and changes nothing else but
+`decayed_through`, does not write the page: `conflict_resolver.apply_changes` (the one writer) records
+`{page id: [base confidence, base watermark, confidence, watermark]}` in this bank-root file, one line per page. The rule
+every reader gets: while the page holds both base values, it reads as the newer ones. `markdown_parser.parse` applies it
+to every entity page it returns (as it folds a claims ledger), so a reader needs no change; `parse(..., held=False)` is
+the file as it stands, for the writer alone. A writer that writes the page writes the folded values, which retires the
+entry; the next decay pass drops entries that no longer hold. "Same percent" is `decay_held.holdable`: equal under both
+roundings the app uses (half up, half to even), and no line a reader compares with between the two values (0.2, 0.39,
+0.4, 0.6 and the bank's own archive and question lines), so a reader that sees the file's value answers as the exact one
+would. A claim line is held the same way: its `_claim_watermarks.json` entry carries `[id, base confidence, confidence]`
+in its group, and applies only while the line holds the base date and the base confidence. A claim id on more than one line
+is never held (one entry per id cannot carry two lines' values). Both files are committed in
+the decay commit under `cicada`; a held page gets no manifest line, the file gets one. Losing either costs a little
+decay, never a page or a claim: the older, higher values are charged again from their older watermark.
 
 ### Live state + handshake (G53 / G75)
 
@@ -2078,6 +2811,24 @@ drops a project. **v4 (G150)** adds `backlog_open` (items open or doing) to a pr
 `backlog` joins the input components; the primer's Current row says "backlog: n open" under the same gate as
 `now`/`next`. Contract item 3 names the backlog tools (CONTRACT_VERSION 8 with G149's item 8; each branch alone had taken 7).
 
+**The standing rules (G274 goal 2, 2026-12-11; `api/services/working_rules.py`).** How the person wants every assistant
+to work, as it holds now, put together by Sleep from the notes agents keep (`capture-and-sleep.md`, "The note's
+`type`"). Kept outside the bank, in `$CICADA_HOME/working-rules/<bank id>.json` (0600), since it is an agent's record
+in an agent's words and derived: per note a digest and its answer, and per rule its words, the notes it rests on, the
+newest one's day and the agent. `rules()` is read at every primer build: a rule whose notes are all gone is left out at
+once, and a hard delete takes it out of the file (`forget`). None of it is in `_state.md`, which is committed.
+**The person's own word** is in the bank: `_preferences.md`, their block, which Sleep reads and never writes. Each line
+that is no heading or comment is a rule in their words, shown first. `cicada rules change` adds one, naming in a comment
+the notes it stands in for; `cicada rules remove` leaves only such a comment; a note named there never makes a rule
+again, and a later note that says the same thing is dropped when the rules are put together. Taking the comment out
+lifts it. Each change is one commit of that file as the person. Bringing in another memory carries the block.
+A copy of the memory on another computer has the block but not the list, which the home keeps: there `cicada rules` asks
+the home, and a session's primer shows only the person's own rules.
+In the primer: up to 10 rules, one line each with its day ("14 Oct") or "their words", read live (`with_rules`) and part
+of the cache key. The primer has no more room than before, so something else gives way: the two newest notes of any project and
+the untagged skills (above), then the recent pages that are no started project. After those the rules themselves go from
+the end, to six (`handshake.RULES_SHOWN`, `RULES_FLOOR`), and below six only once the projects' dates and folders went.
+
 **The handshake** (`api/services/handshake.py`) turns `_state.md` + a fixed contract into ≤ 1,800
 tokens of primer: what Cicada is, a per-harness prelude (the contract never varies), the contract
 itself, the now-view, and capability notes. The now-view is **Standing** — the person's page and
@@ -2088,11 +2839,12 @@ on, open on the newest day its summary cites and closed after it, whose object t
 ending closes (`skill_staleness.endable`: the seed's endings, `also_ends`, `dependents`); no model call, each page's
 claims parsed once per rebuild, and the page itself is unchanged — never below three rows
 (`state_dictionary.PREFERENCE_FLOOR`): the least stale fill up to it, marked "(may be out of date)"; since 2026-10-29
-also at most two of an agent's own memory notes typed `feedback` or `user` (ruling 43), after the skills tagged as
-working agreements and before the rest — `_fit` trims the list from its end under the 6 KiB cap, so the order is also
-what survives — each rendered "… (an agent's note, `ep_…`)": the agent's words, never the person's; on a read-only
+also at most two of an agent's own memory notes (ruling 43), after the skills tagged as working agreements: since
+G274 only one typed `feedback` (or untyped), written in the person's home folder and not read by Sleep yet, and while
+there is one, or a standing rule, the untagged skills stay out — `_fit` trims the list from its end under the 6 KiB cap,
+so the order is also what survives — each rendered "… (Claude Code's note, `ep_…`)" (the note's harness by name, ruling 106): the agent's words, never the person's; on a read-only
 copy of the owner's bank the row went from 3 skill one-liners to 2 working agreements an agent had noted plus 2
-skills, primer 1,643 → 1,690 tokens), long-standing
+skills, primer 1,643 → 1,690 tokens), *their standing rules* (below), long-standing
 durable/evergreen pages — then **Current** — projects, each project with its `now`/`next` (G141),
 pages in focus in the last 14 days, people, recent conversations (G140, schema v2). A test holds R12 for every argument either primer names, for
 every remote scope set. Contract item 3 names `cicada_note_progress` (G141 PJ-3a; remotely only when the
@@ -2122,6 +2874,38 @@ in the developer set at the release lock's versions. Without that step a checkou
 pages of 150–260 words: e5-small ONNX 39 s, 785 MB peak RSS, 2 ms a query; EmbeddingGemma-300M on torch 98 s on the CPU
 (2.0 GB peak) and 53–116 s on the GPU (≈4.4 GB of GPU memory), 25–30 ms a query. The ONNX embedder runs one text at a
 time (`_BATCH = 1`): as fast as 32 per run at half the peak memory.
+**A table that only grew is compacted (G273, 2026-12-09).** sqlite-vec appends every insert to its last 1,024-slot
+chunk and leaves a deleted or re-embedded row's slot empty; a chunk goes only once wholly empty. A page that changes
+every night therefore takes a new slot each night: on the owner's bank the pages table was 37% full (123 MB holding
+45 MB of vectors) and the conversations table 77%. After a sync that removed or re-embedded rows (and after
+`forget_passages`), a table under 60% full with at least 2,048 empty slots is rewritten from its own stored vectors
+through a temp table, in one transaction: nothing is re-embedded, every rowid and its `meta_*` row stay, a query
+answers exactly as before (renaming a vec0 table would leave its shadow tables behind, hence the copy). Then, once free
+pages are a quarter of the file and at least 32 MB, one `VACUUM` gives the disk back; a busy file waits for the next
+time. Neither step ever fails the sync it follows (`compact_sparse`, `vacuum_if_worth_it`).
+**A full build holds a bounded footprint (index-oom-1207, G171, 2026-12-07).** A bank with no index, a model switch or
+a fresh install with a big import builds every table in full. It used to send the whole bank to the embedder in one
+call. On sentence-transformers with Apple's GPU (MPS), that call ran 32 texts at a time at the model's whole
+2,048-token window, and it tokenized a 9.2-million-character page whole. MPS memory also grew with every new batch
+shape, and emptying its cache gave none back. A clone of the owner's bank (10,726 pages, 41.7k passages, 26.7k
+claims) passed 22 GB of footprint in 34 s. On the live install the same error failed the page and conversation
+tables on 8 Oct: a fresh bank with no index, right after the hosted embedder ran out of credits and the model became
+a local one. Now:
+- every embed call takes at most `vector_index.BULK_CHUNK` (256) texts;
+- sentence-transformers models load on the CPU (`providers._load_st`);
+- a document embed clips a text to a prefix that still tokenizes to more than the window, so the model reads the
+  same tokens (`_st_clip`);
+- it batches longest first, at most `ST_BATCH_AREA` (2,048²) token² per batch: one full-window text, sixteen at 512.
+Measured on the same clone (`footprint -p`, under a 6 GB cap): before, killed at 22 GB after 34 s; after, a 2.47 GB
+peak and 56.6 min for the whole build (pages 16.6, passages 38, claims 2). The CPU is about 1.6x slower than MPS on
+full-window pages, which MPS could not finish. Same model, same vectors: on 256 of its pages
+the minimum cosine against a one-text-per-call embed is 0.9999999 (1.0 on the six longest), and top-5 recall agrees
+on every query. The default path (EmbeddingGemma 2 on Core ML in `embed_worker`) already ran in 256-text requests,
+so the chunks change nothing there. **The held-names index syncs by content hash** like the other kinds, always on
+the bank's model: Stage 2 rebuilds it after every batch, and re-embedding all ~7,000 held names each time cost
+16-20 s and 3.5 GB. A batch with no new or changed held name now embeds nothing; a name that leaves is a delete. One Sleep batch on
+the clone (300 pages changed, 20 new held names), before vs after: held names 22.6 s at 3.6 GB vs 4.0 s (0.4 s on
+the next batch) at 0.6 GB; the page sync on MPS passed 27 GB and was killed, vs 38-40 s at 1.8 GB on the CPU.
 **EmbeddingGemma 2 on the Neural Engine is the model wherever it runs (owner 2026-10-09).** `google/embeddinggemma-2:768`
 — the id carries the Matryoshka width, so a table records exactly which vector space it holds — runs through Core ML
 (`api/services/coreml_embedder.py`; `coremltools` is in both dependency sets) on Apple silicon with macOS 15+; the export
@@ -2283,6 +3067,39 @@ floor there: an unrelated query's spread over pictures is a quarter of a related
 best picture reaches a right one's z (2.6 vs 2.2–3.3). The 0.06 floor was
 calibrated on synthetic shapes; real screenshots should re-check it (one constant).
 
+**Look-alikes (G260 S3, 2026-12-05): a save's neighbours, from the same tables.** `image_index.neighbours(entity_id,
+k)` answers "which saves look like this one" from vectors already stored, embedding nothing: the save's **picture**
+against every other save's picture (`images`, the serving generation, one row per save), else its page's **words**
+against every other save's words (`entities`, `type: media` rows); `basis` says which, `None` when it has neither.
+Scored like `search`: a neighbour's lift is its cosine minus the save's mean cosine to the other saves in that space,
+shown at `NEIGHBOUR_LIFT_MIN` (0.08). Never itself, never another page of its own link, never one picture twice
+(the same hash, or cosine ≥ 0.98: one video's still under another link). **A placeholder is no look:** one picture held
+by 3+ saves with different links is a site's stand-in (a default card), and so is one text held by 3+ (word-less saves
+titled "Instagram post"): never a neighbour, never a basis. The saves' vectors are kept in memory per bank and read
+again only when a row's id or hash moves (a signature over the rows; the file's own stamp moves on every
+connection). Measured on a copy of a real bank (counts only): 4,391 saves' pictures and 5,676 saves' words; a random
+other save lifts ≈ 0.00, the fifth nearest 0.11–0.19 (p10–p90); five probe saves (a video, a repository, a book cover,
+an X post, an Instagram save) gave 5, 5, 5, 5 and 0 neighbours (the Instagram save held only a stock title), each row
+of pictures alike by eye; one call 20–130 ms warm, 0.6–2 s the first time. `look_alikes.find` names them for both
+doors (`api.md`, `mcp.md`). Same-ingredient look-alikes (looks sharing a technique, `design_refs`) would be a second
+list in that body, not a second route.
+
+**Search the saves by words or a picture (G260 S8, 2026-12-05).** The same tables, one more way in. A **text query**
+(`image_index.search_saves`) is embedded with the text model already on this Mac (EmbeddingGemma 2, the model the
+picture vectors share a space with; never fetched, never the picture encoder) and scored twice: against every save's
+**picture** vector (text to picture, leave-one-out lift over the saves' own mean, shown at `QUERY_PICTURE_LIFT_MIN`
+0.10) and against every save's page **words** (`WORDS_LIFT_MIN` 0.14); a save found both ways keeps its better
+score and says `via` both. A **picture** (`search_saves_by_picture`) is embedded in the picture child with the encoder
+the person installed (none installed: `unavailable: "picture_model"`, nothing fetched), scored picture to picture at
+`NEIGHBOUR_LIFT_MIN`, one row per picture; unlike a look-alike the same save's own picture is a hit (dropping a save's
+screenshot finds the save). A site's placeholder is never a hit; a dropped or gone save never shows. Nothing is written:
+the query, the picture's bytes and its vector live for the call (the text query vector sits in recall's cached query
+vectors for a minute, keyed by a hash). Measured on a copy of a real bank (counts only; 3,851 saves' pictures and 5,484
+saves' words): the best picture lift for a topic that is saved is 0.13–0.25 and the twelfth 0.09–0.13, for a query
+nothing was saved about 0.06–0.10 (so 0.10 shows nothing for it); a words lift at 0.14 keeps a few real hits and not the
+title-shaped noise a gibberish query matches at 0.10; a text find 45–100 ms warm (3 s the first, loading the text
+model); a picture find about 2 s (the encoder). `look_alikes.search` names the hits for both doors (`api.md`, `mcp.md`).
+
 **When it embeds — never on a search and never by Sleep.** `image_index.start_refresh` runs one refresh per bank at
 a time (a trigger during a run runs it once more), only where the person's click installed the image encoder, never
 while Sleep runs (it gives way between steps of 16, `RefreshStopped`, keeping what it wrote). Triggers: 30 s after the
@@ -2292,6 +3109,14 @@ is stored, a capture records a new look or a look is saved (a burst folds into o
 child, and a memory ceiling of 2,048 MB checked by the child after each request (`ru_maxrss`; macOS lets a
 process set no address-space limit on itself) — over it, the child answers and exits and the next request starts
 another. The design board's pictures (`design_index`) are made in the same child now.
+
+**One refresh per bank across processes, one row per key (2026-12-05).** The per-process guard above did not stop a
+second process (an MCP server, a script) refreshing the same bank: two runs diffed against the same old snapshot and
+both stored the same pictures, 585 keys twice on one bank (counts only), so search, the kind's mean and look-alikes
+saw one save as two. Now `refresh` holds an advisory lock beside the index (`vector_index.db.images-refresh.lock`,
+`flock`, non-blocking: a second process gets `busy: 1`, writes nothing, and its runner looks again 30 s later); a
+write replaces every row its key holds *now*, not the run's snapshot; `meta_<gen>(key)` carries a unique index; and a
+refresh first heals a table that holds a key twice, keeping the newest row (`deduplicated`).
 
 **Measured** (M-series Mac, the pinned EmbeddingGemma 2 + image encoder, 400 synthetic 640 × 400 JPEGs, cold): 59.9 s
 = 6.7 pictures/s (150 ms each, the child's start and both models' load included; sips decode in its own child per
@@ -2446,6 +3271,17 @@ never a claims fence and never a `pending_store` line: Sleep stays the authority
 capture").
 
 ### SQLite FTS5 (lexical index, G136)
+
+*Why FTS5 beside sqlite-vec (moved from CLAUDE.md's decisions table, 2026-12-03).* Type-as-you-go needs words, not
+meanings: a derived lexical index answers a prefix without an embedding call, and finds aliases, claims and
+conversation text by what they say.
+**Merged after Sleep once it grew (G273, 2026-12-09).** FTS5 adds a segment on every write and merges only now and
+then, so an index kept up to date document by document carries many partly dead segments: a copy of the owner's
+304 MB index was 213 MB after `'optimize'` and a `VACUUM`, with the same rows. After Sleep's `refresh`, once the file
+is 25% past its size after the last optimize (`meta.optimized_size`; never optimized counts) and at least 32 MB, every
+FTS table is merged into one segment and the file vacuumed (`optimize_if_grown`, about 8 s there; readers never wait,
+a writer waits on `busy_timeout`; a busy file or a running build is left for the next refresh). The prefix indexes
+stay: without them the file was 145 MB but type-as-you-go is a range scan.
 `api/services/search_index.py`. One `search_index.db` per bank, **beside `vector_index.db` and never
 inside it**: entity names + aliases + prose, every claim (superseded ones kept as history), episode
 titles + 600-character passages that tile the evidence text exactly, media/paper metadata, inbox
@@ -2487,6 +3323,16 @@ payload carries `object_kind` (added without a schema bump — a row indexed bef
 alias), a `value-of-` predicate never names one, and an alias under 3 characters names nothing (the detail's
 `_tree_names` guard). The list's converted payloads are a slotted LRU (`_PAYLOAD_CLAIMS`, 40k, ~1.2 KB each with
 its key; ~13k / ~16 MB on the 8k-page synthetic bank).
+
+### The derived store (G246, ruling 81)
+`derived_store` keeps one read model's per-file records at `$CICADA_HOME/derived/<bank name>-<8 hex of its resolved path's hash>/<name>.json`
+(0700 folder, 0600 file, written to a temporary file and renamed): **derived and disposable**, outside every bank and git, never served
+by a route or tool, and keyed by the bank it was made from three ways: the folder name, the resolved path the file repeats, and a `tag`
+(the record version, the release, and a hash of the source of every module a record is made with, so a new release or an edited rule makes each record again once and nothing has to remember to bump a number). A file that is missing, truncated, not JSON, of another format, another tag
+or another bank is "nothing stored": the caller derives from the bank and writes again, and nothing raises into a read. The first user is
+`saved_posts` (`saved_posts.json`: `(mtime_ns, size, record)` per page and episode, plus the edge rows a claim backs; ids, origins and the person's own folder names, no word of a page or a save), so the graph's change
+check does not parse 19,000 headers in a fresh process; `features.md`, "The check stays cheap on a cold start". A bank moved to the trash
+takes its records with it.
 
 ### Continuity index and session registry (G110 slice 1a)
 `$CICADA_HOME/continuity/<bank-id>.index.json` is a **derived, disposable** map of every `ep_*.md` to `(mtime_ns, size, row)`, where a
@@ -2592,6 +3438,19 @@ last day, that day's weight)`: no query, no text, no timestamp beyond a day, no 
   its file with its `-wal` and `-shm`, reading the id first because the trash drops the registry record. A bank folder
   removed by hand leaves its small file (known and left); a replica copy kept on disk after leaving replica mode is
   never counted. Rows for pages the person deletes go with the daily prune (no page-delete route exists).
+
+**The Writer shadow (G256, 2026-12-04; `api/services/lazy_articles.py`): measurement only.** Would writing a page's
+article only when it is read lose much? For seven nights per memory, Stage 3 logs each page it calls the Writer for
+(night, run id, create or update) and which of three rules would have skipped it, read from the page-read counter as it
+stood before the night: `never_read`, `unread_30d`, `faint` (a decayed count under half an opened day). The counter's
+choke point (`page_reads.count`) and the recall hook's route then record, by day, any read of a logged page within seven
+days of the last night: `opened`, `shown`, or `hook` (its own column: the counter never counts the hook, but the hook's
+note carries the page's summary, which is cut from the article). `$CICADA_HOME/lazy-articles/<bank id>.db`, ids, days
+and enums only, the counter's gates and privacy line (outside every bank and git, never served; deleted with its bank,
+its pages' rows gone on a hard delete). It changes nothing Sleep writes and stops by itself; deleting the file starts a
+new measurement. `api/scripts/lazy_articles_readout.py --bank <path>` prints the miss rate per rule. **Acted on (ruling 70 amended 2026-12-09):** the counter now also decides which articles wait (`lazy_articles.LIVE_RULE`, `capture-and-sleep.md`);
+the shadow logs before that rule drops a page, so it keeps measuring how often a waiting page is read soon after. The
+only thing a waiting page keeps in its file is lever 1's `prose_owed` stamp (days and sentence hashes, never a word).
 
 **Feedback events (G113):** every inbox resolution emits a `resolution` event (`stage: feedback`,
 `refs` = item id, kind, predicate, entity id, action label, `verdict: agreed|overruled|neutral`,
@@ -2727,20 +3586,50 @@ once, in the last batch, before its main commit.
 **One git writer per bank (F2-back R-B1 … R-B4).** Every mutating git command — `git_service`'s
 commits, a `_run_git` write, the one-shot migrations, the expiry restore — runs in a worker thread
 under one re-entrant lock per resolved bank path, so tasks, threads and `asyncio.run` bridges queue
-instead of colliding on `index.lock`; the backend is one process, git's own lock is the cross-process
-guard, and only its `File exists` refusal is retried (five tries, the lock never deleted). Reads pass
-`GIT_OPTIONAL_LOCKS=0`, and `test_git_write_lock.py` refuses a git write spawned anywhere else.
+instead of colliding on `index.lock`. **Across processes (G266):** the outermost hold also takes an
+`flock` on `<gitdir>/cicada-writer.lock` (`git_service.BankWriteLock`; a worktree's own git dir), so
+every process that commits through `git_service` is serialized on the bank: the backend, the stdio
+MCP server, the `cicada` CLI (the same tool bodies), repair, sweep and backfill scripts
+(`api/scripts/`, `scripts/`), and bench runs. The holder writes its pid there; a waiter past 10 s logs
+it. The kernel drops an flock when its holder dies, so a killed writer never blocks the bank (on Windows the
+same lock is `oslock`'s `LockFileEx`: [`headless.md`](headless.md), "Windows"); a bank
+with no `.git` yet takes the file lock on its first hold after `git init`. It costs about 40 µs a
+hold (a 3,000-page bank: a 1,000-page batch commit about 300 ms and a one-page commit about 70 ms,
+the same before and after). Outside it: `install.sh`'s first commit (before any backend runs), bench
+seeds of their own throwaway banks, and a terminal's `git`; git's own `index.lock` stays the guard
+there, and only its `File exists` refusal is retried (five tries, the lock never deleted). **Lock
+order:** write admission, then `page_lock`, then this lock, then `episode_lock`; a thread holding it
+that asks for admission or the page lock for the first time is the order reversed (a cross-process
+deadlock now), which `git_service.lock_order_violation` logs once in production and fails in the
+suite. Reads pass `GIT_OPTIONAL_LOCKS=0`, and `test_git_write_lock.py` refuses a git write spawned
+anywhere else in `api/`, `mcp/` or `scripts/`.
 A folder, paper or Wispr commit that still fails keeps its paths in `cicada-pending-commits.json`
 in the bank's own git dir (a worktree's, never the shared common dir), says so on its channel, and
 lands on that writer's next run — or at the start of the next Sleep cycle, before any stage writes —
 under its own author (R-B5).
+
+**A git command never outgrows its argv (G181, 2026-11-24).** A Sleep commit's message has one manifest line per
+file (~90 bytes), and a path-scoped commit also names every path: ~1,500 pages pass Linux's one-argument limit
+(`MAX_ARG_STRLEN`, 128 KiB) and ~9,000 pass macOS's argv-plus-environment limit (1 MiB). `git_service` keeps what
+`_spawn` is handed under `ARG_BYTES_MAX` (96 KiB one argument) and `ARGV_BYTES_MAX` (256 KiB whole argv, each string's
+bytes + NUL + pointer): a command inside them is spawned exactly as before; one past them is rewritten by `_fitted`
+into the same single git command with the message in `-F <file>` (the bytes `-m` carries and its final newline: the
+commit object is identical, a test pins it) and the trailing `-- <paths>` in `--pathspec-from-file=<file>
+--pathspec-file-nul` (`add`, `commit`, `reset`, `restore`, `rm`, `checkout`; git 2.25), so a refusal leaves the index as
+the argv form does and a path-scoped commit still commits only its paths. The files live in a private folder outside
+the bank, removed on the way out. A read listing too many paths (`ls-files`, `ls-tree`, `status`) runs in pieces and
+joins them (an entry listed once). The same rewrite covers `commit-tree` in the kept-apart and capture commits. An error
+names a long argument by its first 200 characters and its length, never whole. The message itself is unchanged
+(`build_commit_message`), so every `git log` reader, `_note_commit` and blame see what they always saw.
 
 **One page writer at a time (audit 2026-10-05 P1-2).** A claim write is read → reconcile → write; atomic replacement
 keeps one write whole but not two (both reported `written`, one survived). `page_lock.page_lock(bank)` — the same
 cross-process, re-entrant `flock` as `episode_lock` (`episode_ids.dir_lock`), on the bank directory itself — is held
 by `agentic_write.write_claim`/`retract_claim`, `progress`'s event writers, `fact_sources`' source writers and
 `paper_metadata`'s page updates, the dedup sweep's merges (each across its commit), the app's decay-class and
-repo-link rewrites, the inbox's normalization answer (its covered pages, `_predicates.yaml` — written atomically — and
+repo-link rewrites, the person's source routes (add, change, remove, cadence, ask: one section from the read through the
+commit, so a removal by index forgets the entry it removed), the Contacts sync's page write (re-reading what the person
+removed), the inbox's normalization answer (its covered pages, `_predicates.yaml` — written atomically — and
 the item, re-read under the lock, through its own `user` commit, inside the answer's write admission and with git's
 write lock held throughout; G98/G115), and by the MCP's page-writing tools (`write_claim`, `retract_claim`, `note_progress`,
 `add_source`, `change_source`, `record_check`, `record_read`, `edit_page` (G198; its inbox answers are posted after the
@@ -2853,7 +3742,10 @@ The graph's Store-domain ETag remains tied to its existing version vector.
 
 **`read_asked` (ruling 62, 2026-11-04).** On a bare save's episode: `{why, at}`, written once by `history_index.wake` when the
 person talked about it (`said-the-link`, `said-the-title`, `page-mentioned`). It takes the episode out of the `saved` kind for
-good, so its one real read happens once and says why. A save's page keeps `decay_class: evergreen` and stays quiet
+good, so its one real read happens once and says why. Since ruling 80 it is also stamped on a save still **waiting** for tonight (no flip
+needed: it moves ahead of every other save at the freeze, `saved_order`), and `turn_released_on` (`YYYY-MM-DD`) records the local day a
+save left the pile (`history_index.take_turns`), kept when a night puts it back; `processed_by: no-words` marks a title and a link with
+nothing to read. A save's page keeps `decay_class: evergreen` and stays quiet
 (`quiet_pages`) until a conversation or the person's words reach it; being indexed writes nothing on it.
 
 **Source rows tell the truth (sources-truth, 2026-11-06).** `files` on `GET /sources/channels` counts the media pages the person saved as a link or file (`source_overview.files_media_count`: no origin or `saved-link`, not hidden) — the set the Files & links page and overview card list — never every `url_index` entry, so a saved-list post, bookmark, pin, feed item or a folder's paper never makes it Connected. A `cicada_record_saved_list` read whose every row was not a post of that site is recorded `failed`, not `read`. Every saved-list platform's origin is named by an overview row (a test pins it).
@@ -2872,3 +3764,54 @@ page and conversation headers first, alone, and only then starts the search mode
 12 → 6 s, `/graph` 35 → 22 s (under the app's 30 s refresh timeout; it was 45 s before the guard), ten requests 103 → 80
 (guard) → 62 s. The app shows its disk snapshot (`Store.hydrate`) meanwhile; what is left cold is the headers' parse
 (~10 s) and `graph_edges.yaml` (~4 s).
+
+### Reads kept until their inputs move (bank-perf, 2026-11-09)
+
+Process-local, disposable, never a second source of truth: `GET /entities/{id}/claims` and `/provenance` keep the
+last answer per page, valid while `entities/` and `episodes/` (and, for provenance, the git head and the day) stand —
+the same stamp the provenance ETag already used; `session_stats._group` (conversation groups) is kept by
+`bank_index.derived_over` per state of `episodes/` + `entities/`, and its pages' half (each page's source episodes and
+the sessions its claims were written in, `session_stats._entity_links`) per state of `entities/` alone, so a captured
+turn regroups without parsing any page's claims (2026-12-04: a `_state.md` rebuild under capture churn 1.7 → 0.5 s,
+`/state` 1.5–3.4 → 0.5–0.9 s on an 8,800-file bank); `git_service.head_memo` keeps a whole-history
+`git log` walk per git head (`top_written_entities`, `consumption_stats._commit_days`); `telemetry.read_events`
+parses each ledger once and then only the bytes appended (a shorter file or changed first bytes re-reads it from the
+top; a line still being written waits for its newline); `state_dictionary.refresh` lists each folder once
+(`shared_scans`); `graph_builder._read_page` keeps, per page file at its stamp, what the graph reads of the page (its
+summary, content hash, and per claim only the validity window, observer, context, predicate, object and id, plus
+`quiet_pages.claim_marks`), asking again on every build whether each fact is current today and whether a cited episode
+is a conversation, so a rebuild after one page changed parses that page alone (2026-12-04: 4.3 → 1.9 s on a 4,700-page
+bank; the parsed claims themselves, ~3.6 KB each, are not kept). None changes a wire shape. Not done: paging `/claims` (the entity card groups and counts contested
+keys over every claim, so a first-N page would need the card changed too), and the whole-bank payloads (`/graph`
+14.9 MB, `/sleep/episodes` 5.8 MB, `/sources` 4.0 MB — already compressed on the wire).
+
+### The followed accounts' directory (G245, ruling 79 (b), owner 2026-11-24)
+
+`$CICADA_HOME/people/<bank>/follows-<site>.json` (`follows_people`; today `follows-x.json`): the accounts the person follows,
+beside `linkedin-connections.json` and `contacts.json`, **outside every bank and git**, 0600, folder 0700, written by a rename
+under an `flock` (`.follows-<site>.lock`), wiped with the bank (`people_directory.forget`) and moved with a rename. Shape:
+`{v, site, rows: [{handle, name, url, first_seen, since, last_seen, gone_on?, missed?}], read_on, whole_on, whole_count, pass?}`
+— a display name, a handle, the profile link, days, and the bookkeeping of "gone" (`missed`: whole trusted reads in a row that did
+not show it; `whole_count`: the last trusted whole read's size; `pass`: the open read's `at`, call count, the ids seen so far
+and whether it can still be judged). **Nothing else is kept** (no bio, count, picture or who follows back), nothing is
+logged but counts, and no model, remote door or agent door reads it; the local API's one list route names an account
+(`api.md`), `name_guard` reads the names so they never leave in a query, and Sleep's tail attaches a link and one dated fact to a
+page that already exists (`capture-and-sleep.md`). A row's id is a hash of its handle. The file holds at most twice the site's row
+cap (`SITES["x"].max_rows` = 2,000), gone rows included, and a row gone for 180 days is dropped.
+
+### The arrival join's state (G245, owner 2026-11-24)
+
+Where the arrival join (`arrival_join`, `arrival_join_write`; `capture-and-sleep.md`) keeps what it knows. **Outside every bank**, in
+`$CICADA_HOME/people/<bank>/` beside the directories it reads, wiped with them and with the bank: `contacts-seen.json` (every
+Contacts card the book has ever shown, by the hash of its id, with the day it was first seen waiting or `null`, the last sync's
+day and how many cards were new in it: ids hashed, never a name), `arrival-join-report.json` (the night's reading, one item per
+first-name page, and per held first name (`"route": "birth"`, keyed by a hash, Route H), that has a namesake in a directory: page id, both days, the gap, each directory's freshness stamp, each namesake
+row by its hash with the role it played, the conflict and veto answers, the decision and its reason; overwritten nightly) and
+`arrival-join-veto.json` (each veto's answers by the digest of what it read, so a candidate is read once, not every night). **In
+the bank**, only once a join is live: the first-name page's frontmatter `arrival_joins` (a hash of the folded full name, the
+directory rows' hashes, both days, the gap, the commits the join caused, the claim ids it wrote, a hash of each link it added,
+`state: joined | undone`; a page born from a held first name (Route H) also `birth: true`, a hash of the said form and the conversation ids it was born with, and its `archived_by` stamp once taken back), the alias itself on the page like any alias, and `_merge_rejected.yaml`'s `arrival_joins` list
+(`[{holder, key, on}]`, a hash of the name, until a page of that name exists and the refusal becomes a refused pair). A note's
+episode gains `created_at` (frontmatter alone, the aware ISO moment the note was begun, sent by the app beside the dump). No
+name, company, headline, link or e-mail of a directory row is in a commit message, a record, a log line or the ledger
+(`test_arrival_join.py`'s privacy test).

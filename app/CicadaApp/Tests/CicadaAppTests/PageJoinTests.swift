@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G227 follow-up (owner 2026-10-29) — merge in the app, separate with the person's agent, undo from History.
 /// Placeholders: `tool-x`.

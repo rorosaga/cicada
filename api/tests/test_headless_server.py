@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from api.services import bank_registry, git_service
+from api.tests import _stubs
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "install-backend-service.sh"
@@ -57,6 +58,7 @@ def _setup(tmp_path: Path, *, venv: bool = True, linger: str = "yes", os_name: s
 
 
 def _run(env: dict, *args: str) -> subprocess.CompletedProcess:
+    _stubs.posix_tooling()
     return subprocess.run(["/bin/bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=30)
 
 
@@ -376,6 +378,7 @@ def test_it_sets_the_identity_once_and_only_in_the_bank(tmp_path, no_identity):
 
 
 def _install_dry_run(tmp_path: Path, os_name: str, api_base: str = "") -> tuple[subprocess.CompletedProcess, Path]:
+    _stubs.posix_tooling()
     import re
 
     home = tmp_path / "home"
@@ -448,6 +451,7 @@ def test_the_next_step_names_doctor_without_make_where_make_is_missing(tmp_path)
     _fake(with_make, "make", "exit 0\n")
 
     def hint(path_dir: Path, makefile: bool) -> str:
+        _stubs.posix_tooling()
         (repo / "Makefile").unlink(missing_ok=True)
         if makefile:
             (repo / "Makefile").write_text("doctor:\n")

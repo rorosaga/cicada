@@ -225,16 +225,16 @@ def test_the_inbox_serves_it_as_a_question_with_its_claim_as_the_cause(bank, cli
     items = [i for i in client.get("/inbox").json() if i["kind"] == "followup"]
     assert len(items) == 1
     item = items[0]
-    assert item["question"] == "“Bob started calibrating the gripper camera” — last heard 3 weeks ago. How did it go?"
+    assert item["question"] == "“Bob started calibrating the gripper camera” (last heard 3 weeks ago). How did it go?"
     assert [o["key"] for o in item["options"]] == ["done", "still", "stopped", "didnt", "remind_later"]
     assert item["allowOther"] is True and item["allowDefer"] is False
-    assert item["options"][-1]["label"] == "Not now — ask again in 30 days"
+    assert item["options"][-1]["label"] == "Not now, ask again in 30 days"
     assert item["recommendedKey"] is None
     assert item["cause"]["tier"] == "claim" and item["cause"]["spanKind"] == "asserted"
     assert [o["verdict"] for o in item["options"]] == ["agreed", "agreed", "neutral", "overruled", "neutral"]
     ctx = mcp_tools.ToolContext(memory_path=lambda: bank, session_id="ses_test", harness="claude-code")
     out = mcp_tools.check_nudges(ctx, None, entity_ids=["rover-arm-project"])
-    assert "How did it go?" in out and "Not now — ask again in 30 days" in out and item["id"] in out
+    assert "How did it go?" in out and "Not now, ask again in 30 days" in out and item["id"] in out
 
 
 def test_a_remote_relay_without_sources_never_reads_the_persons_own_thread(bank):
@@ -437,6 +437,7 @@ _POLLS = ["_poll_connectors_safely", "_poll_feeds_and_calendars_safely", "_backf
           "_resolve_papers_safely", "_replay_wispr_todos_safely"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("is_demo", [False, True], ids=["real", "demo"])
 def test_the_tail_asks_after_expiry_and_before_the_poll_in_its_own_commit(bank, monkeypatch, is_demo):
     """On a real bank the follow-up commit lands between expiry and the polls; on

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G117 round 4 (T-Demo, F-08) — the demo is a bank like any other. It is entered through `SetupRunner.demoPlan`
 /// (seam 2: the Welcome's *Try the demo* and Settings → General run the same plan) and left through the banner's

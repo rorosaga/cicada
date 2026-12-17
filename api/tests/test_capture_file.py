@@ -5,8 +5,8 @@ network, no model."""
 from __future__ import annotations
 
 import hashlib
+import json
 import os
-import stat
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from _synthetic_bank import _bank
 from api.remote import reach
 from api.services import auth, capture_files, demo_guard, markdown_parser, request_limits, video_queue
+from api.tests._modes import has_mode
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01" + bytes(range(256)) * 8
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 600
@@ -84,19 +85,20 @@ def test_a_photo_lands_outside_the_bank_and_the_bank_holds_only_its_episode(serv
     # The bytes: outside every bank, content-addressed, kept exactly as sent, 0600 in a 0700 folder.
     kept = home / "files" / video_queue.bank_slug(memory) / f"{sha}.jpg"
     assert kept.read_bytes() == JPEG
-    assert stat.S_IMODE(kept.stat().st_mode) == 0o600 and stat.S_IMODE(kept.parent.stat().st_mode) == 0o700
+    assert has_mode(kept, 0o600) and has_mode(kept.parent, 0o700)
     # The bank: one new episode, and not a byte of the photo (no thumbnail either).
     added = _bank_files(memory) - before
     assert added == {f"episodes/{answer['episodeId']}.md"}
     assert not any(JPEG[:64] in (memory / rel).read_bytes() for rel in _bank_files(memory))
 
     fm, text = _episode(memory, answer["episodeId"])
-    assert fm["origin"] == "phone" and fm["device"] == device["id"] and fm["processed"] is False
+    # 2026-12-01 (`saved_images`): a photo is a save; its caption is the person's note on it.
+    assert fm["origin"] == "saved-image" and fm["source"] == "phone" and fm["device"] == device["id"]
+    assert fm["processed"] is False and fm["via"] == "phone" and fm["has_note"] is True
     assert fm["file"] == {"kind": "image", "mime": "image/jpeg", "name": "whiteboard.jpg", "size": len(JPEG),
                           "sha256": sha}
-    assert "user: The plan for alpha-project, from the whiteboard.\n[image: whiteboard.jpg]" in text
-    assert fm["turn_extras"][0]["attachments"] == [{"kind": "image", "name": "whiteboard.jpg", "size": len(JPEG),
-                                                    "mime": "image/jpeg"}]
+    assert "**Picture:** [image: whiteboard.jpg]" in text
+    assert "## User note\nThe plan for alpha-project, from the whiteboard." in text
     assert str(home) not in text and "files/" not in str(fm["file"])          # never a path
     mine = client.get("/capture/mine", headers=_auth(token)).json()["captures"]
     assert [c["id"] for c in mine] == [answer["episodeId"]]
@@ -127,6 +129,33 @@ def test_a_resend_with_the_same_key_or_the_same_bytes_writes_nothing_twice(serve
     # The client's own id is the identity when it sends one.
     c = _send(client, token, HEIC, name="IMG_0001.HEIC", mime="image/heic", id="queue-item-7").json()
     assert c["status"] == "created" and c["episodeId"] != a["episodeId"]
+
+
+def test_a_picture_sent_at_once_by_the_share_sheet_and_the_app_is_kept_once(server, monkeypatch):
+    """The share sheet and the app's outbox may both send one picture together (same item id as the key; cicada-app
+    sync drill, 2026-12-05): one episode, and every copy of the request gets the same answer."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from api.services import idempotency
+
+    client, master, memory, _ = server
+    _, token = _phone(client, master)
+    real = idempotency._lookup
+    monkeypatch.setattr(idempotency, "_lookup", lambda *a, **kw: (time.sleep(0.05), real(*a, **kw))[1])
+    before = set((memory / "episodes").glob("ep_*.md"))
+    gate = Barrier(4)
+
+    def one(_):
+        gate.wait()
+        return _send(client, token, JPEG, key="sheet-picture-1", id="sheet-picture-1", caption="whiteboard")
+
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(one, range(4)))
+    assert {a.status_code for a in answers} == {200}, [a.text for a in answers]
+    assert len({json.dumps(a.json(), sort_keys=True) for a in answers}) == 1
+    assert len(set((memory / "episodes").glob("ep_*.md")) - before) == 1
 
 
 def test_heic_and_pdf_are_kept_as_sent_and_the_type_comes_from_the_bytes(server):
@@ -202,9 +231,12 @@ def test_a_demo_bank_is_409_and_nothing_is_kept_anywhere(server):
 def test_a_file_from_a_full_device_is_device_file_not_phone(server):
     client, master, memory, _ = server
     device, token = _phone(client, master, kind="full", name="laptop")
-    sent = _send(client, token, PNG, name="diagram.png", mime="image/png").json()
+    sent = _send(client, token, PDF, name="diagram.pdf", mime="application/pdf").json()
     fm, _ = _episode(memory, sent["episodeId"])
     assert fm["origin"] == "device-file" and fm["device"] == device["id"]
+    picture = _send(client, token, PNG, name="diagram.png", mime="image/png").json()
+    fm, _ = _episode(memory, picture["episodeId"])
+    assert fm["origin"] == "saved-image" and fm["source"] == "device-file" and "via" not in fm
     from api.services import source_overview
 
     assert source_overview.source_key({"origin": "device-file"}) == "device-files"

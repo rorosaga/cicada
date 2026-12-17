@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// DR-39 — a section of the entity card that waits for a click: a chevron and the section's name, a few words of what
 /// is inside while closed, and the content only once open. The content is not built while closed, so whatever it reads
@@ -33,8 +34,24 @@ enum CardSections {
 /// A section reading its data, said in words beside a small spinner (DR-32's rule: never a blank).
 struct SectionLoading: View {
     let text: String
+    /// Speed 2026-12-04 (owner: pages "sometimes show loading when opening"): how long to wait before saying anything.
+    /// A read that lands sooner draws the page with no loading line in between; zero says it at once.
+    var after: TimeInterval = 0
+
+    @State private var due = false
 
     var body: some View {
+        Group {
+            if due || after <= 0 { line } else { Color.clear.frame(height: CicadaTheme.scaled(16)) }
+        }
+        .task {
+            guard after > 0, !due else { return }
+            try? await Task.sleep(for: .seconds(after))
+            if !Task.isCancelled { due = true }
+        }
+    }
+
+    private var line: some View {
         HStack(spacing: CicadaTheme.spacingSM) {
             ProgressView().controlSize(.small)
             Text(text).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)

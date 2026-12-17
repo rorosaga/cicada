@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z Z10 — the Meadow pass on the Sleep page (spec decision 6; Z-B12 …
 /// Z-B15): the sentence in Meadow's faces, one prominent action, one motion
@@ -33,7 +34,7 @@ final class SleepMeadowTests: XCTestCase {
     /// ROR-118 (2026-11-06): beside the room the lead is a small chip, not a 40 pt headline. The count stays a numeral,
     /// "overdue" becomes a capitalised tag, and the sentence's stop and dash stay with the sentence.
     func test_theChipSaysTheCountAndOverdueInFewWords() {
-        let overdue = statusParts(SentenceLine(lead: "21 to read — overdue.", numeral: "21", qualifier: "overdue"))
+        let overdue = statusParts(SentenceLine(lead: "21 to read, overdue.", numeral: "21", qualifier: "overdue"))
         XCTAssertEqual(overdue.tag, "Overdue")
         XCTAssertEqual(overdue.runs, [SentenceRun(text: "21", kind: .numeral), SentenceRun(text: " to read", kind: .plain)])
         let waiting = statusParts(SentenceLine(lead: "21 to read.", numeral: "21"))
@@ -48,8 +49,8 @@ final class SleepMeadowTests: XCTestCase {
 
     /// VoiceOver still hears the whole lead (count and "overdue"), whatever the chip draws.
     func test_theChipsSpokenLineIsTheWholeLead() {
-        let line = SentenceLine(lead: "21 to read — overdue.", numeral: "21", qualifier: "overdue")
-        XCTAssertEqual(line.spoken, "21 to read — overdue.")
+        let line = SentenceLine(lead: "21 to read, overdue.", numeral: "21", qualifier: "overdue")
+        XCTAssertEqual(line.spoken, "21 to read, overdue.")
     }
 
     /// The lead may shrink to one line only as far as the display face's floor.
@@ -70,7 +71,7 @@ final class SleepMeadowTests: XCTestCase {
             }
         }
         // Sleep page v5 (DR-40, one primary at a time): the control row's Consolidate or, while a run is paused, its
-        // Continue — mutually exclusive branches of one row — and the Reading options sheet's own Consolidate now,
+        // Continue — mutually exclusive branches of one row — and the Reading options sheet's own Read now,
         // which is a sheet over the page, not a second action on it.
         XCTAssertEqual(prominent, ["SleepHero.swift×2", "ReadingOptionsSheet.swift×1"])
         let hero = try sleepFile("SleepHero.swift").joined(separator: "\n")

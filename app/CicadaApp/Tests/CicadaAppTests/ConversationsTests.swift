@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G48 §3-§5 on the app side: the wire types, the two fetches, and the
 /// view model's resumable gating.

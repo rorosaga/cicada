@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from api import config, main
 from api.services.connections import base, registry
+from api.services.connections import secrets as connection_secrets
 from api.services.connections.base import CliResult
 
 
@@ -77,7 +78,7 @@ def test_reject_bad_tier(client):
 def test_byok_key_roundtrip(client, tmp_path):
     resp = client.put("/connections/byok-openai/key", json={"key": "sk-abc"})
     assert resp.status_code == 200 and resp.json()["connected"] is True
-    assert "OPENAI_API_KEY=sk-abc" in (tmp_path / "home" / "secrets.env").read_text()
+    assert connection_secrets.stored()["OPENAI_API_KEY"] == "sk-abc"
     resp = client.delete("/connections/byok-openai/key")
     assert resp.status_code == 200 and resp.json()["connected"] is False
 
@@ -121,3 +122,24 @@ def test_status_engine_is_the_connection_sleep_would_run_on(client):
     assert client.put("/sleep/engine", json={"mode": "byok"}).status_code == 200
     assert client.get("/connections").status_code == 200
     assert client.get("/status").json()["connections"]["engine"] is None   # no key saved
+
+
+def test_the_anthropic_credential_is_the_persons_choice_from_either_row(client, tmp_path, monkeypatch):
+    """2026-12-05 (G237): a tap on Use chooses the key or the sign-in; `key` is the default and stored as absent."""
+    from api.services import anthropic_models
+
+    monkeypatch.setattr(anthropic_models, "refresh_in_background", lambda: None)
+    path = tmp_path / "home" / registry.PREFS_FILE_NAME
+    row = client.get("/connections/anthropic-signin").json()
+    assert row["credential"] == "key" and row["login"]["mode"] == "ant"
+    resp = client.put("/connections/anthropic-signin/prefs", json={"credential": "signin"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["credential"] == "signin"
+    assert json.loads(path.read_text())["byok-anthropic"]["credential"] == "signin"
+    assert client.get("/connections/byok-anthropic").json()["credential"] == "signin"
+    assert client.put("/connections/byok-anthropic/prefs", json={"credential": "key"}).json()["credential"] == "key"
+    assert "credential" not in json.loads(path.read_text()).get("byok-anthropic", {})
+    assert client.put("/connections/byok-openai/prefs", json={"credential": "signin"}).status_code == 400
+    assert client.put("/connections/anthropic-signin/prefs", json={"credential": "token"}).status_code == 422
+    assert "credential" not in client.get("/connections/byok-openai").json() or \
+        client.get("/connections/byok-openai").json()["credential"] is None

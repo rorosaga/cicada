@@ -62,6 +62,7 @@ import os
 import secrets
 import socket
 import struct
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -438,9 +439,16 @@ def own_routes(port: int | None = None) -> dict | None:
     state = door_state(create=False) or {}
     bound = server.hosts()
     # Only the addresses the door is bound to are routes (none beyond loopback, when it is loopback only).
-    return {"v": 1, "port": int(port or server.port), "key": state.get("pub"),
-            "lan": [h for h in bound if address_class(h) == "lan"],
-            "tailnet": [h for h in bound if address_class(h) == "tailnet"]}
+    port = int(port or server.port)
+    out = {"v": 1, "port": port, "key": state.get("pub"),
+           "lan": [h for h in bound if address_class(h) == "lan"],
+           "tailnet": [h for h in bound if address_class(h) == "tailnet"]}
+    # Ruling 51g g2: Cicada's own node forwards this port on the tailnet; its name lets a copy dial it through its node.
+    tn = sys.modules.get("api.services.tailnet_node")
+    name = tn.door_name(port) if tn is not None else None
+    if name:
+        out["node"] = name
+    return out
 
 
 # --- the handshake (pure: tested and fuzzed without a socket) -----------------------------------------------------------
@@ -543,11 +551,14 @@ def server_open(hello: bytes, door_priv, door_pub: bytes, lookup, sign, replays:
     signed = HELLO_DOMAIN + door_pub + e_c + struct.pack(">Q", ts)
     if not device_key.verify(jwk, signed, _b64e(sig)):
         return None
-    device = lookup(jwk)
-    if device is None and pairing is not None and tag != b"\0" * 32:
+    device = None
+    if pairing is not None and tag != b"\0" * 32:
         import hmac
 
+        # A code comes first, whoever shows it: a phone this home knows (or removed) may be paired again.
         device = pairing(lambda secret: hmac.compare_digest(_pair_tag(secret, e_c, ts, xy), tag), jwk)
+    if device is None:
+        device = lookup(jwk)
     if device is None:
         return None
     if not replays.spend(e_c, t):
@@ -930,19 +941,25 @@ class Server:
                 return
             if kind != b"Q" or len(data) > MAX_HEAD:
                 raise ValueError("unexpected")
-            req = json.loads(data)
-            body = bytearray()
-            while True:
-                k, d = await self._read(reader, inn, 30.0)
-                if k == b"E":
-                    break
-                if k != b"B" or len(body) + len(d) > MAX_REQUEST_BODY:
-                    raise ValueError("body")
-                body += d
+            req, body = await self._request(reader, inn, data)
             if device.kind == "pairing":
-                await self._pair(writer, out, device, req, bytes(body))
+                await self._pair(writer, out, device, req, body)
                 return
-            await self._serve(writer, out, device, req, bytes(body))
+            await self._serve(writer, out, device, req, body)
+
+    async def _request(self, reader, inn: Sealer, head: bytes) -> tuple[dict, bytes]:
+        """The request whose head frame is ``head``, its body read to the end frame and to the size limit."""
+        req = json.loads(head)
+        if not isinstance(req, dict):
+            raise ValueError("head")
+        body = bytearray()
+        while True:
+            k, d = await self._read(reader, inn, 30.0)
+            if k == b"E":
+                return req, bytes(body)
+            if k != b"B" or len(body) + len(d) > MAX_REQUEST_BODY:
+                raise ValueError("body")
+            body += d
 
     async def _pair(self, writer, out: Sealer, device: Peer, req: dict, body: bytes) -> None:
         """The one request a pairing session may make: ``POST /pair`` with the code — redeemed bound to the key the
@@ -1146,11 +1163,16 @@ class Conn:
             self.sock.close()
 
 
+def _os_dial(host: str, port: int, timeout: float):
+    return socket.create_connection((host, port), timeout=timeout)
+
+
 def connect(host: str, port: int, target: Target, identity: Identity, *, timeout: float = 2.0,
-            on_routes=None, pair_secret: bytes | None = None) -> Conn:
-    """A session with ``target``'s door at ``host:port``: ``Unreachable`` when nothing answered as that device."""
+            on_routes=None, pair_secret: bytes | None = None, dial=None) -> Conn:
+    """A session with ``target``'s door at ``host:port``: ``Unreachable`` when nothing answered as that device.
+    ``dial(host, port, timeout)`` opens the stream in place of the OS: a copy's own tailnet node (ruling 51g g2)."""
     try:
-        sock = socket.create_connection((host, int(port)), timeout=timeout)
+        sock = (dial or _os_dial)(host, int(port), timeout)
     except OSError as exc:
         raise Unreachable("connect") from exc
     try:
@@ -1301,7 +1323,8 @@ POOL = Pool()
 
 def request(host: str, port: int, target: Target, identity: Identity, method: str, path_q: str, *,
             body: bytes | None = None, headers: dict | None = None, timeout: float = 30.0,
-            to_file: Path | None = None, connect_timeout: float = 2.0, on_routes=None, pool: Pool | None = None):
+            to_file: Path | None = None, connect_timeout: float = 2.0, on_routes=None, pool: Pool | None = None,
+            dial=None):
     """One request through ``target``'s door, reusing an idle session when one is open. ``Unreachable`` (nothing was
     sent) or ``Dropped`` (sent, no whole answer)."""
     pool = pool or POOL
@@ -1314,7 +1337,7 @@ def request(host: str, port: int, target: Target, identity: Identity, method: st
             return got
         except (Unreachable, Dropped):
             pass              # the idle session had gone stale: a new one, once (a write carries its key: once)
-    conn = connect(host, port, target, identity, timeout=connect_timeout, on_routes=on_routes)
+    conn = connect(host, port, target, identity, timeout=connect_timeout, on_routes=on_routes, dial=dial)
     got = call(conn, method, path_q, body=body, headers=headers, timeout=timeout, to_file=to_file)
     pool.give(key, conn)
     return got

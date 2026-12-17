@@ -68,6 +68,7 @@ from api.services import (agent_detectors, contact_identity, episode_ids, episod
 from api.services.agent_detectors import Actor, ConversationMeta
 from api.services.episode_staging import EpisodeDraft, Turn
 from api.services.id_utils import sanitize_id
+from api.services import private_store
 
 CHANNEL_ID = "imessage"
 ORIGIN = "imessage"
@@ -145,6 +146,9 @@ def load_settings(memory_path: Path) -> dict:
             # 2026-11-03 — the person's pin on the Sources page (`chat_live.load_settings`'s rule).
             "pinned": bool(entry.get("pinned")),
         }
+        if isinstance(entry.get("follow"), dict):
+            # G251: a chat Cicada follows on the person's yes (`chat_follow`), read from ``follow.reads_from``.
+            conversations[str(cid)]["follow"] = entry["follow"]
     return {"suggest_agents": bool(data.get("suggest_agents", True)), "conversations": conversations}
 
 
@@ -184,6 +188,8 @@ def update_settings(memory_path: Path, *, suggest_agents: bool | None = None, co
                 entry["service"] = conversation["service"]
             if conversation.get("ticked") is not None:
                 entry["ticked"] = bool(conversation["ticked"])
+                if not entry["ticked"]:
+                    entry.pop("follow", None)   # G251: the person's untick ends a follow
             if "actor" in conversation:
                 raw = conversation.get("actor") if isinstance(conversation.get("actor"), dict) else {}
                 kind = raw.get("kind")
@@ -866,8 +872,13 @@ def ingest(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict
     actor = actor_for(settings, cid, meta)
     counts = Counts()
     incoming, reactions = _messages(rows, counts)
+    follow_start = (entry.get("follow") or {}).get("reads_from")
+    if follow_start:
+        # G251: a followed chat reads back its window only (two weeks before the person's yes), never further.
+        lo = _instant(episode_staging.normalise_timestamp(follow_start) or follow_start)
+        incoming = [m for m in incoming if _instant(m.ts) >= lo]
     targets = {r.target for r in reactions}
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)
         mine = _conversation_entries(index, cid)
@@ -918,7 +929,7 @@ def reattribute(memory_path: Path, cid: str, *, bank: str | None = None) -> dict
     memory_path = Path(memory_path)
     settings = load_settings(memory_path)
     entry = settings["conversations"].get(cid) or {}
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     with episode_staging.STAGE_LOCK:
         index, _ = episode_staging.scan(episodes_dir)
         mine = _conversation_entries(index, cid)
@@ -997,7 +1008,7 @@ def waiting(memory_path: Path) -> list[dict]:
 
 
 def live_count(memory_path: Path) -> int:
-    index, _ = episode_staging.scan(Path(memory_path) / "episodes")
+    index, _ = episode_staging.scan(private_store.folder(Path(memory_path)))
     return sum(1 for sid, e in index.items() if sid.startswith(SOURCE_PREFIX) and not e.fm.get("source_deleted_at"))
 
 

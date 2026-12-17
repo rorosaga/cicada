@@ -23,8 +23,10 @@ import os
 import re
 from pathlib import Path
 
+from api.services import private_store
 from api.services import bank_index, source_overview, text_fold
 from api.services.claims import parse_claims
+from api.services import sensitive_titles
 
 # A Claude Code session id is a canonical UUID (`--session-id` requires one).
 # Anything else — notably a minted `ses_YYYY-MM-DD_xxxxxxxx` id — can never
@@ -57,31 +59,95 @@ def transcripts_root() -> Path:
     return Path.home() / ".claude" / "projects"
 
 
+def codex_sessions_root() -> Path:
+    return Path.home() / ".codex" / "sessions"
+
+
+#: G253: how long one listing of Codex's session file NAMES answers "is this session still there" (a list of 200 rows
+#: asks 200 times; Codex keeps one file per session under dated folders, so a name is found by listing, not by path).
+CODEX_IDS_TTL_S = 30.0
+_CODEX_IDS: tuple[float, str, frozenset[str]] = (0.0, "", frozenset())
+_CODEX_ID_RE = re.compile(r"-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\.jsonl$")
+
+
+def codex_session_ids(root: Path | None = None) -> frozenset[str]:
+    """The session ids Codex still holds a rollout file for (`rollout-<time>-<uuid>.jsonl`), by NAME only: the
+    folders are listed, no file is opened or statted beyond the listing. Cached :data:`CODEX_IDS_TTL_S`."""
+    import time
+
+    global _CODEX_IDS
+    base = root if root is not None else codex_sessions_root()
+    now = time.monotonic()
+    at, key, ids = _CODEX_IDS
+    if key == str(base) and now - at < CODEX_IDS_TTL_S:
+        return ids
+    found: set[str] = set()
+    try:
+        for dirpath, _dirs, files in os.walk(base):
+            for name in files:
+                if name.startswith("rollout-") and (m := _CODEX_ID_RE.search(name)):
+                    found.add(m.group(1).lower())
+    except OSError:
+        pass
+    _CODEX_IDS = (now, str(base), frozenset(found))
+    return _CODEX_IDS[2]
+
+
 def default_transcript_exists(
     project_dir: str | None, session_id: str, *, root: Path | None = None
 ) -> bool:
-    """True when a resumable transcript file exists for this session.
+    """True when a resumable transcript file exists for this session: Claude Code's (by project folder and id) or,
+    G253, Codex's (by id among its session files' names).
 
-    ``os.path.isfile`` ONLY — never opened, never parsed. Top-level only: a
+    ``os.path.isfile`` (and, for Codex, a listing of names) ONLY — never opened, never parsed. Top-level only: a
     ``<uuid>/subagents/`` directory is a subagent's transcript store, not a
     session, and ``isfile`` rejects a directory for free.
     """
-    if not project_dir or not is_uuid(session_id):
+    if not is_uuid(session_id):
         return False
-    base = root if root is not None else transcripts_root()
-    return os.path.isfile(base / project_slug(project_dir) / f"{session_id}.jsonl")
+    if project_dir:
+        base = root if root is not None else transcripts_root()
+        if os.path.isfile(base / project_slug(project_dir) / f"{session_id}.jsonl"):
+            return True
+    return root is None and session_id.strip().lower() in codex_session_ids()
 
 
 def _group(memory_path: Path) -> dict[str, dict]:
-    """conversation id -> raw group state (INCLUDING project_dir)."""
-    episodes_dir = memory_path / "episodes"
-    if not episodes_dir.exists():
+    """conversation id -> raw group state (INCLUDING project_dir).
+
+    Built once per state of the episodes and entities folders (``bank_index.derived_over``): the join parses every
+    page's claims, ~1.4 s on a 9,000-page bank, and ``/conversations/recent`` paid it on every request that was not a
+    304 (2026-11-09). Callers read the groups and never change them."""
+    if not private_store.exists(private_store.folder(memory_path)):
         return {}
 
+    def build(episode_files, entity_files):
+        # Speed 2026-12-04: the pages' half of the join is kept over `entities/` alone, so a captured turn (which
+        # moves only `episodes/`) no longer re-parses every page's claims: 1.3 of 1.7 s of each `_state.md` rebuild on
+        # an 8,800-file bank, once per turn while a conversation runs. Read here, after this build's own listing, so
+        # it is never older than the generations the groups are kept under.
+        links = bank_index.derived(memory_path, "entities", "conversation_links", _entity_links)
+        return _build_groups(episode_files, entity_files, links=links)
+
+    return bank_index.derived_over(memory_path, ("episodes", "entities"), "conversation_groups", build)
+
+
+def _entity_links(entity_files) -> list[tuple[str, tuple, frozenset[str]]]:
+    """Each page's ``(id, source_episodes, every session its claims were written in)``: what ties a page to a
+    conversation, read once per state of ``entities/``."""
+    out = []
+    for f in entity_files:
+        fm = f.frontmatter
+        sessions = frozenset(sid for claim in parse_claims(f.body()) for sid in claim.all_session_ids())
+        out.append((str(fm.get("id") or f.stem), tuple(fm.get("source_episodes", []) or []), sessions))
+    return out
+
+
+def _build_groups(episode_files, entity_files, *, links=None) -> dict[str, dict]:
     groups: dict[str, dict] = {}
     episode_conversation: dict[str, str] = {}
 
-    for f in bank_index.files(memory_path, "episodes"):
+    for f in episode_files:
         fm = f.frontmatter
         session_id = str(fm.get("session_id") or "").strip()
         source_id = str(fm.get("source_id") or "").strip()
@@ -103,11 +169,9 @@ def _group(memory_path: Path) -> dict[str, dict]:
         )
         group["episodes"].append((str(fm.get("timestamp") or ""), episode_id, fm))
 
-    for f in bank_index.files(memory_path, "entities"):
-        fm = f.frontmatter
-        entity_id = str(fm.get("id") or f.stem)
+    for entity_id, source_episodes, claim_sessions in (links if links is not None else _entity_links(entity_files)):
         entity_conversations: set[str] = set()
-        for ep_id in fm.get("source_episodes", []) or []:
+        for ep_id in source_episodes:
             conversation_id = episode_conversation.get(ep_id)
             if conversation_id:
                 entity_conversations.add(conversation_id)
@@ -120,15 +184,14 @@ def _group(memory_path: Path) -> dict[str, dict]:
         # it here, but only to a conversation that already has an episode
         # group (never manufacture a phantom conversation row from a claim
         # alone).
-        for claim in parse_claims(f.body()):
-            # PR #20 round-2 review fix: a claim reinforced by a LATER
-            # conversation restating the same fact carries every writing
-            # session in `session_ids` (claim_reconciler._reinforce), not
-            # just the first writer's scalar `session_id` — credit all of
-            # them, via Claim.all_session_ids()'s back-compat merge.
-            for sid in claim.all_session_ids():
-                if sid in groups:
-                    entity_conversations.add(sid)
+        # PR #20 round-2 review fix: a claim reinforced by a LATER
+        # conversation restating the same fact carries every writing
+        # session in `session_ids` (claim_reconciler._reinforce), not
+        # just the first writer's scalar `session_id` — credit all of
+        # them, via Claim.all_session_ids()'s back-compat merge.
+        for sid in claim_sessions:
+            if sid in groups:
+                entity_conversations.add(sid)
         for conversation_id in entity_conversations:
             groups[conversation_id]["entity_ids"].add(entity_id)
 
@@ -139,7 +202,7 @@ def _group(memory_path: Path) -> dict[str, dict]:
         first_ts, _first_id, first_fm = group["episodes"][0]
         last_ts, _last_id, last_fm = group["episodes"][-1]
 
-        group["title"] = str(first_fm.get("title") or "") or "Untitled"
+        group["title"] = sensitive_titles.title_shown(str(first_fm.get("title") or ""), first_fm) or "Untitled"
         group["first_seen"] = first_ts
         group["last_seen"] = last_ts
         group["episode_count"] = len(group["episodes"])

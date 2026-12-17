@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-09-28 ruling (TODO ruling 12) — what a Sleep cycle cost, on the Sleep page's Details and its
 /// engine menu. Every string is decided here from synthetic wire values; nothing reaches the network.
@@ -33,7 +34,7 @@ final class CycleUsageTextTests: XCTestCase {
     func testPercentFromAFractionAndItsDash() {
         XCTAssertEqual(UsageFormat.percent(fraction: 0.18), "18%")
         XCTAssertEqual(UsageFormat.percent(fraction: 0.125), "13%")
-        XCTAssertEqual(UsageFormat.percent(fraction: nil), "—")
+        XCTAssertEqual(UsageFormat.percent(fraction: nil), "Unknown")
     }
 
     // MARK: Lenient decoding

@@ -17,13 +17,14 @@ naming the folder; otherwise the skill is "local" — on this Mac, origin unknow
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
 from loguru import logger
 
-from api.services import (skill_catalog, skill_folders, skill_kind, skill_plugins, skill_sources, skill_store,
-                          skill_tools)
+from api.services import (skill_catalog, skill_folders, skill_kind, skill_page_ids, skill_plugins, skill_sources,
+                          skill_store, skill_tools, skill_usage)
 
 KINDS = skill_catalog.KINDS
 NOTICED_MAX = 20
@@ -95,7 +96,7 @@ def _source_view(src: dict, entry: dict | None) -> dict:
     if origin == "cicada":
         return {"kind": "cicada", "label": "Made by Cicada"}
     if origin == "draft":
-        author = src.get("author") or "an agent"
+        author = src.get("author") or "agent"
         return {"kind": "made", "label": f"Made by {skill_catalog_label(author)}"}
     if repo:
         path = src.get("path") or ""
@@ -109,8 +110,10 @@ def _source_view(src: dict, entry: dict | None) -> dict:
 
 
 def skill_catalog_label(harness: str) -> str:
+    from api.services import agent_name
+
     agent = skill_folders.BY_ID.get(harness)
-    return agent.label if agent else harness
+    return agent.label if agent else agent_name.name(harness)   # ruling 106: "an unknown agent", never "an agent"
 
 
 def _version(src: dict, tool_version: str | None) -> dict:
@@ -131,8 +134,9 @@ async def _tool_view(entry: dict, copies: list, src: dict, versions: dict | None
     if tool is None:
         return None
     version = (versions or {}).get(tool.package)
-    receipt = skill_tools.receipt(tool.package, base)
-    installed = bool(version) or skill_tools.WHICH(tool.command) is not None
+    # A receipt file and a PATH search: in a worker thread, as `/agents/harness` is polled (event_loop, 2026-12-06).
+    receipt = await asyncio.to_thread(skill_tools.receipt, tool.package, base)
+    installed = bool(version) or await asyncio.to_thread(skill_tools.WHICH, tool.command) is not None
     view = {"command": tool.command, "package": tool.package, "installed": installed, "version": version,
             "from": skill_tools.repo_from_git(receipt.get("git", "")) or receipt.get("specifier") or None,
             "text": "unknown", "uv": versions is not None}
@@ -193,6 +197,17 @@ def _update_view(name: str, src: dict, results: dict, checked_at: str | None) ->
     return {**hit, "checkedAt": checked_at}
 
 
+def _settled(update: dict, tool_view: dict | None) -> dict:
+    """A saved "available" that the installed tool already meets is no update (owner 2026-12-01: Update spun, then
+    nothing happened — the tool had updated, the row still offered it). The check is the last one saved; the tool's
+    version is read now."""
+    installed = (tool_view or {}).get("version")
+    if update.get("state") == "available" and installed and update.get("latest") \
+            and not skill_tools.newer(str(update["latest"]), str(installed)):
+        return {"state": "current", "latest": update["latest"], "checkedAt": update.get("checkedAt")}
+    return update
+
+
 #: The one word a row's status shows (owner 2026-10-15), most urgent first.
 STATUSES = ("update", "refresh", "current", "local", "unchecked")
 EXCERPT_CHARS = 600
@@ -242,6 +257,7 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
 
     personal = skill_kind.Personal(bank)
     chosen = skill_store.kinds()
+    record = skill_usage.read(base)
     rows = []
     for name in names:
         mine = [c for c in copies if c.name == name]
@@ -257,10 +273,10 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
             files = skill_store.library_files(name) or {}
             text = files.get(skill_folders.SKILL_FILE, b"").decode("utf-8", "replace")
             meta = skill_folders.frontmatter(text)
-        can_copy = name in lib or any(skill_folders.folder_files(c.path) is not None for c in mine)
+        can_copy = name in lib or any(c.linked or skill_folders.folder_files(c.path) is not None for c in mine)
         tool_view = await _tool_view(entry, mine, src, versions, base) if (entry and run_tools) else None
         version = _version(src, (tool_view or {}).get("version"))
-        update = _update_view(name, src, results, checked_at)
+        update = _settled(_update_view(name, src, results, checked_at), tool_view)
         if version.get("label"):
             update["from"] = version["label"]
         row = {
@@ -275,6 +291,8 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
             "tool": tool_view,
             "permissions": await _permissions(entry, tool_view) if (entry and run_tools) else None,
             "catalogId": (entry or {}).get("id"),
+            # The skill's page in the bank (owner 2026-12-14: skills are pages like any other type): the app opens it.
+            "pageId": skill_page_ids.page_id_for(bank, skill_page_ids.page_name(name, entry)),
             **_kind_fields(skill_kind.key("installed", name), _installed_rule(src, text, personal), chosen),
             "details": {
                 "folders": [{"path": f"~/{c.root}/{c.name}", "linked": c.linked,
@@ -285,13 +303,19 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
             },
         }
         row["_load"] = _load(name, meta)
+        use = skill_usage.of(name, record)
+        row["usage"] = {"lastUsedAt": use.last.replace(microsecond=0).isoformat() if use.last else None,
+                        "inUse": skill_usage.in_use(use)}
+        row["_uses"] = use.count
         rows.append(row)
+    rows = skill_usage.order(rows)
 
     plugin_rows = [_plugin_view(p, chosen) for p in skill_plugins.read(base)] \
         if any(a.id == skill_plugins.HARNESS for a in agents) else []
     weights = weight(rows, plugin_rows, agents)
     for row in rows:
         row.pop("_load", None)
+        row.pop("_uses", None)
 
     installed_names = set(names)
     plugin_ids = skill_catalog.claude_plugin_ids(base)
@@ -308,12 +332,16 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
         if own not in installed_names and skill_store.own_bundle(own) is not None:
             suggested.append(_own_suggestion(own))
 
+    # The one bank-wide read here (every page's header, one parse per held skill): off the loop (G238, 2026-11-24).
+    noticed_rows = await asyncio.to_thread(noticed, bank, chosen, personal) if bank else []
     return {
         "agents": [{"id": a.id, "label": a.label, "folder": f"~/{a.own}"} for a in agents],
         "installed": rows,
         "suggested": suggested,
         "drafts": [_draft_view(d, personal, chosen) for d in skill_store.drafts()],
-        "noticed": noticed(bank, chosen, personal) if bank else [],
+        "noticed": noticed_rows,
+        "archived": [{**a, "pageId": skill_page_ids.page_id_for(bank, str(a.get("name") or ""))}
+                     for a in skill_store.archived()],
         "plugins": plugin_rows,
         "weight": weights,
         "requests": [{**r, "authorLabel": skill_catalog_label(str(r.get("author") or ""))}
@@ -327,6 +355,21 @@ async def snapshot(*, base: Path | None = None, bank: Path | None = None, run_to
 
 _SUGGESTION_KEYS = ("id", "kind", "rank", "title", "summary", "why", "publisher", "sourceUrl", "licence", "mark",
                     "symbol", "needs", "terms", "cicadaNote", "reach", "onboarding")
+
+
+def page_entries(snap: dict, bank: Path | None) -> list[dict]:
+    """What ``skill_pages.sync`` writes a page from: every installed and archived skill (not a plugin's, which Claude
+    Code manages and this page never touches). ``pageName`` is the id the app was told in ``pageId``."""
+    out = []
+    for row in [*snap.get("installed", []), *snap.get("archived", [])]:
+        name = str(row.get("name") or "")
+        if not name:
+            continue
+        page = str(row.get("pageId") or skill_page_ids.page_id_for(bank, name))
+        out.append({"id": name, "pageName": name if page == skill_page_ids.page_id_for(None, name) else page,
+                    "summary": str(row.get("description") or ""),
+                    "sourceUrl": ((row.get("source") or {}).get("url") or None)})
+    return out
 
 
 def install_method(entry: dict) -> str:
@@ -373,7 +416,7 @@ def _own_suggestion(name: str) -> dict:
 def _draft_view(draft: dict, personal: skill_kind.Personal | None = None, chosen: dict | None = None) -> dict:
     rule = skill_kind.candidate(skill_kind.links(draft.get("text", "")), personal or skill_kind.Personal(None))
     return {"name": draft["name"], "description": draft.get("description", ""), "author": draft.get("author"),
-            "authorLabel": skill_catalog_label(str(draft.get("author") or "an agent")),
+            "authorLabel": skill_catalog_label(str(draft.get("author") or "agent")),
             "reason": draft.get("reason"), "created": draft.get("created"), "updated": draft.get("updated"),
             "revision": draft.get("revision"), "state": "held", "text": draft.get("text", ""),
             **_kind_fields(skill_kind.key("draft", draft["name"]), rule, chosen or {})}

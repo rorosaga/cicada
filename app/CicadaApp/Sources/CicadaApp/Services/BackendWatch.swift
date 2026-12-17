@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Production blocker (tester report 2026-11-06) — the app and its backend, told apart in words.
 ///
@@ -133,6 +134,28 @@ struct BackendRestartPolicy: Equatable {
         guard failures < Self.delays.count else { return .giveUp }
         defer { failures += 1 }
         return .restart(after: Self.delays[failures])
+    }
+}
+
+/// 2026-12-04: the backend's own watchdog ends a backend whose event loop stopped answering, and its supervisor starts
+/// it again (`api/services/loop_watchdog.py`). It leaves `backend-restart.json` in `CICADA_HOME` as it goes; while that
+/// mark is recent the banner says Cicada is starting again, with nothing to click, instead of "stopped answering".
+enum BackendRestartMark {
+    static let fileName = "backend-restart.json"
+    /// A restart takes seconds; a mark older than this is history, not news.
+    static let fresh: TimeInterval = 180
+
+    static func isRecent(home: URL, now: Date = Date()) -> Bool {
+        guard let data = try? Data(contentsOf: home.appendingPathComponent(fileName)) else { return false }
+        return isRecent(data, now: now)
+    }
+
+    static func isRecent(_ data: Data, now: Date) -> Bool {
+        guard let mark = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let at = mark["at"] as? String,
+              let date = ISO8601DateFormatter().date(from: at) else { return false }
+        let age = now.timeIntervalSince(date)
+        return age > -60 && age < fresh
     }
 }
 

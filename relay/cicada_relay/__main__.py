@@ -16,6 +16,8 @@ async def main() -> None:
     logging.getLogger("websockets").setLevel(logging.CRITICAL)
     relay = await Relay(Config.from_env()).start()
     logging.getLogger("cicada_relay").info("listening port=%d tls=%s", relay.port, bool(relay.config.tls_cert))
+    if relay.passthrough.enabled:
+        logging.getLogger("cicada_relay").info("passthrough port=%d", relay.passthrough.port)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):

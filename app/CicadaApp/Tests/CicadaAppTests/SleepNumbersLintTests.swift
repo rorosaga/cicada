@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G125 v3 Task 8 — the narrow guard on the numbers budget (R-A15, plan P19),
 /// plus the motion budget's one testable half.

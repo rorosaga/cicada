@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G126 — Settings → Integrations. `IntegrationCategory.of(channelId:)` is
 /// the pure map every channel id in `api/services/channel_registry.py::
@@ -50,7 +51,7 @@ final class IntegrationsViewTests: XCTestCase {
     /// gives `chat-export:claude` BOTH `kind = "harness"` AND a channel id, so
     /// the page rendered "Claude export" as an informational harness row and
     /// "Claude chat export" as a real channel row — and the harness copy said
-    /// "Captured automatically — no setup needed", which is false for a
+    /// "Captured automatically, no setup needed", which is false for a
     /// one-shot file drop.
     func testHarnessRowsDropAnythingThatIsAlsoAChannel() {
         let overview = [

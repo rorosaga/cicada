@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-40 / DR-44 / DR-34 — the controls' fixed numbers, read from one place.
 final class ControlVocabularyTests: XCTestCase {

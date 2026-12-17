@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G122 — the Settings → Engines engine-and-model picker. `OllamaGuideState`
 /// is a pure state machine over a `SleepEngineCandidate` (no network, no
@@ -51,6 +52,15 @@ final class EngineCardTests: XCTestCase {
 
         let ready = try tool(#"{"id":"opencode","label":"OpenCode","kind":"plan","available":true,"connected":true,"models":[],"signIn":"opencode auth login"}"#)
         XCTAssertNil(ready.stepCommand)
+
+        // Owner 2026-12-01 ("one click connect"): a signed-out tool's own sign-in is one click (a terminal opens on
+        // it); an install line, with its pipe, and a tool not yet ready stay lines to paste.
+        XCTAssertEqual(OwnToolRow.oneClickSignIn(signedOut), "/Applications/OpenCode.app/Contents/MacOS/opencode-cli auth login")
+        let antigravity = try tool(#"{"id":"antigravity","label":"Antigravity","kind":"plan","available":true,"connected":false,"models":[],"signIn":"agy"}"#)
+        XCTAssertEqual(OwnToolRow.oneClickSignIn(antigravity), "agy")
+        XCTAssertNil(OwnToolRow.oneClickSignIn(appOnly))
+        XCTAssertNil(OwnToolRow.oneClickSignIn(nothing))
+        XCTAssertNil(OwnToolRow.oneClickSignIn(ready))
         XCTAssertFalse(EngineOption.isSelectable(appOnly, selectedMode: "auto"), "a tool Sleep can't run can't be chosen")
     }
 

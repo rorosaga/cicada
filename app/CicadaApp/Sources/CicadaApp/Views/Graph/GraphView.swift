@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import CicadaUI
 
 /// WKWebView that accepts a click even when its window isn't already key.
 /// This app is a bundle-less SwiftPM executable launched from a terminal, so
@@ -15,6 +16,14 @@ final class ClickableWebView: WKWebView {
     /// would load a dropped export INTO the canvas. Never registering lets the drop
     /// fall through to the window's one intake.
     override func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {}
+    /// Not registering is not enough: AppKit finds a drag's destination with `_hitTest:dragTypes:`, and WebKit answers
+    /// it for itself whatever was registered. The graph's web view stays mounted under every page, so it took every
+    /// drag over the window and the window's drop target (the veil, the drop card, the intake) never heard one (real
+    /// drag test 2026-12-05: AppKit's lookup returned this view at every point of the window). Answering nil sends the
+    /// search on to the views beside it, the window's target among them. If AppKit stops asking this, the method is
+    /// simply never called.
+    @objc(_hitTest:dragTypes:)
+    func dragDestination(at point: UnsafeMutablePointer<NSPoint>, types: NSSet) -> NSView? { nil }
 }
 
 struct GraphView: NSViewRepresentable {
@@ -23,6 +32,15 @@ struct GraphView: NSViewRepresentable {
     var isActive: Bool = true
     @Environment(GraphViewModel.self) private var viewModel
     @Environment(\.colorScheme) private var colorScheme
+    /// G261 — the showing theme's id; an environment value, so a theme choice re-runs `updateNSView` like a mode flip.
+    @Environment(\.cicadaThemeID) private var themeID
+
+    /// The arguments of graph.js's `setTheme`: the mode as a JS string, then the theme's overrides when it has any.
+    static func themeArguments(mode: AppColorScheme, theme: CicadaPalette) -> String {
+        let name = "\"\(mode.rawValue)\""
+        guard let overrides = theme.graphOverrides else { return name }
+        return name + ", " + overrides
+    }
 
     func makeNSView(context: Context) -> WKWebView {
         Self.makeWebView(coordinator: context.coordinator)
@@ -41,7 +59,10 @@ struct GraphView: NSViewRepresentable {
         webView.layer?.backgroundColor = .clear
 
         // Load bundled HTML
-        if let resourceURL = Bundle.cicadaResources.url(forResource: "graph/index", withExtension: "html") {
+        // The both-layouts finder first (`cicadaResource`: the flat bundle, `bundle.sh`'s re-nested one and the Swift Build
+        // engine's); the older path-style name stays as a last resort, so this can only add a working path.
+        if let resourceURL = Bundle.cicadaResources.cicadaResource("index", ext: "html", in: "graph")
+            ?? Bundle.cicadaResources.url(forResource: "graph/index", withExtension: "html") {
             webView.loadFileURL(resourceURL, allowingReadAccessTo: resourceURL.deletingLastPathComponent())
         }
 
@@ -96,8 +117,11 @@ struct GraphView: NSViewRepresentable {
         // the Graph each own a web view; with the other one ready, a new page was sent `setTheme` before graph.js
         // defined it, the call failed silently, and the latch then swallowed every later push — so a light window
         // drew the dark palette's white labels on a light canvas. The page's own ready pushes `wantsTheme`.
-        let theme = colorScheme == .light ? "light" : "dark"
-        context.coordinator.wantsTheme = theme
+        // G261 (DR-83): a theme other than the two defaults sends its own label, plate and edge colours with the mode;
+        // the defaults send the bare mode, so graph.js keeps its own table and the canvas is unchanged.
+        let mode: AppColorScheme = colorScheme == .light ? .light : .dark
+        context.coordinator.wantsTheme = Self.themeArguments(mode: mode,
+                                                                theme: ThemeCatalog.palette(id: themeID, for: mode))
         if let call = context.coordinator.themeCall() {
             webView.evaluateJavaScript(call, completionHandler: nil)
         }
@@ -126,6 +150,8 @@ struct GraphView: NSViewRepresentable {
             case .out: jsCall = "zoomOut()"
             case .reset: jsCall = "zoomReset()"
             case .fit: jsCall = "fitGraph()"
+            case .closeBubble: jsCall = "closeOpenBubble(true)"
+            case .closeBubbleNow: jsCall = "closeOpenBubble(false)"
             }
             webView.evaluateJavaScript(jsCall, completionHandler: nil)
             DispatchQueue.main.async {
@@ -205,7 +231,7 @@ struct GraphView: NSViewRepresentable {
         /// every unrelated `updateNSView` (R11).
         var lastTheme: String?
         /// What `updateNSView` last asked for, pushed when this page reports ready (looks pass 2026-10-23).
-        var wantsTheme = "dark"
+        var wantsTheme = "\"dark\""
         /// DS-3a R-DG9 — the last open-entity id pushed to `setSelectedNode`, latched like `lastTheme`.
         var lastSelected: String?
         var hasPushedSelection = false
@@ -228,6 +254,8 @@ struct GraphView: NSViewRepresentable {
                 case .graphReady:
                     isGraphReady = true
                     viewModel.isGraphReady = true
+                    // A new page holds no open list bubble: the chip never outlives the page that opened it.
+                    viewModel.openBubbleId = nil
                     pushGraphData()
                     if let call = themeCall() { webView?.evaluateJavaScript(call, completionHandler: nil) }
                     if let call = activeCall(wanted: wantsActive) {
@@ -247,6 +275,13 @@ struct GraphView: NSViewRepresentable {
                     viewModel.hover.hover(.init(id: id, x: x, y: y, r: r))
                 case .hoverEnded:
                     viewModel.hover.end()
+                case .bubbleOpened(let id):
+                    viewModel.hover.end()
+                    viewModel.openBubbleId = id
+                case .bubbleClosed:
+                    viewModel.openBubbleId = nil
+                case .bubbleOutsideClicked:
+                    viewModel.receive(.outsideBubbleClicked)
                 case .nodeFocused, .focusCleared:
                     break   // informational — focus state lives in JS
                 case .jsError(let detail):
@@ -260,7 +295,7 @@ struct GraphView: NSViewRepresentable {
         func themeCall() -> String? {
             guard isGraphReady, lastTheme != wantsTheme else { return nil }
             lastTheme = wantsTheme
-            return "setTheme(\"\(wantsTheme)\")"
+            return "setTheme(\(wantsTheme))"
         }
 
         /// The `setGraphActive` call to send, or nil, latching what it returns. Gated on this coordinator's own

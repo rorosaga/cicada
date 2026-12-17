@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import sys
 import json
-import socket
 import struct
 import subprocess
 import zlib
@@ -23,6 +22,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
+from api.tests import _net
 
 from _explore_fixtures import DARK, LIGHT, bank_with_sites, enable_reading
 from _synthetic_bank import _bank
@@ -38,12 +39,7 @@ NEON = (57, 255, 20)
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
-    def refuse(self, address):
-        if isinstance(address, tuple) and address and address[0] not in ("127.0.0.1", "::1", "localhost"):
-            raise AssertionError(f"looks opened a network connection to {address!r}")
-        raise OSError("no network in this test")
-
-    monkeypatch.setattr(socket.socket, "connect", refuse)
+    _net.refuse_connect(monkeypatch, "looks")
 
 
 def _png(img: np.ndarray) -> bytes:
@@ -214,7 +210,7 @@ def test_an_agent_s_note_is_its_own_and_the_person_s_is_what_they_liked(bank):
     assert "## What I liked\n\nThe calm cards." in (bank / mine.path).read_text() and mine.note_by == "user"
     nameless = design_refs.add_ref(bank, image=_png(_neon_page()), note="Neon.", via="agent", look=([], []))["ref"]
     assert nameless.added_by == "agent" and nameless.note_by == "agent", "an agent door never writes as the person"
-    assert "## Noted by an agent" in (bank / nameless.path).read_text()
+    assert "## Noted by an unknown agent" in (bank / nameless.path).read_text()
 
 
 def test_a_reference_saved_before_looks_v2_by_an_agent_through_rest_reads_as_the_agent_s(bank):

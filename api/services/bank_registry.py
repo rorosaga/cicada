@@ -42,7 +42,7 @@ from typing import Any
 import yaml
 from loguru import logger
 
-from api.services import demo_guard, predicates
+from api.services import demo_guard, predicates, private_store
 from api.services.id_utils import sanitize_id
 
 REGISTRY_FILENAME = "banks.yaml"
@@ -101,7 +101,7 @@ _EXCLUDE_HEADER = "# Cicada: derived, rebuildable artifacts - never versioned (G
 
 _BANK_GITIGNORE = "\n".join(
     (
-        "# Derived, rebuildable from the markdown — never versioned (G99).",
+        "# Derived, rebuildable from the markdown, never versioned (G99).",
         *DERIVED_ARTIFACTS,
         "",
     )
@@ -275,24 +275,8 @@ def current_active(root: Path) -> tuple[str, Path]:
 
     The name is ``list_banks``' ``active`` (the roster the app names banks by); the dir follows the legacy fallbacks:
     a missing or corrupt registry, or an active bank that is legacy or unknown, resolves to ``root`` unchanged."""
-    root = Path(root)
-    reg_file = registry_path(root)
-    if not reg_file.exists():
-        return DEFAULT_BANK, root
-    try:
-        registry = _read_registry_file(reg_file)
-    except Exception:
-        # A corrupt registry must never break path resolution — degrade to
-        # legacy behavior rather than crash every request.
-        return DEFAULT_BANK, root
-    active = registry.get("active")
-    banks = registry.get("banks", {}) or {}
-    name = str(active) if active and banks else DEFAULT_BANK
-    record = banks.get(active)
-    if not record or record.get("legacy"):
-        # Unknown / dangling active pointer degrades gracefully to the root.
-        return name, root
-    return name, root / BANKS_SUBDIR / active
+    name, path, _ident = _active_record(root)
+    return name, path
 
 
 def pin_request_bank(root: Path) -> PinnedBank:
@@ -539,8 +523,12 @@ def scaffold_bank(path: Path, *, git_init: bool = True) -> None:
     git repo for independent provenance/history).
     """
     path = Path(path)
+    new = not path.exists()
     for subdir in SCAFFOLD_SUBDIRS:
         (path / subdir).mkdir(parents=True, exist_ok=True)
+    from api.services import private_folder
+
+    private_folder.close(path)   # G276: shut before the first word is written into it
 
     gitignore_path = path / ".gitignore"
     if not gitignore_path.exists():
@@ -593,6 +581,8 @@ def scaffold_bank(path: Path, *, git_init: bool = True) -> None:
     # G136: every derived name is excluded even in a bank whose .gitignore
     # predates it (see ensure_derived_excluded for why not .gitignore).
     ensure_derived_excluded(path)
+    if new:
+        private_folder.tighten(path)   # an existing memory's files are the start's background pass
 
 
 # --- Counts ----------------------------------------------------------------
@@ -602,7 +592,7 @@ def _count(path: Path, subdir: str) -> int:
     d = Path(path) / subdir
     if not d.is_dir():
         return 0
-    return sum(1 for _ in d.glob("*.md"))
+    return len(private_store.names(d))
 
 
 # --- Lifecycle (create / list / activate / duplicate) ----------------------
@@ -616,7 +606,8 @@ def list_banks(root: Path) -> dict[str, Any]:
     registry = load_registry(root)
     active = registry.get("active", DEFAULT_BANK)
     banks: list[dict[str, Any]] = []
-    for name, record in (registry.get("banks", {}) or {}).items():
+    for name in ordered_names(registry):
+        record = (registry.get("banks", {}) or {})[name]
         path = bank_dir(root, name)
         banks.append(
             {
@@ -638,6 +629,29 @@ def list_banks(root: Path) -> dict[str, Any]:
             }
         )
     return {"banks": banks, "active": active}
+
+
+def ordered_names(registry: dict[str, Any]) -> list[str]:
+    """The banks in the order the person arranged them (the registry's ``order`` list), a bank not in it after them in
+    registry order: a new one lands last, a trashed or renamed name left in the list is ignored (app-fixes-1109)."""
+    banks = registry.get("banks", {}) or {}
+    first = [n for n in (registry.get("order") or []) if n in banks]
+    seen = set(first)
+    return first + [n for n in banks if n not in seen]
+
+
+def reorder_banks(root: Path, names: list[str]) -> None:
+    """Keep the person's order of the memory switcher. Unknown names are ignored, a bank left out keeps its place
+    after the named ones; the registry is the one store, so every client and a restart see the same order."""
+    root = Path(root)
+    registry = _ensure_registry(root)
+    banks = registry.get("banks", {}) or {}
+    wanted: list[str] = []
+    for name in names:
+        if name in banks and name not in wanted:
+            wanted.append(name)
+    registry["order"] = wanted + [n for n in ordered_names(registry) if n not in wanted]
+    save_registry(root, registry)
 
 
 def create_bank(root: Path, name: str, description: str = "", *, seed_owner: bool = True) -> str:
@@ -696,6 +710,7 @@ def activate_bank(root: Path, name: str) -> None:
     banks = registry.get("banks", {}) or {}
     if name not in banks:
         raise ValueError(f"Unknown bank '{name}'")
+    private_store.check(bank_dir(root, name))   # G281: a memory this Cicada can't read is never switched to
     record = banks.get(name)
     if isinstance(record, dict) and record.get("replica"):
         from api.services import replica_guard
@@ -803,6 +818,7 @@ def capture_bank(root: Path) -> CaptureBank | None:
     return CaptureBank(fallback, bank_dir(root, fallback), redirected_from=active)
 
 
+@private_store.raw("copies a whole memory as bytes, never reading what a file says")
 def duplicate_bank(root: Path, name: str, new_name: str) -> str:
     """Copy the *named* bank's tree into a new ``banks/<newSlug>`` bank.
 
@@ -827,6 +843,9 @@ def duplicate_bank(root: Path, name: str, new_name: str) -> str:
     if dst.exists():
         raise ValueError(f"Bank directory '{new_slug}' already exists on disk")
     dst.mkdir(parents=True, exist_ok=True)
+    from api.services import private_folder
+
+    private_folder.close(dst)   # G276: before the copy, which keeps its source's modes
 
     # Copy only memory content. When the source is the legacy default (== root),
     # we must NOT recurse into banks/ or copy banks.yaml.
@@ -914,6 +933,8 @@ def rename_bank(root: Path, name: str, new_name: str) -> str:
     banks[new_slug] = banks.pop(name)
     if registry.get("active") == name:
         registry["active"] = new_slug
+    if isinstance(registry.get("order"), list):   # a rename keeps the bank's place in the person's order
+        registry["order"] = [new_slug if n == name else n for n in registry["order"]]
     save_registry(root, registry)
     return new_slug
 
@@ -980,37 +1001,56 @@ def trash_bank(root: Path, name: str, *, now: datetime | None = None) -> Path:
 
 def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = None) -> Path:
     """Zip one bank's pages and full history into `dest_dir` (inside
-    `$CICADA_HOME`; the caller streams and deletes it, R-O20).
+    `$CICADA_HOME`; the caller streams and deletes it, R-O20). What travels: :func:`write_zip`."""
+    dest = export_path(root, name, dest_dir, now=now)
+    fh = dest.open("xb")
+    try:
+        with fh:
+            write_zip(root, name, fh)
+    except BaseException:
+        dest.unlink(missing_ok=True)   # half an archive is never left (a full disk)
+        raise
+    return dest
 
-    The archive's top folder is the bank's name. Derived files are rebuilt on
-    first use and never travel (G99); a legacy root's other banks, registry and
-    trash are not this bank; symlinks are never followed, so nothing outside
-    the bank can ride along."""
-    root = Path(root)
-    if name not in (load_registry(root).get("banks") or {}):
+
+def export_path(root: Path, name: str, dest_dir: Path, *, suffix: str = "", now: datetime | None = None) -> Path:
+    """A free name for one export in `dest_dir`, which is made, and swept of what an old download left."""
+    if name not in (load_registry(Path(root)).get("banks") or {}):
         raise UnknownBank(f"Unknown bank '{name}'")
-    src = bank_dir(root, name)
-    in_place = src.resolve() == root.resolve()
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
     dest_dir.mkdir(parents=True, exist_ok=True)
     # A download the app abandoned mid-stream never reached the response's
     # cleanup, and every archive is a full copy of a bank: sweep any left over
     # from more than an hour ago before writing a new one.
     cutoff = time.time() - _EXPORT_MAX_AGE_S
-    for stale in dest_dir.glob("cicada-*.zip"):
+    for stale in dest_dir.glob("cicada-*.zip*"):   # a password-protected one too (`sealed_export`)
         try:
             if stale.stat().st_mtime < cutoff:
                 stale.unlink()
         except OSError:
             pass
-    dest = dest_dir / f"cicada-{name}-{stamp}.zip"
+    dest = dest_dir / f"cicada-{name}-{stamp}.zip{suffix}"
     # Two exports of one bank in the same second: the second must not
     # truncate the archive the first is still streaming.
     n = 2
     while dest.exists():
-        dest = dest_dir / f"cicada-{name}-{stamp}-{n}.zip"
+        dest = dest_dir / f"cicada-{name}-{stamp}-{n}.zip{suffix}"
         n += 1
-    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    return dest
+
+
+@private_store.raw("archives a whole memory as bytes, never reading what a file says")
+def write_zip(root: Path, name: str, out) -> None:
+    """One bank's archive, written to ``out``: a file, or the pipe of the protected export, which can't seek.
+
+    The archive's top folder is the bank's name. Derived files are rebuilt on
+    first use and never travel (G99); a legacy root's other banks, registry and
+    trash are not this bank; symlinks are never followed, so nothing outside
+    the bank can ride along."""
+    root = Path(root)
+    src = bank_dir(root, name)
+    in_place = src.resolve() == root.resolve()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
             here = Path(dirpath)
             rel = here.relative_to(src)
@@ -1020,6 +1060,10 @@ def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = 
                 if not (here / d).is_symlink()
                 and not (at_top and (d == TRASH_DIRNAME or d in DERIVED_ARTIFACTS or (in_place and d in _ROOT_ONLY)))
             ]
+            # An empty folder travels too: `git gc` (an emptied Recently Deleted runs it) leaves `.git/refs` empty, and
+            # without that folder git says the whole history is not a repository.
+            if not filenames and not dirnames and not at_top:
+                zf.write(here, arcname=str(Path(name) / rel) + "/")
             for fn in filenames:
                 full = here / fn
                 if full.is_symlink():
@@ -1027,4 +1071,3 @@ def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = 
                 if at_top and (fn in DERIVED_ARTIFACTS or (in_place and fn in _ROOT_ONLY)):
                     continue
                 zf.write(full, arcname=str(Path(name) / rel / fn))
-    return dest

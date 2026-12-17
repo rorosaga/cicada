@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G230 — a repository page's own card, where a paper's card and a saved link's preview sit (the media page's own
 // card, above its article): GitHub's record as the page keeps it, what the person did with it, the projects it belongs
@@ -70,7 +71,7 @@ enum RepositoryText {
     static func linkHelp(_ how: String, name: String) -> String {
         switch how {
         case "origin": "\(name) · \(Copy.GitHub.byCheckout)"
-        case "agent": "\(name) · \(Copy.GitHub.byAgent)"
+        case "agent": "\(name) · \(Copy.GitHub.byAgent(AgentName.unknown))"
         default: name
         }
     }

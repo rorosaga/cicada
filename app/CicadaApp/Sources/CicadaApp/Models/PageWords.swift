@@ -1,23 +1,20 @@
 import Foundation
+import CicadaUI
 
 /// Ruling 48 — the entity page's blocks in words. Pure, so every line the page draws is pinned by a test
 /// (`PagesV2Tests`); the views only lay them out.
 enum PageWords {
     // MARK: Where to check (DR-79)
 
-    /// The rows the box draws: links and notes the page trusts or the person added — never a waiting proposal, which
-    /// is the one Review line (ruling 36 D5).
+    /// The rows the box draws: what Cicada and the person use — never a link Cicada holds unused (ruling 90: nothing
+    /// waits for the person's yes; an older server may still send one as `proposed`).
     static func rows(_ sources: PageBlocks.Sources?) -> [PageBlocks.Source] {
         (sources?.items ?? []).filter { $0.state != "proposed" }
     }
 
-    /// How many proposals wait: the server's count (every source, not only the first twelve it sends).
-    static func proposals(_ sources: PageBlocks.Sources?) -> Int {
-        sources?.proposed ?? (sources?.items ?? []).filter { $0.state == "proposed" }.count
-    }
-
     /// A row's state on its trailing edge, in words (DR-79): "checked yesterday", "looks stale · last checked Aug 1",
-    /// "the page changed", "not reachable", "not checked yet". Dates are relative at read (DR-58).
+    /// "the page changed", "not reachable", "not checked yet" — and nothing for a link with nothing to visit or one
+    /// nobody has vouched for (ruling 90 retired "not confirmed yet"). Dates are relative at read (DR-58).
     static func state(_ source: PageBlocks.Source, today: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
         let when = ISODay(source.checkedAt).map { RelativeDay.phrase($0, today: today, locale: locale).lowercasedFirst }
         switch source.state {
@@ -26,9 +23,8 @@ enum PageWords {
             .joined(separator: " · ")
         case "changed": return Copy.Pages.changed
         case "dead": return Copy.Pages.dead
-        case "unconfirmed": return Copy.Pages.unconfirmed
         case "kept": return Copy.Pages.kept
-        case "proposed": return Copy.Pages.suggestedBy
+        case "unconfirmed", "listed", "proposed": return ""
         default: return Copy.Pages.notChecked
         }
     }
@@ -63,14 +59,69 @@ enum PageWords {
     /// One reference's lead: "You, in Claude Code", "You, in Messages · with Bob Example", "Looked up", or the page's
     /// name for another page of the bank.
     static func refWho(_ ref: PageBlocks.Citations.Ref) -> String {
-        switch ref.kind {
+        who(kind: ref.kind, harness: ref.harness, origin: ref.origin, correspondent: ref.correspondent)
+    }
+
+    /// `refWho`'s words from a reference's own fields, so a popover row (`PageCitationDetail`) says them the same way.
+    static func who(kind: String, harness: String?, origin: String?, correspondent: String?) -> String {
+        switch kind {
         case "web": return Copy.Pages.lookedUp
         case "page": return Copy.Pages.fromPage
         default:
-            let place = ProvenanceSummary.placeName(harness: ref.harness, origin: ref.origin)
+            let place = ProvenanceSummary.placeName(harness: harness, origin: origin)
             let you = Copy.Pages.you(in: place.prefix(1).uppercased() + place.dropFirst())
-            return ref.correspondent.map { "\(you) · \(Copy.Pages.with($0))" } ?? you
+            return correspondent.map { "\(you) · \(Copy.Pages.with($0))" } ?? you
         }
+    }
+
+    /// The mark a source wears: a looked-up page `web`, another page `page`, else the agent's product, else the channel
+    /// it came in by — `page_citations.mark_key`'s rule, for a source whose fields the app holds (a popover's).
+    static func markKey(kind: String, harness: String?, origin: String?) -> String {
+        if kind == "web" || kind == "page" { return kind }
+        if let h = harness?.trimmingCharacters(in: .whitespaces), !h.isEmpty, h != "unknown", h != "mcp" { return h }
+        let o = origin?.trimmingCharacters(in: .whitespaces) ?? ""
+        return o.isEmpty ? SourceClusterModel.unknown : o
+    }
+
+    /// One line of the References list: the source's mark, who and where, its title, its day. The same source cited
+    /// twice (two imports of one conversation, a page re-read the same day) is one line, never two.
+    struct ReferenceRow: Equatable, Identifiable {
+        let id: String
+        let markKey: String
+        let who: String
+        let title: String?
+        let when: String?
+        let removed: Bool
+        /// Ruling 98: the conversations this line cites, which Delete may be offered on (`ep_…`, once each).
+        var episodeIds: [String] = []
+        /// Ruling 97: the person deleted it (its words are gone), as against a source that went.
+        var deleted = false
+        /// G244: a quiet note when an agent edited the source (the quote is never changed).
+        var edited: String? = nil
+    }
+
+    static func referenceRows(_ refs: [PageBlocks.Citations.Ref], today: ISODay,
+                              locale: Locale = .autoupdatingCurrent) -> [ReferenceRow] {
+        var seen: [String: Int] = [:]
+        var rows: [ReferenceRow] = []
+        for ref in refs {
+            let mark = markKey(kind: ref.kind, harness: ref.harness, origin: ref.origin)
+            let who = refWho(ref)
+            let title = ref.title.flatMap { $0.isEmpty ? nil : $0 }
+            let when = refWhen(first: ref.first, last: ref.last, today: today, locale: locale)
+            let key = [mark, who, title ?? "", when ?? ""].joined(separator: "\u{1F}")
+            // A source cited twice is one line; every conversation under it is still offered for Delete.
+            let deletable = ref.kind == "conversation" ? ConversationDeleteRequest.deletable([ref.episodeId]) : []
+            if let index = seen[key] {
+                rows[index].episodeIds = ConversationDeleteRequest.deletable(rows[index].episodeIds + deletable)
+                continue
+            }
+            seen[key] = rows.count
+            rows.append(ReferenceRow(id: key, markKey: mark, who: who, title: title, when: when,
+                                     removed: ref.sourceRemoved == true, episodeIds: deletable,
+                                     deleted: ref.sourceDeleted == true, edited: ref.editedBy?.note))
+        }
+        return rows
     }
 
     /// The reference's day or range: "Oct 9", "Jun 4 – Yesterday" (DR-58).
@@ -95,11 +146,12 @@ enum PageWords {
         return Copy.Pages.inAll(parts)
     }
 
-    /// References' closing line with its pointer to History: "9 conversations and 2 web pages in all · who wrote each
-    /// change is in History". Nil when the page cites nothing. Every count in it went through `UsageFormat` (R-S18).
+    /// References' closing line: "9 conversations and 2 web pages in all". Nil when the page cites nothing. Every count
+    /// in it went through `UsageFormat` (R-S18). Who wrote each change is the History link's own hover, above the cards,
+    /// and the History tab's: the line no longer says it a third time (say it once, 2026-12-01).
     static func closingLine(_ c: PageBlocks.Citations) -> String? {
         let counts = closing(c)
-        return counts.isEmpty ? nil : [counts, Copy.Pages.whoWroteIt].joined(separator: " · ")
+        return counts.isEmpty ? nil : counts
     }
 
     // MARK: Belief sentences (DR-80)

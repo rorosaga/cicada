@@ -13,10 +13,13 @@ from datetime import date, timedelta
 import pytest
 
 from _synthetic_bank import _bank, _entity
+from api.tests import _clock
 from api.services import bank_index, markdown_parser, page_relevance, web_context, web_settle
 from api.services.claims import Claim, Evidence, parse_claims, write_claims
 
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 RECENT = (TODAY - timedelta(days=3)).isoformat()
 
 

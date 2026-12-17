@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Onboarding v2, step 1 (G92, G217; 2026-10-22) — the card under the study room: the greeting (the saved name, else
 /// the Mac account's — W7: one click corrects it), what Cicada is in one sentence, Continue (the one primary, ⏎; it

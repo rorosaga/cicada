@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+from api.cli_pair import when
 from api.cli_types import Refusal, Result, UsageError
 
 HTTP_TIMEOUT_S = 30.0
@@ -41,7 +42,7 @@ JOB_POLL_S = 1.0
 JOB_WAIT_MAX_S = 3600.0
 #: A write to the backend needs `/healthz` to confirm this command's memory root. The bootstrap asks for 1 s; a
 #: backend that did not answer in time is asked once more, this long, before the write is refused.
-CONFIRM_TIMEOUT_S = 5.0
+CONFIRM_TIMEOUT_S = 25.0
 #: Shell variables only a harness sets in the commands it runs: an agent's shell even when it names no session.
 AGENT_SHELL_ENV = (("CODEX_THREAD_ID", "codex"), ("CODEX_SESSION_ID", "codex"), ("CODEX_SANDBOX", "codex"))
 
@@ -94,10 +95,14 @@ def probe_backend(url: str, root, timeout: float, *, bank_id: str | None = None)
     except urllib.error.HTTPError:
         return {"state": "unverified"}
     except urllib.error.URLError as exc:
+        if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+            return {"state": "unverified", "busy": True}
         return {"state": "backend_down" if isinstance(exc.reason, ConnectionRefusedError) else "unverified"}
     except ConnectionRefusedError:
         return {"state": "backend_down"}
-    except (TimeoutError, socket.timeout, OSError, ValueError):
+    except (TimeoutError, socket.timeout):
+        return {"state": "unverified", "busy": True}
+    except (OSError, ValueError):
         return {"state": "unverified"}
     ids = body.get("bankIds") if isinstance(body, dict) else None
     ids = [i for i in ids if isinstance(i, str) and i] if isinstance(ids, list) else []
@@ -156,10 +161,12 @@ def client_probe(base: str, timeout: float = 2.0):
     except urllib.error.URLError as exc:
         down = isinstance(exc.reason, (ConnectionRefusedError, socket.gaierror, OSError)) and not isinstance(
             exc.reason, (TimeoutError, socket.timeout))
-        return {"state": "backend_down" if down else "unverified"}, None
+        return ({"state": "backend_down"} if down else {"state": "unverified", "busy": True}), None
     except (ConnectionRefusedError, socket.gaierror):
         return {"state": "backend_down"}, None
-    except (TimeoutError, socket.timeout, OSError, ValueError):
+    except (TimeoutError, socket.timeout):
+        return {"state": "unverified", "busy": True}, None
+    except (OSError, ValueError):
         return {"state": "unverified"}, None
     out = {"state": "unverified"}
     if isinstance(health, dict) and isinstance(health.get("version"), str):
@@ -192,10 +199,13 @@ UNVERIFIED_TEXT = ("The app's backend did not confirm which memory folder it ser
                    "check `cicada status`, or try again.")
 
 
+BUSY_TEXT = "Cicada is busy right now and did not answer in time. Nothing was changed. Try again in a minute."
+
+
 def _confirm_root(boot) -> None:
     """A write goes only to a backend that confirmed it serves this command's memory root (ruling 21's split-brain
     guard: the backend checks the bank's NAME, and a fresh root's bank is `default` too). An unverified probe is asked
-    once more with a longer timeout; anything but `confirmed` then refuses, its warnings kept."""
+    once more with a timeout a Sleep in full swing still answers within; anything but `confirmed` then refuses, its warnings kept."""
     if boot.probe.get("state") == "unverified":
         if getattr(boot, "client", False):
             boot.probe, pin = client_probe(boot.backend_url, CONFIRM_TIMEOUT_S)
@@ -211,7 +221,7 @@ def _confirm_root(boot) -> None:
         raise Refusal("backend_down", down_text())
     if state == "mismatch":
         raise Refusal("root_mismatch", MISMATCH_TEXT, _warn(boot))
-    raise Refusal("root_unverified", UNVERIFIED_TEXT, _warn(boot) or ["root_unverified"])
+    raise Refusal("root_unverified", BUSY_TEXT if boot.probe.get("busy") else UNVERIFIED_TEXT, _warn(boot) or ["root_unverified"])
 
 
 DOWN_TEXT = ("The app's backend is not running, and this command acts on it. Open Cicada (or start its backend) "
@@ -483,9 +493,44 @@ def cmd_graph(boot, args) -> Result:
 def _coverage(boot, args, kind: str) -> Result:
     from api.services import coverage_report
 
-    build = coverage_report.pictures if kind == "pictures" else coverage_report.sources
+    build = {"pictures": coverage_report.pictures, "saves": coverage_report.saves}.get(kind, coverage_report.sources)
     report = build(Path(boot.pin.path), include_archived=bool(args.archived), ids=bool(args.ids))
     return Result(text=coverage_report.text(kind, report), data=report, warnings=_warn(boot))
+
+
+def cmd_coverage_saves(boot, args) -> Result:
+    return _coverage(boot, args, "saves")
+
+
+def cmd_saved_tiles(boot, args) -> Result:
+    """G260 S1: a manifest of ``[{url, file}]`` the person's agent wrote while reading a saved list; each file is the
+    picture the list showed for that post. Sent in batches to ``POST /sources/saved/tiles``; counts only back."""
+    import base64
+
+    from api.services import media_preview
+
+    try:
+        rows = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise UsageError(f"cannot read the manifest: {type(exc).__name__}") from None
+    if not isinstance(rows, list):
+        raise UsageError("the manifest is a JSON list of {url, file}")
+    items, counts = [], {}
+    for row in rows:
+        try:
+            data = Path(str(row["file"])).expanduser().read_bytes() if isinstance(row, dict) else b""
+        except (OSError, KeyError):
+            data = b""
+        if not data or len(data) > media_preview.MAX_BYTES or not isinstance(row.get("url"), str):
+            counts["unreadable"] = counts.get("unreadable", 0) + 1
+            continue
+        items.append({"url": row["url"], "image": base64.b64encode(data).decode("ascii")})
+    for start in range(0, len(items), 50):
+        got = call(boot, "POST", "/sources/saved/tiles", body={"items": items[start:start + 50]})
+        for key, n in (got.get("counts") or {}).items():
+            counts[key] = counts.get(key, 0) + int(n)
+    text = "Tiles: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none")
+    return Result(text=text, data={"counts": counts}, warnings=_warn(boot))
 
 
 def cmd_coverage_pictures(boot, args) -> Result:
@@ -553,8 +598,11 @@ def cmd_inbox_all(boot, args) -> Result:
     for r in rows:
         lines.append(f"{r['id']}  [{r['kind']}]  {r['question'] or r['title']}")
         lines += [f"    {o['key']}: {o['label']}" for o in r["options"]]
-    return Result(text="\n".join(lines) or "The inbox is empty.", data={"items": rows, "total": len(rows)},
-                  warnings=_warn(boot))
+    unread = len(inbox_service.unreadable(Path(boot.pin.path)))
+    if unread:
+        lines.append(f"{unread} more can't be shown: " + ("its file" if unread == 1 else "their files") + " can't be read.")
+    return Result(text="\n".join(lines) or "The inbox is empty.",
+                  data={"items": rows, "total": len(rows), "unreadable": unread}, warnings=_warn(boot))
 
 
 def cmd_inbox_answer(boot, args) -> Result:
@@ -713,8 +761,13 @@ def cmd_sleep_schedule(boot, args) -> Result:
                   warnings=_warn(boot))
 
 
+#: What `--writer` / `--researcher` take to drop a role's own model (it follows the main model again).
+FOLLOW_READER = ("reader", "default")
+
+
 def cmd_sleep_engine(boot, args) -> Result:
-    if args.mode is None and args.model is None:
+    own = {role: getattr(args, role, None) for role in ("writer", "researcher")}
+    if args.mode is None and args.model is None and not any(v is not None for v in own.values()):
         eng = call(boot, "GET", "/sleep/engine")
     else:
         require_person("Choosing Sleep's engine")
@@ -722,8 +775,15 @@ def cmd_sleep_engine(boot, args) -> Result:
         body = {"mode": args.mode or current.get("mode")}
         if args.model is not None:
             body["model"] = args.model
+        roles = {role: (None if value.strip().lower() in FOLLOW_READER else {"model": value})
+                 for role, value in own.items() if value is not None}
+        if roles:
+            body["roles"] = roles
         eng = call(boot, "PUT", "/sleep/engine", body=body)
     text = f"Sleep reads with: {eng.get('mode', '?')} · {eng.get('model', '?')} (set by {eng.get('source', '?')})"
+    # A role with a model of its own gets a line; with none chosen the output is what it always was.
+    chosen = [r for r in eng.get("roles") or [] if isinstance(r, dict) and r.get("chosen")]
+    text += "".join(f"\n{str(r.get('role', '?')).capitalize()}: {r.get('model', '?')}" for r in chosen)
     return Result(text=text, data=eng, warnings=_warn(boot))
 
 
@@ -748,6 +808,8 @@ def cmd_sleep_options(boot, args) -> Result:
         changes["reservePct"] = None if args.reserve.strip().lower() == "off" else _int(args.reserve, "--reserve")
     if args.spend_limit is not None:
         changes["spendLimitUsd"] = None if args.spend_limit.strip().lower() == "off" else _usd(args.spend_limit, "--spend-limit")
+    if args.light_old_saves is not None:
+        changes["lightOldSaves"] = _on_off(args.light_old_saves)
     if changes:
         require_person("Changing how Sleep reads")
         opts = call(boot, "PUT", "/sleep/run-options", body=changes)
@@ -759,6 +821,8 @@ def cmd_sleep_options(boot, args) -> Result:
             f"{'on' if opts.get('continueAfterReset') else 'off'}; reserve: "
             f"{'off' if reserve is None else str(reserve) + '%'}; a key's spending limit: "
             f"{'off' if spend is None else f'${spend:g} a run'}")
+    if "lightOldSaves" in opts:
+        text += f"; old saves on the lightest model: {'on' if opts.get('lightOldSaves') else 'off'}"
     return Result(text=text, data=opts, warnings=_warn(boot))
 
 
@@ -806,7 +870,7 @@ def _model_text(model: dict) -> list[str]:
 def cmd_index_status(boot, args) -> Result:
     index = call(boot, "GET", "/maintenance/search-index")
     model = call(boot, "GET", "/embeddings")
-    lines = [f"Word index: {index.get('state', '?')}" + (f", built {index['builtAt']}" if index.get("builtAt") else "")]
+    lines = [f"Word index: {index.get('state', '?')}" + (f", built {when(index['builtAt'])}" if index.get("builtAt") else "")]
     lines += _model_text(model)
     choices = [m.get("id") for m in model.get("models", []) or [] if isinstance(m, dict)]
     if choices:
@@ -864,6 +928,19 @@ def cmd_index_install(boot, args) -> Result:
 
 # --- sources and imports -----------------------------------------------------------------------------------
 
+def cmd_read_daily(boot, args) -> Result:
+    """G245 (owner 2026-11-24, answer 6): the one shell line the person puts in their own scheduler. Nothing here starts,
+    schedules or times anything; their AI app runs with its own tools and flags, and says so in the line's note."""
+    from api.services import reading_prompt
+
+    prompt = reading_prompt.daily_prompt()
+    line = reading_prompt.daily_command(getattr(args, "program", None))
+    data = {"prompt": prompt, "command": line}
+    if getattr(args, "prompt", False):
+        return Result(text=prompt, data=data, warnings=_warn(boot))
+    return Result(text=line, data=data, warnings=_warn(boot))
+
+
 def cmd_feed_list(boot, args) -> Result:
     from api.services import feed_registry
 
@@ -888,6 +965,63 @@ def cmd_projects_new(boot, args) -> Result:
                   warnings=_warn(boot))
 
 
+def watched_file(path: Path, folders: list[dict], device: str | None) -> tuple[dict, str] | None:
+    """``(folder, relpath)`` for the watched folder of this device that holds ``path`` and would stage it (the folder's
+    include/exclude rules), else ``None`` — the longest folder path when two nest. Pure path arithmetic on the real paths;
+    it runs in the agent's own process, which may open its own file (the backend never does)."""
+    from api.services import folder_source
+
+    real = Path(os.path.realpath(path))
+    best: tuple[int, dict, str] | None = None
+    for f in folders:
+        if device and f.get("device") and f.get("device") != device:
+            continue
+        root = Path(os.path.realpath(os.path.expanduser(str(f.get("path") or ""))))
+        if not f.get("path") or root not in real.parents:
+            continue
+        rel = folder_source.clean_relpath(real.relative_to(root).as_posix())
+        if rel is None or not folder_source.is_included(rel, f.get("include") or folder_source.DEFAULT_INCLUDE,
+                                                        f.get("exclude") or folder_source.DEFAULT_EXCLUDE):
+            continue
+        if best is None or len(root.parts) > best[0]:
+            best = (len(root.parts), f, rel)
+    return None if best is None else (best[1], best[2])
+
+
+def cmd_source_edit(boot, args) -> Result:
+    """G244 (ruling 76): an agent declares that a command of its own shell edited a file of a watched folder, so the words
+    it changed are its contribution — the harness, session and time its shell names (`caller`). For agents only: the
+    person's own terminal names no harness, and a guess over file times would be worse than none. The file is read here,
+    in the agent's process, only to hash it and match it against the folders the backend lists; the backend gets the hash
+    and the relative path, never the words, and never opens the path."""
+    import hashlib
+
+    from api.services import episode_ids, local_refs
+
+    session, harness = caller()
+    if harness == "unknown":
+        raise Refusal("refused", "This command is for an agent's shell: it records which harness and session edited a "
+                                 "file, and this shell names none. Nothing was recorded.")
+    path = _readable_file(args.file)
+    folders = call(boot, "GET", "/sources/folders").get("folders") or []
+    found = watched_file(path, folders, local_refs.current_device_id())
+    if found is None:
+        return Result(text="That file is not in a watched folder, so there is nothing to record.",
+                      data={"status": "outside"}, warnings=_warn(boot))
+    folder, rel = found
+    body = {"folder_id": folder["id"], "relpath": rel, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "harness": harness, "tool": "cli", "at": episode_ids.utc_now_iso()}
+    if session:
+        body["session_id"] = session
+    out = call(boot, "POST", "/capture/source-edit", body=body)
+    status = out.get("status")
+    if status == "refused":
+        raise Refusal("refused", f"The backend did not record it ({out.get('reason')}).")
+    said = {"attached": "Recorded: your edit is marked on the conversation it changed.",
+            "held": "Recorded: it is kept until the folder's next sync reads the file."}.get(status, "Recorded.")
+    return Result(text=said, data=out, warnings=_warn(boot))
+
+
 def cmd_feed_remove(boot, args) -> Result:
     result = call(boot, "DELETE", "/sources/feeds", body={"url": args.url})
     return Result(text=f"Unsubscribed from {args.url}.", data=result, warnings=_warn(boot))
@@ -904,7 +1038,7 @@ def cmd_feed_poll(boot, args) -> Result:
 def _repo_line(r: dict) -> str:
     project = r.get("project") or {}
     linked = r.get("projects") or []
-    tail = f" — {r['entityId']}" if r.get("entityId") else " — no page"
+    tail = f": {r['entityId']}" if r.get("entityId") else ": no page"
     if linked:
         tail += " · in " + ", ".join(f"{p.get('name')} ({p.get('project')})" for p in linked)
     elif project.get("how") in ("name", "origin"):
@@ -924,8 +1058,47 @@ def cmd_github_repos(boot, args) -> Result:
     if owned:
         lines += ["Yours:", *(f"  {_repo_line(r)}" for r in owned)]
     if pages:
-        lines += ["Starred:", *(f"  {r.get('fullName')} — {r.get('entityId')}" for r in pages)]
+        lines += ["Starred:", *(f"  {r.get('fullName')}: {r.get('entityId')}" for r in pages)]
     return Result(text="\n".join(lines) or "No repositories yet.", data=data, warnings=_warn(boot))
+
+
+def _jobs_text(kinds: dict) -> str:
+    lines = []
+    for name, k in (kinds or {}).items():
+        state = "on" if k.get("on") else "off"
+        lines.append(f"{name}: {state}, {k.get('jobsToday')}/{k.get('maxJobs')} jobs and {k.get('minutesToday')}/"
+                     f"{k.get('maxMinutes')} minutes in the last 24 hours, {k.get('jobMinutes')} minutes a job"
+                     + (f", {k.get('running')} running" if k.get("running") else ""))
+    return "\n".join(lines) or "No kinds of job."
+
+
+def cmd_jobs_status(boot, args) -> Result:
+    data = call(boot, "GET", "/sync/jobs-allowed")
+    return Result(text=_jobs_text(data.get("kinds") or {}), data=data, warnings=_warn(boot))
+
+
+def _jobs_switch(on: bool):
+    def run(boot, args) -> Result:
+        require_person("Changing what agents may run on this computer")
+        data = call(boot, "PUT", "/sync/jobs-allowed", body={"kind": args.kind, "on": on})
+        return Result(text=_jobs_text(data.get("kinds") or {}), data=data, warnings=_warn(boot))
+    return run
+
+
+cmd_jobs_on = _jobs_switch(True)
+cmd_jobs_off = _jobs_switch(False)
+
+
+def cmd_github_access(boot, args) -> Result:
+    """G252: what agents read of the person's GitHub through Cicada — the log, never what was read."""
+    limit = getattr(args, "limit", None) or 50
+    data = call(boot, "GET", f"/sources/github/access?limit={int(limit)}")
+    rows = data.get("entries") or []
+    lines = [f"{r.get('at', '')[:16].replace('T', ' ')}  {r.get('harness') or r.get('door') or '?'}  {r.get('op')}"
+             f"{' ' + r['repo'] if r.get('repo') else ''}{' ' + r['target'] if r.get('target') else ''}"
+             f"  {r.get('outcome')}" for r in rows]
+    return Result(text="\n".join(lines) or "No agent has read your GitHub through Cicada in the last 30 days.",
+                  data=data, warnings=_warn(boot))
 
 
 def cmd_github_connect(boot, args) -> Result:
@@ -954,7 +1127,7 @@ def cmd_github_connect(boot, args) -> Result:
     text = "GitHub is connected."
     if status.get("installed") is False and status.get("installUrl"):
         text += (" Your stars are coming in now. To bring in your own repositories too, install Cicada on your "
-                 f"account: {status['installUrl']} — then `cicada connector sync github`.")
+                 f"account: {status['installUrl']}, then `cicada connector sync github`.")
     else:
         text += " Your repositories and stars are coming in now; it syncs again every few hours."
     return Result(text=text, data={"connected": True, "installed": status.get("installed")}, warnings=_warn(boot))
@@ -979,10 +1152,10 @@ def cmd_github_project(boot, args) -> Result:
 
 def _connector_line(c: dict) -> str:
     state = "connected" if c.get("connected") else "not connected"
-    tail = f", last sync {c['lastSync']}" if c.get("lastSync") else ""
+    tail = f", last sync {when(c['lastSync'])}" if c.get("lastSync") else ""
     error = f"\n    {c['lastError']}" if c.get("lastError") else ""
     reads = f"\n    {c['reads']}" if c.get("reads") else ""
-    return f"{c.get('id')}: {c.get('label')} — {state}{tail}{error}{reads}"
+    return f"{c.get('id')}: {c.get('label')}, {state}{tail}{error}{reads}"
 
 
 def cmd_connector_list(boot, args) -> Result:
@@ -1198,6 +1371,31 @@ def cmd_numbers_new_vault(boot, args) -> Result:
     return Result(text="A new private number file was started; the old one was kept aside.", data=saved, warnings=_warn(boot))
 
 
+def _rule_line(r: dict) -> str:
+    where = ("your words" if r["own"] else f"{r['agent'] or 'an unknown agent'}'s notes: {', '.join(r['notes'])}")
+    return f"{r['id']}  {r['rule']}\n        {r['day'] or 'no date'}, {where}" + ("" if r["shown"] else ", not shown: no room")
+
+
+def cmd_rules_list(boot, args) -> Result:
+    data = call(boot, "GET", "/memory/rules")
+    text = "\n".join(_rule_line(r) for r in data["rules"])
+    return Result(text=text or "No standing rules yet. Sleep makes them from the notes your agents keep.", data=data,
+                  warnings=_warn(boot))
+
+
+def cmd_rules_change(boot, args) -> Result:
+    require_person("Rewording a rule")
+    saved = call(boot, "PUT", f"/memory/rules/{quote(args.rule, safe='')}", body={"rule": args.text})
+    return Result(text=f"Was: {saved['was']}\nNow, in your words: {saved['rule']}", data=saved, warnings=_warn(boot))
+
+
+def cmd_rules_remove(boot, args) -> Result:
+    require_person("Removing a rule")
+    saved = call(boot, "DELETE", f"/memory/rules/{quote(args.rule, safe='')}")
+    return Result(text=f"Removed: {saved['was']}\nNo session is shown it, and the same notes never make it again.",
+                  data=saved, warnings=_warn(boot))
+
+
 def cmd_settings_owner(boot, args) -> Result:
     owner = call(boot, "GET", "/settings/owner")
     if args.name is None and args.handle is None and args.email is None:
@@ -1210,6 +1408,15 @@ def cmd_settings_owner(boot, args) -> Result:
             "email": args.email if args.email is not None else owner.get("email")}
     saved = call(boot, "PUT", "/settings/owner", body=body)
     return Result(text=f"You are: {saved.get('name')}", data=saved, warnings=_warn(boot))
+
+
+def cmd_agent_folders(boot, args) -> Result:
+    data = call(boot, "GET", "/settings/agent-folders")
+    rows = data.get("folders") or []
+    mark = {"default": "on (default)", "on": "on (you)", "off": "off (you)", "refused": "off", "protected": "closed"}
+    text = "\n".join(f"{f.get('name')}{' (added)' if f.get('added') else ''}: {mark.get(f.get('state'), f.get('state'))}. "
+                     f"{f.get('reason') or ''}" for f in rows)
+    return Result(text=text or "No folders.", data=data, warnings=_warn(boot))
 
 
 def _engine_state(c: dict) -> str:
@@ -1311,10 +1518,6 @@ def _plan_binary(name: str) -> str | None:
     return shutil.which(name)
 
 
-def _claude_binary() -> str | None:
-    return _plan_binary("claude")
-
-
 def _interactive() -> bool:
     import sys
 
@@ -1329,7 +1532,7 @@ def _signed_in(plan: PlanSignIn, binary: str) -> bool | None:
     from api.services.connections.base import scrubbed_env
 
     try:
-        done = subprocess.run([binary, *plan.status], capture_output=True, text=True, timeout=20,
+        done = subprocess.run([binary, *plan.status], capture_output=True, text=True, encoding="utf-8", timeout=20,
                               env=scrubbed_env(plan.binary), stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -1341,10 +1544,6 @@ def _signed_in(plan: PlanSignIn, binary: str) -> bool | None:
     except ValueError:
         return None
     return bool(info.get("loggedIn")) and info.get("authMethod") in (None, *PLAN_AUTH_METHODS)
-
-
-def _claude_signed_in(binary: str) -> bool | None:
-    return _signed_in(PLAN_SIGN_INS["claude-plan"], binary)
 
 
 def _run_sign_in(plan: PlanSignIn, binary: str) -> int:
@@ -1364,7 +1563,7 @@ def _run_sign_in(plan: PlanSignIn, binary: str) -> int:
 def cmd_engine_connect(boot, args) -> Result:
     """Ruling 4b (owner, 2026-10-16): "Just have to set them up somehow" — a plan on a server, signed in by its own
     CLI in the person's own terminal ("Yeah chat too": the ChatGPT plan as well). Only plans are connected here; a key
-    goes in Settings → Intelligence → Plans & keys or `~/.cicada/secrets.env`."""
+    goes in Settings → Sleep or `~/.cicada/secrets.env`."""
     import sys
 
     plan = PLAN_SIGN_INS.get(args.connection)
@@ -1500,6 +1699,41 @@ def cmd_timeline(boot, args) -> Result:
     return Result(text=str(mcp_tools.timeline(ctx, args.since)), data=None, warnings=_warn(boot))
 
 
+def cmd_conversation_search(boot, args) -> Result:
+    """G257: the stored conversations searched turn by turn — the MCP tool's body over the pinned bank (on a client,
+    the server's). Read-only; the query is never logged."""
+    from api.services import cli_map, mcp_tools
+
+    arguments = {k: v for k, v in (("query", args.query), ("since", args.since), ("until", args.until),
+                                   ("source", args.source), ("speaker", args.speaker), ("limit", args.limit))
+                 if v is not None}
+    if getattr(boot, "client", False):
+        return Result(text=str(door(boot, "cicada_search_conversations", arguments)), data=None, warnings=_warn(boot))
+    path = boot.pin.path
+    ctx = mcp_tools.ToolContext(memory_path=lambda: path, session_id="", harness="unknown", read_surface="cli",
+                                available=cli_map.exposed_tools())
+    reply = mcp_tools.search_conversations(ctx, arguments.get("query", ""), arguments.get("since"),
+                                           arguments.get("until"), arguments.get("source"), arguments.get("speaker"),
+                                           arguments.get("limit"))
+    return Result(text=str(reply), data=getattr(reply, "data", None), warnings=_warn(boot))
+
+
+def cmd_linkedin_connections(boot, args) -> Result:
+    """G245 (ruling 78 (c)): who the person connected with on LinkedIn, newest first, in a date range — the MCP tool's body,
+    read from the directory outside every bank at this moment (on a client, the server's) and written nowhere."""
+    from api.services import cli_map, mcp_tools
+
+    arguments = {k: v for k, v in (("since", args.since), ("until", args.until), ("limit", args.limit)) if v is not None}
+    if getattr(boot, "client", False):
+        return Result(text=str(door(boot, "cicada_linkedin_connections", arguments)), data=None, warnings=_warn(boot))
+    path = boot.pin.path
+    ctx = mcp_tools.ToolContext(memory_path=lambda: path, session_id="", harness="unknown", read_surface="cli",
+                                available=cli_map.exposed_tools())
+    reply = mcp_tools.linkedin_connections_read(ctx, arguments.get("since"), arguments.get("until"),
+                                                arguments.get("limit"))
+    return Result(text=str(reply), data=None, warnings=_warn(boot))
+
+
 # --- skills (the Skills page, 2026-10-15) -------------------------------------------------------------------
 
 def _wait_job(boot, job: dict | None, what: str) -> dict:
@@ -1521,7 +1755,7 @@ def cmd_skills_check(boot, args) -> Result:
     require_person("Checking skills for updates")
     data = call(boot, "POST", "/skills/check", body={}, timeout=120)
     results = data.get("results") or {}
-    lines = [f"{name}: update available ({r.get('latest')})" + (f" — {r['link']}" if r.get("link") else "")
+    lines = [f"{name}: update available ({r.get('latest')})" + (f": {r['link']}" if r.get("link") else "")
              for name, r in sorted(results.items()) if isinstance(r, dict) and r.get("state") == "available"]
     return Result(text="\n".join(lines) or "Every skill Cicada can check is up to date.", data=data,
                   warnings=_warn(boot))
@@ -1535,7 +1769,7 @@ def cmd_skills_add(boot, args) -> Result:
         return Result(text=f"That repository holds several skills; pick one with --choose: {names}", data=shown,
                       warnings=_warn(boot))
     repo = shown.get("repo") or {}
-    lines = [f"{shown.get('name')} — {shown.get('description')}",
+    lines = [f"{shown.get('name')}: {shown.get('description')}",
              f"From {repo.get('repo')} at {str(repo.get('commit') or '')[:7]}"
              + (f" ({repo.get('licence')})" if repo.get("licence") else ""),
              f"{len(shown.get('files') or [])} file(s)" + (f"; scripts: {', '.join(shown['scripts'])}"
@@ -1615,8 +1849,8 @@ def cmd_skills_publish(boot, args) -> Result:
 # --- the person's devices (G181 phase 2, owner ruling 1) ------------------------------------------------------------
 
 def _device_line(d: dict) -> str:
-    state = "active" if d.get("active") else f"revoked {d.get('revokedAt') or ''}".rstrip()
-    used = f", last used {d['lastUsedAt']}" if d.get("lastUsedAt") else ""
+    state = "active" if d.get("active") else f"revoked {when(d['revokedAt']) if d.get('revokedAt') else ''}".rstrip()
+    used = f", last used {when(d['lastUsedAt'])}" if d.get("lastUsedAt") else ""
     return f"{d.get('id')}  {d.get('name')}  ({state}{used})"
 
 
@@ -1625,7 +1859,7 @@ def cmd_device_add(boot, args) -> Result:
     answer = call(boot, "POST", "/devices", body={"name": args.device_name}, bank_header=False)
     device, token = answer.get("device") or {}, answer.get("token") or ""
     text = "\n".join([
-        f"Device '{device.get('name')}' ({device.get('id')}). Its token, shown once — Cicada keeps only its hash:",
+        f"Device '{device.get('name')}' ({device.get('id')}). Its token, shown once. Cicada keeps only its hash:",
         token,
         "On that device: put the token in ~/.cicada/device_token (mode 0600) or CICADA_API_TOKEN, and set "
         "CICADA_API_BASE to the address your own overlay gives this server. Revoke it with "
@@ -1649,8 +1883,93 @@ def cmd_device_revoke(boot, args) -> Result:
     require_person("Revoking a device token")
     answer = call(boot, "DELETE", f"/devices/{quote(args.device_id, safe='')}", bank_header=False)
     device = answer.get("device") or {}
-    return Result(text=f"Revoked '{device.get('name')}' ({device.get('id')}): its next request is refused.",
-                  data={"device": device}, warnings=_warn(boot))
+    ended = answer.get("endedApps") or []
+    text = f"Revoked '{device.get('name')}' ({device.get('id')}): its next request is refused."
+    if ended:
+        text += f"\nAlso ended, because it approved them: {', '.join(ended)}."
+    return Result(text=text, data={"device": device, "endedApps": ended}, warnings=_warn(boot))
+
+
+# --- G282: backup to one of the person's own computers -----------------------------------------------------------
+
+def _when(stamp: str) -> str:
+    return f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:8]} {stamp[9:11]}:{stamp[11:13]} UTC" if len(stamp) == 16 else stamp
+
+
+def _backup_lines(body: dict) -> list[str]:
+    lines = []
+    if body.get("mode") == "backup":
+        lines.append("This computer keeps the backup." if body.get("on") else
+                     "This computer is not the backup place now; the versions below stay here.")
+    elif not body.get("on"):
+        lines.append("Backup is off. `cicada backup on <computer>` keeps dated versions on another of your computers.")
+    else:
+        lines.append(f"Backed up to {body.get('deviceName') or body.get('device')}.")
+    if body.get("lastGood"):
+        lines.append(f"Last good backup: {body['lastGood']}")
+    if body.get("problem"):
+        lines.append(body["problem"])
+    for bank in body.get("banks") or []:
+        versions = bank.get("versions") or []
+        lines.append(f"  {bank.get('name')}: {len(versions)} version{'s' if len(versions) != 1 else ''}")
+        for v in versions:
+            lines.append(f"    {v.get('stamp')}  {_when(str(v.get('stamp')))}  {v.get('files')} files")
+    for r in body.get("restores") or []:
+        lines.append(f"Restore of {r.get('bankName')} {r.get('version')}: {r.get('state')}"
+                     + (f", opens as {r['memory']}" if r.get("memory") else "")
+                     + (f" ({r['problem']})" if r.get("problem") else ""))
+    return lines
+
+
+def cmd_backup_status(boot, args) -> Result:
+    body = call(boot, "GET", "/backup")
+    return Result(text="\n".join(_backup_lines(body)), data=body, warnings=_warn(boot))
+
+
+def cmd_backup_on(boot, args) -> Result:
+    require_person("Choosing where your memory is backed up")
+    body = call(boot, "GET", "/backup")
+    wanted = args.device.strip()
+    found = [c for c in body.get("candidates") or [] if c.get("id") == wanted] or [
+        c for c in body.get("candidates") or [] if str(c.get("name") or "").casefold() == wanted.casefold()]
+    if len(found) != 1:
+        names = ", ".join(c.get("name") or c.get("id") for c in body.get("candidates") or []) or "none paired"
+        raise Refusal("not_found", f"No single computer of yours is called {wanted!r} (yours: {names}).", _warn(boot))
+    body = call(boot, "PUT", "/backup/place", body={"device": found[0]["id"]})
+    return Result(text="\n".join(_backup_lines(body)), data=body, warnings=_warn(boot))
+
+
+def cmd_backup_off(boot, args) -> Result:
+    require_person("Turning backup off")
+    body = call(boot, "PUT", "/backup/place", body={"device": None})
+    return Result(text="\n".join(_backup_lines(body)), data=body, warnings=_warn(boot))
+
+
+def cmd_backup_now(boot, args) -> Result:
+    require_person("Backing up now")
+    body = call(boot, "POST", "/backup/now", timeout=3600)
+    lead = ("Asked: the backup computer takes a version within minutes." if body.get("mode") == "home" else "")
+    return Result(text="\n".join([*([lead] if lead else []), *_backup_lines(body)]), data=body, warnings=_warn(boot))
+
+
+def cmd_backup_restore(boot, args) -> Result:
+    require_person("Restoring a backup")
+    body = call(boot, "GET", "/backup")
+    banks = body.get("banks") or []
+    if args.memory:
+        banks = [b for b in banks if args.memory in (b.get("id"), b.get("name"))]
+    holding = [b for b in banks if any(v.get("stamp") == args.version for v in b.get("versions") or [])]
+    if len(holding) != 1:
+        raise Refusal("not_found", "Name one version `cicada backup status` lists (and --memory when two memories "
+                      "have it).", _warn(boot))
+    answer = call(boot, "POST", "/backup/restore", timeout=3600,
+                  body={"bank": holding[0]["id"], "version": args.version, "to": args.to})
+    if answer.get("path"):
+        text = f"Restored {holding[0].get('name')} as it was at {_when(args.version)} into {answer['path']}."
+    else:
+        text = ("Asked: the backup computer sends that version, and it opens as a new memory beside this one. "
+                "`cicada backup status` shows when it is ready.")
+    return Result(text=text, data=answer, warnings=_warn(boot))
 
 
 # --- G132 phase 2 (ruling 51a): the home, and moving it ---------------------------------------------------------------
@@ -1674,16 +1993,87 @@ def cmd_home_status(boot, args) -> Result:
         return Result(text=_NOT_SHARED_TEXT, data=body, warnings=_warn(boot))
     home = body.get("home") or {}
     sleep = (home.get("sleep") or {}).get("status") or "unknown"
-    lines = [f"Home (runs Sleep): {home.get('name')}" + (" — this computer" if home.get("me") else "")
+    lines = [f"Home (runs Sleep): {home.get('name')}" + (" (this computer)" if home.get("me") else "")
              + f", Sleep {sleep}" + ("" if home.get("online") else ", not answering")]
     for d in body.get("devices") or []:
-        lines.append(f"  {d.get('name')} ({d.get('id')})" + (" — this computer" if d.get("me") else "")
+        lines.append(f"  {d.get('name')} ({d.get('id')})" + (" (this computer)" if d.get("me") else "")
                      + f": {'online' if d.get('online') else 'offline'}, {_behind_text(d)}")
     for key in ("moving", "takeOver", "setAside", "note"):
         part = body.get(key)
         if isinstance(part, dict) and part.get("text"):
             lines.append(part["text"])
     return Result(text="\n".join(lines), data=body, warnings=_warn(boot))
+
+
+def cmd_home_bring_in(boot, args) -> Result:
+    """G132 slice "bring-in": the plan only (`bring_in.plan`), read-only on both banks."""
+    from api.services import bring_in
+
+    if not args.plan:
+        raise UsageError("Only --plan is ready: it shows what bringing that memory in would do, and writes nothing.")
+    try:
+        plan = bring_in.plan(Path(boot.pin.path), Path(args.source).expanduser(), bank_id=args.bank_id,
+                             expected_sha=args.sha)
+    except bring_in.BringInRefused as exc:
+        code = exc.code if exc.code in ("not_found", "demo_bank") else "refused"
+        raise Refusal(code, str(exc), _warn(boot)) from None
+    text = bring_in.summary_text(plan) + f"\nThe plan, item by item: {plan['folder']}/{bring_in.PLAN_FILE}"
+    data = {k: v for k, v in plan.items() if k not in ("episodes", "pages", "claims")}
+    data.update({"episodes": {k: v for k, v in plan["episodes"].items() if k != "rows"},
+                 "pages": {k: v for k, v in plan["pages"].items() if k != "rows"},
+                 "claims": {k: v for k, v in plan["claims"].items() if k not in ("ledger", "reminted")}})
+    return Result(text=text, data=data, warnings=_warn(boot))
+
+
+def _bring_in_wait(boot, kind: str) -> dict:
+    """The bring-in job the backend runs, followed to its end (``GET /sync/bring-in``)."""
+    import time
+
+    while True:
+        job = call(boot, "GET", "/sync/bring-in")
+        if job.get("kind") == kind and not job.get("running"):
+            if job.get("state") == "failed":
+                raise Refusal("refused", job.get("detail") or "The bring-in stopped.", _warn(boot))
+            return job.get("result") or {}
+        time.sleep(2)
+
+
+def cmd_home_bring_in_device(boot, args) -> Result:
+    require_person("Bringing in another memory")
+    body = call(boot, "GET", "/sync/home")
+    wanted = args.device.strip()
+    devices = body.get("devices") or []
+    matches = [d for d in devices if d.get("id") == wanted] or [
+        d for d in devices if str(d.get("name") or "").casefold() == wanted.casefold()]
+    if len(matches) != 1:
+        raise Refusal("not_found", f"No one device of yours is called {wanted!r}. `cicada home status` lists them.",
+                      _warn(boot))
+    call(boot, "POST", "/sync/bring-in/plan", body={"device": matches[0]["id"]})
+    r = _bring_in_wait(boot, "plan")
+    c, d = r.get("conversations") or {}, r.get("deletes") or {}
+    ticked = sum(1 for x in r.get("pairs") or () if x.get("ticked"))
+    text = (f"{r.get('name')}'s memory, into this one: {c.get('new', 0)} new conversations, {c.get('already', 0)} "
+            f"already here, {c.get('otherVersions', 0)} kept as other versions; {ticked} pages the same as one here, "
+            f"{len(r.get('pairs') or ()) - ticked} that may be (not ticked); deleted here, stays deleted: "
+            f"{d.get('deletedHere', 0)}. Nothing was written yet: `cicada home bring-in-apply {r.get('mergeId')}`.")
+    return Result(text=text, data=r, warnings=_warn(boot))
+
+
+def cmd_home_bring_in_apply(boot, args) -> Result:
+    require_person("Bringing in another memory")
+    call(boot, "POST", f"/sync/bring-in/{args.merge_id}/apply", body={})
+    r = _bring_in_wait(boot, "apply")
+    text = "Brought in." + ("" if r.get("followed") else " The other computer was not reached; it is told again later.")
+    return Result(text=text, data=r, warnings=_warn(boot))
+
+
+def cmd_home_bring_in_undo(boot, args) -> Result:
+    require_person("Undoing a bring-in")
+    call(boot, "POST", f"/sync/bring-in/{args.merge_id}/undo")
+    r = _bring_in_wait(boot, "undo")
+    text = "Undone." + (" The other computer is a home again." if r.get("sourceRestored")
+                        else " The other computer was not reached; ask again once it is on.")
+    return Result(text=text, data=r, warnings=_warn(boot))
 
 
 def cmd_home_move(boot, args) -> Result:
@@ -1739,19 +2129,30 @@ def cmd_home_take_over(boot, args) -> Result:
                        "moment.", data={**answer, "preview": preview}, warnings=_warn(boot))
 
 
+def _as_json(args) -> bool:
+    return bool(getattr(args, "json", False)) or getattr(args, "format", "text") == "json"
+
+
 def cmd_device_pair(boot, args) -> Result:
+    """For a person, `cli_pair.card`; with `--json` the envelope as it always was, its text included (scripts read it)."""
+    from api.services.device_tokens import phone_can
+
     require_person("Making a pairing code")
     body: dict = {"url": args.url} if getattr(args, "url", None) else {}
     if getattr(args, "kind", None):
         body["kind"] = args.kind
     answer = call(boot, "POST", "/devices/pairing", body=body, bank_header=False)
+    if not _as_json(args):
+        from api import cli_pair
+
+        return Result(text=cli_pair.card(answer), data=answer, warnings=_warn(boot))
     code, pairing = answer.get("code") or "", answer.get("pairing") or {}
     qr = json.dumps(answer.get("qr") or {}, separators=(",", ":"))
     text = "\n".join([
         f"Pairing code: {code}   (good until {pairing.get('expiresAt')}, once)",
         f"QR payload: {qr}",
-        f"Kind: {answer.get('kind') or 'capture'} ("
-        f"{'links and notes only' if (answer.get('kind') or 'capture') == 'capture' else 'every route a device may use'})",
+        *(["For a phone. " + phone_can()] if (answer.get("kind") or "capture") == "capture"
+          else ["For a computer: every route a device may use."]),
         *([f"No address in the QR: run `{answer['reach']['serveCommand']}` yourself for your tailnet, then pair "
            "again, or pass --url."] if not (answer.get("qr") or {}).get("url")
           and (answer.get("reach") or {}).get("serveCommand") else []),
@@ -1760,10 +2161,35 @@ def cmd_device_pair(boot, args) -> Result:
     return Result(text=text, data=answer, warnings=_warn(boot))
 
 
+def cmd_ui(boot, args) -> Result:
+    """G187: the web UI's address and a one-time code for the browser to type (ruling 32: the code is never in the
+    address). The code mints a full device marked as a browser; `cicada device list` shows it, revoke ends it."""
+    require_person("Opening the web UI")
+    answer = call(boot, "POST", "/devices/pairing", body={"kind": "full"}, bank_header=False)
+    code, pairing = answer.get("code") or "", answer.get("pairing") or {}
+    # Printed, never opened from here: no Cicada module starts a browser (test_reading_never_spawns_browser); a
+    # terminal makes the address a link the person opens.
+    address = boot.backend_url.rstrip("/") + "/ui/"
+    pretty = f"{code[:4]}-{code[4:]}" if len(code) == 8 else code
+    if not _as_json(args):
+        from api import cli_pair
+
+        text = "\n".join(["", "Open", address, "", "Type this code there", pretty, "",
+                          cli_pair.wrap(f"Works once, {cli_pair.until(pairing)}. A browser you already paired needs "
+                                        "no code.", cli_pair.WIDTH), ""])
+        return Result(text=text, data={"url": address, "code": code, "pairing": pairing}, warnings=_warn(boot))
+    text = "\n".join([
+        f"Open {address}",
+        f"Type this code there: {pretty}   (works once, until {pairing.get('expiresAt')})",
+        "Already paired in this browser? Then the code is not needed; it expires by itself."])
+    return Result(text=text, data={"url": address, "code": code, "pairing": pairing},
+                  warnings=_warn(boot))
+
+
 def _agent_line(t: dict) -> str:
-    used = f", last used {t['lastUsedAt']}" if t.get("lastUsedAt") else ""
+    used = f", last used {when(t['lastUsedAt'])}" if t.get("lastUsedAt") else ""
     return (f"{t.get('id')}  {t.get('name')}  [{','.join(t.get('scopes') or [])}]  "
-            f"({t.get('state')}, until {t.get('expiresAt')}{used})")
+            f"({t.get('state')}, until {when(t.get('expiresAt'))}{used})")
 
 
 def cmd_agent_add(boot, args) -> Result:
@@ -1779,7 +2205,7 @@ def cmd_agent_add(boot, args) -> Result:
     agent = answer.get("agent") or {}
     text = "\n".join([
         f"Agent '{agent.get('name')}' ({agent.get('id')}), {', '.join(agent.get('scopes') or [])}, until "
-        f"{agent.get('expiresAt')}. Give it this, once — Cicada keeps only the token's hash:",
+        f"{when(agent.get('expiresAt'))}. Give it this, once. Cicada keeps only the token's hash:",
         "",
         answer.get("prompt") or "",
         "",
@@ -1816,10 +2242,61 @@ def cmd_setup(boot, args) -> Result:
     return result
 
 
+# --- Cicada's agent skill (G76, 2026-12-05): here, over no memory; `setup` / `remove` are the person's ------------
+
+
+def _skill_result(report: dict) -> Result:
+    warnings = ["conflict"] if report["data"].get("conflicts") else []
+    return Result(text=report["text"], data=report["data"], warnings=warnings)
+
+
+def _skill_agents(args) -> list[str] | None:
+    return list(dict.fromkeys(args.agent)) if getattr(args, "agent", None) else None
+
+
+def cmd_skill_status(boot, args) -> Result:
+    from api.services import agent_skill
+
+    return _skill_result(agent_skill.status())
+
+
+def cmd_skill_setup(boot, args) -> Result:
+    from api.services import agent_skill
+
+    if not args.dry_run:
+        require_person("Setting up Cicada's skill in your agents")
+    try:
+        return _skill_result(agent_skill.setup(agents=_skill_agents(args), force=bool(args.force),
+                                               dry_run=bool(args.dry_run)))
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+
+
+def cmd_skill_remove(boot, args) -> Result:
+    from api.services import agent_skill
+
+    if not args.dry_run:
+        require_person("Taking Cicada's skill out of your agents")
+    try:
+        return _skill_result(agent_skill.remove(agents=_skill_agents(args), dry_run=bool(args.dry_run)))
+    except ValueError as exc:
+        raise UsageError(str(exc)) from None
+
+
+def cmd_skill_show(boot, args) -> Result:
+    from api.services import agent_skill
+
+    text = agent_skill.guide()
+    return Result(text=text, data={"name": agent_skill.NAME, "text": text})
+
+
 COMMANDS = {
+    "skill status": cmd_skill_status, "skill setup": cmd_skill_setup, "skill remove": cmd_skill_remove,
+    "skill show": cmd_skill_show,
     "page list": cmd_page_list, "page history": cmd_page_history, "page decay": cmd_page_decay,
     "graph": cmd_graph, "find": cmd_find,
     "coverage pictures": cmd_coverage_pictures, "coverage sources": cmd_coverage_sources,
+    "coverage saves": cmd_coverage_saves, "saved tiles": cmd_saved_tiles,
     "inbox all": cmd_inbox_all, "inbox answer": cmd_inbox_answer,
     "sleep status": cmd_sleep_status, "sleep start": cmd_sleep_start, "sleep stop": cmd_sleep_stop,
     "sleep end": cmd_sleep_end, "sleep schedule": cmd_sleep_schedule, "sleep engine": cmd_sleep_engine,
@@ -1828,23 +2305,32 @@ COMMANDS = {
     "index status": cmd_index_status, "index rebuild": cmd_index_rebuild, "index use": cmd_index_use,
     "index install": cmd_index_install,
     "projects new": cmd_projects_new,
-    "feed list": cmd_feed_list, "feed add": cmd_feed_add, "feed remove": cmd_feed_remove, "feed poll": cmd_feed_poll,
+    "source-edit": cmd_source_edit,
+    "read daily": cmd_read_daily, "feed list": cmd_feed_list, "feed add": cmd_feed_add, "feed remove": cmd_feed_remove, "feed poll": cmd_feed_poll,
     "connector list": cmd_connector_list, "connector connect": cmd_connector_connect,
     "connector disconnect": cmd_connector_disconnect, "connector sync": cmd_connector_sync,
     "funnel status": cmd_funnel_status, "funnel on": cmd_funnel_on, "funnel off": cmd_funnel_off,
-    "github connect": cmd_github_connect, "github repos": cmd_github_repos, "github project": cmd_github_project,
-    "numbers switch": cmd_numbers_switch, "numbers new-vault": cmd_numbers_new_vault, "settings owner": cmd_settings_owner, "engine list": cmd_engine_list, "engine connect": cmd_engine_connect,
+    "github connect": cmd_github_connect, "github access": cmd_github_access, "jobs status": cmd_jobs_status, "jobs on": cmd_jobs_on, "jobs off": cmd_jobs_off, "github repos": cmd_github_repos, "github project": cmd_github_project,
+    "numbers switch": cmd_numbers_switch, "numbers new-vault": cmd_numbers_new_vault, "settings owner": cmd_settings_owner,
+    "rules list": cmd_rules_list, "rules change": cmd_rules_change, "rules remove": cmd_rules_remove,
+    "agent folders": cmd_agent_folders, "engine list": cmd_engine_list, "engine connect": cmd_engine_connect,
     "picture set": cmd_picture_set, "picture initials": cmd_picture_initials, "picture clear": cmd_picture_clear,
     "bank list": cmd_bank_list, "bank use": cmd_bank_use, "bank create": cmd_bank_create,
     "bank rename": cmd_bank_rename, "bank delete": cmd_bank_delete,
-    "timeline": cmd_timeline,
+    "timeline": cmd_timeline, "linkedin connections": cmd_linkedin_connections,
+    "conversation search": cmd_conversation_search,
     "skills check": cmd_skills_check, "skills add": cmd_skills_add, "skills install": cmd_skills_install,
     "skills update": cmd_skills_update, "skills update-all": cmd_skills_update_all, "skills on": cmd_skills_on,
     "skills off": cmd_skills_off, "skills refresh": cmd_skills_refresh, "skills remove": cmd_skills_remove,
     "skills publish": cmd_skills_publish,
     "device add": cmd_device_add, "device list": cmd_device_list, "device revoke": cmd_device_revoke,
     "device pair": cmd_device_pair,
+    "ui": cmd_ui,
     "home status": cmd_home_status, "home move": cmd_home_move, "home take-over": cmd_home_take_over,
+    "home bring-in": cmd_home_bring_in, "home bring-in-device": cmd_home_bring_in_device,
+    "home bring-in-apply": cmd_home_bring_in_apply, "home bring-in-undo": cmd_home_bring_in_undo,
+    "backup status": cmd_backup_status, "backup on": cmd_backup_on, "backup off": cmd_backup_off,
+    "backup now": cmd_backup_now, "backup restore": cmd_backup_restore,
     "setup": cmd_setup,
     "agent add": cmd_agent_add, "agent list": cmd_agent_list, "agent revoke": cmd_agent_revoke,
 }

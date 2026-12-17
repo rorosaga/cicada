@@ -20,6 +20,9 @@
 #    the tag), draft=false and make_latest. GitHub creates the tag then. Afterwards the release must read back public
 #    under vX.Y.Z, and the remote's real tag must point at <commit-sha>; anything else fails loudly — a public release
 #    is never deleted, retagged or re-uploaded to; the log says what a human must check.
+# The notes open with release-notes-header.md, or with release-notes-header-notarized.md when the build was signed with
+# the Developer ID (env CICADA_SIGN_MODE=developer-id, from the build job), so they never claim what the app is not.
+# Then docs/releases/X.Y.Z.md when the release has one, else GitHub's generated list of merged PRs.
 # Any failure before publication deletes the id this run created and nothing else; a draft has no tag, so no tag is
 # ever deleted here. The releases list is read once, for drafts an earlier failed run of this same commit left behind.
 set -euo pipefail
@@ -34,6 +37,9 @@ TAG="v$VERSION"
 API="repos/$GH_REPO/releases"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STABLE="Cicada-macos-arm64.zip"
+HEADER="$HERE/release-notes-header.md"
+[ "${CICADA_SIGN_MODE:-}" != "developer-id" ] || HEADER="$HERE/release-notes-header-notarized.md"
+NOTES_FILE="${CICADA_RELEASE_NOTES_DIR:-$HERE/../../docs/releases}/$VERSION.md"
 FILES=("$DIST/Cicada-$VERSION.zip" "$DIST/Cicada-$VERSION.zip.sig" "$DIST/latest.json" "$DIST/$STABLE")
 
 die() { echo "✗ $*" >&2; exit 1; }
@@ -113,11 +119,25 @@ for id in $leftovers; do
   delete_draft "$id"
 done
 
-# Notes: the fixed header, then GitHub's notes for the PRs merged since the previous tag.
-notes_args=(-f tag_name="$TAG" -f target_commitish="$SHA")
-[ -n "$PREVIOUS" ] && notes_args+=(-f previous_tag_name="$PREVIOUS")
-gh api -X POST "$API/generate-notes" "${notes_args[@]}" > "$WORK/notes.json"
-python3 - "$TAG" "$SHA" "Cicada $VERSION" "$HERE/release-notes-header.md" "$WORK/notes.json" > "$WORK/create.json" <<'PY'
+# Notes: the fixed header, then the release's own notes (docs/releases/X.Y.Z.md, written for people who have never
+# used Cicada) with a link to every change, or, without that file, GitHub's notes for the PRs merged since the
+# previous tag.
+if [ -s "$NOTES_FILE" ]; then
+  python3 - "$NOTES_FILE" "https://github.com/$GH_REPO/compare/${PREVIOUS:-}...$TAG" "${PREVIOUS:-}" \
+    > "$WORK/notes.json" <<'PY'
+import json, sys
+path, compare, previous = sys.argv[1:]
+body = open(path, encoding="utf-8").read().rstrip()
+if previous:
+    body += f"\n\n**Every change since {previous}:** {compare}"
+json.dump({"body": body}, sys.stdout)
+PY
+else
+  notes_args=(-f tag_name="$TAG" -f target_commitish="$SHA")
+  [ -n "$PREVIOUS" ] && notes_args+=(-f previous_tag_name="$PREVIOUS")
+  gh api -X POST "$API/generate-notes" "${notes_args[@]}" > "$WORK/notes.json"
+fi
+python3 - "$TAG" "$SHA" "Cicada $VERSION" "$HEADER" "$WORK/notes.json" > "$WORK/create.json" <<'PY'
 import json, sys
 tag, sha, name, header, notes = sys.argv[1:]
 body = open(header, encoding="utf-8").read().rstrip() + "\n\n" + json.load(open(notes))["body"]

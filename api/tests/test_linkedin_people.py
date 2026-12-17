@@ -21,6 +21,7 @@ from _synthetic_bank import _bank, _entity
 from api import config, main
 from api.services import bank_index, demo_guard, fact_sources, linkedin_people, markdown_parser, sleep_cycle
 from api.services.claims import parse_claims
+from api.tests._modes import has_mode
 
 EMAIL = "bob@bob-example.org"
 
@@ -196,7 +197,7 @@ def test_the_directory_lives_outside_the_bank_readable_only_by_the_person(client
     c, memory = client
     assert _post(c, exported_on="2026-01-15").status_code == 200
     path = linkedin_people.directory_path(memory.name)
-    assert memory not in path.parents and oct(path.stat().st_mode & 0o777) == "0o600"
+    assert memory not in path.parents and has_mode(path, 0o600)
     held = json.loads(path.read_text())
     assert held["exported_on"] == "2026-01-15" and len(held["connections"]) == 7
     status = c.get("/sources/linkedin-connections").json()
@@ -330,7 +331,7 @@ def test_a_profile_read_writes_the_newest_dated_facts_with_page_spans_as_the_har
     episode = next((memory / "episodes").glob("*.md"))
     ep = markdown_parser.parse(sorted((memory / "episodes").glob("*.md"))[-1])
     assert ep.frontmatter["source"] == "profile-read" and ep.frontmatter["processed"] is True
-    assert "attachment [linkedin.com]: as claude-code read it" in ep.body and episode
+    assert "attachment [linkedin.com]: as Claude Code read it" in ep.body and episode
     log = _git(memory, "log", "-1", "--format=%b")
     assert "Cicada-Author: claude-code" in log
 

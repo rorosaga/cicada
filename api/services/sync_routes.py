@@ -1,10 +1,13 @@
 """Each device's ordered list of routes to its home, T3 Code's connection model (G132, ruling 51f; owner 2026-11-03:
 "yes i think we should copy t3 code or any other better way done by any other software").
 
-**The list.** In this order, every route carrying the same requests:
+**The list.** In this order, every route carrying the same requests (ruling 51g g2: the tailnet, then the door, then
+the configured address, then the relay, then the queue):
 
+0. ``node`` — the home's door through the person's tailnet, dialled by this computer's own Tailscale node
+   (``tailnet_node.dial``) to the name the home's node has there, when both run Cicada's node (no Tailscale app);
 1. ``lan`` — the home's door (``sync_door``) at a private address of the network both are on;
-2. ``tailnet`` — the home's door at its tailnet address, when Tailscale already runs on both (never required);
+2. ``tailnet`` — the home's door at its tailnet address, when the Tailscale app already runs on both (never required);
 3. ``configured`` — the address the person set (``replica_of``, a device's registry address: their ``tailscale serve``
    or their own TLS proxy), phases 1–2's HTTP request with this device's token;
 4. ``mapped`` / ``ipv6`` — slice 2, behind "Reach my memory away from home" (off; never listed in this build);
@@ -35,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -42,7 +46,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-KINDS = ("lan", "tailnet", "configured", "mapped", "ipv6", "relay")
+KINDS = ("node", "lan", "tailnet", "configured", "mapped", "ipv6", "relay")
 TELEMETRY_KIND = "sync_route"
 #: A route that did not answer is tried again (first, if it comes first) after this long.
 DOWN_S = 60.0
@@ -50,6 +54,8 @@ DOWN_S = 60.0
 FINGERPRINT_S = 5.0
 LAN_CONNECT_S = 1.0
 OTHER_CONNECT_S = 2.0
+#: Through the node: a first path to the peer may go by a relay before WireGuard finds a direct one.
+NODE_CONNECT_S = 4.0
 ROUTES_FILE = "routes.json"
 LAN_DIAL_ENV = "CICADA_SYNC_LAN_DIAL"
 LEARNED_TTL_S = 30 * 86_400
@@ -78,7 +84,16 @@ class Route:
 
     @property
     def connect_s(self) -> float:
-        return LAN_CONNECT_S if self.kind == "lan" else OTHER_CONNECT_S
+        return LAN_CONNECT_S if self.kind == "lan" else NODE_CONNECT_S if self.kind == "node" else OTHER_CONNECT_S
+
+    @property
+    def dial(self):
+        """What opens this route's stream: this computer's own tailnet node for ``node``, else the OS (None)."""
+        if self.kind != "node":
+            return None
+        from api.services import tailnet_node
+
+        return tailnet_node.dial
 
 
 def order(routes: list[Route]) -> list[Route]:
@@ -266,7 +281,26 @@ def _clean_door(info) -> dict | None:
                 if isinstance(h, str) and sync_door.address_class(h) in ("lan", "tailnet", "loopback")]
 
     key = info.get("key") if isinstance(info.get("key"), str) and len(info.get("key")) <= 64 else None
-    return {"port": port, "key": key, "lan": hosts("lan"), "tailnet": hosts("tailnet")}
+    out = {"port": port, "key": key, "lan": hosts("lan"), "tailnet": hosts("tailnet")}
+    node = node_name(info.get("node"))
+    if node:
+        out["node"] = node
+    return out
+
+
+_NODE_NAME = re.compile(r"^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+
+
+def node_name(raw) -> str | None:
+    """A home's node name on the tailnet (``cicada-mac.<tailnet>.ts.net``, or a Headscale's domain) as its door gave
+    it, or None: a dotted DNS name only, never an address or a URL. The copy's node dials it only if it is a device of
+    the same Tailscale user (``tailnet/main.go``, ``dialTarget``)."""
+    if not isinstance(raw, str):
+        return None
+    name = raw.strip().lower().rstrip(".")
+    if not _NODE_NAME.match(name) or name.rsplit(".", 1)[-1].isdigit():    # a dotted address is not a name
+        return None
+    return name
 
 
 def learn(device_id: str, info: dict) -> None:
@@ -278,7 +312,8 @@ def learn(device_id: str, info: dict) -> None:
         data = _load()
         learned = data.setdefault("learned", {})
         old = learned.get(device_id) or {}
-        if {k: old.get(k) for k in clean} == clean and time.time() - float(old.get("at") or 0) < 3600:
+        if {k: old.get(k) for k in (*clean, "node")} == {"node": None, **clean} \
+                and time.time() - float(old.get("at") or 0) < 3600:
             return
         learned[device_id] = {**clean, "at": time.time()}
         _save(data)
@@ -358,13 +393,17 @@ def _i_am_on_a_tailnet() -> bool:
     return bool(_TAILNET_SELF[0])
 
 
-def door_routes(info: dict | None, found_rows: list | None = None, *, lan_ok: bool, tailnet_ok: bool) -> list[Route]:
-    """The door routes one device's door info gives: its LAN and tailnet addresses (a LAN one only when this backend
-    may dial the LAN; loopback always, it never leaves this computer), plus where the app found it."""
+def door_routes(info: dict | None, found_rows: list | None = None, *, lan_ok: bool, tailnet_ok: bool,
+                node_ok: bool = False) -> list[Route]:
+    """The door routes one device's door info gives: its node's tailnet name (only when this computer's own node runs,
+    ``node_ok``), its LAN and tailnet addresses (a LAN one only when this backend may dial the LAN; loopback always,
+    it never leaves this computer), plus where the app found it."""
     from api.services import sync_door
 
     out: list[Route] = []
     info = _clean_door(info) if info else None
+    if info and node_ok and info.get("node"):
+        out.append(Route("node", "door", info["node"], info["port"]))
     candidates = []
     for row in found_rows or []:
         if isinstance(row, dict) and time.time() - float(row.get("at") or 0) < 86_400:
@@ -419,6 +458,7 @@ def home_target():
                 for k in ("lan", "tailnet"):
                     info[k] = list(dict.fromkeys(list(info.get(k) or []) + list(reg_door.get(k) or [])))
                 info["key"] = info.get("key") or reg_door.get("key")
+                info["node"] = info.get("node") or reg_door.get("node")
         elif reg_door:
             info = reg_door
         key = (info or {}).get("key")
@@ -435,7 +475,17 @@ def forget_target() -> None:
     _TARGET["at"] = -1e9
 
 
-def home_routes(base: str | None, *, relay: bool, tailnet_ok: bool | None = None) -> tuple[list[Route], object]:
+def _my_node_runs() -> bool:
+    try:
+        from api.services import tailnet_node
+
+        return tailnet_node.dial_ready()
+    except Exception:  # noqa: BLE001 — no node: the other routes, as before
+        return False
+
+
+def home_routes(base: str | None, *, relay: bool, tailnet_ok: bool | None = None,
+                node_ok: bool | None = None) -> tuple[list[Route], object]:
     """This copy's ordered routes to its home, and the door :class:`Target` they lead to (or None)."""
     from api.services import sync_transport
 
@@ -443,7 +493,8 @@ def home_routes(base: str | None, *, relay: bool, tailnet_ok: bool | None = None
     routes: list[Route] = []
     if target is not None:
         routes += door_routes(info, found_rows, lan_ok=may_dial_lan(),
-                              tailnet_ok=_i_am_on_a_tailnet() if tailnet_ok is None else tailnet_ok)
+                              tailnet_ok=_i_am_on_a_tailnet() if tailnet_ok is None else tailnet_ok,
+                              node_ok=_my_node_runs() if node_ok is None else node_ok)
     if base and sync_transport._endpoint(base) is not None:   # noqa: SLF001
         routes.append(Route("configured", "http", base=base))
     if relay:

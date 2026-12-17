@@ -44,12 +44,20 @@ def _python_files():
                     yield Path(dirpath) / name
 
 
+#: The one module allowed to name a browser binary, each with why (owner 2026-11-30, ROR-162/G250): the launcher of the
+#: browser kept only for agents, run by an agent's own shell or the person's click in the app, never by the backend —
+#: `test_agent_browser.py::test_no_backend_code_starts_the_browser` holds that no service, route or `main` calls it.
+LAUNCHED_BY_THE_PERSON_OR_AN_AGENT = {"api/hooks/agent_browser.py"}
+
+
 def test_no_module_imports_a_browser_driver_or_names_a_browser_binary():
     offenders = []
     for path in _python_files():
+        if path.relative_to(REPO).as_posix() in LAUNCHED_BY_THE_PERSON_OR_AN_AGENT:
+            continue
         text = path.read_text(encoding="utf-8")
         if DRIVERS.search(text) or SPAWNED_BROWSERS.search(text):
-            offenders.append(str(path.relative_to(REPO)))
+            offenders.append(path.relative_to(REPO).as_posix())
     assert offenders == [], f"a module drives or spawns a browser: {offenders}"
 
 
@@ -57,7 +65,7 @@ def test_no_source_names_the_chrome_flag_outside_this_rule():
     offenders = []
     for path in _python_files():
         if "--chrome" in path.read_text(encoding="utf-8"):
-            offenders.append(str(path.relative_to(REPO)))
+            offenders.append(path.relative_to(REPO).as_posix())
     assert offenders == [], f"--chrome appears in: {offenders}"
 
 

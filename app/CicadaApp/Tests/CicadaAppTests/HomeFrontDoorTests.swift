@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner ruling 2026-10-14, "Graduate + Needs you first", and the Home design review's #1–#11 — the graduation rule,
 /// the order, the empty page, the hit targets and the words, as pure rules and source checks (`HomeLayoutTests`'
@@ -150,7 +151,7 @@ final class HomeFrontDoorTests: XCTestCase {
         let size = try XCTUnwrap(ImageRenderer(content: picker.fixedSize()).nsImage).size
         XCTAssertEqual(size.height, CicadaTheme.scaled(28), accuracy: 0.5)
 
-        let text = try source("Views/Common/PillPicker.swift")
+        let text = try source("CicadaUI/Common/PillPicker.swift")
         XCTAssertFalse(text.contains("CicadaTheme.border"), "DR-9 — a ring, never the opaque border")
         XCTAssertFalse(text.contains(".semibold"), "DR-16 — semibold is reserved")
         XCTAssertTrue(text.contains(".ringed(in: Capsule())"))
@@ -207,7 +208,7 @@ final class HomeFrontDoorTests: XCTestCase {
                       "the session that showed it keeps it")
         XCTAssertFalse(AppearanceTipPolicy.visible(armed: true, dismissed: false, seenBefore: true, shownThisSession: false),
                        "a later launch never shows it again")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "cicada.test.tip.\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(TestDefaults.suite("cicada.test.tip.\(UUID().uuidString)"))
         let saved = AppearanceTipPolicy.shownThisSession
         defer { AppearanceTipPolicy.shownThisSession = saved }
         AppearanceTipPolicy.noteShown(defaults)
@@ -218,7 +219,7 @@ final class HomeFrontDoorTests: XCTestCase {
     // MARK: Setup stays reachable (owner 2026-10-14)
 
     func testShowSetupChecklistOpensTheWholeCard() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "cicada.test.gs.\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(TestDefaults.suite("cicada.test.gs.\(UUID().uuidString)"))
         GettingStartedState.showChecklist(bank: "alpha", defaults: defaults)
         XCTAssertEqual(GettingStartedState.load(bank: "alpha", defaults: defaults)?.expanded, true)
         GettingStartedState.setExpanded(false, bank: "alpha", defaults: defaults)
@@ -236,7 +237,7 @@ final class HomeFrontDoorTests: XCTestCase {
 
     /// Review B1 — the Welcome's record must not keep the card whole: record → chats in memory → one line → nothing.
     func testAWelcomeRecordGraduatesToALineThenLeaves() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "cicada.test.gs.\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(TestDefaults.suite("cicada.test.gs.\(UUID().uuidString)"))
         GettingStartedState.record(bank: "alpha", enabled: [.agent("codex"), .browser("safari-bookmarks")],
                                    defaults: defaults)
         let record = try XCTUnwrap(GettingStartedState.load(bank: "alpha", defaults: defaults))

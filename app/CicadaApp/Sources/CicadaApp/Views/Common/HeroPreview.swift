@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import CicadaUI
 
 // MARK: - HeroPreview (G23/G25 + location map pin)
 //
@@ -160,7 +161,7 @@ private struct EmbedVideoHero: View {
 
                 Image(systemName: "play.circle.fill")
                     .font(CicadaTheme.font(size: 52))
-                    .foregroundStyle(.white.opacity(0.92))
+                    .foregroundStyle(CicadaTheme.OverMedia.ink.opacity(0.92))
                     .shadow(radius: 8)
             }
             .frame(maxWidth: .infinity)

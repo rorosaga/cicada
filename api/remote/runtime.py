@@ -55,7 +55,7 @@ MAX_CONVERSATIONS = 2000
 # fenced here as a whole (that would tell the agent to discount Cicada's own instructions in it);
 # ``mcp_tools.video_claim`` fences only the per-video lines (G162, M2).
 
-BUSY_TEXT = "Cicada is consolidating memory right now. Nothing was saved — try again in a few minutes."
+BUSY_TEXT = "Cicada is consolidating memory right now. Nothing was saved. Try again in a few minutes."
 DENIED_TEXT = "This connection isn't allowed to do that. The person chooses what it may do in Cicada's settings."
 CAPPED_TEXT = "This connection has used today's questions. Try again tomorrow."
 
@@ -187,6 +187,16 @@ def _ask_top_k(raw) -> int:
     return max(1, min(value, ASK_TOP_K_MAX))
 
 
+def _continue(ctx: mcp_tools.ToolContext, args: dict):
+    """G110 slice 4 (owner 2026-12-01): a captured agent session, by id or by topic, with no folder to match."""
+    from api.config import get_settings
+    from api.services import conversation_find
+
+    return conversation_find.read_text(ctx.memory_path(), root=Path(get_settings().memory_root),
+                                       session=args.get("session"), before=args.get("before"),
+                                       query=args.get("query"))
+
+
 _DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_recall": lambda c, a: mcp_tools.recall(c, str(a.get("query") or "")),
     "cicada_open_hub": lambda c, a: mcp_tools.open_hub(c, str(a.get("hub") or "")),
@@ -196,7 +206,12 @@ _DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_get_perspective": lambda c, a: mcp_tools.get_perspective(
         c, str(a.get("subject") or ""), a.get("observer"), a.get("context"), bool(a.get("history", False))),
     "cicada_check_nudges": lambda c, a: mcp_tools.check_nudges(c, a.get("topic"), a.get("entity_ids"), a.get("mode")),
-    "cicada_sources": lambda c, a: mcp_tools.sources(c, str(a.get("entity_id") or "")),
+    "cicada_sources": lambda c, a: mcp_tools.sources(c, str(a.get("entity_id") or ""), a.get("from_turn"),
+                                                     a.get("to_turn")),
+    "cicada_search_conversations": lambda c, a: mcp_tools.search_conversations(
+        c, str(a.get("query") or ""), a.get("since"), a.get("until"), a.get("source"), a.get("speaker"),
+        a.get("limit")),
+    "cicada_continue": lambda c, a: _continue(c, a),
     "cicada_timeline": lambda c, a: mcp_tools.timeline(c, a.get("since")),
     "cicada_project": lambda c, a: mcp_tools.project(c, str(a.get("project") or ""), a.get("since"), a.get("tz")),
     "cicada_save_episode": lambda c, a: mcp_tools.save_episode(c, str(a.get("content") or ""), a.get("title")),
@@ -220,6 +235,11 @@ _DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
         c, str(a.get("project") or ""), str(a.get("kind") or ""), str(a.get("summary") or ""),
         str(a.get("status") or ""), when=a.get("when"), target=a.get("target"), milestone=a.get("milestone"),
         settles=a.get("settles"), participants=a.get("participants"), evidence=a.get("evidence")),
+    "cicada_reminders": lambda c, a: mcp_tools.reminders_today(c, a.get("include"), a.get("you")),
+    "cicada_remind": lambda c, a: mcp_tools.remind(
+        c, a.get("what"), a.get("when"), a.get("quote"), a.get("repeat"), a.get("held_by"), a.get("close"),
+        a.get("outcome"), a.get("move"), every=a.get("every"), until=a.get("until"), count=a.get("count"),
+        anchor=a.get("anchor"), ends_on_done=a.get("ends_on_done"), at=a.get("at")),
     "cicada_backlog": lambda c, a: mcp_tools.backlog(c, str(a.get("project") or ""), a.get("status"), a.get("item")),
     "cicada_add_backlog_item": lambda c, a: mcp_tools.add_backlog_item(
         c, str(a.get("project") or ""), str(a.get("title") or ""), str(a.get("description") or ""),
@@ -254,8 +274,11 @@ _DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
         c, str(a.get("item_id") or ""), str(a.get("source") or ""), str(a.get("outcome") or ""),
         a.get("option_key"), a.get("proposed_value"), a.get("quotes"), a.get("summary"), a.get("via")),
     "cicada_resolve_inbox": lambda c, a: mcp_tools.resolve_inbox(
-        c, str(a.get("id") or ""), a.get("option_key"), None, bool(a.get("defer", False)), a.get("remind_days"),
+        c, str(a.get("id") or ""), a.get("option_key"), a.get("answer"), bool(a.get("defer", False)), a.get("remind_days"),
         skip=bool(a.get("skip", False)), reject=bool(a.get("reject", False))),
+    "cicada_ask_decision": lambda c, a: mcp_tools.ask_decision(
+        c, a.get("question"), a.get("options"), a.get("recommend"), a.get("why"), a.get("expires_in_hours"),
+        a.get("close"), a.get("outcome")),
     "cicada_ask": lambda c, a: mcp_tools.ask(c, str(a.get("query") or ""), _ask_top_k(a.get("top_k"))),
 }
 
@@ -339,9 +362,10 @@ class RemoteRuntime:
         )
 
     def call(self, connector: catalog.Connector, tool: str, arguments: dict | None, *,
-             utc_offset_minutes: int | None = None) -> tuple[str, str]:
+             utc_offset_minutes: int | None = None, call_id: str | None = None) -> tuple[str, str]:
         """``utc_offset_minutes`` (ruling 34) is the person's UTC offset when the calling app sent a zone hint with the
         request (``relay_capture.offset_from_meta``); only ``cicada_capture_turns`` reads it."""
+        started = time.monotonic()
         writes = tool in catalog.WRITE_TOOLS and _writes_bank(tool, arguments)
         # Resolved ONCE: admitted, gated, written, committed and named to the backend (G183 rounds 1–2).
         memory_path, bank_name = self._resolve_bank()
@@ -356,27 +380,30 @@ class RemoteRuntime:
             if home_move.writes_closed():
                 # G132 phase 2 (review of #569): this home is moving (or moved) — no write is admitted here.
                 text = mcp_tools.Reply(home_move.closed_text(), code="refused")
-                self._record(connector, tool, "busy", text, memory_path)
+                self._record(connector, tool, "busy", text, memory_path, started=started)
                 return text, "busy"
         try:
             from api.services import admitted_log
 
+            from api.services import write_trace
+
             with write_admission.shared(memory_path) if held else contextlib.nullcontext(), \
+                    write_trace.calling(call_id), \
                     admitted_log.tracking(memory_path) if writes else contextlib.nullcontext() as track:
                 text, status = self._call(connector, tool, arguments, writes, memory_path, bank_name,
-                                          utc_offset_minutes=utc_offset_minutes)
+                                          utc_offset_minutes=utc_offset_minutes, started=started)
             if writes and status == "ok" and not tool_contract.is_error(getattr(text, "code", None)):
                 # G132 phase 2: kept as unofferable — a remote app's write is never replayed through another door.
                 admitted_log.record_tool(memory_path, tool=tool, arguments={}, caller={"connector": connector.id},
                                          surface="remote", offerable=False, track=track)
             return text, status
         except write_admission.SleepHolding:
-            self._record(connector, tool, "busy", BUSY_TEXT, memory_path)
+            self._record(connector, tool, "busy", BUSY_TEXT, memory_path, started=started)
             return BUSY_TEXT, "busy"
 
     def _call(self, connector: catalog.Connector, tool: str, arguments: dict | None,
               writes: bool, memory_path: Path, bank_name: str | None = None, *,
-              utc_offset_minutes: int | None = None) -> tuple[str, str]:
+              utc_offset_minutes: int | None = None, started: float | None = None) -> tuple[str, str]:
         today = self._today()
         checked = None
         if tool in catalog.tool_names_for(connector.scopes):
@@ -408,7 +435,7 @@ class RemoteRuntime:
         if checked is not None and checked.warnings:
             text = mcp_tools.Reply(tool_contract.with_warnings(str(text), checked.warnings),
                                    code=getattr(text, "code", None), data=getattr(text, "data", None))
-        self._record(connector, tool, status, text, memory_path)
+        self._record(connector, tool, status, text, memory_path, started=started)
         return text, status
 
     def _run(self, connector: catalog.Connector, tool: str, args: dict, today: str, memory_path: Path,
@@ -428,7 +455,7 @@ class RemoteRuntime:
             with self._write_lock:
                 text = relay_capture.capture_turns(ctx, args.get("message"), args.get("previous_reply"),
                                                    app=connector.app, utc_offset_minutes=utc_offset_minutes,
-                                                   project=args.get("project"))
+                                                   project=args.get("project"), earlier=args.get("earlier"))
         elif tool in catalog.WRITE_TOOLS:
             with self._write_lock:
                 text = _DISPATCH[tool](ctx, args)
@@ -482,7 +509,7 @@ class RemoteRuntime:
             return True
 
     def _record(self, connector: catalog.Connector, tool: str, status: str, text: str,
-                memory_path: Path | None = None) -> None:
+                memory_path: Path | None = None, *, started: float | None = None) -> None:
         """One `remote_call` ledger row — ids and enums only (the telemetry
         rule): never the arguments, never the reply. A tool name the client
         made up is recorded as `unknown`, not echoed."""
@@ -490,6 +517,8 @@ class RemoteRuntime:
             telemetry.record(telemetry.UsageEvent(
                 kind="remote_call", stage="remote", connection=None, engine=None, model=None,
                 bank=(memory_path or self._memory_path()).name, billing="free", invocations=0,
+                # mcp_speed (2026-12-02): how long the call took in Cicada, the client's own steps not included.
+                duration_ms=round((time.monotonic() - started) * 1000) if started is not None else None,
                 refs={"connector_id": connector.id, "harness": connector.harness,
                       "tool": tool if tool in catalog.TOOL_SCOPE else "unknown",
                       "status": status, "bytes_out": len(text.encode("utf-8"))},

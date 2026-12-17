@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// QA 2026-10-16 (finding 8) — in Clusters the entity card's × floated above the card's top-right corner, outside it.
 /// It sits in the card's own header line now (§5.3's header anatomy), wired to the column's close.

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 final class ConsumptionDecodingTests: XCTestCase {
     func testSummaryDecodesWithMissingFields() throws {
@@ -45,7 +46,7 @@ final class ConsumptionDecodingTests: XCTestCase {
         let dict = try JSONDecoder().decode([String: LooseValue].self, from: json)
         XCTAssertEqual(dict["a"]?.text, "x")
         XCTAssertEqual(dict["b"]?.number, 1.5)
-        XCTAssertEqual(dict["c"]?.text, "—")
+        XCTAssertEqual(dict["c"]?.text, "Unknown")
     }
 
     /// Everything the dashboard needs, folded into one bundle (see

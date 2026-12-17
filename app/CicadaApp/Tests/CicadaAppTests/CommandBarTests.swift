@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-23 / DR-46 / DR-60 — the titlebar is a command bar; it opens the one global search; the
 /// palette arrives in one frame under it; one `?` per window.
@@ -50,7 +51,7 @@ final class CommandBarTests: XCTestCase {
         XCTAssertFalse(content.contains("paletteIn"))
         XCTAssertFalse(content.contains("paletteOut"))
         XCTAssertFalse(content.contains("scale(scale: 0.98"))
-        XCTAssertFalse(try source("Theme/CicadaMotion.swift").contains("palette"))
+        XCTAssertFalse(try source("CicadaUI/Theme/CicadaMotion.swift").contains("palette"))
         XCTAssertFalse(try source("Views/Find/FindPalette.swift").contains("liquidGlass("), "R-DS17: opaque, not glass")
     }
 

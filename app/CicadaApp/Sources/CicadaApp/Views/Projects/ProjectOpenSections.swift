@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // Projects v3 (ruling 48: DESIGN_RULES §9 2026-10-28 (9), (10), (17); DR-81, DR-38, DR-45, DR-74,
 // §3.8) — the project page with no folds. A section with nothing in it is not drawn; a section with something is open
@@ -150,6 +151,7 @@ struct ProjectFullHead: View {
 /// what it waits on, what has gone quiet. A fact with nothing to say is not drawn; with none, the section is not drawn.
 struct ProjectPulseView: View {
     let pulse: ProjectPulse.Output
+    @Environment(Store.self) private var store: Store?
     let today: ISODay
     let pick: (ProjectKey) -> Void
 
@@ -172,7 +174,7 @@ struct ProjectPulseView: View {
                 if let w = pulse.waiting.first {
                     column(Copy.ProjectsOpen.waitingOn) {
                         Button { pick(.thread(w.claimId)) } label: {
-                            Text(Copy.ProjectsOpen.waitingLine(w.who, w.text))
+                            Text(Copy.ProjectsOpen.waitingLine(w.who, PageLine.plain(w.text, links: store.links)))
                                 .font(CicadaTheme.bodyFont)
                                 .foregroundStyle(CicadaTheme.textPrimary)
                                 .lineLimit(2)
@@ -187,7 +189,7 @@ struct ProjectPulseView: View {
                 if let q = pulse.quiet.first {
                     column(Copy.ProjectsOpen.goneQuiet) {
                         Button { pick(.thread(q.claimId)) } label: {
-                            Text(Copy.ProjectsOpen.quietLine(q.text, weeks: q.quietDays / 7, days: q.quietDays))
+                            Text(Copy.ProjectsOpen.quietLine(PageLine.plain(q.text, links: store.links), weeks: q.quietDays / 7, days: q.quietDays))
                                 .font(CicadaTheme.bodyFont)
                                 .monospacedDigit()
                                 .foregroundStyle(CicadaTheme.textPrimary)
@@ -358,7 +360,7 @@ struct ProjectPagesBlock: View {
                 } else if p.tie == "user" {
                     Tag(text: Copy.ProjectsOpen.youTiedIt)
                 } else if p.tie == "agent" {
-                    Tag(text: Copy.ProjectsOpen.agentTiedIt(p.by ?? "agent"))
+                    Tag(text: Copy.ProjectsOpen.agentTiedIt(p.by))
                 } else if p.count > 0 {
                     Text(UsageFormat.count(p.count)).font(CicadaTheme.metaFont).monospacedDigit()
                         .foregroundStyle(CicadaTheme.textTertiary)
@@ -368,7 +370,7 @@ struct ProjectPagesBlock: View {
             // neutral text buttons), so neither the name nor a label is ever cut short.
             if p.isProposed {
                 HStack(spacing: CicadaTheme.spacingXS) {
-                    Text(Copy.ProjectsOpen.suggestedBy(p.by ?? "agent"))
+                    Text(Copy.ProjectsOpen.suggestedBy(p.by))
                         .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
                     Spacer(minLength: CicadaTheme.spacingXS)
                     TextButton(title: Copy.ProjectsOpen.takeIt, help: Copy.ProjectsOpen.takeItHelp, inline: true) {

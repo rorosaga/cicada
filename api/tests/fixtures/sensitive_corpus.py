@@ -8,6 +8,29 @@ only) and `api/tests/test_sensitive_text.py` also runs real code talk from this 
 Vendor shapes are written split ("sk-" + "..."), the convention in this repo's tests: they are made up, and a whole one
 in a commit trips GitHub's push protection."""
 
+
+def _phrase(tag: str, words: int = 12, lang: str = "english") -> str:
+    """A made-up BIP-39 recovery phrase whose checksum holds: entropy from a fixed tag, never a wallet anyone holds."""
+    import hashlib
+    from pathlib import Path
+
+    wordlist = (Path(__file__).resolve().parents[2] / "data" / "bip39" / f"{lang}.txt").read_text(encoding="utf-8").split()
+    entropy = hashlib.sha256(tag.encode()).digest()[:words * 11 * 32 // 33 // 8]
+    cs = len(entropy) * 8 // 32
+    bits = int.from_bytes(entropy, "big") << cs | hashlib.sha256(entropy).digest()[0] >> (8 - cs)
+    return " ".join(wordlist[(bits >> (11 * (words - 1 - i))) & 2047] for i in range(words))
+
+
+def _broken(phrase: str) -> str:
+    """The same phrase with its last word swapped for another list word, so the checksum almost surely fails."""
+    head, last = phrase.rsplit(" ", 1)
+    return f"{head} {'zoo' if last != 'zoo' else 'zone'}"
+
+
+def _numbered(phrase: str) -> str:
+    return "\n".join(f"{i}. {w}" for i, w in enumerate(phrase.split(), 1))
+
+
 POSITIVES = [
     # passwords, a person's own words: English
     ("password", "user: my password is Tr0ub4dor", False),
@@ -86,6 +109,13 @@ POSITIVES = [
     ("bank", "user: mi CLABE es 002010077777777771", False),
     ("bank", "assistant: The IBAN ES76 2077 0024 0031 0257 5766 is valid.", False),
     # ids
+    # recovery phrases: twelve or more list words in a row
+    ("seed", f"user: {_phrase('fixture-a')}", False),
+    ("seed", f"user: my seed phrase is {_broken(_phrase('fixture-b'))}", False),
+    ("seed", f"user: here are the words\n{_numbered(_phrase('fixture-c', 24))}", False),
+    ("seed", f"user: frase semilla de la billetera: {_phrase('fixture-d', 12, 'spanish')}", False),
+    ("seed", f"note to self: {_phrase('fixture-e', 18)}", False),
+    ("seed", f"assistant: Your new wallet's recovery phrase:\n```\n{_phrase('fixture-f')}\n```", False),
     ("id", "user: my ssn is 512-44-9281", False),
     ("id", "user: social security number: 512449281", False),
     ("id", "user: mi DNI es 12345678Z", False),
@@ -99,6 +129,13 @@ POSITIVES = [
 ]
 
 NEGATIVES = [
+    # recovery phrases: long runs of words that are no phrase
+    ("user: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about", False),
+    ("user: legal winner thank year wave sausage worth useful legal winner thank yellow", False),
+    ("user: use this only when you need manual control over the lock and you know why", False),
+    (f"assistant: {_broken(_phrase('fixture-g'))}", False),
+    (f"user: ```\n{_broken(_phrase('fixture-h'))}\n```", False),
+    ("user: the BIP-39 list starts abandon, ability, able, about, above, absent, absorb, abstract, absurd, abuse", False),
     # the word, in a coding session: what every coding conversation is full of
     ("user: the password is required", True),
     ("user: the password is wrong, the login fails", True),

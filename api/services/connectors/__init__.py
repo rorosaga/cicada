@@ -69,7 +69,7 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from api.services.connectors import github, linear, notion, pinterest, reddit, x
+from api.services.connectors import circleback, clickup, fireflies, github, gmail, google_calendar, google_drive, granola, linear, notion, otter, pinterest, read_ai, reddit, wispr_flow, x
 
 ADAPTERS: dict[str, ModuleType] = {
     pinterest.CHANNEL_ID: pinterest,
@@ -81,4 +81,24 @@ ADAPTERS: dict[str, ModuleType] = {
     github.CHANNEL_ID: github,
     # ROR-115: the issues the person created or holds and their comments, through a browser sign-in (read-only).
     linear.CHANNEL_ID: linear,
+    # 2026-12-01: the tasks assigned to the person and their comments, through ClickUp's own hosted MCP sign-in.
+    clickup.CHANNEL_ID: clickup,
+    # 2026-12-01: the person's own meetings (transcript and summary), through Fireflies' hosted MCP sign-in.
+    fireflies.CHANNEL_ID: fireflies,
+    # 2026-12-01: the person's own meetings in Granola, through its hosted MCP sign-in (G95).
+    granola.CHANNEL_ID: granola,
+    # 2026-12-01: the person's own meetings in Circleback, through its hosted MCP sign-in (G95).
+    circleback.CHANNEL_ID: circleback,
+    # 2026-12-01: the person's own meetings in Wispr Flow, through its hosted MCP sign-in (G95).
+    wispr_flow.CHANNEL_ID: wispr_flow,
+    # 2026-12-01: the person's own meetings in Read AI, through its hosted MCP sign-in (G95).
+    read_ai.CHANNEL_ID: read_ai,
+    # 2026-12-01: the person's own meetings in Otter, through its hosted MCP sign-in (G95).
+    otter.CHANNEL_ID: otter,
+    # G155: the mail worth remembering, through a Google sign-in on the person's own OAuth client (read-only).
+    gmail.CHANNEL_ID: gmail,
+    # G155: the events on the person's calendars, on the same Google sign-in (one more consent, read-only).
+    google_calendar.CHANNEL_ID: google_calendar,
+    # G155: the Google Docs the person owns or edited lately, as text, on the same Google sign-in (read-only).
+    google_drive.CHANNEL_ID: google_drive,
 }

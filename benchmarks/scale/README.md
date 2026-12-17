@@ -15,6 +15,16 @@ api/.venv/bin/python -m benchmarks.scale.sweep_mcp --bank $S/run                
 api/.venv/bin/python -m benchmarks.scale.profile_route --bank $S/run /state /graph          # cProfile one route
 ```
 
+What the backend answers while Sleep runs (2026-12-11), on a bank of the owner's size **and shape** (`owner_shape`: without
+its edges, provenance and 12,500 Key Facts a page write took 2 s instead of 80) —
+
+```sh
+api/.venv/bin/python -m benchmarks.scale.owner_scale --bank $S/bank --pages 4150 --saved 10700 --episodes 5580 \
+    --processed 5500 --inbox 400 --commits 20
+api/.venv/bin/python -m benchmarks.scale.owner_shape --bank $S/bank                                    # ~15 s
+cp -R $S/bank $S/run && api/.venv/bin/python -m benchmarks.scale.loop_stall --bank $S/run --drain 1 --json $S/out.json
+```
+
 The owner page as measured on 2026-10-14 (real values redacted): ~5,900 activity claims (~740-880 characters a line),
 2,024 Related lines, hundreds of Sleep commits —
 
@@ -90,4 +100,17 @@ api/.venv/bin/python -m benchmarks.scale.sleep_calls build --bank $S/bank
 cp -R $S/bank $S/before && api/.venv/bin/python -m benchmarks.scale.sleep_calls run --bank $S/before --record $S/before.jsonl --live
 cp -R $S/bank $S/after && api/.venv/bin/python -m benchmarks.scale.sleep_calls run --bank $S/after --replay $S/before.jsonl --record $S/after.jsonl --live
 api/.venv/bin/python -m benchmarks.scale.sleep_calls diff $S/before $S/after
+```
+
+## The graph's change check with posts drawn as rows (2026-11-24, G246, ruling 81)
+
+`saved_posts_cold` builds a synthetic bank of the measured shape (9,500 pages, 5,000 of them saves, 450 posts, 9,500 save and
+conversation records, an inbox of 700, six list pages) and times, each in a FRESH process (a cold start is a process's first
+call), the route's change check and the graph build with `saved_posts.HIDE_POSTS` off and on, cold and warm, and warm while the
+app's stream holds the last walk's listings (`warm_stream`). `--after-restart` adds a cold start that finds the records a
+previous process stored (`derived_store`):
+
+```sh
+api/.venv/bin/python -m benchmarks.scale.saved_posts_cold build --bank $S/bank
+api/.venv/bin/python -m benchmarks.scale.saved_posts_cold measure --bank $S/bank --reps 7 --after-restart
 ```

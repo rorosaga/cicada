@@ -2,7 +2,7 @@
 
 Single source of truth for the ordered, section-aware entity body layout
 (``layout_version: 2``). Extractor, conflict_resolver, the routers, the
-backfill script, and LEANN all share this implementation.
+backfill script, and the vector index all share this implementation.
 
 A v2 body is a sequence of H2 sections in a fixed canonical order. Any
 section may be absent (rendered + parsed as empty). No prose lives above the
@@ -321,7 +321,8 @@ def _merge_history_bullets(existing: str, new_entries: list[dict]) -> str:
     return _bullets_block(lines)
 
 
-def _merge_facts(existing: str, new_facts: list[str], *, extend_existing: bool = True) -> str:
+def _merge_facts(existing: str, new_facts: list[str], *, extend_existing: bool = True,
+                 folds: dict[str, str] | None = None) -> str:
     """Existing fact bullets, then every new fact that is not a repeat.
 
     A new fact equal to one already there (case, accents, whitespace, wikilink
@@ -329,7 +330,9 @@ def _merge_facts(existing: str, new_facts: list[str], *, extend_existing: bool =
     that another fact says word for word and then more (`fact_policy.extends`) is
     folded into it — the longer one takes the shorter's place, so no word, date or
     number is lost; everything else is kept. ``extend_existing=False`` (a page a
-    person edited) leaves every existing bullet exactly as it is."""
+    person edited) leaves every existing bullet exactly as it is. ``folds``
+    (`fact_fold`, a judged and code-checked step): an existing bullet that a fact
+    on the page already says in full goes, its holder named."""
     items = _bullet_lines(existing)
     seen = {_normalize_fact(it) for it in items}
     fresh: list[str] = []
@@ -341,6 +344,8 @@ def _merge_facts(existing: str, new_facts: list[str], *, extend_existing: bool =
         seen.add(key)
         fresh.append(fact)
     items, _ = fact_policy.union(items, fresh, extend_existing=extend_existing)
+    if folds and extend_existing:
+        items = fact_policy.drop_folded(items, folds)
     return _bullets_block(items)
 
 
@@ -359,7 +364,7 @@ def _link_bullet(link: dict | str) -> str:
     note = str(link.get("note", "")).strip()
     bullet = f"[{title}]({url})"
     if note:
-        bullet += f" — {note}"
+        bullet += f": {note}"
     return bullet
 
 
@@ -489,7 +494,8 @@ def merge_sections_fallback(existing: dict[str, str], new_fields: dict, *,
                  if _normalize_fact(str(item)) != _normalize_fact(merged.get('Summary', ''))
                  and not fact_policy.covered(str(item), said)]
     if new_facts or merged.get("Key Facts"):
-        facts = _merge_facts(merged.get("Key Facts", ""), new_facts, extend_existing=not human_edited)
+        facts = _merge_facts(merged.get("Key Facts", ""), new_facts, extend_existing=not human_edited,
+                             folds=new_fields.get(fact_policy.FOLDS_KEY))
         if facts:
             merged["Key Facts"] = facts
 
@@ -626,7 +632,7 @@ def _related_bullets(related: list[tuple[str, str]]) -> str:
         seen.add(key)
         bullet = f"[[{name}]]"
         if verb:
-            bullet += f" — {verb}"
+            bullet += f": {verb}"
         items.append(bullet)
     return _bullets_block(items)
 
@@ -770,15 +776,6 @@ def is_log(label: str, objects: int, normalize=None) -> bool:
     return relation_family(label, normalize) in ACTIVITY_FAMILIES and objects > RELATION_FAMILY_MAX
 
 
-def family_counts(labels, normalize=None) -> dict[str, int]:
-    """How many of ``labels`` (one per object) fall in each family — the ``objects`` :func:`is_log` takes."""
-    counts: dict[str, int] = {}
-    for label in labels:
-        family = relation_family(label, normalize)
-        counts[family] = counts.get(family, 0) + 1
-    return counts
-
-
 def _rolled_up(pairs: list[tuple[str, str]], id_types: dict[str, str], normalize=None,
                ended: frozenset[str] = frozenset()) -> str:
     """A hub page's Related (owner page, 2026-10-14; families and the reviews of 2026-10-14): never more than
@@ -847,7 +844,7 @@ def _rolled_up(pairs: list[tuple[str, str]], id_types: dict[str, str], normalize
         shown = ", ".join(f"[[{n}]]" for n in latest)
         more = f" and {len(names) - len(latest):,} more" if len(names) > len(latest) else ""
         what = labels.get(key) or key
-        rows.append(f"- {what}: {len(names):,} page{'s' if len(names) != 1 else ''} — latest {shown}{more}")
+        rows.append(f"- {what}: {len(names):,} page{'s' if len(names) != 1 else ''}, latest {shown}{more}")
     return "\n".join(part for part in (out, "\n".join(rows)) if part)
 
 
@@ -980,6 +977,64 @@ def _shown_whole(anchor: str, folded: str) -> bool:
     return False
 
 
+class _Shown:
+    r"""The text already shown, indexed so "is this anchor in it as a whole token?" costs a lookup, not a search of
+    everything before it (lookup_speed, 2026-12-11: a page of 12,530 key facts took 5.0 s in :func:`collapse_repeats`,
+    all of it under the interpreter lock, so every other answer waited with it).
+
+    Same answer as :func:`_shown_whole` over the pieces joined by a space; ``test_entity_body_shown_whole`` pins it.
+    :func:`_shown_whole` accepts a match only where no character of ``[\w.,:/-]`` stands before it, so a match starts
+    where a maximal run of those characters starts (or at a character outside the class). Hence:
+
+    - an anchor made of such characters alone is shown when it is a run of the text, or the start of one cut where
+      :func:`_shown_whole` lets a token end (:meth:`_heads`);
+    - any other anchor (a wikilink, an address with a query) holds a run closed on both sides, which the text must hold
+      too: only the lines holding the rarest such run are searched."""
+
+    def __init__(self, text: str) -> None:
+        self._lines: list[str] = []
+        self._heads: set[str] = set()
+        self._odd: set[str] = set()              # runs with more places to end than are worth listing ("--------…")
+        self._runs: dict[str, list[int]] = {}    # a run -> the lines holding it
+        # An anchor comes from one line, so none spans a line break: line by line answers as the whole text would.
+        for line in text.split("\n"):
+            self.add(line)
+
+    def add(self, line: str) -> None:
+        at = len(self._lines)
+        self._lines.append(line)
+        for run in _RUN.findall(line):
+            held = self._runs.get(run)
+            if held is not None:
+                if held[-1] != at:
+                    held.append(at)
+                continue
+            self._runs[run] = [at]
+            self._heads.add(run)
+            cuts = [j for m in _RUN_MARKS.finditer(run) for j in range(m.start(), m.end())
+                    if j + 1 == len(run) or not _word(run[j + 1])]
+            if len(cuts) > 32:
+                self._odd.add(run)
+            else:
+                self._heads.update(run[:j] for j in cuts if j)
+
+    def holds(self, anchor: str) -> bool:
+        if _RUN.fullmatch(anchor):
+            return anchor in self._heads or any(_shown_whole(anchor, run) for run in self._odd)
+        closed = [m.group(0) for m in _RUN.finditer(anchor) if m.end() < len(anchor)]
+        if not closed or _SPANS_LINES.search(anchor):
+            return _shown_whole(anchor, " ".join(self._lines))
+        lines = min((self._runs.get(run, ()) for run in closed), key=len)
+        return any(_shown_whole(anchor, self._lines[i]) for i in lines)
+
+
+#: A maximal run of the characters :func:`_shown_whole` refuses before a match, and the marks inside one.
+_RUN = re.compile(r"[\w.,:/-]+")
+_RUN_MARKS = re.compile(r"[.,:/-]+")
+#: A bullet's own start ("- ", "* ") after a space: only an anchor holding one could run from one shown line into the next.
+_SPANS_LINES = re.compile(r"\s[-*]")
+
+
 def collapse_repeats(lines: list[str], shown: str) -> tuple[list[str], int]:
     """``lines`` (a section's bullets) less those that only repeat ``shown`` or a bullet kept before them — render
     time only, the page is never edited (lean reads, 2026-10-27: one real page held 15 key facts saying about 4
@@ -993,7 +1048,7 @@ def collapse_repeats(lines: list[str], shown: str) -> tuple[list[str], int]:
 
     seen_terms = set(text_fold.subject_terms(shown))
     seen_anchors = _anchors(shown) | {text_fold.fold(w) for w in re.findall(r"\d[\d.,:/-]*", shown)}
-    seen_folded = text_fold.fold(shown)
+    seen_text = _Shown(text_fold.fold(shown))
     kept: list[str] = []
     folded = 0
     for line in lines:
@@ -1002,7 +1057,7 @@ def collapse_repeats(lines: list[str], shown: str) -> tuple[list[str], int]:
             continue
         terms = text_fold.subject_terms(line)
         anchors = _anchors(line)
-        new_anchor = any(a not in seen_anchors and not _shown_whole(a, seen_folded) for a in anchors)
+        new_anchor = any(a not in seen_anchors and not seen_text.holds(a) for a in anchors)
         share = (len(terms & seen_terms) / len(terms)) if terms else 1.0
         if not new_anchor and share >= REPEAT_SHARE:
             folded += 1
@@ -1010,7 +1065,7 @@ def collapse_repeats(lines: list[str], shown: str) -> tuple[list[str], int]:
         kept.append(line)
         seen_terms |= terms
         seen_anchors |= anchors
-        seen_folded += " " + text_fold.fold(line)
+        seen_text.add(text_fold.fold(line))
     return kept, folded
 
 

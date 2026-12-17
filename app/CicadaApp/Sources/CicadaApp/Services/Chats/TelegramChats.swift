@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Ruling 47a, G179 (2026-10-28) — Telegram's row: the person connects their own account — by default a QR they scan
 /// in Telegram on their phone, like linking a desktop (owner 2026-10-29); number → code as the fallback; a two-step
@@ -9,7 +10,7 @@ import Observation
 /// or opens a socket to Telegram. The connect step shows the backend's consent sentence word for word.
 @MainActor
 @Observable
-final class TelegramChats {
+final class TelegramChats: ChatFollowSource {
     nonisolated static let channel = "telegram-chats"
     nonisolated static let source = "telegram"
 
@@ -45,6 +46,34 @@ final class TelegramChats {
     }
 
     func bankChanged() async { await refresh() }
+
+    // MARK: Following a chat (G251)
+
+    /// The one-to-one chats with a person — never a group, Saved Messages or a bot — for the follow's own match. The
+    /// backend reads Telegram itself, so only the list and its names come through here.
+    func followCandidates() async throws -> [ChatFollowCandidate] {
+        await refresh()
+        guard connected else { throw ChatFollowUnavailable(words: Copy.ChatFollow.telegramNotConnected) }
+        guard let answer = try? await api.telegramChats() else {
+            throw ChatFollowUnavailable(words: Copy.ChatFollow.cannotRead(Copy.Chats.telegramTitle))
+        }
+        return answer.chats.map { row in
+            ChatFollowCandidate(id: row.id, name: row.own ? "" : row.name, shown: row.shownName,
+                                isGroup: row.group || row.bot == true,   // a bot is nobody's chat partner: kept out like a group
+                                isSelf: row.own,
+                                lastActivity: ChatFollowText.date(row.last))
+        }
+    }
+
+    func isTicked(_ chatId: String) -> Bool { tickedIds.contains(chatId) }
+
+    /// Telegram's own small photo for the chat, fetched by the backend that holds the session (never a message).
+    func followPicture(chatId: String) async -> Data? { try? await api.telegramChatPhoto(id: chatId) }
+
+    /// The backend ticked the chat and reads its two weeks itself: nothing to read here, only the ticks to show.
+    func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async { await refresh() }
+
+    func ticksChanged() async { await refresh() }
 
     /// The person moved to another way in (QR or phone): the last way's refusal no longer applies.
     func clearError() { error = nil }

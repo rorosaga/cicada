@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-OB4 — one projection: the Import rows, the topbar's "k still coming in", F-07 and Home read these.
 @MainActor

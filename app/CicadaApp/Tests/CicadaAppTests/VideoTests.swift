@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 // G162 — the app half of the watch run: the wire, the shared rules, the cache, the words, the button table, the run's
 // model and progress, the copy's neutrality and the Sleep row.
@@ -330,7 +331,11 @@ final class VideoWordsTests: XCTestCase {
         XCTAssertEqual(VideoWords.sleepLine(s), "Sleep hasn't read this yet. Wording is approximate (a model's reading, not captions).")
         s.engine = .other
         XCTAssertEqual(VideoWords.sleepLine(s), "Sleep hasn't read this yet. Wording may be approximate: the agent didn't say it came from captions.")
-        XCTAssertEqual(VideoWords.caveatLine(s), "An agent recorded that it watched this. Cicada saw no frames itself.")
+        XCTAssertEqual(VideoWords.caveatLine(s), "An unknown agent recorded that it watched this. Cicada saw no frames itself.")
+        s.recordedBy = "codex"   // ruling 106: the agent by name
+        XCTAssertEqual(VideoWords.caveatLine(s), "Codex recorded that it watched this. Cicada saw no frames itself.")
+        XCTAssertEqual(VideoWords.stateTag(.watched, by: "codex"), "Watched by Codex")
+        XCTAssertEqual(VideoWords.stateTag(.watched), "Watched by an unknown agent")
         s.state = .transcript
         s.readBySleep = nil
         s.fidelity = .verbatim
@@ -344,7 +349,7 @@ final class VideoWordsTests: XCTestCase {
     func testAttributionIsBuiltFromData() {
         let line = VideoWords.attribution(recordedBy: "acme-agent", recordedAt: "2026-09-28T14:31:07Z", model: nil,
                                           effort: nil, locale: us, timeZone: utc)
-        XCTAssertEqual(line, "Acme-Agent · model not shared by this app · Sep 28")
+        XCTAssertEqual(line, "Acme agent · model not shared by this app · Sep 28", "an unknown id reads in sentence case")
         let captured = VideoWords.attribution(recordedBy: "claude-code", recordedAt: "2026-09-28T14:31:07Z",
                                               model: "claude-sonnet-5-5", effort: nil, locale: us, timeZone: utc)
         XCTAssertEqual(captured?.hasSuffix("· Sep 28"), true)
@@ -386,6 +391,31 @@ final class VideoActionsTests: XCTestCase {
         XCTAssertFalse(both.queueTranscript.isShown || both.queueWatch.isShown)
         let recorded = VideoActions.for(s(.recorded))
         XCTAssertTrue(recorded.queueTranscript.isShown && recorded.queueWatch.isShown)
+    }
+
+    /// G245 B3 — a queue row Cicada left on its own (the person talked about the video) says why, quietly, and keeps the
+    /// same remove control as any queued row; a row the person queued says nothing more than before.
+    func testAMentionRowSaysWhyItIsThere() throws {
+        func decode(_ json: String) throws -> VideoStateItem {
+            try JSONDecoder().decode(VideoStateItem.self, from: Data(json.utf8))
+        }
+        let base = #""key": "k", "mediaEntityId": "m", "url": "u", "want": "transcript""#
+        let mention = try decode("{\(base), \"queueState\": \"queued\", \"origin\": \"mention\"}")
+        XCTAssertTrue(mention.isFromMention)
+        XCTAssertEqual(VideoWords.mentionLine(mention), "Here because you talked about it")
+        XCTAssertTrue(VideoActions.for(mention).showsRemove, "the person can still remove it")
+        XCTAssertEqual(VideoActions.for(mention).status, .queued(.transcript), "the same status line as any queued row")
+        let picked = try decode("{\(base), \"queueState\": \"claimed\", \"claimedBy\": \"acme-agent\", \"origin\": \"mention\"}")
+        XCTAssertNotNil(VideoWords.mentionLine(picked), "still an ask while an agent holds it")
+        let asked = try decode("{\(base), \"queueState\": \"queued\"}")
+        XCTAssertFalse(asked.isFromMention)
+        XCTAssertNil(VideoWords.mentionLine(asked), "a row the person queued says nothing more")
+        let done = try decode("{\(base), \"state\": \"watched\", \"origin\": \"mention\"}")
+        XCTAssertNil(VideoWords.mentionLine(done), "a finished row is a record, not an ask")
+        let unknown = try decode("{\(base), \"queueState\": \"queued\", \"origin\": \"something-new\"}")
+        XCTAssertNil(VideoWords.mentionLine(unknown), "a value this build does not know says nothing")
+        XCTAssertNil(VideoWords.mentionLine(nil))
+        XCTAssertFalse(Copy.Videos.fromMention.contains("Cicada"), "no name of a provider, no mechanism")
     }
 
     func testQueueStates() {
@@ -552,8 +582,8 @@ final class VideoCopyNeutralityTests: XCTestCase {
     private func sources() throws -> [(String, String)] {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp")
-        let files = ["Theme/Copy+Videos.swift", "Support/WatchLeavesMacNote.swift", "Theme/Copy+SleepTabs.swift",
-                     "Views/Common/NeutralCheckToggleStyle.swift"]
+        let files = ["Theme/Copy+Videos.swift", "Support/WatchLeavesMacNote.swift", "../CicadaUI/Theme/Copy+SleepTabs.swift",
+                     "../CicadaUI/Common/NeutralCheckToggleStyle.swift"]
         let feed = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Views/Feed").path)
             .filter { $0.hasPrefix("Video") && $0.hasSuffix(".swift") }.map { "Views/Feed/" + $0 }
         XCTAssertGreaterThanOrEqual(feed.count, 8, "the scan found the video views")
@@ -619,11 +649,11 @@ final class ProvenanceFidelityTests: XCTestCase {
     func testTheReaderHeaderIsBuiltFromData() {
         func doc(_ watch: EpisodeWatch?) -> EpisodeText { EpisodeText(episode: "e", text: "", harness: "acme-agent", watch: watch) }
         XCTAssertEqual(ReaderHeader.captureLine(doc(EpisodeWatch(basis: .both, engine: .videoLink))),
-                       "A watch record: an agent recorded it from the video's frames and its transcript, reading the link directly. Cicada saw no frames itself.")
+                       "A watch record: Acme agent recorded it from the video's frames and its transcript, reading the link directly. Cicada saw no frames itself.")
         XCTAssertEqual(ReaderHeader.captureLine(doc(EpisodeWatch(basis: .transcript, engine: .captions))),
-                       "A watch record: an agent recorded it from the video's transcript, from captions. Cicada saw no frames itself.")
+                       "A watch record: Acme agent recorded it from the video's transcript, from captions. Cicada saw no frames itself.")
         XCTAssertEqual(ReaderHeader.captureLine(doc(EpisodeWatch(basis: nil, engine: nil))),
-                       "A watch record: an agent recorded it without saying how it was read. Cicada saw no frames itself.")
+                       "A watch record: Acme agent recorded it without saying how it was read. Cicada saw no frames itself.")
         for engine in [VideoEngine.captions, .videoLink, .localFrames, .speechToText, .browser, .other] {
             let line = ReaderHeader.captureLine(doc(EpisodeWatch(basis: .frames, engine: engine))) ?? ""
             for name in VideoCopyNeutralityTests.names { XCTAssertFalse(line.lowercased().contains(name), line) }

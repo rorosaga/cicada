@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G61 S3-a — a page holds many sources and the person manages them on the card. The fixture is the server's own wire
 /// (`api/tests/test_sources_app_fixture.py` fails on any drift), so nothing here tests against a wire the server no

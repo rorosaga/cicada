@@ -12,6 +12,7 @@ from typing import Callable
 from api.services import (apple_books, books, episode_ids, episode_scrub, episode_staging, git_service, markdown_parser,
                           meeting_transcripts)
 from api.services.agentic_write import write_claim
+from api.services import private_store
 
 Commit = Callable[[Path, str, list[str]], None]
 
@@ -74,7 +75,7 @@ def _meeting_draft(today: date):
 def write(bank_dir: Path, today: date, *, commit: Commit) -> dict[str, str]:
     """Write the sources and their claims, committed as one step. Returns the new episodes' ids by name."""
     bank_dir = Path(bank_dir)
-    eps, day = bank_dir / "episodes", str(today - timedelta(days=3))
+    eps, day = private_store.folder(bank_dir), str(today - timedelta(days=3))
     ids = {"bench": _note(eps, day, "Bench notes", BENCH_NOTE), "tray": _note(eps, day, "Tray sizes", TRAY_NOTE),
            "wifi": _note(eps, day, "Lab room", WIFI_NOTE)}
     meeting = _meeting_draft(today)

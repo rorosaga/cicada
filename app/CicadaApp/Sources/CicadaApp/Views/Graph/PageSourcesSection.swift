@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// "Where this comes from" (owner 2026-10-14, G61): one place on a page that says where Cicada's knowledge about it
 /// comes from and how fresh it is. Three parts, in the order a person checks them:
@@ -9,7 +10,9 @@ import SwiftUI
 ///    belief's timeline), then the links the page's conversations named, each with the conversation it came from, and
 ///    the add field (`LookItUpSection`);
 /// 3. **Conversations** — one row per app (mark, name, how many, what they back, when last), then the conversations
-///    themselves with their best sentence (`WhereThisCameFromSection`).
+///    themselves with their best sentence (`WhereThisCameFromSection`);
+/// 4. **Who wrote it** (`WhoWroteItSection`) and **What Cicada decided** (`WhatCicadaDecidedSection`, G118 slice 4),
+///    each left out until it has something.
 ///
 /// Everything it draws comes from `GET /entities/{id}/sources/overview` and `/provenance`; it never reads the claims
 /// list (an owner-sized page's is megabytes). It fetches nothing from the web: a site's mark is the page's own icon
@@ -73,6 +76,10 @@ struct PageSourcesSection: View {
             // G198 — who last changed each part of the page's text, when and why (left out until it has something).
             if WhoWroteItSection.shows(blame), let blame {
                 WhoWroteItSection(blame: blame).id(entityId)
+            }
+            // G118 slice 4: what Sleep decided on this page on its own, and why (left out until it decided something).
+            if PageDecisionWords.shows(overview) {
+                WhatCicadaDecidedSection(decisions: PageDecisionWords.rows(overview)).id(entityId)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -179,11 +186,12 @@ private struct BackedFactRow: View {
     let fact: PageSourceFact
     let open: () -> Void
     @State private var hovering = false
+    @Environment(Store.self) private var store: Store?
 
     var body: some View {
         Button(action: open) {
             HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-                Text(renderWikilinks(fact.text))
+                Text(renderWikilinks(fact.text, links: store.links))
                     .font(CicadaTheme.metaFont)
                     .foregroundStyle(hovering ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
                     .lineLimit(2)

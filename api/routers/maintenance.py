@@ -63,7 +63,7 @@ async def run_dedup_sweep(
     # An early answer only: the judge is a model call per pair, so the sweep never holds admission across it — each
     # merge takes it for its own transaction and asks `may_write` again there (G183).
     if write_admission.probe():
-        raise SleepWriting("a Sleep cycle is running and writes the same pages — retry when it finishes")
+        raise SleepWriting("a Sleep cycle is running and writes the same pages, retry when it finishes")
     memory_path = settings.memory_path   # resolved once (the split-brain rule)
     # The judge runs on the engine a run the person starts would use (a plan when chosen and connected) — never an
     # unresolved Auto, which would refuse every call (2026-10-19, ruling 31: never a metered key nobody chose).
@@ -126,12 +126,12 @@ async def run_enrich_links(
     from api.services import agent_engine, engine_select, link_enrichment, write_admission
 
     if _enrich_lock.locked():
-        raise HTTPException(409, "a link backfill is already running — retry when it finishes")
+        raise HTTPException(409, "a link backfill is already running, retry when it finishes")
     # An early answer, not admission: the backfill makes a model call and a fetch per link, which no admission may
     # span (G183) — a window that opens mid-run is disclosed in docs/architecture/storage.md.
     if write_admission.probe():
         raise SleepWriting(
-            "a Sleep cycle is running and writes the same media pages — retry when it finishes",
+            "a Sleep cycle is running and writes the same media pages, retry when it finishes",
         )
     if not settings.link_enrich_enabled:
         return MaintenanceEnrichLinksResponse()
@@ -171,10 +171,10 @@ async def link_sources(settings: Settings = Depends(get_settings)):
     from api.services import git_service, sleep_cycle, source_links, write_admission
 
     if _links_lock.locked():
-        raise HTTPException(409, "a source-link pass is already running — retry when it finishes")
+        raise HTTPException(409, "a source-link pass is already running, retry when it finishes")
     memory_path = settings.memory_path
     # Engine-free and bounded, so the pass holds the bank's write admission through its commit (G183).
-    busy = lambda: SleepWriting("a Sleep cycle is running and writes the same pages — retry when it finishes")  # noqa: E731
+    busy = lambda: SleepWriting("a Sleep cycle is running and writes the same pages, retry when it finishes")  # noqa: E731
 
     async def transaction():
         async with _links_lock:
@@ -220,13 +220,13 @@ async def verify_sites(
     from api.services import demo_guard, git_service, sleep_cycle, site_sources, write_admission
 
     if demo_guard.is_demo(settings.memory_path):
-        raise HTTPException(409, "this is the demo memory, made up for the tour — there are no real sites to check")
+        raise HTTPException(409, "this is the demo memory, made up for the tour; there are no real sites to check")
     if _sites_lock.locked():
-        raise HTTPException(409, "a site check is already running — retry when it finishes")
+        raise HTTPException(409, "a site check is already running, retry when it finishes")
     # An early answer, not admission: the check fetches up to `budget` sites, which no admission may span (G183) —
     # a window that opens mid-run is disclosed in docs/architecture/storage.md.
     if write_admission.probe():
-        raise SleepWriting("a Sleep cycle is running and writes the same pages — retry when it finishes")
+        raise SleepWriting("a Sleep cycle is running and writes the same pages, retry when it finishes")
     async with _sites_lock:
         memory_path = settings.memory_path
         skip: frozenset[str] = frozenset()
@@ -289,7 +289,7 @@ async def watched_rows_apply(settings: Settings = Depends(get_settings)):
     from api.services import watch_rows_migration, write_admission
 
     memory_path = settings.memory_path
-    busy = lambda: SleepWriting("a Sleep cycle is running and writes the same episodes — retry when it finishes")  # noqa: E731
+    busy = lambda: SleepWriting("a Sleep cycle is running and writes the same episodes, retry when it finishes")  # noqa: E731
 
     async def transaction():
         return await asyncio.to_thread(watch_rows_migration.move_rows, memory_path)

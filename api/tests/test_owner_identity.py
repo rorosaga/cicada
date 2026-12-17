@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from api.services import markdown_parser, owner_identity, predicates
+from api.tests._modes import has_mode
 
 
 @pytest.fixture(autouse=True)
@@ -48,7 +49,7 @@ def test_resolve_falls_back_to_legacy_rodrigo_only_if_the_page_exists(tmp_path):
 def test_owner_json_is_0600_and_holds_no_secret(tmp_path):
     owner_identity.save_owner({"name": "Bob Example", "handle": "@bob", "entity_id": "bob-example"})
     path = owner_identity.owner_json_path()
-    assert oct(path.stat().st_mode)[-3:] == "600"
+    assert has_mode(path, 0o600)
     data = owner_identity.load_owner()
     assert data == {"name": "Bob Example", "handle": "@bob", "entity_id": "bob-example"}
     assert "key" not in data and "token" not in data and "secret" not in data

@@ -25,7 +25,7 @@ ASK_WAIT_S = 600.0
 #: The closed set of codes on the wire (``failure``). ``unreadable`` is the one that is not an engine failure: the
 #: engine answered and the reply could not be read, twice; ``no_engine`` is told before a call is made.
 CODES = ("plan_window", "plan_weekly", "overage", "plan_limit", "key_limit", "rate_limited", "key_refused",
-         "model_unknown", "engine_unavailable", "timeout", "offline", "no_engine", "unreadable")
+         "signin_expired", "model_unknown", "engine_unavailable", "timeout", "offline", "no_engine", "unreadable")
 
 UNREADABLE = "unreadable"
 NO_ENGINE = "no_engine"   # there is no engine to call at all (`engine_readiness`), told before any call
@@ -49,6 +49,12 @@ def classify(exc: BaseException) -> str | None:
                 "key_limit": "key_limit"}.get(kind, "plan_limit")
     if isinstance(exc, engine_errors.EngineModelNotFound):
         return "model_unknown"
+    # 2026-12-05: a key refused overnight answered "isn't signed in". The engine says which credential failed by its
+    # class; the sentence it carries is never re-read for keywords.
+    if isinstance(exc, engine_errors.EngineKeyRefused):
+        return "key_refused"
+    if isinstance(exc, (engine_errors.EngineSignInExpired, engine_errors.EngineSignedOut)):
+        return "signin_expired"
     cause = engine_cause.classify(exc)
     if isinstance(exc, engine_errors.EngineUnavailable):
         return "key_refused" if cause == "auth" else "engine_unavailable"
@@ -63,7 +69,8 @@ def classify(exc: BaseException) -> str | None:
     if sleep_drain.offline_cause(exc, slept_s=0.0, route=True):
         return "offline"
     try:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         if isinstance(exc, litellm.exceptions.Timeout):
             return "timeout"
@@ -97,14 +104,18 @@ def sentence(code: str, resets_at: int | None = None) -> str:
         return "The provider is rate-limiting the API key. Ask again in a minute, or raise the key's rate limit."
     if code == "key_refused":
         return engine_cause.sentence("auth")
+    if code == "signin_expired":
+        from api.services import anthropic_engine
+
+        return anthropic_engine.SIGNIN_EXPIRED
     if code == "model_unknown":
-        return ("The provider does not know the model you chose. Choose another engine in Settings → Intelligence, "
+        return ("The provider does not know the model you chose. Choose another engine in Settings → Sleep, "
                 "or change the model where it was set.")
     if code == "engine_unavailable":
         return ("The engine you chose isn't signed in or can't be started here. Sign in to it again, or choose "
-                "another engine in Settings → Intelligence.")
+                "another engine in Settings → Sleep.")
     if code == "timeout":
-        return "The engine took too long to answer. Ask again, or choose a faster engine in Settings → Intelligence."
+        return "The engine took too long to answer. Ask again, or choose a faster engine in Settings → Sleep."
     if code == "offline":
         return "The connection to the engine dropped. Ask again once this computer is online."
     raise ValueError(f"unknown ask failure code {code!r}")

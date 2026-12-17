@@ -14,6 +14,8 @@ enum MacPermission: String, CaseIterable, Identifiable, Sendable {
     case fullDiskAccess, contacts, calendars, reminders, chrome, notes, notifications, accessibility, screenRecording
     /// G132 ruling 51f: asked only by the first-share step (owner D4), never in onboarding's list.
     case localNetwork
+    /// G92 (owner 2026-12-05): Automation for *Let agents use your computer*, asked only by that choice's walk-through.
+    case systemEvents
 
     var id: String { rawValue }
 
@@ -36,6 +38,7 @@ enum MacPermission: String, CaseIterable, Identifiable, Sendable {
         case .contacts, .calendars, .reminders, .notifications, .localNetwork: .prompt
         case .chrome: .automation(bundleId: Self.chromeBundleId)
         case .notes: .automation(bundleId: Self.notesBundleId)
+        case .systemEvents: .automation(bundleId: Self.systemEventsBundleId)
         }
     }
 
@@ -50,7 +53,7 @@ enum MacPermission: String, CaseIterable, Identifiable, Sendable {
         case .reminders: "com.apple.reminders"
         case .chrome: Self.chromeBundleId
         case .notes: Self.notesBundleId
-        case .fullDiskAccess, .notifications, .accessibility, .screenRecording, .localNetwork: nil
+        case .fullDiskAccess, .notifications, .accessibility, .screenRecording, .localNetwork, .systemEvents: nil
         }
     }
 
@@ -61,12 +64,14 @@ enum MacPermission: String, CaseIterable, Identifiable, Sendable {
         case .accessibility: "macwindow"
         case .screenRecording: "rectangle.dashed"
         case .localNetwork: "network"
+        case .systemEvents: "gearshape.2"
         default: "app"
         }
     }
 
     static let chromeBundleId = "com.google.Chrome"
     static let notesBundleId = "com.apple.Notes"
+    static let systemEventsBundleId = "com.apple.systemevents"
 
     /// The exact list in System Settings, by its deep link (`x-apple.systempreferences:`). Privacy & Security's anchors
     /// are the long-standing `Privacy_*` names, which current macOS still resolves; Notifications is its own pane, opened
@@ -82,7 +87,7 @@ enum MacPermission: String, CaseIterable, Identifiable, Sendable {
         case .contacts: raw = security + "Privacy_Contacts"
         case .calendars: raw = security + "Privacy_Calendars"
         case .reminders: raw = security + "Privacy_Reminders"
-        case .chrome, .notes: raw = security + "Privacy_Automation"
+        case .chrome, .notes, .systemEvents: raw = security + "Privacy_Automation"
         case .localNetwork: raw = security + "Privacy_LocalNetwork"
         case .notifications:
             raw = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
@@ -121,7 +126,7 @@ enum MacPermissionRows {
     /// is asked only when the person first shares a memory or adds a device (G132, owner D4).
     static func visible(tracesOn: Bool, chromeInstalled: Bool) -> [MacPermission] {
         MacPermission.allCases.filter { permission in
-            if permission == .localNetwork { return false }
+            if permission == .localNetwork || permission == .systemEvents { return false }
             if permission.isTraces { return tracesOn }
             if permission == .chrome { return chromeInstalled }
             return true

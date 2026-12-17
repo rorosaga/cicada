@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G147 — how fast a page fades, in words a person reads (plan R-FD10).
 ///
@@ -46,9 +47,9 @@ enum FadeWords {
         case ..<1:
             return pace.word
         case 1:
-            return "\(pace.word) — mentioned in a single week"
+            return "\(pace.word): mentioned in a single week"
         default:
-            return "\(pace.word) — mentioned across \(UsageFormat.count(decay.mentionWeeks, locale: locale)) weeks"
+            return "\(pace.word): mentioned across \(UsageFormat.count(decay.mentionWeeks, locale: locale)) weeks"
         }
     }
 

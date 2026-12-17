@@ -8,17 +8,31 @@ import threading
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
-import litellm
 from loguru import logger
 from thefuzz import fuzz
 
+
+def _litellm():
+    """litellm, imported when a model is first called, never at import time."""
+    from api.services import price_supplement
+
+    return price_supplement.load_litellm()
+
+
+def __getattr__(name: str):
+    if name == "litellm":
+        mod = _litellm()
+        globals()["litellm"] = mod
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 from api.config import Settings
-from api.services import (agent_engine, alias_policy, application_page, authorship, contact_identity, contacts_local, phone_numbers, correspondents, engine_errors,
-                          entity_body, entity_relations, entity_types, fact_policy, json_parse, owner_identity, pair_evidence, people_directory, person_leads,
-                          project_birth, promotion, quiet_pages, role_people, section_provenance, text_fold,
-                          wrong_aliases)
+from api.services import (agent_engine, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors, judge_log,
+                          entity_body, entity_relations, entity_types, fact_policy, json_parse, link_names, owner_identity, pair_evidence, people_directory, person_leads,
+                          project_birth, promotion, quiet_pages, role_people, same_name_people, saves_bounded, titled_names, section_provenance,
+                          text_fold, which_one_file, wrong_aliases)
 from api.services.clarification_manager import (
     ClarificationManager,
 )
@@ -198,6 +212,13 @@ async def resolve(
         if str(e["frontmatter"].get("status") or "") != "dropped":
             # G227: every page by its title — two pages may share one, and `existing_by_name` keeps only the last.
             same_title.setdefault(str(name).lower(), []).append(e)
+    # 2026-11-23 (`same_name_people`): the second person of a first name (`sara-2`, the same clean title) never answers
+    # to the bare name. Sleep decided, or holds in doubt, that it is not the person the name reaches, and that person
+    # may still be a line held below the promotion bar: keyed by title, the line's mentions and held claims would land
+    # on the other person's page. Only a page recorded apart from the name's own slug loses the key; any other page
+    # that carries a title its id does not spell keeps it, as before.
+    for key in _second_person_titles(existing_by_name, getattr(settings, "memory_path", None)):
+        del existing_by_name[key]
     aliases = _alias_index(existing_by_name)
     # The pairs the person said are different (`merge_rejections`): a shared alias or a close spelling never brings
     # one of them back to the judge.
@@ -222,6 +243,13 @@ async def resolve(
     if self_entities:
         logger.info(f"Stage 2: {len(self_entities)} self-reference(s) "
                     + ("merged into the owner page" if owner_entity else "dropped (this bank has no owner page)"))
+
+    # 2026-11-23 (`same_name_people`): a bare first name that two conversations use for two different people is two
+    # people, decided before anything keys the name: each conversation's mention goes where its person is.
+    same_name_moves, same_name_compared, same_name_reviews = await _plan_same_name_people(
+        extracted, existing, same_title, settings, refs=refs, owner_page_id=owner_page_id,
+        cancel_check=cancel_check)
+    same_name_entities: list[tuple[str, dict, "same_name_people.Destination"]] = []
 
     # Count mentions across episodes for promotion threshold
     mention_counts: Counter = Counter()
@@ -256,6 +284,8 @@ async def resolve(
             entity["name"] = full
             entity["aliases"] = [*(entity.get("aliases") or []), handle]
 
+    coined_here: set[str] = set()   # names Stage 1 marked a label in some conversation of this batch (`coined_names`)
+    said_here: set[str] = set()     # names some conversation of this batch says
     for extraction in extracted:
         episode_id = extraction["episode_id"]
         per_episode_names: list[str] = []
@@ -271,6 +301,12 @@ async def resolve(
                 # reminder's list) is no mention: never a conversation for the 2+ rule, never a held line.
                 logger.debug("Stage 2: dropped a name only a filing label carried")
                 continue
+            # 2026-11-25 (G148): Stage 1 marks a concept or project whose name no text of the conversation says. A name is
+            # described when EVERY conversation that gave it this batch only described it (a conversation that says it is a mention).
+            if entity.pop(coined_names.COINED, False):
+                coined_here.add(name.strip().lower())
+            else:
+                said_here.add(name.strip().lower())
             # A texted person saved under a relation ("Mom") is `role_people`'s: one relation page, a person already.
             if (correspondents.from_mark(entity.get(correspondents.MARK)) is not None
                     and not entity.get(role_people.UNNAMED_KEY)):
@@ -278,6 +314,19 @@ async def resolve(
                 if name not in per_episode_names:
                     per_episode_names.append(name)
                 continue
+            moved = same_name_moves.get((episode_id, name.strip().lower()))
+            if moved is not None:
+                if same_name_people.stem_of(name) is not None:
+                    # 2026-11-24: a person the conversation wrote with a qualifier ("Nico (finance lead)") is the bare
+                    # name's, the qualifier kept as an alias; its edges and values stay under the written name.
+                    entity = _same_name_bare(entity, extraction, moved.kind == "plain")
+                if moved.kind != "plain":
+                    # A different person of the same first name: placed below, by its own page or line, never by the name.
+                    same_name_entities.append((episode_id, entity, moved))
+                    if name not in per_episode_names:
+                        per_episode_names.append(name)
+                    continue
+                name = entity["name"]   # the plain person: on by the bare name, as every other mention of it
             mention_counts[name.lower()] += 1
             episode_mentions.setdefault(name.lower(), set()).add(episode_id)
             all_entities.append(entity)
@@ -316,7 +365,7 @@ async def resolve(
     try:
         indexer = SqliteVecIndexer(settings.memory_path)
     except Exception as e:
-        logger.debug(f"LEANN pending store unavailable: {e}")
+        logger.debug(f"Pending vector index unavailable: {e}")
         indexer = None
 
     clarifier = ClarificationManager(settings.memory_path)
@@ -339,11 +388,18 @@ async def resolve(
     # Owner ruling 2026-10-20: the address-book cards that matched no page wait outside the bank; a first mention that
     # names exactly one of them in full is enough to promote, and the page is born under the card's name.
     waiting_cards = _waiting_cards(settings)
+    # G245 (owner 2026-11-24, "yes it should be enough"): the kept LinkedIn connections no page carries yet, by folded
+    # full name — the same rule as a card, behind the same refusals (`_connection_for`).
+    waiting_connections = _waiting_connections(settings)
     existing_ids = {str(e.get("id")) for e in existing}
-    person_keys = _person_page_keys(existing) if waiting_cards.cards else set()
-    episode_kind = (quiet_pages.episode_lookup(Path(settings.memory_path)) if waiting_cards.cards
+    # Either kind of lead needs the pages' names and each episode's kind: a bank with connections and NO waiting card
+    # must not read "no page holds that name" off an empty set, nor find no conversation in an empty lookup.
+    leads = bool(waiting_cards.cards or waiting_connections)
+    person_keys = _person_page_keys(existing) if leads else set()
+    episode_kind = (quiet_pages.episode_lookup(Path(settings.memory_path)) if leads
                     else (lambda _episode: None))
     card_creates: dict[str, str] = {}   # card id -> the page this batch is creating for it
+    connection_creates: dict[str, str] = {}   # connection id -> the page this batch is creating for it
     # G209: the person pages keyed for leads (an alias or a linked account another page carries), and the pending
     # lines the extractor parked as "handle (Full Name)", by their full name.
     person_index = person_leads.PersonIndex(existing)
@@ -356,6 +412,8 @@ async def resolve(
     held_people: list[tuple[dict, list[dict]]] = []   # person names this batch held below the bar (W1, below)
     held_names: set[str] = set()   # every name this batch held (its endpoints follow the hold, below)
     decided_names: set[str] = set()   # every name this batch joined to a page or gave one
+    saves = saves_bounded.for_bank(getattr(settings, "memory_path", None))
+    saves_names_held = 0   # G245: names only saves carried that matched no page exactly and wait below the bar
 
     # A self-reference's facts are the owner's: they land on the owner page, under
     # its own name and type (a "User" concept must not retype or rename it). With
@@ -389,6 +447,22 @@ async def resolve(
             park=indexer.index_pending_entity if indexer is not None else None,
             pending_actions=pending_actions, promoted_pending=promoted_pending)
         logger.info(f"Stage 2: {len(correspondent_entities)} correspondent mention(s), {pinned} endpoint(s) pinned")
+
+    if same_name_entities:
+        correspondent_pages = correspondent_pages | _resolve_same_name_people(
+            same_name_entities, extracted, existing, resolved_updates, resolved_creates,
+            threshold=settings.sleep_promotion_threshold, memory_path=getattr(settings, "memory_path", None),
+            compared=same_name_compared,
+            linked=lambda group, name: _is_linked_to_existing(
+                name, [r for ex in extracted if ex.get("episode_id") in group for r in ex.get("relationships") or []],
+                existing_by_name, owner_id=owner_id, refs=refs),
+            park=indexer.index_pending_entity if indexer is not None else None,
+            pending_actions=pending_actions, promoted_pending=promoted_pending)
+    if (same_name_reviews[0] or same_name_reviews[1]) and getattr(settings, "memory_path", None):
+        # The re-read found a page that may hold two people, or two people held in doubt that may be one: the tail looks
+        # again once the batch has committed (`same_name_tend`). A deferred write, like every other one in this stage.
+        pending_actions.append((_flag_same_name_reviews, (settings.memory_path, same_name_reviews[0],
+                                                          same_name_reviews[1]), {}))
 
     # Process more specific names first so "Bob Example" becomes the
     # canonical in-cycle entity and "Bob" can merge into it rather than
@@ -427,7 +501,7 @@ async def resolve(
                 "entity_name": name,
                 "source_episode": asker.get("source_episode", ""),
                 "uncertainty_type": _infer_uncertainty_type(asker),
-                "suggested_classification": f"{asker.get('type', 'concept')} — {_effective_summary(asker)[:120]}",
+                "suggested_classification": f"{asker.get('type', 'concept')}: {_effective_summary(asker)[:120]}",
                 "suggested_confidence": float(asker.get("confidence", 0.3) or 0.3),
                 "source_context": _effective_summary(asker),
                 "source_episode_timestamp": asker.get("source_episode_timestamp"),
@@ -435,13 +509,14 @@ async def resolve(
             },
         ))
 
-    def hold(name: str, entity: dict, siblings: list[dict], ambiguous_match: bool) -> None:
-        """A name below the bar: parked as one pending line, and asked about only on the model's word (:func:`ask`)."""
+    def hold(name: str, entity: dict, siblings: list[dict], ambiguous_match: bool, *, quiet: bool = False) -> None:
+        """A name below the bar: parked as one pending line, and asked about only on the model's word (:func:`ask`).
+        ``quiet`` (G245): a name only saves carried raises nothing — no "same person?", no "who is this?"."""
         held_names.add(name.strip().lower())
         confidence = float(entity.get("confidence", 0.3) or 0.3)
-        if (entity.get("type") or "").lower() == "person" and not ambiguous_match:
+        if (entity.get("type") or "").lower() == "person" and not ambiguous_match and not quiet:
             held_people.append((entity, siblings))
-        if not ambiguous_match:
+        if not ambiguous_match and not quiet:
             ask(name, entity, siblings)
 
         if indexer is not None:
@@ -457,6 +532,9 @@ async def resolve(
             pending_actions.append((indexer.index_pending_entity, (line,), {}))
 
     unborn: list[_Unborn] = []   # project names with no birth, decided after the loop (`_settle_unborn`)
+    #: Non-person names this loop held below the bar, met again after it by the pages this batch created
+    #: (`_join_held_to_creates`).
+    held_here: list[tuple[str, dict, list[dict], PendingEntity | None]] = []
     #: (name, page) pairs this batch holds as "could be the same" — asked or quiet (review of #545, B1): a pair the
     #: judge's raw verdict called related but `_never_cleared` turned unsure is a question, never also a relation.
     unsure_pairs: set[tuple[str, str]] = set()
@@ -486,6 +564,11 @@ async def resolve(
                 break
             name = entity["name"]
             siblings = [e for e in extractions_by_name.get(name_lower, []) if e is not entity]
+            # G245 (ruling 80, Track 2c): a person met only in saves — every conversation that named the name, this
+            # batch's and an earlier line's, a saved item with no words of the person's — joins a page on an exact name or
+            # alias alone, and asks nothing. A name the person said themselves behaves as it always did.
+            exact_only = (_from_saves_alone(saves, indexer, name, episode_mentions.get(name_lower, ()),
+                                            promotion.labels(entity, *siblings)) and _is_person(entity))
             card_id = (contact_identity.card_of(entity, siblings)
                        if _is_person(entity) and not any(e.get(role_people.UNNAMED_KEY) for e in (entity, *siblings))
                        else None)
@@ -497,7 +580,9 @@ async def resolve(
             # mention is never weighed against, or asked about, a page the person said it is not. A join on the name
             # itself is never suppressed by it (only `apart_here` above, on a re-read).
             line_apart = _apart_here(indexer, name, None)
-            if match is None:
+            if match is None and exact_only:
+                match = _exact_person_match(entity, existing_by_name, aliases, apart_here)
+            elif match is None:
                 match = _find_direct_candidate_match(
                     new_entity=entity,
                     existing_by_name=existing_by_name,
@@ -506,7 +591,7 @@ async def resolve(
                     same_title=same_title,
                     rejected=apart_here,
                 )
-            if match is None:
+            if match is None and not exact_only:
                 # G227: a title the name alone may not join (two pages share it, or none is of the mention's kind).
                 match = await _same_title_match(entity, same_title, llm_match_cache, settings,
                                                 gate=lookahead.gate if lookahead is not None else None,
@@ -514,10 +599,10 @@ async def resolve(
                 if match is not None and match["decision"] == "different":
                     match = None
             if match is None:
-                match = _answered_match(entity, aliases)
+                match = _answered_match(entity, aliases, settings.memory_path, existing_by_id)
             if match is not None and lookahead is not None:
                 lookahead.discard(done_names)
-            if match is None:
+            if match is None and not exact_only:
                 match = await _find_llm_candidate_match(
                     new_entity=entity,
                     existing_by_name=existing_by_name,
@@ -591,19 +676,23 @@ async def resolve(
                         )
                     else:
                         _merge_into_create(resolved_creates[candidate["id"]], incoming)
-                if candidate["id"] != owner_id:
+                if candidate["id"] != owner_id and not exact_only:
                     ask(_candidate_display_name(candidate), entity, siblings)   # a stake on a page already there (G239)
                 change = (resolved_updates if candidate["source"] == "existing" else resolved_creates)[candidate["id"]]
+                join_why(change, match, name)   # G118: the judge's own why, when a judge joined it
                 if _is_fallback(candidate):
                     _settle_fallback(change, project_birth.birth_of(entity, siblings))
                 _fold_named_handle_lines(change, name_lower, named_handle_lines, name_to_id, promoted_pending)
                 family = (person_index if _candidate_type(candidate) == "person"
                           else org_index if _candidate_type(candidate) in person_leads.ORG_TYPES else None)
-                if candidate["source"] == "existing" and family is not None:
+                if candidate["source"] == "existing" and family is not None and not exact_only:
                     # G209: a page that matched by name still meets the page that carries that name as an alias or
                     # a linked account — as a question, never a merge. 2026-10-27: an organisation, lab, project or
                     # tool too, by alias only.
                     for lead in family.leads_for(candidate["id"]):
+                        if (family is org_index and settings.memory_path is not None
+                                and alias_collisions.owns(settings.memory_path, lead.page, lead.holder)):
+                            continue   # a pair the tending of alias collisions holds or asked once (G21): never asked again here
                         if (lead.page, lead.holder) not in lead_pairs:
                             lead_pairs.add((lead.page, lead.holder))
                             if family is org_index:
@@ -639,7 +728,7 @@ async def resolve(
                 # The person already said these are different: the name goes on by the usual rule (its own page or
                 # a pending line), never held back by a question that will not be asked again.
                 match, ambiguous_match = None, False
-            if match is None and (entity.get("type") or "").lower() == "person":
+            if match is None and (entity.get("type") or "").lower() == "person" and not exact_only:
                 # G209: a new name that another person page links as its account is asked about, not given a page.
                 linked = [(pid, kind) for pid, kind in person_index.holders_of(name)
                           if kind.startswith("profile:") and not _said_different(settings.memory_path, name, pid)]
@@ -672,7 +761,7 @@ async def resolve(
                 except Exception:
                     pending_entry = None
             # A line parked from this same conversation (a resumed one read again, G104) is not a second one.
-            heard_before = set(pending_entry.episodes()) - heard_now if pending_entry is not None else set()
+            heard_before = which_one_file.counted(pending_entry) - heard_now if pending_entry is not None else set()   # ruling 83: a conversation filed to a page is not counted again
             if pending_entry is not None and not pending_entry.episodes():
                 heard_before = {"(unrecorded)"}  # a line from before episodes were kept: an earlier conversation
 
@@ -683,14 +772,22 @@ async def resolve(
             # (owner 2026-10-09, `skill_hold`) holds for a skill Stage 1 names too, so its one-conversation rungs do not
             # apply and it waits in the index (G239). A note's lines are all the person's own, so before this a phrase
             # typed `skill` got a page from one note the moment it was linked to any page.
-            one_conversation_rungs = _written_type(entity, siblings) != "skill" and (
+            # 2026-11-25 (G148): nor does a label nobody said (`coined_names`): a page is born under a name the person can say,
+            # so a described thing waits with what was said about it until a conversation says it or a second one gives it.
+            described = name_lower in coined_here and name_lower not in said_here
+            one_conversation_rungs = _written_type(entity, siblings) != "skill" and not described and (
                 linked_to_existing or any(promotion.substantive(e) for e in (entity, *siblings)))
             should_promote = (
                 # Ruling 43: counted by conversation — an agent's memory note is its session's, never one of its own.
-                len(promotion.conversation_keys(heard_now | heard_before, getattr(settings, "memory_path", None)))
+                len(promotion.conversation_keys(heard_now | heard_before, getattr(settings, "memory_path", None),
+                                                promotion.labels(entity, *siblings)))
                 >= settings.sleep_promotion_threshold
                 or one_conversation_rungs
                 or applied is not None
+                # Owner 2026-12-03 (D1): a person or project section another AI app keeps is enough for a page, which
+                # stays quiet until the person mentions it (`quiet_pages`), as an imported book does (ruling 64).
+                or memory_import.heads_section(getattr(settings, "memory_path", None), heard_now | heard_before,
+                                               entity)
             )
             card = None if ambiguous_match else _card_for(entity, siblings, waiting_cards, person_keys, episode_kind,
                                                           memory_path=Path(settings.memory_path))
@@ -712,7 +809,23 @@ async def resolve(
                 card_page = sanitize_id(contacts_local.card_name(card))
                 if card_page in existing_ids or card_page in resolved_creates:
                     card = None   # the card's name is already another page's id: an ordinary name, by the usual rule
-            should_promote = should_promote or card is not None
+            connection = None
+            if card is None and not ambiguous_match and not should_promote:
+                # G245 (2026-11-24): one full-name mention of one waiting LinkedIn connection — the person's own words in a
+                # conversation (or, behind `CONNECTION_NAMED_IN_OWN_NOTES`, their own note) — is enough for the page.
+                connection = _connection_for(entity, siblings, waiting_connections, waiting_cards, person_keys,
+                                             episode_kind, memory_path=Path(settings.memory_path))
+            if connection is not None and connection.id in connection_creates:
+                # A second spelling of a name this batch already gave a connection's page to: the same page.
+                connection_page = connection_creates[connection.id]
+                name_to_id[name_lower] = connection_page
+                for incoming in (entity, *siblings):
+                    _merge_into_create(resolved_creates[connection_page], incoming)
+                continue
+            if connection is not None and (sanitize_id(connection.name) in existing_ids
+                                           or sanitize_id(connection.name) in resolved_creates):
+                connection = None   # the connection's name is already another page's id: an ordinary name, by the usual rule
+            should_promote = should_promote or card is not None or connection is not None
             # Ruling 56 (amends 36 D4): Sleep never makes a project. What it read — a repository, the person's words —
             # rides as a signal (`project_birth`) to the one fallback page, decided after this loop.
             birth = project_birth.birth_of(entity, siblings)
@@ -750,7 +863,7 @@ async def resolve(
                 ))
 
             own_id: str | None = None   # G227: a page of its own under a name another page already spells
-            taken = (should_promote and not ambiguous_match and card is None
+            taken = (should_promote and not ambiguous_match and card is None and connection is None
                      and sanitize_id(name) in existing_ids)
             if taken:
                 page = next((e for e in existing if str(e.get("id")) == sanitize_id(name)), None)
@@ -765,16 +878,19 @@ async def resolve(
                     # 2026-10-27: the page with this exact id is another one it did not join (a name several people
                     # answer to, judged different or with no lead): never a create over it — held, and asked.
                     shared = [p["id"] for p in same_title.get(name_lower) or ()]
-                    pending_actions.append((
-                        _create_duplicate_clarification, (),
-                        {"clarifier": clarifier, "entity": entity,
-                         "candidate": {"source": "existing", "id": page["id"], "data": page},
-                         **({"same_title": shared} if shared else {})}))
+                    if not exact_only:   # a name only saves carried is held, never asked about (G245)
+                        pending_actions.append((
+                            _create_duplicate_clarification, (),
+                            {"clarifier": clarifier, "entity": entity,
+                             "candidate": {"source": "existing", "id": page["id"], "data": page},
+                             **({"same_title": shared} if shared else {})}))
                     ambiguous_match = True
                     unsure_pairs.add((name_lower, str(page["id"])))
             if should_promote and not ambiguous_match:
                 if card is not None:
                     entity = _card_entity(entity, card)
+                elif connection is not None:
+                    entity = _renamed_entity(entity, connection.name)
                 entity_id = own_id or sanitize_id(entity["name"])
                 name_to_id[name_lower] = entity_id
                 decided_names.add(name_lower)
@@ -783,6 +899,13 @@ async def resolve(
                     # Stage 5 writes the card's sources and photo on the page it creates (`contacts_local.seed_page`).
                     resolved_creates[entity_id]["contacts_card"] = card
                     card_creates[str(card["id"])] = entity_id
+                    name_to_id[entity["name"].lower()] = entity_id
+                elif connection is not None:
+                    # Stage 5 attaches the connection in the write that creates the page, its link only PROPOSED
+                    # (`linkedin_people.Attacher.attach(how=MATCH_ALIAS)`): the mention made the page, the name alone
+                    # does not make the link the person's own account.
+                    resolved_creates[entity_id][LINKEDIN_MENTION_KEY] = {"id": connection.id, "name": connection.name}
+                    connection_creates[connection.id] = entity_id
                     name_to_id[entity["name"].lower()] = entity_id
                 for sibling in siblings:
                     _merge_into_create(resolved_creates[entity_id], sibling)
@@ -797,14 +920,19 @@ async def resolve(
                     (),
                     {"entity_name": name, "confidence": float(entity.get("confidence", 0.0) or 0.0)},
                 ))
-                ask(name, entity, siblings)   # after that: a new page the model says only the person can explain (G239)
+                if not exact_only:
+                    ask(name, entity, siblings)   # after that: a new page the model says only the person can explain (G239)
                 if pending_entry is not None:
                     # The line leaves the store only once Stage 5 has written the page that now carries
                     # what it held (`sleep_cycle`): a cancel before that keeps it, and the next run
                     # promotes it again with everything it heard.
                     promoted_pending.append(name)
             else:
-                hold(name, entity, siblings, ambiguous_match)
+                hold(name, entity, siblings, ambiguous_match, quiet=exact_only)
+                if exact_only:
+                    saves_names_held += 1
+                if not ambiguous_match and not _is_person(entity):
+                    held_here.append((name, entity, siblings, pending_entry))
 
     finally:
         if lookahead is not None:
@@ -819,12 +947,22 @@ async def resolve(
             clarifier=clarifier, hold=hold, cache=llm_match_cache, settings=settings, cancel_check=cancel_check,
             unsure_pairs=unsure_pairs)
 
+    if held_here and not cancelled:
+        cancelled = await _join_held_to_creates(
+            held_here, resolved_creates=resolved_creates, name_to_id=name_to_id, decided_names=decided_names,
+            held_names=held_names, promoted_pending=promoted_pending, cache=llm_match_cache, settings=settings,
+            rejected=rejected_pairs, cancel_check=cancel_check)
+
     if progress_callback is not None and not cancelled:
         progress_callback(total_names, total_names)
     for change in resolved_creates.values():
         if change.get("contacts_card"):
             # A merged spelling never renames it: a page born from a card carries the card's name.
             change["entity"]["name"] = contacts_local.card_name(change["contacts_card"])
+        elif isinstance(change.get(LINKEDIN_MENTION_KEY), dict):
+            change["entity"]["name"] = change[LINKEDIN_MENTION_KEY]["name"]   # the same rule for a connection's page
+    if connection_creates:
+        logger.info(f"Stage 2: {len(connection_creates)} page(s) promoted on a connection's first mention")  # never a name
     if card_creates:
         logger.info(f"Stage 2: {len(card_creates)} page(s) promoted on a waiting card's first mention")  # never a name
     if not cancelled:
@@ -887,7 +1025,7 @@ async def resolve(
                     f"({getattr(fn, '__name__', fn)}): {type(e).__name__}: {e}"
                 )
 
-        # Rebuild the pending LEANN index once, after all sub-threshold
+        # Rebuild the pending vector index once, after all sub-threshold
         # entities have been appended to the store. Rebuilding per-entity is
         # O(N^2) and sends every passage back to OpenAI on every call.
         if indexer is not None:
@@ -897,7 +1035,7 @@ async def resolve(
                 logger.debug(f"Pending index rebuild failed: {e}")
     elif pending_actions:
         logger.info(
-            f"Stage 2 cancelled — discarding {len(pending_actions)} deferred "
+            f"Stage 2 cancelled, discarding {len(pending_actions)} deferred "
             f"clarifier/index write(s) instead of applying them; nothing was "
             f"written to disk"
         )
@@ -918,6 +1056,9 @@ async def resolve(
         # 2026-10-29 (`entity_relations`): what the judge said two names are to each other instead of "the same?" —
         # Stage-1-shaped relationships Stage 5.56 writes as claims through the claim pipeline.
         "relations": relations,
+        # G245 (ruling 80, Track 2c): names only saves carried that no page's exact name or alias took, held with no
+        # question — a count, never a name.
+        "saves_names_held": saves_names_held,
     }
 
 
@@ -1043,8 +1184,9 @@ def _resolve_correspondents(
             page_id = line.name if line is not None else correspondents.free_id(ident, taken, entities_dir)
             taken.add(page_id)
             heard_now = {str(e.get("source_episode") or "") for e in group} - {""}
-            heard_before = set(line.episodes()) - heard_now if line is not None else set()
-            promote = (len(promotion.conversation_keys(heard_now | heard_before, memory_path)) >= threshold
+            heard_before = which_one_file.counted(line) - heard_now if line is not None else set()
+            promote = (len(promotion.conversation_keys(heard_now | heard_before, memory_path,
+                                                promotion.labels(ident, *group))) >= threshold
                        or any(promotion.substantive(e) for e in group)
                        or any(linked(str(e.get("name") or "")) for e in group))
             if promote:
@@ -1120,6 +1262,541 @@ def _resolve_correspondents(
     return pinned, frozenset(live)
 
 
+def _load_pending_lines(memory_path) -> list[PendingEntity]:
+    from api.services import pending_store
+
+    return pending_store.load(memory_path)
+
+
+async def _same_name_ask(settings: Settings, system: str, prompt: str) -> object:
+    """The same-name judge's one call (`same_name_people`): Stage 2's disambiguation model, JSON back. A seam for tests."""
+    from api.services.providers import resolve_llm_fn
+
+    disambig_model = getattr(settings, "litellm_disambiguation_model", "") or settings.litellm_model
+    # The label picks the small model and the metering; no `shape`: this judge's answers (`people`/`pairs`, a verdict, a
+    # list of lines) are not the pair judge's `decision`, and an engine told that shape answered the real one inside a
+    # string (2026-11-24, the Claude plan).
+    completion = _litellm().acompletion
+    llm_fn = resolve_llm_fn(settings, model=disambig_model, completion=completion, stage="disambiguation")
+    response = await _on_engine_loop(llm_fn(
+        messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+        extra_body={"reasoning": {"enabled": False}},   # a judgment, no chain of thought
+        timeout=120,
+    ))
+    return json_parse.parse_json_object(response.choices[0].message.content or "{}")
+
+
+def _flag_same_name_reviews(memory_path, pages: set[str], pairs: set[tuple[str, str]]) -> None:
+    from api.services import same_name_doubts
+
+    same_name_doubts.flag(memory_path, pages=sorted(pages), pairs_=sorted(pairs))
+
+
+def _record_doubt_pairs(memory_path, pairs: list[tuple[str, str]]) -> None:
+    """Hold these pairs in doubt (`same_name_doubts`), and ask the tail to look at them: not a split (that is for good),
+    a state the record keeps until a conversation settles it."""
+    from api.services import merge_rejections, same_name_doubts
+
+    fresh = [p for p in pairs if not merge_rejections.is_split(memory_path, *p) and not merge_rejections.is_rejected(memory_path, *p)]
+    same_name_doubts.add_pairs(memory_path, fresh)
+    same_name_doubts.flag(memory_path, pairs_=fresh)
+
+
+def _record_split_pairs(memory_path, pairs: list[tuple[str, str]]) -> None:
+    """Keep these pairs of pages apart (`merge_rejections.add_split`): never a duplicate lead or question, never a
+    dedup-sweep merge, never Sleep's two-signal join. Only what is new is written; the person's own merge of the two pages
+    clears the pair (`page_join.merge`)."""
+    from api.services import merge_rejections
+
+    for pair in pairs:
+        if not merge_rejections.is_split(memory_path, *pair):
+            merge_rejections.add_split(memory_path, *pair)
+
+
+def _second_person_titles(existing_by_name: dict[str, dict], memory_path) -> list[str]:
+    """The names whose key a second person's page holds: a person page whose id is not the title's slug and that is
+    recorded apart from that slug (a split, a "different" answer, or a doubt: `merge_rejections.kept_apart`)."""
+    if memory_path is None:
+        return []
+    try:
+        from api.services import merge_rejections
+
+        apart = merge_rejections.kept_apart(memory_path)
+    except Exception:  # noqa: BLE001 - an unreadable list changes nothing here
+        return []
+    if not apart:
+        return []
+    out = []
+    for key, page in existing_by_name.items():
+        page_id, slug = str(page.get("id") or ""), sanitize_id(key)
+        if page_id and page_id != slug and tuple(sorted((slug, page_id))) in apart:
+            out.append(key)
+    return out
+
+
+def _page_items(memory_path, page_id: str) -> tuple:
+    """What each of a person page's conversations says (`same_name_tend.page_conversations`), for the judge to read the
+    page conversation by conversation and not as one blended summary; nothing when the page records no such split."""
+    if memory_path is None:
+        return ()
+    try:
+        from api.services import same_name_tend
+
+        page = same_name_tend.page_of(memory_path, page_id)
+    except Exception:  # noqa: BLE001 - the blended text is the fallback
+        return ()
+    return page.items if page is not None and len(page.items) >= 2 else ()
+
+
+def _doubts_of(memory_path, ref: str) -> frozenset:
+    if memory_path is None:
+        return frozenset()
+    try:
+        from api.services import same_name_doubts
+
+        return same_name_doubts.doubts_of(memory_path, ref)
+    except Exception:  # noqa: BLE001
+        return frozenset()
+
+
+def _same_name_identities(name_lower: str, pages: list[dict], lines: list[PendingEntity],
+                          owner_page_id: str | None, memory_path=None) -> list["same_name_people.Identity"] | None:
+    """The people already on record under a bare name: each person page titled so, and each line held below the bar under
+    the name or keyed by the id a second person's page will get. ``None`` when the name is not for this rule: the owner's
+    page bears it, or a page that is a nickname or a relation (a name many people answer to, `role_people`)."""
+    slug = sanitize_id(name_lower)
+    found: list[same_name_people.Identity] = []
+    for page in pages:
+        fm = page.get("frontmatter") or {}
+        if str(fm.get("type") or "").lower() != "person" or _is_file_page(page):
+            continue
+        if (owner_page_id and str(page.get("id")) == owner_page_id) or fm.get("owner") \
+                or fm.get(role_people.NICKNAME_KEY) or fm.get(role_people.UNNAMED_KEY):
+            return None
+        episodes = frozenset(str(e) for e in fm.get("source_episodes") or [] if e)
+        found.append(same_name_people.Identity("page", str(page["id"]), str(page["id"]) == slug,
+                                               _alias_page_context(page), episodes,
+                                               _page_items(memory_path, str(page["id"])),
+                                               _doubts_of(memory_path, str(page["id"])),
+                                               frozenset(str(a).strip().lower() for a in fm.get("aliases") or [] if str(a).strip())))
+    for line in lines:
+        if line.type != "person":
+            continue
+        plain = line.name.lower() == name_lower
+        if not plain and (line.title or "").lower() != name_lower:
+            continue
+        text = " ".join(t for t in (line.summary or line.description, *(f for f in line.key_facts[:4])) if t)
+        found.append(same_name_people.Identity("line", line.name, plain, text, frozenset(line.episodes()), (),
+                                               _doubts_of(memory_path, line.name),
+                                               frozenset(str(a).strip().lower() for a in line.aliases if str(a).strip())))
+    # The plain person first, then the people with the most conversations: what the judge is shown when there are many.
+    found.sort(key=lambda i: (not i.plain, -len(i.episodes), i.ref))
+    return found
+
+
+def same_name_skip(name: str, entity: dict, refs: "owner_identity.SelfReferences", owner_first: list[str]) -> str | None:
+    """Why a person's name is NOT a mention of a bare name for the same-name rule (`_plan_same_name_people`), or ``None``
+    when it is one (a bare name, or a person written with a qualifier, "Nico (finance lead)", 2026-11-24). The one place
+    the exclusions live, so the one-time sweep of old held lines (`name_sweep`) calls it rather than copy it: a handle the
+    record paired (G209), a self-reference or the owner's own first name, a name that is not one bare word, a label-only
+    mention, a runtime path, an unnamed or relation-only person, a message correspondent, an address-book card.
+    ``owner_first`` is the owner's name's first word as a list (empty with no owner)."""
+    if not _is_person(entity):
+        return "not_person"
+    qualified = same_name_people.stem_of(name)
+    if qualified is not None:
+        if person_leads.split_named_handle(name) is not None:
+            return "handle"
+        if refs.is_speaker(qualified[0], entity.get("type")):
+            return "speaker"
+        if [qualified[0].lower()] == [w.lower() for w in owner_first]:
+            return "owner_first_name"
+    stem = qualified[0] if qualified is not None else name
+    if not same_name_people.is_bare(stem) or (qualified is None and not same_name_people.is_bare(name)):
+        return "not_bare"
+    if refs.is_speaker(name, entity.get("type")):
+        return "speaker"
+    if entity.get(promotion.LABEL_ONLY):
+        return "label_only"
+    if agent_engine.is_runtime_path(name):
+        return "runtime_path"
+    if entity.get(role_people.UNNAMED_KEY):
+        return "unnamed"
+    if correspondents.from_mark(entity.get(correspondents.MARK)) is not None:
+        return "correspondent"
+    if contact_identity.card_of(entity) is not None:
+        return "address_book_card"
+    return None
+
+
+async def _plan_same_name_people(
+    extracted: list[dict], existing: list[dict], same_title: dict[str, list[dict]], settings: Settings, *,
+    refs: "owner_identity.SelfReferences", owner_page_id: str | None, cancel_check: Callable[[], bool] | None = None,
+) -> tuple[dict[tuple[str, str], "same_name_people.Destination"], dict[str, frozenset[str]],
+           tuple[set[str], set[tuple[str, str]]]]:
+    """2026-11-23 (`same_name_people`): for every bare person name that has something to compare, which conversations
+    name a person who is not the one the plain name reaches. Returns ``({(episode id, name lower): where}, {name lower:
+    the page ids and line ids of the people the judge compared that name with})``; every conversation not in the first
+    goes on by the name, as it always did.
+
+    Something to compare: two conversations in this batch, or one and a person already on record under the name (a page,
+    or a line held below the promotion bar). A conversation a page or line already lists (a re-read) is that person.
+    One judge call per such name, at most `same_name_people.MAX_NAMES` names a batch (the most conversations first),
+    run together within ``sleep_resolve_concurrency``. A mention that describes nothing is never judged."""
+    memory_path = getattr(settings, "memory_path", None)
+    mentions: dict[str, dict[str, dict]] = {}   # bare name lower -> {mention key: the extraction's entity}
+    origin: dict[str, str] = {}                 # mention key -> the name as the conversation wrote it, lower case
+    owner_page = next((e for e in existing if owner_page_id and str(e.get("id")) == owner_page_id), None)
+    owner_first = str(((owner_page or {}).get("frontmatter") or {}).get("name") or "").split()[:1]
+    saves = saves_bounded.for_bank(memory_path)
+    try:
+        lines = _load_pending_lines(memory_path) if memory_path else []
+    except Exception:  # noqa: BLE001 - an unreadable store is no people on record
+        lines = []
+    # G148 (2026-12-06): "Aunt Sara" read as "Sara (Aunt)" when two model reads say the word in front is not part of the
+    # name (`titled_names`); put back as written below unless a reading or the record places it.
+    rewritten = await _read_titled_names(extracted, existing, lines, settings, refs, owner_first)
+    for extraction in extracted:
+        episode_id = str(extraction.get("episode_id") or "")
+        for entity in extraction.get("entities", []):
+            name = str(entity.get("name") or "").strip()
+            # 2026-11-24: a person written with a qualifier ("Nico (finance lead)") is a mention of the bare name too, as
+            # long as the parenthesis is not a handle the record paired (G209) and the bare name is not the owner's.
+            if not episode_id or same_name_skip(name, entity, refs, owner_first) is not None:
+                continue
+            if saves.of(episode_id, promotion.labels(entity)):
+                # G245 (ruling 80, Track 2c): a name a post carries is nobody the person said anything of — never compared
+                # with, nor placed beside, another person of the name; below, it joins a page on an exact name alone.
+                continue
+            qualified = same_name_people.stem_of(name)
+            stem = qualified[0] if qualified is not None else name
+            key = same_name_people.mention_key(episode_id, name)
+            held = mentions.setdefault(stem.lower(), {}).get(key)
+            if held is None or len(same_name_people.describe(entity)) > len(same_name_people.describe(held)):
+                mentions[stem.lower()][key] = entity
+                origin[key] = name.lower()
+    moves: dict[tuple[str, str], same_name_people.Destination] = {}
+
+    def _revert_unplaced() -> None:
+        """A rewritten name nothing placed by a reading or by the record goes back as Stage 1 wrote it (G148)."""
+        for entity, extraction in rewritten:
+            if (str(extraction.get("episode_id") or ""), str(entity.get("name") or "").strip().lower()) not in moves:
+                titled_names.revert(entity, extraction)
+
+    if not mentions:
+        _revert_unplaced()
+        return {}, {}, (set(), set())
+    compared: dict[str, frozenset[str]] = {}
+    work: list[tuple[str, list, list]] = []
+    skipped: set[str] = set()
+    for name_lower, by_key in mentions.items():
+        identities = _same_name_identities(name_lower, same_title.get(name_lower) or [], lines, owner_page_id, memory_path)
+        if identities is None:
+            skipped.add(name_lower)   # not for this rule (the owner's page, a nickname or a relation bears the name): left as it was
+            continue
+        conversations = Counter(same_name_people.split_key(k)[0] for k in by_key)
+        bare_in = {k for k in by_key if same_name_people.split_key(k)[1] == ""}
+        to_judge: list[same_name_people.Mention] = []
+        # A conversation a person already lists is read again (an edited one): each of its mentions goes back to the person it
+        # was, matched by the name it was written with (the first read put it among that person's aliases), never judged.
+        known_of: dict[str, same_name_people.Identity] = {}
+        for episode_id in conversations:
+            known_of.update(same_name_people.known_for(
+                {k: same_name_people.split_key(k)[1] for k in by_key if same_name_people.split_key(k)[0] == episode_id},
+                episode_id, identities))
+        for key, entity in by_key.items():
+            episode_id, written = same_name_people.split_key(key)
+            qualified = bool(written)
+            known = known_of.get(key)
+            if known is not None:
+                if not known.plain or qualified:
+                    moves[(episode_id, origin[key])] = same_name_people.Destination(known.kind, known.ref)
+                continue
+            text = same_name_people.describe(entity)
+            if text:
+                to_judge.append(same_name_people.Mention(key, text, episode_id, qualified,
+                                                         qualified and episode_id in bare_in))
+        if len(to_judge) == 1 and not identities and to_judge[0].qualified:
+            # A person written with a qualifier and nobody else of the name to compare: the bare name's person.
+            moves[(to_judge[0].conversation, origin[to_judge[0].episode])] = same_name_people.Destination("plain", "")
+        elif to_judge and (len(to_judge) >= 2 or identities):
+            work.append((name_lower, to_judge, identities))
+            compared[name_lower] = frozenset(sanitize_id(i.ref) for i in identities[: same_name_people.MAX_IDENTITIES])
+    work.sort(key=lambda item: -len(item[1]))
+    def _settle_unplaced_qualified() -> None:
+        """A person written with a qualifier that nothing placed (the name was over the batch's cap, the run was cancelled
+        before its turn) is never left under the name it was written with: the bare name's person, or, when its conversation
+        also names the bare name, a person of its own in doubt (`same_name_people.fallback`, 2026-11-24)."""
+        for name_lower, by_key in mentions.items():
+            if name_lower in skipped:
+                continue
+            bare_in = {k for k in by_key if same_name_people.split_key(k)[1] == ""}
+            for key, entity in by_key.items():
+                episode_id, written = same_name_people.split_key(key)
+                if entity.get(titled_names.MARK):
+                    continue   # never placed by default: put back as written (`_revert_unplaced`)
+                if written and (episode_id, origin[key]) not in moves:
+                    moves[(episode_id, origin[key])] = same_name_people.fallback(
+                        same_name_people.Mention(key, "", episode_id, True, episode_id in bare_in))
+
+    work = work[: same_name_people.MAX_NAMES]
+    if not work:
+        _settle_unplaced_qualified()
+        _revert_unplaced()
+        return moves, compared, (set(), set())
+    gate = asyncio.Semaphore(max(1, int(getattr(settings, "sleep_resolve_concurrency", 1) or 1)))
+    # The owner's name as the descriptions write it: the judge is told whose conversations these are (2026-11-24).
+    speaker = next((str((e.get("frontmatter") or {}).get("name") or "").strip() for e in existing
+                    if owner_page_id and str(e.get("id")) == owner_page_id), "") or None
+
+    async def one(name_lower: str, to_judge: list, identities: list) -> tuple[str, same_name_people.Plan]:
+        first = next(iter(mentions[name_lower].values()))
+        name = (same_name_people.stem_of(str(first["name"])) or (str(first["name"]),))[0]
+
+        async def judge(system: str, prompt: str) -> object:
+            return await _same_name_ask(settings, system, prompt)
+
+        async def strong(system: str, prompt: str) -> object:
+            from api.services import same_name_tend
+
+            return await _same_name_ask(same_name_tend.main_tier(settings), system, prompt)
+
+        async with gate:
+            if cancel_check is not None and cancel_check():
+                return name_lower, same_name_people.Plan()
+            return name_lower, await same_name_people.plan(name, to_judge, identities, judge, strong, speaker=speaker)
+
+    results = await asyncio.gather(*(one(*item) for item in work))
+    split = 0
+    review_pages: set[str] = set()
+    review_pairs: set[tuple[str, str]] = set()
+    unreadable = 0
+    for name_lower, outcome in results:
+        for key, destination in outcome.moves.items():
+            if key in outcome.defaulted and mentions[name_lower][key].get(titled_names.MARK):
+                continue   # a rewritten name no reading placed: put back as written (`_revert_unplaced`)
+            moves[(same_name_people.split_key(key)[0], origin[key])] = destination
+            split += 1
+        review_pages |= outcome.review_pages
+        review_pairs |= outcome.review_pairs
+        unreadable += outcome.unreadable
+    _settle_unplaced_qualified()
+    _revert_unplaced()
+    if unreadable:
+        # An answer that was not the groups asked for is no verdict: the name is placed as if no judge had answered, and
+        # that is said (a count, never a name or a word of a description; 2026-11-24).
+        logger.warning(f"Stage 2: {unreadable} same-name answer(s) were not in the shape asked for and were skipped")
+    logger.info(f"Stage 2: {len(results)} bare name(s) compared across conversations, {split} conversation(s) "
+                f"placed with another person of the same name, {len(review_pages)} page(s) and {len(review_pairs)} "
+                "pair(s) to look at again")   # counts only, never a name
+    return moves, compared, (review_pages, review_pairs)
+
+
+async def _read_titled_names(extracted: list[dict], existing: list[dict], lines: list[PendingEntity], settings: Settings,
+                             refs: "owner_identity.SelfReferences", owner_first: list[str]) -> list[tuple[dict, dict]]:
+    """G148 (`titled_names`): the two-word persons of the batch whose first word two reads of the small model call a word
+    in front of the name, rewritten as the qualified name. A name on record, any page's or held line's, is never read."""
+    memory_path = getattr(settings, "memory_path", None)
+    if not memory_path:
+        return []
+    from api.services import full_name_join
+
+    known: set[str] = set()
+    for e in existing:
+        fm = e.get("frontmatter") or {}
+        known |= {str(n).strip().lower() for n in (fm.get("name"), *(fm.get("aliases") or [])) if str(n or "").strip()}
+    for line in lines:
+        known |= {str(n).strip().lower() for n in (line.name, line.title, *line.aliases) if str(n or "").strip()}
+    turns: dict[str, list[str]] = {}
+
+    def turns_of(episode: str) -> list[str]:
+        if episode not in turns:
+            try:
+                turns[episode] = full_name_join._user_turns(memory_path, episode)
+            except Exception:  # noqa: BLE001 - an unreadable conversation holds no turn of the person
+                turns[episode] = []
+        return turns[episode]
+
+    async def ask(system: str, prompt: str) -> object:
+        return await _same_name_ask(settings, system, prompt)
+
+    async def strong(system: str, prompt: str) -> object:
+        from api.services import same_name_tend
+
+        return await _same_name_ask(same_name_tend.main_tier(settings), system, prompt)
+
+    return await titled_names.apply(extracted, known, turns_of, ask, strong,
+                                    allowed=lambda new, e: same_name_skip(new, e, refs, owner_first) is None)
+
+
+def _same_name_bare(entity: dict, extraction: dict, rename: bool) -> dict:
+    """``Nico (finance lead)`` → the entity of the bare name ``Nico`` (2026-11-24), the written name kept as an alias (a
+    qualifier is how the person is told from the other of the name, and a ``[[Nico (finance lead)]]`` link in another page
+    still resolves). With ``rename`` (the bare name's own person) the extraction's edges and values that name it follow the
+    new name; without it they stay under the written name, which the placement pins to the person's page."""
+    written = str(entity["name"]).strip()
+    stem = same_name_people.stem_of(written)[0]
+    # A name `titled_names` rewrote ("Sara (Aunt)") is one nobody wrote: the name as said ("Aunt Sara") is its alias already.
+    aliases = [*(entity.get("aliases") or []), *([] if entity.get(titled_names.MARK) else [written])]
+    if not rename:
+        return {**entity, "name": stem, "aliases": aliases, "_same_name_as": written}
+    entity["name"], entity["aliases"] = stem, aliases   # in place: the extraction itself now names the bare name's person
+    low = written.lower()
+    for rel in extraction.get("relationships") or []:
+        if isinstance(rel, dict):
+            for end in ("source", "target"):
+                if str(rel.get(end) or "").strip().lower() == low:
+                    rel[end] = stem
+    for value in extraction.get("values") or []:
+        if isinstance(value, dict) and str(value.get("entity") or "").strip().lower() == low:
+            value["entity"] = stem
+    return entity
+
+
+def _resolve_same_name_people(
+    moved: list[tuple[str, dict, "same_name_people.Destination"]],
+    extracted: list[dict],
+    existing: list[dict],
+    updates_by_id: dict[str, dict],
+    creates_by_id: dict[str, dict],
+    *,
+    threshold: int,
+    memory_path=None,
+    compared: dict[str, frozenset[str]] | None = None,
+    linked: Callable[[set, str], bool] = lambda _group, _name: False,
+    park: Callable[[PendingEntity], None] | None = None,
+    pending_actions: list | None = None,
+    promoted_pending: list | None = None,
+) -> frozenset[str]:
+    """2026-11-23 (`same_name_people`): the conversations that name another person than the one the plain name reaches
+    each land on that person, by id, never by the name.
+
+    A known page is updated. A known line, or a person not on record yet, faces the promotion rule like any name
+    (`promotion`: 2+ conversations, this batch's and the line's; more than 3 exchanges; a link the person made), measured
+    on that person's own conversations. Over it, the page is created under its own id (``<slug>-2``, the next free one,
+    never the plain id; the title stays the clean name, G227) with everything the line held; below it, a line waits under
+    that same id (its ``title`` the name), so Stage 5.56 holds the person's claims there and the plain name's line never
+    receives them. Every edge and value of those conversations that names the person is pinned to the id
+    (``source_page`` / ``target_page``), as a correspondent's are. Returns the ids of the pages that exist or are created
+    now, which the caller's pin check accepts."""
+    from api.services import pending_store
+
+    try:
+        lines = pending_store.load(memory_path) if memory_path else []
+    except Exception:  # noqa: BLE001
+        lines = []
+    by_id = {str(p.get("id")): p for p in existing}
+    taken = set(by_id) | set(creates_by_id) | {sanitize_id(ln.name) for ln in lines}
+    # The name an entity was written with (``_same_name_as``, a qualified name the placement made bare, 2026-11-24): its
+    # edges and values are pinned under it, and the marker never reaches a page.
+    written = {id(e): str(e.pop("_same_name_as", "") or e["name"]).strip().lower() for _ep, e, _d in moved}
+    groups: dict[tuple[str, str, str], list[tuple[str, dict]]] = {}
+    for episode_id, entity, destination in moved:
+        groups.setdefault((str(entity["name"]).strip().lower(), destination.kind, destination.ref), []).append((episode_id, entity))
+    live: set[str] = set()
+    pinned_to: dict[tuple[str, str], str] = {}   # (episode, name lower) -> the page its edges and claims belong to
+    new_people: dict[str, set[str]] = {}         # name lower -> the ids of the people Sleep decided are new this batch
+    doubted: dict[str, set[str]] = {}            # name lower -> those of them held in doubt, not decided to be another person
+    doubt_of = {(str(e["name"]).strip().lower(), d.kind, d.ref): d.doubt for _ep, e, d in moved}
+    siblings_of = {(str(e["name"]).strip().lower(), d.kind, d.ref): d.siblings for _ep, e, d in moved}
+    id_of: dict[tuple[str, str, str], str] = {}   # (name lower, kind, ref) -> the id of that person's page or line
+    for (name_lower, kind, ref), members in groups.items():
+        entities = [entity for _episode, entity in members]
+        best = max(entities, key=lambda e: float(e.get("confidence", 0) or 0))
+        siblings = [e for e in entities if e is not best]
+        title = str(best["name"])
+        episodes = {episode for episode, _entity in members}
+        line = None
+        if kind == "page" and ref in by_id:
+            page_id = ref
+            for incoming in entities:
+                _merge_into_update(updates_by_id=updates_by_id, existing_entity=by_id[ref], incoming=incoming)
+            live.add(page_id)
+        else:
+            if kind == "line":
+                line = next((ln for ln in lines if ln.name == ref), None)
+            page_id = line.name if line is not None else same_name_people.free_id(sanitize_id(title), taken)
+            taken.add(page_id)
+            if kind == "new":
+                new_people.setdefault(name_lower, set()).add(page_id)
+                if doubt_of.get((name_lower, kind, ref)):
+                    doubted.setdefault(name_lower, set()).add(page_id)
+            heard_before = which_one_file.counted(line) - episodes if line is not None else set()
+            promote = (len(promotion.conversation_keys(episodes | heard_before, memory_path,
+                                                promotion.labels({"name": title}, *entities))) >= threshold
+                       or any(promotion.substantive(e) for e in entities) or linked(episodes, title))
+            if promote:
+                # The plain name's own line is held under the name as written ("Sara"), a second person's under its id: a
+                # page is always created under an id (2026-12-06; `Sara.md` was written when a qualified mention joined
+                # the plain line and promoted it).
+                page_id = sanitize_id(page_id)
+                taken.add(page_id)
+                creates_by_id[page_id] = _create_change(page_id, {**best, "name": title})
+                for sibling in siblings:
+                    _merge_into_create(creates_by_id[page_id], sibling)
+                if line is not None:
+                    _fold_pending(creates_by_id[page_id], line)
+                    creates_by_id[page_id]["entity"]["name"] = title
+                    if promoted_pending is not None:
+                        promoted_pending.append(line.name)
+                live.add(page_id)
+            elif park is not None and pending_actions is not None:
+                parked = best
+                for sibling in siblings:
+                    parked = _merge_entity_payload(parked, sibling)
+                held = _pending_line(page_id, best, parked, siblings, float(best.get("confidence", 0.5) or 0.5))
+                held.title = title
+                pending_actions.append((park, (held,), {}))
+        id_of[(name_lower, kind, ref)] = page_id
+        for episode, member in members:
+            pinned_to[(episode, written[id(member)])] = page_id
+    # The pairs Sleep itself decided are two people: each new person against the plain name's page and every person it
+    # was compared with. Written with this batch's other deferred writes (flushed only if the batch is not cancelled, and
+    # committed by Sleep's own batch commit), so a person held as a line (`marc-2`) is already kept apart from the others
+    # on the day the line becomes a page; only pairs the judge decided, never two same-titled pages in general.
+    pairs: set[tuple[str, str]] = set()
+    doubt_pairs: set[tuple[str, str]] = set()
+    # The two people one conversation named together (2026-11-24): apart for good when it wrote both with a qualifier, else
+    # a doubt. That is the conversation's own word about the pair, whatever Sleep holds of either against the others.
+    sibling_pairs: dict[tuple[str, str], bool] = {}
+    for (name_lower, kind, ref), siblings in siblings_of.items():
+        mine = id_of.get((name_lower, kind, ref))
+        for other_kind, other_ref, apart in siblings:
+            there = sanitize_id(name_lower) if other_kind == "plain" else id_of.get((name_lower, other_kind, other_ref), other_ref)
+            if mine and there and mine != there:
+                pair = tuple(sorted((mine, there)))
+                sibling_pairs[pair] = sibling_pairs.get(pair, False) or apart   # type: ignore[index]
+    for name_lower, ids in new_people.items():
+        others = {sanitize_id(name_lower), *((compared or {}).get(name_lower) or ())} | ids
+        for a in ids:
+            for b in others:
+                if a != b and tuple(sorted((a, b))) not in sibling_pairs:
+                    (doubt_pairs if a in doubted.get(name_lower, ()) else pairs).add(tuple(sorted((a, b))))
+    for pair, apart in sibling_pairs.items():
+        (pairs if apart else doubt_pairs).add(pair)
+    if pairs and memory_path is not None and pending_actions is not None:
+        pending_actions.append((_record_split_pairs, (memory_path, sorted(pairs)), {}))
+    if doubt_pairs and memory_path is not None and pending_actions is not None:
+        pending_actions.append((_record_doubt_pairs, (memory_path, sorted(doubt_pairs)), {}))
+    for extraction in extracted:
+        episode_id = str(extraction.get("episode_id") or "")
+        names = {name for (episode, name) in pinned_to if episode == episode_id}
+        if not names:
+            continue
+        for rel in extraction.get("relationships") or []:
+            if not isinstance(rel, dict):
+                continue
+            for end, pin in (("source", correspondents.SOURCE_PAGE), ("target", correspondents.TARGET_PAGE)):
+                value = str(rel.get(end) or "").strip().lower()
+                if value in names:
+                    rel[pin] = pinned_to[(episode_id, value)]
+        for value in extraction.get("values") or []:
+            if isinstance(value, dict) and str(value.get("entity") or "").strip().lower() in names:
+                value["source_page"] = pinned_to[(episode_id, str(value["entity"]).strip().lower())]
+    return frozenset(live)
+
+
 def _pinned(rel: dict, key: str, live: frozenset[str], creates: dict) -> str | None:
     """A correspondent pin (`_resolve_correspondents`) whose page exists or is created now; ``""`` (no edge, and no
     by-name fallback) for one still held; ``None`` for an endpoint with no pin."""
@@ -1127,6 +1804,42 @@ def _pinned(rel: dict, key: str, live: frozenset[str], creates: dict) -> str | N
     if not pin:
         return None
     return pin if (pin in live or pin in creates) else ""
+
+
+def _from_saves_alone(saves: "saves_bounded.Saves", indexer, name: str, heard_now, names=()) -> bool:
+    """Is every conversation that named this name — this batch's, and any an earlier run parked it from — a saved item
+    with no words of the person's about it (G245, ruling 80)? A single one of the person's own makes it theirs, and so
+    does a reason of his that names it (``names``: the name and its aliases), and it goes by the usual rules."""
+    heard = [str(e) for e in heard_now or ()]
+    names = [*names] or [name]
+    if not heard or not saves.all_of(heard, names):
+        return False
+    if indexer is None:
+        return True
+    try:
+        line = indexer.pending_by_name(name)
+    except Exception:  # noqa: BLE001 - an unreadable store is no earlier conversation
+        return True
+    return line is None or saves.all_of(line.episodes(), names)
+
+
+def _exact_person_match(entity: dict, existing_by_name: dict[str, dict], aliases: dict[str, list[dict]],
+                        rejected: frozenset | set = frozenset()) -> dict | None:
+    """The page a person's name met only in saves joins, if any (G245, ruling 80): the page TITLED exactly so, or the one
+    person page that lists it among its aliases — and no other, never through a judge, a close spelling, a shared first
+    word or the same-name rule. A post's "Sam" beside a page "Sam Example" matches neither: it waits, held.
+    The guards of the direct match stand: a recording's page never takes a person, a name several pages answer to
+    (:func:`_shared_name`) or a page the person said this mention is not joins nothing."""
+    name = (entity.get("name") or "").strip()
+    page = existing_by_name.get(name.lower())
+    if page is not None and not _is_file_page(page) and not _shared_name(name, page, aliases) \
+            and not _rejected_pair(rejected, name, page.get("id")):
+        return {"decision": "same", "candidate": {"source": "existing", "id": page["id"], "data": page}}
+    holders = [p for p in (aliases or {}).get(person_leads.handle_key(name), ())
+               if _page_type(p) == "person" and not _is_file_page(p) and not _rejected_pair(rejected, name, p.get("id"))]
+    if len(holders) == 1:
+        return {"decision": "same", "candidate": {"source": "existing", "id": holders[0]["id"], "data": holders[0]}}
+    return None
 
 
 def existing_by_name(existing: list[dict]) -> dict[str, dict]:
@@ -1204,11 +1917,13 @@ def _person_page_keys(existing: list[dict]) -> set[str]:
 #: Episodes whose text is a title or an item list, never a turn the person typed — a tab group's tab titles, a
 #: calendar's event titles. A body with no turn markers is never a person's turn here anyway (`_said_in_person_turn`);
 #: these are refused by name too, so a marker-shaped title can never pass.
-CARD_REFUSED_SOURCES = frozenset({"tab-group", "calendar", "calendar-local"})
+CARD_REFUSED_SOURCES = frozenset({"tab-group", "calendar", "calendar-local", "google-calendar"})
 
 
-def _said_in_person_turn(memory_path: Path | None, episode_id: str, card: dict) -> bool:
-    """Did the person themselves say this card's full name — in a MARKED turn of theirs (``user:`` or a meeting's
+def _said_in_person_turn(memory_path: Path | None, episode_id: str, card: dict | None, *,
+                         keys: set[str] | None = None, mask_urls: bool = False) -> bool:
+    """Did the person themselves say this card's full name (or, with ``keys``, this set of name keys: a LinkedIn
+    connection's, ``mask_urls`` blanking any link first — a profile's slug is its name spelled, never said) — in a MARKED turn of theirs (``user:`` or a meeting's
     ``speaker:``)? Not a reply of the agent's, not a relayed turn (``evidence_kind: assistant``, ruling 32), and not a
     document with no turn markers, which `promotion.exchanges` reads as the person's own writing (a tab group, a
     calendar, a feed item, a note): a card promotes only on the person's own words (owner ruling 2026-10-20)."""
@@ -1226,12 +1941,16 @@ def _said_in_person_turn(memory_path: Path | None, episode_id: str, card: dict) 
         text = entry.body()
     except Exception:
         return False
-    keys = contacts_local.name_keys(card.get("given_name"), card.get("family_name"))
+    if keys is None:
+        keys = contacts_local.name_keys(card.get("given_name"), card.get("family_name"))
     for turn in evidence.turns(text, override=authorship.of(fm)):
         # In a group only the person's own lines are theirs (`promotion.person_kinds`, #499 review).
         if turn.marker is None or turn.role not in promotion.person_kinds(fm):
             continue
-        said = f" {people_directory.fold(text[turn.content_start:turn.end])} "
+        said = text[turn.content_start:turn.end]
+        if mask_urls:
+            said = _LINK.sub(" ", said)
+        said = f" {people_directory.fold(said)} "
         if any(f" {key} " in said for key in keys):
             return True
     return False
@@ -1299,9 +2018,107 @@ def _number_card(entity: dict, siblings: list[dict], settings: Settings) -> dict
                  and not role_people.parse(contacts_local.card_name(c), bare=True)), None)
 
 
+#: The transient key on a create that a LinkedIn connection's one full-name mention made (`_connection_for`): Stage 5 reads
+#: it to attach that connection with a PROPOSED link and drops it — it never reaches a page.
+LINKEDIN_MENTION_KEY = "linkedin_mention"
+
+#: **The coordinator's reading of the owner's example, not his ruling (2026-11-24).** He met people at an event and "wrote
+#: some in Apple Notes", and wants Cicada to "surface this relationships": so, for a LinkedIn connection only, a full name
+#: standing as whole words in the person's OWN note (an Apple Notes or a Notion note of theirs — never a locked note, an
+#: agent's note, a save or a clipped page) is their own words. The Contacts rule is untouched (a note never promotes a
+#: card, owner 2026-10-20). One line to turn it off: set this to False and only conversations count.
+CONNECTION_NAMED_IN_OWN_NOTES = True
+
+#: The episodes that are the person's own notes: `origin` of the Apple Notes sync and of a Notion export.
+OWN_NOTE_ORIGINS = frozenset({"apple-notes", "notion-export"})
+_LINK = re.compile(r"https?://\S+|\bwww\.\S+", re.IGNORECASE)
+
+
+def _waiting_connections(settings: Settings) -> dict[str, list]:
+    """This bank's waiting LinkedIn connections by folded full name (`linkedin_people.waiting_connections`): empty with no
+    bank path, on a demo bank, with no directory kept — and never an error, a read failure only means no page tonight."""
+    memory_path = getattr(settings, "memory_path", None)
+    if memory_path is None:
+        return {}
+    try:
+        return linkedin_people.waiting_connections(Path(memory_path))
+    except Exception as exc:  # noqa: BLE001 — the directory is outside the bank and disposable
+        logger.warning(f"Stage 2: waiting connections unreadable ({type(exc).__name__})")
+        return {}
+
+
+def _said_in_own_note(memory_path: Path | None, episode_id: str, keys: set[str]) -> bool:
+    """Does the person's OWN note hold this full name as whole words? Only an Apple Notes or Notion note of theirs
+    (`OWN_NOTE_ORIGINS`); never a locked note (`evidence.LOCKED_NOTE_KEY`, or a body Notes withheld), a note an agent wrote
+    or a shared one (`authorship.of` is anything but the person's own, `notion_by_other`), nor a save or clipped page
+    (`authorship.is_saved`). The record's filing labels (its folder) are blanked, and so is any link: a profile's slug is
+    the name spelled, never said. A pasted line in a note cannot be told from a typed one — that is the cost of the rule,
+    which is why it is one switch (`CONNECTION_NAMED_IN_OWN_NOTES`)."""
+    from api.services import bank_index, evidence, notes_sync
+
+    if memory_path is None or not str(episode_id or "").startswith("ep_"):
+        return False
+    entry = bank_index.file(memory_path, "episodes", f"{episode_id}.md")
+    if entry is None:
+        return False
+    fm = entry.frontmatter or {}
+    if str(fm.get("origin") or "") not in OWN_NOTE_ORIGINS:
+        return False
+    if (fm.get(evidence.LOCKED_NOTE_KEY) or fm.get("notion_by_other") or authorship.is_saved(fm)
+            or authorship.agent_saved(fm) or authorship.of(fm) not in (None, "user")):
+        return False
+    try:
+        text = entry.body()
+    except Exception:
+        return False
+    if str(fm.get("origin")) == notes_sync.ORIGIN and (notes_sync.is_stub(text)
+                                                       or str(fm.get("title") or "") == notes_sync.LOCKED_TITLE):
+        return False
+    said = f" {people_directory.fold(_LINK.sub(' ', evidence.mask_labels(text)))} "
+    return any(f" {key} " in said for key in keys)
+
+
+def _connection_for(entity: dict, siblings: list[dict], waiting: dict[str, list], waiting_cards: "contacts_local.WaitingIndex",
+                    person_keys: set[str], episode_kind: Callable[[str], str | None], *,
+                    memory_path: Path | None = None):
+    """The ONE waiting LinkedIn connection this person mention names in full (owner 2026-11-24: "yes it should be enough"),
+    or None — the Contacts rule (:func:`_card_for`) for a connection, with every one of its refusals: only a ``person``
+    mention the person made in their own words (Stage 1 measured it ``named_by_person``, in a conversation), the full name
+    standing in one of their own marked turns (never an agent's reply, a relayed turn, a save, a tab group, a calendar entry
+    or a feed item), never one titled by a relation to the owner, never a name two kept rows share (`waiting_connections`
+    offers only a name every row of which waits, and ``match_labels`` takes exactly one), the owner's, one under a same-name
+    doubt, or one an existing person page already holds. A name a waiting Contacts card also carries is that card's lead
+    and rule, never a second one. The one addition is the person's own notes (`CONNECTION_NAMED_IN_OWN_NOTES`)."""
+    if not waiting:
+        return None
+    group = (entity, *siblings)
+    if any(entity_types.in_set(e.get("type")) != "person" or e.get(role_people.UNNAMED_KEY) for e in group):
+        return None
+    labels = [label for e in group for label in [e.get("name"), *(e.get("aliases") or [])] if label]
+    connection = linkedin_people.match_labels(waiting, labels)
+    if connection is None:
+        return None
+    keys = linkedin_people.name_keys(connection)
+    if keys & person_keys or keys & set(waiting_cards.cards):
+        return None
+    spoken = [e for e in group if e.get("named_by_person")
+              and episode_kind(str(e.get("source_episode") or "")) == quiet_pages.CONVERSATION]
+    for e in spoken:
+        episode_id = str(e.get("source_episode") or "")
+        if _said_in_person_turn(memory_path, episode_id, None, keys=keys, mask_urls=True):
+            return connection
+        if CONNECTION_NAMED_IN_OWN_NOTES and _said_in_own_note(memory_path, episode_id, keys):
+            return connection
+    return None
+
+
 def _card_entity(entity: dict, card: dict) -> dict:
     """The mention, renamed to the card's name; the name the conversation used is kept as an alias when it differs."""
-    name = contacts_local.card_name(card)
+    return _renamed_entity(entity, contacts_local.card_name(card))
+
+
+def _renamed_entity(entity: dict, name: str) -> dict:
+    """The mention under ``name`` (a card's or a connection's); the name it was said under is kept as an alias."""
     aliases = [a for a in entity.get("aliases") or [] if a]
     said = str(entity.get("name") or "")
     if said and people_directory.fold(said) != people_directory.fold(name) and said not in aliases \
@@ -1333,6 +2150,13 @@ def _merge_entity_payload(base: dict, incoming: dict) -> dict:
     for field in ("website", "decay_class"):
         if not merged.get(field) and incoming.get(field):
             merged[field] = incoming[field]
+    # Every name the inputs were extracted under, kept off the page (a transient key like `section_provenance.INPUTS`):
+    # `link_names` reads a spelling as a page's name only when Stage 2 resolved that spelling onto it in this batch.
+    said = _union_text(base.get(link_names.SAID_AS) or [base.get("name")],
+                       incoming.get(link_names.SAID_AS) or [incoming.get("name")])
+    said = [s for s in said if s]
+    if len(said) > 1:
+        merged[link_names.SAID_AS] = said
     merged["confidence"] = max(
         float(base.get("confidence", 0.0) or 0.0),
         float(incoming.get("confidence", 0.0) or 0.0),
@@ -1600,19 +2424,32 @@ def _fold_pending(change: dict, line: PendingEntity) -> None:
     it heard the name in (its timestamp and day, when the line kept them)."""
     change["entity"] = _merge_entity_payload(change.get("entity", {}) or {}, _pending_payload(line))
     records = {str(r.get("episode")): r for r in line.heard_in if isinstance(r, dict) and r.get("episode")}
-    for episode in line.episodes():
+    for episode in sorted(which_one_file.counted(line), key=line.episodes().index):   # a conversation filed elsewhere credits that page, not this one
         record = records.get(episode, {})
         _append_change_source(change, {"source_episode": episode,
                                        "source_episode_timestamp": record.get("timestamp"),
                                        "source_episode_day": record.get("day")})
 
 
-def _answered_match(entity: dict, aliases: dict[str, list[dict]]) -> dict | None:
+def _answered_match(entity: dict, aliases: dict[str, list[dict]], memory_path=None,
+                    by_id: dict[str, dict] | None = None) -> dict | None:
     """G209: the page the person said this name is. Their merge answer recorded the name among the page's aliases and
     left its note (`person_leads.answered_same`): the person's own word, so the name goes there with no judge and no
-    question. Same type only; two pages carrying the answer for one name is no answer."""
+    question. Same type only; two pages carrying the answer for one name is no answer.
+
+    2026-12-10 (G274): the kept record first (`merge_rejections.said_same`). The note is prose, gone at the page's next
+    rewrite, and 5 of the 44 names joined on a yes on one real bank had a page of their own again within days. There the type may
+    differ, since Stage 1 calls one thing a company today and a concept tomorrow, but never a person against a thing."""
     name = entity.get("name") or ""
     new_type = (entity.get("type") or "concept").lower()
+    if memory_path and by_id:
+        from api.services import merge_rejections
+
+        page = by_id.get(merge_rejections.said_same(Path(memory_path), name) or "")
+        fm = (page or {}).get("frontmatter") or {}
+        if (page is not None and str(fm.get("status") or "active") != "dropped"
+                and (str(fm.get("type") or "concept").lower() == "person") == (new_type == "person")):
+            return {"decision": "same", "candidate": {"source": "existing", "id": page["id"], "data": page}}
     holders = [page for page in aliases.get(person_leads.handle_key(name), ())
                if str((page.get("frontmatter") or {}).get("type") or "concept").lower() == new_type
                and person_leads.answered_same(page, name)]
@@ -1729,6 +2566,8 @@ class _Unborn:
     #: Judged a part of the page it lands on (2026-10-29): its own other names are never that page's aliases.
     part: bool = False
     birth: dict | None = None
+    #: The judge's ``same`` that joined it to another name or page, with its why (`_pick_match`, G118).
+    join: dict | None = None
 
     def mentions(self) -> tuple[dict, ...]:
         if self.stored:
@@ -1745,7 +2584,7 @@ class _Unborn:
 
     def episodes(self) -> set[str]:
         out = {str(e.get("source_episode")) for e in self.mentions() if e.get("source_episode")}
-        return out | set(self.pending.episodes() if self.pending is not None else ())
+        return out | which_one_file.counted(self.pending)
 
 
 #: How many candidates one name with no birth is weighed against after the loop (`_settle_unborn`): two judge calls.
@@ -1783,6 +2622,47 @@ def _line_recency(line: _Unborn) -> str:
         if m:
             days.append(f"{m.group(1)}-{m.group(2)}-{m.group(3)}")
     return max(days, default="")
+
+
+async def _join_held_to_creates(
+    held_here: list[tuple[str, dict, list[dict], "PendingEntity | None"]], *, resolved_creates: dict[str, dict],
+    name_to_id: dict[str, str], decided_names: set[str], held_names: set[str], promoted_pending: list[str],
+    cache: dict, settings: Settings, rejected, cancel_check: Callable[[], bool] | None,
+) -> bool:
+    """A name held in this batch meets the pages this batch went on to create (G148, 2026-11-23).
+
+    The loop takes the most specific name first (`_specificity_key`), so "Halvard Analytics", said once, was held
+    before "Halvard", said twice, became a page — and a held name is never a candidate for a later name. The two stayed
+    apart: the claim about the long name kept an id with no page, and "left Halvard Analytics" closed only the claim on
+    the page (`benchmarks/consolidation`, U1, every model). Here each held thing — never a person, whose joins keep
+    their own rules (ruling 74) — is judged against the creates it shares a word or an alias with, by the same judge and
+    cache as the loop; only ``same`` joins it, and its mentions and earlier held line then count for that page.
+    Returns whether a cancel stopped it."""
+    for name, entity, siblings, pending_entry in held_here:
+        if cancel_check is not None and cancel_check():
+            return True
+        name_lower = name.strip().lower()
+        if name_lower in decided_names:
+            continue
+        candidates = [c for c in _created_llm_candidates(entity, resolved_creates, rejected)
+                      if c.get("alias") or _share_content_token(name, _candidate_display_name(c))]
+        if not candidates:
+            continue
+        match = _pick_match(name, await _judge_candidates(entity, candidates, cache, settings, stop=cancel_check))
+        if match is None or match["decision"] != "same":
+            continue
+        target = match["candidate"]["id"]
+        name_to_id[name_lower] = target
+        decided_names.add(name_lower)
+        held_names.discard(name_lower)
+        for incoming in (entity, *siblings):
+            _merge_into_create(resolved_creates[target], incoming)
+        join_why(resolved_creates[target], match, name)
+        if pending_entry is not None:
+            _fold_pending(resolved_creates[target], pending_entry)
+        # The line this batch parked for it (and any earlier one) leaves the store once Stage 5 wrote the page.
+        promoted_pending.append(name)
+    return False
 
 
 def _page_candidates(existing: list[dict], resolved_creates: dict[str, dict],
@@ -1916,7 +2796,42 @@ async def _settle_unborn(
             return True
         match = _pick_match(u.name, judged)
         # Review of #545 (B2): only when nothing came back same or unsure — "unsure" about one page holds and asks.
-        whole = _part_of_page(judged, u.name) if match is None else None
+        whole = None
+        # 2026-11-24 (G148): one small-model answer is not enough to join a part onto a page for good, nor to write that
+        # page an "includes" claim: the engine's main model reads the part's own conversations beside the page first
+        # (`part_landing`). With a match already (same or unsure) the part verdicts are only scrubbed, never landed.
+        # A judge that reads the pair backwards ("the page is a part of the name", `has_part`) is asked the same
+        # question, once, when nothing else matched: the reading decides the direction, never the small model.
+        asked = [(page, False) for page in _parts_of_pages(judged, u.name)]
+        if match is None:
+            asked += [(page, True) for page in _wholes_called_parts(judged, u.name)]
+        for page, backwards in asked:
+            if await _part_confirmed(u, page, cache, settings, memory_path, backwards=backwards):
+                if match is None:
+                    whole = page
+                    break
+            if cancel_check is not None and cancel_check():
+                return True
+        placed = None
+        if match is None and whole is None:
+            # 2026-11-24 (G148): the pair judge called it a part of (or the whole of) another name this batch has no page for
+            # yet: one thing under two names (`_related_unborn`).
+            placed = _related_unborn(judged)
+        if placed is not None:
+            candidate, relation = placed
+            if candidate["source"] in ("existing", "created"):
+                u.part = True
+                on_page.setdefault(candidate["id"], (candidate, []))[1].append(u)
+            else:   # a name with no page yet: the two are one group, and the part is never the page's name nor its alias
+                if candidate["source"] == "unborn":
+                    members = groups[candidate["index"]]
+                else:   # a line an earlier batch parked
+                    members = [stored.pop(candidate["line"])]
+                    groups.append(members)
+                for m in (u,) if relation == "part_of" else tuple(members):
+                    m.part = True
+                members.append(u)
+            continue
         if whole is not None:
             # 2026-10-29, the owner's 2026-10-23 rule ("a canoe, its hull, the hull build — is one thing"): a name the
             # judge calls a part, feature, stage, task or pull request of a page lands on that page as a mention of it
@@ -1926,6 +2841,7 @@ async def _settle_unborn(
             continue
         candidate = match["candidate"] if match is not None else None
         if match is not None and match["decision"] == "same":
+            u.join = match
             if candidate["source"] in ("existing", "created"):
                 on_page.setdefault(candidate["id"], (candidate, []))[1].append(u)
             elif candidate["source"] == "unborn":
@@ -1949,6 +2865,8 @@ async def _settle_unborn(
         groups.append([u])
 
     def credit(change: dict, m: _Unborn, page_id: str) -> None:
+        if m.join is not None:
+            join_why(change, m.join, m.name)
         if m.pending is not None:
             _fold_pending(change, m.pending)
             promoted_pending.append(m.pending.name)
@@ -1972,12 +2890,13 @@ async def _settle_unborn(
     made = 0
     for members in groups:
         heard = set().union(*(m.heard for m in members))
-        if not (any(m.passes for m in members) or len(promotion.conversation_keys(heard, memory_path)) >= threshold):
+        if not (any(m.passes for m in members) or len(promotion.conversation_keys(
+                heard, memory_path, promotion.labels(*(m.entity for m in members), *({"name": m.name} for m in members)))) >= threshold):
             for m in members:
                 if not m.stored:
                     hold(m.name, m.entity, m.siblings, False)
             continue
-        rep = max(members, key=lambda m: (len(m.heard), not m.stored, _specificity_key(m.entity)))
+        rep = max(members, key=lambda m: (not m.part, len(m.heard), not m.stored, _specificity_key(m.entity)))
         entity_id = sanitize_id(rep.name)
         if entity_id in existing_ids or entity_id in resolved_creates:
             for m in members:   # that id is another page's: never folded into by its spelling
@@ -1993,7 +2912,7 @@ async def _settle_unborn(
             credit(change, m, entity_id)
         # The page keeps the name it was heard by most (a merge would take the longest spelling, "Hull build project");
         # every other spelling the judge joined is an alias, so the next one is brought to the judge by it.
-        others = [m.name for m in members if m is not rep]
+        others = [m.name for m in members if m is not rep and not m.part]   # a part's name is never an alias of its whole
         change["entity"] = {**change["entity"], "name": rep.name,
                             "aliases": _union_text(change["entity"].get("aliases"), others)}
         change[project_birth.PROPOSED_KEY] = "project"
@@ -2007,12 +2926,55 @@ async def _settle_unborn(
     return False
 
 
-def _part_of_page(judged: list[tuple[dict, str]], name: str) -> dict | None:
-    """The first page (on disk or born this batch) the judge called the name a part of, in judging order — never one
+async def _part_confirmed(u: _Unborn, whole: dict, cache: dict, settings: Settings, memory_path: Path, *,
+                          backwards: bool = False) -> bool:
+    """Whether the engine's main model agrees ``u`` is a part of the page ``whole`` (`part_landing.confirms`). A part it
+    does not confirm is its own name again, and the judge's verdict is no relation either: the cache says ``different``,
+    so `_judged_relations` writes no "includes" claim for a pair a second reading refused.
+
+    ``backwards``: the judge said the PAGE is a part of the name (``has_part``). A "part" from the reading corrects that
+    (the cache then says what landed); a "no" leaves the judge's relation as it was — the reading was asked about one
+    direction only, so it does not overrule the other."""
+    from api.services import part_landing
+
+    confirmed = await part_landing.confirms(
+        u.name, _effective_summary(u.entity), sorted(u.episodes()), _candidate_display_name(whole),
+        _candidate_description(whole), settings, memory_path=memory_path)
+    if confirmed and backwards:
+        cache[(u.name.lower(), str(whole["id"]))] = entity_relations.verdict("part_of")
+    elif not confirmed and not backwards:
+        cache[(u.name.lower(), str(whole["id"]))] = "different"
+    return confirmed
+
+
+def _related_unborn(judged: list[tuple[dict, str]]) -> tuple[dict, str] | None:
+    """The first name with no page of its own (this batch's, or a parked line) the pair judge called a part of the name
+    or the name a part of — one thing said under two names, the owner's canoe rule, decided in one batch where neither
+    has a page to hold a relation (`_judged_relations` skips such a pair, which left them two pages with nothing between)."""
+    return next(((c, entity_relations.relation_of(decision)) for c, decision in judged
+                 if c.get("source") in ("unborn", "held")
+                 and entity_relations.relation_of(decision) in ("part_of", "has_part")), None)
+
+
+def _parts_of_pages(judged: list[tuple[dict, str]], name: str) -> list[dict]:
+    """Every page (on disk or born this batch) the judge called the name a part of, in judging order — never one
     whose own name carries the mention's whole name (the direction guard, `entity_relations.plausible`)."""
-    return next((c for c, decision in judged
-                 if entity_relations.relation_of(decision) == "part_of" and c.get("source") in ("existing", "created")
-                 and entity_relations.plausible("part_of", name, _candidate_display_name(c))), None)
+    return [c for c, decision in judged
+            if entity_relations.relation_of(decision) == "part_of" and c.get("source") in ("existing", "created")
+            and entity_relations.plausible("part_of", name, _candidate_display_name(c))]
+
+
+def _wholes_called_parts(judged: list[tuple[dict, str]], name: str) -> list[dict]:
+    """The pages the judge called a part OF the name (``has_part``, the pair read the other way round), with the same
+    direction guard as `_parts_of_pages`."""
+    return [c for c, decision in judged
+            if entity_relations.relation_of(decision) == "has_part" and c.get("source") in ("existing", "created")
+            and entity_relations.plausible("part_of", name, _candidate_display_name(c))]
+
+
+def _part_of_page(judged: list[tuple[dict, str]], name: str) -> dict | None:
+    """The first of them (`_parts_of_pages`)."""
+    return next(iter(_parts_of_pages(judged, name)), None)
 
 
 def _same_repository_candidate(entity: dict, siblings, existing: list[dict], created_by_id: dict[str, dict],
@@ -2121,7 +3083,10 @@ def _held_alias_questions(held_people: list[tuple[dict, list[dict]]], existing: 
         lines = pending_store.load(Path(memory_path)) if memory_path else []
     except Exception:  # noqa: BLE001 — an unreadable store holds nothing to ask about
         lines = []
+    saves = saves_bounded.for_bank(memory_path)
     for line in lines:
+        if saves.all_of(line.episodes(), promotion.labels(line)):
+            continue   # G245: a name only saves carried is never the subject of a "same person?" (ruling 80, Track 2c)
         if str(line.type or "").lower() == "person" and person_leads.handle_key(line.name) not in held:
             held[person_leads.handle_key(line.name)] = (
                 line.name, set(line.aliases or []),
@@ -2172,7 +3137,7 @@ def _held_alias_questions(held_people: list[tuple[dict, list[dict]]], existing: 
             "entity_name": name,
             "source_episode": entity.get("source_episode", ""),
             "uncertainty_type": f"Possible duplicate of {page_name}",
-            "suggested_classification": f"person — could refer to the same person as {page_name}",
+            "suggested_classification": f"person: could refer to the same person as {page_name}",
             # Cicada's guess about the pair, never the mention's extraction confidence (`pair_evidence`).
             "suggested_confidence": pair_evidence.BASE_GUESS[
                 "cross_source" if heard_in is not None else "given_name" if by_given else "held_alias"],
@@ -2187,14 +3152,16 @@ def _held_alias_questions(held_people: list[tuple[dict, list[dict]]], existing: 
 #: or "in your messages". A source not listed is "in another conversation".
 HEARD_IN = {"claude-code": "you talked to Claude about", "claude-export": "you talked to Claude about",
             "codex": "you talked to Codex about", "cursor": "you talked to Cursor about",
-            "gemini-cli": "you talked to Gemini about", "chatgpt-export": "you talked to ChatGPT about",
+            "gemini-cli": "you talked to Gemini about", "antigravity": "you talked to Antigravity about",
+            "claude-desktop": "you talked to Claude about",
+            "chatgpt-export": "you talked to ChatGPT about",
             "gemini-export": "you talked to Gemini about",
             # The origins those sources really write (#527 review): Apple Notes `apple-notes`, the Telegram bot's
             # notes `telegram`, Calendar on this Mac `calendar-local` and a subscribed one `calendar`, Reminders
             # `reminders-local`, a Notion export `notion-export`, Wispr Flow `wispr-flow`.
             "apple-notes": "in your notes", "telegram": "in a note you sent yourself",
-            "calendar-local": "in your calendar", "calendar": "in your calendar",
-            "reminders-local": "in your reminders", "notion-export": "in your Notion pages",
+            "calendar-local": "in your calendar", "calendar": "in your calendar", "google-calendar": "in your calendar",
+            "reminders-local": "in your reminders", "apple-mail": "in your mail", "notion-export": "in your Notion pages",
             "wispr-flow": "in something you dictated"}
 
 
@@ -2353,9 +3320,9 @@ def _create_lead_clarification(clarifier: ClarificationManager, lead: "person_le
             entity_name=person_leads.page_name(page) if page is not None else str(entity.get("name") or lead.key),
             source_episode=entity.get("source_episode", ""),
             uncertainty_type=f"Possible duplicate of {holder_name}",
-            suggested_classification=(f"person — could refer to the same person as {holder_name}"
+            suggested_classification=(f"person: could refer to the same person as {holder_name}"
                                       if index.types == person_leads.PERSON_TYPES else
-                                      f"{_lead_type(page, holder)} — could refer to the same thing as {holder_name}"),
+                                      f"{_lead_type(page, holder)}: could refer to the same thing as {holder_name}"),
             suggested_confidence=pair_evidence.BASE_GUESS[
                 "profile" if lead.kind.startswith("profile:") else "named_handle" if lead.kind == "named_handle"
                 else "alias"],
@@ -2419,11 +3386,12 @@ async def _judge_lead(lead: "person_leads.Lead", index: "person_leads.PersonInde
                   existing_body=_alias_page_context(holder) if lead.kind == "alias" else
                   _candidate_description(holder_candidate),
                   settings=settings, recorded_alias=lead.kind == "alias", types_may_differ=True)
-    if gate is None:
-        verdict = await _llm_judge_same_entity(**kwargs)
-    else:
-        async with gate:
+    with judge_log.sides(memory_path, lead.page, [lead.holder]):
+        if gate is None:
             verdict = await _llm_judge_same_entity(**kwargs)
+        else:
+            async with gate:
+                verdict = await _llm_judge_same_entity(**kwargs)
     if key is not None:
         if len(_LEAD_VERDICTS) >= _LEAD_VERDICTS_MAX:
             _LEAD_VERDICTS.clear()
@@ -2582,11 +3550,12 @@ async def _same_title_match(entity: dict, same_title: dict[str, list[dict]], cac
                           existing_name=_candidate_display_name(candidate), existing_type=_candidate_type(candidate),
                           existing_body=_candidate_description(candidate), settings=settings,
                           note=_SAME_TITLE_NOTE, types_may_differ=True)
-            if gate is None:
-                decision = await _llm_judge_same_entity(**kwargs)
-            else:
-                async with gate:
+            with judge_log.sides(getattr(settings, "memory_path", None), sanitize_id(name), [page["id"]]):
+                if gate is None:
                     decision = await _llm_judge_same_entity(**kwargs)
+                else:
+                    async with gate:
+                        decision = await _llm_judge_same_entity(**kwargs)
             cache[(key, page["id"])] = decision
         judged.append((candidate, decision))
         if decision == "same":
@@ -2625,10 +3594,13 @@ def _another_id(name: str, existing_ids: set[str], creates: dict[str, dict]) -> 
 
 def _is_file_page(page: dict | None) -> bool:
     """A recording, video, memo or photo's page (``media_pages``, ROR-117): a file's name is no one's name, so a person's
-    mention never joins it — by title, close spelling or alias — and it is never the key a person's name resolves to."""
-    from api.services import media_pages
+    mention never joins it — by title, close spelling or alias — and it is never the key a person's name resolves to.
+    A list of saved posts' own page (``list_pages``, G246) is the same: "X: Bookmarks" is no one's name, so a conversation
+    about "my bookmarks" never lands words on it."""
+    from api.services import list_pages, media_pages
 
-    return page is not None and media_pages.is_file_page(page.get("frontmatter"))
+    fm = page.get("frontmatter") if page is not None else None
+    return page is not None and (media_pages.is_file_page(fm) or list_pages.is_list(fm))
 
 
 def _is_person(entity: dict) -> bool:
@@ -2792,6 +3764,9 @@ def _create_duplicate_clarification(
     """Ask whether ``entity`` is ``candidate``. ``same_title`` (G227): every page sharing the mention's exact title,
     so the item points at the candidate by id (never by a name two pages answer to) and the question names each."""
     candidate_name = _candidate_display_name(candidate)
+    from api.services import name_revisit
+    if name_revisit.coined_label(clarifier, entity, candidate):
+        return   # a label Stage 1 made up, said in no conversation it came from: held, never asked (ruling 82 (e), G98)
     try:
         item = clarifier.create(
             **({"heard_in": heard_in} if heard_in else {}),
@@ -2801,7 +3776,7 @@ def _create_duplicate_clarification(
             source_episode=entity.get("source_episode", ""),
             uncertainty_type=f"Possible duplicate of {candidate_name}",
             suggested_classification=(
-                f"{entity.get('type', 'concept')} — "
+                f"{entity.get('type', 'concept')}: "
                 f"could refer to the same entity as {candidate_name}"
             ),
             suggested_confidence=pair_evidence.BASE_GUESS["judge"],   # the judge could not tell
@@ -3232,6 +4207,36 @@ _UNSHARED_NOTE = ("Note: these names share no word. That is no lead either way: 
                   "or when there is too little to tell.\n")
 
 
+class Verdict(str):
+    """The judge's ``same``, still a plain ``str`` to every caller (``Verdict("same") == "same"``), carrying the
+    judge's own one-line ``reason`` (``why``) and the model id that answered (``by``) — G118: a join Stage 2 makes
+    keeps the model's own why on the page it joins (`decision_why.add_join`). Every prompt already asks for that
+    reason; only the parse used to drop it, so keeping it adds no prompt token."""
+
+    why: str = ""
+    by: str = ""
+
+    def __new__(cls, word: str, why: Any = "", by: Any = ""):
+        verdict = super().__new__(cls, word)
+        verdict.why = " ".join(str(why or "").split())
+        verdict.by = str(by or "")
+        return verdict
+
+
+def _verdict(word: str, reason: Any, model: str) -> str:
+    """``same`` with a reason becomes a :class:`Verdict`; any other word stays the plain word it always was."""
+    return Verdict(word, reason, model) if word == "same" and str(reason or "").strip() else word
+
+
+def _answered_by(response: Any, asked: str) -> str:
+    """The model id the engine says answered, else the one asked (a plan engine's shim and litellm both name it)."""
+    try:
+        model = response["model"]
+    except (TypeError, KeyError, IndexError):
+        model = getattr(response, "model", None)
+    return str(model or asked or "")
+
+
 async def _llm_judge_same_entity(
     new_name: str,
     new_type: str,
@@ -3280,8 +4285,9 @@ async def _llm_judge_same_entity(
     try:
         from api.services.providers import resolve_llm_fn
 
+        completion = _litellm().acompletion
         llm_fn = resolve_llm_fn(
-            settings, model=disambig_model, completion=litellm.acompletion, stage="disambiguation"
+            settings, model=disambig_model, completion=completion, stage="disambiguation", shape="pair"
         )
         response = await _on_engine_loop(llm_fn(
             messages=[{"role": "system", "content": _DISAMBIG_SYSTEM}, {"role": "user", "content": prompt}],
@@ -3297,11 +4303,11 @@ async def _llm_judge_same_entity(
         parsed = json_parse.parse_json_object(raw)
         decision = str(parsed.get("decision", "")).strip().lower()
         if decision in {"same", "different", "unsure"}:
-            return decision
-        related = entity_relations.parse(decision, parsed.get("relation"))
-        if related is not None:
-            return _for_type(related, new_type)
-        return "unsure"
+            verdict = _verdict(decision, parsed.get("reason"), _answered_by(response, disambig_model))
+        else:
+            related = entity_relations.parse(decision, parsed.get("relation"))
+            verdict = _for_type(related, new_type) if related is not None else "unsure"
+        heard = verdict
     except engine_errors.EngineError:
         # G74(a): an ENGINE failure is not a model's uncertainty. Flattening it
         # to "unsure" here created a clarification and split the entity page —
@@ -3310,7 +4316,11 @@ async def _llm_judge_same_entity(
         raise
     except Exception as e:
         logger.debug(f"Disambiguation judge failed for {new_name} vs {existing_name}: {e}")
-        return "unsure"
+        verdict, heard = "unsure", "failed"
+    await judge_log.note_pairs(
+        f"{new_name}\n{(new_description or '')[:1500]}",
+        [(0, f"{existing_name}\n{strip_claims_block(existing_body)[:2000]}", heard)])
+    return verdict
 
 
 #: How many of one name's candidates one judge call weighs (2026-10-20). A name that shares a common word ("model",
@@ -3364,7 +4374,7 @@ def _for_type(decision: str, new_type: str) -> str:
     return decision
 
 
-def _batch_decisions(parsed: dict, count: int, new_type: str = "") -> list[str]:
+def _batch_decisions(parsed: dict, count: int, new_type: str = "", model: str = "") -> list[str]:
     """One decision per entry from a batch answer, lined up by `json_parse.numbered_rows` (the numbers exactly 1..n,
     or no numbers and exactly n rows). An answer that does not line up is ``unsure`` for every entry, and a row whose
     decision is not one of the four words is ``unsure`` — the reading an unreadable one-pair answer gets; never a
@@ -3377,7 +4387,8 @@ def _batch_decisions(parsed: dict, count: int, new_type: str = "") -> list[str]:
     for row in rows:
         decision = str(row.get("decision", "")).strip().lower()
         related = entity_relations.parse(decision, row.get("relation"))
-        out.append(decision if decision in words else _for_type(related, new_type) if related else "unsure")
+        out.append(_verdict(decision, row.get("reason"), model) if decision in words
+                   else _for_type(related, new_type) if related else "unsure")
     return out
 
 
@@ -3424,8 +4435,9 @@ async def _llm_judge_batch(
     try:
         from api.services.providers import resolve_llm_fn
 
+        completion = _litellm().acompletion
         llm_fn = resolve_llm_fn(
-            settings, model=disambig_model, completion=litellm.acompletion, stage="disambiguation"
+            settings, model=disambig_model, completion=completion, stage="disambiguation", shape="pair"
         )
         response = await _on_engine_loop(llm_fn(
             messages=[{"role": "system", "content": _DISAMBIG_SYSTEM}, {"role": "user", "content": prompt}],
@@ -3434,15 +4446,20 @@ async def _llm_judge_batch(
             timeout=120,
         ))
         answered = _batch_decisions(json_parse.parse_json_object(response.choices[0].message.content or "{}"),
-                                    len(asked), new_type)
+                                    len(asked), new_type, _answered_by(response, disambig_model))
+        heard = answered
     except engine_errors.EngineError:
         raise  # G74(a): an engine failure is never a model's uncertainty
     except Exception as e:
         logger.debug(f"Disambiguation judge failed for {new_name} against {len(asked)} pages: {e}")
-        answered = ["unsure"] * len(asked)
+        answered, heard = ["unsure"] * len(asked), ["failed"] * len(asked)
+    await judge_log.note_pairs(
+        f"{new_name}\n{(new_description or '')[:1500]}",
+        [(i, f"{entries[i]['name']}\n{strip_claims_block(entries[i]['body'] or '')[:2000]}", word)
+         for i, word in zip(asked, heard)])
     for i, decision in zip(asked, answered):
         decisions[i] = decision
-    return [str(d) for d in decisions]
+    return [d if isinstance(d, str) else str(d) for d in decisions]   # a Verdict keeps its why (`str()` would drop it)
 
 
 #: More pages than this answering to one name or nickname ("babe", "bro", initials) make it common, not a lead
@@ -3739,13 +4756,15 @@ async def _judge_candidates(
                 new_name, new_type, new_description, entries, settings,
                 new_connections=connections if any(c.get("alias") for c in chunk) else "")
 
-        if gate is None:
-            decisions = await ask()
-        else:
-            async with gate:
-                if stop is not None and stop():  # stopped while waiting for a slot
-                    break
+        with judge_log.sides(getattr(settings, "memory_path", None), sanitize_id(new_name),
+                             [c["id"] for c in chunk]):
+            if gate is None:
                 decisions = await ask()
+            else:
+                async with gate:
+                    if stop is not None and stop():  # stopped while waiting for a slot
+                        break
+                    decisions = await ask()
         for candidate, decision in zip(chunk, decisions):
             cache[(new_name_lower, candidate["id"])] = decision
             judged.append((candidate, decision))
@@ -3755,13 +4774,25 @@ async def _judge_candidates(
     return judged
 
 
+def _why_of(decision: str) -> dict:
+    """``{"why", "by"}`` of a judge's :class:`Verdict`, or nothing (a cached plain word, a rule's join)."""
+    why, by = getattr(decision, "why", ""), getattr(decision, "by", "")
+    return {"why": why, "by": by} if why and by else {}
+
+
+def join_why(change: dict, match: dict, name: str) -> None:
+    """G118: the page ``change`` writes was joined to ``name`` on the judge's ``same``: keep its why for the writer."""
+    if match.get("why"):
+        decision_why.add_join(change, match["why"], by=match.get("by"), ref=name)
+
+
 def _pick_match(new_name: str, judged: list[tuple[dict, str]]) -> dict | None:
     """The first ``same`` in judging order, else the first ``unsure``, else ``None``."""
     unsure_candidate: dict | None = None
     for candidate, decision in judged:
         if decision == "same":
             logger.info(f"LLM disambiguation merged '{new_name}' -> '{_candidate_display_name(candidate)}'")
-            return {"decision": "same", "candidate": candidate}
+            return {"decision": "same", "candidate": candidate, **_why_of(decision)}
         if decision == "unsure" and unsure_candidate is None:
             unsure_candidate = candidate
     if unsure_candidate is not None:

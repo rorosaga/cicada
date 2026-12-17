@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from api import config, main
 from api.services import bank_index, channel_registry, entity_extractor, evidence, folder_source as fs
-from api.services import markdown_parser, meeting_transcripts as mt, promotion, source_overview
+from api.services import markdown_parser, meeting_speakers, meeting_transcripts as mt, promotion, source_overview
 
 # Made-up meetings only (placeholders, never a real conversation).
 HEX = """# Alpha planning
@@ -324,6 +324,169 @@ def test_sleep_is_told_whose_lines_they_are():
     assert entity_extractor.meeting_note({"source": "claude-code"}) is None
 
 
+# --- Unnamed speakers (ROR-142) --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("label", ["Them", "them", "Speaker 1", "SPEAKER_00", "speaker-2", "Speaker A", "Unknown",
+                                   "Unknown Speaker", "Unidentified Speaker", "Other speaker", "Unnamed", "Guest 3",
+                                   "Participant 2", "Remote", "Spk 1", "Other side", "A", "B", "1", "0",
+                                   "Hablante 1", "Desconocido", "Invitada 2"])
+def test_a_label_a_recorder_gives_someone_it_could_not_name_is_a_placeholder(label):
+    assert mt.is_placeholder(label)
+
+
+@pytest.mark.parametrize("label", ["You", "Me", "Dana Example", "Speakerman", "Guest Speaker Bob", "Theme", "Ab",
+                                   "Speaker 1 Dana", "Remote Team Lead", "Dana (Guest)", ""])
+def test_a_name_is_never_a_placeholder(label):
+    assert not mt.is_placeholder(label)
+
+
+def test_a_numbered_json_speaker_keeps_its_number_even_zero():
+    d = _draft("call.json", '{"segments": [{"speaker": 0, "text": "Hello there."}, {"speaker": 1, "text": "Hi."}]}')
+    assert _markers(d) == ["speaker:0", "speaker:1"]
+
+
+def _meeting(*speakers, attendees=None):
+    m = {"recorder": "hex", "own_labels": ["You"], "speakers": ["You", *speakers]}
+    if attendees:
+        m["attendees"] = attendees
+    return {"meeting": m}
+
+
+def test_them_is_one_placeholder_that_may_be_several_people():
+    note = entity_extractor.meeting_note(_meeting("Them"))
+    assert '"speaker:them" is a placeholder' in note and "never create a page" in note
+    assert "never take it for the person themselves" in note and "someone in the meeting" in note
+    assert "may be several different people" in note
+
+
+def test_the_note_never_offers_the_calendar_as_anyones_words():
+    note = entity_extractor.meeting_note(_meeting("Speaker 1", "Speaker 2", attendees=["Dana Example", "Bob Example"]))
+    assert '"speaker:speaker-1", "speaker:speaker-2" are placeholders' in note
+    assert "Dana Example" not in note and "own work" not in note
+    assert "may be several different people" not in note   # a numbered voice is one person
+
+
+def test_two_labels_on_one_marker_are_said_once():
+    note = entity_extractor.meeting_note(_meeting("Unknown", "Unnamed"))
+    assert note.count('"speaker:unknown"') == 1
+
+
+def test_named_speakers_leave_the_note_as_it_was():
+    named = _meeting("Dana Example")
+    assert entity_extractor.meeting_note(named) == entity_extractor.meeting_note(_meeting())
+    assert "placeholder" not in entity_extractor.meeting_note(named)
+
+
+def test_an_identified_speaker_is_said_with_the_line_that_names_them():
+    found = [meeting_speakers.Named("speaker:speaker-1", "Dana Example", "Dana Example, go ahead")]
+    note = entity_extractor.meeting_note(_meeting("Speaker 1", "Speaker 2"), found)
+    assert 'Lines starting "speaker:speaker-1:" are Dana Example (the transcript says: "Dana Example, go ahead")' in note
+    assert '"speaker:speaker-2" is a placeholder' in note and '"speaker:speaker-1" is a' not in note
+
+
+TRANSCRIPT = ("user: Hi both. Dana, go ahead with the recap.\n"
+              "speaker:speaker-1: Thanks. The pipeline is done.\n"
+              "speaker:speaker-2: I'm Bob Example, I run the lab.\n"
+              "user: Great, thanks Rodrigo here.\n")
+ASKED = [("speaker:speaker-1", False), ("speaker:speaker-2", False), ("speaker:them", True)]
+
+
+def _row(label, name, quote):
+    return {"label": label, "name": name, "quote": quote}
+
+
+def test_an_answer_is_kept_only_when_the_transcript_says_the_name():
+    answer = {"speakers": [_row("speaker:speaker-1", "Dana", "Dana, go ahead with the recap"),
+                           _row("speaker:speaker-2", "Bob Example", "I'm Bob Example, I run the lab.")]}
+    kept = meeting_speakers.keep(answer, ASKED, TRANSCRIPT, owner="Rodrigo Example")
+    assert [(k.marker, k.name) for k in kept] == [("speaker:speaker-1", "Dana"), ("speaker:speaker-2", "Bob Example")]
+
+
+@pytest.mark.parametrize("row", [
+    _row("speaker:speaker-1", "Dana", "Dana, please present"),            # the quote is not in the transcript
+    _row("speaker:speaker-1", "Carol", "Dana, go ahead with the recap"),  # the quote does not say the name
+    _row("speaker:speaker-1", "Rodrigo", "thanks Rodrigo here"),          # never the person themselves
+    _row("speaker:speaker-1", "me", "Great, thanks Rodrigo here"),        # a self-reference is the person
+    _row("speaker:speaker-1", "Speaker 2", "speaker:speaker-2: I'm Bob"),  # never another placeholder
+    _row("speaker:you", "Dana", "Dana, go ahead with the recap"),          # never a label it was not asked about
+])
+def test_an_answer_that_does_not_hold_up_is_dropped(row):
+    assert meeting_speakers.keep({"speakers": [row]}, ASKED, TRANSCRIPT, owner="Rodrigo Example") == []
+
+
+def test_one_voice_with_two_names_stays_unnamed_but_a_track_may_hold_several():
+    two = [_row("speaker:speaker-1", "Dana", "Dana, go ahead with the recap"),
+           _row("speaker:speaker-1", "Bob Example", "I'm Bob Example, I run the lab.")]
+    assert meeting_speakers.keep({"speakers": two}, ASKED, TRANSCRIPT, owner=None) == []
+    track = [{**r, "label": "speaker:them"} for r in two]
+    assert [k.name for k in meeting_speakers.keep({"speakers": track}, ASKED, TRANSCRIPT, owner=None)] == [
+        "Dana", "Bob Example"]
+
+
+def test_garbage_from_the_engine_keeps_nothing():
+    for answer in (None, [], {"speakers": "Dana"}, {"speakers": [None, 3, {"label": "speaker:speaker-1"}]}):
+        assert meeting_speakers.keep(answer, ASKED, TRANSCRIPT, owner=None) == []
+
+
+class _Reply:
+    def __init__(self, text):
+        self.choices = [type("C", (), {"message": type("M", (), {"content": text})()})()]
+
+
+def _engine(monkeypatch, reply=None, error=None):
+    calls = []
+
+    def resolve(settings, **kw):
+        async def call(**kwargs):
+            calls.append(kwargs)
+            if error:
+                raise error
+            return _Reply(reply)
+        return call
+
+    from api.services import providers
+    monkeypatch.setattr(providers, "resolve_llm_fn", resolve)
+    return calls
+
+
+def test_identify_asks_once_and_a_failure_reads_the_meeting_as_labelled(monkeypatch):
+    import asyncio, json
+    from api.config import Settings
+
+    calls = _engine(monkeypatch, json.dumps({"speakers": [_row("speaker:speaker-1", "Dana", "Dana, go ahead")]}))
+    kept = asyncio.run(meeting_speakers.identify("ep_1", TRANSCRIPT, ASKED, Settings(), owner=None,
+                                                 attendees=["Dana Example"]))
+    assert [k.name for k in kept] == ["Dana"] and len(calls) == 1
+    asked = calls[0]["messages"][1]["content"]
+    assert '"speaker:them" (several people)' in asked and "spelling help only" in asked
+    _engine(monkeypatch, error=ValueError("no JSON"))
+    assert asyncio.run(meeting_speakers.identify("ep_1", TRANSCRIPT, ASKED, Settings())) == []
+
+
+def test_stage_1_names_the_speakers_before_it_reads_and_never_asks_without_a_placeholder(monkeypatch):
+    import asyncio, json
+    from api.config import Settings
+
+    calls = _engine(monkeypatch, json.dumps({"speakers": [_row("speaker:speaker-1", "Dana", "Dana, go ahead")]}))
+    notes = []
+
+    async def chunk(ep_id, text, ci, total, settings, **kw):
+        notes.append(kw.get("source_note") or "")
+        return {"entities": [], "relationships": []}
+
+    monkeypatch.setattr(entity_extractor, "_extract_chunk", chunk)
+    ep = {"id": "ep_2026-11-23_001", "content": TRANSCRIPT, "timestamp": "2026-11-23T10:00:00", "origin": "folder",
+          **_meeting("Speaker 1", "Speaker 2")}
+    out = asyncio.run(entity_extractor.extract([ep], Settings()))
+    assert len(calls) == 1 and 'Lines starting "speaker:speaker-1:" are Dana' in notes[0]
+    # Slice 2: the voice left unnamed travels to Stage 5.4c, which asks the person.
+    assert out[0][meeting_speakers.RESULT_KEY] == {"named": ["Dana"], "unnamed": ["speaker:speaker-2"]}
+    calls.clear(); notes.clear()
+    asyncio.run(entity_extractor.extract([{**ep, **_meeting("Dana Example")}], Settings()))
+    assert calls == [] and "placeholder" not in notes[0]
+
+
 # --- The routes ------------------------------------------------------------------------------------------------------
 
 
@@ -514,3 +677,535 @@ def test_a_zone_name_that_is_a_directory_is_no_failed_sync(client):
                json={"files": [{"relpath": f.relpath, "mtime": f.mtime, "sha256": f.sha256, "contentB64": f.content_b64}],
                      "deleted": [], "tzName": "America"})
     assert r.status_code == 200 and r.json()["created"] == 1, r.text
+
+
+# --- G104 slice 3 · T1: one meeting, one episode ----------------------------------------------------------------------
+# A recorder's corrected export lands as a SECOND file with the same stamp ("YYYY-MM-DD HHMM"); the newest copy is the
+# meeting, every older copy is only remembered (made-up names and words throughout).
+
+NAME_A = "2026-11-03 1601 Alpha planning.md"
+NAME_B = "2026-11-03 1601 Alpha planning (corrected).md"
+TEXT_A = HEX
+TEXT_B = HEX.replace("They agreed to ship the alpha-project beta next week.", "They agreed to ship the alpha-project beta in May.")
+T0 = 1_762_200_000.0
+
+
+def _meeting_folder(bank):
+    return fs.register(bank, label="Hex Meetings", path="/m", device="mac-1", kind="meetings", recorder="hex")
+
+
+def _sync(bank, folder, files=(), deleted=()):
+    return fs.sync(bank, folder, list(files), list(deleted), tz_name="Europe/Madrid")
+
+
+def _live(bank):
+    """Every meeting episode in the bank: ``[parsed episode]``, by id."""
+    bank_index.invalidate()
+    return sorted((markdown_parser.parse(p) for p in (bank / "episodes").glob("ep_*.md")),
+                  key=lambda e: e.frontmatter["id"])
+
+
+def _held(ep):
+    return ep.frontmatter["relpath"]
+
+
+def _replaced(ep):
+    return [(r["relpath"], r["content_sha"]) for r in ep.frontmatter.get("replaced_files") or []]
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_a_newer_copy_of_the_same_stamp_revises_the_episode_in_place(bank):
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0)])
+    (first,) = _live(bank)
+    out = _sync(bank, folder, [_file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    assert (out["created"], out["updated"], out["tombstoned"]) == (0, 1, 0)
+    (ep,) = _live(bank)
+    fm = ep.frontmatter
+    assert fm["id"] == first.frontmatter["id"] and fm["processed"] is False
+    assert "beta in May." in ep.body and "beta next week." not in ep.body
+    assert fm["source_id"] == mt.source_id(folder["id"], NAME_B) and _held(ep) == NAME_B
+    assert fm["content_sha"] == _sha(TEXT_B) and fm["revised"]["count"] == 1
+    assert fm["previous_source_ids"] == [mt.source_id(folder["id"], NAME_A)]
+    assert _replaced(ep) == [(NAME_A, _sha(TEXT_A))] and "source_deleted_at" not in fm
+    assert fs.live_file_count(bank, folder["id"]) == 1
+
+
+def test_a_meeting_whose_file_was_replaced_counts_as_one_conversation_for_promotion(bank):
+    """G104 slice 3 (T4): the 2+ rule counts conversations, and a corrected copy of one meeting is that meeting."""
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0)])
+    (first,) = _live(bank)
+    _sync(bank, folder, [_file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    eps = _live(bank)
+    assert [e.frontmatter["id"] for e in eps] == [first.frontmatter["id"]]
+    # Everything a page made from this meeting could cite — the id before the correction and the one after.
+    cited = [first.frontmatter["id"], *(e.frontmatter["id"] for e in eps)]
+    assert promotion.conversation_keys(cited, bank) == {first.frontmatter["id"]}
+    assert len(promotion.conversation_keys(cited, bank)) < 2     # never the "2+ conversations" rung on its own
+
+
+def test_an_older_copy_changes_no_word_and_is_only_remembered(bank):
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    before = _live(bank)[0]
+    out = _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0)])
+    assert (out["created"], out["updated"], out["files_unchanged"]) == (0, 0, 1)
+    (ep,) = _live(bank)
+    assert ep.body == before.body and "revised" not in ep.frontmatter and _held(ep) == NAME_B
+    assert _replaced(ep) == [(NAME_A, _sha(TEXT_A))]
+    # Posted again: nothing moves, nothing is drafted.
+    again = _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0)])
+    assert again["files_unchanged"] == 1 and again["updated"] == again["created"] == 0
+
+
+@pytest.mark.parametrize("order", ["together", "old-first", "new-first", "reversed-together"])
+def test_a_rescan_after_manifest_loss_leaves_one_episode_with_the_newer_copy(bank, order):
+    folder = _meeting_folder(bank)
+    a, b = _file(NAME_A, TEXT_A, mtime=T0), _file(NAME_B, TEXT_B, mtime=T0 + 60)
+    batches = {"together": [[a, b]], "reversed-together": [[b, a]], "old-first": [[a], [b]], "new-first": [[b], [a]]}
+    for batch in batches[order]:
+        _sync(bank, folder, batch)
+    (ep,) = _live(bank)
+    assert _held(ep) == NAME_B and "in May." in ep.body and _replaced(ep) == [(NAME_A, _sha(TEXT_A))]
+    # Whichever order it arrived in, the same files again change nothing.
+    for batch in batches[order]:
+        out = _sync(bank, folder, batch)
+        assert out["created"] == out["updated"] == 0
+    assert len(_live(bank)) == 1
+    if order in ("together", "reversed-together", "new-first"):
+        assert "revised" not in _live(bank)[0].frontmatter, "the correction was never read as a second revision"
+
+
+def test_the_old_copy_posted_later_never_turns_the_correction_back_unless_its_bytes_changed(bank):
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0), _file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    # A sync tool touched the old file: same bytes, a newer time. It does not win.
+    out = _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0 + 600)])
+    assert out["updated"] == 0
+    (ep,) = _live(bank)
+    assert _held(ep) == NAME_B and "in May." in ep.body
+    # The person edited the old file: its bytes changed and it is the newest, so it wins by the same rule.
+    edited = TEXT_A.replace("beta is ready.", "beta is ready today.")
+    assert _sync(bank, folder, [_file(NAME_A, edited, mtime=T0 + 700)])["updated"] == 1
+    (ep,) = _live(bank)
+    assert _held(ep) == NAME_A and "ready today." in ep.body
+    assert _replaced(ep) == [(NAME_B, _sha(TEXT_B))] and ep.frontmatter["revised"]["count"] == 1
+
+
+@pytest.mark.parametrize("first, second", [(NAME_A, NAME_B), (NAME_B, NAME_A)])
+def test_equal_times_are_decided_by_the_greater_path_in_either_order(bank, first, second):
+    folder = _meeting_folder(bank)
+    text = {NAME_A: TEXT_A, NAME_B: TEXT_B}
+    for name in (first, second):
+        _sync(bank, folder, [_file(name, text[name], mtime=T0)])
+    (ep,) = _live(bank)
+    winner = max(NAME_A, NAME_B)
+    assert _held(ep) == winner and _replaced(ep) == [(loser, _sha(text[loser]))
+                                                     for loser in (NAME_A, NAME_B) if loser != winner]
+
+
+def test_a_stamp_with_no_time_never_joins_and_a_notes_folder_is_unchanged(bank):
+    folder = _meeting_folder(bank)
+    plain_a, plain_b = "Alice: we should pick a date.\nBob: Friday works.\nAlice: Friday then.\n", PLAIN.replace("Friday then", "Monday then")
+    _sync(bank, folder, [_file("2026-11-03 notes.md", plain_a), _file("2026-11-03 other.md", plain_b, mtime=T0 + 60)])
+    assert len(_live(bank)) == 2
+    notes = fs.register(bank, label="alpha-project", path="/n", device="mac-1")
+    out = fs.sync(bank, notes, [_file("2026-11-03 1601 a.md", "first words"),
+                                _file("2026-11-03 1601 b.md", "second words", mtime=T0 + 60)], [])
+    assert out["created"] == 2 and all("replaced_files" not in e.frontmatter for e in _live(bank))
+
+
+def test_a_file_that_is_no_transcript_never_replaces_a_meeting(bank):
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0)])
+    out = _sync(bank, folder, [_file("2026-11-03 1601 manifest.json", '{"a": 1}', mtime=T0 + 60)])
+    assert out["errors"] == [{"relpath": "2026-11-03 1601 manifest.json", "reason": "not a meeting transcript"}]
+    (ep,) = _live(bank)
+    assert _held(ep) == NAME_A and "replaced_files" not in ep.frontmatter
+
+
+def test_deleting_the_held_copy_keeps_the_words_and_asks_for_the_next_newest_once(bank):
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0), _file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    out = _sync(bank, folder, [], [NAME_B])
+    assert out["tombstoned"] == 0 and out["resend"] == [NAME_A] and out["files_deleted"] == 1
+    (ep,) = _live(bank)
+    assert "in May." in ep.body and "source_deleted_at" not in ep.frontmatter and ep.frontmatter["held_gone_at"]
+    # Until it is posted every real sync keeps asking, so a lost answer is still answered later.
+    assert _sync(bank, folder, [])["resend"] == [NAME_A]
+    # The post of that path wins whatever its mtime and clears the marker: a revision back to its words.
+    out = _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0)])
+    assert out["resend"] == [] and out["updated"] == 1 and out["tombstoned"] == 0
+    (ep,) = _live(bank)
+    assert _held(ep) == NAME_A and "beta next week." in ep.body and "held_gone_at" not in ep.frontmatter
+    assert ep.frontmatter["revised"]["count"] == 1 and "replaced_files" not in ep.frontmatter
+
+
+def test_resend_names_one_path_per_meeting_the_newest_remaining(bank):
+    folder = _meeting_folder(bank)
+    name_c = "2026-11-03 1601 Alpha planning (draft).md"
+    text_c = TEXT_A.replace("next week.", "in June.")
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0), _file(name_c, text_c, mtime=T0 + 30),
+                         _file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    assert len(_live(bank)) == 1 and len(_replaced(_live(bank)[0])) == 2
+    assert _sync(bank, folder, [], [NAME_B])["resend"] == [name_c]
+
+
+def test_deleting_every_copy_tombstones_as_before_and_a_replaced_copy_alone_only_drops(bank):
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0), _file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    # A copy it replaced is deleted: dropped from the record, nothing else moves.
+    before = _live(bank)[0]
+    out = _sync(bank, folder, [], [NAME_A])
+    assert (out["tombstoned"], out["updated"], out["resend"]) == (0, 0, [])
+    (ep,) = _live(bank)
+    assert "replaced_files" not in ep.frontmatter and ep.body == before.body and _held(ep) == NAME_B
+    assert "held_gone_at" not in ep.frontmatter and "source_deleted_at" not in ep.frontmatter
+    # Every copy gone, one pass at a time...
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0)], [])
+    _sync(bank, folder, [], [NAME_B])
+    assert _live(bank)[0].frontmatter["held_gone_at"]
+    out = _sync(bank, folder, [], [NAME_A])
+    assert out["tombstoned"] == 1 and out["resend"] == []
+    assert _live(bank)[0].frontmatter["source_deleted_at"] and "in May." in _live(bank)[0].body
+    # ... or in one.
+    other = _meeting_folder(bank)
+    two = "2026-11-04 0900 Beta sync.md"
+    _sync(bank, other, [_file(two, TEXT_A.replace("2026-11-03", "2026-11-04"), mtime=T0)])
+    assert _sync(bank, other, [], [two])["tombstoned"] == 1
+
+
+def test_both_copies_deleted_in_one_pass_tombstone(bank):
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0), _file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    out = _sync(bank, folder, [], [NAME_A, NAME_B])
+    assert out["tombstoned"] == 1 and out["resend"] == []
+
+
+def test_the_rename_path_stays_first_and_a_replacement_takes_a_deleted_copys_episode(bank):
+    folder = _meeting_folder(bank)
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0)])
+    (first,) = _live(bank)
+    # Deleted and posted again under a new name with the same bytes: a rename, no replaced copy.
+    out = _sync(bank, folder, [_file(NAME_B, TEXT_A, mtime=T0 + 60)], [NAME_A])
+    assert (out["renamed"], out["created"], out["tombstoned"]) == (1, 0, 0)
+    (ep,) = _live(bank)
+    assert ep.frontmatter["id"] == first.frontmatter["id"] and _held(ep) == NAME_B
+    assert "replaced_files" not in ep.frontmatter and "revised" not in ep.frontmatter
+    # A deleted and C (the same stamp, other bytes) posted in one pass: C takes A's episode, A is not tombstoned
+    # and is not recorded as a copy to ask for (it is gone).
+    name_c = "2026-11-03 1601 Alpha planning (final).md"
+    out = _sync(bank, folder, [_file(name_c, TEXT_B, mtime=T0 + 120)], [NAME_B])
+    assert (out["created"], out["updated"], out["tombstoned"], out["resend"]) == (0, 1, 0, [])
+    (ep,) = _live(bank)
+    assert ep.frontmatter["id"] == first.frontmatter["id"] and _held(ep) == name_c
+    assert "source_deleted_at" not in ep.frontmatter and "replaced_files" not in ep.frontmatter
+    assert mt.source_id(folder["id"], NAME_B) in ep.frontmatter["previous_source_ids"]
+
+
+def test_two_episodes_made_before_the_rule_keep_their_own_files(bank):
+    folder = _meeting_folder(bank)
+    other = "2026-11-03 1602 Alpha planning.md"
+    _sync(bank, folder, [_file(NAME_A, TEXT_A, mtime=T0), _file(other, TEXT_B, mtime=T0 + 5)])
+    a, b = _live(bank)
+    # The bug's leftover: a second live episode that carries the first one's stamp.
+    twin = b.frontmatter | {"relpath": NAME_B, "source_id": mt.source_id(folder["id"], NAME_B)}
+    markdown_parser.write(bank / "episodes" / f"{b.frontmatter['id']}.md", twin, b.body)
+    assert len(_live(bank)) == 2
+    out = _sync(bank, folder, [_file(NAME_A, TEXT_A.replace("beta is ready.", "beta is late."), mtime=T0 + 600)])
+    assert out["updated"] == 1 and out["created"] == 0 and len(_live(bank)) == 2   # no guess which copy it belongs to
+
+
+def test_the_route_carries_resend(client):
+    c, bank = client
+    fid = c.post("/sources/folders", json={"label": "Hex Meetings", "path": "/Users/example/Documents/Hex Meetings",
+                                           "kind": "meetings", "recorder": "hex"}).json()["id"]
+
+    def post(files, deleted=()):
+        body = {"files": [{"relpath": f.relpath, "mtime": f.mtime, "sha256": f.sha256, "contentB64": f.content_b64}
+                          for f in files], "deleted": list(deleted), "tzName": "Europe/Madrid"}
+        return c.post(f"/sources/folders/{fid}/sync", json=body).json()
+
+    post([_file(NAME_A, TEXT_A, mtime=T0), _file(NAME_B, TEXT_B, mtime=T0 + 60)])
+    assert post([], [NAME_B])["resend"] == [NAME_A]
+    assert post([_file(NAME_A, TEXT_A, mtime=T0)])["resend"] == []
+
+
+# --- A tool's note under the heading, and the reader's names (ROR-142 follow-up) ---------------------------------------
+
+# A Hex export after a local tool split the remote voices: a comment marker and an italic note under the heading, then
+# `Them` turns relabelled `Speaker N`. Placeholders only — never a real meeting.
+HEX_SPLIT = """# Alpha planning
+
+- **Date:** Tuesday, November 3, 2026, 4:01 PM
+- **Duration:** 16:53
+- **App:** Video Call
+- **Attendees:** Bob Example, Carol Example
+
+<!-- hex:notes -->
+## Summary
+
+They agreed to ship the alpha-project beta next week.
+
+_Written on this Mac by a recorder model; check it against the transcript._
+<!-- /hex:notes -->
+
+## Transcript
+
+<!-- split-tool -->
+_Remote speakers split on this Mac with Example-Diarizer 2 (2 voices). Rename with `split-tool name 123 "1=Name"`._
+
+**Speaker 1** · 00:00
+Hello, shall we start?
+
+**You** · 00:03
+Yes, go ahead.
+
+**Speaker 2** · 00:09
+The beta is ready.
+
+**Them** · 00:20
+Sounds good to me.
+"""
+HEX_SPLIT_NAME = "2026-11-03 1601 Alpha planning.md"
+
+
+def test_a_comment_and_a_tools_italic_note_are_never_a_turn_and_never_anyones_words():
+    d = _draft(HEX_SPLIT_NAME, HEX_SPLIT)
+    assert _markers(d) == ["assistant", "speaker:speaker-1", "user", "speaker:speaker-2", "speaker:them"]
+    assert not any("split on this Mac" in t.text or "split-tool" in t.text for t in d.turns)
+    meeting = d.extra["meeting"]
+    assert meeting["voices_split_by"] == "Example-Diarizer 2" and meeting["voices"] == 2
+    assert meeting["notes"] == ["Remote speakers split on this Mac with Example-Diarizer 2 (2 voices)."]
+    assert "split-tool" not in " ".join(meeting["notes"])   # the command it offers is never kept
+    assert meeting["speakers"] == ["Speaker 1", "You", "Speaker 2", "Them"]
+    assert meeting["app"] == "Video Call" and meeting["attendees"] == ["Bob Example", "Carol Example"]
+
+
+def test_a_comment_line_is_never_a_turn_even_with_no_summary_and_no_note():
+    text = HEX.split("<!-- hex:notes -->")[0] + "## Transcript" + HEX.split("## Transcript")[1]
+    text = text.replace("## Transcript\n", "## Transcript\n\n<!-- some-tool -->\n")
+    d = _draft(HEX_NAME, text)
+    assert not any("some-tool" in t.text for t in d.turns)
+    assert "voices_split_by" not in d.extra["meeting"] and "notes" not in d.extra["meeting"]
+    plain = _draft("note.md", "<!-- marker -->\n\nJust some words about the call.")
+    assert [t.text for t in plain.turns] == ["Just some words about the call."]
+
+
+def test_an_export_without_a_summary_keeps_the_note_as_metadata_too():
+    text = HEX_SPLIT.split("<!-- hex:notes -->")[0] + "## Transcript" + HEX_SPLIT.split("## Transcript")[1]
+    d = _draft(HEX_SPLIT_NAME, text)
+    assert _markers(d)[0] == "speaker:speaker-1" and d.extra["meeting"]["voices"] == 2
+
+
+def test_a_note_in_the_middle_of_a_turn_is_that_speakers_words():
+    text = HEX_SPLIT.replace("The beta is ready.", "The beta is ready.\n_really_ ready.")
+    d = _draft(HEX_SPLIT_NAME, text)
+    assert "really" in next(t.text for t in d.turns if t.speaker == "speaker:speaker-2")
+
+
+@pytest.mark.parametrize("label,expected", [
+    ("Speaker 1", ("Speaker 1", "numbered")), ("SPEAKER_02", ("Speaker 2", "numbered")),
+    ("Guest 3", ("Guest 3", "numbered")), ("Speaker A", ("Speaker A", "numbered")),
+    ("Them", (None, "group")), ("Others", (None, "group")),
+    ("Unknown Speaker", (None, "unknown")), ("Alice Example", ("Alice Example", "named")),
+])
+def test_a_speakers_label_is_said_in_words_in_one_place(label, expected):
+    record = {"speakers": ["You", label]}
+    assert mt.speaker_display(mt.marker(label), record) == expected
+
+
+def test_a_marker_with_no_listed_label_is_read_back_as_words_and_unknown_says_so():
+    assert mt.speaker_display("speaker:speaker-2", None) == ("Speaker 2", "numbered")
+    assert mt.speaker_display("speaker:carol-example", {}) == ("Carol Example", "named")
+    assert mt.speaker_display("speaker:unknown", {"speakers": []}) == (None, "unknown")
+    assert mt.speaker_display("user", {}) == (None, "unknown")
+
+
+def test_a_name_the_person_gave_wins_over_the_placeholder():
+    d = mt.draft_for_file(FOLDER, HEX_SPLIT_NAME, HEX_SPLIT, mtime_iso="2026-11-03T18:00:00Z", sha="x",
+                          tz_name="Europe/Madrid", speaker_names={"Speaker 1": "Bob Example"})
+    meeting = d.extra["meeting"]
+    assert meeting["named_by_person"] == {"Speaker 1": "Bob Example"}
+    assert mt.speaker_display("speaker:bob-example", meeting) == ("Bob Example", "named")
+
+
+def test_the_summary_is_found_by_its_heading_and_the_facts_travel(bank):
+    d = _draft(HEX_SPLIT_NAME, HEX_SPLIT)
+    assert mt.is_summary_turn(d.turns[0].text) and not mt.is_summary_turn(d.turns[1].text)
+    assert not mt.is_summary_turn("Summary of the plan: we ship.")
+    fm = {"folder_kind": "meetings", "meeting": d.extra["meeting"]}
+    wire = mt.meeting_wire(fm, summary_turn=0)
+    assert wire == {"recorder": "hex", "summary_turn": 0, "duration_s": 1013, "app": "Video Call", "attendees": 2,
+                    "summary_writer": "Written on this Mac by a recorder model; check it against the transcript.",
+                    "voices_split_by": "Example-Diarizer 2", "voices": 2}
+    assert mt.meeting_wire({"title": "x"}, summary_turn=None) is None
+
+
+def test_the_reader_serves_names_the_summary_and_the_facts(bank, monkeypatch):
+    from api.services import provenance
+
+    folder = fs.register(bank, label="Hex Meetings", path="/m", device="mac-1", kind="meetings", recorder="hex")
+    fs.sync(bank, folder, [_file(HEX_SPLIT_NAME, HEX_SPLIT)], [], tz_name="Europe/Madrid")
+    ep_id = next(p.stem for p in (bank / "episodes").glob("ep_*.md"))
+    doc = provenance.episode_document(bank, ep_id)
+    speakers = [(t.role, t.speaker, t.speaker_kind) for t in doc.turns]
+    assert speakers == [("assistant", None, None), ("speaker", "Speaker 1", "numbered"), ("user", "user", None),
+                        ("speaker", "Speaker 2", "numbered"), ("speaker", None, "group")]
+    assert doc.meeting.summary_turn == doc.turns[0].index == 1 and doc.meeting.attendees == 2 and doc.meeting.voices == 2
+    assert doc.meeting.voices_split_by == "Example-Diarizer 2" and doc.meeting.duration_s == 1013
+
+
+# --- A source deleted before anything read it (ruling 75, follow-up) ---------------------------------------------------
+
+
+def _one(bank, name, text):
+    folder = fs.register(bank, label="Hex Meetings", path="/m", device="mac-1", kind="meetings", recorder="hex")
+    fs.sync(bank, folder, [_file(name, text)], [], tz_name="Europe/Madrid")
+    return folder, mt.source_id(folder["id"], name)
+
+
+def _waiting(bank):
+    from api.services import sleep_progress
+    bank_index.invalidate()
+    return set(sleep_progress.unprocessed_ids(bank))
+
+
+def test_a_meeting_deleted_before_sleep_read_it_leaves_the_queue_and_stays_marked(bank):
+    from api.services import agentic_write
+
+    folder, sid = _one(bank, HEX_NAME, HEX)
+    ep_id = _paths(bank)[sid].stem
+    assert ep_id in _waiting(bank)
+    assert fs.sync(bank, folder, [], [HEX_NAME])["tombstoned"] == 1
+    fm = _episodes(bank)[sid].frontmatter
+    assert fm["source_deleted_at"] and fm["processed"] is True and fm["processed_by"] == "source-deleted"
+    assert ep_id not in _waiting(bank)                       # the Sleep page's rows and its count
+    assert agentic_write.list_unprocessed_episodes(bank) == []   # and what Stage 1 would read
+    assert _paths(bank)[sid].exists() and "Hi Bob" in _episodes(bank)[sid].body   # kept, never deleted
+
+
+def test_the_file_posted_again_requeues_it_with_the_same_bytes_or_new_ones(bank):
+    folder, sid = _one(bank, HEX_NAME, HEX)
+    ep_id = _paths(bank)[sid].stem
+    fs.sync(bank, folder, [], [HEX_NAME])
+    assert ep_id not in _waiting(bank)
+    fs.sync(bank, folder, [_file(HEX_NAME, HEX)], [], tz_name="Europe/Madrid")
+    fm = _episodes(bank)[sid].frontmatter
+    assert ep_id in _waiting(bank) and fm["processed"] is False and "source_deleted_at" not in fm
+    assert "processed_by" not in fm
+    # Deleted again, then posted with edited words: queued as an edit.
+    fs.sync(bank, folder, [], [HEX_NAME])
+    fs.sync(bank, folder, [_file(HEX_NAME, HEX.replace("next week", "on Friday"))], [], tz_name="Europe/Madrid")
+    fm = _episodes(bank)[sid].frontmatter
+    assert ep_id in _waiting(bank) and "source_deleted_at" not in fm and fm["processed"] is False
+
+
+def test_a_meeting_deleted_after_sleep_consolidated_it_is_unchanged(bank):
+    folder, sid = _one(bank, HEX_NAME, HEX)
+    path = _paths(bank)[sid]
+    read = markdown_parser.parse(path)
+    markdown_parser.write(path, {**read.frontmatter, "processed": True, "processed_by": "sleep"}, read.body)
+    fs.sync(bank, folder, [], [HEX_NAME])
+    fm = _episodes(bank)[sid].frontmatter
+    assert fm["source_deleted_at"] and fm["processed_by"] == "sleep"
+
+
+def test_an_edit_sleep_never_read_deleted_keeps_its_revision_for_the_revision_rule(bank):
+    """Consolidated once, edited since (queued as a revision), then the file is deleted: it taught Sleep something, so the
+    deletion does not erase its place in the queue (ruling 75 governs it)."""
+    folder, sid = _one(bank, HEX_NAME, HEX)
+    path = _paths(bank)[sid]
+    read = markdown_parser.parse(path)
+    markdown_parser.write(path, {**read.frontmatter, "processed": True, "processed_by": "sleep"}, read.body)
+    fs.sync(bank, folder, [_file(HEX_NAME, HEX.replace("next week", "on Friday"))], [], tz_name="Europe/Madrid")
+    fs.sync(bank, folder, [], [HEX_NAME])
+    fm = _episodes(bank)[sid].frontmatter
+    assert fm["source_deleted_at"] and fm["processed"] is False
+
+
+def test_one_tombstoned_before_the_rule_is_settled_by_the_next_sync(bank):
+    folder, sid = _one(bank, HEX_NAME, HEX)
+    path = _paths(bank)[sid]
+    read = markdown_parser.parse(path)
+    markdown_parser.write(path, {**read.frontmatter, "source_deleted_at": "2026-11-03T16:05:00+00:00"}, read.body)
+    assert _paths(bank)[sid].stem in _waiting(bank)       # the old shape: tombstoned and still waiting
+    fs.sync(bank, folder, [], [])
+    fm = _episodes(bank)[sid].frontmatter
+    assert fm["processed"] is True and fm["processed_by"] == "source-deleted" and fm["source_deleted_at"]
+    assert _paths(bank)[sid].stem not in _waiting(bank)
+
+
+def test_the_persons_own_note_deleted_before_sleep_read_it_is_still_read(bank):
+    """Rulings 13/16: only a meeting (or words that are not the person's) leaves the queue with its source."""
+    folder = fs.register(bank, label="alpha-project", path="/a", device="mac-1")
+    fs.sync(bank, folder, [_file("mine.md", "Some notes about the alpha-project plan.")], [])
+    fs.sync(bank, folder, [], ["mine.md"])
+    own = next(iter(_episodes(bank).values())).frontmatter
+    assert own["source_deleted_at"] and own["processed"] is False and "processed_by" not in own
+    assert _paths(bank) and next(iter(_paths(bank).values())).stem in _waiting(bank)
+
+
+def test_live_progress_counts_a_recorders_meeting_under_the_recorder_and_claims_keep_the_stamped_origin(bank):
+    from api.services import sleep_cycle
+
+    _one(bank, HEX_NAME, HEX)
+    [ep] = sleep_cycle._get_unprocessed_episodes(bank)
+    assert ep["origin"] == "folder"          # what an extracted claim records
+    assert ep["queue_origin"] == "hex"       # what the Sleep page's tick and seed count (`queue_origin`)
+
+
+def test_the_reader_etag_moves_with_the_meeting_shape():
+    import inspect
+
+    from api.routers import episodes
+
+    assert "|meeting1|" in inspect.getsource(episodes)
+
+
+def test_a_rule_change_never_brings_a_deleted_unread_file_back(bank):
+    from api.services import episode_staging
+
+    folder, sid = _one(bank, HEX_NAME, HEX)
+    fs.sync(bank, folder, [], [HEX_NAME])
+    assert episode_staging.reattribute(_paths(bank)[sid], extra={}, queue_for_sleep=True) is False
+    assert _episodes(bank)[sid].frontmatter["processed"] is True
+
+
+# --- The recorder's icon on the Sleep page and Sources ---------------------------------------------------------------------
+
+
+def test_a_recorders_meetings_group_under_the_recorder_and_other_folders_stay_folders(bank):
+    from api.services import sleep_cycle, sleep_progress
+
+    hex_folder, hex_sid = _one(bank, HEX_NAME, HEX)
+    notes = fs.register(bank, label="alpha-project", path="/a", device="mac-1")
+    fs.sync(bank, notes, [_file("notes.md", "Some notes about the alpha-project plan.")], [])
+    plain = fs.register(bank, label="Calls", path="/c", device="mac-1", kind="meetings")
+    fs.sync(bank, plain, [_file("call.srt", SRT)], [])
+    by_source = {fm.frontmatter["source_id"]: fm.frontmatter for fm in _episodes(bank).values()}
+    assert sleep_cycle.queue_origin(by_source[hex_sid]) == "hex"
+    assert sleep_cycle.queue_origin(by_source[next(s for s in by_source if "call.srt" in s)]) == "folder"
+    assert sleep_cycle.queue_origin(by_source[next(s for s in by_source if "notes.md" in s)]) == "folder"
+    bank_index.invalidate()
+    waiting = sleep_progress.unprocessed_ids(bank)
+    assert sorted(waiting.values()) == ["folder", "folder", "hex"]   # the count and the rows read the same function
+
+
+def test_a_recorders_folder_card_on_sources_carries_the_recorders_mark(bank):
+    from api.services import sync_state
+
+    hex_folder = fs.register(bank, label="Hex Meetings", path="/m", device="mac-1", kind="meetings", recorder="hex")
+    plain = fs.register(bank, label="Calls", path="/c", device="mac-1", kind="meetings")
+    for folder, name, text in ((hex_folder, HEX_NAME, HEX), (plain, "call.srt", SRT)):
+        fs.sync(bank, folder, [_file(name, text)], [], tz_name="Europe/Madrid")
+        sync_state.record_sync(bank, fs.channel_for(folder), count=1)
+    channels = channel_registry.build_channels(bank, telegram_enabled=False)
+    bank_index.invalidate()
+    cards = {o["id"]: o for o in source_overview.build_overview(bank, channels=channels)}
+    assert cards[f"meetings:{hex_folder['id']}"]["mark"] == "hex"
+    assert cards[f"meetings:{plain['id']}"]["mark"] == "folder"

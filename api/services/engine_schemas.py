@@ -17,7 +17,7 @@ Two dialects:
   included (G118: a declared,
   typed field degrades fewer relationships to ``reasoning``), and
   ``additionalProperties`` stays true so a key the prompt adds later survives
-  (the field-stripping fear recorded beside ``agent_engine.SCHEMA_BY_STAGE``).
+  (the field-stripping fear recorded beside ``agent_engine.SCHEMA_BY_SHAPE``).
   No ``maxLength``: an over-long quote would cost a schema retry, and the
   G118 locator already copes with length.
 * ``strict=True`` — OpenAI structured outputs via ``codex exec
@@ -28,9 +28,49 @@ Two dialects:
 """
 from __future__ import annotations
 
-from api.models.schemas import AGENT_PRODUCIBLE_DECAY_CLASSES, PRODUCIBLE_ENTITY_TYPES
+from api.models.schemas import AGENT_PRODUCIBLE_DECAY_CLASSES, PRODUCIBLE_ENTITY_TYPES, DecayClass
 
 DRAFT_07 = "http://json-schema.org/draft-07/schema#"
+
+#: The answer shapes a plan engine can be TOLD (2026-11-24). A call states the one its caller parses
+#: (``resolve_llm_fn(..., shape=...)``); a call that names none is only told to answer JSON. The label a call carries
+#: (``stage``) never picks one: it picks the model tier, the plan guard and the metering, and a second judge reusing the
+#: first one's label for its tier was forced into the first one's answer (the same-name judge on a plan: its
+#: ``people`` / ``verdict`` answers came back as ``{"decision": "same", "reason": "<the real answer as a string>"}``).
+#: ``pair``: Stage 2's one-pair ``decision`` / batch ``decisions`` (:func:`disambiguation_schema`). ``extraction`` and
+#: ``quick_read``: Stage 1's, and the quick read after capture (G207), which the engines treat on their own terms.
+#: ``ask``: Ask's answer (mcp_speed, 2026-12-02), told only to a provider's own API (:data:`API_SCHEMA_BY_SHAPE`).
+SHAPES = ("pair", "extraction", "quick_read", "ask")
+
+#: Ask's answer, closed as a provider's structured output needs (every object ``additionalProperties: false``).
+#: ``used_conversations`` stays optional: an answer that leaves it out cites every conversation it was shown
+#: (``ask_service.answer_query``), as before.
+ASK_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string"},
+        "confidence": {"type": "number"},
+        "used_entities": {"type": "array", "items": {"type": "string"}},
+        "used_conversations": {"type": "array", "items": {"type": "string"}},
+        "gaps": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["answer", "confidence", "used_entities", "gaps"],
+    "additionalProperties": False,
+}
+
+#: The shapes a provider's own API is told as a structured output (``output_config.format``), so its reply always
+#: parses. mcp_speed (2026-12-02): on the owner's key a Sonnet answer to Ask that was not readable JSON was thrown away
+#: and asked again, a 12 s call lost before a 9 s one (the log shows the same loss ten times since October). Only a
+#: schema written to the API's limits is listed; the plan engines' tables are their own (``agent_engine``,
+#: ``codex_engine``).
+API_SCHEMA_BY_SHAPE: dict[str, dict] = {"ask": ASK_SCHEMA}
+
+
+def check_shape(shape: str | None) -> str | None:
+    """``shape`` as a call may state it: one of :data:`SHAPES` or nothing. Anything else is a bug at the call site."""
+    if shape is not None and shape not in SHAPES:
+        raise ValueError(f"unknown answer shape {shape!r}: one of {', '.join(SHAPES)}")
+    return shape
 
 
 def entity_types() -> list[str]:
@@ -58,6 +98,11 @@ def extraction_schema(*, strict: bool) -> dict:
     decay = ({"type": ["string", "null"], "enum": [*decay_classes(), None]} if strict
              else {"type": "string", "enum": decay_classes()})
     quote = {"type": ["string", "null"]} if strict else {"type": "string"}
+    # ROR-129: a fact's own class, any of the four, on every fact (the page rail "never evergreen" stays for
+    # `decay_class` above).
+    fact_classes = [c.value for c in DecayClass]
+    fact_class = ({"type": ["string", "null"], "enum": [*fact_classes, None]} if strict
+                  else {"type": "string", "enum": fact_classes})
     website = {"type": ["string", "null"]} if strict else {"type": "string"}   # G61 S3-b: company/tool/project only
     # Ruling 42 (`application_page`): an event or program the person acted on; checked against the conversation.
     application = _object({"status": text, "by": text}, ["status"], strict=strict)
@@ -80,12 +125,12 @@ def extraction_schema(*, strict: bool) -> dict:
         "ask_person": website,   # optional text, nullable when strict
     }, ["name", "type"], strict=strict)
     relationship = _object(
-        {"source": text, "target": text, "label": text, "evidence_quote": quote},
-        ["source", "target", "label"], strict=strict,
+        {"source": text, "target": text, "label": text, "evidence_quote": quote, "fact_class": fact_class},
+        ["source", "target", "label", "fact_class"], strict=strict,
     )
     value = _object(
-        {"entity": text, "attribute": text, "value": text, "evidence_quote": quote},
-        ["entity", "attribute", "value"], strict=strict,
+        {"entity": text, "attribute": text, "value": text, "evidence_quote": quote, "fact_class": fact_class},
+        ["entity", "attribute", "value", "fact_class"], strict=strict,
     )
     root = _object({
         "entities": {"type": "array", "items": entity},
@@ -96,7 +141,7 @@ def extraction_schema(*, strict: bool) -> dict:
 
 
 def disambiguation_schema(*, strict: bool) -> dict:
-    """The Codex twin of ``agent_engine.SCHEMA_BY_STAGE["disambiguation"]`` (a literal there): a one-pair
+    """The Codex twin of ``agent_engine.SCHEMA_BY_SHAPE["pair"]`` (a literal there): a one-pair
     ``decision`` or a batch's ``decisions``."""
     from api.services import entity_relations
 

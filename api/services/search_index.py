@@ -59,9 +59,10 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (authorship, bank_index, bank_registry, episode_ids, evidence, fact_sources, history_index,
-                          inbox_questions, markdown_parser, text_fold)
+                          inbox_questions, markdown_parser, text_fold, window_join)
 from api.services.claims import is_event, is_record, parse_claims, strip_claims_block
 from api.services.graph_builder import summarize
+from api.services import sensitive_titles
 
 DB_FILE = "search_index.db"
 # "2": withdrawal records (G140 Q-R5) are no longer indexed as claims. A bump
@@ -81,7 +82,9 @@ DB_FILE = "search_index.db"
 # "9": an agent's saved note's `docs.meta` carries `evidence_kind: agent` (ruling 50, `authorship.of`), so a hit in it
 # is the agent's words, never the person's; the bump rebuilds every index once.
 # "11": `pas.pairs` holds the overlapping pairs of unspaced scripts (G148, `text_fold.unspaced_pairs`); every index rebuilds once.
-SCHEMA_VERSION = "11"
+# "12": a saved link's site key (`docs.meta.site`) is its own host, not its registrable domain (owner 2026-11-23:
+# a page on a subdomain drew its parked parent's icon); every index rebuilds once.
+SCHEMA_VERSION = "14"   # 14: a title shows no value it holds (G235)
 TOKENIZER = "unicode61 remove_diacritics 2"
 # Prefix indexes for 2-, 3- and 4-character prefixes: type-as-you-go queries
 # are mostly that short, and a prefix with no index is a range scan over
@@ -95,6 +98,15 @@ PASSAGE_CHARS = 600
 # found by its name, aliases, tags and first 8,000 characters.
 BODY_CHARS = 8000
 STALENESS_TTL_S = 1.0
+#: Ruling 86 (a), 2026-12-01: set for one prompt's note (`serving_as_is`). A freshness check there never walks the bank
+#: inline (~90 ms of `stat` over 22,000 files on the owner-sized bank, against a 300 ms budget): the index is served as
+#: it is and the background worker catches it up for the next message.
+_AS_IS: contextvars.ContextVar[bool] = contextvars.ContextVar("search_index_as_is", default=False)
+#: Set by a caller that answers before it catches up (the hook's own process, `hook_server`): a stale index served as it
+#: is names its bank here instead of starting the walk beside the answer, and the caller starts it once it has replied
+#: (`catch_up`). The walk holds the interpreter for ~100-150 ms on the owner-sized bank; beside a 300 ms answer it
+#: doubled the answer's time.
+_DEFERRED: contextvars.ContextVar[list | None] = contextvars.ContextVar("search_index_deferred", default=None)
 INLINE_REFRESH_LIMIT = 64
 ROW_BITS = 16
 MAX_ROWS_PER_DOC = (1 << ROW_BITS) - 1
@@ -221,6 +233,13 @@ class _BankState:
     generation: str | None = None
     checked_at: float = float("-inf")
     worker: threading.Thread | None = None
+    #: Speed 2026-12-04: one freshness walk per bank at a time; a caller that finds one running serves the index as
+    #: it is instead of walking the bank beside it.
+    checking: threading.Lock = field(default_factory=threading.Lock)
+    #: The bank watcher's mark (`_watch_mark`) read before the last walk that found the index current, and when that
+    #: walk ran: while the mark holds, nothing in the bank moved and the walk is not repeated.
+    watch_mark: tuple | None = None
+    walked_at: float = float("-inf")
 
 
 _STATES: dict[str, _BankState] = {}
@@ -237,6 +256,13 @@ def reset(memory_path: Path | None = None) -> None:
     from api.services import file_words
 
     file_words.reset(memory_path)
+    # Ruling 86 (a)'s caches: keyed by the index file, so a memory's reset clears them all (tests only).
+    with _ROW_COUNTS_LOCK:
+        _ROW_COUNTS.clear()
+    _UNREAD.clear()
+    from api.services import saved_lookup
+
+    saved_lookup._SAVED_DOCS.clear()
     with _STATES_LOCK:
         if memory_path is None:
             _STATES.clear()
@@ -342,8 +368,25 @@ def _load_stamps(db: Path) -> dict[str, tuple[int, int]] | None:
     return _load_state(db)[0]
 
 
+def rows_at_once(conn: sqlite3.Connection, columns: str, sql: str, params=()) -> list[list]:
+    """``sql``'s rows, its ``columns`` (names ``sql`` gives them), handed over as one value: for a read of thousands of
+    rows whose order does not matter. Numbers and text only (a JSON list carries them).
+
+    ``sqlite3`` gives the interpreter lock up around every row it steps to, so beside a busy thread a loop over 16,280
+    rows waits for the lock 16,280 times (lookup_speed, 2026-12-11: 23% of five recalls side by side, 2% of one alone).
+    SQLite gathers the rows itself here, in one step with the lock free."""
+    packed = conn.execute(f"SELECT json_group_array(json_array({columns})) FROM ({sql})", params).fetchone()[0]
+    return json.loads(packed)
+
+
+def rowids_at_once(conn: sqlite3.Connection, sql: str, params=()) -> list[int]:
+    """:func:`rows_at_once` for a ``SELECT rowid``."""
+    return json.loads(conn.execute(f"SELECT json_group_array(rowid) FROM ({sql})", params).fetchone()[0])
+
+
 def _stamps_in(conn) -> dict[str, tuple[int, int]]:
-    return {k: (m, s) for k, m, s in conn.execute("SELECT doc_key, mtime_ns, size FROM docs")}
+    return {k: (m, s) for k, m, s in rows_at_once(conn, "doc_key, mtime_ns, size",
+                                                  "SELECT doc_key, mtime_ns, size FROM docs")}
 
 
 def _generation_in(conn) -> str | None:
@@ -482,13 +525,25 @@ def _index_entity(conn, doc_key: str, f, fm: dict, body: str) -> None:
             authors=authors[:6],
             paper=bool(paper) or str(media.get("kind") or "") == "paper",
         )
+        # G259: why the person saved it, in their words (the reason they gave, the line of theirs that holds the
+        # link): searched beside the title, and the snippet a hit shows when nothing else of the page matches.
+        from api.services import saved_join
+
+        reason = saved_join.page_reason(f.path.parent.parent, fm)
+        if reason:
+            meta["reason"] = reason
+            from api.services.saved_why import REJECT_LINE
+
+            if reason.startswith(REJECT_LINE):
+                # 2026-12-05: a save he marked "Not for me" (its reason line starts so); Find ranks it below a like.
+                meta["stance"] = "reject"
         doc_id = _insert_doc(conn, doc_key, "media", ref, f, meta)
         conn.execute(
             "INSERT INTO med(rowid, title, aliases, keywords, body) VALUES (?, ?, ?, ?, ?)",
             (
                 doc_id << ROW_BITS,
                 name,
-                " ".join([*aliases, *authors, *[i for i in ids if i]]),
+                " ".join([*aliases, *authors, *[i for i in ids if i], *([reason] if reason else [])]),
                 " ".join(x for x in [*tags, site, channel, meta["media_type"], str(media.get("provider") or "")] if x),
                 prose[:BODY_CHARS],
             ),
@@ -545,11 +600,13 @@ def claim_payload(claim) -> dict:
 def _index_episode(conn, doc_key: str, f, fm: dict, body: str) -> None:
     if fm.get(evidence.LOCKED_NOTE_KEY):
         return   # G234: a retired locked note is in no index
+    if window_join.kept_in(fm):
+        return   # G255: a relayed copy folded into its window episode, whose words are indexed there
     if str(fm.get("origin") or "") == "book-scan":
         return   # G233: a scan is an act whose subject is the book; a search finds the book's page (its ISBN is an alias)
     ref = f.path.stem  # the evidence doc id (G118 R3) — the file stem, not `fm["id"]`
     meta = {
-        "title": str(fm.get("title") or "").strip(),
+        "title": sensitive_titles.title_shown(str(fm.get("title") or "").strip(), fm),
         "harness": str(fm.get("harness") or "").strip(),
         "origin": str(fm.get("origin") or "").strip(),
         # The same identity rule as session_stats._group (G48).
@@ -566,7 +623,7 @@ def _index_episode(conn, doc_key: str, f, fm: dict, body: str) -> None:
         meta["unread"] = True   # G207: waiting for Sleep, `Reader.unread_episodes`
     if history_index.is_index_only(fm):
         meta["index_only"] = True   # ruling 30: a record to look up — Ask's search leg neither counts nor shows it
-    if history_index.is_unread_save(fm) and not fm.get("media_entity_id"):
+    if history_index.is_pageless_save(fm) and not fm.get("media_entity_id"):
         meta["saved_no_page"] = True   # ruling 62: a tab group, found by `saved_lookup` from its passages
     if site := _saved_site(fm):
         meta["site"] = site   # a saved link's own site key: its row's mark (owner 2026-10-20, review of #372)
@@ -753,6 +810,25 @@ def _full_build(memory_path: Path, state: _BankState) -> int:
     return len(files)
 
 
+def _pages_of_saves(memory_path: Path, changed: dict) -> dict:
+    """G259: a saved link's page is searched by its save's reason (``saved_join.page_reason``), which lives on the save's
+    episode. When that episode moved, its page is indexed again with it: ``{doc_key: IndexedFile}`` of those pages."""
+    out: dict = {}
+    for doc_key, f in changed.items():
+        if not doc_key.startswith("episodes/"):
+            continue
+        fm = getattr(f, "frontmatter", None) or {}
+        page = str(fm.get("media_entity_id") or "")
+        if not page or doc_key in out or not (fm.get("said_with") or fm.get("saved_why")):
+            continue
+        key = f"entities/{page}.md"
+        if key not in changed:
+            g = bank_index.file(memory_path, "entities", f"{page}.md")
+            if g is not None:
+                out[key] = g
+    return out
+
+
 def _refresh(memory_path: Path, state: _BankState, changed: dict, removed: list[str]) -> None:
     """Apply a diff in one write transaction.
 
@@ -763,6 +839,7 @@ def _refresh(memory_path: Path, state: _BankState, changed: dict, removed: list[
     so this process never trusts its own copy over rows someone else changed."""
     out: dict = {}
     listings: dict[str, dict] = {}
+    changed = {**changed, **_pages_of_saves(memory_path, changed)}
 
     def on_disk(doc_key: str) -> bool:
         # Exactly this name, case included, in a listing taken now: a stat of the old name succeeds on a
@@ -848,38 +925,77 @@ def ensure_fresh(
             return "ready"
         if time.monotonic() - state.checked_at < ttl:
             return "ready"
-        if _read_generation(db) != state.generation:
-            # Another process wrote the index since these stamps were loaded: its rows, not this
-            # process's memory of them, are what the diff must compare with (a row someone deleted
-            # is re-indexed, never trusted as present). Loaded BEFORE `_diff` lists the files.
-            loaded, generation = _load_state(db)
-            if loaded is not None:
-                state.stamps, state.generation = loaded, generation
-        changed, removed = _diff(memory_path, state.stamps)
-        if not changed and not removed:
-            state.checked_at = time.monotonic()
-            return "ready"
-        if not wait and len(changed) + len(removed) > INLINE_REFRESH_LIMIT:
-            _spawn(memory_path, state)
-            return "stale"
-        # Never queue a keystroke behind a build: a busy lock means "serve
-        # what is there" (the builder will leave it fresh).
-        if not state.lock.acquire(blocking=wait):
-            return "stale"
-        try:
-            changed, removed = _diff(memory_path, state.stamps)
-            if changed or removed:
-                _refresh(memory_path, state, changed, removed)
+        if _AS_IS.get() and not wait:
+            deferred = _DEFERRED.get()
+            if deferred is not None:
+                deferred.append(memory_path)
             else:
-                state.checked_at = time.monotonic()
+                _spawn(memory_path, state)
+            return "stale"
+        if not state.checking.acquire(blocking=wait):
+            return "stale"   # another caller is walking the bank for this check right now: never a second walk beside it
+        try:
+            return _check(memory_path, state, db, wait)
         finally:
-            state.lock.release()
-        return "ready"
+            state.checking.release()
     except Exception as exc:
         if _raise:
             raise
         logger.warning(f"search_index: freshness check failed ({type(exc).__name__}: {exc})")
         return "unavailable"
+
+
+def _watch_mark(memory_path: Path) -> tuple | None:
+    """What says nothing in the bank moved: the running bank watcher's identity and event count, and this process's
+    own write count (`local_writes`, so a write here never waits on the OS to report it). ``None`` without a watcher."""
+    from api.services import bank_watch, local_writes
+
+    watch = bank_watch.running(memory_path)
+    if watch is None:
+        return None
+    return watch.generation, watch.seq, local_writes.current()
+
+
+def _check(memory_path: Path, state: _BankState, db: Path, wait: bool) -> str:
+    """The walk half of :func:`ensure_fresh`, under ``state.checking``."""
+    from api.services import bank_watch
+
+    mark = _watch_mark(memory_path)   # read BEFORE anything is listed: a change during the walk moves it
+    if (mark is not None and mark == state.watch_mark and time.monotonic() - state.walked_at < bank_watch.FALLBACK_S
+            and _read_generation(db) == state.generation):
+        # Speed 2026-12-04: no file event, no write here and no other process's index write since the last walk
+        # found the index current: the bank is as that walk saw it (`sync_ticker`'s rule for the stream's walk).
+        state.checked_at = time.monotonic()
+        return "ready"
+    if _read_generation(db) != state.generation:
+        # Another process wrote the index since these stamps were loaded: its rows, not this
+        # process's memory of them, are what the diff must compare with (a row someone deleted
+        # is re-indexed, never trusted as present). Loaded BEFORE `_diff` lists the files.
+        loaded, generation = _load_state(db)
+        if loaded is not None:
+            state.stamps, state.generation = loaded, generation
+    changed, removed = _diff(memory_path, state.stamps)
+    if not changed and not removed:
+        state.checked_at = time.monotonic()
+        state.watch_mark, state.walked_at = mark, state.checked_at
+        return "ready"
+    if not wait and len(changed) + len(removed) > INLINE_REFRESH_LIMIT:
+        _spawn(memory_path, state)
+        return "stale"
+    # Never queue a keystroke behind a build: a busy lock means "serve
+    # what is there" (the builder will leave it fresh).
+    if not state.lock.acquire(blocking=wait):
+        return "stale"
+    try:
+        changed, removed = _diff(memory_path, state.stamps)
+        if changed or removed:
+            _refresh(memory_path, state, changed, removed)
+        else:
+            state.checked_at = time.monotonic()
+            state.watch_mark, state.walked_at = mark, state.checked_at
+    finally:
+        state.lock.release()
+    return "ready"
 
 
 def rebuild(memory_path: Path) -> int:
@@ -921,17 +1037,94 @@ def refresh(memory_path: Path) -> str:
     """
     memory_path = Path(memory_path)
     try:
-        return ensure_fresh(memory_path, wait=True, max_age_s=0, _raise=True)
+        state = ensure_fresh(memory_path, wait=True, max_age_s=0, _raise=True)
     except sqlite3.OperationalError:
         raise
     except sqlite3.DatabaseError as exc:
         logger.warning(f"search_index: refresh hit a damaged file ({exc}); rebuilding")
         rebuild(memory_path)
         return "ready"
+    if state == "ready":
+        optimize_if_grown(memory_path)
+    return state
+
+
+#: G273: FTS5 adds a segment on every write and merges them only now and then, so an index kept up to date document by
+#: document carries many partly dead segments (measured 2026-12-09 on a copy of the owner's bank: 304 MB, 213 MB after
+#: ``'optimize'`` and a VACUUM, the same rows and answers). After Sleep's refresh, once the file has grown a quarter past
+#: its size after the last optimize (or was never optimized), every table is merged into one segment and the file
+#: vacuumed. About 8 s on that file; readers are never blocked (WAL), a writer waits on ``busy_timeout``.
+OPTIMIZE_GROWTH = 1.25
+OPTIMIZE_MIN_BYTES = 32 * 1024 * 1024
+
+
+def optimize_if_grown(memory_path: Path, *, force: bool = False) -> bool:
+    """Merge the index's segments and VACUUM when it grew past :data:`OPTIMIZE_GROWTH`; returns whether it did. Never
+    raises: a busy or damaged file is left for the next refresh."""
+    memory_path = Path(memory_path)
+    db = db_path(memory_path)
+    try:
+        size = db.stat().st_size
+    except OSError:
+        return False
+    if size < OPTIMIZE_MIN_BYTES and not force:
+        return False
+    state = _state(memory_path)
+    if not state.lock.acquire(blocking=False):   # a build is running: next time
+        return False
+    try:
+        conn = _open(db)
+        try:
+            row = conn.execute("SELECT value FROM meta WHERE key = 'optimized_size'").fetchone()
+            if not force and row is not None and size < int(row[0]) * OPTIMIZE_GROWTH:
+                return False
+
+            def merge(c):
+                for table in _FTS_COLUMNS:
+                    if c.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone():
+                        c.execute(f"INSERT INTO {table}({table}) VALUES ('optimize')")
+
+            _write(db, merge)
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            after = db.stat().st_size
+            conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('optimized_size', ?)", (str(after),))
+            logger.info(f"search_index: optimized ({size // 1048576} MB -> {after // 1048576} MB)")
+            return True
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        logger.debug(f"search_index: optimize deferred ({type(exc).__name__})")
+        return False
+    finally:
+        state.lock.release()
 
 
 def _background(memory_path: Path) -> None:
     ensure_fresh(memory_path, wait=True, max_age_s=0)
+    warm_reads(memory_path)
+
+
+def warm_reads(memory_path: Path) -> None:
+    """Fill what a prompt's note reads from whole-table scans (row counts, the unread conversations, the saved tab
+    groups) off the request path, after the index caught up (ruling 86 (a)). Never raises."""
+    try:
+        from api.services import saved_lookup
+
+        with Reader(memory_path) as reader:
+            for table in ("pas", "clm", "med"):
+                row_count(reader.conn, table, fresh=True)
+            reader.unread_episodes()
+            saved_lookup._saved_no_page(reader.conn)
+            from api.services import hook_recall
+
+            hook_recall.common_name_words(reader, memory_path, fresh=True)
+        # Ruling 86 (d): the open questions' vectors, so a prompt can be read by meaning soon after launch.
+        from api.services import question_meaning
+
+        question_meaning.warm(memory_path)
+    except Exception as exc:  # noqa: BLE001 — a warm cache is a nicety
+        logger.debug(f"search_index: warm reads skipped ({type(exc).__name__})")
 
 
 def _spawn(memory_path: Path, state: _BankState) -> None:
@@ -943,6 +1136,63 @@ def _spawn(memory_path: Path, state: _BankState) -> None:
         )
         state.worker = worker
     worker.start()
+
+
+@contextlib.contextmanager
+def serving_as_is():
+    """Within this block :func:`ensure_fresh` serves an index that exists as it is and leaves the catch-up to the
+    background worker (one prompt's note, ruling 86 (a)). A missing index still starts its build."""
+    token = _AS_IS.set(True)
+    try:
+        yield
+    finally:
+        _AS_IS.reset(token)
+
+
+@contextlib.contextmanager
+def deferring_catch_up():
+    """Within this block a stale index served as it is (`serving_as_is`) is not caught up beside the answer; the banks
+    it named are yielded, for :func:`catch_up` once the answer is out. A missing index still starts its build."""
+    held: list = []
+    token = _DEFERRED.set(held)
+    try:
+        yield held
+    finally:
+        _DEFERRED.reset(token)
+
+
+def request_catch_up(memory_path: Path) -> None:
+    """A read served something older than the index inside a prompt's note (`serving_as_is`): renew it in the
+    background, after the answer when the caller defers (:func:`deferring_catch_up`), else at once. Never raises."""
+    memory_path = _known_spelling(Path(memory_path))
+    deferred = _DEFERRED.get()
+    if deferred is not None:
+        deferred.append(memory_path)
+        return
+    catch_up([memory_path])
+
+
+def _known_spelling(memory_path: Path) -> Path:
+    """The bank as this process already keys its state (a reader knows only the resolved file), so a renewal never
+    starts a second state, and a second walk, for the same bank."""
+    try:
+        target = memory_path.resolve()
+        with _STATES_LOCK:
+            for key in _STATES:
+                if Path(key).resolve() == target:
+                    return Path(key)
+    except OSError:
+        pass
+    return memory_path
+
+
+def catch_up(paths) -> None:
+    """Start the background catch-up for each bank a deferred answer named (one worker per bank, as ever)."""
+    for memory_path in dict.fromkeys(Path(p) for p in paths):
+        try:
+            _spawn(memory_path, _state(memory_path))
+        except Exception as exc:  # noqa: BLE001 — a late catch-up never costs the answer that went out
+            logger.debug(f"search_index: deferred catch-up skipped ({type(exc).__name__})")
 
 
 def warm_in_background(memory_path: Path) -> None:
@@ -1000,7 +1250,7 @@ def episodes_with_words(memory_path: Path, q: str | None) -> set[str] | None:
     )
     try:
         with Reader(memory_path) as reader:
-            return {str(ref) for (ref,) in reader.conn.execute(sql, (match, EPISODE_WORDS_CAP))}
+            return {str(ref) for (ref,) in rows_at_once(reader.conn, "ref", sql, (match, EPISODE_WORDS_CAP))}
     except sqlite3.Error:
         return None
 
@@ -1251,6 +1501,51 @@ class Doc:
     stamp: tuple[int, int] | None = None
 
 
+#: How long a table's row count is reused (ruling 86 (a), 2026-12-01). ``count(*)`` walks a whole FTS5 table: about
+#: 210 ms on a fresh connection to the owner-sized index and still ~25 ms warm, while every prefix lookup is ~1 ms. The
+#: counts only feed a rarity weight, ``log(n / df)``, which a few new rows do not move, so the prompt path reads them
+#: once in a while instead of on every message (the note's 300 ms budget timed out on 200 of 203 prompts on
+#: 2026-12-01).
+ROW_COUNT_TTL_S = 600.0
+_ROW_COUNTS: dict[tuple[str, str], tuple[int, float]] = {}
+_ROW_COUNTS_LOCK = threading.Lock()
+
+
+def row_count(conn: sqlite3.Connection, table: str, *, clock=time.monotonic, fresh: bool = False) -> int:
+    """``SELECT count(*) FROM <table>`` for an index connection, reused for :data:`ROW_COUNT_TTL_S` per file, and served
+    whatever its age within a prompt's note (`serving_as_is`; the background worker renews it, `warm_reads`). For a
+    rarity weight only: never a membership or an exact total. ``fresh`` counts now."""
+    if table not in ("pas", "clm", "med", "ent", "cnv"):
+        raise ValueError(f"not an index table: {table}")
+    try:
+        path = str(next((row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main"), "") or "")
+    except sqlite3.DatabaseError:
+        path = ""
+    key = (path, table)
+    now = clock()
+    with _ROW_COUNTS_LOCK:
+        hit = _ROW_COUNTS.get(key)
+    if path and hit is not None and not fresh and (now - hit[1] < ROW_COUNT_TTL_S or _AS_IS.get()):
+        return hit[0]
+    n = int(conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+    if path:
+        with _ROW_COUNTS_LOCK:
+            _ROW_COUNTS[key] = (n, now)
+    return n
+
+
+def generation_of(conn: sqlite3.Connection) -> str | None:
+    """The index's ``generation`` token through a reader's own connection: it changes with every write of the index, so
+    a cache keyed by it is never stale."""
+    try:
+        return _generation_in(conn)
+    except sqlite3.DatabaseError:
+        return None
+
+
+_UNREAD: dict[str, tuple[str, dict[int, str]]] = {}
+
+
 class Reader:
     """One read connection for one search. Every method returns plain rows;
     ranking, fusion and wire shapes live in ``search_service``."""
@@ -1259,6 +1554,7 @@ class Reader:
         # `mode=rw`: a reader must never CREATE the file (a plain connect
         # would leave an empty db behind if it vanished since ensure_fresh);
         # a missing file raises here and the caller falls back.
+        self.path = str(db_path(memory_path).resolve())
         uri = db_path(memory_path).resolve().as_uri() + "?mode=rw"
         self.conn = sqlite3.connect(uri, uri=True, timeout=2.0, check_same_thread=False)
         self.conn.execute("PRAGMA query_only=ON")
@@ -1355,9 +1651,24 @@ class Reader:
         return {int(i): Doc(int(i), k, r, json.loads(m or "{}"), (mt, sz)) for i, k, r, m, mt, sz in rows}
 
     def unread_episodes(self) -> dict[int, str]:
-        """``{doc id: episode id}`` of the conversations Sleep has not read (G207): the hook's leg reads only these."""
+        """``{doc id: episode id}`` of the conversations Sleep has not read (G207): the hook's leg reads only these.
+        Kept per index file and generation (ruling 86 (a)): the scan reads every document's metadata, ~140 ms on a fresh
+        connection to the owner-sized index, and its answer changes only when the index does."""
+        generation = generation_of(self.conn)
+        path = self.path
+        hit = _UNREAD.get(path)
+        if generation is not None and hit is not None and hit[0] == generation:
+            return dict(hit[1])
+        if hit is not None and _AS_IS.get():
+            # Inside a prompt's note: the last answer, whatever its generation (each capture writes the index, and the
+            # scan inline cost the note its budget on the live bank); renewed once the answer is out (`warm_reads`).
+            request_catch_up(Path(path).parent)
+            return dict(hit[1])
         rows = self.conn.execute("SELECT id, ref FROM docs WHERE kind = 'episode' AND instr(meta, '\"unread\"') > 0")
-        return {int(i): str(r) for i, r in rows}
+        found = {int(i): str(r) for i, r in rows}
+        if generation is not None:
+            _UNREAD[path] = (generation, found)
+        return dict(found)
 
     def name_candidates(self, terms: list[str], limit: int, *, statuses: frozenset[str] | None = None,
                         skip_types: frozenset[str] = frozenset(),

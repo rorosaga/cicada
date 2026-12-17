@@ -1,4 +1,5 @@
 import AppKit
+import CicadaUI
 
 /// The small mascot's own cache (P13). Room frames use each sheet's crop cache directly.
 enum BookwormRenderer {
@@ -14,20 +15,23 @@ enum BookwormRenderer {
 
     /// `pose` (onboarding v3's greeting, `MenuBarGreeting`) draws another state's frames under this state's own
     /// overlay, so a waiting worm keeps its badge while it says hello.
+    /// `keepingAwake` (G243, Caffeinate) adds the mug overlay while the Mac is held awake for Sleep.
     static func smallImage(state: BookwormState, frameStep: Int, pointSize: CGFloat,
-                           mascot: Mascot = MascotPreference.selected(), pose: BookwormState? = nil) -> NSImage {
+                           mascot: Mascot = MascotPreference.selected(), pose: BookwormState? = nil,
+                           keepingAwake: Bool = false) -> NSImage {
         let pair = BookwormArt.clip(pose ?? state, look: .idle, set: .small, mascot: mascot)
         let count = pair?.1.order.count ?? 1
         let step = ((frameStep % count) + count) % count
         let frame = pair?.1.order[step] ?? 0
         let rect = pair?.0.rectIndex[frame] ?? 0
         let key = cacheKey(state: state, rectIndex: rect, pointSize: pointSize, mascot: mascot)
-            + (pose.map { "|pose:" + $0.spriteKey } ?? "")
+            + (pose.map { "|pose:" + $0.spriteKey } ?? "") + (keepingAwake ? "|mug" : "")
         lock.lock()
         defer { lock.unlock() }
         if let hit = cache[key] { return hit }
         let crop = pair?.0.frameImage(frame)
-        let image = composite(crop: crop, overlay: BookwormOverlays.grid(for: state), pointSize: pointSize)
+        let image = composite(crop: crop, overlay: BookwormOverlays.grid(for: state, keepingAwake: keepingAwake),
+                              pointSize: pointSize)
         image.accessibilityDescription = Copy.MenuBar.itemLabel(state.title, state.detail)
         if cache.count > maxCacheEntries { cache.removeAll() }
         cache[key] = image

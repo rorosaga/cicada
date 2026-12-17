@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // MARK: - Sleep debt resolution (SSE-first, REST fallback)
 

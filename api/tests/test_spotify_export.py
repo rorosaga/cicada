@@ -98,10 +98,10 @@ def test_extended_history_becomes_one_index_only_episode_per_listening_day(clien
     # Ruling 30: indexed, never read by a model.
     assert fm["processed"] is True and fm["processed_by"] == history_index.INDEXED_BY
     assert history_index.kind(fm) == "listening" and not history_index.waits_for_model(fm)
-    assert "Example Song One — Artist A (Album A) · played 2 times" in first.body
-    assert "Example Song Two — Artist B (Album B) · 0 min · skipped" in first.body
+    assert "Example Song One, Artist A (Album A) · played 2 times" in first.body
+    assert "Example Song Two, Artist B (Album B) · 0 min · skipped" in first.body
     podcast = days["listening-history:spotify:2026-09-03"].body
-    assert "Episode 12: an example — Example Show · podcast" in podcast
+    assert "Episode 12: an example, Example Show · podcast" in podcast
     # A play is never a saved link: no media page, no url_index row.
     assert not list((memory / "entities").glob("*.md"))
     assert media_ingestor.load_url_index(memory) == {}
@@ -117,7 +117,7 @@ def test_the_library_becomes_saved_items_without_a_fetch(client):
     assert {p.get("folder") for p in pages} == {"Liked Songs", "Saved albums", "Saved podcasts", "Saved episodes"}
     saves = [markdown_parser.parse(p).frontmatter for p in (memory / "episodes").glob("*.md")
              if markdown_parser.parse(p).frontmatter.get("origin") == spotify_export.SAVED_ORIGIN]
-    assert len(saves) == 4 and all(history_index.kind(fm) == "list" for fm in saves)
+    assert len(saves) == 4 and all(history_index.save_shaped(fm) == "list" for fm in saves)
 
 
 def test_the_two_downloads_meet_without_doubling(client):

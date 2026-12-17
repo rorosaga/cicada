@@ -70,8 +70,8 @@ final class FindPaletteTests: XCTestCase {
     func testASettingsRowOpensThroughTheOneDoor() {
         let m = model()
         m.setQuery("intelligence")
-        let key = FindRowKey(kind: .setting, id: SettingsSection.intelligence.rawValue)
-        XCTAssertEqual(m.activate(key), .settings(.intelligence, row: nil))
+        let key = FindRowKey(kind: .setting, id: SettingsSection.sleep.rawValue)
+        XCTAssertEqual(m.activate(key), .settings(.sleep, row: nil))
         XCTAssertEqual(m.recents.first, key)
     }
 

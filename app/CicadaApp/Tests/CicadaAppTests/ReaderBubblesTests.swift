@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The Reader's chat, both sides bubbled, and a cited passage that does not look selected (owner, 2026-10-20;
 /// DESIGN_RULES §9). Every conversation here is synthetic.
@@ -101,13 +102,13 @@ final class ReaderBubblesTests: XCTestCase {
         }
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp")
-        for file in ["Views/Common/CitedSpan.swift", "Views/Provenance/ReaderChatView.swift"] {
+        for file in ["../CicadaUI/Common/CitedSpan.swift", "Views/Provenance/ReaderChatView.swift"] {
             let source = try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
             for needle in ["bgSelected", "rowHover", "selectedTextBackgroundColor", "backgroundColor = CicadaTheme.accent"] {
                 XCTAssertFalse(source.contains(needle), "\(file) draws a citation or a bubble with \(needle)")
             }
         }
-        let theme = try String(contentsOf: root.appendingPathComponent("Theme/CicadaTheme.swift"), encoding: .utf8)
+        let theme = try String(contentsOf: root.appendingPathComponent("../CicadaUI/Theme/CicadaTheme.swift"), encoding: .utf8)
         XCTAssertFalse(theme.contains("static var wash: Color { accent"), "the wash is the accent again")
         XCTAssertFalse(theme.contains("static var chatBubbleFill: Color { bgSelected }"), "the bubble is the selection")
     }
@@ -246,7 +247,7 @@ final class ReaderBubblesTests: XCTestCase {
         // Both chevrons, and the noted row's jump button.
         XCTAssertEqual(source.components(separatedBy: "position: position, ask: .assistive)").count - 1, 2)
         XCTAssertTrue(source.contains(".modifier(AssistivePress(action: { onJump(.assistive) }))"))
-        let button = try String(contentsOf: root.appendingPathComponent("Views/Common/IconButton.swift"), encoding: .utf8)
+        let button = try String(contentsOf: root.appendingPathComponent("../CicadaUI/Common/IconButton.swift"), encoding: .utf8)
         XCTAssertTrue(button.contains(".modifier(AssistivePress(action: accessibilityPress))"))
         XCTAssertTrue(button.contains("content.accessibilityAction(.default, action)"))
     }

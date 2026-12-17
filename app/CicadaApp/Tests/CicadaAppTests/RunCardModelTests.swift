@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The run card (owner 2026-10-26: "this consolidation ran at this time and it included this thing, with a dropdown
 /// … exactly how much of your plan it used, what model it used"). Every word is pure (`RunCardModel`,
@@ -54,10 +55,15 @@ final class RunCardModelTests: XCTestCase {
 
     func testTheItemsDecodeTheServersWire() throws {
         let items = try fixture(SleepConsolidated.self, "sleep-run-items.json")
-        XCTAssertEqual(items.conversations.count, 9)
+        XCTAssertEqual(items.conversations.count, 4)
         XCTAssertEqual(items.conversations.first?.title, "Conversation 1")
-        XCTAssertEqual(items.created.count, 9)
-        XCTAssertEqual(items.counts["conversations"], 9)
+        XCTAssertEqual(items.created.count, 3)
+        XCTAssertEqual(items.updated.count, 3)
+        XCTAssertEqual(items.archived.count, 3)
+        XCTAssertEqual(items.removed.count, 2)
+        XCTAssertEqual(items.counts["conversations"], 4)
+        XCTAssertEqual(items.counts["archived"], 3, "the counts' snake_case keys are read by name")
+        XCTAssertEqual(items.counts["removed"], 2)
         XCTAssertFalse(items.truncated)
         XCTAssertEqual(try JSONDecoder().decode(SleepConsolidated.self, from: Data("{}".utf8)), SleepConsolidated(),
                        "a missing list is empty, never a failed decode")
@@ -92,23 +98,55 @@ final class RunCardModelTests: XCTestCase {
         XCTAssertEqual(cards.map(\.id), ["abc1234"])
         let card = cards[0]
         XCTAssertEqual(card.key, .commit("abc1234"))
-        XCTAssertEqual(card.summary, "3 conversations · 1 new page · 2 updates")
+        XCTAssertEqual(card.summary, "3 conversations · 1 new page · 2 updated")
         XCTAssertNil(card.starter, "a plain cycle never recorded who started it")
         XCTAssertEqual(card.engineWords, "Claude Code (your plan) · claude-haiku-5-5")
         XCTAssertEqual(card.durationText, "23 s")
     }
 
-    func testTheSummaryDropsWhatItHasNothingToSay() {
-        XCTAssertEqual(Copy.RunCard.summary(conversations: 12, created: 3, updated: 18, questions: 2, locale: us),
-                       "12 conversations · 3 new pages · 18 updates · 2 questions")
-        XCTAssertEqual(Copy.RunCard.summary(conversations: 1, created: 0, updated: 0, questions: 0, locale: us),
+    /// Owner 2026-11-24 ("showing less unnecessary information"): what it read, then one part for each thing that
+    /// happened to the pages, a zero part dropped; questions are the opened card's own line.
+    func testTheSummaryIsWhatItReadThenWhatItDidToThePages() {
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 12, created: 4, updated: 9, archived: 1, locale: us),
+                       "12 conversations · 4 new pages · 9 updated · 1 archived")
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 12, created: 3, updated: 18, locale: us),
+                       "12 conversations · 3 new pages · 18 updated")
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 12, created: 0, updated: 4, locale: us),
+                       "12 conversations · 4 pages updated", "the first page part spells its noun")
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 3, created: 0, updated: 0, archived: 2, removed: 1, locale: us),
+                       "3 conversations · 2 pages archived · 1 removed")
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 1, created: 0, updated: 0, locale: us),
                        "1 conversation · nothing new")
-        XCTAssertEqual(Copy.RunCard.summary(conversations: 2, created: nil, updated: nil, questions: nil, locale: us),
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 0, created: 0, updated: 1, archived: 2, locale: us),
+                       "1 page updated · 2 archived", "a zero part is dropped: no \"0 conversations\"")
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 0, created: 0, updated: 0, locale: us), "Nothing new")
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 2, created: nil, updated: nil, locale: us),
                        "2 conversations", "unknown is never said as zero")
-        XCTAssertEqual(Copy.RunCard.summary(conversations: nil, created: nil, updated: nil, questions: nil, locale: us),
+        XCTAssertEqual(Copy.RunCard.summary(conversations: nil, created: nil, updated: nil, locale: us),
                        Copy.RunCard.nothingRecorded)
-        XCTAssertEqual(Copy.RunCard.summary(conversations: 1_200, created: 1, updated: nil, questions: nil, locale: us),
+        XCTAssertEqual(Copy.RunCard.summary(conversations: nil, created: 1, updated: 2, locale: us),
+                       "1 new page · 2 updated")
+        XCTAssertEqual(Copy.RunCard.summary(conversations: 1_200, created: 1, updated: nil, locale: us),
                        "1,200 conversations · 1 new page")
+    }
+
+    func testTheQuestionsLineIsOneQuietLine() {
+        XCTAssertEqual(Copy.RunCard.questionsLine(raised: 3, settled: 2, us), "3 questions raised · 2 settled")
+        XCTAssertEqual(Copy.RunCard.questionsLine(raised: 1, settled: 0, us), "1 question raised")
+        XCTAssertEqual(Copy.RunCard.questionsLine(raised: 0, settled: 2, us), "2 questions settled")
+        XCTAssertNil(Copy.RunCard.questionsLine(raised: 0, settled: 0, us), "nothing to say draws no line")
+    }
+
+    /// The head's first words: the day in words when it is today or yesterday (owner 2026-11-24: "Today, 2:10 AM").
+    func testTheHeadSaysTodayAndYesterdayInWords() throws {
+        let card = try XCTUnwrap(RunCardModel.cards([try plainCycle()], locale: us, timeZone: utc).first)
+        func at(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+        XCTAssertEqual(card.whenText(now: at("2026-10-26T20:00:00+00:00"), timeZone: utc), "Today, 1:18 PM")
+        XCTAssertEqual(card.whenText(now: at("2026-10-27T01:00:00+00:00"), timeZone: utc), "Yesterday, 1:18 PM")
+        XCTAssertEqual(card.whenText(now: at("2026-11-02T20:00:00+00:00"), timeZone: utc), "Oct 26, 1:18 PM")
+        XCTAssertTrue(card.isSameDay(as: "2026-10-26T01:00:00+00:00", timeZone: utc))
+        XCTAssertFalse(card.isSameDay(as: "2026-10-25T23:00:00+00:00", timeZone: utc))
+        XCTAssertEqual(card.metaLine, "Read for 23 s", "a plain cycle never recorded who started it")
     }
 
     func testHowARunEnded() {
@@ -144,28 +182,20 @@ final class RunCardModelTests: XCTestCase {
         withRun.run = ref
         let card = try XCTUnwrap(RunCardModel.cards([withRun], locale: us).first)
         XCTAssertEqual(card.starter, "On schedule")
-        XCTAssertEqual(card.summary, "2 conversations · 1 update")
+        XCTAssertEqual(card.summary, "2 conversations · 1 page updated")
     }
 
     // MARK: The dropdown
 
-    func testTheGroupsHoldOnlyWhatTheRunDid() throws {
+    func testTheLabelsAreTheNamesTheBankHas() {
         let items = SleepConsolidated(
             conversations: [.init(id: "ep1", title: "  "), .init(id: "ep2", title: "Plans")],
-            created: [.init(id: "alpha-project", name: "Alpha Project")],
-            questionsSettled: [.init(id: "inbox-1", title: "Which alpha?")],
-            counts: ["conversations": 2, "created": 1, "updated": 0, "questions_raised": 0, "questions_settled": 1])
-        XCTAssertEqual(RunItemGroups.groups(items).map(\.title), ["Conversations read", "New pages", "Questions settled"])
+            created: [.init(id: "alpha-project", name: "Alpha Project")])
         XCTAssertEqual(RunItemGroups.conversationLabel(items.conversations[0]), "Untitled conversation")
         XCTAssertEqual(RunItemGroups.conversationLabel(items.conversations[1]), "Plans")
         XCTAssertEqual(RunItemGroups.pageLabel(items.created[0], names: .empty), "Alpha Project")
         XCTAssertEqual(RunItemGroups.pageLabel(.init(id: "beta-thing"), names: .empty), "beta-thing",
                        "no name: the id verbatim, never humanised")
-    }
-
-    func testTheGroupCountIsTheServersWholeCount() {
-        let items = SleepConsolidated(conversations: [.init(id: "ep1")], counts: ["conversations": 450], truncated: true)
-        XCTAssertEqual(RunItemGroups.groups(items).first?.count, 450)
     }
 
     /// DR-60: a key opens the dropdown in one frame; the pointer eases; Reduce Motion never animates.
@@ -180,16 +210,36 @@ final class RunCardModelTests: XCTestCase {
         XCTAssertNil(inside, "an assistive press opens in one frame whatever event came last")
     }
 
-    /// The card's question count is the dropdown's (raised + settled); before its items load it names none.
-    func testTheCardsQuestionsAreTheDropdownsCount() throws {
-        let e = try fixture(SleepHistoryEntry.self, "sleep-history-run.json")
-        XCTAssertFalse(try XCTUnwrap(RunCardModel.cards([e], locale: us).first).summary.contains("question"))
-        let items = SleepConsolidated(questionsRaised: [.init(id: "inbox-1")], questionsSettled: [.init(id: "inbox-2")],
-                                      counts: ["questions_raised": 1, "questions_settled": 1])
-        let card = try XCTUnwrap(RunCardModel.cards([e], items: [.run("sleep_leg1"): items], locale: us).first)
-        XCTAssertEqual(card.summary, "9 conversations · 9 new pages · 2 questions")
-        XCTAssertEqual(RunCardModel.questions(items), 2)
-        XCTAssertNil(RunCardModel.questions(nil))
+    /// Owner 2026-11-23 ("cards with logos"): a card's marks are the sources it read, most-read first, each once.
+    func testTheCardsMarksAreTheSourcesItReadMostFirst() {
+        let items = SleepConsolidated(conversations: [.init(id: "1", origin: "chatgpt"), .init(id: "2", origin: "claude-code"),
+                                                      .init(id: "3", origin: "claude-code"), .init(id: "4", origin: "telegram")])
+        XCTAssertEqual(RunItemsModel.origins(items), ["claude-code", "chatgpt", "telegram"], "ties keep the read's order")
+        XCTAssertEqual(RunItemsModel.origins(nil), [], "nothing until the items load")
+    }
+
+    /// The pages a closed card names: new first, then updated, archived and removed; "+N" counts from the server's whole counts.
+    func testTheCardsPagesAreInReadingOrderWithTheWholeCount() {
+        let items = SleepConsolidated(created: [.init(id: "alpha")], updated: [.init(id: "beta"), .init(id: "gamma")],
+                                      archived: [.init(id: "delta")], removed: [.init(id: "eps", gone: true)],
+                                      counts: ["created": 1, "updated": 40, "archived": 1, "removed": 1], truncated: true)
+        let preview = RunItemsModel.preview(items)
+        XCTAssertEqual(preview.pages.map(\.id), ["alpha", "beta", "gamma", "delta", "eps"])
+        XCTAssertEqual(preview.pages.map(\.change), [.created, .updated, .updated, .archived, .removed],
+                       "a page without its own change takes its list's")
+        XCTAssertEqual(preview.total, 43)
+        XCTAssertEqual(RunItemsModel.preview(nil).total, 0)
+    }
+
+    /// items-3: a page carries the read's commits that changed it; an older backend's page decodes with none.
+    func testAPageDecodesItsCommitsAndAnOlderPageHasNone() throws {
+        let new = try JSONDecoder().decode(SleepConsolidated.Page.self,
+                                           from: Data(#"{"id":"alpha","commits":["aaa1111","bbb2222"]}"#.utf8))
+        XCTAssertEqual(new.commits, ["aaa1111", "bbb2222"])
+        let old = try JSONDecoder().decode(SleepConsolidated.Page.self, from: Data(#"{"id":"alpha"}"#.utf8))
+        XCTAssertEqual(old.commits, [])
+        XCTAssertNil(old.change, "an older backend's page says no change of its own")
+        XCTAssertEqual(old.episodes, [])
     }
 
     // MARK: The view model

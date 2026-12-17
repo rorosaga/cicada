@@ -48,7 +48,7 @@ from urllib.parse import urlparse
 import yaml
 from loguru import logger
 
-from api.services import episode_ids, episode_scrub
+from api.services import episode_ids, episode_scrub, private_store
 
 CALENDARS_FILENAME = "calendars.yaml"
 CALENDAR_INDEX_FILENAME = "calendar_index.json"
@@ -77,7 +77,7 @@ def _read_calendars_file(memory_path: Path) -> list[dict]:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except Exception:
-        logger.warning(f"Corrupt {CALENDARS_FILENAME} at {path} — treating as empty")
+        logger.warning(f"Corrupt {CALENDARS_FILENAME} at {path}, treating as empty")
         return []
     calendars = data.get("calendars") if isinstance(data, dict) else None
     return calendars if isinstance(calendars, list) else []
@@ -371,7 +371,9 @@ def _write_calendar_episode(episodes_dir: Path, event: ICSEvent, calendar_url: s
     timestamp = begun.isoformat() if begun else episode_ids.utc_now_iso()
 
     body = episode_scrub.scrub_body(_episode_body(event, calendar_url), writer="calendar", bank=episodes_dir.parent.name)
-    content_hash = hashlib.sha256(_event_key(event).encode()).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(_event_key(event))
 
     frontmatter = {
         "id": episode_id,
@@ -415,7 +417,7 @@ def ingest_ics(
     idx = _load_calendar_index(memory_path)
     created = 0
     duplicates = 0
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
 
     for event in events:
         key = _event_key(event)

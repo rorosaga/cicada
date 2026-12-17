@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// "Where did this come from?" as one small control (G118 slice 2, design
 /// §4.2/§4.3). Replaces the inert `EpisodePill` (A9) everywhere a claim is
@@ -15,6 +16,7 @@ struct EvidenceChip: View {
     let subjectId: String?
 
     @Environment(ProvenanceRouter.self) private var router: ProvenanceRouter?
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
     @Environment(\.evidenceDocIndex) private var index
     @State private var chipHovered = false
     @State private var previewHovered = false
@@ -42,6 +44,16 @@ struct EvidenceChip: View {
                         previewHovered = inside
                         if !inside { pointer(inside: false) }
                     }
+            }
+            // Ruling 98: the conversation a belief's words came from can be deleted from its chip.
+            .contextMenu {
+                let ids = model.kind == .page ? [] : ConversationDeleteRequest.deletable([model.episode])
+                if !ids.isEmpty {
+                    Button(Copy.RecentlyDeleted.delete, role: .destructive) {
+                        showPreview = false
+                        appRouter?.requestDelete(.episodes(ids))
+                    }
+                }
             }
             .accessibilityLabel(EvidenceLabel.accessibility(model, meta: meta, opens: target != nil && router != nil))
             .accessibilityAction(named: Copy.Provenance.previewQuote) { showPreview = true }
@@ -139,6 +151,9 @@ struct EvidencePreview: View {
     }
 
     @State private var phase: Phase = .loading
+    /// The conversation's header when the card's `/provenance` rows did not carry it (a page cites more than the
+    /// rows it lists): fetched once for a note with no quote, so the hover still says which conversation.
+    @State private var fetched: EvidenceDocMeta?
 
     private static let context = 240
 
@@ -198,7 +213,7 @@ struct EvidencePreview: View {
 
     private var headerLine: String {
         var parts = [speakerLine]
-        if let title = meta?.title, !title.isEmpty { parts.append(title) }
+        if let title = (meta ?? fetched)?.title, !title.isEmpty { parts.append(title) }
         if let day = ReaderTime.day(timestamp: nil, episode: model.episode, withYear: false) { parts.append(day) }
         return parts.joined(separator: " · ")
     }
@@ -226,11 +241,19 @@ struct EvidencePreview: View {
         }
     }
 
+    private func fetchHeader() async {
+        guard meta == nil, let cache else { return }
+        if case let .loaded(doc) = await cache.document(episode: model.episode, focus: .none), !doc.title.isEmpty {
+            fetched = EvidenceDocMeta(title: doc.title, harness: doc.harness, origin: doc.origin)
+        }
+    }
+
     private func load() async {
         switch model.source {
         case let .stored(ev):
             guard ev.isSpan else {
                 phase = .note(Copy.Provenance.inferred)
+                await fetchHeader()
                 return
             }
             guard let cache else { return }
@@ -257,6 +280,7 @@ struct EvidencePreview: View {
             case let .loaded(doc):
                 guard let range = doc.focus?.range else {
                     phase = .note(Copy.Provenance.previewNotFound)
+                    if meta == nil, !doc.title.isEmpty { fetched = EvidenceDocMeta(title: doc.title, harness: doc.harness, origin: doc.origin) }
                     return
                 }
                 let parts = ScalarText(doc.text).around(range.lowerBound, range.upperBound, radius: Self.context)

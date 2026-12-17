@@ -1,0 +1,6 @@
+/* The graph's frame (G187): the same canvas as the Mac app's graph/index.html, here as a file so the page's content
+   security policy needs no inline style. The view behind it paints the background. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; }
+canvas#graph { display: block; width: 100%; height: 100%; cursor: grab; }
+canvas#graph.dragging { cursor: grabbing; }

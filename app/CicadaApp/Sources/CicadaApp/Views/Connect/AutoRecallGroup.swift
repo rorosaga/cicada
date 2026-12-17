@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// the Agents page → "Remembers automatically" (G149). The page's other
 /// groups wire the MCP server, so the agent asks Cicada when it thinks to.

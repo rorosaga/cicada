@@ -107,6 +107,16 @@ class StubAnthropic:
     stream_ends_early: bool = False
     requests: list = field(default_factory=list)
     headers_seen: list = field(default_factory=list)
+    #: Message Batches: each batch as sent (its request bodies), how many polls it stays open, how many of a batch's
+    #: first requests come back ``errored``, a status the create answers with instead (e.g. 429), and those canceled.
+    batches: list = field(default_factory=list)
+    batch_polls: int = 1
+    batch_errored: int = 0
+    batch_create_status: int | None = None
+    batches_canceled: list = field(default_factory=list)
+    #: Whether a canceled batch still hands back the answers it had (the API's own behaviour for finished requests).
+    cancel_answers: bool = False
+    _batch_state: dict = field(default_factory=dict)
     _readable: set = field(default_factory=set)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -115,6 +125,8 @@ class StubAnthropic:
         if request.method == "GET" and request.url.path.endswith("/models"):
             return httpx2.Response(200, json={"data": self.models, "has_more": False,
                                               "first_id": None, "last_id": None})
+        if "/messages/batches" in request.url.path:
+            return self._batch(request)
         body = json.loads(request.content)
         with self._lock:
             self.requests.append(body)
@@ -129,6 +141,18 @@ class StubAnthropic:
         if body["model"] in self.refused_models:
             return httpx2.Response(404, json={"type": "error", "error": {
                 "type": "not_found_error", "message": f"model: {body['model']}"}})
+        reply, usage = self._answer_usage(body)
+        full = _message_stream(model=body["model"], text=reply, usage=usage, stop_reason=self.stop_reason,
+                               stop_details=self.stop_details, extra_blocks=self.search_blocks)
+        cut, self.stream_cut = self.stream_cut, None
+        early, self.stream_ends_early = self.stream_ends_early, False
+        if cut is not None or early:
+            sent = full[:full.index(b"event: message_delta")]
+            return httpx2.Response(200, headers={"content-type": "text/event-stream"},
+                                   content=_then_raise(sent, cut) if cut is not None else sent)
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=full)
+
+    def _answer_usage(self, body: dict) -> tuple[str, dict]:
         system = body.get("system") or []
         marked = [b for b in system if isinstance(b, dict) and b.get("cache_control")]
         prefix = (body["model"], json.dumps(system, sort_keys=True))
@@ -153,15 +177,57 @@ class StubAnthropic:
         if marked:
             with self._lock:
                 self._readable.add(prefix)
-        full = _message_stream(model=body["model"], text=reply, usage=usage, stop_reason=self.stop_reason,
-                               stop_details=self.stop_details, extra_blocks=self.search_blocks)
-        cut, self.stream_cut = self.stream_cut, None
-        early, self.stream_ends_early = self.stream_ends_early, False
-        if cut is not None or early:
-            sent = full[:full.index(b"event: message_delta")]
-            return httpx2.Response(200, headers={"content-type": "text/event-stream"},
-                                   content=_then_raise(sent, cut) if cut is not None else sent)
-        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=full)
+        return reply, usage
+
+    def _batch(self, request: httpx2.Request) -> httpx2.Response:
+        """``POST /v1/messages/batches``, ``GET`` one, its ``/results`` (JSONL) and ``/cancel``, in the API's shapes."""
+        path = request.url.path
+        if request.method == "POST" and path.endswith("/messages/batches"):
+            if self.batch_create_status is not None:
+                return httpx2.Response(self.batch_create_status, json=error_body("rate_limit_error", "slow down"))
+            reqs = json.loads(request.content)["requests"]
+            with self._lock:
+                batch_id = f"msgbatch_stub{len(self.batches) + 1}"
+                self.batches.append([r["params"] for r in reqs])
+            rows = []
+            for n, r in enumerate(reqs):
+                with self._lock:
+                    self.requests.append({**r["params"], "_batch": batch_id})
+                if n < self.batch_errored:
+                    rows.append({"custom_id": r["custom_id"], "result": {"type": "errored", "error": {
+                        "type": "error", "error": {"type": "api_error", "message": "boom"}}}})
+                    continue
+                reply, usage = self._answer_usage(r["params"])
+                rows.append({"custom_id": r["custom_id"], "result": {"type": "succeeded", "message": {
+                    "id": "msg_stub", "type": "message", "role": "assistant", "model": r["params"]["model"],
+                    "content": [{"type": "text", "text": reply}], "stop_reason": self.stop_reason,
+                    "stop_sequence": None, "usage": usage}}})
+            self._batch_state[batch_id] = {"polls": self.batch_polls, "rows": rows}
+            return httpx2.Response(200, json=self._batch_shape(batch_id))
+        batch_id = path.split("/messages/batches/", 1)[1].split("/", 1)[0]
+        if path.endswith("/cancel"):
+            self.batches_canceled.append(batch_id)
+            state = self._batch_state[batch_id]
+            state["polls"] = min(state["polls"], 0)   # a cancel ends the batch at the next poll
+            if not self.cancel_answers:
+                state["rows"] = [{"custom_id": r["custom_id"], "result": {"type": "canceled"}} for r in state["rows"]]
+            return httpx2.Response(200, json=self._batch_shape(batch_id))
+        if path.endswith("/results"):
+            body = "".join(json.dumps(row) + "\n" for row in self._batch_state[batch_id]["rows"])
+            return httpx2.Response(200, content=body.encode(), headers={"content-type": "application/binary"})
+        state = self._batch_state[batch_id]
+        state["polls"] -= 1
+        return httpx2.Response(200, json=self._batch_shape(batch_id))
+
+    def _batch_shape(self, batch_id: str) -> dict:
+        state = self._batch_state[batch_id]
+        ended = state["polls"] < 0
+        return {"id": batch_id, "type": "message_batch", "processing_status": "ended" if ended else "in_progress",
+                "request_counts": {"processing": 0 if ended else len(state["rows"]), "succeeded": 0, "errored": 0,
+                                   "canceled": 0, "expired": 0},
+                "created_at": "2026-12-07T00:00:00Z", "expires_at": "2026-12-08T00:00:00Z",
+                "ended_at": "2026-12-07T00:01:00Z" if ended else None,
+                "results_url": f"https://api.anthropic.com/v1/messages/batches/{batch_id}/results" if ended else None}
 
     def client(self, key: str, *, max_retries: int = 0) -> anthropic.Anthropic:
         return anthropic.Anthropic(api_key=key, base_url="https://api.anthropic.com", max_retries=max_retries,

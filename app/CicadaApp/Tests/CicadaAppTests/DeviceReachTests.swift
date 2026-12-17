@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G212 (owner 2026-10-29): Settings → Devices' guided reach step and each device's kind and key state, from the
 /// backend's words alone. Synthetic answers; nothing runs Tailscale, nothing touches a keychain.
@@ -73,12 +74,18 @@ final class DeviceReachTests: XCTestCase {
         let now = Date()
         let phone = try JSONDecoder().decode(DeviceStatusRow.self, from: Data(
             #"{"id":"d1","name":"Example Phone","role":"device","kind":"capture","keyBound":true}"#.utf8))
-        XCTAssertEqual(DevicesSettingsView.detail(phone, now: now), "Capture only · Key-bound")
+        XCTAssertEqual(DevicesSettingsView.detail(phone, now: now), "Phone access · Key-bound")
+        // Ruling 111b: a token not tied to the phone's key only sends; one unused for 60 days pairs again.
+        XCTAssertEqual(DevicesSettingsView.detail(DeviceStatusRow(deviceId: "d3", name: "Old phone", kind: "capture",
+                                                                  keyBound: false), now: now), "Sends only")
+        var unused = phone
+        unused.lapsed = true
+        XCTAssertEqual(DevicesSettingsView.detail(unused, now: now), "Not used for 60 days, pair it again")
         let laptop = DeviceStatusRow(deviceId: "d2", name: "laptop", kind: "full", keyBound: false)
         XCTAssertEqual(DevicesSettingsView.detail(laptop, now: now), "Full access · Not yet key-bound")
         var since = phone
         since.keyBoundAt = "2026-10-29T09:00:00+00:00"
-        XCTAssertTrue(DevicesSettingsView.detail(since, now: now).hasPrefix("Capture only · Key-bound since "))
+        XCTAssertTrue(DevicesSettingsView.detail(since, now: now).hasPrefix("Phone access · Key-bound since "))
         let server = DeviceStatusRow(deviceId: nil, name: "Studio", role: "server", kind: "full", keyBound: false)
         XCTAssertEqual(DevicesSettingsView.detail(server, now: now), "", "the server row carries no kind")
     }

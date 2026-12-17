@@ -491,7 +491,7 @@ def main(argv: list[str] | None = None) -> int:
                                      description="Reopen places a single-valued close ended only because another "
                                                  "place was mentioned (dry run by default).")
     parser.add_argument("--bank", required=True, help="the bank directory (a git repository)")
-    parser.add_argument("--plan", help="write the plan (ids, page paths, commits, reasons — no claim text) here")
+    parser.add_argument("--plan", help="write the plan (ids, page paths, commits, reasons; no claim text) here")
     parser.add_argument("--said-since", help="keep closed a place last said before this day (YYYY-MM-DD); "
                                              f"default: {DEFAULT_WINDOW_DAYS} days ago")
     parser.add_argument("--all", action="store_true", help="no window: weigh every place, however long ago said")

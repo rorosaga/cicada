@@ -34,7 +34,7 @@ from typing import Callable
 from loguru import logger
 
 from api.config import Settings
-from api.services import ask_failure, ask_sources, json_parse, markdown_parser, section_provenance, text_fold
+from api.services import ask_failure, ask_sources, json_parse, markdown_parser, saved_words, section_provenance, text_fold
 from api.services.claims import current_day, is_current, is_event, is_record, parse_claims, stated_end, strip_claims_block
 
 RetrieveFn = Callable[[str, int], list[dict]]
@@ -96,7 +96,7 @@ You are given ENTITIES with individually labeled claims and legacy body text.
 
 Rules:
 1. Ground every claim in the provided entities. If the context does not contain \
-the answer, say so plainly — never guess.
+the answer, say so plainly; never guess.
 2. List in ``used_entities`` only the entity ids the answer rests on (ids that appear \
 in the context); an entity you read and did not use is not listed, and the list is empty when \
 the answer rests on none (a conversation line, or nothing).
@@ -114,26 +114,26 @@ For current beliefs use only claims with current=true. If only history \
 supports a value, report that the current value is unknown. A dated event \
 may ground recent progress when labeled with its day, never a continuing state. Unversioned prose \
 is background; structured claim validity takes precedence over it.
-7. ``also called`` lists other names of the SAME entity — a full name or another spelling \
+7. ``also called`` lists other names of the SAME entity: a full name or another spelling \
 is often among them. LINKED PEOPLE are people whose pages link to a retrieved entity or that \
 it links to; their ``linked`` lines say how. Use them to answer who is involved, and cite them \
 by their entity_id.
 8. WHAT WAS SAID quotes the conversations the entities cite, word for word, each line dated and \
 naming who spoke. Use it for detail the entities leave out and to check them, and cite the entity \
 whose claims or lines led there. Only the person's own words are the person's statements: words \
-of the assistant or of another person are theirs — say whose they are when you rely on them.
+of the assistant or of another person are theirs; say whose they are when you rely on them.
 9. Background lines marked ``said <day>``, claims (``valid_from``) and every quote carry the day they \
 were said. When two give different values of something that changes (a count, a time, a price, a \
 record, a status, a plan), the one said on the later day is the current value and the earlier one \
-is history — say which is newer. A quote is not newer for being quoted: a quote from an earlier day \
+is history; say which is newer. A quote is not newer for being quoted: a quote from an earlier day \
 never overrides a current claim or a line said later. When an undated line and a dated quote \
 disagree, give both with what you know of their days instead of choosing. Work out a relative time \
 ("last week", "next month") against the day it was said, not today.
 10. A block COMPUTED FROM THE RECORD NOW (the WATCH HISTORY) was counted from the stored record when \
 this question was asked, and the record runs only through the last day it names: it is current \
 through that day and says nothing about later days. It outranks one kind of statement only: an \
-earlier statement about this memory system itself — that something was not yet imported, read, \
-processed or counted — which is about the system's state when it was said; where the block shows \
+earlier statement about this memory system itself (that something was not yet imported, read, \
+processed or counted), which is about the system's state when it was said; where the block shows \
 the record, never repeat such a statement as current. The person's own words are never overridden \
 by it: what they say about days after the record's last day is newer than the record; use it for \
 those days and say where the record ends.
@@ -144,7 +144,7 @@ plainly speaks of what the question asks (the same person, thing and event), say
 said, and list its conversation id in ``used_conversations``. Lines that only share words are not an \
 answer; when nothing else answers, say what memory lacks as usual. When lines on the same subject were \
 said on different days, the later one carries what happened after the earlier: an outcome after a \
-plan, an agreed or final value after an asked or listed one — answer with the later and give the \
+plan, an agreed or final value after an asked or listed one: answer with the later and give the \
 earlier as history, never "the outcome is not recorded" when a later line states it. That holds only \
 within one subject: a question about one past occasion (a day it names, the first time, one \
 conversation) is answered from that occasion, and a later line about something else, or the same \
@@ -292,6 +292,11 @@ def _page_summary(fm: dict, body: str) -> str:
         return str(entity_body.parse_sections(strip_claims_block(body)).get("Summary") or "").strip()
     except Exception:  # noqa: BLE001 — a page without sections has no lead to add
         return ""
+
+
+def _answer_text(value) -> str:
+    """An LLM's ``answer`` as text. ``null`` is no answer (Ask declines), never the word "None"."""
+    return "" if value is None else str(value).strip()
 
 
 def _coerce_str_list(value) -> list[str]:
@@ -669,20 +674,6 @@ def _page_lines(ent: dict, terms: set[str], budget: int, similar=None,
 _ENVELOPE = frozenset({"id", "current", "validity", "valid_from", "valid_to", "text"})
 
 
-def _asked_page(ent: dict, query: str, asked) -> bool:
-    """Whether a count or a list is about this page's subject: the question names it (its name or an alias, as
-    words). A first-person question does not make the person's own page its subject — that page holds a whole life,
-    and the pages and conversations the question's words find are where its list is."""
-    if asked is None:
-        return False
-    words = set(text_fold.words(query))
-    for name in (ent.get("entity_name"), *(ent.get("aliases") or [])):
-        own = set(text_fold.words(str(name or ""))) - text_fold.SUBJECT_STOPWORDS
-        if own and own <= words:
-            return True
-    return False
-
-
 def _ground(grounds: dict[str, int], pointed: list) -> None:
     for p in pointed:
         grounds[p.episode] = max(grounds.get(p.episode, 0), p.weight)
@@ -766,14 +757,14 @@ def _time_block(query: str, searched, shown: list, memory_path: Path | None = No
                 if abs(n) >= 7 else unit(n, "day"))
 
     lines = ["TIME BETWEEN THE CONVERSATIONS (computed from the dates of the lines shown above, each the local day "
-             "it was said, not by a model — use these numbers, never estimate a gap they give):"]
+             "it was said, not by a model; use these numbers, never estimate a gap they give):"]
     lines += [f"- {d.isoformat()} = day {(d - origin).days}"
               + (f" (lines dated {', '.join(sorted(printed[d]))} above: their stored UTC date)" if d in printed else "")
               for d in days]
     lines.append(f"- {today.isoformat()} (the current local day) = day {(today - origin).days}")
     if ends:
         lines.append("The question asks about more than one moment. The conversation that best matches each one's "
-                     "words (a best match, not proof — use it only if its lines plainly speak of that moment, rule "
+                     "words (a best match, not proof; use it only if its lines plainly speak of that moment, rule "
                      "11):")
         prev = None
         for i, (p, d) in enumerate(end_days):
@@ -781,7 +772,7 @@ def _time_block(query: str, searched, shown: list, memory_path: Path | None = No
             after = ""
             if prev is not None and d is not None and prev != d:
                 gap = (d - prev).days
-                after = f" — {spell(abs(gap))} {'after' if gap > 0 else 'before'} the one above"
+                after = f", {spell(abs(gap))} {'after' if gap > 0 else 'before'} the one above"
             lines.append(f"- \"{p.label}\": [{p.episode}], said {when}{after}")
             prev = d or prev
         if len({p.episode for p, _ in end_days}) < len(end_days):
@@ -804,11 +795,11 @@ _NEAR_SCAN = 24
 #: recorded fact keeps rule 1.
 _INFERENCE_NOTE = (
     "THIS QUESTION ASKS FOR A JUDGEMENT (what is likely, would or might be), not only for a recorded fact. Rule 1's "
-    "\"never guess\" is about facts; a judgement is reasoned from them. When the context bears on it — what the people "
-    "said they like, do, plan, value, own, where they go, how they reacted — give the most likely answer and mark it "
+    "\"never guess\" is about facts; a judgement is reasoned from them. When the context bears on it (what the people "
+    "said they like, do, plan, value, own, where they go, how they reacted), give the most likely answer and mark it "
     "as an inference, in two or three sentences: \"Probably …, because …\", naming the lines it rests on and their days. General knowledge may "
     "connect what the record says to the question's terms (a city's state or country, what a described thing is "
-    "commonly called, what suits an interest) — say when you use it — but never supplies a fact about the people. "
+    "commonly called, what suits an interest), say when you use it, but never supplies a fact about the people. "
     "Do not stop at \"memory doesn't say\": say what it does not state, then still give the likely answer. Only when "
     "nothing in the context bears on the question say that it can't be judged. Keep confidence below 0.7 for an "
     "inference.")
@@ -820,12 +811,12 @@ _INFERENCE_NOTE = (
 _IMPLIED_NOTE = (
     "THIS QUESTION ASKS FOR A FACT THE RECORD MAY HOLD ONLY BY IMPLICATION (a yes or no about someone, a state, "
     "country or holiday, an age, a preference, the common name of something described). When a line states it, "
-    "answer from that line. When none states it but the lines plainly imply it — a city or place whose state or "
+    "answer from that line. When none states it but the lines plainly imply it (a city or place whose state or "
     "country is common knowledge, a day that falls on a known holiday, a described game or work with a well-known "
-    "name, what someone's own words and doings show about them — give that answer marked as an inference: "
+    "name, what someone's own words and doings show about them), give that answer marked as an inference: "
     "\"Probably …, because …\", naming the lines it rests on and their days. General knowledge may make that link "
     "(say so) but never supplies a fact about the people. The inference must be about whom the question names: what "
-    "the lines say of someone else is theirs, not the asked person's — say whose it is instead of transferring it. "
+    "the lines say of someone else is theirs, not the asked person's; say whose it is instead of transferring it. "
     "When the lines only touch the subject loosely, or not at all, say what memory does not hold, as rule 1 says. "
     "Keep confidence below 0.7 for an inference.")
 
@@ -842,7 +833,7 @@ LATELY_OTHER_PAGES = 3
 #: 2026-10-20 (G148): the owner's Spanish questions answered half as often as their English counterparts.
 _SPANISH_NOTE = (
     "The question is in Spanish; the memory may record its subject in English, in Spanish or in both. A line answers "
-    "it when it means the same thing in either language (\"grupo de apoyo\" is a support group) — never decline for "
+    "it when it means the same thing in either language (\"grupo de apoyo\" is a support group); never decline for "
     "a word that appears only in translation. Answer in Spanish, quoting the record's own words as they were said.")
 
 
@@ -851,7 +842,7 @@ _RECORD_LANGUAGE_NOTE = (
     "Some of the conversations in memory are held in {language}, not in the question's language. A line answers the "
     "question when it means the same thing in either language (\"grupo de apoyo\" is a support group; a group, job, "
     "event, place or title named in translation is the same thing): a word that appears only in translation is no "
-    "reason to decline, and a line that does not mean what the question asks is no answer — when none does, say what "
+    "reason to decline, and a line that does not mean what the question asks is no answer: when none does, say what "
     "memory does not hold. Answer in the question's language, quoting the record's own words as they were said.")
 _LANGUAGE_NAMES = {"es": "Spanish", "en": "English"}
 
@@ -883,7 +874,8 @@ def _person_names(entities: list[dict]) -> set[str]:
 
 def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None = None,
                   source_words: bool = False, owner_name: str | None = None,
-                  searched: "ask_sources.Searched | None" = None, shown: dict | None = None) -> str:
+                  searched: "ask_sources.Searched | None" = None, shown: dict | None = None,
+                  saved_lead: str = "") -> str:
     """The model's context. ``source_words`` adds WHAT WAS SAID (:mod:`ask_sources`): the conversations' own words
     behind the claims and lines shown, read from ``memory_path`` now — off for a caller without the person's
     verbatim words (a remote connector without ``sources``). ``searched`` (with ``source_words`` only) adds OTHER
@@ -927,7 +919,6 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
                 _ground(grounds, pointed)
                 if weight:
                     found += pointed
-        similar = similar if (meaning or _asked_page(ent, query, asked)) else None
         prose, pointed = _page_lines(ent, terms, int(_PROSE_CHARS * scale), similar, memory_path)
         _ground(grounds, pointed)
         found += [p for p in pointed if p.weight > 0]
@@ -935,9 +926,13 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
         blocks.append(
             "\n".join(_header_lines(ent, scale))
             + ("\n" + "\n".join(claim_lines) if claim_lines else "")
-            + (f"\nunversioned background — may be outdated; never contradict current=true claims:\n{prose}"
+            + (f"\nunversioned background (may be outdated; never contradict current=true claims):\n{prose}"
                if prose else "")
         )
+    if saved_lead:
+        # G246: saved links the question is plainly about come right after the best page: ahead of the other pages and of
+        # the conversations' words, never ahead of the page retrieval ranked first.
+        blocks.insert(min(1, len(blocks)), saved_lead)
     context = "\n\n".join(blocks)
     if people:
         context += "\n\nLINKED PEOPLE (pages linked to the entities above):\n\n" + "\n\n".join(
@@ -966,7 +961,7 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
         try:
             more = ask_sources.gather_search(memory_path, query, searched, owner_name=owner_name,
                                              taken=ask_sources.shown_turns(excerpts), deep=unread_budget,
-                                             meaning_room=ask_sources.ASK_WINDOW_CHARS - len(context),
+                                             meaning_room=ask_sources.ASK_WINDOW_CHARS - ask_sources.lines_chars(excerpts),
                                              **ask_sources.window_limits())
         except Exception as exc:  # noqa: BLE001 — the words are context; their absence never fails an answer
             logger.debug(f"ask search leg skipped ({type(exc).__name__})")
@@ -980,7 +975,7 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
                 how = ("the question asks for a count or a list, so past the best conversations comes one short "
                        f"line from each further conversation holding its words, up to {ask_sources.ENUM_EPISODES} "
                        "in all; each names its conversation's id and day, oldest first. Count each distinct event "
-                       "once — the same event told in two conversations is one — add what the entities above show, "
+                       "once (the same event told in two conversations is one), add what the entities above show, "
                        "and say the count covers what memory shows")
             if meaning:
                 how += ("; the question's words are not the record's (another language, or other words), so lines "
@@ -1223,7 +1218,7 @@ def _watch_history_lines(memory_path: Path, query: str) -> list[str]:
         return []
 
 
-def _saved_lines(memory_path: Path, query: str, *, episodes: bool) -> tuple[list[str], list[str]]:
+def _saved_lines(memory_path: Path, query: str, *, episodes: bool) -> tuple[list[str], list[str], int]:
     """Ruling 62: saved links the question's words find, and those only its meaning does. Engine-free, and context only:
     never a reason an answer fails. A short question takes one rare word; a long one must share two. ``episodes``: also
     tab groups, only for a caller with the source scope, as recall (G135)."""
@@ -1234,10 +1229,13 @@ def _saved_lines(memory_path: Path, query: str, *, episodes: bool) -> tuple[list
         by_words = saved_lookup.find(memory_path, query, k=_SAVED_SHOWN, min_shared=need, episodes=episodes)
         by_meaning = saved_lookup.by_meaning(memory_path, query, k=_SAVED_SHOWN - len(by_words),
                                              exclude=frozenset(h.id for h in by_words))
-        return [saved_lookup.line(h) for h in by_words], [saved_lookup.line(h) for h in by_meaning]
+        # G246: a hit the question is plainly about (`Hit.strong`) is read first; the order of the rest is the lookup's.
+        by_words = sorted(by_words, key=lambda h: not h.strong)
+        return ([saved_lookup.line(h) for h in by_words], [saved_lookup.line(h) for h in by_meaning],
+                sum(1 for h in by_words if h.strong))
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"ask saved leg skipped ({type(exc).__name__})")
-        return [], []
+        return [], [], 0
 
 
 def _gap_response(query: str) -> dict:
@@ -1257,22 +1255,33 @@ def _gap_response(query: str) -> dict:
     }
 
 
+#: Ask's answer is written from what retrieval already gathered, so it runs with reasoning off: the seam's one effort
+#: channel (R-E11), `--effort <agent_low_effort>` on the plan and `effort` on a Claude key, as Stage 1 and the resolver.
+#: Measured 2026-12-02 (mcp_speed, LoCoMo conv-43, 32 questions x 2 runs on the plan, one unpinned judge): correct 22.5
+#: at low, 22.5 at medium, 22 at the model's own default, within noise; on the owner's key the default (high) spent
+#: 1,000-1,900 output tokens, mostly thinking, and 7-12 s on that call.
+ASK_EXTRA_BODY = {"reasoning": {"enabled": False}}
+
+
 def _default_llm_fn(settings: Settings | None = None, *, extra_body: dict | None = None) -> LlmFn:
     """Production LLM call: litellm JSON-mode per Settings, via the provider
     seam. ``settings`` (R-E23): the router passes the copy
     ``engine_select.resolve_settings`` returned, so Ask runs on the engine
-    chosen in Settings → Intelligence; ``None`` keeps the env resolution MCP's
+    chosen in Settings → Sleep; ``None`` keeps the env resolution MCP's
     ``cicada_ask`` still uses this round (Track R adopts this seam when it
     moves the tool bodies into ``mcp_tools``). ``extra_body`` rides every
     call unchanged — the answer eval pins the plan's ``--effort`` through it
-    (``benchmarks/answer_eval.py --effort``); production passes none."""
-    import litellm
+    (``benchmarks/answer_eval.py --effort``); production passes none and gets ``ASK_EXTRA_BODY``."""
+    from api.services.price_supplement import load_litellm
+    litellm = load_litellm()
 
     from api.config import get_settings
     from api.services.providers import resolve_llm_fn
 
     settings = settings or get_settings()
-    llm_fn = resolve_llm_fn(settings, model=settings.litellm_model, completion=litellm.completion, stage="ask")
+    # mcp_speed (2026-12-02): the stated shape makes a provider's own API return parseable JSON (no lost call).
+    llm_fn = resolve_llm_fn(settings, model=settings.litellm_model, completion=litellm.completion, stage="ask",
+                            shape="ask")
 
     def _call(prompt: str) -> str:
         response = llm_fn(
@@ -1281,7 +1290,7 @@ def _default_llm_fn(settings: Settings | None = None, *, extra_body: dict | None
                 {"role": "user", "content": prompt},
             ],
             response_format={"type": "json_object"},
-            **({"extra_body": extra_body} if extra_body is not None else {}),
+            extra_body=ASK_EXTRA_BODY if extra_body is None else extra_body,
         )
         return response.choices[0].message.content or ""
 
@@ -1597,7 +1606,7 @@ def answer_query(
     watched = _watch_history_lines(memory_path, query) if source_words else []
     # Ruling 62: a save no model has read holds no claim, so no leg above can reach it. A page's title and link are the
     # page's, not the person's words: no scope gates them. A tab group's is the same record recall gates (G135).
-    saved, saved_near = _saved_lines(memory_path, query, episodes=source_words)
+    saved, saved_near, saved_strong = _saved_lines(memory_path, query, episodes=source_words)
 
     # 2026-10-19: the conversations the question's own words find. Ask is page-first, and a conversation's words
     # reached the model only through a shown page's evidence or provenance — when Sleep left the detail off the page,
@@ -1639,19 +1648,25 @@ def answer_query(
     for _eid in retrieved_ids:
         page_reads.count(memory_path, _eid, "ask")
     shown: dict = {}
+    # G259: a question asking for a thing the person saved ("a post I saved about …") is answered from the saves first,
+    # as recall leads with one; otherwise only a save the question is plainly about leads.
+    from api.services import search_service
+
+    saved_leads = bool(saved_strong or (search_service.asks_for_saved(query) and (saved or saved_near)))
+    saved_block = saved_words.ask_heading() + "\n" + "\n".join([*saved, *saved_near]) if saved_leads else ""
+    if saved_block and not saved_strong:
+        saved_block = (saved_block + "\nThe question asks for something the person saved. If one of these lines may be it "
+                       "(by its words or by why the person saved it), name it first, then say what is not known about it.")
     prompt = _build_prompt(query, entities, memory_path=memory_path, source_words=source_words,
                            owner_name=_owner_name(memory_path, entities, people) if source_words else None,
-                           searched=searched, shown=shown)
+                           searched=searched, shown=shown, saved_lead=saved_block)
     conversations: dict[str, dict] = shown.get("conversations") or {}
     if not entities and not watched and not saved and not conversations:
         # The words found nothing a turn holds: still nothing to ground on.
         return _gap_response(query)
     # A line only the vectors found never earns a model call by itself (the honest gap above), and is judged by it here.
-    if saved or saved_near:
-        prompt += ("\n\nSAVED LINKS (links the person saved, found by the question's words or meaning: a line is about "
-                   "the question only when it means what the question asks. Each is a title and a link with no reason "
-                   "given; nobody has read them, so they say what exists, never what the person thinks or did. Name "
-                   "the link when it answers the question):\n" + "\n".join([*saved, *saved_near]))
+    if (saved or saved_near) and not saved_leads:
+        prompt += "\n\n" + saved_words.ask_heading() + "\n" + "\n".join([*saved, *saved_near])
     if watched:
         from datetime import datetime
 
@@ -1666,10 +1681,10 @@ def answer_query(
             last = watch_history.last_day(memory_path)
         except Exception:  # noqa: BLE001 — the header names the end when it can
             last = None
-        through = (f"the record runs through {last.isoformat()} and is current only through that day — the "
+        through = (f"the record runs through {last.isoformat()} and is current only through that day; the "
                    f"person's own words about later days are newer than it" if last else
                    "the record is current only through its last watched day")
-        prompt += (f"\n\nWATCH HISTORY — COMPUTED FROM THE RECORD NOW ({now}, when this question was asked; "
+        prompt += (f"\n\nWATCH HISTORY: COMPUTED FROM THE RECORD NOW ({now}, when this question was asked; "
                    f"{through}). What was watched, as the platform recorded it: a record, not the person's words "
                    "and not an entity. A line naming an episode in brackets is one watched day or a month's "
                    "summary; a range's table is counted from the watched days. Answer questions about watching "
@@ -1755,7 +1770,7 @@ def answer_query(
             "failure": ask_failure.UNREADABLE,
         }
 
-    answer = str(parsed.get("answer", "")).strip()
+    answer = _answer_text(parsed.get("answer"))
     # Coerce list-shaped fields defensively: a model may return a bare string,
     # which must not be iterated character-by-character into the flagship fields.
     gaps = _coerce_str_list(parsed.get("gaps"))

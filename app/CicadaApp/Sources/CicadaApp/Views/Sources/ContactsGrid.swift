@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G154 (owner 2026-11-04: "only 6 contacts synced") — every card on this Mac as a grid of faces, read from the backend's
 /// book (`contacts_book`) into `ChannelItemsCache`. Nearly every card has no photo, so the grid is drawn to look right

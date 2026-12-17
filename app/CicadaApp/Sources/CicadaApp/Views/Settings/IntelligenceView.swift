@@ -1,14 +1,24 @@
 import SwiftUI
+import CicadaUI
 
-/// Settings → Intelligence (ruling 36 D1/D6, G50, G217): who consolidates the memory. One list from `GET /providers`
-/// joined to `/connections`: the person's plans, then API keys — a local model only as a quiet last row, never pitched
-/// (D1) — and one *In use* row on top. It replaced Engines and Plans & keys; their anchors land here
-/// (`SettingsSection.retired`). The scheduled-plan switch (ruling 4c) sits below, worded as the ruling words it.
+/// Who consolidates the memory, drawn as parts of Settings → Sleep (ruling 36 D1/D6, G50, G217; folded into Sleep by
+/// the owner 2026-12-05, option A). One list from `GET /providers` joined to `/connections`: the person's plans, their
+/// own agent tools, then the pay-per-use API rows (keys, the `ant` sign-in) — a local model only as a quiet last row,
+/// never pitched (D1) — and one *Reads with* row on top. It replaced Engines and Plans & keys; their anchors, and the
+/// retired Intelligence page's, land on Sleep (`SettingsSection.retired`). The scheduled-plan switch (ruling 4c) sits in
+/// *When*, beside Runs, worded as the ruling words it.
+///
+/// `SettingsSleepView` lays the parts out in order: `.readsWith`, then its own *When* card (with `.scheduledRows`
+/// inside), then `.plans`, `.ownTools` and `.api`. Only `.readsWith` loads, so a page draws the data once.
 ///
 /// A key is pasted, checked with its provider (`PUT /connections/{id}/key`: 422 refused, nothing saved; 503 provider
 /// unreachable — *Save without checking*), and then shown only as its last four, where it lives and when it was
 /// checked, with the provider's own terms note (the Gemini free tier, Together's retention).
 struct IntelligenceView: View {
+    enum Part { case readsWith, scheduledRows, plans, ownTools, api }
+
+    let part: Part
+
     @Environment(Store.self) private var store
     @Environment(ConnectionsViewModel.self) private var connectionsVM
     @Environment(SleepEngineViewModel.self) private var engineVM
@@ -16,53 +26,64 @@ struct IntelligenceView: View {
     @State private var directory = ProviderDirectory.shared
 
     var body: some View {
-        SettingsPage(section: .intelligence) {
-            SettingsGroupCard {
+        switch part {
+        case .readsWith:
+            SettingsGroupCard(header: Copy.Intelligence.readsWith) {
                 inUse.settingsRow(.engineChoice)
             }
+            .task {
+                await directory.load()
+                if engineVM.response == nil { await engineVM.load() }
+                if sleepVM.runOptions == nil { await sleepVM.loadRunOptions() }
+            }
+            .refreshesMissingTools()
+        case .scheduledRows:
+            scheduledRows
+        case .plans:
             group(Copy.Intelligence.plans, kind: "plan").settingsRow(.plansAndKeys)
+        case .ownTools:
             ownTools
-            group(Copy.Intelligence.keys, kind: "key")
-            SettingsGroupCard {
-                SettingsRow(.sleepUsePlan, title: Copy.ServerPlan.usePlanTitle) {
-                    Toggle(Copy.ServerPlan.usePlanTitle, isOn: Binding(get: { usePlan }, set: { setUsePlan($0) }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                }
-                // R-E13 (Engines' switch, kept reachable): only where a plan is in use, off by default.
-                if let response = engineVM.response, EngineOption.showsOverageToggle(selectedMode: response.selected) {
-                    SettingsDivider()
-                    SettingsRow(.engineOverage, title: Copy.keepGoingOnExtraUsage) {
-                        Toggle(Copy.keepGoingOnExtraUsage, isOn: Binding(get: { response.allowOverage }, set: { on in
-                            Task { await engineVM.set(mode: response.mode, model: nil, disambiguationModel: nil,
-                                                      allowOverage: on) }
-                        }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                    }
-                }
-                // G139's "Use my Claude plan when I start" — only under an API key, where it does something.
-                if engineVM.response?.mode == "byok", let plan = claudePlan, plan.showsSleepEngineToggle {
-                    SettingsDivider()
-                    SettingsRow(.engineAutoClaude, title: Copy.useClaudePlanWhenIStart) {
-                        Toggle(Copy.useClaudePlanWhenIStart, isOn: Binding(get: { plan.useForSleep }, set: { on in
-                            Task {
-                                await connectionsVM.setUseForSleep(plan.id, on: on)
-                                await engineVM.load()
-                            }
-                        }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                    }
-                }
+        case .api:
+            group(Copy.Intelligence.apiGroup, kind: "api")
+            // D1: a model on this machine is never pitched, and it is not pay per use: a quiet card of its own.
+            group("", kind: "local")
+        }
+    }
+
+    /// The rows under Runs in *When*: the scheduled-plan switch and the two that follow it.
+    @ViewBuilder
+    private var scheduledRows: some View {
+        SettingsRow(.sleepUsePlan, title: Copy.ServerPlan.usePlanTitle) {
+            Toggle(Copy.ServerPlan.usePlanTitle, isOn: Binding(get: { usePlan }, set: { setUsePlan($0) }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+        }
+        // R-E13 (Engines' switch, kept reachable): only where a plan is in use, off by default.
+        if let response = engineVM.response, EngineOption.showsOverageToggle(selectedMode: response.selected) {
+            SettingsDivider()
+            SettingsRow(.engineOverage, title: Copy.keepGoingOnExtraUsage) {
+                Toggle(Copy.keepGoingOnExtraUsage, isOn: Binding(get: { response.allowOverage }, set: { on in
+                    Task { await engineVM.set(mode: response.mode, model: nil, disambiguationModel: nil,
+                                              allowOverage: on) }
+                }))
+                .labelsHidden()
+                .toggleStyle(.switch)
             }
         }
-        .task {
-            await directory.load()
-            if engineVM.response == nil { await engineVM.load() }
-            if sleepVM.runOptions == nil { await sleepVM.loadRunOptions() }
+        // G139's "Use my Claude plan when I start" — only under an API key, where it does something.
+        if engineVM.response?.mode == "byok", let plan = claudePlan, plan.showsSleepEngineToggle {
+            SettingsDivider()
+            SettingsRow(.engineAutoClaude, title: Copy.useClaudePlanWhenIStart) {
+                Toggle(Copy.useClaudePlanWhenIStart, isOn: Binding(get: { plan.useForSleep }, set: { on in
+                    Task {
+                        await connectionsVM.setUseForSleep(plan.id, on: on)
+                        await engineVM.load()
+                    }
+                }))
+                .labelsHidden()
+                .toggleStyle(.switch)
+            }
         }
-        .refreshesMissingTools()
     }
 
     private var claudePlan: ConnectionStatus? {
@@ -93,7 +114,7 @@ struct IntelligenceView: View {
         let kept = response?.autoLocalKeptOn.map(Copy.EngineHeadline.keptLocal)
         return ConnectionLine(logo: mark, name: name, systemFallback: "cpu",
                               detail: response?.isPinnedByEnvironment == true ? Copy.Intelligence.pinned
-                                  : (kept ?? (isAuto ? Copy.Intelligence.auto : nil))) {
+                                  : (kept ?? (isAuto ? Copy.Intelligence.auto : Copy.Intelligence.sleepAndAsk))) {
             if let choice = modelChoice, let response {
                 Menu(response.model.isEmpty ? Copy.Intelligence.inUse : response.model) {
                     ForEach(choice.models, id: \.self) { model in
@@ -122,10 +143,17 @@ struct IntelligenceView: View {
 
     @ViewBuilder
     private func group(_ header: String, kind: String) -> some View {
-        let items = directory.intelligence.filter { kind == "plan" ? $0.item.kind == "plan" : $0.item.kind != "plan" }
-            .sorted { ($0.item.kind == "local" ? 1 : 0) < ($1.item.kind == "local" ? 1 : 0) }
+        // Plans bill against a subscription; the API group is what is paid per use (keys, the `ant` sign-in); a local
+        // model is its own quiet card, last.
+        let items = directory.intelligence.filter { pair in
+            switch kind {
+            case "plan": pair.item.kind == "plan"
+            case "local": pair.item.kind == "local"
+            default: pair.item.kind != "plan" && pair.item.kind != "local"
+            }
+        }
         if !items.isEmpty {
-            SettingsGroupCard(header: header) {
+            SettingsGroupCard(header: header.isEmpty ? nil : header) {
                 ForEach(Array(items.enumerated()), id: \.element.item.id) { index, pair in
                     if index > 0 { SettingsDivider() }
                     IntelligenceRow(umbrella: pair.umbrella, item: pair.item,
@@ -165,18 +193,42 @@ struct IntelligenceView: View {
     /// The connection the chosen card reads through, when one is chosen (nil under Auto).
     private var inUseConnection: String? {
         guard let response = engineVM.response, response.selected != "auto" else { return nil }
-        return Self.connection(forCard: response.selected, provider: response.provider)
+        return Self.connection(forCard: response.selected, provider: response.provider,
+                               anthropicCredential: response.anthropicCredential)
     }
 
-    static func connection(forCard card: String, provider: String?) -> String? {
-        if card == "byok" { return provider.map { "byok-\($0)" } }
+    /// The Anthropic API is one engine with two credentials (2026-12-05, G237): the row in use is the one chosen.
+    static func connection(forCard card: String, provider: String?, anthropicCredential: String = "key") -> String? {
+        if card == "byok" {
+            if provider == "anthropic", anthropicCredential == "signin" { return "anthropic-signin" }
+            return provider.map { "byok-\($0)" }
+        }
         return EngineOption.connectionId(for: card)
+    }
+
+    /// The credential a row's *Use* chooses for the Anthropic API engine, or nil for every other row.
+    static func anthropicCredential(using item: ProviderIntelligence) -> String? {
+        switch ProviderDirectory.connectionId(item.connection) {
+        case "anthropic-signin": "signin"
+        case "byok-anthropic": "key"
+        default: nil
+        }
     }
 
     // MARK: Choosing
 
     private func use(_ item: ProviderIntelligence) {
-        guard let response = engineVM.response, let write = Self.write(using: item, response: response) else { return }
+        guard let response = engineVM.response else { return }
+        let write = Self.write(using: item, response: response)
+        if let credential = Self.anthropicCredential(using: item) {
+            // The credential first, so the engine never runs a moment on the one not chosen.
+            Task {
+                guard await connectionsVM.setAnthropicCredential(credential) else { return }
+                if let write { await engineVM.apply(write) } else { await engineVM.load() }
+            }
+            return
+        }
+        guard let write else { return }
         Task { await engineVM.apply(write) }
     }
 
@@ -192,6 +244,9 @@ struct IntelligenceView: View {
         case "claude-plan": return write(card: "agent", response: response)
         case "chatgpt-plan": return write(card: "codex", response: response)
         case "byok-openrouter": return write(card: "openrouter", response: response)
+        case "anthropic-signin":   // the same engine as the Anthropic key, on the person's sign-in
+            guard let provider = response.providers.first(where: { $0.connectionId == "byok-anthropic" }) else { return nil }
+            return EngineOption.providerWrite(provider, selectedCard: response.selected, currentModel: response.model)
         case "ollama-local": return write(card: "local", response: response)
         default:
             guard let provider = response.providers.first(where: { $0.connectionId == id }) else { return nil }
@@ -226,7 +281,8 @@ struct OwnToolRow: View {
 
     var body: some View {
         ConnectionLine(logo: tool.mark, name: tool.label, systemFallback: "terminal",
-                       detail: tool.connected ? (tool.modelNote ?? tool.billingNote) : tool.detail,
+                       detail: tool.connected ? (tool.modelNote ?? tool.billingNote)
+                                              : Self.detail(tool.detail, beside: tool.stepCommand, name: tool.label),
                        status: (tool.connected ? Copy.Status.connected
                                     : tool.available ? Copy.Status.notConnected
                                     : tool.notReady ? Copy.Intelligence.notReady : Copy.Intelligence.notInstalled,
@@ -237,12 +293,51 @@ struct OwnToolRow: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
             } else if tool.connected, canChoose {
                 TextButton(title: Copy.Intelligence.use, help: Copy.Intelligence.useHelp, inline: true, action: onUse)
+            } else if let command = Self.oneClickSignIn(tool) {
+                // Owner 2026-12-01 ("one click connect"): the tool's own sign-in, in a terminal, on one click — the
+                // tool signs the person in through its own page; Cicada never sees or holds the credential.
+                // Settings polish (2026-12-04): every Sign in is the same bordered compact button as a plan's and
+                // Add key; Sign out and Remove stay quiet text, so what adds and what takes away read differently.
+                NeutralButton(title: Copy.Intelligence.signIn, size: .compact) {
+                    TerminalLauncher.launch(command: command, cwd: nil)
+                }
             }
         } below: {
-            if let command = tool.stepCommand {
+            if let command = tool.stepCommand, Self.oneClickSignIn(tool) == nil {
                 CommandBox(command: command)
             }
         }
+    }
+
+    /// The detail without the command the box under it already shows: "Cursor is signed out — run `agent login`."
+    /// above an `agent login` box reads "Cursor is signed out." (say it once, 2026-12-01).
+    static func detail(_ detail: String?, beside command: String?, name: String? = nil) -> String? {
+        guard var detail else { return nil }
+        // The row's title is the tool's name, so the line never opens with it again ("Cursor is signed out.").
+        if let name, detail.hasPrefix("\(name) is signed out") {
+            detail = "Signed out" + detail.dropFirst("\(name) is signed out".count)
+        }
+        // "Not installed" is the row's status, so the line starts at what to do about it.
+        if let name, detail.hasPrefix("\(name) isn't installed. ") {
+            detail = String(detail.dropFirst("\(name) isn't installed. ".count))
+        }
+        if let name, detail.hasPrefix("\(name) is here, but its ") {
+            detail = "Its " + detail.dropFirst("\(name) is here, but its ".count)
+        }
+        guard let command, !command.isEmpty else { return detail }
+        let pattern = #"\s*(?:\x{2014}|-|,|\.)?\s*(?:then\s+)?run\s+`"# + NSRegularExpression.escapedPattern(for: command) + "`"
+        let cut = detail.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
+        guard cut != detail else { return detail }
+        let trimmed = cut.trimmingCharacters(in: .whitespaces)
+        return trimmed.hasSuffix(".") || trimmed.isEmpty ? trimmed : trimmed + "."
+    }
+
+    /// The sign-in line a click may run: only a signed-out, installed tool's own sign-in, and only a line the
+    /// launcher's gate passes (an install line, with its pipe, stays a line to paste).
+    static func oneClickSignIn(_ tool: SleepEngineCandidate) -> String? {
+        guard tool.available, !tool.connected, tool.nextCommand == nil, let command = tool.signIn,
+              TerminalLauncher.isSafeCommand(command) else { return nil }
+        return command
     }
 }
 
@@ -268,6 +363,11 @@ struct IntelligenceRow: View {
     private var isKey: Bool { item.kind == "key" }
     private var isLocal: Bool { item.kind == "local" }
     private var isSignIn: Bool { connection?.login?.mode == "oauth" }
+    /// 2026-12-05 (G237): the Anthropic API on the person's own `ant` sign-in; one click installs and signs in.
+    private var isAnt: Bool { connection?.login?.mode == "ant" }
+    /// Named by id, so the row wears its words before `/connections` has loaded.
+    private var isAntRow: Bool { ProviderDirectory.connectionId(item.connection) == "anthropic-signin" }
+    private var antWorking: Bool { isAnt && connectionsVM.antStep != nil }
     /// A plan whose tool isn't on this Mac: its words and the line to paste, in place of a button that can't work.
     private var installLine: String? { Self.installLine(for: connection, isKey: isKey, isLocal: isLocal) }
 
@@ -280,7 +380,7 @@ struct IntelligenceRow: View {
 
     var body: some View {
         ConnectionLine(logo: isLocal ? nil : umbrella.logo,
-                       name: isLocal ? Copy.Intelligence.local : item.label,
+                       name: isLocal ? Copy.Intelligence.local : (isAntRow ? Copy.Intelligence.antName : item.label),
                        systemFallback: isLocal ? "desktopcomputer" : "key",
                        detail: detail,
                        status: isLocal ? nil : (connected ? (isKey ? Copy.Status.saved : Copy.Status.connected)
@@ -294,6 +394,22 @@ struct IntelligenceRow: View {
             if let pending = connectionsVM.pendingLogin, pending.connectionId == connection?.id {
                 DeviceCodePanel(session: pending, onRetry: signIn)
             }
+            if isAnt, let line = Self.antLine(step: connectionsVM.antStep, problem: connectionsVM.antProblem) {
+                Text(CodeSpans.attributed(line))
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, LogoTile.tileSide(.regular) + CicadaTheme.spacingMD)
+            }
+        }
+    }
+
+    /// What the Anthropic sign-in row says while its click works, or why it stopped. Pure, so each state is tested.
+    static func antLine(step: ConnectionsViewModel.AntStep?, problem: String?) -> String? {
+        switch step {
+        case .installing: Copy.Intelligence.antInstalling
+        case .browser: Copy.Intelligence.antBrowser
+        case nil: problem
         }
     }
 
@@ -304,8 +420,15 @@ struct IntelligenceRow: View {
                                                  verifiedAt: connection?.verifiedAt)
             return [line, item.note ?? connection?.termsNote].compactMap { $0 }.joined(separator: "\n")
         }
+        if connection?.keyStore == "unopened" { return Copy.ConnectionLine.keyUnopened }
         // The terms note shows before a key is pasted (the Gemini free tier, Together's retention) — and only then.
         if isKey, editing { return item.note ?? connection?.termsNote }
+        // The sign-in row says how it bills once signed in, and what the click does before.
+        // Owner 2026-12-05: it is the API on his Console account, not his Claude plan, so the row itself says how it bills.
+        if isAntRow {
+            return [Copy.Intelligence.antBilling, antWorking ? nil : (connected ? connection?.how : connection?.detail)]
+                .compactMap { $0 }.joined(separator: "\n")
+        }
         return nil
     }
 
@@ -332,7 +455,7 @@ struct IntelligenceRow: View {
                 Task { await connectionsVM.logout(id) }
             }
         } else if connection?.available ?? false || isSignIn {
-            NeutralButton(title: Copy.Intelligence.signIn, size: .compact, action: signIn)
+            NeutralButton(title: Copy.Intelligence.signIn, size: .compact, isDisabled: antWorking, action: signIn)
         }
     }
 

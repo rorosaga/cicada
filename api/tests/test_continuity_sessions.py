@@ -5,7 +5,6 @@ merges are monotone so an out-of-order writer cannot move a time backwards;
 nothing is ever written inside a configured bank."""
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import stat
@@ -14,13 +13,18 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from api.services import oslock
+from api.tests import _clock
 from api.services import continuity_sessions as cs
+from api.tests._modes import has_mode
 
 SID = "11111111-2222-4333-8444-555555555555"
 SID2 = "22222222-2222-4333-8444-555555555555"
 EP = "ep_2026-10-06_001"
 #: Relative to now, so no test here ever falls out of the 30-day window.
-T0 = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=2)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+T0 = _clock.PINNED_NOW.replace(microsecond=0) - timedelta(hours=2)
 
 
 def _t(minutes: int) -> str:
@@ -111,7 +115,7 @@ def test_a_held_lock_answers_busy_within_the_deadline(env):
     _apply(env, {"started_at": _t(0)})
     lock = cs.continuity_home(env["paths"]) / f"{cs.bank_file_id(env['bank'])}.lock"
     fd = os.open(lock, os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    oslock.flock(fd, oslock.LOCK_EX)
     try:
         started = time.monotonic()
         assert _apply(env, {"last_prompt_at": _t(1)}, deadline=time.monotonic() + 0.05) == "busy"
@@ -134,9 +138,9 @@ def test_same_name_banks_in_two_roots_get_two_files(tmp_path, monkeypatch):
 def test_file_modes(env):
     _apply(env, {"started_at": _t(0)})
     home = cs.continuity_home(env["paths"])
-    assert stat.S_IMODE(home.stat().st_mode) == 0o700
+    assert has_mode(home, 0o700)
     for f in home.iterdir():
-        assert stat.S_IMODE(f.stat().st_mode) == 0o600, f.name
+        assert has_mode(f, 0o600), f.name
     assert not list(home.glob("*.tmp"))
 
 
@@ -195,7 +199,7 @@ def test_a_symlinked_registry_file_is_never_followed(env, which):
     status = _apply(env, {"last_prompt_at": _t(5)})
     # Refused, never followed: the bank file keeps its bytes and its mode, and the link stays as planted.
     assert status == "error"
-    assert stat.S_IMODE(victim.stat().st_mode) == 0o644 and victim.read_text() == "bank page"
+    assert has_mode(victim, 0o644) and victim.read_text() == "bank page"
     assert (home / name).is_symlink()
 
 
@@ -207,6 +211,7 @@ def test_a_symlinked_registry_json_is_never_read(env):
     assert _get(env) is None
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no FIFOs")
 def test_a_fifo_in_place_of_the_registry_is_refused_without_blocking(env):
     home = cs.continuity_home(env["paths"])
     os.mkfifo(home / f"{cs.bank_file_id(env['bank'])}.json")

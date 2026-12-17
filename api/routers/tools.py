@@ -29,6 +29,8 @@ class ToolCaller(BaseModel):
     project_dir: str | None = Field(None, max_length=4096)
     client_name: str | None = Field(None, max_length=64)
     client_version: str | None = Field(None, max_length=32)
+    #: G118 slice 3: the harness's id for this tool call (`write_trace.call_id_from_meta`), when its stdio server had one.
+    call: str | None = Field(None, max_length=80)
 
 
 class ToolState(BaseModel):
@@ -108,7 +110,7 @@ async def call_tool(req: ToolCallRequest, request: Request, settings: Settings =
             return await _to_home(req, request, pin)
     caller = tool_door.Caller(session_id=req.caller.session_id or "", harness=req.caller.harness or "unknown",
                               project_dir=req.caller.project_dir, client_name=req.caller.client_name,
-                              client_version=req.caller.client_version)
+                              client_version=req.caller.client_version, call=req.caller.call)
     if len(req.state.listed_revisions) > tool_door.MAX_LISTED:
         raise HTTPException(status_code=400, detail="too many listed revisions")
     state = tool_door.SessionState(skipped_inbox_ids=set(req.state.skipped_inbox_ids),
@@ -116,9 +118,12 @@ async def call_tool(req: ToolCallRequest, request: Request, settings: Settings =
                                    listed_revisions=dict(req.state.listed_revisions))
     from api.services import agent_live, agent_seen
 
-    # G217: last seen without telemetry — the agent by its catalog id, the device by its token's id.
+    # G217: last seen without telemetry — the agent by its catalog id, the device by its token's id. The primer a
+    # stdio server asks for at `initialize` is a connect, never a call (onboarding v3: a harness's wiring check
+    # initializes and calls nothing), so it is stamped as the stdio server stamps its own connect.
+    connect = req.tool == "cicada_handshake" and req.surface == "mcp" and req.options.get("delivery") == "initialize"
     await asyncio.to_thread(agent_seen.stamp_agent, agent_live.agent_for(caller.harness, caller.client_name),
-                            via="tool", device=device.id if device is not None else None)
+                            via="mcp" if connect else "tool", device=device.id if device is not None else None)
     ctx = tool_door.context(memory_path=memory_path, bank_name=bank_name, caller=caller, state=state,
                             surface=req.surface, device_id=device.id if device is not None else None,
                             backend_url=runtime_layout.local_backend_url({"CICADA_PORT": str(settings.port)}),
@@ -135,7 +140,7 @@ async def call_tool(req: ToolCallRequest, request: Request, settings: Settings =
             # 503 and sends it again — to the new home, once it follows it.
             from fastapi.responses import JSONResponse
 
-            return JSONResponse(status_code=503, content={"code": "home_moving", "detail": home_move.closed_text()})
+            return JSONResponse(status_code=503, content={"code": home_move.closed_code(), "detail": home_move.closed_text()})
     # Off (the default), one environment read and one stat: no thread hop, no reply change.
     publishing = mutates and sync_publish.enabled() and await asyncio.to_thread(sync_publish.publishable, memory_path)
     # G132 phase 1 B: a replica's transaction (it names the seq it was based on) — its saved episode commits alone,
@@ -160,7 +165,7 @@ async def call_tool(req: ToolCallRequest, request: Request, settings: Settings =
                 # G132 phase 2: the home closed while this write was on its way in — the backstop refused it, so
                 # nothing was written. A 503 (never a 200 with an error, which an outbox reads as landed): a device's
                 # outbox keeps it and sends it again, to the new home once it follows it.
-                raise HTTPException(status_code=503, detail={"code": "home_moving",
+                raise HTTPException(status_code=503, detail={"code": home_move.closed_code(),
                                                              "detail": home_move.closed_text()})
         body = {"text": answer.text, "code": answer.code, "data": answer.data, "error": answer.error,
                 "segments": [list(seg) for seg in answer.segments] if answer.segments else None,

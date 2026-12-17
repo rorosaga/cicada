@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Offscreen review renders for the large-bank fixes (never the app): the owner's Content in a wide card (two columns)
 /// and the Graph's column (stacked), with "What you're connected to", the paged beliefs and the Source view's fold —
@@ -130,7 +131,7 @@ final class AppScaleRenderTests: XCTestCase {
                 let view = VStack(alignment: .leading, spacing: CicadaTheme.spacingCard) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(article.rows.prefix(open ? 3 : 9)) { row in
-                            WikiRowView(row: row, onSource: { _ in })
+                            WikiRowView(row: row)
                                 .padding(.top, row.id == 0 ? 0 : WikiRowView.gap(above: row, after: article.rows[row.id - 1]))
                         }
                     }

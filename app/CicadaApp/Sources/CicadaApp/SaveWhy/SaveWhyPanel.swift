@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// A panel that never activates the app: it floats over the browser (full screen included) and takes the keyboard
 /// only once the person clicks into it — then Esc closes it.
@@ -24,6 +25,8 @@ final class SaveWhyNSPanel: NSPanel {
     /// A click in that clear band: leaving, as a click anywhere else is. (macOS usually passes a click on a fully
     /// transparent pixel to the window beneath; when it does not, this keeps the band from swallowing it silently.)
     var onClickBelowCard: (() -> Void)?
+    /// Owner 2026-11-25 — a click anywhere on the card: the person is in the panel, so no timer runs.
+    var onClickInside: (() -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
         if Self.isPersonsClick(event.type) {
@@ -33,6 +36,7 @@ final class SaveWhyNSPanel: NSPanel {
             }
             clickedInside = true
             if !isKeyWindow { onTakingKey?() }
+            onClickInside?()
         }
         super.sendEvent(event)
     }
@@ -115,6 +119,7 @@ final class SaveWhyPanelController: SaveWhyPresenting {
             guard let self else { return }
             self.returnTo = self.frontmostPID() ?? self.returnTo
         }
+        panel.onClickInside = { [weak center] in center?.input(.touch) }
         panel.onClickBelowCard = { [weak center] in
             let primary = NSScreen.screens.first?.frame.height ?? 0
             center?.click(at: BookmarkBubblePolicy.windowListPoint(NSEvent.mouseLocation, primaryHeight: primary))
@@ -138,20 +143,22 @@ final class SaveWhyPanelController: SaveWhyPresenting {
                                                             onFieldClick: { [weak self, weak center] in
             center?.input(.engage)
             self?.focusText()
-        }, onCardHeight: { [weak panel] height in panel?.cardHeight = height }))
+        }, clickedInside: { [weak panel] in panel?.clickedInside == true },
+           onCardHeight: { [weak panel] height in panel?.cardHeight = height }))
         panel.contentView = host
         // G191 v7: the window is as tall as the card can grow (the field at its cap, two rows of suggestions), clear
         // below the card, so it never resizes while the person writes; the card's own shape grows inside it.
         var size = host.fittingSize
         size.height += SaveWhyField.growthReserve
         panel.setFrame(SaveWhyNotch.frame(screen: screenFrame, notch: notchRect, size: size), display: false)
-        panel.orderFrontRegardless()
+        AppScreen.orderFront(panel)
         self.panel = panel
         // Next turn of the run loop, so the view has drawn the shape at rest and the spring has a start to leave.
         DispatchQueue.main.async { [notch] in notch.grown = true }
-        // A click anywhere else — another app (global) or another of Cicada's windows (local) — closes it; a click
-        // inside Chrome's own bookmark bubble does not (2026-10-19: the person is working there), unless it closed it.
-        // Nothing else does: losing the keyboard to another app's window (a dictation tool's overlay) never closes it.
+        // A click anywhere else — another app (global) or another of Cicada's windows (local) — is the person leaving
+        // (it never closes the panel at once, owner 2026-11-25: `SaveWhyPanelState`); a click inside Chrome's own
+        // bookmark bubble is not (2026-10-19: the person is working there), unless it closed it. Nothing else is:
+        // losing the keyboard to another app's window (a dictation tool's overlay) changes nothing.
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: {
             [weak center] _ in
             let location = NSEvent.mouseLocation
@@ -234,18 +241,15 @@ struct SaveWhyPanelView: View {
     let notch: SaveWhyNotchModel
     /// A click in the field: make the panel key so the words go there.
     var onFieldClick: () -> Void = {}
+    /// Whether the person has clicked inside the panel. Found 2026-11-26 on the installed app: the field takes
+    /// SwiftUI's focus by itself as soon as the panel is on screen, with no click and without the panel being key,
+    /// and that was sent as the person clicking into it — so the untouched question's timer stopped at once, its bar
+    /// never drew, and the panel never left on its own. Focus counts as being in the field only after a real click.
+    var clickedInside: () -> Bool = { true }
     /// G191 v7 — the card's laid-out height, so the window knows where its clear band starts.
     var onCardHeight: (CGFloat) -> Void = { _ in }
     @FocusState private var textFocused: Bool
     @State private var draft = ""
-    /// The text area's width, measured once laid out: what the field's line count is measured against.
-    @State private var fieldWidth: CGFloat = 0
-
-    /// The lines the field shows for what is written now (one to `SaveWhyField.maxLines`). The text system keeps a
-    /// little padding at each side of a line, so the words wrap a few points before the field's own width.
-    private var fieldLines: Int {
-        SaveWhyField.visibleLines(SaveWhyField.lineCount(draft, width: fieldWidth - SaveWhyField.linePadding))
-    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Wide enough for the four reasons on one line at 1× (owner 2026-10-19: "The four options could all fit on a
@@ -255,6 +259,8 @@ struct SaveWhyPanelView: View {
     static var contentWidth: CGFloat { width - 2 * CicadaTheme.spacingMD }
     /// The bookworm's room-art size (64 × 48 at 1×, the sheet's own frame timings).
     static let mascotPoints: CGFloat = 48
+    /// The small head's size in a notch panel: the 18 × 18 sprite at 2×.
+    static let headPoints: CGFloat = 36
 
     /// Top-aligned in a window taller than the card (`SaveWhyField.growthReserve`), so the card grows downward.
     var body: some View {
@@ -271,6 +277,13 @@ struct SaveWhyPanelView: View {
                 .padding(.horizontal, SaveWhyNotch.ear)
                 .opacity(notch.grown ? 1 : 0)
                 .background(CicadaTheme.Notch.surface)
+                // The untouched question's patience, drawn: it leaves when the bar has filled (owner 2026-11-25). Under
+                // the card's own clip, so the bar follows the notch's sides and its rounded bottom corners.
+                .overlay(alignment: .bottom) {
+                    NotchCountdownBar(from: center.countdown?.from, length: center.countdown?.length ?? 0)
+                        .padding(.horizontal, SaveWhyNotch.ear)
+                        .opacity(notch.grown ? 1 : 0)
+                }
                 .clipShape(shape)
                 .overlay {
                     // The sheen: a hairline on the grown edge, faded out across the band so the screen's top edge
@@ -285,12 +298,17 @@ struct SaveWhyPanelView: View {
                                        : CicadaMotion.notchShrink(reduceMotion: reduceMotion), value: notch.grown)
                 // G191 v7: the card — and the notch's shape with it — grows with the field and makes room for the
                 // suggestions; both in one frame under Reduce Motion (height is movement, DR-66).
-                .animation(CicadaMotion.fieldGrow(reduceMotion: reduceMotion), value: fieldLines)
+                // The field sizes itself to its own laid-out words (owner 2026-11-23: "still has some weird cutoff");
+                // what changes its height is what is written, so the growth eases on that.
+                .animation(CicadaMotion.fieldGrow(reduceMotion: reduceMotion), value: draft)
                 .animation(CicadaMotion.suggestGrow(reduceMotion: reduceMotion), value: center.suggestions)
+                .animation(CicadaMotion.suggestGrow(reduceMotion: reduceMotion), value: state.showsTaste)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onCardHeight($0) }
                 .onChange(of: focus.ticket) { _, _ in textFocused = true }
-                // In the field however it got there: the person is about to write or dictate — no timer closes it.
-                .onChange(of: textFocused) { _, focused in if focused { center.input(.engage) } }
+                // In the field however it got there once they clicked the panel (a tab from a chip, the field's own
+                // click): the person is about to write or dictate — no timer closes it. Focus the field took by itself
+                // when the panel showed is nobody's act.
+                .onChange(of: textFocused) { _, focused in if focused, clickedInside() { center.input(.engage) } }
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(Copy.SaveWhy.question)
         }
@@ -338,13 +356,22 @@ struct SaveWhyPanelView: View {
                     center.input(.tapReason($0))
                 }
             }
+            // 2026-12-05 — the taste ladder: three optional rows, part of the reason, fading in on a design save or
+            // once The design is tapped.
+            if state.showsTaste, center.tasteChips.values.contains(where: { !$0.isEmpty }) {
+                SaveWhyTasteRows(chips: center.tasteChips, isSelected: { state.isSelected(taste: $0, $1) }) {
+                    center.input(.tapTaste($0, $1))
+                }
+            }
         }
     }
 
     /// The field and Save, always there: a few words of the person's own, Return or Save to confirm. G191 v7: the field
     /// grows a line at a time as the words wrap or break (⌥⏎, the Mac's line break in a field) up to
     /// `SaveWhyField.maxLines`, then scrolls inside; it eases (`CicadaMotion.fieldGrow`), in one frame under Reduce
-    /// Motion. The words are stored as they always were — whitespace folded to single spaces.
+    /// Motion. Its height is the field's own (`lineLimit` + `fixedSize`), never predicted beside it: a prediction
+    /// measured the words apart from AppKit's own layout and clipped what it under-counted (2026-11-23, twice). The
+    /// words are stored as they always were — whitespace folded to single spaces.
     private func words(_ state: SaveWhyPanelState) -> some View {
         let lineHeight = SaveWhyField.lineHeight()
         let corner = (lineHeight + 2 * CicadaTheme.scaled(SaveWhyField.verticalInset)) / 2
@@ -353,15 +380,20 @@ struct SaveWhyPanelView: View {
             TextField(Copy.SaveWhy.placeholder, text: $draft, axis: .vertical)
                 .lineLimit(1...SaveWhyField.maxLines)
                 .textFieldStyle(.plain)
-                .font(CicadaTheme.metaFont)
+                .font(SaveWhyField.swiftUIFont)
                 .foregroundStyle(CicadaTheme.Notch.textPrimary)
                 .focused($textFocused)
-                .frame(height: SaveWhyField.textHeight(lines: fieldLines, lineHeight: lineHeight), alignment: .topLeading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { fieldWidth = $0 }
+                .fixedSize(horizontal: false, vertical: true)
+                // Past five lines the field scrolls inside itself, but AppKit still draws the next line's top below
+                // the fifth: clipped to the field's own frame, so no text ever shows in the padding or past the
+                // outline (owner 2026-12-02: long text "overflows").
+                .clipped()
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(.horizontal, CicadaTheme.scaled(SaveWhyField.horizontalInset))
                 .padding(.vertical, CicadaTheme.scaled(SaveWhyField.verticalInset))
-                .background(outline.strokeBorder(textFocused ? CicadaTheme.Notch.chipSelectedRing
-                                                              : CicadaTheme.Notch.chipRing, lineWidth: 1))
+                // The bright ring says the person is in the field: not the focus the field takes by itself.
+                .background(outline.strokeBorder(textFocused && state.inField ? CicadaTheme.Notch.chipSelectedRing
+                                                                               : CicadaTheme.Notch.chipRing, lineWidth: 1))
                 .contentShape(outline)
                 .simultaneousGesture(TapGesture().onEnded { onFieldClick() })
                 .onChange(of: draft) { _, text in center.send(.draftChanged(text)) }
@@ -387,21 +419,79 @@ struct SaveWhyPanelView: View {
     private func header(_ state: SaveWhyPanelState) -> some View {
         HStack(alignment: .center, spacing: CicadaTheme.spacingSM) {
             // The mascot, curious (its "?" beat), on the sheet's own clock; decorative, the question says it all.
-            BookwormView(state: .curious(count: 1), pointSize: Self.mascotPoints)
-                .accessibilityHidden(true)
+            // Owner 2026-11-23 (a trial, pending their look): the worm's small head, asking, in every notch panel. The
+            // room worm's "?" is drawn in dark ink for a light wall, so on the notch's black only its light pixels
+            // showed ("some weird white pixels"); the head is the menu bar's own sprite, made for a dark bar.
+            WormFace(mood: .asking, size: Self.headPoints)
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                 Text(Copy.SaveWhy.question)
                     .font(CicadaTheme.font(size: 13, weight: .semibold))
                     .foregroundStyle(CicadaTheme.Notch.textPrimary)
-                Text(state.item.map { Copy.SaveWhy.subject(title: $0.title, host: $0.host, resave: $0.resave == true,
-                                                           saved: state.isEditing) }
-                     ?? Copy.SaveWhy.pendingSubject(browser: BrowserInventory.spec(forBookmarksChannel: state.channel)?
-                                                    .name))
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.Notch.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(alignment: .center, spacing: CicadaTheme.scaled(5)) {
+                    // Where the save was noticed (owner 2026-11-23: "a small logo of the app that is being read, so
+                    // there is some sort of confirmation"): the source's own mark (DR-52), before what was saved.
+                    SaveWhySourceMark(origin: SavedBookmarkLookup.origin(forChannel: state.channel))
+                    Text(state.item.map { Copy.SaveWhy.subject(title: $0.title, host: $0.host,
+                                                               resave: $0.resave == true, saved: state.isEditing) }
+                         ?? Copy.SaveWhy.pendingSubject(browser: BrowserInventory.spec(forBookmarksChannel: state.channel)?
+                                                        .name))
+                        .font(CicadaTheme.captionFont)
+                        .foregroundStyle(CicadaTheme.Notch.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
+        }
+    }
+}
+
+/// The mark of the source a save was noticed in, beside the notch's subject line: Chrome for a Chrome bookmark, and
+/// each later source (X, Instagram, …) its own, keyed by the same origin its saves are stored under. `OriginMark`'s
+/// precedence without its SF Symbol rung — the installed app's icon, else the bundled mark, else nothing: a stand-in
+/// glyph would confirm nothing. Reads no `Store` (the notch's hosting view carries none), so it loads the mark itself.
+struct SaveWhySourceMark: View {
+    let origin: String
+    /// The caption line's own height at 1×, so the header is no taller with the mark than without.
+    static let points: CGFloat = 14
+
+    /// Which mark a source draws: its installed app's icon, else its bundled logo.
+    enum Rung: Equatable {
+        case app(bundleId: String)
+        case bundled(name: String)
+    }
+
+    /// The rung for `origin`, or nil when this source has no real mark on this Mac. Pure: the two lookups are passed
+    /// in, so the precedence is tested without Launch Services or a resource bundle.
+    static func rung(for origin: String, appInstalled: (String) -> Bool, bundled: (String) -> Bool) -> Rung? {
+        guard !origin.isEmpty else { return nil }
+        if let bundleId = OriginIconography.appBundleId(for: origin), appInstalled(bundleId) {
+            return .app(bundleId: bundleId)
+        }
+        if let name = OriginIconography.logoName(for: origin), bundled(name) { return .bundled(name: name) }
+        return nil
+    }
+
+    /// The mark to draw, or nil when this source has no real one on this Mac.
+    @MainActor
+    static func image(for origin: String, size: CGFloat) -> NSImage? {
+        switch rung(for: origin, appInstalled: { InstalledAppIcon.image(bundleId: $0, size: size) != nil },
+                    bundled: LogoImage.exists(name:)) {
+        case let .app(bundleId)?: InstalledAppIcon.image(bundleId: bundleId, size: size)
+        case let .bundled(name)?: LogoImage.bundledImageNow(for: name)
+        case nil: nil
+        }
+    }
+
+    var body: some View {
+        let size = CicadaTheme.scaled(Self.points)
+        if let image = Self.image(for: origin, size: size) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .clipShape(CicadaTheme.shape(size * 0.22))
+                .accessibilityLabel(OriginIconography.label(for: origin))
         }
     }
 }
@@ -410,14 +500,36 @@ struct SaveWhyPanelView: View {
 /// weight for both states (a bolder label would widen the chip and reflow the row). On one line at 1× (owner
 /// 2026-10-19); `SaveWhyChipRows` wraps them into balanced rows when a larger text size leaves no room (DR-70).
 struct SaveWhyReasonChips: View {
+    /// The notch's dark panel, or a window surface (the drop card, owner 2026-12-05): one chip, two sets of neutrals.
+    enum Palette {
+        case notch, window
+        var on: Color { self == .notch ? CicadaTheme.Notch.textPrimary : CicadaTheme.textPrimary }
+        var off: Color { self == .notch ? CicadaTheme.Notch.textTertiary : CicadaTheme.textTertiary }
+        var fill: Color { self == .notch ? CicadaTheme.Notch.chipSelected : CicadaTheme.bgSelected }
+        var ring: Color { self == .notch ? CicadaTheme.Notch.chipRing : CicadaTheme.ring(.resting) }
+        var selectedRing: Color { self == .notch ? CicadaTheme.Notch.chipSelectedRing : CicadaTheme.ring(.strong) }
+    }
+
     let reasons: [SavedWhyOptions.Reason]
     let isSelected: (String) -> Bool
     let onTap: (String) -> Void
+    var palette: Palette = .notch
+    /// 2026-12-05 — a taste row: one line, never wrapped (`SaveWhyTasteRows` drops what does not fit).
+    var oneLine = false
 
     var body: some View {
-        SaveWhyChipRows(spacing: CicadaTheme.scaled(6), lineSpacing: CicadaTheme.scaled(6)) {
-            ForEach(reasons) { reason in
-                chip(reason.label, selected: isSelected(reason.key)) { onTap(reason.key) }
+        if oneLine {
+            HStack(spacing: CicadaTheme.scaled(6)) {
+                ForEach(reasons) { reason in
+                    chip(reason.label, selected: isSelected(reason.key)) { onTap(reason.key) }
+                }
+            }
+            .fixedSize()
+        } else {
+            SaveWhyChipRows(spacing: CicadaTheme.scaled(6), lineSpacing: CicadaTheme.scaled(6)) {
+                ForEach(reasons) { reason in
+                    chip(reason.label, selected: isSelected(reason.key)) { onTap(reason.key) }
+                }
             }
         }
     }
@@ -427,19 +539,18 @@ struct SaveWhyReasonChips: View {
             HStack(spacing: CicadaTheme.scaled(3)) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(CicadaTheme.font(size: 11))
-                    .foregroundStyle(selected ? CicadaTheme.Notch.textPrimary : CicadaTheme.Notch.textTertiary)
+                    .foregroundStyle(selected ? palette.on : palette.off)
                 Text(title)
                     .font(CicadaTheme.metaFont)
-                    .foregroundStyle(CicadaTheme.Notch.textPrimary)
+                    .foregroundStyle(palette.on)
                     .lineLimit(1)
                     .fixedSize()
             }
             .padding(.leading, CicadaTheme.scaled(5))
             .padding(.trailing, CicadaTheme.scaled(6))
             .padding(.vertical, CicadaTheme.scaled(5))
-            .background(Capsule().fill(selected ? CicadaTheme.Notch.chipSelected : Color.clear))
-            .overlay(Capsule().strokeBorder(selected ? CicadaTheme.Notch.chipSelectedRing : CicadaTheme.Notch.chipRing,
-                                            lineWidth: 1))
+            .background(Capsule().fill(selected ? palette.fill : Color.clear))
+            .overlay(Capsule().strokeBorder(selected ? palette.selectedRing : palette.ring, lineWidth: 1))
         }
         .buttonStyle(.cicadaPlain)
         .accessibilityAddTraits(selected ? [.isSelected, .isToggle] : [.isToggle])
@@ -462,6 +573,53 @@ struct SaveWhySuggestedChips: View {
             .onAppear { withAnimation(CicadaMotion.suggestFade(reduceMotion: reduceMotion)) { shown = true } }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Copy.SaveWhy.suggestedLabel)
+    }
+}
+
+/// 2026-12-05 — the taste ladder's rows under the reasons: Feels, Feels like and Ingredients, each label in a fixed
+/// left column (11 pt, sentence case, DR-16) and its chips on one line, as many of `SaveWhyTaste.notchChips` as fit.
+/// The chips are the reasons' own toggle; the label is never repeated in a chip ("Calm", not "Feels calm"). A row with
+/// no chips is not drawn (Feels like and Ingredients stay hidden until he has one of his own). Fades in once.
+struct SaveWhyTasteRows: View {
+    let chips: [SaveWhyTasteRow: [String]]
+    let isSelected: (SaveWhyTasteRow, String) -> Bool
+    let onTap: (SaveWhyTasteRow, String) -> Void
+    /// The notch's dark panel, or a window surface (the drop card).
+    var palette: SaveWhyReasonChips.Palette = .notch
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let labelWidth: CGFloat = 76
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
+            ForEach(SaveWhyTasteRow.allCases, id: \.self) { row in
+                if let labels = chips[row], !labels.isEmpty {
+                    HStack(spacing: CicadaTheme.scaled(6)) {
+                        Text(Copy.SaveWhy.tasteRow(row))
+                            .font(CicadaTheme.captionFont)
+                            .foregroundStyle(palette.off)
+                            .lineLimit(1)
+                            .frame(width: CicadaTheme.scaled(Self.labelWidth), alignment: .leading)
+                        ViewThatFits(in: .horizontal) {
+                            ForEach((1...labels.count).reversed(), id: \.self) { n in
+                                line(row, Array(labels.prefix(n)))
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Copy.SaveWhy.tasteRow(row))
+                }
+            }
+        }
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(CicadaMotion.suggestFade(reduceMotion: reduceMotion)) { shown = true } }
+    }
+
+    private func line(_ row: SaveWhyTasteRow, _ labels: [String]) -> some View {
+        SaveWhyReasonChips(reasons: labels.map { SavedWhyOptions.Reason(key: $0, label: $0) },
+                           isSelected: { isSelected(row, $0) }, onTap: { onTap(row, $0) }, palette: palette,
+                           oneLine: true)
     }
 }
 

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G229 — the sync the app does when it opens after being closed: which readers it lists, when it is over, what it
 /// tells the backend, and the words the Sleep page and Home say (owner 2026-11-03: "there is no syncing indicator").
@@ -55,8 +56,8 @@ final class AwaySyncTests: XCTestCase {
 
     private func defaults() -> UserDefaults {
         let name = "AwaySyncTests.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        d.removePersistentDomain(forName: name)
+        let d = TestDefaults.suite(name)!
+        d.removePersistentDomain(forName: TestDefaults.path(name))
         return d
     }
 
@@ -164,21 +165,21 @@ final class AwaySyncTests: XCTestCase {
             .init(channel: "notes", label: "Notes", state: "reading"),
             .init(channel: "calendar-local", label: "Calendar", state: "done")], arrived: 9, newCount: 14)
         XCTAssertEqual(AwaySyncWords.line(reading, locale: en),
-                       "Syncing Messages and Notes — 14 new conversations so far. "
+                       "Syncing Messages and Notes: 14 new conversations so far. "
                        + "9 conversations came in while you were away.")
         XCTAssertEqual(AwaySyncWords.line(MachineAwaySync(state: "reading"), locale: en), "Syncing…",
                        "before any reader has started")
         let done = MachineAwaySync(state: "done", readers: [
             .init(channel: "imessage", label: "Messages", state: "done")], arrived: 1, newCount: 1)
         XCTAssertEqual(AwaySyncWords.line(done, locale: en),
-                       "Synced Messages — 1 new conversation. 1 conversation came in while you were away.")
+                       "Synced Messages: 1 new conversation. 1 conversation came in while you were away.")
         XCTAssertEqual(AwaySyncWords.line(MachineAwaySync(state: "done", readers: done.readers), locale: en),
-                       "Synced Messages — nothing new.")
+                       "Synced Messages: nothing new.")
         XCTAssertEqual(AwaySyncWords.line(MachineAwaySync(state: "done", arrived: 0), locale: en), "Synced.")
         XCTAssertEqual(AwaySyncWords.line(reading, machine: "studio-example", locale: en).prefix(36),
                        "studio-example is syncing Messages a")
         XCTAssertEqual(AwaySyncWords.line(done, machine: "studio-example", locale: en),
-                       "studio-example synced Messages — 1 new conversation. "
+                       "studio-example synced Messages: 1 new conversation. "
                        + "1 conversation came in while its app was closed.",
                        "another machine's app was closed, not the person away")
     }
@@ -206,7 +207,7 @@ final class AwaySyncTests: XCTestCase {
                        "doneAt": null, "readers": [{"channel": "imessage", "label": "Messages", "state": "reading",
                        "fix": null}], "arrived": 9, "new": 2}},
           {"id": "dev_a", "name": "laptop-example", "current": false, "connected": true, "queue": 0,
-           "catchUp": {"state": "done", "readers": [], "arrived": null, "new": 0}},
+           "catchUp": {"state": "done", "readers": [], "arrived": null, "new": 1}},
           {"id": "dev_b", "name": "phone-example", "connected": false, "queue": 0}]}
         """
         let rows = try JSONDecoder().decode(MachineStatusList.self, from: Data(wire.utf8)).devices
@@ -215,6 +216,11 @@ final class AwaySyncTests: XCTestCase {
         XCTAssertNil(rows[2].catchUp)
         let entries = AwaySyncWords.machines(own: nil, rows: rows)
         XCTAssertEqual(entries.map(\.name), [nil, "laptop-example"], "this machine unnamed, another by its name")
+        // A finished sync with nothing to say is no line: a bare "Synced." beside the check says it twice (2026-12-01).
+        let quiet = MachineAwaySync(state: "done", newCount: 0)
+        XCTAssertTrue(AwaySyncWords.saysNothing(quiet))
+        XCTAssertEqual(AwaySyncWords.machines(own: quiet, rows: []).count, 0)
+        XCTAssertFalse(AwaySyncWords.saysNothing(MachineAwaySync(state: "reading", newCount: 0)))
         let stale = MachineAwaySync(state: "reading", newCount: 1)
         XCTAssertEqual(AwaySyncWords.machines(own: stale, rows: rows).first?.catchUp, rows[0].catchUp,
                        "same state: the strip's poll has the fresher counts")

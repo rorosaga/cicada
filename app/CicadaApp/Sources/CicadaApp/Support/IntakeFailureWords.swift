@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// 2026-11-06 — what a person reads when a file they dropped did not go in: the file, what is wrong with it in plain
 /// words, and what to do. An exception's own message never reaches them (G199): `localizedDescription` of a timed-out

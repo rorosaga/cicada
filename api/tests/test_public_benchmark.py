@@ -11,6 +11,11 @@ from benchmarks.public import datasets, judges, report
 from benchmarks.public.run import RUN_MARKER, unit_env
 from benchmarks.system.runner import REPO
 
+# A unit runs the public benchmark end to end: its bank comes from the system benchmark's workload, which measures
+# itself with `resource`, and its tool doors are unix sockets. Neither exists on Windows; the benchmark runs on the Mac
+# and Linux. Its pieces (datasets, judges, the report, the child's environment) are tested on Windows too (G187).
+posix_benchmark = pytest.mark.skipif(sys.platform == "win32", reason="the benchmark's unit needs `resource` and unix sockets")
+
 
 def _locomo_sample(sample_id="conv-x"):
     """A LoCoMo-shaped conversation in the deterministic engine's grammar (placeholder names)."""
@@ -143,6 +148,7 @@ def test_report_scores_paths_and_categories_apart(tmp_path):
     assert s["calls_total"] == 1 and "J 50.0%" in report.render(s)
 
 
+@posix_benchmark
 def test_offline_unit_runs_intake_sleep_ask_and_judge(tmp_path):
     """The whole harness, offline: marked bank, production stager, drain, Ask, judge, resume is a no-op."""
     cache = tmp_path / "cache"
@@ -324,6 +330,7 @@ def test_evidence_turns_reach_the_prompt_check(tmp_path):
     assert evidence_shown(lme, lq, "… word word word word word word word word the answer is ten")["evidence_shown"] == 1
 
 
+@posix_benchmark
 def test_offline_unit_without_sleep_indexes_and_answers(tmp_path):
     """--sleep-schedule none: staged and indexed, no Sleep call, Ask answers from the conversations' search leg."""
     cache = tmp_path / "cache"
@@ -347,6 +354,7 @@ def test_offline_unit_without_sleep_indexes_and_answers(tmp_path):
     assert "sleep" not in summary["calls_by_phase"] and summary["paths"]["ask"]["n"] == 2
 
 
+@posix_benchmark
 def test_controls_doors_and_a_reused_prompt_run_offline(tmp_path):
     """The controls answer without Ask, the doors spend no call, and a second run over the same banks re-reads nothing."""
     cache = tmp_path / "cache"
@@ -388,6 +396,37 @@ def test_compare_says_who_got_what_right():
     assert rows["(all)"]["n"] == 3 and rows["(all)"]["A"] == 1 and rows["(all)"]["B"] == 3
     assert rows["(all)"]["only_B"] == ["2", "3"] and rows["(all)"]["only_A"] == [] and rows["(all)"]["sign_p"] == 0.5
     assert "only B: 2 3" in report.render_compare(rows, "A", "B")
+
+
+def test_repeats_gives_each_path_its_mean_range_noise_and_gap(tmp_path):
+    """Rounds of the same questions: a question without a verdict is not right, and wins need most of the runs."""
+    verdicts = [{"ask-loop": [1, 0, 0], "arena-x": [1, 1, 0]}, {"ask-loop": [1, 1, 0], "arena-x": [0, 1, None]},
+                {"ask-loop": [1, 0, 0], "arena-x": [0, 1, 1]}]
+    runs = []
+    for i, by_path in enumerate(verdicts):
+        unit = tmp_path / f"run{i}" / "units" / "u"
+        unit.mkdir(parents=True)
+        (unit.parents[1] / "config.json").write_text(json.dumps({
+            "dataset": "longmemeval-s", "paths": list(by_path), "sleep_model": "s", "disambiguation_model": "d",
+            "answer_model": "a", "judge_model": "j"}))
+        (unit / "unit.json").write_text(json.dumps({"questions": [
+            {"qid": f"q{n}", "category": "multi-session", "abstention": False} for n in range(3)]}))
+        rows = [(f"q{n}", p, v) for p, vs in by_path.items() for n, v in enumerate(vs)]
+        (unit / "answers.jsonl").write_text("\n".join(json.dumps(
+            {"key": f"{q}|{p}", "path": p, "seconds": 2.0, "tokens": 100}) for q, p, _v in rows) + "\n")
+        (unit / "judgments.jsonl").write_text("\n".join(json.dumps(
+            {"key": f"{q}|{p}", "qid": q, "path": p, "category": "multi-session", "abstention": False,
+             "correct": None if v is None else bool(v)}) for q, p, v in rows) + "\n")
+        runs.append(unit.parents[1])
+    found = report.repeats(runs)
+    ask, arm = found["paths"]["ask-loop"], found["paths"]["arena-x"]
+    assert (ask["mean"], ask["low"], ask["high"], ask["questions"]) == (1.3, 1, 2, 3)
+    assert ask["flips_per_100"] == 22.2 and "gap" not in ask
+    assert (arm["mean"], arm["low"], arm["high"]) == (1.7, 1, 2)
+    assert arm["gap"]["per_run"] == [1, -1, 1] and arm["incomplete"] == {"run1": 1}
+    assert arm["wins"] == ["q1"] and arm["losses"] == ["q0"]
+    text = report.render_repeats(found)
+    assert "| arena-x | 3 | 1.7 (1-2) of 3 |" in text and "INCOMPLETE arena-x: run1 1 without a verdict" in text
 
 
 def test_a_failed_last_model_call_marks_the_answer_failed(tmp_path):
@@ -503,3 +542,42 @@ def test_report_gain_above_closed_book_counts_only_questions_both_graded():
     g = report.gain_over_closed_book(paths, judged, {})["ask"]
     assert g == {"n": 3, "right": 2, "closed_book_right": 2, "gain_points": 0.0, "only_this": 1, "only_closed_book": 1}
     assert report.gain_over_closed_book({"ask": {}}, judged, {}) == {}
+
+
+def test_the_search_model_is_waited_for_before_the_first_question(monkeypatch, tmp_path):
+    """A search gives a loading model a few seconds, then answers on words alone; a unit waits it out first."""
+    from api.services import coreml_embedder, providers
+    from benchmarks.public import unit
+
+    shipped, seen = coreml_embedder.QUERY_LOAD_WAIT_S, []
+
+    def embed(texts, *, is_query=False):
+        assert is_query
+        seen.append((coreml_embedder.QUERY_LOAD_WAIT_S, len(texts[0].split())))
+        if len(seen) == 4:
+            raise RuntimeError("no model")
+
+    monkeypatch.setattr(providers, "resolve_embed_fn", lambda memory_path: (embed, "m"))
+    assert unit.load_search_model(tmp_path) >= 0
+    assert [w for _wait, w in seen] == [3, 34, 50] and all(wait > 60 for wait, _w in seen)
+    assert coreml_embedder.QUERY_LOAD_WAIT_S == shipped
+    with pytest.raises(RuntimeError):
+        unit.load_search_model(tmp_path)
+    assert coreml_embedder.QUERY_LOAD_WAIT_S == shipped   # a question still gets the shipped wait, even after a failure
+
+
+def test_each_call_records_who_answered_it_and_which_program(tmp_path, monkeypatch):
+    """A model's name can hide a change behind it, so what the plan's program reports is kept with every run."""
+    from api.services.connections import base
+    from benchmarks.public import agent_loop
+
+    program = tmp_path / "2.1.345"
+    program.write_text("")
+    (tmp_path / "claude").symlink_to(program)
+    monkeypatch.setattr(base, "resolve_binary", lambda name: str(tmp_path / name))
+    row = agent_loop.served({"usage": {"service_tier": "standard", "speed": "standard", "input_tokens": 3},
+                             "modelUsage": {"model-a": {"canonicalModel": "model-a-1", "outputTokens": 5}}})
+    assert row["models"]["model-a"]["canonicalModel"] == "model-a-1" and "outputTokens" not in row["models"]["model-a"]
+    assert (row["service_tier"], row["program"]) == ("standard", "2.1.345")
+    monkeypatch.setattr(base, "resolve_binary", lambda name: None)
+    assert agent_loop.served({}) == {"models": {}, "service_tier": None, "speed": None, "inference_geo": None, "program": None}

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Navigation is an icon rail, 56 pt wide (DR-22). It replaced the labelled
 /// `NavigationSplitView` sidebar (R-DS13):
@@ -11,8 +12,9 @@ import SwiftUI
 /// One view draws both widths — the rail, and the 208 pt labelled sidebar the titlebar toggle
 /// and ⌃⌘S switch to (R-DS15) — so a page never has two drawings.
 ///
-/// **State.** Inactive glyphs are `textTertiary`. The selected cell is `bgSelected` with a
-/// `textPrimary` glyph: never the accent, never a filled symbol. A hover is `bgRailHover`. The
+/// **State.** Each page's symbol sits white on a tile of its own hue (`NavTilePalette`, owner 2026-11-24); the label's
+/// ink and the cell's fill carry the state: the selected cell is `bgSelected` with a `textPrimary` label, never the
+/// accent, never a filled symbol, and the tile never changes with it. A hover is `bgRailHover`. The
 /// Inbox numeral is neutral: `bgBadge`, with a 2 pt `bgRail` knockout. Sleep shows a spinner
 /// while a cycle runs.
 ///
@@ -30,7 +32,6 @@ struct NavRail: View {
     var isSleeping: Bool
     var needsAttention: Bool
 
-    @AppStorage(FeedMovedHint.shownKey) private var feedMovedHintShown = false
     @AppStorage(TracesPageVisibility.key) private var tracesPage = false
     @Environment(Store.self) private var store: Store?
     @Environment(AppRouter.self) private var router: AppRouter?
@@ -38,14 +39,21 @@ struct NavRail: View {
 
     var body: some View {
         VStack(alignment: labelled ? .leading : .center, spacing: 0) {
-            VStack(spacing: CicadaTheme.spacingXS) {
-                // Owner 2026-10-26 — a hidden page (Projects behind `PageSwitches`, Traces until it was ever on)
-                // draws no cell; every other cell keeps its ⌘ digit (DR-22).
-                ForEach(AppTab.shown(tracesPage: tracesPage), id: \.self) { tab in cell(tab) }
+            // Owner 2026-10-26 — a hidden page (Projects behind `PageSwitches`, Traces until it was ever on)
+            // draws no cell; every other cell keeps its ⌘ digit (DR-22). Owner 2026-11-23: the groups are told apart by
+            // space, never a line (DR-11, `ShellMetrics.navGroups`).
+            VStack(spacing: CicadaTheme.scaled(ShellMetrics.groupGap)) {
+                ForEach(Array(ShellMetrics.navGroups(AppTab.shown(tracesPage: tracesPage)).enumerated()), id: \.offset) { _, group in
+                    VStack(spacing: CicadaTheme.spacingXS) {
+                        ForEach(group, id: \.self) { tab in cell(tab) }
+                    }
+                }
             }
             Spacer(minLength: CicadaTheme.spacingLG)
             foot
         }
+        // G260 S4 — Clusters is a view of the Graph page now and draws no cell; its ⌘3 stays (DR-22).
+        .background { clustersKey }
         .padding(.top, CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.scaled(ShellMetrics.railInset))
         .padding(.bottom, CicadaTheme.spacingMD)
@@ -59,6 +67,15 @@ struct NavRail: View {
         .accessibilityLabel(Copy.pages)
     }
 
+    /// DR-84: a click settles the page in (`pageIn`); the key holds ⌘ and lands in one frame (DR-60).
+    private func switchTo(_ tab: AppTab) {
+        if NSEvent.modifierFlags.contains(.command) {
+            Instant.run { selectedTab = tab }
+        } else {
+            withAnimation(CicadaMotion.pageIn(reduceMotion: reduceMotion)) { selectedTab = tab }
+        }
+    }
+
     @ViewBuilder
     private func cell(_ tab: AppTab) -> some View {
         // Ruling 48 (2): the pending count moved to Home with the questions.
@@ -66,22 +83,10 @@ struct NavRail: View {
         let busy = tab == .sleep && isSleeping
         let selected = selectedTab.railCell == tab
         Button {
-            // Sources v3 — the page already showing: tell it, so it can return to its root (a tab bar's re-tap).
-            if RailReselect.isReselect(current: selectedTab, tapped: tab) {
-                router?.reselect(tab, byKey: NSEvent.modifierFlags.contains(.command))
-            }
-            // ROR snappy: a click fades the page (`pageFade`); the key holds ⌘ and lands in one frame (DR-60).
-            if NSEvent.modifierFlags.contains(.command) {
-                Instant.run { selectedTab = tab }
-            } else {
-                withAnimation(CicadaMotion.pageFade(reduceMotion: reduceMotion)) { selectedTab = tab }
-            }
-            // ⌘ map A — the key and the click share this action; only the key holds ⌘ while it runs.
-            if FeedMovedHint.shouldShow(tab: tab, commandHeld: NSEvent.modifierFlags.contains(.command),
-                                        alreadyShown: feedMovedHintShown) {
-                feedMovedHintShown = true
-                store?.toast = Copy.feedMovedHint
-            }
+            // G260 S4 — Graph's cell opens the Graph page on the view last shown (Clusters included); on the page
+            // already, it is a reselect of the view showing.
+            open(tab == .graph ? GraphPageMemory.railTarget(current: selectedTab, remembered: GraphPageMemory.stored())
+                               : tab)
         } label: {
             NavRailCell(tab: tab, labelled: labelled, selected: selected, badge: count, busy: busy)
         }
@@ -101,10 +106,36 @@ struct NavRail: View {
         }
     }
 
+    /// What a cell (and its ⌘ key) runs for `tab`.
+    private func open(_ tab: AppTab) {
+        // Sources v3 — the page already showing: tell it, so it can return to its root (a tab bar's re-tap).
+        if RailReselect.isReselect(current: selectedTab, tapped: tab) {
+            router?.reselect(tab, byKey: NSEvent.modifierFlags.contains(.command))
+        }
+        switchTo(tab)
+    }
+
+    /// ⌘3 for Graph › Clusters, with no cell of its own: the same action a cell runs.
+    private var clustersKey: some View {
+        Button { open(.clusters) } label: { EmptyView() }
+            .buttonStyle(.plain)
+            .keyboardShortcut(RailItem.key(for: .clusters).map { KeyboardShortcut($0, modifiers: .command) })
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .accessibilityHidden(true)
+    }
+
     /// The gear alone (owner 2026-10-26: the light/dark toggle left the side panel for Settings → General → Appearance,
     /// which offers System too).
+    ///
+    /// Ruling 98: Recently Deleted sits above it, a glyph in the rail and a labelled row in the sidebar, as Photos has it.
     private var foot: some View {
-        RailGear(needsAttention: needsAttention)
+        VStack(alignment: labelled ? .leading : .center, spacing: CicadaTheme.spacingXS) {
+            RailRecentlyDeleted(selected: selectedTab == .recentlyDeleted, labelled: labelled) {
+                switchTo(.recentlyDeleted)
+            }
+            RailGear(needsAttention: needsAttention)
+        }
     }
 }
 
@@ -116,6 +147,7 @@ struct NavRailCell: View {
     let busy: Bool
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     /// ROR-118 — resting ink is `textSecondary`, not the dim tertiary the thin glyphs had: the name and icon of every page
     /// are legible without a hover; the selected page is `textPrimary` on `bgSelected`.
@@ -123,7 +155,7 @@ struct NavRailCell: View {
     private var fill: Color { selected ? CicadaTheme.bgSelected : (hovering ? CicadaTheme.bgRailHover : Color.clear) }
 
     var body: some View {
-        HStack(spacing: CicadaTheme.scaled(10)) {
+        HStack(spacing: CicadaTheme.scaled(ShellMetrics.navTileGap)) {
             glyph
             if labelled {
                 Text(tab.title)
@@ -134,11 +166,12 @@ struct NavRailCell: View {
                 if badge > 0 { RailBadge(count: badge, style: .inline) }
             }
         }
-        .padding(.horizontal, labelled ? CicadaTheme.scaled(10) : 0)
+        .padding(.horizontal, labelled ? CicadaTheme.scaled(12) : 0)
         .frame(width: labelled ? nil : CicadaTheme.scaled(ShellMetrics.railCell),
                height: CicadaTheme.scaled(labelled ? ShellMetrics.sidebarRow : ShellMetrics.railCell))
         .frame(maxWidth: labelled ? .infinity : nil, alignment: .leading)
-        .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(fill))
+        // The labelled row's soft fill takes the card's radius family (`cornerRadius`, 10); the rail's cell stays 8.
+        .background(CicadaTheme.shape(labelled ? CicadaTheme.cornerRadius : CicadaTheme.cornerRadiusSmall).fill(fill))
         .overlay(alignment: .topTrailing) {
             if !labelled, badge > 0 {
                 // Owner 2026-11-06: a three-digit count sat on the icon. The capsule hangs off the cell's corner
@@ -152,27 +185,40 @@ struct NavRailCell: View {
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
     }
 
+    /// Owner 2026-11-24 (§9): the page's symbol, white on a rounded square of the page's own hue (`NavTilePalette`) — in
+    /// the labelled sidebar and in the rail's cell alike, so the two states read as one sidebar. The tile is a flat fill
+    /// with the resting ring (DR-9), never a shadow, glass or gradient; it is the same under hover, focus and selection
+    /// (the row's neutral fill and the label's ink say those, DR-48), and under Increase Contrast it is the same hue 25 %
+    /// deeper. It scales with the text size (`scaled`), glyph and all.
     @ViewBuilder
     private var glyph: some View {
-        let side = CicadaTheme.iconPoints(.rail)
-        if busy {
-            ProgressView().controlSize(.small).frame(width: side, height: side)
-        } else {
-            Image(systemName: tab.icon)
-                .font(CicadaTheme.icon(.rail))
-                .foregroundStyle(ink)
-                .frame(width: side, height: side)
-                .iconHover(hovering: hovering)
+        let side = CicadaTheme.scaled(ShellMetrics.navTile)
+        let shape = CicadaTheme.shape(CicadaTheme.radiusTile)
+        ZStack {
+            shape.fill(CicadaTheme.navTile(tab, increasedContrast: contrast == .increased))
+            if busy {
+                ProgressView().controlSize(.mini).environment(\.colorScheme, .dark)
+            } else {
+                Image(systemName: tab.icon)
+                    .font(CicadaTheme.icon(.navTile))
+                    .foregroundStyle(CicadaTheme.tileGlyph)
+                    .iconHover(hovering: hovering)
+            }
         }
+        .frame(width: side, height: side)
+        .ringed(.resting, in: shape)
     }
 }
 
-/// The rail's pending numeral (DR-22, DR-51): the only badge in the app — tabular
-/// `textPrimary` on a `bgBadge` capsule, knocked out of the rail by 2 pt.
+/// The rail's pending numeral (DR-22, DR-51): tabular `textPrimary` on a `bgBadge` capsule, knocked out of what it
+/// sits on by 2 pt (the rail's `bgRail`). Since 2026-11-23 (§9) it is also a Sleep source's waiting count, on its mark,
+/// knocked out of the source card's `surface`.
 struct RailBadge: View {
     enum Style { case corner, inline }
     let count: Int
     let style: Style
+    /// What the corner capsule is knocked out of.
+    var knockout: Color = CicadaTheme.bgRail
 
     /// How far the corner capsule's trailing edge hangs past the cell's (points, before scaling): "99+" is ~26 pt wide
     /// and the glyph centres in a 36 pt cell, so this keeps the capsule off the icon; the rail's 10 pt margin takes it.
@@ -190,7 +236,7 @@ struct RailBadge: View {
             .padding(.horizontal, CicadaTheme.scaled(corner ? 4 : 6))
             .frame(minWidth: CicadaTheme.scaled(corner ? 16 : 22), minHeight: CicadaTheme.scaled(corner ? 16 : 20))
             .background(Capsule().fill(CicadaTheme.bgBadge))
-            .background { if corner { Capsule().fill(CicadaTheme.bgRail).padding(-2) } }
+            .background { if corner { Capsule().fill(knockout).padding(-2) } }
             .accessibilityHidden(true)   // the cell's label already says "6 pending"
     }
 }
@@ -209,6 +255,46 @@ private struct RailFootGlyph: View {
             .frame(width: CicadaTheme.scaled(ShellMetrics.railCell), height: CicadaTheme.scaled(ShellMetrics.railCell))
             .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(hovering ? CicadaTheme.bgRailHover : Color.clear))
             .contentShape(Rectangle())
+    }
+}
+
+/// Ruling 98 — Recently Deleted's cell at the foot: the trash glyph at the rail's pitch (as the gear), or in the
+/// labelled sidebar a row with its name. Selected is `bgSelected` and a `textPrimary` label, hover `bgRailHover` (DR-22).
+private struct RailRecentlyDeleted: View {
+    let selected: Bool
+    let labelled: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var ink: Color { selected || hovering ? CicadaTheme.textPrimary : CicadaTheme.textSecondary }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: CicadaTheme.scaled(ShellMetrics.navTileGap)) {
+                Image(systemName: AppTab.recentlyDeleted.icon)
+                    .font(CicadaTheme.icon(.railFoot))
+                    .foregroundStyle(ink)
+                    .iconHover(hovering: hovering)
+                    .frame(width: CicadaTheme.scaled(labelled ? ShellMetrics.navTile : ShellMetrics.railCell),
+                           height: CicadaTheme.scaled(labelled ? ShellMetrics.navTile : ShellMetrics.railCell))
+                if labelled {
+                    Text(AppTab.recentlyDeleted.title).font(CicadaTheme.rowFont).foregroundStyle(ink).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, labelled ? CicadaTheme.scaled(12) : 0)
+            .frame(width: labelled ? nil : CicadaTheme.scaled(ShellMetrics.railCell),
+                   height: CicadaTheme.scaled(labelled ? ShellMetrics.sidebarRow : ShellMetrics.railCell))
+            .frame(maxWidth: labelled ? .infinity : nil, alignment: .leading)
+            .background(CicadaTheme.shape(labelled ? CicadaTheme.cornerRadius : CicadaTheme.cornerRadiusSmall)
+                .fill(selected ? CicadaTheme.bgSelected : (hovering ? CicadaTheme.bgRailHover : Color.clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.cicadaPlain)
+        .help(Copy.RecentlyDeleted.sidebarHelp)
+        .accessibilityLabel(Copy.RecentlyDeleted.title)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .onHover { hovering = $0 }
     }
 }
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import ast
 import base64
-import stat
 import subprocess
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from api.services import (
     people_directory,
     replica_routes,
 )
+from api.tests._modes import has_mode
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 60
@@ -132,9 +132,9 @@ def test_the_folder_and_its_files_are_private_and_outside_the_bank(client):
     _put(c, [_card("C1", "Ann", "Example", photo=JPEG)])
     folder = _folder(memory)
     assert memory not in folder.parents
-    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
-    assert stat.S_IMODE(folder.parent.stat().st_mode) == 0o700
-    assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in folder.iterdir())
+    assert has_mode(folder, 0o700)
+    assert has_mode(folder.parent, 0o700)
+    assert all(has_mode(p, 0o600) for p in folder.iterdir())
     assert subprocess.run(["git", "-C", str(memory), "status", "--porcelain"], capture_output=True,
                           text=True).stdout == ""
 
@@ -418,7 +418,7 @@ def test_a_put_racing_a_revoke_never_brings_that_devices_book_back(server, monke
     contacts_local.forget_waiting()
     assert contacts_book.save(memory.name, scope, [{"id": "C1", "given_name": "Ann"}]) == 0
     marker = people_directory.folder("x").parent / contacts_book.REVOKED_FILE
-    assert stat.S_IMODE(marker.stat().st_mode) == 0o600 and device_id not in marker.read_text(encoding="utf-8")
+    assert has_mode(marker, 0o600) and device_id not in marker.read_text(encoding="utf-8")
 
 
 def test_a_capture_only_device_is_refused(server, monkeypatch):

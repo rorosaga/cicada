@@ -38,20 +38,113 @@ import pytest
 # `HOME` and `CICADA_HOME` under one session tmp dir; the per-test default still gives each test its own on top.
 # `test_suite_home_isolation.py` holds it.
 import atexit as _atexit
-import pwd as _pwd
 import shutil as _shutil
 import tempfile as _tempfile
 
+
+def _account_home() -> str:
+    """The account's own home, whatever ``HOME`` says: the user database on POSIX, the profile on Windows."""
+    if sys.platform == "win32":
+        return os.environ.get("USERPROFILE") or ""
+    import pwd
+
+    return pwd.getpwuid(os.getuid()).pw_dir
+
+
 _SUITE_ROOT = Path(_tempfile.mkdtemp(prefix="cicada-suite-")).resolve()
 os.environ["CICADA_SUITE_CALLER_HOMES"] = os.pathsep.join(
-    dict.fromkeys(p for p in (os.environ.get("HOME"), _pwd.getpwuid(os.getuid()).pw_dir) if p))
+    dict.fromkeys(p for p in (os.environ.get("HOME"), _account_home()) if p))
 (_SUITE_ROOT / "home").mkdir()
 os.environ["CICADA_SUITE_ROOT"] = str(_SUITE_ROOT)
 os.environ["HOME"] = str(_SUITE_ROOT / "home")
+if sys.platform == "win32":   # Windows resolves `~` from USERPROFILE, and Cicada's folder locks live in LOCALAPPDATA
+    os.environ["USERPROFILE"] = os.environ["HOME"]
+    os.environ["LOCALAPPDATA"] = str(_SUITE_ROOT / "home" / "AppData" / "Local")
+
+
+    def _windows_child_environment() -> None:
+        """A test that starts a child with an environment of its own names ``HOME`` and little else, as a POSIX child
+        needs. A Windows child needs more: without ``SYSTEMROOT`` Python cannot open a socket, and ``~`` is
+        ``USERPROFILE``, never ``HOME``. Every child the suite starts with such an environment gets those, with the
+        profile (and the folder locks under it) at the ``HOME`` the test named. What the product itself hands a child
+        is not changed: this fills only what the test's own dictionary left out."""
+        import subprocess
+
+        start = subprocess.Popen.__init__
+
+        def init(self, *args, **kwargs):
+            env = kwargs.get("env")
+            if env is not None:
+                env = {str(k): str(v) for k, v in dict(env).items()}
+                upper = {k.upper() for k in env}
+                for name in ("SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP"):
+                    if name not in upper and os.environ.get(name):
+                        env[name] = os.environ[name]
+                home = next((v for k, v in env.items() if k.upper() == "HOME"), "")
+                if home and "USERPROFILE" not in upper:
+                    env["USERPROFILE"] = home
+                    if "LOCALAPPDATA" not in upper:
+                        env["LOCALAPPDATA"] = os.path.join(home, "AppData", "Local")
+                kwargs["env"] = env
+            start(self, *args, **kwargs)
+
+        subprocess.Popen.__init__ = init
+
+    _windows_child_environment()
 os.environ["CICADA_HOME"] = str(_SUITE_ROOT / "home" / ".cicada")
+# G187 W5: on Windows the keys live in Credential Manager, which no temp folder holds. Each test process keeps its
+# own there and clears it when it ends (`pytest_unconfigure`), so a run leaves nothing in the account's store.
+os.environ["CICADA_CREDENTIAL_NAMESPACE"] = f"Cicada-test-{os.getpid()}"
 # Ruling 51f: a door any test opens binds loopback only — never this computer's LAN, tailnet or a wildcard address.
 os.environ["CICADA_SYNC_DOOR_HOST"] = "127.0.0.1"
+os.environ["CICADA_TAILNET"] = "off"      # ruling 51g: no test starts a real tailnet node
+# No git process outlives the command a test ran. By default `git commit` leaves `git maintenance --auto` running
+# detached, and when it decides to repack (about 1 demo-bank build in 10) it deletes loose objects while
+# `_demo_scenario.demo` is copying the bank: `shutil.Error` in whichever test copied it. In the foreground the same
+# maintenance still runs, and the command returns when it is done. `test_suite_home_isolation.py` holds it.
+_n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+for _i, _key in enumerate(("maintenance.autoDetach", "gc.autoDetach"), _n):
+    os.environ[f"GIT_CONFIG_KEY_{_i}"], os.environ[f"GIT_CONFIG_VALUE_{_i}"] = _key, "false"
+os.environ["GIT_CONFIG_COUNT"] = str(_n + 2)
+if sys.platform == "win32":
+    # G187: Git for Windows installs `core.autocrlf=true` system-wide. A fixture that builds a bank with plain git
+    # commands would get CRLF pages back from a checkout; the product sets the bank's own config
+    # (`git_service.keep_bank_bytes`), and `test_winmode.py` proves that against a global `autocrlf=true`. The suite's
+    # own system file stands in instead, holding only the identity Linux CI's `/etc/gitconfig` gives a test's own
+    # `git init` bank: git cannot guess one on Windows (no host domain).
+    _system = _SUITE_ROOT / "gitconfig-system"
+    _system.write_text("[user]\n\tname = Cicada CI\n\temail = ci@cicada.invalid\n", encoding="utf-8")
+    os.environ["GIT_CONFIG_SYSTEM"] = str(_system)
+
+if sys.platform == "win32":
+    import ctypes as _ctypes
+    import time as _time
+
+    def _windows_tzset() -> None:
+        """The suite's stand-in for ``time.tzset`` on Windows (G187), which Python does not have there: 30 test files
+        set ``TZ`` and call it. The C runtime re-reads ``TZ`` and local time follows. It knows ``UTC`` and the POSIX
+        forms, not a zone's IANA name, so a test that asks for one is skipped: it would run in the wrong zone."""
+        zone = os.environ.get("TZ") or ""
+        if "/" in zone:
+            pytest.skip(f"Windows' C runtime knows no zone named {zone}")
+        _ctypes.CDLL("ucrtbase")._tzset()
+
+    _time.tzset = _windows_tzset
 _atexit.register(_shutil.rmtree, _SUITE_ROOT, ignore_errors=True)
+
+# A lean `bank_index` header leaves an entity page's `section_provenance` out (2026-12-09): in the suite it holds a
+# stand-in that raises on any use, so a reader or writer that needed the block from a cached header fails here instead
+# of reading "no provenance" or writing a page without it.
+from api.services import markdown_parser as _markdown_parser
+
+_markdown_parser.LEAN_GUARD = True
+
+# G281 stage 2, slice 1: a conversation reached outside `private_store` raises in the suite, and the test that did it
+# fails even when the code swallowed the error (`_conversations_through_the_door`). Files still moving to the door are on
+# `private_direct.STILL_DIRECT`.
+from api.services import private_store as _private_store
+
+_private_store.install("raise")
 
 # A developer checkout's settings file (`api/.env`, `api/settings_file.py`) never reaches the suite: off before any
 # module builds `Settings` or imports the backend's entry. A test that wants it turns it back on for itself.
@@ -64,6 +157,7 @@ from api import config as _config  # noqa: E402
 _config.Settings.model_config["env_file"] = None
 
 from api.services import logo_service  # noqa: E402
+from api.tests import _hook_children  # noqa: E402
 from api.services import codex_app_server as _codex_app_server
 from api.services.connections import base as _conn_base
 
@@ -119,6 +213,15 @@ def _forget_the_developers_dotenv():
 
 
 @pytest.fixture(autouse=True)
+def _fresh_pairing_limit(monkeypatch):
+    """`POST /pair` answers ten a minute from one bucket per process, and every call takes from it, so one test's
+    pairings were another's 429 (`KeyError: 'device'`, by test order). A module not imported yet has no bucket."""
+    devices = sys.modules.get("api.routers.devices")
+    if devices is not None:
+        monkeypatch.setattr(devices, "_WRONG_CODES", None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_apps(monkeypatch):
     """ROR-52: `/Applications` is the one place `resolve_binary` looks that the suite's own HOME doesn't move, so no
     test finds, let alone spawns, a tool inside a real app on the machine running it. A test of it points this at tmp."""
@@ -166,6 +269,16 @@ def _default_cicada_home(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _conversations_through_the_door():
+    """G281: a test whose code opened, listed or moved a conversation without `private_store` fails, with each place."""
+    _private_store.take_hits()
+    _private_store.forget_checks()
+    yield
+    hits = _private_store.take_hits()
+    assert not hits, f"conversations reached outside private_store: {sorted(set(hits))}"
+
+
+@pytest.fixture(autouse=True)
 def _off_switches_stay_in_their_test():
     """A benchmark's `main()` turns these off for its own process with `os.environ.setdefault`. Called from a test, that
     silently turned reads and capture off for every test after it in the run, which is why `test_question_order` failed in
@@ -178,6 +291,23 @@ def _off_switches_stay_in_their_test():
             os.environ.pop(name, None)
         else:
             os.environ[name] = value
+
+
+@pytest.fixture(autouse=True)
+def _engine_keys_stay_in_their_test():
+    """`secrets.set_secret` and `load_secrets` export a key into `os.environ`. A test that cleared the name with
+    `monkeypatch.delenv(raising=False)` on an absent variable has nothing for the monkeypatch to restore, so the key
+    outlived the test and every later one in the shard saw a chosen engine: Ask's loop ran for real in
+    `test_mcp_stdio_golden` (dev's full CI, 5 Dec, a different shard each time files moved). Whatever a test leaves in
+    the credential variables is removed, and what it changed is put back."""
+    def keys() -> dict[str, str]:
+        return {k: v for k, v in os.environ.items() if k.endswith(("_API_KEY", "_AUTH_TOKEN", "_API_TOKEN"))}
+
+    before = keys()
+    yield
+    for name in set(keys()) - set(before):
+        os.environ.pop(name, None)
+    os.environ.update(before)
 
 
 @pytest.fixture(autouse=True)
@@ -212,6 +342,15 @@ def _no_real_skill_tools_or_network(monkeypatch):
     skill_sources._PLANS.clear()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _no_hook_process_outlives_the_run(tmp_path_factory):
+    """A hook's detached child has no handle a test can wait on. A test that starts one ends it
+    (`_hook_children.stop`); this ends any that is left and names it."""
+    yield
+    left = _hook_children.stop(tmp_path_factory.getbasetemp(), _SUITE_ROOT, grace=10)
+    assert not left, f"a test left hook processes running (killed now); stop them in its own teardown: {left}"
+
+
 @pytest.fixture(autouse=True)
 def _no_real_tailscale(monkeypatch, tmp_path_factory):
     """No test may run the developer's Tailscale: `PUT /remote/settings {"enabled": false}` closes a public address, and
@@ -221,7 +360,8 @@ def _no_real_tailscale(monkeypatch, tmp_path_factory):
     made_here = tmp_path_factory.getbasetemp().resolve()
 
     def is_real(word, env) -> bool:
-        if Path(word).name.lower() != "tailscale":
+        name = Path(word).name.lower()
+        if name.removesuffix(".exe").removesuffix(".cmd").removesuffix(".bat") != "tailscale":   # Windows: `tailscale.exe`
             return False
         found = shutil.which(word, path=(env if env is not None else os.environ).get("PATH"))
         return found is None or not Path(found).resolve().is_relative_to(made_here)
@@ -234,7 +374,11 @@ def _no_real_tailscale(monkeypatch, tmp_path_factory):
                                             and words[1] == "-c")
             if shell and re.search(r"(?i)\btailscale\b", " ".join(words)):
                 raise FileNotFoundError(f"no real tailscale in tests: {words}")
-            if any(is_real(word, kwargs.get("env")) for word in words):
+            run = words
+            if words and Path(words[0]).name == "bwrap" and "--" in words:
+                # G252: a sandbox masks `/var/lib/tailscale` by path; only the command it runs (after `--`) is a program.
+                run = words[words.index("--") + 1:]
+            if any(is_real(word, kwargs.get("env")) for word in run):
                 raise FileNotFoundError(f"no real tailscale in tests: {words[0]}")
             super().__init__(args, *rest, **kwargs)
 
@@ -258,10 +402,18 @@ def _machine_online_and_awake(monkeypatch):
     """A Sleep run asks this machine whether it has a network and whether it slept (`machine_state`, 2026-11-03). No
     test may read the runner's own route table or a lid closed mid-suite: every test is online and awake unless it
     says otherwise (`test_sleep_offline.py`)."""
-    from api.services import machine_state, sleep_drain
+    import threading
+
+    from api.services import keep_awake, machine_state, sleep_drain
 
     monkeypatch.setattr(machine_state, "has_route", lambda: True)
     monkeypatch.setattr(machine_state, "slept_s", lambda since: 0.0)
+    # The wake watch is a real thread that outlives the test that booted the app: it would read a later test's faked
+    # sleep as a wake and refuse every scheduled run for two minutes ("only just woke"). A stand-in that is never
+    # started keeps `register` from starting it, and every test begins with no wake seen.
+    monkeypatch.setattr(keep_awake, "_wake_thread", threading.Thread(target=lambda: None, name="test-no-wake-watch"))
+    monkeypatch.setattr(keep_awake, "_last_woke", None)
+    monkeypatch.setattr(keep_awake, "_tick_mark", None)
     # A run that waits for the network waits in milliseconds here, never the shipped seconds and minutes.
     monkeypatch.setattr(sleep_drain, "OFFLINE_POLL_S", 0.001)
     monkeypatch.setattr(sleep_drain, "OFFLINE_WAIT_S", 0.01)
@@ -305,6 +457,8 @@ def _disable_logo_fetch(monkeypatch):
     # G159 (2026-10-09): a person's public-profile photo has its own gate too; no test ever asks the real services.
     monkeypatch.setenv("CICADA_ALLOW_PERSON_PHOTO_FETCH", "off")
     monkeypatch.setenv("CICADA_ALLOW_PERSON_PHOTO_PROXY", "off")
+    # G251: the post-capture chat-follow read stays out of every other test's bank (test_chat_follow turns it on).
+    monkeypatch.setenv("CICADA_CHAT_FOLLOW", "off")
 
 
 @pytest.fixture(autouse=True)
@@ -332,6 +486,8 @@ def _no_background_reindex(monkeypatch):
     embeds in-process and the worker's own tests turn it on with a stand-in the child can import."""
     monkeypatch.setenv("CICADA_BACKGROUND_REINDEX", "off")
     monkeypatch.setenv("CICADA_EMBED_WORKER", "off")
+    # G149: the recall process (`hook_worker`) is a child too; a lifespan never starts one, its own tests do.
+    monkeypatch.setenv("CICADA_HOOK_SERVER", "off")
     # G207: the job after capture (an embed, a quick read) is off too — its own tests turn it on.
     monkeypatch.setenv("CICADA_AWAKE_READ", "off")
     # Vision item 4: the model catalogue's background `claude --help` read — its own tests run it with a stub.
@@ -412,6 +568,20 @@ def _disable_connector_fetch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _disable_harness_agent(monkeypatch):
+    """Ruling 84's agent starts a background run after a Sleep cycle. No test's cycle may start one (it would outlive
+    the test and log while the interpreter shuts down); the agent's own tests build their settings and call it directly.
+    The switch only reaches real ``Settings``: a stand-in without the field still starts a run, which woke 5 s later
+    inside another test (dev CI 2026-12-08), so what a test started is stopped when it ends."""
+    monkeypatch.setenv("CICADA_HARNESS_AGENT", "off")
+    yield
+    questions = sys.modules.get("api.services.harness_questions")
+    if questions is not None and any(t.is_alive() for t in questions._THREADS):
+        questions._stop_runs()          # wakes a run still waiting out its delay; it leaves without running
+        questions._STOPPING.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_wikidata(monkeypatch):
     """Ruling 40: no test may ask Wikidata. The person's click (``/maintenance/verify-sites``) is ungated by design, so
     the default getter answers "no answer" here; ``org_sites``' own tests inject theirs."""
@@ -472,6 +642,18 @@ def _no_plan_override_env(monkeypatch):
         monkeypatch.delenv(key, raising=False)
 
 
+# The caller's routing switches (text audit 2026-12-04): an agent Cicada spawns runs with CICADA_CAPTURE and
+# CICADA_RECALL off, and a client machine sets CICADA_API_BASE; with them in the shell 209 tests failed for reasons
+# that had nothing to do with the change, and agents spent their runs proving it. A test that wants one sets it.
+CALLER_ROUTING_ENV = ("CICADA_API_BASE", "CICADA_CAPTURE", "CICADA_RECALL")
+
+
+@pytest.fixture(autouse=True)
+def _no_caller_routing_env(monkeypatch):
+    for key in CALLER_ROUTING_ENV:
+        monkeypatch.delenv(key, raising=False)
+
+
 _FAKE_CLI = r'''#!@PYTHON@
 """A stand-in vendor CLI for hermetic tests: it records what it was given
 and prints a recorded stream. It can never reach a vendor."""
@@ -502,9 +684,9 @@ def fake_cli(tmp_path, monkeypatch):
     bindir.mkdir(exist_ok=True)
 
     def install(name, stdout, *, rc=0, sleep=0.0, watch=()):
-        script = bindir / name
-        script.write_text(_FAKE_CLI.replace("@PYTHON@", sys.executable), encoding="utf-8")
-        script.chmod(0o755)
+        from api.tests import _stubs
+
+        script = _stubs.program(bindir / name, _FAKE_CLI.split("\n", 1)[1])   # on Windows a real program (G187)
         out = tmp_path / f"{name}.stdout"
         out.write_text(stdout, encoding="utf-8")
         seen = tmp_path / f"{name}.seen.jsonl"
@@ -779,13 +961,27 @@ def _fresh_query_vector_cache():
 
 
 def pytest_configure(config):
-    # Also declared in api/pyproject.toml beside the `-m 'not bench'` addopts; kept here for a run from another rootdir.
+    # Also declared in api/pyproject.toml beside the `-m 'not bench and not slow'` addopts; kept here for a run from another rootdir.
     config.addinivalue_line(
         "markers", "crucial: guards a CLAUDE.md rail; the daily tier (`make test-crucial`, listed in crucial.txt)")
     config.addinivalue_line(
         "markers", "bench: a wall-clock budget or a benchmark run; `make test-bench` and `make test`, never the default run")
     config.addinivalue_line(
+        "markers", "slow: takes 5 s or more (several backends, a demo bank); CI's shards, `make test-slow` and `make test`")
+    config.addinivalue_line(
         "markers", "shipped_engine_default: a bare Settings() keeps the shipped llm_mode (auto) instead of the suite's key")
+    config.addinivalue_line(
+        "markers", "windows_pending: in a file `windows-pending.txt` names; not yet held to pass on Windows (G187)")
+
+
+def pytest_unconfigure(config):
+    if sys.platform == "win32":
+        from api.services import wincred
+
+        try:
+            wincred.clear(os.environ["CICADA_CREDENTIAL_NAMESPACE"] + "/")
+        except OSError:
+            pass
 
 
 def pytest_collection_modifyitems(config, items):
@@ -803,6 +999,42 @@ def pytest_collection_modifyitems(config, items):
                 # The daily tier never waits on a wall-clock budget (suite cut 3): a rail's guard asserts behaviour.
                 raise pytest.UsageError(f"crucial.txt names a `bench` test: {item.nodeid}")
             item.add_marker(pytest.mark.crucial)
+    # G187: the Windows job runs `-m "crucial and not windows_pending"` and must pass; the pending files run apart,
+    # and `_windows_pending.py` fails the job when one of them has stopped failing, so the list only shrinks.
+    from api.tests import _windows_pending
+
+    pending = _windows_pending.files()
+    for item in items:
+        if item.path.name in pending:
+            item.add_marker(pytest.mark.windows_pending)
+
+
+@pytest.fixture
+def pinned_clock(monkeypatch):
+    """The wall clock pinned to `_clock.PINNED_NOW` (noon, 2026-12-05 UTC) for this test: `date.today()`,
+    `datetime.now()` and `time.time()` start there and tick. For any test that mixes fixture dates with "today"; a
+    file opts in whole with `pytestmark = pytest.mark.usefixtures("pinned_clock")` and takes its day from
+    `_clock.PINNED_DAY`. `test_clock_pin.py` holds the rule and the lint."""
+    from api.tests import _clock
+
+    clock = _clock.install(monkeypatch)
+    yield clock
+    _clock.release_strays()
+
+
+@pytest.fixture(autouse=True)
+def _env_clock(request, monkeypatch):
+    """`CICADA_TEST_NOW=<iso instant>` pins every test that has not pinned itself to that instant: the way to prove a
+    file does not care what day it is, e.g. `CICADA_TEST_NOW=2026-12-05T23:59:58+00:00 pytest api/tests/test_x.py`."""
+    raw = os.environ.get("CICADA_TEST_NOW")
+    if not raw or "pinned_clock" in request.fixturenames:
+        yield
+        return
+    from api.tests import _clock
+
+    _clock.install(monkeypatch, raw)
+    yield
+    _clock.release_strays()
 
 
 @pytest.fixture
@@ -814,3 +1046,51 @@ def pair_conversations(monkeypatch):
 
     monkeypatch.setattr(pair_evidence, "pair_episode",
                         lambda memory_path, a_names, b_names, *, first="", also=(), fresh=True: first or None)
+
+
+@pytest.fixture(autouse=True)
+def _background_pages_stay_in_their_test():
+    """A save through a route asks list and media pages to be written on a short timer (#940 turned list pages on). A
+    timer still pending when its test ends fired inside a later test, parsing and writing another bank while that test
+    counted parses or cache passes (dev CI 2026-11-26: ``test_origin_stats`` and ``test_source_streams`` failed once
+    each). Each test's timers are cancelled and its runs waited out when it ends."""
+    yield
+    import threading
+
+    from api.services import list_pages, media_pages
+
+    for module in (list_pages, media_pages):
+        with module._GUARD:
+            runners = list(module._RUNNERS.values())
+            module._RUNNERS.clear()
+        for runner in runners:
+            runner.again = False
+            # A test may install its own stand-in timer or thread: only a real one is cancelled or waited for.
+            if isinstance(runner.timer, threading.Timer):
+                runner.timer.cancel()
+            if isinstance(runner.thread, threading.Thread) and runner.thread.is_alive():
+                runner.thread.join(timeout=10)
+
+
+@pytest.fixture
+def old_capture_caps(monkeypatch):
+    """Ruling 100 (2026-12-04) raised capture's caps: 2k to 16k a turn, 100k to 1M a session. The head + gap + tail
+    mechanism (G110 A2/B2) is unchanged, and the tests that exercise it with small inputs pin the sizes they were
+    written against, in every module that reads them."""
+    from api.services import session_post, transcript_extract, turn_capture
+
+    for mod in (transcript_extract, session_post, turn_capture):
+        if hasattr(mod, "TURN_CAP_CHARS"):
+            monkeypatch.setattr(mod, "TURN_CAP_CHARS", 2000)
+        if hasattr(mod, "SESSION_CAP_CHARS"):
+            monkeypatch.setattr(mod, "SESSION_CAP_CHARS", 100_000)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _lock_order_is_strict():
+    """G266: a thread that holds a bank's git writer lock and asks for its write admission or page lock for the first
+    time fails its test, rather than logging once as production does."""
+    from api.services import git_service
+
+    git_service.STRICT_LOCK_ORDER = True
+    yield

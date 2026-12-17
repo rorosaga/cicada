@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Track I part b (design §4.2, T9b) — Getting started: the Welcome continued on
 /// Home. It renders three things and decides none of them: `SetupRunner`'s
@@ -392,7 +393,10 @@ struct GettingStartedCard: View {
             episodesTotal: status?.episodesTotal ?? 0,
             episodesQueued: status?.episodesQueued ?? 0,
             hasRunBefore: hasRunBefore,
-            pages: store.graph.value.map { $0.nodes.filter { !$0.isHub && !$0.isFacet }.count }))
+            pages: store.graph.value.map { $0.nodes.filter { !$0.isHub && !$0.isFacet }.count },
+            inLists: store.graph.value.flatMap { g in
+                SavedInLists.of(counted: Set(g.nodes.filter { !$0.isHub && !$0.isFacet }.map(\.id)), bubbles: g.bubbles)
+            }))
     }
 
     @ViewBuilder

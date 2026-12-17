@@ -74,6 +74,18 @@ class Config:
     #: the relay itself and the peer address is the client's. Behind a TLS proxy, list it here, or every client counts
     #: as the proxy.
     trusted_proxies: str = ""
+    #: G132 phase 4: the remote connector's public address, by TLS passthrough (``passthrough.py``). Off while the
+    #: domain is empty. The domain's wildcard (``*.<domain>``) must resolve to this relay; the port is the public one
+    #: claude.ai and ChatGPT reach (443 in production).
+    passthrough_domain: str = ""
+    passthrough_host: str = "127.0.0.1"
+    passthrough_port: int = 0
+    max_tunnels: int = 50_000
+    max_streams_per_tunnel: int = 32
+    max_public_connections: int = 2_048
+    hello_timeout_s: float = 5.0
+    accept_timeout_s: float = 10.0
+    stream_idle_s: float = 600.0
 
     @classmethod
     def from_env(cls, env: dict | None = None, **overrides) -> "Config":

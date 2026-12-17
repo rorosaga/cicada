@@ -230,10 +230,12 @@ def plan_for(why: dict | None = None, *, words: list[str] | None = None, said: l
     if asked == "look":
         reasons.append("design")
         because.append({"from": "ask", "signal": "look"})
+    # G221: a reason a save inherits from its folder is the folder's, and the plan says so (`from: folder`).
+    via = "folder" if why.get("inherited_from") else None
     for r in why.get("reasons") or []:
         if r in REASONS and r not in reasons:
             reasons.append(r)
-            because.append({"from": "reason", "signal": r})
+            because.append({"from": via or "reason", "signal": r})
     if why.get("project"):
         if "product" not in reasons:
             reasons.append("product")
@@ -246,6 +248,7 @@ def plan_for(why: dict | None = None, *, words: list[str] | None = None, said: l
             sig = signals(item)
             if not (sig["reasons"] or sig["wide"] or sig["kinds"]):
                 continue
+            source = "folder" if via and source == "text" and item == why.get("text") else source
             for r in sig["reasons"]:
                 if r not in reasons:
                     reasons.append(r)
@@ -296,12 +299,6 @@ def plan_for(why: dict | None = None, *, words: list[str] | None = None, said: l
     if walled:
         plan["avoid_urls"] = [u for u in walled if isinstance(u, str)][:50]
     return plan
-
-
-def plan_for_depth(depth: str | None) -> dict:
-    """The plan a bare depth word implies (a slice-1 row, or a script called without a plan)."""
-    reason = {"look": "design", "product": "product", "read": "technique"}.get(str(depth or ""))
-    return plan_for({"reasons": [reason]} if reason else None)
 
 
 def for_site(memory_path: Path, site, asked: str | None = None) -> dict:

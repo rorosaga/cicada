@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The detail pane's header (design §2.1): a section shows its title in the
 /// display face (SF Pro Display semibold, tracked — F1 R-FX12) with its

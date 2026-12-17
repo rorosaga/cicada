@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G162 — the watch run's detail column (the approved boards VideoRunEmpty, VideoPicker, VideoRunProgress and
 /// VideoRunLarge). Choosing: what to ask for on each picked video, the size in words and known minutes, how the agent
@@ -256,7 +257,6 @@ struct VideoRunCard: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(disabled || model.isCopying)
                 .help(Copy.Videos.copyForAgentHelp)
-            KeyHint("⏎")
             Spacer()
             if !disabled {
                 TextButton(title: Copy.Videos.clearSelection) { model.clearSelection() }

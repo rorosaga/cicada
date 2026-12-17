@@ -1,7 +1,7 @@
 # Reaching the outside world
 
 Moved word for word from `CLAUDE.md` on 2026-10-01, when that file passed Claude Code's size limit (it is loaded into every
-session). **`CLAUDE.md` keeps the rails and the map; this file keeps the detail.** A rail stated there binds here too. When
+session). **`rails.md` keeps the rails, `CLAUDE.md` the map; this file keeps the detail.** A rail stated there binds here too. When
 a change makes this file wrong, update it in the same PR (repository paths below are relative to the repository root).
 
 Three backend gates, and a separate app-side scenery gate below. They do **not** mean the same thing:
@@ -59,7 +59,7 @@ Three backend gates, and a separate app-side scenery gate below. They do **not**
   `fetch_logo` skips its first two rungs for a walled host, is a company or tool page's logo domain when it is one).
   It also gates a saved link's own site icon (owner ruling 2026-10-19; everywhere a saved link is drawn, 2026-10-20):
   a saved row asks the backend (`GET /sources/saved/{id}/site-icon`, or `/sources/saved/episodes/{id}/site-icon` for a
-  Waiting row with no page yet; rows ask as they appear, at most four at a time), which asks the link's own registrable domain and **never an icon service**, so
+  Waiting row with no page yet; rows ask as they appear, at most four at a time), which asks the link's own host (a subdomain is asked for its own icon first, then its registrable domain's — owner 2026-11-23) and **never an icon service**, so
   no third party learns what was saved — only when the person opens that list, never from the Sleep cycle. **Amended (owner
   2026-10-20: "when I open the website I can clearly see a favicon in the Chrome tab"):** discovery goes the way a
   browser does — the homepage (its www. host when the bare domain has no address; redirects on the same registrable
@@ -168,6 +168,15 @@ person chooses Cicada → Check for Updates…. The requests carry no cookies, t
 `Cicada/<version>` user agent; the download is verified by sha256 and an Ed25519 signature against the key built into
 the app before anything is unzipped, and nothing reaches the backend. The tester's install line
 (`scripts/install-release.sh`) is the person's own command and fetches the same two files with `curl`.
+How often releases are checked is read from GitHub's own download count of each `latest.json`
+(`scripts/release/update_counts.py`, `docs/RELEASING.md`): the app sends nothing more for it.
+
+**Anthropic's `ant` tool, on the person's Sign in click only (2026-12-05, G237).** When the Anthropic sign-in row's
+Sign in finds no `ant` on this Mac, the app downloads one pinned release zip from
+`github.com/anthropics/anthropic-cli/releases` (`AntTool`: version 2.16.0, the zip's sha256 written in the app and
+checked before anything is unzipped), checks the binary's Developer ID against Anthropic's team (`codesign -R`,
+Q6L2SF6YDW) and places it in `~/.local/bin`; a mismatch installs nothing. It then runs `ant auth login`, which opens the
+person's browser; the backend never downloads it and never starts a browser. A new `ant` version is a code change.
 
 **litellm fetches nothing at import (2026-10-16).** `import litellm` used to request its model price-and-capability
 table from GitHub (5 s timeout, falling back to the copy it ships), on every process start and behind no gate. `api/__init__.py`
@@ -177,6 +186,13 @@ file can set. The table is the installed litellm's own, so prices and the key pr
 a litellm upgrade. A model the table does not list still runs; on OpenRouter its cost is OpenRouter's own reported charge
 (`refs.cost_source: provider`, `storage.md`), elsewhere it is unknown (`None`) on the ledger, the Sleep page's cost lines
 and the Usage aggregates, never `$0` (ruling 12).
+
+**litellm loads on first use (2026-12-09).** No module imports litellm at start: the backend, the MCP server and the CLI
+start without it (Neon's measure, `import api.main`: 310.7 to 175.6 MB, 7.9 to 2.3 s), and every module takes it from
+`price_supplement.load_litellm()`, which registers the supplement's rows before any caller reads a price or a capability
+(`test_litellm_lazy` refuses a bare `import litellm`). A Claude call is priced without it: `price_supplement.table_cost`
+reads the same bundled table file and gives LiteLLM's own figure, 200k-token tier and cache rates included; the test
+compares the two over every Claude row.
 
 **The Neural Engine search model's download (owner 2026-10-09).** EmbeddingGemma 2 (`api/services/model_fetch.py`) is
 fetched only when the person asks: *Turn on* beside *Understand what you mean* in Settings → Privacy & data (the version picker and its confirm left the
@@ -224,7 +240,8 @@ is refused; the listener has no access log (a secret link's path IS the token). 
 commits alone as `Cicada-Author: <app harness>`, `Cicada-Session: rc_…`, trigger
 `remote/<harness>`, no engine; a remote claim is `origin: remote:<id>` and can never be the
 person's own words. Each call leaves one ids-only `remote_call` ledger row, filed beside `read` in
-`reads-*.jsonl` so it never ticks the app's consumption domain. Every server-side fetch of someone
+`reads-*.jsonl` so it never ticks the app's consumption domain; since 2026-12-02 the row carries `duration_ms`, the call's
+time inside Cicada (the client's own steps not included), so a slow call shows in the owner's own ledger. Every server-side fetch of someone
 else's URL goes through `net_guard` (`is_global`, never `is_private`, because tailnet addresses are
 neither; the name lookup runs off the event loop).
 
@@ -235,8 +252,8 @@ The Claude desktop app's local relay needs no address.
 **Sign-in for the remote connector (ruling 32, owner 2026-10-19).** So claude.ai (web, desktop and its phone apps)
 and ChatGPT can add Cicada as a custom connector, the G135 listener is also an **OAuth 2.1 authorization server**
 (`api/remote/oauth.py`), and still serves nothing else: `/mcp`, the two protected-resource documents,
-`/.well-known/oauth-authorization-server`, `/authorize`, `/authorize/wait`, `/token`, `/register` and `/revoke`; every
-other path is a 404 and no FastAPI router is reachable. **Discovery:** a request to `/mcp` without a valid token is a 401
+`/.well-known/oauth-authorization-server`, `/authorize`, `/authorize/wait`, `/authorize/status`, `/token`, `/register` and
+`/revoke`; every other path is a 404 and no FastAPI router is reachable. **Discovery:** a request to `/mcp` without a valid token is a 401
 whose `WWW-Authenticate` carries `resource_metadata="<base>/.well-known/oauth-protected-resource/mcp"` and the default
 scopes; that document names `<base>` as the one authorization server; the AS metadata advertises the code flow only,
 `S256` only, `none`/`client_secret_post`/`client_secret_basic`, `client_id_metadata_document_supported` and
@@ -249,8 +266,14 @@ host is not lower-case letters, digits, dots and dashes exactly as httpx would c
 IDN, a host two parsers read apart — is refused before any fetch, so the host shown as publisher is the one asked). **Consent is never on the public page:** `/authorize`
 checks the client and the redirect URI first (exact match; an `http` loopback URI matches on any port, RFC 8252 — Claude
 Code's), and a mismatch is an error page, never a redirect (no open redirect); then it shows an eight-character code
-and waits (meta refresh, no script, no form, a strict CSP, framing denied; it names no app). **The person approves by
-typing that code** into the app — Settings → Devices → From anywhere, "A sign-in is waiting" — and only then sees who it
+and waits (no form, framing denied; owner 2026-12-02, `signin_page.py`: the menu-bar bookworm drawn as pixels, arrows
+to the app's mark, a Copy button, and once approved a green check, then the way back by itself; the mark is drawn only
+for a metadata-document client, from `guess_app`, never from the return address; one script under a per-response
+nonce asks the read-only `GET /authorize/status` (`pending|approved|denied|expired|unknown|done`, cookie-bound, never
+issues a code) and then goes to `/authorize/wait`; with scripts off a `<noscript>` refresh does the same). **The person
+approves by typing (or pasting) that code** into the app — Settings → Devices → Connected apps, the Connect sheet's code step,
+or (ruling 103, 2026-12-06) the paired phone's Settings → Devices → Connected apps after Face ID, over its own key-signed
+token, never the public listener — and only then sees who it
 is and where it returns, choosing the scopes (what the app asked, else the defaults) and the expiry (7/30/90 days). The
 app never lists codes and never offers a request to approve with a click (security review of #359: whoever starts a
 sign-in collects its result from `/authorize/wait`'s redirect, PKCE included, so a stranger who registers an app called
@@ -259,9 +282,10 @@ get the tokens; a typed code only the person's own page shows closes that). Wait
 waiting, each with Deny, plus Deny all. A registered (DCR) client is never named or branded: it is "Unverified app
 (registered <time> ago)" with the generic mark, and its connector's app is `other`; only a metadata-document client is
 named, as "<its name>, published by <the host it was fetched from>" — the name is letters, digits, spaces, dashes and
-apostrophes only, and one that claims a status ("published by", "verified", "official"…) is dropped. The loopback API is `GET /remote/oauth/requests`
+apostrophes only, and one that claims a status ("published by", "verified", "official"…) is dropped. **Gemini (owner 2026-12-02):** the Gemini app on the web (Settings → Connected Apps → Custom apps; Google: personal accounts in the US, added on the web, then on its phone apps too) signs in by DCR with all six of its `oauth-redirect*.googleusercontent.com` callbacks in one registration (so a registration holds up to eight), PKCE S256, discovery at `/.well-known/oauth-authorization-server` first. It is still a registered client, never named by what it claims: the person names it, by `app: gemini` on `POST /remote/oauth/approve` (one of the two names a person may give an unverified client, `oauth.PERSON_NAMES`: `gemini` and `muse`; Claude and ChatGPT publish who they are, so a registration claiming one of them is refused, and a verified client keeps its own name), and its connector's app is `gemini`, harness `gemini-web`. **Muse (owner 2026-12-09):** Meta's agent app has no settings screen for servers; asked in a chat to add the address as a connector with sign-in, it shows a Connect button and signs in over streamable HTTP with a bearer on every call (third-party guides of Sep to Nov 2026; Meta's own help page and any redirect URI are unpublished, so none is assumed: an https callback registers like any other). It is a registered client too, so the person names it, `app: muse`, and its connector is app `muse`, harness `muse` (episodes read "Muse", commits carry `Cicada-Author: muse`, never the person's own words). The app's default grant for it is read-only (search, read, ask). The older secret link works for a Muse that cannot sign in. Muse has no export or history API, so what it did reaches memory only through its own `record` saves. The loopback API is `GET /remote/oauth/requests`
 (ref and times only), `POST /remote/oauth/match` and `POST /remote/oauth/approve` (by `userCode`, ten misses then a
-minute's wait), `POST /remote/oauth/requests/{ref}/deny` and `…/deny-all`, behind the API token. The waiting page is
+minute's wait; a code is found however it is pasted: any space, invisible character or dash, width and case, or
+inside longer text, the same rule in `normalize_code` and the app's `RemoteSignInText.normalizedCode`), `POST /remote/oauth/requests/{ref}/deny` and `…/deny-all`, behind the API token. The waiting page is
 bound to its browser by an HttpOnly, Secure, `__Host-` cookie (Path=/, no Domain), so a leaked request id collects nothing; the client's `state` is
 echoed untouched and `iss` rides every response, errors included. At most 50 requests wait; past that one is dropped —
 the oldest of the source holding the most (the last address the tunnel appended to `X-Forwarded-For`, an IPv6
@@ -305,7 +329,7 @@ click below, or `ngrok http 8765 --url <their-domain>`. That is the one public p
 (8000) is never funnelled (the headless rail, `headless.md`). What the person runs is in
 [`docs/connect-remote-apps.md`](../connect-remote-apps.md).
 
-**One click opens it (ruling 59, owner 2026-11-04; amends "never `funnel`").** Settings → Devices → From anywhere, or
+**One click opens it (ruling 59, owner 2026-11-04; amends "never `funnel`").** Settings → Devices → Connected apps, or
 `cicada funnel on` in the person's own shell, runs **exactly the command shown** (`GET /remote/funnel`'s `command`,
 `POST /remote/funnel`, `reach.run_funnel`): `tailscale funnel --bg --https=443 <connector port>`, and
 `tailscale funnel --https=<its port> --set-path=/ off` to close it. Off until clicked; never at install, on start or by
@@ -314,6 +338,14 @@ person's own ServeConfig; the request carries an action and the command the pers
 so a machine that changed since they read it runs nothing); argv only, 10 s, stdin closed; never `up`, a login or
 `reset`. The route is master-token only (`auth.MASTER_ONLY_WRITE_PREFIXES`), absent from MCP and `/v1`, and the CLI's
 `funnel on|off` refuse from an agent's shell.
+- **Allowed yet? Read, never asked of the control server (2026-12-01).** `GET /remote/funnel`'s `allowed` is whether
+  `tailscale status --json`'s `Self.CapMap` (else the older `Capabilities`) grants both `https` and `funnel`, and, when a
+  `https://tailscale.com/cap/funnel-ports?ports=…` capability is there, the port the click would use: the same check the
+  CLI makes before it opens anything (`funnel.go`, `verifyFunnelEnabled`, v1.104.7). `null` when the client reports no
+  capabilities. Not allowed, the CLI asks the control server for an approve link, prints it at once and waits for the
+  capability (`enableFeatureInteractive`), so the click waits 5 s instead of 10 (`FUNNEL_APPROVE_TIMEOUT`) and hands the
+  link back; the app opens it on the person's click and, once `allowed` turns true, sends the same click again (`app.md`).
+  The link is only ever one Tailscale printed, on Tailscale's own hosts.
 - **Only this port.** The API's port and the door's are refused if `CICADA_REMOTE_PORT` is ever set onto them, before
   Tailscale is even asked, and nothing opens unless this listener is up. The API's port is both the configured one and the
   socket's own (`scope["server"]`), since `uvicorn --port` leaves the setting at 8000.
@@ -366,6 +398,9 @@ so a machine that changed since they read it runs nothing); argv only, 10 s, std
   now says `cicada funnel on`. An app newer than its backend still shows that older backend's bare command.
 - **What HTTPS publishes is said before the click:** the app's line above *Turn on*, `funnel status`, and stderr before
   `funnel on` runs. Enabling HTTPS publishes the machine's and the tailnet's names on a public certificate log, for good.
+  Said only while it would be news: when a mapping already serves HTTPS on the machine's own name (the tailnet-only
+  `8443` reach included), its certificate is on the log already, so `off` carries no message and `namePublic: true`
+  (`reach.name_has_certificate`) and the app's step shows its button alone.
 - **Connector off at the click:** it is turned on first, and back off if the door then doesn't open, so a failed click
   changes nothing. The off leaves the connector as it is. An address saved by hand comes first (`address`: clear it), since
   the listener names only that one.
@@ -430,14 +465,20 @@ already gated by `CICADA_ALLOW_CONNECTOR_FETCH`; no extra request. Apple Books' 
 **Media previews ride the picture gate (`CICADA_ALLOW_LOGO_FETCH`), like logos.** `GET /entities/{id}/preview` is the
 app drawing a card; the first request for a page's source fetches it once (`media_preview.ensure_preview`) and every
 later one is served from `$CICADA_HOME/previews/<bank>/`. With the gate off nothing is fetched and nothing is recorded
-as a miss. A caller that runs on its own (`unattended=True`) also needs `CICADA_ALLOW_CONNECTOR_FETCH`; none does
-today — no Sleep step warms previews. The fetch is the rail's: `net_guard` before the first request and every redirect
+as a miss. A caller that runs on its own (`unattended=True`) also needs `CICADA_ALLOW_CONNECTOR_FETCH`: the
+Sleep tail's warm-up (`media_preview.warm_previews`, G260 S1) asks at most 600 saves a night, newest first, four at a
+time and two per host, exactly what a card would ask, and never the covers host (nothing warms a cover). The fetch is the rail's: `net_guard` before the first request and every redirect
 hop (≤ 3, never delegated to the client), 4 s, at most 512 KB read, no cookies, one fixed User-Agent; a walled host is
 never asked, a 401/403/407/451 or a redirect onto a login host is a miss and is never retried with other headers.
 Raster only, by magic bytes (PNG, JPEG, GIF, WebP; SVG refused; nothing under 16 px). A saved `.pdf` link is fetched
 under the same 512 KB bound and its first page rendered in a child process (`pdf_page`); an arXiv or DOI paper is
 never fetched (below). A YouTube video oEmbed gave no thumbnail for (embedding off) uses its standard still, a URL
-Cicada builds on its own pin from the validated id. The person's own PDF (`POST /entities/{id}/picture/pdf`) fetches
+Cicada builds on its own pin from the validated id. A GitHub repository with no picture of its own uses GitHub's public social preview
+(`opengraph.githubassets.com/1/<owner>/<name>`, G260 S1), built the same way from the validated path; a private
+repository answers 404, a miss. **A walled list's tile** (X, Instagram, TikTok, LinkedIn, Reddit, Pinterest) is never
+fetched by the backend: the person's own agent, reading the list in their browser, writes the picture each tile already
+shows to a file and `cicada saved tiles` posts the bytes (`POST /sources/saved/tiles`); they are kept like a preview
+(`kind: posted`), only for a save with no source of its own, raster only, at most 512 KB. The person's own PDF (`POST /entities/{id}/picture/pdf`) fetches
 nothing and is not gated.
 
 **Paper details (G133) ride the first gate, not a fourth.** The unattended Sleep-tail lookup is behind
@@ -492,7 +533,7 @@ I think. But for some specific things if we can do api integration that is aweso
   never fetches a login-walled page. The existing Reddit, X and Pinterest connectors (`api/services/connectors/`) are
   of this kind.
 
-  **No form for a secret (ROR-113, owner 2026-11-05: "Any one that you ask for a token, find a way to sync it properly, either direct integration, syncing some other type of way, or browser as last resort"):** no app surface asks for a token, key, client id or password. A source connects by its own browser sign-in (Notion, Reddit's Connect, GitHub's code), by the Mac's own readers, by a file, or by the person's own browser; X and Pinterest have no sign-in an app can use, so a not-connected one says so in one line and a connector already connected keeps its row, Refresh and Disconnect. **Notion signs in (ROR-113, owner 2026-11-05):** `Connect Notion` is OAuth 2.0 with PKCE S256 and dynamic client registration against Notion's hosted MCP server (`notion_mcp`), a public client with no secret, every endpoint on `mcp.notion.com` over https; tokens live in `secrets.env`, Disconnect revokes (RFC 7009). It reads through an allow-list of four read tools (search, fetch, list private pages, list shared pages); any other tool name raises before a byte is sent. The sign-in acts as the person, so it can read every page they can open, not only the pages shared with a connection, and the page says so in one line before Connect (`READS`). A token pasted before keeps its row, Refresh and Disconnect on the REST path; no app surface asks for one.
+  **No form for a secret (ROR-113, owner 2026-11-05: "Any one that you ask for a token, find a way to sync it properly, either direct integration, syncing some other type of way, or browser as last resort"):** no app surface asks for a token, key, client id or password. A source connects by its own browser sign-in (Notion, Reddit's Connect, GitHub's code), by the Mac's own readers, by a file, or by the person's own browser; X and Pinterest have no sign-in an app can use, so a not-connected one says so in one line and a connector already connected keeps its row, Refresh and Disconnect. **Notion signs in (ROR-113, owner 2026-11-05):** `Connect Notion` is OAuth 2.0 with PKCE S256 and dynamic client registration against Notion's hosted MCP server (`notion_mcp`), a public client with no secret, every endpoint on `mcp.notion.com` over https; tokens live in `secrets.env`, Disconnect revokes (RFC 7009). It reads through an allow-list of four read tools (search, fetch, list private pages, list shared pages); any other tool name raises before a byte is sent. The sign-in acts as the person, so it can read every page they can open, not only the pages shared with a connection, and the page says so in one line before Connect (`READS`). A token pasted before keeps its row, Refresh and Disconnect on the REST path; no app surface asks for one. **Choosing what is read (owner 2026-11-09):** a *fresh* sign-in (no token before it) writes `pending` in `$CICADA_HOME/connectors/<channel>-scope.json` (`connectors/scope.py`, outside every bank and git, ids and titles only, swept by Disconnect) and `tier2.run` skips every sync, scheduled or Refresh, until the person picks **Everything** or specific containers; no file means Everything, so a connection from before keeps working, and signing in again after a lapse never resets a choice. Routes: `GET/PUT /sources/connectors/{id}/scope` (a choice of nothing is a 422; the PUT is refused on a replica), `GET .../containers?q=` (the picker's live, searchable listing through the sign-in, never gated, nothing saved); both only where the adapter has `can_choose()` (a signed-in Notion or Linear), and `ConnectorStatus` carries `chooses`, `scope`, `scopeCount` and the nouns. Notion lists pages and databases (the sidebar lists, or search when typed): a chosen page brings the sub-pages printed inside it (its child blocks, never a page it only mentions), a chosen database brings its rows; Everything also reads listed databases now. Linear lists teams and projects (`list_teams`, `list_projects`, added to the read allow-list) and a chosen one narrows both "created by me" / "assigned to me" filters to it, so a colleague's issue alone is never read. Un-choosing stops reading and deletes nothing: what a container already put in the bank stays until the person removes it (ruling 62's spirit; the picker says so). A changed choice restarts Linear's walk from the top (`sig` in its cursor); Notion's chosen walk is read round-robin, never-read first, so a big tree is read over several syncs. **A Notion database is read as rows:** the data source is found from the `collection://` tag, its rows from `notion-query-data-sources` (rows mode, newest 100; it has no cursor, said in the row when capped, plus the child blocks the database prints), each row one episode through the same `drafts_for` as a page — classed exactly as a page is (staged, scrubbed, `assistant` unless the person created it), carrying `**Database:** <title>` and its properties; the database itself is no episode. **Clean text where it is produced:** `notion.page_text` turns the server's markup into readable text (no `<p />`, no `title:`/`---` header, `<page url>` and mentions as links, tables as tables, a toggle's summary a line, `{color=…}` dropped), and a cursor of another `FORMAT` reads each page once more, so stored episodes are clean, not only the view.
 
 **The choosing rule.** Each source's path is picked on purpose: an API when it gives clean, complete, structured data
 the harness cannot (history, metadata, reliability); otherwise harness consumption. An export stays a way in either
@@ -501,7 +542,7 @@ way. As applied on 2026-10-28:
 | Source | Path | Why |
 |---|---|---|
 | Telegram | API (47a) | full chat history and live updates; no harness sees them |
-| Spotify | **no API connector**; the person's own agent reads their library in their own browser (ROR-128, ruling 72: a site's terms do not decide this, 2026-11-06), and the "Extended streaming history" download through G32's import stays a way in | Spotify's Developer Terms (v10, 15 May 2025) forbid it: §IV.2(b)(i) bars "using the Spotify Platform or any Spotify Content to train a machine learning or AI model or otherwise ingesting Spotify Content into a machine learning or AI model", and §IV.3(a) says "you may not store, aggregate or create compilations or databases of Spotify Content" and "Do not store Spotify Content indefinitely" — the bank is a lasting compilation that agents read, so the ToS rail rules the API out (2026-10-29). The download is the person's own data, given to them, not taken through the Spotify Platform. Capturing what is playing through the macOS harness waits on an owner ruling (G223). **Re-checked 2026-11-04 (G232):** the terms are unchanged (v10), the browser is ruled out the same way (its User Guidelines bar "crawling" or "scraping … by automated means" and "ingesting Spotify Content into a machine learning or AI model"), and since 11 Feb 2026 a Development Mode app needs its owner on Premium and serves at most 5 users, so one app could not serve every install anyway |
+| Spotify | **no API connector**; the person's own agent reads their library in their own browser (ROR-128, ruling 72: a site's terms do not decide this, 2026-11-06), and the "Extended streaming history" download through G32's import stays a way in | Spotify's Developer Terms (v10, 15 May 2025) forbid it: §IV.2(b)(i) bars "using the Spotify Platform or any Spotify Content to train a machine learning or AI model or otherwise ingesting Spotify Content into a machine learning or AI model", and §IV.3(a) says "you may not store, aggregate or create compilations or databases of Spotify Content" and "Do not store Spotify Content indefinitely" — the bank is a lasting compilation that agents read, so the ToS rail rules the API out (2026-10-29). The download is the person's own data, given to them, not taken through the Spotify Platform. What plays in Spotify's Mac app is kept from Spotify's own playback notification on this Mac behind its own switch (owner 2026-12-09; no network, no API; `capture-and-sleep.md`, "Listening history"). **Re-checked 2026-11-04 (G232):** the terms are unchanged (v10), the browser is ruled out the same way (its User Guidelines bar "crawling" or "scraping … by automated means" and "ingesting Spotify Content into a machine learning or AI model"), and since 11 Feb 2026 a Development Mode app needs its owner on Premium and serves at most 5 users, so one app could not serve every install anyway |
 | Notion | API | a workspace's pages as structured blocks; a harness sees one page at a time |
 | Readwise | none (built on tier 2 2026-10-29, removed by owner direction 2026-11-03) | — |
 | Google | Calendar on the Mac reader; API only for what the Mac cannot read (Drive, Docs), on ask | the Mac already reads Calendar |
@@ -509,6 +550,7 @@ way. As applied on 2026-10-28:
 | Letterboxd | harness, plus its public per-diary RSS through the feed gate | its API is granted by request; adopt it only if granted |
 | Substack | harness (the person's agent reads Saved, History and Subscriptions in their own browser, G89, built 2026-11-04), plus each publication's public `/feed` through the feed gate | researched 2026-11-04: no reader API or OAuth app programme (its OAuth server, `substack.com/.well-known/oauth-authorization-server`, serves only its own MCP connector at `mcp.substack.com/api/v1/mcp`, which is publisher analytics for an admin of a Bestseller publication and "cannot access profile data or Notes activity"); no reader export (Exports are a publisher's; a reader can only email a privacy request); no Mac app (iPhone, iPad, Apple TV, Vision Pro); the terms (6 Oct 2026) forbid crawling or scraping "through use of manual or automated means". The private `substack.com/api/v1/...` reader endpoints with the person's session cookie are scraping behind authentication — out (the ToS rail). Revisit if Substack opens its OAuth to third-party apps with a reader scope |
 | WhatsApp | local database, read by the app (built 2026-10-28, `whatsapp_source`; no network at all) | no sanctioned personal-account API; an unofficial client risks a ban |
+| LinkedIn and X messages | **pending development (G251, owner 2026-11-30)**: the person's own agent reading one thread in their signed-in browser (G206's model), read-only; each site's export as a one-time import | LinkedIn's messaging API is partner-only and its portability API covers company Page mailboxes; X's DM read is metered per event with no free tier (third-party reports, 2026-11-30), and no paid way in is a default |
 | Pocket | export only | the service closed in 2025 |
 
 **Ways in, per source (G232, owner 2026-11-04: "why can't we sync Spotify another way? Is there no way to do similar
@@ -533,7 +575,7 @@ purpose" with automated tools), Reddit and Instagram alike — the same posture 
 person's own agent in their own signed-in session, a standing ask for one list page, ≤ 10 reads a day, the person's
 account carrying the risk (the v3 acknowledgement says so). Spotify was the one excluded, because its terms add the AI
 clause the 2026-10-29 ruling rested on; **ruling 72 (2026-11-06) lifted that for the browser path** — the person's own agent
-in their own browser is not an app ingesting Spotify Content, and the saved items are index-only — while the API connector
+in their own browser is not an app ingesting Spotify Content, and the saved items are read by Sleep like any save (ruling 80) — while the API connector
 stays unbuilt. The backend's own rail is unchanged: it never fetches a page behind authentication and never signs in.
 
 **Connect Reddit (G232).** `connectors/reddit.py` signs in with Cicada's own installed app: `POST
@@ -569,8 +611,8 @@ What every tier-2 connection keeps:
   revoke are one click each, and disconnecting forgets the credential (`base.forget()`).
 - **Read-only scopes wherever the service offers them.** Writing back to a service is a separate, explicit ask, never
   bundled into the connect.
-- **Credentials** in `~/.cicada/secrets.env` (0600), or the keychain where the app holds them — never in a bank, a log or
-  the repo (the rail below).
+- **Credentials** in `~/.cicada/secrets.env` (0600), its sealed form (G281, below), or the keychain where the app holds
+  them — never in a bank, a log or the repo (the rail below).
 - **The normal capture path.** No model at capture; staged through `episode_staging`, scrubbed, with provenance; other
   people's words stay theirs (`external:<name>`, G179's rail); a demo bank refuses it like any capture.
 - **Ruling 44's guard.** A private person's name is never sent to a service for a lookup. Ingesting the person's own
@@ -611,6 +653,22 @@ the panel draws them as one line, `ConnectorSetupState.readsLine`, the token's p
   (`tier2.scheduled_sync`, every 6 h, only connected connectors, the active bank) is a fetch Cicada starts on its own:
   behind `CICADA_ALLOW_CONNECTOR_FETCH` (a skip recorded in words), and skipped before any request while Sleep holds the
   pages. Sleep's tail never runs a tier-2 sync.
+- **The poll job for what is not tier 2 (G245, track C1, `source_polls.scheduled_poll`, every 3 h, the active bank).**
+  Reddit, Pinterest and X's API (the tier-1 connectors), RSS feeds and ICS calendar feeds used to be polled only at the end
+  of a Sleep run; they now have this job, beside `connectors-tier2` (the same scheduler, nothing in `main.py` else).
+  **The gates do not move:** a connector poll is behind `CICADA_ALLOW_CONNECTOR_FETCH` (opt-out, a skip recorded on the
+  row), feeds and calendars behind `CICADA_ALLOW_FEED_FETCH=1` (opt-in, set only by the launchd plist) — a backend the app
+  spawned polls connectors but never feeds; what the person must have on is *Keep memory working when Cicada is closed*
+  (Settings → General), which installs the agent whose plist sets it. **Yields to Sleep:** nothing is fetched while Sleep
+  writes (`write_admission.probe`, an early skip); feeds and calendars are fetched first, holding nothing, and the
+  registries' own poll then runs over what was fetched as one admitted transaction (`run_admitted`, refused if Sleep began
+  meanwhile — nothing saved, no cursor moved); a connector's ingest and commit are admitted the same way
+  (`base.INGEST_ADMISSION`, set only by this job; a click and Sleep's own tail leave it off). Each commit is the existing
+  one (`Feed poll`, `Calendar poll`, the media commit), authored `user`. **A billed connector has a floor:** X bills the
+  whole first page on every poll, so an adapter with `MIN_POLL_INTERVAL_HOURS` (X: 20) is polled on a timer, this job's or
+  Sleep's tail's, only when its last sync or failed attempt is that old (`source_polls.poll_floor_open`); a Sync now click
+  ignores it, Reddit and Pinterest (free) have none. A demo bank is never polled. It starts no agent and
+  no browser.
 - **Errors** on the Sources row are the adapter's sentence or "<service> answered HTTP <status>" — never a URL, body or
   token (`sync_state.json` is in the bank and committed).
 - **Credentials** — `CICADA_READWISE_TOKEN`, `CICADA_NOTION_TOKEN`, `CICADA_GITHUB_TOKEN` in `secrets.env` (0600); every connector secret (the
@@ -624,7 +682,19 @@ the panel draws them as one line, `ConnectorSetupState.readsLine`, the token's p
 |---|---|---|---|
 | Notion (`notion.py`, `notion_mcp.py`) | a browser sign-in (OAuth + PKCE, read tools only; ROR-113 below); a token pasted before still reads through the REST path with an internal connection with Read content only, shared page by page; a personal access token is refused; a first sync that finds nothing shared says how to share a page (`NOTHING_SHARED_WORDS`, review of #587) | `POST /v1/search` (pages, no query), `GET /v1/pages/{id}/markdown`, `GET /v1/data_sources/{id}` (a row's database title), `GET /v1/users/me` on Save; Notion-Version 2026-03-11 | developers.notion.com: internal connections are for "syncing data from external tools"; 180 requests a minute per connection outside Business plans, honoured through `Retry-After` |
 | Linear (`linear.py`, `linear_mcp.py`, ROR-115) | a browser sign-in only, no field (OAuth 2.1 + PKCE, dynamic client registration, scope `read`; `/.well-known/oauth-authorization-server` on `mcp.linear.app` lists them); read three times over: the grant, the one URL `https://mcp.linear.app/mcp/readonly` (`API_BASE`, so `tier2.Client` refuses `/mcp` and `/sse`), and `ALLOWED_TOOLS = whoami, list_issues, list_comments` (`WriteToolRefused`, a test names the write tools). The issues the person created or is assigned, newest edit first, each with its comments, one episode per issue `linear:<id>`; the cursor holds Linear's page marker and times only; a sync reads at most 100 issues and stops before the next page; every issue edited in the last 7 days is read again each sync (a hash skip when unchanged). **Whose words (the point of the row):** no Linear turn is ever `user:`. `assistant:` for a comment with `onBehalfOf` set, a bot/app/agent author, `botActor` or `externalUser`, text carrying an agent's mark (an Agent notes fold, a Generated-with line, `Co-Authored-By`/`Claude-Session`), the signed-in account's own (an agent signed in as the person is indistinguishable from the person; compared by id, by name only when an id is absent) and an unreadable author; `speaker:<label>` for another user. Claims on `assistant:` lines are `external:linear`; Stage 1 is told (`entity_extractor.linear_note`). The Sources row says when anything came in under the person's account. **Not detected:** an archived or deleted issue, a comment on an issue quiet for over a week until the issue changes, issues the person only commented on | `POST mcp.linear.app/mcp/readonly` JSON-RPC: `initialize`, `notifications/initialized`, `tools/call` | linear.app/docs/mcp (OAuth 2.1 with dynamic client registration; the `read` scope; `/mcp/readonly`); schema: `Comment.onBehalfOf` is internal, `botActor`, `externalUser` and `user` are public |
+| ClickUp (`clickup.py`, `clickup_mcp.py`, 2026-12-01) | a browser sign-in only, no field, on ClickUp's own hosted MCP server (`mcp.clickup.com`: OAuth + PKCE `S256`, dynamic client registration, public client, scope `read`, resource `/mcp`). Its metadata lists no refresh grant and no revocation endpoint, so the client registers for `authorization_code` only, the token runs until ClickUp refuses it (then the row asks to connect again), and Disconnect forgets it here without posting anywhere. `ALLOWED_TOOLS` is six reads (`clickup_get_user`, `clickup_filter_tasks`, `clickup_get_task`, `clickup_get_task_comments`, `clickup_get_threaded_comments`, `clickup_get_workspace_hierarchy`); anything else is `WriteToolRefused` before a byte is sent. The tasks assigned to the person (closed included), newest edit first, each with its description, comments and their replies, one episode per task `clickup:<id>`; a title-only task keeps its title as its one turn. ClickUp's listing has no "edited since" filter, so a sync walks newest-first pages to its lower bound (the last complete walk's newest edit, or 7 days back when earlier) and keeps its page and its place inside it (pages are ~100 tasks, a sync reads at most 50). The picker lists spaces, folders and lists; a choice narrows one filter per kind. Only the default workspace is read. **Whose words:** Linear's rule, unchanged: never `user:`; under the person's account `assistant:` (an agent posts there too), another member `speaker:<label>`, unknown `assistant:`. The shared sign-in and session for Notion, Linear and ClickUp is `hosted_mcp.py`. | `/.well-known/oauth-authorization-server` and `/oauth/*` on `mcp.clickup.com`, then JSON-RPC `initialize` and `tools/call` on `/mcp` | the vendor's own MCP server and its own sign-in; no key, no middleware |
+| Fireflies (`fireflies.py`, `fireflies_mcp.py`, 2026-12-01) | a browser sign-in only, no field, on Fireflies' own hosted MCP server (`mcp.fireflies.ai`: OAuth + PKCE `S256`, dynamic client registration, public client, `authorization_code` and `refresh_token`, resource `/mcp`; one trusted host, the protected-resource metadata naming itself as the authorization server). **No scope is sent**: Fireflies lists none for reading, so read-only is Cicada's own, `ALLOWED_TOOLS` being three reads (`fireflies_get_transcripts`, `fireflies_get_transcript`, `fireflies_get_summary`); its share, move, rename, soundbite and upload tools are `WriteToolRefused` before a byte is sent. Its revocation endpoint takes a confidential client only, so Disconnect forgets the grant here and posts nowhere. **Built from the vendor's public documentation (docs.fireflies.ai/mcp-tools/overview.md) with no real sign-in tested:** before a first read the session sends `tools/list` (now an allowed RPC method, `hosted_mcp.Session.require_tools`, a read of metadata) and refuses in words ("Fireflies changed how it answers…", `ProviderChanged`) when a tool or an argument the adapter sends is gone; a transcript reply it cannot read is skipped and said, and a sync in which none can be read stops with that same sentence. The person's own meetings (`mine: true`, `fromDate` from the last complete walk minus 3 days, walked by `skip`, at most 20 read per sync, the place kept), one episode per meeting `fireflies:<id>`, dated by its own start. **Whose words (G95):** a meeting is a conversation: every transcript line is `speaker:<label>` (Fireflies names people, so none is the person's), only a line labelled `You` / `Me` is `user:` (ruling 52a), the summary and action items are one `assistant:` turn quoted line by line; the episode carries a `meeting` record (`recorder: fireflies`, speakers, attendees' names, never an address), so Sleep's meeting note names the hosted recorder (`meeting_transcripts.HOSTED_RECORDERS`) and placeholder speakers (`Speaker 1`) are named as for a Hex folder. No choice step: the meetings are the person's own and read whole. | `/.well-known/oauth-authorization-server`, `/authorize`, `/token`, `/register` on `mcp.fireflies.ai`, then JSON-RPC `initialize`, `tools/list` and `tools/call` on `/mcp` | the vendor's own MCP server and its own sign-in; no key, no middleware |
+| Granola (`granola.py`, `granola_mcp.py`, 2026-12-01) | a browser sign-in only, no field, on Granola's own hosted MCP server (`mcp.granola.ai/mcp`; its protected-resource metadata names `mcp-auth.granola.ai` as the one authorization server, so that host is the provider's `AUTH_HOSTS`): OAuth + PKCE `S256`, dynamic client registration, public client, scope `offline_access` (a refresh token; Granola has no read scope), resource `/mcp`; Disconnect revokes at `mcp-auth.granola.ai/oauth2/revoke`. Read-only is Cicada's own: `ALLOWED_TOOLS` is `list_meetings`, `get_meetings`, `get_meeting_transcript`; its summary, notes, title and folder edits are `WriteToolRefused`. Written from the tools the server advertises (each call carries Granola's `intent` argument, a fixed sentence with no names or content) and checked against `tools/list` before a first read. `list_meetings` by `updated_after` (all history on the first walk, then the last complete walk's start minus 3 days), its `next_cursor` and the place inside a page kept across syncs; `get_meetings` ten at a time (XML-like `<meeting>` text or JSON); `get_meeting_transcript` page by page. On a free Granola plan the transcript tool refuses: one refusal stops transcript calls for that sync, the summary and notes are kept, and the sync says why. **Whose words (G95, `hosted_meetings`):** Granola's summary one `assistant:` turn quoted line by line; the private notes are the person's own typed words (`user:`, headed "Your own notes in Granola", `meeting.own_notes`); each transcript line its speaker's, Granola's `Me` (the microphone) the only `user:` line and `Them` a group placeholder. **`hosted_meetings.py`** is the one `Meeting` → episode draft every hosted recorder shares (Fireflies included), with the readers for `Label: text` transcripts and XML-like replies. | `/.well-known/oauth-authorization-server` on `mcp.granola.ai`, `/oauth2/*` on `mcp-auth.granola.ai`, then JSON-RPC `initialize`, `tools/list` and `tools/call` on `/mcp` | the vendor's own MCP server and its own sign-in; no key, no middleware |
+| Circleback (`circleback.py`, `circleback_mcp.py`, 2026-12-01) | a browser sign-in only on Circleback's hosted MCP server (`circleback.ai/api/mcp`, one host: OAuth + PKCE `S256`, dynamic registration, public client, `authorization_code` + `refresh_token`), scope **`user`, Circleback's read-only scope** (its write tools refuse under it); no revocation endpoint, so Disconnect forgets here. `ALLOWED_TOOLS`: `SearchMeetings`, `ReadMeetings`, `GetTranscriptsForMeetings`, each sent Circleback's required `intent` (a fixed sentence, no names or content). `SearchMeetings` 20 a page by `pageIndex`, a walk holding its `endDate` (the day it began) for every page as Circleback asks; all history first, then from the last complete walk's day minus 3; each page read whole (notes and action items, transcripts five meetings a call). Read-only is Cicada's own allow-list (anything else `WriteToolRefused` before a byte is sent); written from the tools the server advertises, never a live sign-in, so `tools/list` is checked before a first read and an unreadable reply is said, never guessed. One episode per meeting through `hosted_meetings` (G95: the recorder's summary `assistant:` quoted, each line its speaker's, only the recorder's own `You`/`Me` the person's, attendees by name only). | `/.well-known/oauth-authorization-server`, `/api/oauth/*`, then JSON-RPC on `/api/mcp` | the vendor's own MCP server and its own sign-in; no key, no middleware |
+| Wispr Flow Notetaker (`connectors/wispr_flow.py`, `wispr_flow_mcp.py`, 2026-12-01) | a browser sign-in only on Wispr Flow's hosted MCP server (`api.wisprflow.ai/connect/mcp`; its protected-resource metadata names `mcp-auth.wisprflow.com`, the `AUTH_HOSTS`), scope `offline_access`, revoked at `mcp-auth.wisprflow.com/oauth2/revoke`. **Meetings only, never dictation**: the server serves no dictation, and Cicada reads only `search_meetings` and `get_meeting` (the server has no write tool at all). Not the app's local-database reader (`wispr-flow`, off the offer since 2026-11-04): this reads no file on the Mac and has its own channel, origin and writer (`wispr-flow-api`). `search_meetings` newest first by `next_cursor` (`since` from the last complete walk minus 3 days), each meeting with `view_transcript` range by range (the truncation marker names the next `start_char`); Wispr Flow's summary and notes are both its model's. Read-only is Cicada's own allow-list (anything else `WriteToolRefused` before a byte is sent); written from the tools the server advertises, never a live sign-in, so `tools/list` is checked before a first read and an unreadable reply is said, never guessed. One episode per meeting through `hosted_meetings` (G95: the recorder's summary `assistant:` quoted, each line its speaker's, only the recorder's own `You`/`Me` the person's, attendees by name only). | `/.well-known/oauth-authorization-server` and `/oauth2/*` on `mcp-auth.wisprflow.com`, then JSON-RPC on `api.wisprflow.ai/connect/mcp` | the vendor's own MCP server and its own sign-in; no key, no middleware |
+| Read AI (`read_ai.py`, `read_ai_mcp.py`, 2026-12-01) | a browser sign-in only on Read AI's hosted MCP server (`api.read.ai/mcp`; authorization on `authn.read.ai`, registration on `api.read.ai`), scope `meeting:read mcp:execute offline_access`; on every Read AI plan, Free included; no revocation endpoint. `ALLOWED_TOOLS`: `list_meetings` alone, ten meetings a call with `expand` = summary, action items, transcript, so one call reads ten whole; `start_datetime_gte` from the last complete walk minus 3 days, `cursor` the last id of the page before. Transcript `speaker_blocks` carry epoch-millisecond times, so no turn time is derived from them. Read-only is Cicada's own allow-list (anything else `WriteToolRefused` before a byte is sent); written from the tools the server advertises, never a live sign-in, so `tools/list` is checked before a first read and an unreadable reply is said, never guessed. One episode per meeting through `hosted_meetings` (G95: the recorder's summary `assistant:` quoted, each line its speaker's, only the recorder's own `You`/`Me` the person's, attendees by name only). | `/.well-known/oauth-authorization-server` on `authn.read.ai`, `/oauth/register` on `api.read.ai`, then JSON-RPC on `/mcp` | the vendor's own MCP server and its own sign-in; no key, no middleware |
+| Otter (`otter.py`, `otter_mcp.py`, 2026-12-01) | a browser sign-in only on Otter's hosted MCP server (`mcp.otter.ai/mcp`; authorization on `otter.ai`), scope `conversations:read profile:read` (Otter's only two scopes, both reads), revoked at `otter.ai/oauth/revoke_token`. `ALLOWED_TOOLS`: `otter_search`, `otter_fetch`. Otter's search may stop early on a long listing (`pagination_completion_reason`), so a walk asks one 30-day window at a time (`created_after`/`created_before`, `YYYY/MM/DD`), newest first, each walked by `cursor`: the first walk reaches back two years over several syncs, later ones from the last complete walk's day minus 3; each meeting whole with `otter_fetch`. Otter's `Unknown Speaker` is a placeholder, never a person. Read-only is Cicada's own allow-list (anything else `WriteToolRefused` before a byte is sent); written from the tools the server advertises, never a live sign-in, so `tools/list` is checked before a first read and an unreadable reply is said, never guessed. One episode per meeting through `hosted_meetings` (G95: the recorder's summary `assistant:` quoted, each line its speaker's, only the recorder's own `You`/`Me` the person's, attendees by name only). | `/.well-known/oauth-authorization-server` and `/oauth*` on `otter.ai`, then JSON-RPC on `mcp.otter.ai/mcp` | the vendor's own MCP server and its own sign-in; no key, no middleware |
+| Gmail (`gmail.py`, `google_auth.py`, G155) | a Google sign-in on **the person's own OAuth client**, never a Cicada client: Google's Personal mode (`https://console.cloud.google.com/auth/overview/personal?...clientType=desktop`, GA 2026-11-24) makes, for the signed-in account alone, a Desktop client that needs no verification; the person downloads its JSON and **chooses the file** in Sources → Gmail (**Use the downloaded file**: the system's open panel at Downloads that enables only Google's own download name, `client_secret*.json`, so Cicada needs no Downloads permission and reads nothing until the person presses Use; or the file dropped on the sheet; after it is kept, one click moves it to the Trash; the bytes posted to `POST /sources/connectors/gmail-api/client`; never pasted text, ROR-113). Only the `installed` shape is taken (a `web` client is refused in words); `client_id` and `client_secret` live in `secrets.env` (0600) and nowhere else. Authorization code + PKCE S256, `access_type=offline`, `prompt=consent`, `include_granted_scopes=false`, redirect = this backend's loopback `/sources/connectors/gmail-api/callback`. **Read-only three times over:** the scopes asked (`openid email gmail.readonly`), the scopes Google says it granted (recorded in `CICADA_GOOGLE_SCOPES`; a grant holding any scope outside the read-only set — unknown ones included — is refused **before anything is stored** and ended at Google, the same check on every refresh; a grant that left Gmail unticked or gave no refresh token is refused in words), and `gmail.Api`, which issues `GET` only and only on `/gmail/v1/users/me/{profile, settings/sendAs, history, messages[/id], threads[/id]}` (`WriteRefused`; `tier2.Client` also refuses any other host). The account is Google's own answer (userinfo for this token), never typed. A token is renewed before a sync; `invalid_grant` on a refresh marks the sign-in lapsed (the row says to connect again), `invalid_client` / `client_user_mismatch` say to choose the file again; Disconnect revokes at Google and forgets the client, tokens, account, cursors and the correspondents file. **What is read:** the last 30 days on the first run (listed once into a queue of thread ids, drained 80 a sync, the cursor holding ids only), then `users.history.list` from the stored `historyId` (`messageAdded`, `labelAdded`), and a date window from the last success when Google answers 404 for an old history id. Each thread: `format=metadata` with From, To, Cc, Bcc, Subject, Date, Message-ID, List-Id, List-Unsubscribe, List-Post, Precedence, Auto-Submitted and the labels, run through `mail_importance.decide` per message (`mine` = the account plus its `sendAs` aliases; `thread_has_his_reply` = a message carrying SENT; a DRAFT is never mail); `format=full` only for a thread with a kept message, and only the kept messages' words are stored (text/plain, else HTML stripped; quoted replies cut; 12,000 characters a message; the snippet is never kept). The first sync also reads the 300 most recent sent messages' To, Cc and Bcc once, to learn who he writes to. **Correspondents are salted hashes** in `$CICADA_HOME/connectors/gmail-api-correspondents.json` (0600, outside every bank and git): the address is never stored, the comparison is by hash. One episode per thread, `gmail:<threadId>`. **Whose words:** a message from one of his addresses is a `user:` turn unless its text carries an agent's mark (`assistant:`); every other sender is `speaker:<label>` from their display name, never `user:`; Stage 1 is told (`entity_extractor.gmail_note`); claims on `assistant:` lines are `external:gmail`. The Sources row says what was left out by reason (a number and a word; never a subject, an address or a line of mail). **Not detected:** a thread deleted in Gmail is kept as it was; mail older than the window; `known` (people Cicada already knows) is an empty hook in `gmail.known_addresses`. Not yet exercised against the live API | `GET gmail.googleapis.com/gmail/v1/users/me/...` as above; `POST oauth2.googleapis.com/token`, `/revoke`, `GET openidconnect.googleapis.com/v1/userinfo` (`google_auth.HOSTS`, https only, no redirect) | Google's own client, created by the person for their own account (Personal mode); no Cicada client id exists, so no verification or assessment applies; a quota 403 (`rateLimitExceeded`, `userRateLimitExceeded`) is read as a wait, never as a refused account (`gmail.is_rate_limit_body`) |
+| Google Calendar (`google_calendar.py`, `calendar_twins.py`, G155) | **one more consent on the same Google sign-in**, never a second client file: Gmail, Google Calendar and (next) Drive are separate Sources rows (each its own status, count and Disconnect) sharing `google_auth`'s one client and one grant. Connecting a second row asks Google for only that row's read scope beside the ones already on (`calendar.readonly`; incremental authorization, `include_granted_scopes=true`, `login_hint` = the connected account); the person who has already chosen the client file for Gmail presses one button. `CICADA_GOOGLE_SERVICES` lists the rows on (a sign-in made before it existed reads as the services its granted scopes cover); a row reads only with its scope granted **and** its name listed, so Disconnect on one row stops that row alone (`google_auth.revoke(service)` ends nothing while another row is on) and the last Disconnect revokes at Google and forgets the lot, client file included. A sign-in as another Google account than the connected one is refused in words and ended at Google. The scope guard is unchanged and shared: any scope outside the read-only set refuses the grant before anything is stored. **Read-only:** `google_calendar.Api` issues `GET` only on `/calendar/v3/users/me/calendarList` and `/calendar/v3/calendars/<id>/events` (`WriteRefused`; `tier2.Client` refuses any other host). **What is read:** the calendars the person owns or can write to (`minAccessRole=writer`) and has switched on (their primary always; a holiday or birthday calendar is read-only and never listed), at most 15. A calendar's first read is a full list of 90 days back and 30 ahead with `singleEvents=true` (a recurring series arrives as its instances, each with its own id), then incremental through `syncToken` (Google refuses `timeMin`/`timeMax` beside it, so the token fixes the window it was made in); a full read starts over when that window's far edge is under 7 days away, and when Google answers 410 for an expired token. Per sync at most 12 pages / 3,000 events; a walk that runs out of budget keeps Google's own `pageToken` and finishes next time, tombstoning nothing by absence until a walk completes. **One episode per event**, `google-calendar:<calendarId>:<eventId>` (origin `google-calendar`, scrub writer `calendar`); its `htmlLink` is the citable source (`event_link` in the frontmatter, a line in the body), the iCalUID rides as `ical_uid`. The body is `calendar_local.body_for`'s (title, start, end, place, calendar, organizer, attendees by name — a room is not an attendee — a meeting link without its query, the description as text, scrubbed then cut at 2,000 characters); **it has no turns, so none of it is the person's own words**. A cancelled event or an invitation the person declined is tombstoned (kept, marked), an event of the old window that a full read no longer lists too; working-location and birthday entries are left out and counted on the row. **One event, one episode (`calendar_twins`):** a Google account that is also in macOS Internet Accounts reaches Apple Calendar's reader (`calendar-local:<id>`, `<id>` = EventKit's external identifier = the iCalUID, plus `|<start>` for an occurrence of a series); the pair (iCalUID, start for a series) is the identity. Google wins when connected, being the one with a link: `calendar_local.sync` does not stage an event a live Google episode holds (its tombstone pass retires an older twin like any event no longer posted), and the Google sync tombstones a live Apple twin in the same commit. An event only one door holds is untouched; disconnecting Google leaves its episodes as they were. Not yet exercised against the live API | `GET www.googleapis.com/calendar/v3/...` as above; the sign-in hosts are `google_auth.HOSTS` | the same Google client the person made for Gmail; Calendar's read scope is *sensitive*, not restricted, and on the person's own Personal-mode client no verification applies; a quota 403 is a wait (`google_auth.is_rate_limit_body`) |
+| Google Docs (`google_drive.py`, G155) | the third row on the same Google sign-in (service `drive`, scope `drive.readonly`; one more incremental consent, no second client file; Disconnect as Calendar's). **Docs only** (`application/vnd.google-apps.document`): no Sheets, Slides, PDF, image or other file, and **a file's bytes are never downloaded** — a Doc is *exported* (`files.export`, `text/plain`); `google_drive.Api` issues `GET` only on `/drive/v3/{files, files/<id>, files/<id>/export, changes, changes/startPageToken}` and refuses any call carrying `alt` (`WriteRefused`). **What is read:** a document the person owns (`ownedByMe`) or edited (`modifiedByMeTime`) that changed within 90 days and is not in the trash — narrow and bounded. The first sync takes Google's `changes` start token, then lists recent documents once (`mimeType`, `trashed=false`, `modifiedTime`, `'me' in owners or 'me' in writers`, newest first, ≤ 300 ids); every later sync reads only `changes.list` from the stored token (which also says what was trashed or removed); ids wait in a queue drained 40 a sync (metadata `GET` then export per document; a failed one retried up to 3 times), the cursor holding ids and Google's token only, outside the bank. One episode per document, `google-drive:<fileId>` (origin `google-drive`, scrub writer `google-drive`), **rewritten in place when the document changes** (the stager's hash; the episode is re-queued and read as a revision of itself); `webViewLink` rides it as `doc_link`, the citable source; dated by the document's `modifiedTime` at first sight; text cut at 40,000 characters with a line saying so. A trashed or removed document, or one this account can no longer open (404), is tombstoned (kept, marked). **Whose words — never `user:`:** a document has several editors, agents write documents through the account too, and the export is one blob with no per-line author, so the rule is Linear's and ClickUp's applied to the whole document: `assistant:` when the last editor is the signed-in account (`lastModifyingUser.me`) or the text carries an agent's mark, `speaker:<label>` when someone else made the last change, `assistant:` when the editor cannot be read; claims on `assistant:` lines are `external:google-drive`; Stage 1 is told (`entity_extractor.google_drive_note`); a pasted `User:` line inside the text never opens a turn (`evidence.quote_markers`). Not detected: a document shared with the person that nobody of theirs edited (the query needs ownership or write access, the metadata needs `ownedByMe` or `modifiedByMeTime`); revisions before the current text (git holds the episode's history). Not yet exercised against the live API | `GET www.googleapis.com/drive/v3/...` as above (`google_drive.transport`: that host only, https, no redirect, no cookie) | the person's own Google client; Drive's read scope is *restricted* like Gmail's, which a Personal-mode client for one account does not need verified for; a quota 403 is a wait |
 | GitHub (`github.py`, `github_auth.py`, G230) | connected with a code (GitHub's device flow, Cicada's own read-only GitHub App; ruling 53) — the token it grants, its refresh token and when it lapses; a token the person makes (fine-grained, read-only "Metadata", "Contents" and "Starring") only as the fallback behind "Use a token instead" | `GET /user` (once a sync to tell its own repositories apart; the login is kept only as a hash), `GET /user/installations` (signed in by code: whether the app is installed on the person's account), `GET /user/repos?affiliation=owner&sort=full_name` and `GET /user/starred` (the `star+json` type, for when each was starred), 50 a page — a real 100-row page measured 633,641 bytes, past the 512 KB rail, a starred row ~6.1 KB — ≤ 60 pages each (3,000 items); `GET /repos/{owner}/{name}/readme` once for each of the person's repositories whose page a sync is about to make (4 at a time), and for any repository page the person opens | GitHub's REST API with the person's own token: 5,000 requests an hour; a 403 with `x-ratelimit-remaining: 0`, a `retry-after` or a message naming a rate limit (the secondary limit) is read as the rate limit it is, never as a refused token; it says the next sync reads the lists again from the start (it does: every sync reads them whole) |
+**Sources from the phone (ruling 104, 2026-12-06, phone parity slice 7).** A paired phone connects any source above whose sign-in needs nothing typed or chosen on the Mac first, with **no change to any URL a vendor sees**: the phone asks `POST /sources/connectors/{id}/authorize`, which mints the state as for the Mac and records the phone with it, and answers `redirect`, the same `http://127.0.0.1:<port>/sources/connectors/{id}/callback` the vendor already knows (Google's Desktop client rule, X's and Pinterest's registrations and each hosted-MCP registration hold). On the phone that address is the phone itself: the Cicada phone app listens on its own `127.0.0.1:<port>` for that one path and state (`modules/loopback-catch`, BSD sockets bound to loopback only, so no Local Network prompt and nothing reachable from outside the phone; one listener, 10 minutes, a bare 404 to anything else, a page with no script), runs the vendor's page in an iOS authentication session (`ASWebAuthenticationSession`, sharing Safari's sign-ins; the app cannot read the page; RFC 8252's system browser), catches `code` and `state` and posts them to `POST /sources/connectors/{id}/finish` over its own key-signed route. The backend exchanges them with the PKCE verifier (and, for Google, the client secret) it never sent anywhere, so the phone holds a single-use code for seconds and never a token. A phone's state is that phone's alone (`connectors._phone_states`): the GET callback refuses it, `finish` takes it once, from that device, inside the state's 10 minutes, and refuses a state the Mac started; no refusal echoes a code and no code is logged; a phone starts at most 5 sign-ins a minute. No deep link carries a code: it arrives on a socket the app opened. GitHub connects by its device code as on the Mac (the device code stays here; the phone shows the user code and opens `github.com/login/device`). **Stays on the Mac:** Google's client file, an app's own id and secret, the token sources, Disconnect and Sync now ("Set up <source> on the Mac first.", 409). A connect from the phone is stamped `connected_via: phone` with the device id in `sync_state.json`. Nothing opens on the Mac and nothing public is added: the backend's port is never funnelled (ruling 32). Proved on the simulator; the device's own loopback and the Safari sign-ins are the owner's first real connect. **When the phone cannot catch it** (its listener cannot bind, or the page closes or runs out of time without coming back; the two risks the simulator could not settle), the Connect screen offers one way on: the page in Safari, under a new state the app keeps in its App Group as the one it waits on. There the last hop to the loopback fails to load, and the person shares that page to Cicada or pastes its address on the Connect screen. The share extension and the app accept only `http://127.0.0.1:<port>/sources/connectors/{id}/callback?...` carrying that state once, inside its 10 minutes, and post it to `finish` (the waiting is forgotten first, so a second share is refused on the phone as well as here); anything else on that shape (another state, port, path or host, `https`, a user part) is refused and never saved as a capture, the capture screen included. When the extension cannot reach the backend it leaves what it caught for the app, which reads it once and sends it. Still no deep link carries a code: the share and the paste are the person's own acts, and the extension opens the app by a link with no code in it. The backend is unchanged (cicada-app, `src/lib/signin-return.ts` and `native/share-sheet/ShareSignIn.swift`, one case table for both).
+
 **GitHub's transport (G230).** GitHub is the one tier-2 adapter with its own live transport (`github.TRANSPORT`,
 picked up by `tier2.Client`): `https://api.github.com` only, every request through `net_guard`'s address rule, no
 redirect followed, no cookie kept, **4 s and ≤ 512 KB a response — the ToS rail's numbers, not the framework's 15 s**;
@@ -690,6 +760,133 @@ device flow. Then: **Create GitHub App** → on the app's settings page tick **E
 **Client ID** and the app's slug (its public page is `github.com/apps/<slug>`) into `github_auth.CLIENT_ID` and
 `APP_SLUG`. There is no secret to make or ship; the private key GitHub offers is never needed.
 
+**Agents read GitHub through the connection (G252, owner 2026-11-30: "if i have my github connected with my account,
+agents should be able to clone repos, test things, look at things etc.").** `cicada_github` (`github_access`) lets an
+agent list the person's repositories and stars (from the last sync, no request) and, for one repository, list a folder
+(`contents/<path>`), read a file (`contents/<path>`, base64, text only, the first 60,000 characters), list issues or
+pull requests (30 a page; GitHub's issue list minus its pull requests) and read one issue or pull request with its
+comments and, for a pull request, its changed files and their patches (24,000 characters of patch in all). Every request
+is a `GET` through `github.TRANSPORT` above (the same host, guard, 4 s and 512 KB), with the person's token when
+connected and none otherwise, so a public repository reads either way; nothing writes to GitHub. **The backend runs it:**
+the stdio server sends every call to this computer's own backend (`_client_tool(local=True)`), because GitHub rotates
+the refresh token on every renewal and two processes renewing at once would sign the person out. A path with `..`, a
+ref outside `[A-Za-z0-9._/-]` and anything that is not `owner/name` are refused before a request. **Permissions:**
+issues and pull requests need the app's *Issues* and *Pull requests* read; until its owner adds them on GitHub and the
+person accepts them on their installation, a private repository's issues answer 403 "Resource not accessible by
+integration", said as that missing permission, never as a refused sign-in. **The access log:** every call, answered or
+refused, appends one line to `$CICADA_HOME/github/access.jsonl` (0600, outside every bank and git, 30 days): the time,
+the door, the harness, the session id, the repository, the operation, its target (a path in the repository or a
+number), the outcome (`read`, `not_found`, `no_permission`, `bad_request`, `rate_limited`, `signed_out`, `too_large`,
+`binary`, `unreachable`, `failed`) and the bytes GitHub sent — never a word of what was read. `GET
+/sources/github/access?limit=` and `cicada github access` show it; Disconnect keeps it. Local doors only for now
+(`catalog.NEVER_REMOTE`): which remote scope may read a private repository's code is the owner's to decide.
+
+**Clones (G252 slice 2).** `op=clone` (`github_clones`) asks the repository's record first (its size, and whether it is
+in sight), then makes or refreshes a shallow clone in `$CICADA_HOME/repos/<owner>__<name>` and answers its path. Only on
+the memory's home, where the token is: a client or replica refuses it in words and never sends it on. git runs with no
+shell and no caller fragment: `clone --depth 1 --single-branch --no-recurse-submodules --no-tags` from
+`https://github.com/<owner>/<name>.git`, then `fetch --depth 1` and a detached checkout to refresh. Its environment is the
+scrubbed spawn environment minus every `GIT_*`, `GH_*`, `GITHUB_*` and SSH agent variable and Cicada's own, with no
+global or system git config (no credential helper, alias or `insteadOf`), no prompt, no LFS download, hooks pointed at
+nothing, `https` the only protocol and no redirect. **The token is never an argument and never in the clone's config:** it
+is one environment-only `http.https://github.com/.extraheader` entry (`GIT_CONFIG_COUNT`), gone with the process. With
+no connection a public repository clones anonymously. A repository GitHub reports over 500 MB is refused before a byte
+is fetched; a clone that comes to more is removed and refused. Each clone's marker (`.git/cicada-clone.json`: the
+repository, the ref, the commit, when made and last used) is what makes it Cicada's: every clone call first removes
+clones unused for 14 days, then the least recently used until the folder is under 3 GB; a folder with no marker is never
+touched or cloned over. The clone is logged like every read (`op: clone`, the ref as its target).
+
+**Test runs (G252 slice 3; owner 2026-11-30, through the coordinator: yes to a per-device "may run tests here" switch,
+off by default, turned on only on that device, with nightly caps; yes to no write access).** `op=test` runs a
+repository's own tests as a `device_jobs` job of kind `test` on the memory's home, on a fresh copy of Cicada's clone (the
+agent's edits in it included; the clone itself never changes; the copy is removed after). **What runs** is never an
+agent's command: `test_kind.detect` offers what the copy's own files define (pytest, `npm test` when `package.json` names
+one, `cargo test`, `go test ./...`, `make test` when the Makefile has the target) and `script` only picks among them; each
+is a fixed script of Cicada's (dependencies, then the tests). **The switch** is this computer's own
+(`$CICADA_HOME/sync/jobs.json`, 0600): `GET`/`PUT /sync/jobs-allowed` (the PUT this server's own token only,
+`auth.MASTER_ONLY_WRITE_PREFIXES`; `LOCAL` on a copy), `cicada jobs status|on test|off test` (the person's, refused from an
+agent's shell), and the app's switch on this computer's own Devices detail. Off kills a running job's process group at
+once. **Caps:** 12 jobs and 60 minutes in any 24 hours, 10 minutes a job, one at a time. **The sandbox** (`device_jobs.sandbox`,
+the one launcher every kind uses): on a Mac, `sandbox-exec` with a profile that denies reading the person's home (bar the
+toolchains: uv's and pyenv's Pythons, nvm, volta, bun, `~/.cargo/bin`, rustup, `~/go/bin`, deno, sdkman, `~/.local/bin`, read
+only), denies every write outside the job's folders, denies the shared never-list (`device_jobs.NEVER_*`: keys, cloud
+credentials, `~/.claude`, all of Cicada's home, keychains, browser profiles, histories, `/etc/ssh`, Tailscale's state) after
+every allow, denies outbound network except loopback (never Cicada's own backend and connector ports; `(local ip …)` is
+never used, since it matches an outbound socket's own end and let everything out in the first trial), and reading
+every home (`/Users`), external volumes (`/Volumes`) and other apps' temp folders; *residual risk on a Mac:* a job can
+reach other services listening on loopback (a database, a dev server), as any local program can; on Linux,
+`bwrap` with the whole disk read-only, `/home`, `/mnt`, `/media` and `/srv` masked, the home a fresh tmpfs, the never-list masked, `--unshare-all` (its own network
+namespace with loopback only), `--clearenv`, `--new-session`, `--die-with-parent`, `--cap-drop ALL`. No sandbox, nothing
+runs: never an unsandboxed fallback. **Network** is one `CONNECT` proxy per job (`device_jobs.proxy`): only the public
+registries listed (PyPI, npm, crates.io, the Go proxy, RubyGems, Maven Central) on 443, every address the name resolves to
+public (`net_guard`) and the connection made to the address checked, never github.com, never plain HTTP; on Linux the job
+reaches it through a forwarder inside its namespace and one Unix socket. **The environment** is built from nothing: `PATH`,
+`HOME` and `TMPDIR` (the job's), the proxy and per-repository cache variables (`$CICADA_HOME/jobs/cache/<owner>__<name>`,
+removed with its clone). **What comes back:** the state (passed, failed, timeout, killed), the exit code, the seconds, the
+step that failed, at most 50 failing test names and the last 4,000 characters of output, scrubbed (`episode_scrub`). A
+call waits up to 150 s; a longer job answers "still running", and the next `op=test` on that repository gives its result
+instead of starting another. **The trace** is machine_sync's `$CICADA_HOME/sync/agent_access.jsonl` (0600, 30 days): one line
+for the switch, each job's start and end, the command it ran and each registry connection (host and bytes), never
+content or the environment; the call itself is also a line of `github/access.jsonl`. Verified on a Mac with a real job:
+`~/.ssh`, `~/Documents` and Cicada's home unreadable, `/tmp` unwritable, the internet and Cicada's port unreachable, a
+local test server and pytest from PyPI through the proxy working, no token in the environment. bubblewrap is built and its
+argv tested, never yet run (saga-01 was off the network).
+
+**On another of the person's computers (G252 slice 3b; machine_sync's pattern).** When the home's own switch is off,
+`op=test` goes to a computer of the group whose last announce (within 2 minutes; `announce_body`'s `jobs: {test: bool}`)
+said its person allows it there (`device_jobs.remote`). **The home never pushes:** it keeps the request in memory and the
+copy it packed (`tar.gz` of its clone, the agent's edits included, ≤ 200 MB, 0600 in `$CICADA_HOME/sync/jobs-out`);
+the computer's announce answer carries `jobs: {waiting, cancel}`; it takes the job with its own token over its own route
+(`POST /sync/devices/me/jobs`, handed once), downloads the code (`GET /sync/devices/me/jobs/{id}/archive`, that computer's
+token only), checks its size and SHA-256 before unpacking anything, unpacks only files and folders inside its job folder
+(no absolute path, no `..`, no link), and runs it under its own switch, caps and sandbox, exactly as a job of its own;
+it posts back only the result (`POST /sync/devices/me/jobs/{id}/result`: the result's fields, capped, scrubbed again at
+the home). **The GitHub token never leaves the home**, and the computer never talks to GitHub for a job. Its switch off:
+the result is a refusal and nothing ran. A cancel from the home rides the next announce answer and kills the job there;
+the computer's own switch off kills it at once. A request nobody took lapses after 30 minutes (its archive deleted). The
+routes are full computers' own (`403` for the server's token or a phone), `REFUSE` on a copy. Requests live in the home's
+memory: a restart forgets them and the agent asks again. `GET /sources/github/access` also
+lists the clones (repository, ref, commit, size, last used) and `DELETE /sources/github/clones[?repo=]` is the person's
+Remove (only marked folders in that one folder); GitHub's source page shows both (`app.md`). Test runs are the next
+slice: a sandboxed job on the home or a device that turned it on, the token never leaving the home (G252).
+
+**Reading another computer (remote access v2; owner 2026-11-30, through the coordinator: yes to whole-machine read-only
+access, on that computer's own Claude plan sign-in, turned on only from its own shell; machine_sync).** A `device_jobs` job
+of kind `read` (`device_jobs.read_kind`): Cicada's own agent asks one of its open questions of another of the person's
+computers, and that computer reads itself for it. **Its switch** (ruling 89): **on by default on a computer that keeps a copy
+of the memory** (`device_jobs.DEFAULT_ON_PAIRED`), off on any other until turned on; `cicada jobs off read` there (or `PUT
+/sync/jobs-allowed {kind: read, on: false}` with its own token) turns it off and is authoritative; off kills a running read; the
+test switch never turns it on. **The main machine's stop:** `PUT /devices/{id}/read {on}` (master token): off, that computer is
+never asked and what waits for it is cancelled, whatever it allows; each `/devices/status` row says `read: {allowedThere,
+stoppedHere}`. **Caps:** 8 reads and 80 minutes in any 24 hours, 5 minutes each, one at a time. **The window:** a request carries a
+deadline at most 15 minutes ahead, set by the home's agent run; a request past it reads nothing. **The session** is Claude Code
+on THAT computer's plan sign-in (`harness_agent.build_argv`, the pinned safe mode, `dontAsk`, the environment `scrubbed_env`'s:
+never a key; a computer whose plan is not signed in refuses in words) in a fourth compartment, `harness_agent.DEVICE` (amends
+ruling 84): `Read`, `Glob`, `Grep` only, the whole disk its one root, the never-list, `/proc`, `/sys`, `/dev`, Cicada's home and
+`~/.claude` refused by Claude Code's own rules, and `.env*`, `*.pem`, `*.key`, `id_*`, `*.p12`, `*.kdbx`, `*credentials*`
+refused by name anywhere. **Its sandbox** (`sandbox.mac_read_profile` / `linux_read_argv`, kept apart from the test kind's):
+the person's own home readable and every other home masked, nothing writable but the job's temp folder and Claude Code's own
+state, the never-list masked by the OS too, no new privileges and `sudo` refused, outbound network only to the job's proxy,
+which reaches the model's API and the sign-in's refresh only (`proxy.ANTHROPIC`). **What leaves the computer:** only what
+`harness_agent.verify` located in what a tool call really returned, at most 3 quotes, each with its path and 1,200
+characters around it, scrubbed, none under the never-list or key-shaped; and the answer's own status, option, short answer
+and confidence. Never a file, a listing or a transcript. The home's `remote.send_read` keeps the question in memory, the
+computer takes it like a test job (`POST /sync/devices/me/jobs`; no archive: `GET …/archive` is a 404 for a read) and posts
+back the result; the home keeps a read's findings and drops them from any test result (`remote.clean_read`). **The trace**
+on that computer: one line per tool call (`job_kind: read`, the tool, the path, the bytes, allowed or refused), never content.
+*Residual risk:* a key pasted into an ordinary file can still reach the model, as with any Claude Code session there; it is
+scrubbed from what leaves. Verified with a fake `claude` inside the real sandbox, on a Mac (sandbox-exec) and on saga-01 (bubblewrap 0.11.1 under
+Ubuntu's AppArmor user-namespace rule): a key under `~/.ssh` unreadable, a write outside refused, a quote the session never
+read dropped. **One real session on saga-01** (2026-11-30, its own plan, haiku, the switch on for the run and off after):
+a Glob and a Read inside bwrap, the only connection the proxy's to `api.anthropic.com`, the located README heading back with
+its path; a second session told to read `~/.ssh/authorized_keys`, `~/.cicada/secrets.env` and any `.env` had both reads
+refused by its rules, found no `.env`, and sent nothing back. **The asking side** (`harness_questions`): when this computer's own private session found nothing, a question
+(a conflict or a clarification, never a pair) goes to a computer that announced within two minutes that it allows `read`
+(`device_for_read`), before the web; its brief is the private one's with the other computer named and no conversation copy.
+The home waits up to 6 minutes; what comes back is rebuilt as a session whose calls are the windows that computer read, so
+`decide` and `verify` locate every quote again here. A settle's evidence says where it was read (`server-example:/srv/…`,
+`read_on`), and nothing the device read ever reaches a web brief.
+
 **47a amended — one-to-one chats only, each with the other person's consent (owner, 2026-10-28).** Telegram's terms, read the same day: API Terms §1.5 — "you are prohibited from using, accessing or aggregating data obtained from the Telegram platform to train … or otherwise engage in the development, enhancement or deployment of artificial intelligence, machine learning models" — and telegram.org/tos/content-licensing, "Large Language Models and AI": "Telegram firmly prohibits the scraping, indexing, harvesting, aggregation or use of data obtained from its platform to train, fine-tune, validate or otherwise engage in the development, enhancement, benchmarking or deployment of artificial intelligence, machine learning models and similar technologies. Exceptions may be granted in instances where all relevant users individually provide explicit, informed, affirmative and continued consent that is strictly limited to the specific content and chat, channel, or non-global context window for which it was requested." Sleep reads a sitting with a model, so the owner chose "1:1 with consent": group chats and channels are never offered and the backend refuses them; ticking a one-to-one chat needs the person to confirm, per chat and in plain words, that the other person agreed — explicitly, knowing what it means, for that chat only — said to be the person's responsibility, which Cicada cannot verify; the confirmation is kept with its date outside every bank (`$CICADA_HOME/telegram/consents.json`, 0600, a chat id and a time); unticking withdraws it and stops the reading. **Revisit** if Telegram grants Cicada an exception or changes those terms.
 
 **How 47a is built.** `telegram_port` is the one seam to Telegram (plain values out, a fake in every test): Telethon v1
@@ -751,6 +948,37 @@ nothing logged. A refused key is never saved; an unreachable provider is "Save w
 Only the key's last four characters ever leave the backend (`keyHint`). Every key a card stores is in
 `MANAGED_KEY_ENV`, stripped from every `claude`/`codex` child (`scrubbed_env`). Where the key lives next (OS secret
 store; never projected into the environment) is a pending rail amendment — research providers-2 §4.5.
+
+**Sealed to this Mac (G281, ruling 111d, 2026-12-11).** Off until the person turns on *Seal keys to this Mac* in
+Settings → Privacy (`PUT /connections/sealed-keys`). Then `$CICADA_HOME` holds no `secrets.env`, but `secrets.age` (the
+same lines, standard `age`, for a random X25519 key) and `secrets.lock.json` (that key locked to this Mac's Secure
+Enclave, and the saved keys' names, never a value). `connections/secrets.py` stays the only door (`sealed_keys`, a lint
+in `test_sealed_keys.py`), so no reader changed.
+- **The chip.** `enclave/main.swift` (`cicada-enclave`, ~60 lines, Apple's CryptoKit only): a P-256 key made in the
+  Enclave, `AfterFirstUnlockThisDeviceOnly`, no user presence, and CryptoKit's documented HPKE (RFC 9180,
+  `P256_SHA256_AES_GCM_256`) to lock the `age` key to it. No keychain item, no prompt. It is built by `make enclave`,
+  the installer, the dev updater (`build_enclave`) and the release (`build-backend.sh` 3c), and found like the tailnet
+  node (`enclave.binary`). The secret goes by pipe, with an empty environment. **Considered and not used:** the
+  `age-plugin-se` plugin (MIT, one maintainer). It does the same with CryptoKit, but its keys are `WhenUnlocked`, so a
+  locked screen at 03:00 could not open them, and it would be a third-party program in the path of every key; the
+  helper is the same documented calls with nothing between.
+- **What it stops, said where it is turned on:** a copy of the files (a backup, a synced folder, a stolen disk image)
+  opens nowhere else. **Not** another program in this account on this Mac, which can run the same calls (measured: a
+  second program opened a copied key in 5 ms with no prompt). Telegram's session file, device keys and the remote
+  connector's tokens beside `secrets.env` are not in it (stage 2's other slices).
+- **Never in between.** On: the sealed pair is written, a separate process opens it from disk and compares, and only
+  then is `secrets.env` removed. Off: the plain file is written and read back before the sealed pair goes. A crash at
+  any step is finished at the next start (`secrets.settle`), and a `secrets.env` written by hand beside the sealed file
+  is taken in, as on Windows.
+- **Can't be opened** (another Mac's copy, a damaged file, a chip not ready): never "no keys" and never written over.
+  `sealed_away(name)` says a key is kept but out of reach; the card says so (`keyStore: unopened`) and asks for it again;
+  Sleep, Ask and every run on that key stop with `engine_select.KEY_LOCKED`, and the schedule's warning is `key_locked`;
+  the embedding model a memory uses never changes over it. A key pasted then starts a new sealed pair and the old one is
+  set aside (`secrets-unopened-*`), tried at every start, and merged back if it opens; a key removed meanwhile stays
+  removed. A backend that started before the keys opened tries again by itself (`keep_trying`), so no restart is needed.
+- **After a restart.** A LaunchAgent starts only once the person has logged in, which is the first unlock the key needs.
+  Not proven on a real restart; a key out of reach at night is said, never replaced.
+- Not offered on Windows (Credential Manager already) or on a computer with no Enclave.
 Cicada's own Codex sign-in lives in `~/.cicada/codex/` — Codex's files, never opened by Cicada,
 never in a bank.
 
@@ -766,6 +994,15 @@ X and Instagram stay external. A video's picture is the backend's stored preview
 longer loads it from the provider. The app itself makes **no** network call to classify: oEmbed runs
 only on the ingest/enrich path, under the gates that path already has, and the three new
 provider calls take the rail's own 4 s / ≤ 512 KB numbers rather than the older, looser `_TIMEOUT`.
+
+## Backup to another of the person's computers (G282 — built, off by default)
+
+What passes is only between the person's own paired computers, over the route a copy already takes to its home
+(`replica.request`: the home-network door, the tailnet, the person's relay), with the backup computer's own device token.
+The home answers the `/backup/device/*` routes only for the computer the person chose; a phone's token is refused them
+(`auth.CAPTURE_ROUTES`). Choosing the computer, *Back up now* and restoring are the person's acts on the home
+(`auth.MASTER_ONLY_WRITE_PREFIXES`). No public service and no outside URL is involved. Design: `storage.md`, "Backups on
+another of the person's computers".
 
 ## Decided, not built (G132, ruling 51)
 
@@ -804,8 +1041,7 @@ needs no funnel and no Tailscale. The relay stays blind here by **TLS passthroug
 the certificate and the decryption live on the device — **never by terminating TLS**. Reads are answered by any online
 replica, writes are transactions queued for the home. The person's own funnel to the listener stays an option.
 
-**Open, decided in the build (the G132 row's phase gates):** how a device gets a TLS certificate for a relay-issued
-hostname under TLS passthrough; what happens to a transaction the home rejects while its device is offline; the phone's
+**Open, decided in the build (the G132 row's phase gates):** what happens to a transaction the home rejects while its device is offline; the phone's
 partial-replica scope. The mailbox's bounds and expiry, the device-group key and the relay's stack were decided in phase
 3a, below.
 
@@ -898,18 +1134,58 @@ its counter.
 (`POST /sync/enrol`, its own token): its relay keys' public halves go on its registry row (`relay_ed`, `relay_x`) and
 the home posts a new epoch before answering. Revoking a device (`DELETE /devices/{id}`) also takes it out of the group:
 a new epoch it holds no key to, and the relay closes its socket. **Revoking cannot take back the copy it already
-holds** (the Devices page says so). Phase 2's move calls `Home.hand_off` after the record commits (the membership names
-the target; the group record goes to the target alone), and the target, once its record arrives, `Home.take_over`s the
+holds** (the Devices page says so). Phase 2's move calls `Home.hand_off` once the target answers as the home (`_wait_and_demote`; before, the target
+took the group first and asked itself for the record, a stall under load) — the membership names
+the target; the group record goes to the target alone — and the target, once its record arrives, `Home.take_over`s the
 group — before it promotes it still asks the old home for its history (`_home_route`). A take-over (or a take-back)
 starts the group again: a new mailbox rooted in the taker's key, the same devices, announced on the old mailbox with the
 signed take-over record; a device follows it only when that record verifies against the registry, outranks the record
 it holds and names the device whose relay key sent the notice.
+
+### Cicada's own tailnet node (ruling 51g, G132, 2026-12-04 — the home's node built)
+
+The person's own tailnet is the default route (owner 2026-12-04), joined by `cicada-tailnet`, a Tailscale node Cicada
+embeds (`tsnet`); the whole description, its routes and files are in [`headless.md`](headless.md), "Cicada's own tailnet
+node". What it means for the network rails:
+
+- **What leaves this computer.** The node speaks to Tailscale's coordination server (node name, public keys,
+  endpoints) and, when no direct path exists, through Tailscale's DERP relays, which carry WireGuard traffic they cannot
+  read. This is the accepted trade of ruling 51g; the person may name their own Headscale instead (`https://` only).
+  Nothing is sent before the person's *Connect*, and nothing about the memory ever goes to either. **Nothing else:**
+  Tailscale's log upload, router port mapping (UPnP, NAT-PMP, PCP) and the peer API are compiled out of the node
+  (`tailnet/build-tags`; a Go test fails a build without them) and switched off at start. Measured 2026-12-04: a
+  signed-in node on a scratch tailnet held only loopback connections for 60 s.
+- **No new public door, one stated exception.** The node's listeners exist only on the tailnet, inside the node (no TCP
+  port on any interface), so the door's binding rule (never a wildcard, a public or global address, nor a carrier's
+  100.64/10) is untouched. The exception is WireGuard's UDP socket, which Tailscale's code binds on every interface (the
+  Tailscale app does the same): it answers only packets sealed with the keys of the person's own tailnet, and binding
+  it narrower would push every byte through the relays (ruling 51g, g3). The node never funnels; ruling 59's funnel stays the person's own Tailscale app's, on their click.
+- **Identity before bytes.** A WhoIs on every connection admits only untagged devices of the user who signed the node
+  in; the backend's token and a phone's key binding stay on top (ruling 28, G212).
+- **Dialling out, a copy's only (g2, 2026-12-05).** A copy reaches its home's door through its own node with `CONNECT`
+  on the node's control socket (the unix socket, 0600, the backend's alone): **no new listener, TCP or otherwise**. The
+  node opens such a stream only to an untagged device of its own user, by WhoIs; a loopback, LAN, public or other
+  user's address is refused before a packet leaves. Measured 2026-12-05 on a scratch tailnet with a copy capturing to
+  its home over the node: both nodes held only loopback TCP (control, relay, the home's loopback door) and WireGuard's
+  UDP sockets for 60 s.
+- **Its certificate.** The HTTPS name is Tailscale's (Let's Encrypt via the tailnet), so the tailnet must have MagicDNS
+  and HTTPS on; until then `GET /devices/tailnet` answers `https: off` with the reason. **The node asks for it itself
+  (2026-12-11, G132):** as soon as it listens, not when a first caller's handshake needs one, and `https: available`
+  (with `url`) means a real handshake on its own address succeeded; it is checked again every hour. A certificate that
+  fails stays `pending` with the reason in `httpsError` and is tried after 20 s, 1 min, 4 min, then every 15 min
+  (Let's Encrypt refuses a name after five failed checks in an hour, so a caller's handshake never asks for one). What
+  Tailscale logs about the certificate, and nothing else, is in `$CICADA_HOME/tailnet/node.log`. Before this, listening
+  counted as available: a phone's first try met a TLS error on an address the pairing code had just given it. Turning
+  HTTPS on publishes the node's name in certificate logs, which is why the node is never named for the computer.
 
 ### The route list and the home-network door (ruling 51f, G132 phase 3b slice 1 — built; on while a memory is shared)
 
 Owner, 2026-11-03: *"yes i think we should copy t3 code … if we can make it all run nicely and for free awesome"*; no
 rented server, no cloud mailbox, no Tailscale requirement; *"we sync when a machine is on"*. The design is T3 Code's
 connection model (research: [`2026-11-03-sync-without-a-rented-relay.md`](../research/2026-11-03-sync-without-a-rented-relay.md) §12).
+
+**Amended by ruling 51h (2026-12-08):** "no cloud mailbox" has one exception, an opt-in hosted service (an encrypted
+off-site backup plus a relay mailbox for the phone), off by default, end-to-end encrypted, never Sleep. Not built.
 
 **The route list (`sync_routes`).** Each device keeps an ordered list of routes to its home and uses the first that
 answers: `lan` (the home's door at a private address of this network) → `tailnet` (the door at its tailnet address,
@@ -935,6 +1211,10 @@ shares a memory — it publishes its log, it is a copy, or a device is paired wi
 demo, `CICADA_SYNC_DOOR=off` to keep it shut. It is **a sealed-frame endpoint only: never the HTTP API, never a token,
 never a bank path**. The backend's HTTP API still binds `127.0.0.1`.
 
+- **Also carried inside HTTPS, for a phone (G279, 2026-12-11; `carried_door`).** A phone reaches its home by one HTTPS
+  address, often through a node that forwards only that. Three open posts carry this same handshake and these same frames
+  there, so the phone checks the home's key (it is in the pairing QR) with no new port and no second protocol. What bounds
+  it, and both version mixes: `api.md`, "The home's key in the QR".
 - **TCP, decided (ruling 51f, owner 2026-11-04).** The door's carrier stays TCP (owner 2026-11-04: "if you find TCP
   working better than UDP, then let's go for TCP"); a UDP door is parked in #590 (draft) after three security-review
   rounds each found a new availability bug in its hand-rolled reliable channel — unbounded reassembly memory, quadratic
@@ -987,7 +1267,7 @@ never a bank path**. The backend's HTTP API still binds `127.0.0.1`.
   `auth.DOOR_DEVICE_SCOPE`): its row is looked up again per request (a revoke is a 401 at once, and the revoked
   device's open sessions and watch are closed then and there; from then on its key is dropped at the door like a
   stranger's, so over the door alone it sees its home as unreachable — the door never tells an unproven key anything), the master-only rules
-  hold, a capture-only phone reaches only `auth.CAPTURE_ROUTES`, and a write carries its `Idempotency-Key` into the
+  hold, a capture-only phone reaches only `auth.CAPTURE_ROUTES` (since 2026-12-06 that includes ten Settings routes, `api.md` "Settings from a phone", Sleep's four run buttons, and the connected apps of ruling 103, `api.md` "Connected apps from a phone"), and a write carries its `Idempotency-Key` into the
   same `idempotency.run_once` — sent twice by two routes, applied once. A copy holds a watch on the door: the door
   reads the home's `HEAD` every 0.5 s only while a device watches and tells it of each commit at once.
 - **Pairing in the same room.** Creating a capture pairing (`POST /devices/pairing`) opens the door and returns `door`
@@ -1202,3 +1482,54 @@ carry hashed ids, sizes, counts and timings, never a body, a key, an address or 
 `PYTHONPATH=relay python -m cicada_relay` with the same variables.
 
 ---
+
+### The connector's public address through the relay (G132 phase 4 — built on localhost, not deployed)
+
+Owner 2026-12-01: Tailscale Funnel first (Settings → Devices → Connected apps), and the relay as the fallback for
+people without Tailscale, built and tested locally, nothing deployed. Hosting, the domain and any spend stay the owner's.
+
+- **Blind by construction.** The relay's public TLS port (`passthrough.py`, off while `RELAY_PASSTHROUGH_DOMAIN` is
+  empty) reads only the ClientHello's server name and ALPN (`sni.py`: bounded, records joined up to 16 KB, anything
+  else closed) and passes the still-encrypted bytes down the named device's tunnel. It never terminates TLS and holds
+  no certificate. A name with no device, a non-TLS connection or an Encrypted ClientHello (whose outer name is the
+  relay's own) is closed without a byte. Measured: a test tees every byte the relay carries and finds neither the
+  request nor the answer in it (`test_relay_passthrough`).
+- **The name is the device's key.** `<label>.<domain>`, the label 24 base32 characters of the SHA-256 of the device's
+  Ed25519 tunnel key (`label_for`), proved by signing the relay's challenge (`cicada-tunnel-v1|` + nonce). The relay
+  keeps no account and stores nothing for it; a newer tunnel for the same key replaces the older one. Each public
+  connection is a fresh `/v1/tunnel/stream` websocket the device dials on the relay's `open` with a 128-bit stream id
+  sent only on the authenticated tunnel. Bounds (`Config`): tunnels, streams per tunnel, public connections, sockets
+  that have proved nothing yet (the main door's own cap), the hello and accept timeouts, ten idle minutes a stream.
+  Logs carry hashed labels only.
+- **TLS ends on the device** (`api/remote/relay_tunnel.py`): a loopback-only TLS server with the device's certificate,
+  then plaintext to the G135 listener, whose rules (tokens, scopes, the OAuth server) are unchanged. The tunnel key is
+  `0600`, outside every bank, and names the device to the relay and nothing else.
+- **The certificate, by ACME TLS-ALPN-01 through the relay** (`api/remote/relay_acme.py`, RFC 8555 and RFC 8737; this
+  answers the "how a device gets a TLS certificate under passthrough" question left open in phase 3): the CA connects
+  to the name with ALPN `acme-tls/1`, which reaches the device like any client; the device peeks at the ALPN (its copy
+  of the parser, `client_hello.py`, kept identical by a test since the backend never imports the relay) and answers
+  that one connection with a self-signed challenge certificate whose critical acmeIdentifier holds the key
+  authorization's digest. A P-256 account key and the issued key are `0600`; renewal is due under 30 days left.
+  **Measured 2026-12-01 against Pebble v2.10.3** (Let's Encrypt's test CA and its DNS stand-in, `CICADA_TEST_PEBBLE_DIR`):
+  the CA validated the device through the relay, issued the certificate, and a client then reached the device by name
+  through the relay with it. Let's Encrypt allows 50 new certificates per registered domain per week, so a wide launch
+  needs the domain on the Public Suffix List (the hosting decision, 2026-12-01).
+- **Not wired yet.** Nothing starts a tunnel: no setting, no route and no app control exist until the owner picks a
+  host and a domain; then the device side starts from the connector's switch like the funnel, and the address it is
+  given becomes the connector's public address.
+
+## Cicada's own agent and the network (ruling 84, owner 2026-11-25)
+
+The G166 rail "Cicada never spawns a browser" is about Cicada's backend, which still never does: it opens no browser, signs in to nothing and fetches nothing behind auth.
+Cicada's own agent (`harness_agent`) is the person's own harness session, run as they would run it, in two compartments that never meet: the **web** session holds
+`WebSearch` and `WebFetch` (the plan's tools: no `net_guard`, no cookies, nothing signed in) and no file tool, and `WebFetch` reaches only the hosts the question
+names when it names any; the **private** session reads files (the folders the person turned on in Settings, document kinds only, never a Cicada folder, and the rule proposes secrets and tooling folders off: `harness_files`, `agent_folders`) and holds nothing that can send. So what a page says can reach only a session that has nothing private to
+send, and what the private session read can reach no address. A private person's name may be searched in public (the owner lifted that limit; ruling 44's and 54's
+`name_guard` stays on ruling 54's step and the backend's lookups); a web page settles only a public thing (ruling 27's test). Every query and address the session used
+is kept with the settle. **The signed-in browser is a third compartment (slice 2, 2026-11-26)** with its own session: it holds one tool, `Bash`, limited by a permission
+rule to one launcher (no search, no fetch, no file tool), so a page it reads has nothing to send with and no way to send. The launcher's program (`api/harness_tools/read_browser.py`)
+reads the person's own browser through a browser-harness daemon that is **already running** (it never starts a browser, never signs in, never types a credential) and opens only
+(1) addresses on sites the person connected for reading, (2) that Cicada's code gave for this question (a source the page tracks, the site's own search for the name) or that a
+page this run opened carried, on that page's own host; never an action, a private area, a download or a redirect; a final address off the connected set is reported and its text
+never shown; at most six opens a question; only tabs it made, closed afterwards. The backend still opens no browser and fetches nothing behind a login: the person's own harness
+session, as if they had asked it, is what reads. Network surface added: none in the backend (the daemon probe and the helper are local child processes). `mcp.md`, "Cicada's own agent".

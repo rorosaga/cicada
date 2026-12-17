@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// `PATCH /backlog/{project}/{item}` from the app — a title or a status (R-B20: triage, `paid` and links stay for
 /// agents and scripts in v1).

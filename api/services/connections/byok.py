@@ -42,9 +42,9 @@ class Provider:
 # Card order on Plans & keys: the four that shipped first keep their places.
 PROVIDERS: tuple[Provider, ...] = (
     Provider("openai", "OpenAI", "OPENAI_API_KEY", "gpt-5.4-mini", "https://platform.openai.com/api-keys"),
-    # G237: the small tier the plan's `haiku` means today. `anthropic_models.default_model` follows the key's own list;
-    # this is the floor with no key yet.
-    Provider("anthropic", "Anthropic", "ANTHROPIC_API_KEY", "anthropic/claude-haiku-5-5",
+    # G237: the standard tier the plan's `sonnet` means today (owner 2026-11-23). `anthropic_models.default_model`
+    # follows the key's own list; this is the floor with no key yet.
+    Provider("anthropic", "Anthropic", "ANTHROPIC_API_KEY", "anthropic/claude-sonnet-5-5",
              "https://console.anthropic.com/settings/keys"),
     Provider("openrouter", "OpenRouter", "OPENROUTER_API_KEY", "openrouter/openai/gpt-oss-120b",
              "https://openrouter.ai/settings/keys"),
@@ -102,6 +102,12 @@ def provider_for_model(model: str | None) -> str:
     return "openai"
 
 
+def _anthropic_choice() -> str:
+    from api.services import anthropic_credential
+
+    return anthropic_credential.choice()
+
+
 class ByokAdapter:
     kind = ConnectionKind.usage
 
@@ -118,11 +124,13 @@ class ByokAdapter:
     async def status(self) -> ConnectionStatus:
         connected = secrets.has_secret(self.env_var)
         brand = provider(self.provider).brand
-        store = secrets.where(self.env_var) if connected else None
+        store = secrets.where(self.env_var)
         where = ("Key set in the backend's environment" if store == "environment"
-                 else f"Key stored in {secrets.secrets_path()} (0600)")
+                 else f"Key stored in {secrets.location()}")
         terms = TERMS_NOTE.get(self.provider)
-        detail = None if connected else f"Paste a key; it is stored in {secrets.secrets_path()} (0600) and exported as {self.env_var}."
+        detail = None if connected else f"Paste a key; it is stored in {secrets.location()} and exported as {self.env_var}."
+        if store == "unopened":
+            detail = secrets.LOCKED
         if terms and not connected:
             detail = f"{detail} {terms}"
         return ConnectionStatus(
@@ -138,6 +146,7 @@ class ByokAdapter:
             key_store=store,
             verified_at=secrets.verified_at(self.env_var) if connected else None,
             terms_note=terms,
+            credential=_anthropic_choice() if self.provider == "anthropic" else None,
         )
 
     def set_key(self, value: str, *, verified_at: str | None = None) -> None:

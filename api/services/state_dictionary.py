@@ -72,8 +72,9 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from api.services import bank_index, episode_scrub, inbox_service, markdown_parser, sensitive_flags, session_stats, sync_service
+from api.services import agent_name, bank_index, episode_scrub, inbox_service, markdown_parser, sensitive_flags, session_stats, sync_service
 from api.services.claims import strip_claims_block
+from api.services.fresh_flight import FreshFlight
 from api.services.hub_builder import _one_line_summary
 from api.services.skill_tag import is_agent_skill
 
@@ -103,7 +104,7 @@ INPUT_COMPONENTS = ("entities", "inbox", "episodes", "bank", "backlog")
 # G121 in one sentence — the handshake carries this verbatim (single source).
 WORLD_FACTS_NOTE = (
     "Personal facts (what the person said, did or decided) are authoritative; "
-    "world facts on a page are a dated cache — verify before acting on them."
+    "world facts on a page are a dated cache: verify before acting on them."
 )
 _ARCHIVED = {"archived", "dropped"}
 _DEFAULTS = {"state_projects": 7, "state_people": 7, "state_preferences": 5, "state_conversations": 5,
@@ -277,17 +278,26 @@ def _preferences(memory_path: Path, n: int) -> list[dict]:
         tags = {str(t).strip().lower() for t in raw_tags} if isinstance(raw_tags, list) else set()
         rows.append((0 if tags & WORKING_TAGS else 1, -_confidence(fm), f.stem, f))
     rows.sort(key=lambda r: r[:3])
-    # Ruling 43 (2026-10-29): an agent's own note typed `user`/`feedback` is a candidate too — after the skills tagged
-    # as working agreements, before the rest: it says how the person works with agents, an untagged Stage-4 skill
-    # what they do.
+    # Ruling 43 (2026-10-29), G274 (2026-12-11): what agents noted about working with the person, after the skills tagged
+    # as working agreements: a note Sleep has not read yet that belongs to no project. The rules it has read are not in
+    # this file: the primer reads them from their own store (``handshake.with_rules``), since this one is committed and a
+    # rule of several notes would outlive the deletion of one. An untagged Stage-4 skill says what the person does, not how to work with them, so it only fills
+    # a row when there are none of these.
+    from api.services import working_rules
+
     notes = _agent_note_rows(memory_path, min(AGENT_NOTE_PREFERENCES, max(0, n)))
+    if notes or working_rules.rules(memory_path):
+        rows = [r for r in rows if r[0] == 0]
     budget = max(0, n) - len(notes)
     kept, stale = [], []
     for r in rows:
         if len(kept) >= budget:
             break
         body = page(r[2])
-        closed = skill_staleness.closed_since(r[3].frontmatter, body[1], page, ends, parsed) if body else []
+        closed = (
+            skill_staleness.closed_since(r[3].frontmatter_with_provenance(), body[1], page, ends, parsed)
+            if body else []
+        )
         if closed:
             stale.append((len(closed), len(stale), r[3]))
             continue
@@ -301,31 +311,36 @@ def _preferences(memory_path: Path, n: int) -> list[dict]:
     return [row for tag, row in kept if tag == 0] + notes + [row for tag, row in kept if tag != 0]
 
 
-#: The note types an agent's own memory notes declare (Claude Code: user, feedback, project, reference) that say how
-#: the person works with agents — candidates for "How to work with me" (ruling 43, 2026-10-29).
-AGENT_NOTE_TYPES = frozenset({"feedback", "user"})
-#: The most rows of "How to work with me" agent notes may take.
+#: The most rows of "How to work with me" notes Sleep has not read may take.
 AGENT_NOTE_PREFERENCES = 2
-#: How an agent note's row is marked wherever it is shown: the agent's words, never the person's.
-AGENT_NOTE_MARK = "an agent's note"
+#: How an agent note's row is marked wherever it is shown: the agent's words, never the person's, and by name (ruling
+#: 106): "Claude Code's note", "an unknown agent's note" when the episode names no harness.
+def agent_note_mark(row: dict) -> str:
+    from api.services import agent_name
+
+    return f"{agent_name.possessive(row.get('agent') or agent_name.UNKNOWN)} note"
 
 
 def _agent_note_rows(memory_path: Path, n: int) -> list[dict]:
-    """At most ``n`` of an agent's own memory notes typed ``feedback`` or ``user`` (``agent_memory_notes``; ruling 43),
-    ``feedback`` first (guidance on how to work — what the row is for; a ``user`` note is often who the person is),
-    each newest first, as "How to work with me" rows marked :data:`AGENT_NOTE_MARK` — an agent's summary of how the person works with it, still its
-    words (``evidence_kind: assistant``), never theirs. A deleted note (tombstoned) never rides. The row is a cursor:
-    the note's episode id and its own one-line description, never its body."""
+    """At most ``n`` of an agent's own memory notes (``agent_memory_notes``; ruling 43) that may hold a rule and that
+    Sleep has not read yet, newest first, as "How to work with me" rows marked :func:`agent_note_mark` — an agent's
+    summary, still its words (``evidence_kind: assistant``), never the person's. Only one written in the person's home
+    folder: a note of a project is never shown to another's session on a guess (G274). Once Sleep has read it, it is in
+    the rules or in no row (``working_rules``). A deleted note (tombstoned) never rides. The row is a cursor: the note's
+    episode id and its own one-line description, never its body."""
+    from api.services import working_rules
+
     if n <= 0:
         return []
-    rows = []
+    rows, read = [], None
     for f in bank_index.files(memory_path, "episodes"):
         fm = f.frontmatter or {}
-        memo = fm.get("agent_memory")
-        if fm.get("source") != "agent-memory" or not isinstance(memo, dict) or fm.get("source_deleted_at"):
+        if not working_rules._is_note(fm) or not working_rules.everywhere_folder(fm["agent_memory"].get("project")):
             continue
-        if str(memo.get("type") or "").strip().lower() not in AGENT_NOTE_TYPES:
+        read = working_rules.read_ids(memory_path) if read is None else read
+        if str(fm.get("id") or f.stem) in read:
             continue
+        memo = fm["agent_memory"]
         # Scrubbed at read too (review of #560): a bank written before the stager scrubbed extras holds them raw, and
         # this row reaches every primer and `_state.md`.
         title = episode_scrub.scrub(str(fm.get("title") or "").removeprefix("Agent memory: ").strip())[0]
@@ -334,12 +349,11 @@ def _agent_note_rows(memory_path: Path, n: int) -> list[dict]:
             continue
         if len(line) > ONE_LINER_LIMIT:
             line = line[: ONE_LINER_LIMIT - 1].rsplit(" ", 1)[0] + "…"
-        kind = str(memo.get("type") or "").strip().lower()
-        rows.append((kind == "feedback", str(fm.get("timestamp") or ""), f.stem,
+        rows.append((str(fm.get("timestamp") or ""), f.stem,
                      {"id": str(fm.get("id") or f.stem), "name": title or f.stem, "one_liner": line,
-                      "agent_note": True}))
-    rows.sort(key=lambda r: r[:3], reverse=True)
-    return [r[3] for r in rows[:n]]
+                      "agent_note": True, "agent": agent_name.name(fm.get("harness"))}))
+    rows.sort(key=lambda r: r[:2], reverse=True)
+    return [r[2] for r in rows[:n]]
 
 
 def _standing(memory_path: Path, n: int) -> list[dict]:
@@ -519,7 +533,7 @@ def _default_git_runner(memory_path: Path, args: list[str]) -> str | None:
     """One bounded, sync ``git`` call (R8): ``check=False``, a timeout, and
     ``None`` for every failure — a bank without git still gets a file."""
     try:
-        proc = subprocess.run(["git", *args], cwd=str(memory_path), capture_output=True, text=True,
+        proc = subprocess.run(["git", *args], cwd=str(memory_path), capture_output=True, text=True, encoding="utf-8",
                               timeout=GIT_TIMEOUT_S, check=False)
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
         return None
@@ -726,15 +740,15 @@ def render_body(fm: dict) -> str:
     """The human-readable half: a cursor (wikilinks + ids), never entity
     bodies. G140 Q-R13: the person, then what is in motion, then what lasts."""
     def row(p: dict) -> str:
-        return f"- [[{p['name']}]] (`{p['id']}`)" + (f" — {p['one_liner']}" if p.get("one_liner") else "")
+        return f"- [[{p['name']}]] (`{p['id']}`)" + (f": {p['one_liner']}" if p.get("one_liner") else "")
 
-    lines = ["# Cicada — now", "",
+    lines = ["# Cicada: now", "",
              f"Bank `{fm['bank']}` · {engine_phrase(fm['engine'])} · "
              f"inbox {fm['inbox']['pending']} pending · queue {fm['sleep']['queue_depth']} · "
              f"last Sleep {fm['sleep']['last_at'] or 'never'} · as of {fm['generated_at']}"]
     if fm.get("owner_id"):
         lines += ["", "## The person",
-                  f"- `{fm['owner_id']}`" + (f" — {fm['owner_one_liner']}" if fm.get("owner_one_liner") else "")]
+                  f"- `{fm['owner_id']}`" + (f": {fm['owner_one_liner']}" if fm.get("owner_one_liner") else "")]
     lines += ["", "## Projects"]
 
     def project_line(p: dict) -> str:
@@ -744,8 +758,8 @@ def render_body(fm: dict) -> str:
             else f"{r['path']}@{r['branch']} (stale)" if r.get("state") == "stale" and r.get("branch")
             else f"{r['path']} ({r.get('state')})" for r in p.get("repos", [])
         )
-        tail = f" — {p['one_liner']}" if p.get("one_liner") else ""
-        return f"- [[{p['name']}]] (`{p['id']}`){tail}{_cursor(p)}" + (f" — repo: {repo_bits}" if repo_bits else "")
+        tail = f": {p['one_liner']}" if p.get("one_liner") else ""
+        return f"- [[{p['name']}]] (`{p['id']}`){tail}{_cursor(p)}" + (f" (repo: {repo_bits})" if repo_bits else "")
 
     started = fm.get("projects_started", len(fm["projects"]))
     lines += [project_line(p) for p in fm["projects"][:started]]
@@ -759,17 +773,17 @@ def render_body(fm: dict) -> str:
     lines += ["", "## People"]
     lines += [row(p) for p in fm["people"]] or ["- (none yet)"]
     lines += ["", "## Recent conversations"]
-    lines += [f"- `{c['id']}` · {c['harness'] or 'unknown'} · {c['title']} · {c['last_seen'][:10]}"
+    lines += [f"- `{c['id']}` · {agent_name.name(c['harness'])} · {c['title']} · {c['last_seen'][:10]}"
               for c in fm["conversations"]] or ["- (none recorded)"]
     lines += ["", "## How to work with me"]
-    lines += [f"- {p['one_liner'] or p['name']} — {AGENT_NOTE_MARK} (`{p['id']}`)" if p.get("agent_note") else row(p)
+    lines += [f"- {p['one_liner'] or p['name']}: {agent_note_mark(p)} (`{p['id']}`)" if p.get("agent_note") else row(p)
               for p in fm["preferences"]] or ["- (none extracted yet)"]
     lines += ["", "## Standing"]
     lines += [row(p) for p in fm.get("standing") or []] or ["- (none yet)"]
     lines += ["", "## Rules for agents",
               f"- {fm['world_facts_note']}",
               "- This file is a cursor: open `entities/<id>.md` (or `cicada_recall_detail`) for the page; `_index.md` is the map.",
-              "- Never edit entity files directly — write through `cicada_write_claim` / `cicada_save_episode`."]
+              "- Never edit entity files directly: write through `cicada_write_claim` / `cicada_save_episode`."]
     return "\n".join(lines)
 
 
@@ -844,7 +858,35 @@ def refresh(
     read, never git. ``connected_ids``
     defaults to the registry's cache (``cached_connected_ids``). Returns
     ``{"written", "reason", "path"}``; never raises on a normal bank.
+
+    Speed 2026-12-04: callers that arrive together share one refresh (`fresh_flight`): one that started after a caller
+    arrived answers it, so every caller still gets a refresh that saw what was written before it asked, and only the
+    caller that ran it is told it ``written`` (so only that one commits).
     """
+    if today is not None or now is not None or repo_resolver is not None or connected_ids is not None:
+        return _refresh(memory_path, settings, force=force, today=today, now=now, repo_resolver=repo_resolver,
+                        connected_ids=connected_ids)
+    result, shared = _REFRESHES.run((str(Path(memory_path)), force),
+                                    lambda: _refresh(memory_path, settings, force=force))
+    if shared:
+        return {"written": False, "reason": "shared", "path": result.get("path")}
+    return result
+
+
+#: One `_state.md` refresh per (bank, force) at a time (`refresh`).
+_REFRESHES: FreshFlight = FreshFlight()
+
+
+def _refresh(
+    memory_path: Path,
+    settings=None,
+    *,
+    force: bool = False,
+    today: date | None = None,
+    now: datetime | None = None,
+    repo_resolver: RepoResolver | None = None,
+    connected_ids: list[str] | None = None,
+) -> dict:
     memory_path = Path(memory_path)
     path = state_path(memory_path)
     from api.services import replica_guard
@@ -853,13 +895,16 @@ def refresh(
         # G132 phase 1 (51e2): a replica never refreshes the cursor; the home does, commits it alone, and the copy
         # follows — so the primer read here is the home's, never an older one written locally.
         return {"written": False, "reason": "replica", "path": str(path)}
-    previous = read_state(memory_path)
-    if not force and previous is not None and previous.get("inputs_version") == inputs_version(memory_path):
-        return {"written": False, "reason": "inputs unchanged", "path": str(path)}
-    if connected_ids is None:
-        connected_ids = cached_connected_ids(settings)
-    fm, body = build(memory_path, settings, today=today, now=now,
-                     repo_resolver=repo_resolver, connected_ids=connected_ids)
+    # One listing of each folder for the whole read (2026-11-09: a rebuild listed `entities/` ~70 times, ~1.8 s of 3.4 s
+    # on a 9,000-page bank); nothing in this block writes a page.
+    with bank_index.shared_scans():
+        previous = read_state(memory_path)
+        if not force and previous is not None and previous.get("inputs_version") == inputs_version(memory_path):
+            return {"written": False, "reason": "inputs unchanged", "path": str(path)}
+        if connected_ids is None:
+            connected_ids = cached_connected_ids(settings)
+        fm, body = build(memory_path, settings, today=today, now=now,
+                         repo_resolver=repo_resolver, connected_ids=connected_ids)
     text = render(fm, body)
     if path.exists() and _masked(path.read_text(encoding="utf-8")) == _masked(text):
         if force and (previous or {}).get("inputs_version") != fm["inputs_version"]:
@@ -914,7 +959,7 @@ async def refresh_and_commit(
     if not result.get("written"):
         return result
     if not (memory_path / ".git").exists():
-        result["reason"] = f"{result.get('reason', 'written')} (no git — not committed)"
+        result["reason"] = f"{result.get('reason', 'written')} (no git; not committed)"
         return result
     from api.services import git_service
 

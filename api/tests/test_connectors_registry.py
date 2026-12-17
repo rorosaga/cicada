@@ -66,8 +66,12 @@ def test_every_connector_module_is_registered_in_adapters():
     }
     # tier2: the ruling-47 framework; github_auth: GitHub's sign-in by a code (G230), the github adapter's own.
     # notion_mcp: Notion's sign-in and MCP reader, the notion adapter's own.
+    # scope: what a sign-in may read (the person's choice), shared by the adapters that have containers.
     # linear_mcp: Linear's sign-in and read-only MCP session, the linear adapter's own (ROR-115).
-    non_adapter_modules = {"base", "tier2", "github_auth", "notion_mcp", "linear_mcp"}
+    # hosted_mcp: the sign-in and read-only session every vendor-hosted MCP connector shares; clickup_mcp: ClickUp's; google_auth: the sign-in on the person's own Google OAuth client (G155).
+    # hosted_meetings: the one meeting shape every hosted recorder (Fireflies, Granola …) hands Sleep (G95).
+    non_adapter_modules = {"base", "tier2", "github_auth", "notion_mcp", "linear_mcp", "scope", "hosted_mcp",
+                           "clickup_mcp", "fireflies_mcp", "otter_mcp", "read_ai_mcp", "wispr_flow_mcp", "circleback_mcp", "granola_mcp", "google_auth", "hosted_meetings"}
     expected_adapter_modules = module_names - non_adapter_modules
 
     registered_modules = {
@@ -196,5 +200,4 @@ def test_forget_removes_every_secret_name_the_adapter_declares(channel_id):
 
     for name in adapter.SECRET_NAMES:
         assert not secrets.has_secret(name), f"{channel_id}: {name} survived forget()"
-        raw = secrets.secrets_path().read_text(encoding="utf-8") if secrets.secrets_path().exists() else ""
-        assert name not in raw, f"{channel_id}: {name} literally still in secrets.env"
+        assert name not in secrets.stored(), f"{channel_id}: {name} literally still in secrets.env"

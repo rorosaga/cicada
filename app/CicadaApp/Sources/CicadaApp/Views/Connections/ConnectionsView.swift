@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G50 — one card per provider connection. Subscriptions are probed through the
 /// vendor CLI (Cicada never holds a token); API keys go to `secrets.env` in Cicada's home (never named on screen).
@@ -8,8 +9,8 @@ import SwiftUI
 /// choice lives on Engines — the Max tier picker (a cost-estimate control, K4)
 /// is gone and "Use for Sleep" moved there as "Auto may use my Claude plan".
 ///
-/// Hyrum audit B1 (2026-10-22): no longer a page of its own. It is the *Plans & keys* group at the end of Settings →
-/// Intelligence, under the anchor the page's header had (`SettingsRowID.plansAndKeys`, `page:plansAndKeys`).
+/// Hyrum audit B1 (2026-10-22): no longer a page of its own. It is the *Plans & keys* group in Settings →
+/// Sleep, under the anchor the page's header had (`SettingsRowID.plansAndKeys`, `page:plansAndKeys`).
 struct ConnectionsView: View {
     @Environment(ConnectionsViewModel.self) private var viewModel
     @State private var keyDrafts: [String: String] = [:]
@@ -27,7 +28,12 @@ struct ConnectionsView: View {
     /// Settings defaults (owner 2026-10-22; ruling 31, plans first; Hyrum B10): the plans, the local model and any
     /// key already saved stay open; a key nobody has saved waits under one fold. Same cards, same routes, same files.
     static func split(_ all: [ConnectionStatus]) -> (open: [ConnectionStatus], folded: [ConnectionStatus]) {
-        (all.filter { !$0.isKeyBased || $0.connected }, all.filter { $0.isKeyBased && !$0.connected })
+        (all.filter { !folds($0) }, all.filter(folds))
+    }
+
+    /// A saved key this Mac can't open (G281) stays in sight: it asks to be pasted again.
+    private static func folds(_ card: ConnectionStatus) -> Bool {
+        card.isKeyBased && !card.connected && card.keyStore != "unopened"
     }
 
     // `body` is split into `refreshButton`, `pageContent`, `cards` and the dialog's words: as one expression it sat
@@ -183,7 +189,7 @@ private struct ConnectionCard: View {
     let onSaveKey: () -> Void
 
     /// R-E27: the plan's vendor mark (Claude, ChatGPT), Ollama's, and each
-    /// key's vendor — one translation shared with Settings → Intelligence.
+    /// key's vendor — one translation shared with Settings → Sleep.
     private var logo: String? { ConnectionMark.logoName(connectionId: connection.id) }
 
     var body: some View {
@@ -285,7 +291,7 @@ private struct ConnectionCard: View {
         } else if awaitingTerminal, let cmd = connection.login?.command {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 Text(terminalFallback
-                     ? "Couldn't open Terminal — the command was copied to your clipboard. Paste it into any terminal and finish signing in; this card updates itself."
+                     ? "Couldn't open Terminal. The command was copied to your clipboard. Paste it into any terminal and finish signing in; this card updates itself."
                      : "Finish signing in in the Terminal window, then this card updates itself.")
                     .font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
                 CommandBox(command: cmd)
@@ -293,13 +299,13 @@ private struct ConnectionCard: View {
         } else {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 if let cmd = connection.login?.command, connection.login?.mode == "terminal" {
-                    Text("Cicada can't sign you in — Claude Code does. Run this once and this card updates itself:")
+                    Text("Cicada can't sign you in here. Run this once in Terminal and this card updates itself:")
                         .font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
                     CommandBox(command: cmd)
                 }
                 Button(connection.login?.mode == "device-code" ? Copy.signInWithChatGPT : "Connect",
                        action: onConnect)
-                    .buttonStyle(.borderedProminent)
+                    .prominentPillStyle()
             }
         }
     }
@@ -312,6 +318,7 @@ extension ConnectionsView {
     /// backend's own sentence.
     static func unconnectedDetail(_ connection: ConnectionStatus) -> String? {
         guard !connection.connected else { return nil }
+        if connection.keyStore == "unopened" { return Copy.ConnectionLine.keyUnopened }
         if connection.login?.mode == "key" { return Copy.keyCardDetail }
         // Settings defaults pass 2: the same words for the two cards whose backend sentence names an address, a
         // file or a command (`cicada engine list` keeps those). An install hint, or a plan that reports an API key

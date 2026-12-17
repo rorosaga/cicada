@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G139 / A1 / R-O11 / R-O12 — From anywhere is not part of Agents, which is about this Mac. Since the Hyrum audit's
 /// B1 it is a group on Devices & access.
@@ -30,7 +31,7 @@ final class AgentsPageTests: XCTestCase {
     }
 
     func testTrackRsViewIsHostedNotRewritten() throws {
-        XCTAssertTrue(try source("Views/Settings/DevicesSettingsView.swift").contains("RemoteAccessView()"))
+        XCTAssertTrue(try source("Views/Settings/DevicesSettingsView.swift").contains("ConnectedAppsView()"))
         let connect = try source("Views/Connect/ConnectView.swift")
         XCTAssertFalse(connect.contains("RemoteAccessView"), "the segment swap is gone")
         XCTAssertFalse(connect.contains("cicada.agentsMode"))

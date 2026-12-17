@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One connection, one line (G217): `LogoTile` · name (and one quiet detail line) · a dot and one word · its actions.
 /// Every list of things that connect to Cicada draws this — Intelligence, Devices, You's profiles, the Agents page — so
@@ -10,6 +11,8 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
     var systemFallback: String = LogoTile.monogramFallback
     var detail: String? = nil
     var status: (word: String, on: Bool)? = nil
+    /// A hollow dot for `status` (on, not right now: a device seen within days).
+    var statusRing = false
     var quiet = false
     var detailLines = 3
     /// Looks pass (2026-10-23): in a narrow column (a list beside its detail) the dot and word go under the name, so
@@ -29,9 +32,9 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
                         .foregroundStyle(quiet ? CicadaTheme.textSecondary : CicadaTheme.textPrimary)
                         .lineLimit(1)
                     if statusBelowName, let status {
-                        StatusDot(word: status.word, on: status.on)
+                        StatusDot(word: status.word, on: status.on, ring: statusRing)
                     } else if let detail, !detail.isEmpty {
-                        Text(detail)
+                        Text(CodeSpans.attributed(detail))
                             .font(CicadaTheme.captionFont.monospacedDigit())
                             .foregroundStyle(CicadaTheme.textTertiary)
                             .lineLimit(detailLines)
@@ -39,7 +42,7 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
                     }
                 }
                 Spacer(minLength: CicadaTheme.spacingSM)
-                if let status, !statusBelowName { StatusDot(word: status.word, on: status.on) }
+                if let status, !statusBelowName { StatusDot(word: status.word, on: status.on, ring: statusRing) }
                 trailing()
             }
             below()
@@ -52,10 +55,10 @@ struct ConnectionLine<Trailing: View, Below: View>: View {
 
 extension ConnectionLine where Below == EmptyView {
     init(logo: String?, name: String, bundleId: String? = nil, systemFallback: String = LogoTile.monogramFallback, detail: String? = nil,
-         status: (word: String, on: Bool)? = nil, quiet: Bool = false, detailLines: Int = 3,
+         status: (word: String, on: Bool)? = nil, statusRing: Bool = false, quiet: Bool = false, detailLines: Int = 3,
          statusBelowName: Bool = false, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.init(logo: logo, name: name, bundleId: bundleId, systemFallback: systemFallback, detail: detail,
-                  status: status, quiet: quiet, detailLines: detailLines, statusBelowName: statusBelowName,
+                  status: status, statusRing: statusRing, quiet: quiet, detailLines: detailLines, statusBelowName: statusBelowName,
                   trailing: trailing, below: { EmptyView() })
     }
 }
@@ -85,4 +88,31 @@ final class ProviderDirectory {
 
     /// `/providers` names the local engine `ollama`; `/connections` calls it `ollama-local`.
     nonisolated static func connectionId(_ id: String) -> String { id == "ollama" ? "ollama-local" : id }
+}
+
+/// Settings polish (onboarding UX review, 2026-12-03) — a backend line names a command in backticks ("Run `grok login`."),
+/// the CLI's and the agents' markdown. The app draws each matched pair as code (SF Mono, `inlinePresentationIntent
+/// .code`) and never shows a backtick; an unmatched one stays as typed. Only backticks: a stray `*` or `_` in a line is
+/// never read as emphasis.
+enum CodeSpans {
+    static func attributed(_ text: String) -> AttributedString {
+        let parts = text.components(separatedBy: "`")
+        guard parts.count >= 3 else { return AttributedString(text) }
+        var out = AttributedString()
+        for (index, part) in parts.enumerated() {
+            let isCode = index % 2 == 1
+            // An odd number of backticks leaves the last opener unpaired: keep it and its tail as typed.
+            if isCode && index == parts.count - 1 {
+                out += AttributedString("`" + part)
+                continue
+            }
+            var run = AttributedString(part)
+            if isCode { run.inlinePresentationIntent = .code }
+            out += run
+        }
+        return out
+    }
+
+    /// The words alone, for VoiceOver and tests.
+    static func plain(_ text: String) -> String { String(attributed(text).characters) }
 }

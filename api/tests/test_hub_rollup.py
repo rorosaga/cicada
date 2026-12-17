@@ -64,8 +64,8 @@ def _hub_bank(tmp_path: Path, *, n_pages=900, people=40, git=True, related_lines
     edges += [{"source": OWNER, "target": eid, "label": label} for eid, _n, label, _k in FACTS]
     (memory / "graph_edges.yaml").write_text(yaml.safe_dump({"edges": edges}, sort_keys=False))
     lines = related_lines if related_lines is not None else (
-        [f"- [[{eid.replace('-', ' ').title()}]] — {labels[i]}" for i, eid in enumerate(pages)]
-        + [f"- [[{name}]] — {label}" for _e, name, label, _k in FACTS])
+        [f"- [[{eid.replace('-', ' ').title()}]]: {labels[i]}" for i, eid in enumerate(pages)]
+        + [f"- [[{name}]]: {label}" for _e, name, label, _k in FACTS])
     rows = [Claim(id=f"clm_{i:05d}", text=f"Owner Example {labels[i]} {eid}", subject=OWNER,
                   predicate=labels[i].replace(" ", "-"), object=eid, valid_from="2026-01-01",
                   recorded_at="2026-01-01") for i, eid in enumerate(pages)]
@@ -159,7 +159,7 @@ def test_review_a_hubs_rare_facts_keep_their_own_line_beside_many_people():
     pairs += facts
     types = {f"person {i:03d}": "person" for i in range(70)}
     block = entity_body._rolled_up(pairs, types)
-    missing = [f"- [[{n}]] — {v}" for n, v in facts if f"- [[{n}]] — {v}" not in block]
+    missing = [f"- [[{n}]]: {v}" for n, v in facts if f"- [[{n}]]: {v}" not in block]
     assert not missing, missing
     bullets = [line for line in block.splitlines() if line.startswith("- ")]
     assert len(bullets) <= entity_body.RELATED_MAX + len(entity_body.FAMILIES) + 3
@@ -170,7 +170,7 @@ def test_a_rare_label_no_family_claims_outranks_people():
     pairs = [(f"Person {i:03d}", "talked about") for i in range(90)]
     pairs += [("Example Club", "prefers"), ("Example Region", "attended")]
     block = entity_body._rolled_up(pairs, {f"person {i:03d}": "person" for i in range(90)})
-    assert "- [[Example Club]] — prefers" in block and "- [[Example Region]] — attended" in block
+    assert "- [[Example Club]]: prefers" in block and "- [[Example Region]]: attended" in block
 
 
 def test_facts_take_at_most_forty_lines_and_never_drop_a_link():
@@ -206,7 +206,7 @@ def test_recheck_an_intent_verb_leading_a_fact_never_crowds_out_facts_or_people(
     block = entity_body._rolled_up(pairs, {f"person {i:03d}": "person" for i in range(30)})
     bullets = [line for line in block.splitlines() if line.startswith("- ")]
     assert len(bullets) <= entity_body.RELATED_MAX
-    assert "- [[Synthetic University]] — studies at" in block
+    assert "- [[Synthetic University]]: studies at" in block
     assert sum(line.startswith("- [[Weak") for line in bullets) == 10
     assert sum(line.startswith("- [[Person") for line in bullets) == 30
     assert "- planned or considered: 65 pages" in block
@@ -234,7 +234,7 @@ def test_recheck_activity_from_labels_never_push_facts_out():
         ["learned from", "received recommendation from", "heard from", "got advice from", "asked for help from"] * 9)]
     pairs += [(f"Topic {i:03d}", "asked about") for i in range(200)]
     block = entity_body._rolled_up(pairs, {})
-    assert "- [[Synthetic University]] — studies at" in block and "- [[Example City]] — lives in" in block
+    assert "- [[Synthetic University]]: studies at" in block and "- [[Example City]]: lives in" in block
 
 
 @pytest.mark.parametrize("weak, activity, people", [(0, 0, 0), (80, 0, 0), (0, 400, 0), (80, 400, 90), (300, 900, 300)])
@@ -249,7 +249,7 @@ def test_strong_facts_keep_their_lines_under_any_flood(weak, activity, people):
     types = {f"person {i:03d}": "person" for i in range(people)} | {"bob example": "person"}
     block = entity_body._rolled_up(pairs, types)
     for name, label in strong:
-        assert f"- [[{name}]] — {label}" in block, (name, label)
+        assert f"- [[{name}]]: {label}" in block, (name, label)
     bullets = [line for line in block.splitlines() if line.startswith("- ")]
     assert len(bullets) <= entity_body.RELATED_MAX + len(entity_body.FAMILIES) + 3
 
@@ -273,7 +273,7 @@ def test_a_rerun_on_an_already_split_bank_rolls_up_by_meaning_in_one_commit(tmp_
     assert _git(memory, "status", "--porcelain", "--untracked-files=all") == ""
     after = _related(memory)
     assert after.count("\n- ") + 1 <= entity_body.RELATED_MAX + len(entity_body.FAMILIES) + 2
-    assert "[[Synthetic University]] — studies at" in after and "[[Bob Example]] — sibling of" in after
+    assert "[[Synthetic University]]: studies at" in after and "[[Bob Example]]: sibling of" in after
     assert {c.id for c in claims.parse_claims(markdown_parser.parse(page).body)} == ids
     again = hub_pages.apply(memory, sleep_running=lambda: False)
     assert again.selected == 0 and not again.committed
@@ -285,11 +285,11 @@ def test_a_link_with_no_edge_and_no_slug_keeps_its_line_and_the_page_still_rolls
     memory, _pages = _hub_bank(tmp_path, n_pages=100, people=0)
     page = memory / "entities" / f"{OWNER}.md"
     text = page.read_text()
-    page.write_text(text.replace("## Related\n", "## Related\n- [[Qwertyuio]] — asked how to use\n", 1))
+    page.write_text(text.replace("## Related\n", "## Related\n- [[Qwertyuio]] \u2014 asked how to use\n", 1))
     _git(memory, "commit", "-qam", "A hand-added line\n\nCicada-Author: user")
     result = hub_pages.apply(memory, sleep_running=lambda: False)
     assert result.failed_check == 0 and result.lines_kept_as_were == 1 and result.written == 1
-    assert "- [[Qwertyuio]] — asked how to use" in _related(memory)
+    assert "- [[Qwertyuio]] \u2014 asked how to use" in _related(memory)
     assert hub_pages.apply(memory, sleep_running=lambda: False).selected == 0
 
 

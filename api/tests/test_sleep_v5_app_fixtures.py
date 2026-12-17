@@ -24,7 +24,7 @@ from test_sleep_run_detail import _paused_run, _state as _run_detail_state  # no
 from api import main
 from api.config import get_settings
 from api.services import agent_engine, engine_errors, sleep_cycle, sleep_drain, sleep_paused, sleep_parked, sleep_run_prefs
-from api.services import sleep_autocontinue
+from api.services import markdown_parser, sleep_autocontinue
 from api.services.connections import registry as registry_module
 
 FIXTURES = Path(__file__).resolve().parents[2] / "app" / "CicadaApp" / "Tests" / "fixtures"
@@ -161,6 +161,7 @@ def _wire(tmp_path, monkeypatch) -> dict:
     return out
 
 
+@pytest.mark.slow
 def test_the_paused_status_fixture_is_the_servers_wire(tmp_path, monkeypatch):
     wire = _wire(tmp_path, monkeypatch)
     _write_or_compare("sleep-status-paused.json", wire)
@@ -202,12 +203,11 @@ def test_the_run_card_fixtures_are_the_servers_wire(tmp_path, monkeypatch):
     memory, cfg, ids = _paused_run(tmp_path, monkeypatch)
     main.app.dependency_overrides[get_settings] = lambda: cfg
     client = TestClient(main.app)
-    items = client.get("/sleep/runs/sleep_leg1/items").json()
-    assert [c["id"] for c in items["conversations"]] == ids
-    items["commits"] = ["0" * 40 for _ in items["commits"]]
-    for i, c in enumerate(items["conversations"]):
-        c["title"], c["timestamp"] = f"Conversation {i + 1}", "2026-09-01T10:00:00"
-    _write_or_compare("sleep-run-items.json", items)
+    live = client.get("/sleep/runs/sleep_leg1/items").json()
+    assert [c["id"] for c in live["conversations"]] == ids
+    assert {"device", "site", "meeting", "pages"} <= set(live["conversations"][0]), "items-5 on the real run too"
+    _write_or_compare("sleep-run-items.json", _items5_wire(tmp_path / "items5", monkeypatch))
+    main.app.dependency_overrides[get_settings] = lambda: cfg   # `_items5_wire` pointed the route at its own bank
     entry = next(r for r in client.get("/sleep/history", params={"limit": 15}).json() if r.get("drainId"))
     entry["commitHash"], entry["date"], entry["durationMs"] = "0" * 40, "2026-09-30T17:05:00+00:00", 660_000
     entry["message"] = "Sleep cycle 2026-09-30 (batch 3 of 3)"
@@ -216,6 +216,69 @@ def test_the_run_card_fixtures_are_the_servers_wire(tmp_path, monkeypatch):
     run["readMs"], run["pausedMs"] = 8_040_000, 16_620_000
     assert run["created"] == len(ids) and run["models"] == ["model-a", "model-b"]
     _write_or_compare("sleep-history-run.json", entry)
+
+
+def test_the_page_change_fixture_is_the_servers_wire(tmp_path, monkeypatch):
+    """``GET /sleep/runs/{id}/pages/{page}/change`` (items-6): a page a conversation fed (facts added and changed, the
+    prose as blocks, an alias), a page a tail step changed, a faded page and a bookkeeping-only one, over the synthetic
+    story of `test_sleep_page_change`. Commits are pinned; every name is synthetic."""
+    from test_sleep_page_change import _run_of, _story
+
+    memory, commits, start, end, step = _story(tmp_path)
+    client = _run_of(memory, commits, monkeypatch, window=(start, end))
+    pinned = {*commits, step}
+    # the story's own decay commit is the one before the batch's: pinned too
+    pinned.add(git_log_first_parent(memory, commits[0]))
+
+    def pin(node):
+        if isinstance(node, dict):
+            return {k: pin(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [pin(v) for v in node]
+        return "0" * 40 if node in pinned else node
+
+    wire = {name: pin(client.get(f"/sleep/runs/story/pages/{page}/change").json())
+            for name, page in (("fed", "fed-page"), ("step", "step-page"), ("faded", "fade-page"),
+                               ("bookkeeping", "stamp-page"))}
+    assert wire["fed"]["page"]["episodes"] and wire["step"]["page"]["steps"] == ["source_check"]
+    assert wire["faded"]["change"] == "faded" and wire["bookkeeping"]["empty"] is True
+    _write_or_compare("sleep-page-change.json", wire)
+
+
+def git_log_first_parent(memory, commit):
+    from drain_harness import git
+
+    return git(memory, "rev-parse", f"{commit}^").strip()
+
+
+def _items5_wire(tmp_path, monkeypatch) -> dict:
+    """``GET /sleep/runs/{id}/items`` (items-5) over a synthetic bank that exercises every field: four conversations
+    (two origins, one from a device, a saved link with a site, a meeting), a created, an updated, an archived and a
+    removed page, one page fed by two conversations and one with no conversation of the run behind it. The route
+    is real; only the run's commit list (the ledger's) is handed to it."""
+    from test_sleep_consolidated import synthetic_run
+
+    from api.services import sleep_consolidated
+
+    tmp_path.mkdir()
+    memory, commits, decay = synthetic_run(tmp_path)
+    monkeypatch.setattr(sleep_consolidated, "run_commits", lambda _mp, _drain: list(commits))
+    monkeypatch.setattr(sleep_consolidated, "run_window", lambda _mp, _drain: (None, None))
+    main.app.dependency_overrides[get_settings] = lambda: settings(memory)
+    body = TestClient(main.app).get("/sleep/runs/sleep_items5/items").json()
+    pinned = {*commits, decay}
+
+    def pin(node):
+        if isinstance(node, dict):
+            return {k: pin(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [pin(v) for v in node]
+        return "0" * 40 if node in pinned else node
+
+    body = pin(body)
+    assert body["counts"]["archived"] == 3 and body["counts"]["removed"] == 2
+    assert any(len(p["episodes"]) == 2 for p in body["created"]) and any(not p["episodes"] for p in body["updated"])
+    return body
 
 
 def test_the_reading_options_fixture_is_the_servers_wire(tmp_path):
@@ -236,6 +299,11 @@ def test_the_queue_fixture_is_the_servers_wire(tmp_path, monkeypatch):
     ds = sleep_drain.DrainState(drain_id="sleep_q", frozen_ids=ids[:5], batch_size=25, batch=1, batches=1)
     ds.origin_of = {i: "claude-code" for i in ids}
     ds.filed_ids, ds.batch_counted = {ids[0]}, False
+    # Filed means read: Sleep marks an episode processed before its batch files it (2026-12-02: a filed id that is
+    # NOT processed went on since, and waits again).
+    filed = memory / "episodes" / f"{ids[0]}.md"
+    parsed = markdown_parser.parse(filed)
+    markdown_parser.write(filed, {**parsed.frontmatter, "processed": True, "processed_by": "sleep"}, parsed.body)
     ds.live = sleep_drain.BatchLive(index=1, total=4, ids=ids[1:5])
     ds.live.started |= {ids[1], ids[2], ids[3]}
     ds.live.read.add(ids[1])

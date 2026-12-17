@@ -17,6 +17,9 @@ file; one snapshot per group is posted here.
 macOS Contacts (round 4, G154): the app reads the address book after one prompt and posts names plus which facts each
 card holds; the backend enriches person pages it already has, never creates one.
 
+Spotify on this Mac (G32, owner 2026-12-09): the app reads Spotify's own playback notification after the person turns
+it on and posts each finished play; the backend keeps it in the download's listening days, never a save.
+
 YouTube watch history (G71, 2026-10-16): the app reads Chrome's own History on this Mac — a copy, YouTube watch pages
 only — and posts the visits; the backend keeps one episode per day of what was watched, never a save.
 
@@ -47,8 +50,13 @@ from api.models.schemas import (
     FolderSyncResponse,
     FolderUpdateRequest,
     LinkedInConnectionsImportResponse,
+    FollowedAccountsList,
+    LinkedInConnectionsList,
     LinkedInConnectionsPreview,
     LinkedInConnectionsStatus,
+    MailRequest,
+    MailScreenResponse,
+    MailSyncResponse,
     MessagesConversationsRequest,
     MessagesConversationsResponse,
     MessagesPhotosRequest,
@@ -65,6 +73,8 @@ from api.models.schemas import (
     RemindersLocalSyncResponse,
     TabGroupsSyncRequest,
     TabGroupsSyncResponse,
+    SpotifyListeningSyncRequest,
+    SpotifyListeningSyncResponse,
     WatchHistorySyncRequest,
     WatchHistorySyncResponse,
     WisprFlowCaptureResponse,
@@ -75,20 +85,26 @@ from api.services import (
     calendar_local,
     contacts_book,
     contacts_local,
+    demo_guard,
     device_context,
     folder_source,
+    follows_people,
     linkedin_people,
+    listening_history,
     local_refs,
     messages_photos,
+    mail_source,
     messages_source,
     paper_metadata,
     phone_numbers,
     papers,
     reminders_local,
     source_collections,
+    sync_service,
     sync_state,
     tab_groups,
     watch_history,
+    window_capture,
     wispr_flow,
     write_admission,
 )
@@ -138,7 +154,7 @@ async def _reapply_authorship(memory_path, folder: dict) -> list[str]:
 # in a minute is the honest answer; asked under the bank's write admission, held through the commit (G183).
 @router.post("/sources/folders", response_model=FolderRecord, dependencies=_DEMO_GATE)
 @write_admission.route(refuse=lambda: SleepWriting(
-    "Cicada is tidying up your memory right now — add the folder again in a minute."))
+    "Cicada is tidying up your memory right now. Add the folder again in a minute."))
 async def register_folder(req: FolderRegisterRequest, settings: Settings = Depends(get_settings)):
     memory_path = settings.memory_path
     device = local_refs.current_device_id()
@@ -225,7 +241,7 @@ async def sync_folder(
     if len(req.files) > folder_source.MAX_BATCH_FILES:
         raise HTTPException(413, f"at most {folder_source.MAX_BATCH_FILES} files per request")
     if sum(len(f.content_b64) for f in req.files) * 3 // 4 > folder_source.MAX_BATCH_BYTES:
-        raise HTTPException(413, "batch too large — send fewer files per request")
+        raise HTTPException(413, "batch too large. Send fewer files per request")
     files = [folder_source.IncomingFile(f.relpath, f.mtime, f.sha256, f.content_b64) for f in req.files]
     out = await run_in_threadpool(folder_source.sync, memory_path, folder, files, req.deleted, preview=preview,
                                   tz_name=req.tz_name)
@@ -265,7 +281,8 @@ async def sync_folder(
         else:
             report = await run_in_threadpool(
                 papers.reconcile, memory_path, folder, touched=staged.touched,
-                tombstoned=staged.tombstoned_sources, renamed=staged.renamed_sources)
+                tombstoned=staged.tombstoned_sources,
+                renamed=[*staged.renamed_sources, *staged.replaced_sources])   # a renamed section keeps its citations
         out.update(papers_found=report["papers_found"], papers_created=report["papers_created"],
                    removals_proposed=report["removals_proposed"])
         paths += report["paths"]
@@ -309,9 +326,9 @@ async def capture_wispr_flow(req: WisprFlowPayload, settings: Settings = Depends
     memory_path = settings.memory_path
     current = wispr_flow.load_settings(memory_path)
     if not current["enabled"]:
-        raise HTTPException(409, "Wispr Flow is turned off for this memory — switch it on from the Sources page.")
+        raise HTTPException(409, "Wispr Flow is turned off for this memory. Switch it on from the Sources page.")
     if len(req.meetings) > wispr_flow.MAX_MEETINGS or len(req.history or []) > wispr_flow.MAX_HISTORY:
-        raise HTTPException(413, "too many rows in one request — send them in smaller batches")
+        raise HTTPException(413, "too many rows in one request. Send them in smaller batches")
     # `by_alias=False` is load-bearing: `CamelModel` sets `serialize_by_alias=True`, so a bare
     # `model_dump()` returns `deletedMeetingIds`/`deletedNoteIds` and `ingest` (which reads the
     # snake_case keys) would silently never tombstone anything. `test_the_routes` pins it.
@@ -336,7 +353,7 @@ async def sync_calendar_local(req: CalendarLocalSyncRequest, settings: Settings 
     no-change re-read commits nothing."""
     memory_path = settings.memory_path
     if len(req.events) > calendar_local.MAX_EVENTS:
-        raise HTTPException(413, f"at most {calendar_local.MAX_EVENTS} events per sync — send a shorter window")
+        raise HTTPException(413, f"at most {calendar_local.MAX_EVENTS} events per sync. Send a shorter window")
     try:
         out = await run_in_threadpool(calendar_local.sync, memory_path, req.model_dump(by_alias=False),
                                       bank=memory_path.name)
@@ -375,6 +392,41 @@ async def sync_reminders_local(req: RemindersLocalSyncRequest, settings: Setting
     return RemindersLocalSyncResponse(**out, bank=memory_path.name)
 
 
+@router.post("/sources/apple-mail/screen", response_model=MailScreenResponse, dependencies=_DEMO_GATE)
+async def screen_apple_mail(req: MailRequest, settings: Settings = Depends(get_settings)):
+    """G155: the headers pass of an Apple Mail read — which messages are worth remembering (`mail_importance`, no model).
+    The app then fetches the words of the kept ones only. Computes only, stores nothing (the addresses the person
+    has written to are learned by the sync, salted and hashed). 413 above ``MAX_MESSAGES_PER_REQUEST``."""
+    memory_path = settings.memory_path
+    if len(req.messages) > mail_source.MAX_MESSAGES_PER_REQUEST:
+        raise HTTPException(413, f"at most {mail_source.MAX_MESSAGES_PER_REQUEST} messages per request")
+    try:
+        out = await run_in_threadpool(mail_source.screen, memory_path, req.model_dump(by_alias=False))
+    except mail_source.PayloadError as exc:
+        raise HTTPException(422, str(exc))
+    return MailScreenResponse(**out)
+
+
+@router.post("/sources/apple-mail/sync", response_model=MailSyncResponse, dependencies=_DEMO_GATE)
+async def sync_apple_mail(req: MailRequest, settings: Settings = Depends(get_settings)):
+    """G155: stage the kept messages of the ticked accounts, one episode per thread. The backend decides again, so an app
+    cannot widen what is stored. 413 above ``MAX_MESSAGES_PER_REQUEST``, 422 for a payload it cannot trust. One ``user``
+    commit per sync (trigger ``capture/apple-mail``), scoped to the threads it wrote; episodes only."""
+    memory_path = settings.memory_path
+    if len(req.messages) > mail_source.MAX_MESSAGES_PER_REQUEST:
+        raise HTTPException(413, f"at most {mail_source.MAX_MESSAGES_PER_REQUEST} messages per request")
+    try:
+        out = await run_in_threadpool(mail_source.stage, memory_path, req.model_dump(by_alias=False),
+                                      bank=memory_path.name)
+    except mail_source.PayloadError as exc:
+        raise HTTPException(422, str(exc))
+    sync_state.record_sync(memory_path, mail_source.CHANNEL_ID, count=mail_source.live_count(memory_path))
+    paths = out.pop("paths") + [f"sources/{mail_source.SETTINGS_FILENAME}"]
+    await folder_source.commit_paths_for(memory_path, paths, subject="Mail sync", trigger="capture/apple-mail",
+                                         channel=mail_source.CHANNEL_ID)
+    return MailSyncResponse(**out, bank=memory_path.name)
+
+
 @router.post("/sources/tab-groups/sync", response_model=TabGroupsSyncResponse, dependencies=_DEMO_GATE)
 async def sync_tab_groups(req: TabGroupsSyncRequest, settings: Settings = Depends(get_settings)):
     """Round 4 (G160 first slice): stage one browser profile's open tab groups, read by the app. 413 above
@@ -405,7 +457,7 @@ async def sync_watch_history(req: WatchHistorySyncRequest, settings: Settings = 
     nothing."""
     memory_path = settings.memory_path
     if len(req.visits) > watch_history.MAX_VISITS:
-        raise HTTPException(413, f"at most {watch_history.MAX_VISITS} visits per sync — send them in batches")
+        raise HTTPException(413, f"at most {watch_history.MAX_VISITS} visits per sync. Send them in batches")
     try:
         out = await run_in_threadpool(watch_history.sync_browser, memory_path, req.model_dump(by_alias=False),
                                       bank=memory_path.name)
@@ -417,6 +469,28 @@ async def sync_watch_history(req: WatchHistorySyncRequest, settings: Settings = 
     await folder_source.commit_paths_for(memory_path, out.pop("paths"), subject="Watch history sync",
                                          trigger="capture/watch-history", channel=channel)
     return WatchHistorySyncResponse(**out, bank=memory_path.name)
+
+
+@router.post("/sources/spotify/listening/sync", response_model=SpotifyListeningSyncResponse, dependencies=_DEMO_GATE)
+async def sync_spotify_listening(req: SpotifyListeningSyncRequest, settings: Settings = Depends(get_settings)):
+    """G32 (owner 2026-12-09): what the person listened to in Spotify's Mac app, read by the app from Spotify's own
+    playback notification after the person turned it on. The plays join the download's listening days (one
+    index-only episode per day, ruling 30; never a save), so a play the download brings later is the same play.
+    Capture, ungated like every Awake writer. 413 above ``listening_history.MAC_MAX_PLAYS``. One ``user`` commit per
+    sync (trigger ``capture/spotify-listening``), scoped to the days it wrote."""
+    memory_path = settings.memory_path
+    if len(req.plays) > listening_history.MAC_MAX_PLAYS:
+        raise HTTPException(413, f"at most {listening_history.MAC_MAX_PLAYS} plays per sync. Send them in batches")
+    out = await run_in_threadpool(listening_history.sync_mac, memory_path,
+                                  [p.model_dump(by_alias=False) for p in req.plays], bank=memory_path.name)
+    sync_state.record_sync(memory_path, SPOTIFY_LISTENING_CHANNEL, count=out["days"])
+    await folder_source.commit_paths_for(memory_path, out.pop("paths"), subject="Spotify listening sync",
+                                         trigger="capture/spotify-listening", channel=SPOTIFY_LISTENING_CHANNEL)
+    return SpotifyListeningSyncResponse(**out, bank=memory_path.name)
+
+
+#: The Sources row the listening days show under (``source_overview``'s ``spotify-listening``).
+SPOTIFY_LISTENING_CHANNEL = "spotify-listening"
 
 
 class _RevealNumbers(CamelModel):
@@ -470,6 +544,35 @@ def set_numbers_switch(req: _NumbersSwitch, request: Request, settings: Settings
     _this_mac_only(request)
     record = phone_numbers.set_enabled(req.on)
     return {**record, "problem": phone_numbers.problem(settings.memory_path)}
+
+
+class _ChatWindowSwitch(CamelModel):
+    app: str
+    on: bool
+
+
+def _chat_window_here(request: Request) -> None:
+    """Ruling 96: the window read is this Mac's; a device token, another computer's app, sets its own."""
+    if request_device(request) is not None:
+        raise HTTPException(status_code=403, detail="Each computer turns on reading its own chat windows.")
+
+
+@router.get("/sources/chat-window")
+def chat_window_switch(request: Request):
+    """Whether the app reads each AI chat app's window on this Mac (ruling 96, `window_capture`)."""
+    _chat_window_here(request)
+    return {"apps": window_capture.state()}
+
+
+@router.put("/sources/chat-window")
+def set_chat_window_switch(req: _ChatWindowSwitch, request: Request):
+    """The person's Connect or off switch for one chat app's window (`window_capture.set_enabled`): the file every
+    process reads, so the backend refuses that app's window turns while it is off and the local relay steps aside while
+    it is on. Recorded as what this route knows: the API token asked."""
+    _chat_window_here(request)
+    if req.app not in window_capture.APPS:
+        raise HTTPException(status_code=422, detail="Not an app whose window Cicada reads.")
+    return window_capture.set_enabled(req.app, req.on)
 
 
 @router.post("/people/numbers/new-vault")
@@ -586,6 +689,31 @@ async def linkedin_connections_status(settings: Settings = Depends(get_settings)
     return LinkedInConnectionsStatus(**linkedin_people.status(bank), bank=bank)
 
 
+@router.get("/sources/linkedin-connections/list", response_model=LinkedInConnectionsList)
+async def linkedin_connections_list(request: Request, response: Response, query: str = Query("", max_length=120),
+                                    since: str | None = Query(None, max_length=10),
+                                    until: str | None = Query(None, max_length=10), offset: int = Query(0, ge=0),
+                                    limit: int = Query(50, ge=1, le=linkedin_people.MAX_ROWS),
+                                    settings: Settings = Depends(get_settings)):
+    """G245 (ruling 78 (c), owner 2026-11-24): the person's connections in the order they were made — name, headline,
+    profile link, the day and how exactly it is known, and the matched page's id when there is exactly one (one index of the
+    pages per request). The one route that names them, so: the local API only (not on ``/mcp``, ``/v1`` or any remote
+    door), 409 on a demo bank, read from the directory outside every bank at this moment and written nowhere, wiped by the
+    forget route and by trashing the bank. On a copy it answers from this computer's own directory, like the Contacts
+    page's book (``GET_FROM_HOME`` does not carry it). Not a Store domain: the ETag is a digest of the body and the app
+    caches it in memory."""
+    memory_path = settings.memory_path
+    if demo_guard.is_demo(memory_path):
+        raise HTTPException(409, "A demo bank holds no one's real connections.")
+    body = await run_in_threadpool(linkedin_people.list_rows, memory_path, memory_path.name, query=query, since=since,
+                                   until=until, offset=offset, limit=limit)
+    body["bank"] = memory_path.name
+    etag = '"' + sync_service._digest(body) + '"'
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+    return LinkedInConnectionsList(**body)
+
+
 @router.delete("/sources/linkedin-connections")
 @write_admission.route(refuse=lambda: SleepWriting(linkedin_people.FORGET_SLEEP_REFUSAL))
 async def forget_linkedin_connections(settings: Settings = Depends(get_settings)):
@@ -595,6 +723,49 @@ async def forget_linkedin_connections(settings: Settings = Depends(get_settings)
     enriched from the export after it said "forgotten". 409 while Sleep holds the pages."""
     bank = settings.memory_path.name
     return {"forgotten": await run_in_threadpool(linkedin_people.forget_directory, bank), "bank": bank}
+
+
+# --- The accounts the person follows (G245, ruling 79 (b)) -----------------------------------------------------------
+
+
+def _follows_site(site: str) -> str:
+    if site not in follows_people.SITES:
+        raise HTTPException(404, f"No following list is kept for {site!r}.")
+    return site
+
+
+@router.get("/sources/follows/list", response_model=FollowedAccountsList)
+async def followed_accounts_list(request: Request, response: Response, site: str = Query("x", max_length=20),
+                                 query: str = Query("", max_length=120), offset: int = Query(0, ge=0),
+                                 limit: int = Query(50, ge=1, le=follows_people.MAX_ROWS), gone: bool = Query(False),
+                                 settings: Settings = Depends(get_settings)):
+    """G245 (ruling 79 (b)): the accounts the person follows — name, handle, link and the one page each is when there is
+    exactly one (``proposed`` when only the name says so). The one route that names them, so: the local API only (not on
+    ``/mcp``, ``/v1`` or any remote door), 409 on a demo bank, read from the directory outside every bank at this moment
+    and written nowhere, wiped by the forget route and by trashing the bank. On a copy it answers from this computer's own
+    directory (``GET_FROM_HOME`` does not carry it). Not a Store domain: the ETag is a digest of the body and the app holds
+    the rows in memory only."""
+    memory_path = settings.memory_path
+    if demo_guard.is_demo(memory_path):
+        raise HTTPException(409, "A demo bank holds no one's real following list.")
+    body = await run_in_threadpool(follows_people.list_rows, memory_path, memory_path.name, _follows_site(site),
+                                   query=query, offset=offset, limit=limit, gone=gone)
+    body["bank"] = memory_path.name
+    etag = '"' + sync_service._digest(body) + '"'
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+    return FollowedAccountsList(**body)
+
+
+@router.delete("/sources/follows/{site}")
+@write_admission.route(refuse=lambda: SleepWriting(follows_people.FORGET_SLEEP_REFUSAL))
+async def forget_followed_accounts(site: str, settings: Settings = Depends(get_settings)):
+    """Forget this bank's kept following list for one site — Sleep's rematch never reads it again, and every account,
+    handle and link it held is gone. Pages that already gained a link or a dated fact keep them. Counts only. Writes nothing
+    in a bank, but admitted (G183): Sleep's tail reads the list inside its window (``follows_people.rematch``), so a forget
+    answered mid-run could still see pages enriched from it after it said "forgotten". 409 while Sleep holds the pages."""
+    bank = settings.memory_path.name
+    return {"forgotten": await run_in_threadpool(follows_people.forget, bank, _follows_site(site)), "bank": bank}
 
 
 @router.post("/sources/linkedin-connections/preview", response_model=LinkedInConnectionsPreview,

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Round-4 D2 (C6) — what the app sends `POST /sources/calendar-local/sync`. Encodable in C6's exact shape; every
 /// time is ISO-8601 with its offset. The app reads the calendars (EventKit, the ~/Library rail); the backend stages,

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G179 — the Sources page → Messaging → Messages: the row, and the sheet where the person ticks the
 /// conversations Cicada reads and says which one is an AI agent. Nothing is read from a conversation before its tick;
@@ -131,7 +132,7 @@ struct MessagesPanel: View {
             HStack {
                 Spacer()
                 Button(Copy.Messages.done, action: onDone)
-                    .buttonStyle(.borderedProminent)
+                    .prominentPillStyle()
                     .keyboardShortcut(.defaultAction)
             }
         }

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// "Open Settings, on this section" — the ONE way any surface sends the reader into Settings
 /// (G125 v3 P5, re-seated by DR-33 / R-DS22).
@@ -52,7 +53,7 @@ struct SettingsSectionLink<Label: View>: View {
 
     private var destination: String {
         switch home {
-        case let .settings(section, _): "\(Copy.settings) — \(section.title)"
+        case let .settings(section, _): "\(Copy.settings): \(section.title)"
         case let .page(tab): tab.title
         case .readingInBrowser: Copy.Reading.inBrowserTitle
         }

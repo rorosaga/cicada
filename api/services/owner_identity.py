@@ -32,7 +32,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.config import Settings
-from api.services import decay_policy, entity_body, markdown_parser
+from api.services import decay_policy, entity_body, markdown_parser, private_store
 from api.services.auth import cicada_home
 from api.services.id_utils import sanitize_id
 from api.models.schemas import DecayClass
@@ -339,7 +339,7 @@ def ensure_owner_entity(memory_path: Path, name: str) -> tuple[str, bool]:
 
     frontmatter = _owner_frontmatter(name, entity_id, today)
     body = entity_body.compose_body_v2(
-        summary=f"{frontmatter['name']} — this bank's owner.",
+        summary=f"{frontmatter['name']}: this bank's owner.",
         key_facts=[], history_entries=[], related=[], links=[], open_questions=[],
     )
     markdown_parser.write(filepath, frontmatter, body)
@@ -449,7 +449,6 @@ def seed_owner_if_brand_new(memory_path: Path) -> str | None:
     imported or restored bank, a bank whose owner page was deleted after use)
     is left exactly as it is."""
     memory_path = Path(memory_path)
-    for folder in ("entities", "episodes"):
-        if any((memory_path / folder).glob("*.md")):
-            return None
+    if any((memory_path / "entities").glob("*.md")) or private_store.names(private_store.folder(memory_path)):
+        return None
     return seed_owner_page(memory_path)

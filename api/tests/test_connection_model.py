@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+
+from api.tests._modes import has_mode
 from fastapi.testclient import TestClient
 
 from api import config, main
@@ -69,7 +71,9 @@ def test_one_umbrella_per_provider_and_one_mark_each():
     assert [w.id for w in by_id["openai"].ways] == ["codex", "chatgpt", "dots"]
     assert {i.connection for i in by_id["openai"].intelligence} == {"chatgpt-plan", "byok-openai"}
     assert [w.id for w in by_id["xai"].ways] == ["grok-build", "grok", "grok-bot"]
-    assert by_id["instinct"].ways[0].connects == ("messages", "rest")
+    # 2026-12-01: Instinct offers no MCP or API, so Messages is its one way in — never a token path.
+    assert by_id["instinct"].ways[0].connects == ("messages",)
+    assert "token" not in (by_id["instinct"].ways[0].note or "")
 
 
 def test_only_products_that_can_reach_cicada_are_named():
@@ -91,11 +95,11 @@ def test_only_products_that_can_reach_cicada_are_named():
 
 def test_a_removed_agent_someone_already_connected_still_lights_another_agent():
     """Hyrum: a registry row written while Cline was named keeps lighting the ``other`` pill, and an old sign-in
-    request from Poke reads "An agent" with no logo — never a crash or a blank row."""
+    request from Poke reads "An unknown agent" with no logo — never a crash or a blank row."""
     assert agent_live._fold_other({"cline": "2026-10-20T10:00:00Z"})["other"] == "2026-10-20T10:00:00Z"
     info = agent_requests.wire({"id": "req-1", "kind": "agent_request", "agent": "poke", "site": "example.com",
                                 "created_at": "2026-10-20T10:00:00Z"})
-    assert (info["agentName"], info["logo"], info["umbrella"]) == ("An agent", None, None)
+    assert (info["agentName"], info["logo"], info["umbrella"]) == ("An unknown agent", None, None)
 
 
 def test_every_setup_id_and_every_key_card_the_table_names_exists(env):
@@ -106,7 +110,7 @@ def test_every_setup_id_and_every_key_card_the_table_names_exists(env):
             assert agent_wiring.setup(harness, home=env["home"], memory_root=env["memory"],
                                       python="/usr/bin/python3") is not None, harness
         assert set(w.connects) <= set(agent_catalog.CONNECTS), w.id
-    cards = {p.connection_id for p in byok.PROVIDERS} | {"claude-plan", "chatgpt-plan", "ollama"}
+    cards = {p.connection_id for p in byok.PROVIDERS} | {"claude-plan", "chatgpt-plan", "ollama", "anthropic-signin"}
     for u in agent_catalog.UMBRELLAS:
         for i in u.intelligence:
             assert i.connection in cards, i.connection
@@ -168,7 +172,7 @@ def test_a_stamp_is_throttled_and_holds_names_and_times_only(env):
     (row,) = agent_seen.agents()
     assert set(row) == {"agent", "device", "via", "firstSeen", "lastSeen", "calls"}
     assert row["device"] == "abcd1234" and row["calls"] == 1
-    assert oct(agent_seen.path().stat().st_mode & 0o777) == "0o600"
+    assert has_mode(agent_seen.path(), 0o600)
     assert str(agent_seen.path()).startswith(os.environ["CICADA_HOME"])
 
 
@@ -301,7 +305,7 @@ def test_the_rest_door_files_a_request_and_refuses_a_non_host(env):
     client = TestClient(main.app)
     made = client.post("/agent-requests", json={"site": "example.com", "reason": "to read a thread",
                                                 "agent": "not-in-the-table"})
-    assert made.status_code == 201 and made.json()["agentName"] == "An agent"
+    assert made.status_code == 201 and made.json()["agentName"] == "An unknown agent"
     assert client.post("/agent-requests", json={"site": "https://example.com/a?b"}).status_code == 422
     assert client.post("/agent-requests", json={"site": "example.com", "kind": "pay"}).status_code == 422
 
@@ -353,7 +357,7 @@ def test_a_sign_in_request_names_the_surface_that_asked(env):
     assert local_wire["agentName"] == "Claude Desktop"
     # A row written before the surface was recorded names neither product.
     legacy = {k: v for k, v in remote.items() if k != "via"}
-    assert agent_requests.wire(legacy)["agentName"] == "An agent"
+    assert agent_requests.wire(legacy)["agentName"] == "An unknown agent"
 
 
 def test_requests_expire_and_never_show_in_a_demo_bank(env):
@@ -381,7 +385,7 @@ def test_a_refused_key_is_never_saved(env, monkeypatch):
     monkeypatch.setattr(key_check, "check", _check("refused"))
     resp = TestClient(main.app).put("/connections/byok-xai/key", json={"key": "xai-example-0000-wxyz"})
     assert resp.status_code == 422 and "refused by xAI" in resp.json()["detail"]
-    assert not secrets.secrets_path().exists() or "XAI_API_KEY" not in secrets.secrets_path().read_text()
+    assert "XAI_API_KEY" not in secrets.stored()
     assert "xai-example" not in resp.text
 
 
@@ -472,3 +476,113 @@ def test_a_device_token_reads_the_status_but_still_cannot_mint(env, monkeypatch)
     assert client.post("/devices", json={"name": "x"}, headers=headers).status_code == 403
     assert client.get("/devices/status").status_code == 401
     assert auth._master_only("/devices/status", "DELETE")
+
+
+def test_the_machines_add_up_to_the_waiting_tab_and_the_headline(env, monkeypatch):
+    """The Sleep page filters its queue by machine, so every waiting conversation belongs to exactly one row:
+    revoked and removed devices keep a row while conversations still wait, a parked conversation is waiting (it is
+    on the Waiting tab), a read, index-only or retired locked one is not. sum(queue) == the Waiting tab's total ==
+    the headline's `unprocessed_count`; minus the parked it is the headline's `readable_count`."""
+    import asyncio
+
+    from api.services import sleep_debt, sleep_parked
+
+    monkeypatch.setattr(device_status, "_NAME", "studio-example")
+    memory = env["memory"]
+    laptop, _ = device_tokens.store().create("laptop-example")
+    gone, _ = device_tokens.store().create("old-example")
+    _episode(memory, "2026-10-22-001")                                  # this server
+    _episode(memory, "2026-10-22-002", device=laptop.id)
+    _episode(memory, "2026-10-22-003", device=laptop.id)                # will be parked
+    _episode(memory, "2026-10-22-004", device=gone.id)                  # its device is revoked below
+    _episode(memory, "2026-10-22-005", device="zzzzzzzz")               # a device the store never knew
+    _episode(memory, "2026-10-22-006", device=laptop.id, processed=True)
+    markdown_parser.write(memory / "episodes" / "2026-10-22-007.md",
+                          {"id": "2026-10-22-007", "timestamp": "2026-10-22T10:00:00Z", "processed": False,
+                           "source": "claude-code", "locked_note": True}, "retired\n")
+    device_tokens.store().revoke(gone.id)
+    sleep_parked.park(memory, "2026-10-22-003", "timed_out", 2)
+
+    body = TestClient(main.app).get("/devices/status").json()
+    rows = body["devices"]
+    by_name = {r["name"]: r for r in rows}
+    assert rows[0]["role"] == "server" and rows[0]["queue"] == 1
+    assert by_name["laptop-example"]["queue"] == 2 and by_name["laptop-example"]["parked"] == 1
+    assert by_name["old-example"]["queue"] == 1 and by_name["old-example"]["revoked"] is True
+    assert by_name["old-example"]["connected"] is False
+    assert by_name["Removed device"]["queue"] == 1 and by_name["Removed device"]["id"] == "zzzzzzzz"
+
+    total = sum(r["queue"] for r in rows)
+    waiting_tab = TestClient(main.app).get("/sleep/episodes", params={"processed": "false"})
+    debt = asyncio.run(sleep_debt.compute(memory))
+    assert total == 5 == int(waiting_tab.headers["X-Total-Count"]) == debt.unprocessed_count
+    assert total - sum(r["parked"] for r in rows) == debt.readable_count == 4
+    queue = TestClient(main.app).get("/sleep/queue").json()
+    assert queue["total"] == total
+    assert {i["id"]: i["device"] for i in queue["items"]} == {
+        "2026-10-22-001": None, "2026-10-22-002": laptop.id, "2026-10-22-003": laptop.id,
+        "2026-10-22-004": gone.id, "2026-10-22-005": "zzzzzzzz"}      # a filter by machine needs the row's device
+
+
+def test_a_conversation_stamped_with_this_computers_own_id_is_the_servers_everywhere(env, monkeypatch):
+    """A copy that became the home posted under its own device id. The machines list counts those in the server row, so
+    the queue's and the runs' device filters must read them as the server's too, never as a device nobody lists."""
+    monkeypatch.setattr(device_status, "_NAME", "studio-example")
+    memory = env["memory"]
+    own, _ = device_tokens.store().make_own("studio-example", {"kty": "OKP", "crv": "Ed25519", "x": "AAAA"})
+    _episode(memory, "2026-10-22-001")
+    _episode(memory, "2026-10-22-002", device=own.id)
+    client = TestClient(main.app)
+    server = client.get("/devices/status").json()["devices"][0]
+    assert server["role"] == "server" and server["queue"] == 2
+    queue = client.get("/sleep/queue").json()
+    assert {i["id"]: i["device"] for i in queue["items"]} == {"2026-10-22-001": None, "2026-10-22-002": None}
+    rows = client.get("/sleep/episodes", params={"processed": "false"}).json()
+    assert [r["device"] for r in rows] == [None, None]
+    assert len([r for r in rows if r["device"] is None]) == server["queue"]
+
+
+def test_a_copy_lists_the_home_it_follows_from_the_mirrored_registry(env, monkeypatch):
+    """A copy's own store is empty, the home lives in the mirrored registry: without a row for it the Sleep page on a
+    copy could never say which computer runs Sleep."""
+    from api.services import home_move
+
+    monkeypatch.setattr(device_status, "_NAME", "copy-example")
+    home_id, me_id, laptop_id = "h" * 8, "m" * 8, "l" * 8
+    rows = [{"id": home_id, "name": "home-example", "kind": "full", "copy_bank_id": "b" * 32, "copy_seq": 9},
+            {"id": me_id, "name": "copy-example", "kind": "full"},
+            {"id": laptop_id, "name": "gone-example", "kind": "full", "revoked_at": "2026-10-01T00:00:00Z"},
+            {"id": "p" * 8, "name": "phone-example", "kind": "capture"}]
+    group = {"shared": True, "role": "replica", "pin": None, "me": me_id, "rows": rows, "home_seq": 12,
+             "home_id": home_id, "home_online": True, "home_sleep": None}
+    monkeypatch.setattr(home_move, "group", lambda memory_path, now=None: group)
+    out = device_status.snapshot(env["memory"])["devices"]
+    assert [(r["name"], r["home"]) for r in out] == [("copy-example", False), ("home-example", True)]
+    home = out[1]
+    assert (home["connected"], home["keepsCopy"], home["behind"], home["revoked"], home["role"]) == (
+        True, True, 3, False, "device")
+    # the machine is the group's own: with nothing shared, no registry row is invented
+    monkeypatch.setattr(home_move, "group", lambda memory_path, now=None: {"shared": False})
+    assert [r["name"] for r in device_status.snapshot(env["memory"])["devices"]] == ["copy-example"]
+
+
+def test_with_nothing_shared_the_server_row_is_the_home_and_the_rest_are_not(env):
+    laptop, _ = device_tokens.store().create("laptop-example")
+    rows = device_status.snapshot(env["memory"])["devices"]
+    server, other = rows
+    assert (server["home"], server["keepsCopy"], server["behind"], server["revoked"]) == (True, True, None, False)
+    assert (other["home"], other["keepsCopy"], other["behind"], other["revoked"]) == (False, False, None, False)
+    assert all(isinstance(r["queue"], int) and isinstance(r["parked"], int) for r in rows)
+
+
+def test_a_copy_is_connected_for_two_minutes_and_a_sender_for_ten(env):
+    """The windows a row's `connected` is judged by, said in the answer (the rule itself: ``is_connected``)."""
+    laptop, _ = device_tokens.store().create("laptop-example")
+    device_tokens.store().announce(laptop.id, bank_id="b" * 32, seq=1)
+    t0 = datetime.now(timezone.utc)
+    body = device_status.snapshot(env["memory"], now=t0)
+    assert (body["connectedWithinSeconds"], body["copyConnectedWithinSeconds"]) == (600, 120)
+    assert device_status.is_connected(t0 - timedelta(seconds=100), True, t0)
+    assert not device_status.is_connected(t0 - timedelta(seconds=300), True, t0)
+    assert device_status.is_connected(t0 - timedelta(seconds=300), False, t0)
+    assert not device_status.is_connected(None, False, t0)

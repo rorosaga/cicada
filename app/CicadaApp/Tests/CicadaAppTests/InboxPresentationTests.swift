@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G115 Phase 1 — the pure half of the card: cause line, age phrase, bolded
 /// excerpt ranges, and the collapse rule that closes the owner's "list of
@@ -147,7 +148,7 @@ final class InboxPresentationTests: XCTestCase {
         XCTAssertEqual(age.text, "4w")
         XCTAssertEqual(age.help, "Aug 25, 2026")
         let none = try caused(#"{"excerpt":"[ no source recorded ]","tier":"none"}"#)
-        XCTAssertEqual(InboxRowAge.of(none, now: now).text, "—")
+        XCTAssertEqual(InboxRowAge.of(none, now: now).text, "")
         XCTAssertEqual(InboxRowAge.of(none, now: now).help, Copy.Inbox.noSourceAge)
     }
 
@@ -178,7 +179,8 @@ final class InboxPresentationTests: XCTestCase {
                                                     .init(text: " the store", mark: .plain)])
         XCTAssertFalse(QuoteSegments.isDerived(asserted))
         let derived = try caused(#"{"episodeId":"ep_1","excerpt":"Discussed swapping the store","mentionOffsets":[[10,18]],"start":0,"tier":"claim","spanKind":"derived"}"#)
-        XCTAssertEqual(QuoteSegments.of(derived)?[1], .init(text: "swapping", mark: .mention))
+        XCTAssertEqual(QuoteSegments.of(derived)?[1], .init(text: "swapping", mark: .found),
+                       "a name found by searching is washed and semibold, never underlined (owner 2026-11-24)")
         XCTAssertTrue(QuoteSegments.isDerived(derived))
         let none = try caused(#"{"excerpt":"[ no source recorded ]","tier":"none"}"#)
         XCTAssertNil(QuoteSegments.of(none), "no source → no quote block at all")

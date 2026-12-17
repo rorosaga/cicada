@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The quick review (owner 2026-10-19), inside the Inbox page — not a new window: one kind at a time, one card at a
 /// time, the same answers in the same place. DR-25 (the eyebrow carries the place: "Inbox · Fading pages · 3 of 49"),
@@ -21,7 +22,7 @@ struct InboxReviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             EyebrowRow(eyebrow: eyebrow) {
-                TextButton(title: Copy.Inbox.Review.end, keyHint: "Esc", help: Copy.Inbox.Review.endHelp) { end() }
+                TextButton(title: Copy.Inbox.Review.end, help: Copy.Inbox.Review.endHelp) { end() }
             }
             ScrollView {
                 VStack(spacing: CicadaTheme.spacingMD) {
@@ -94,7 +95,7 @@ struct InboxReviewView: View {
         if let review = viewModel.review {
             HStack(spacing: CicadaTheme.spacingSM) {
                 if let id = review.currentId {
-                    TextButton(title: Copy.Inbox.Review.skip, keyHint: "S", help: Copy.Inbox.Review.skipHelp) { skip(id) }
+                    TextButton(title: Copy.Inbox.Review.skip, help: Copy.Inbox.Review.skipHelp) { skip(id) }
                         .padding(.leading, -CicadaTheme.scaled(10))
                 }
                 Text(Copy.Inbox.Review.progress(answered: review.answered, skipped: review.skipped, left: review.left))
@@ -128,7 +129,7 @@ struct InboxReviewView: View {
                 EmptyStateView(title: Copy.Inbox.Review.finished,
                                message: Copy.Inbox.Review.finishedDetail(answered: review.answered,
                                                                           skipped: review.skipped))
-                NeutralButton(title: Copy.Inbox.Review.backToInbox, keyHint: "Esc") { end() }
+                NeutralButton(title: Copy.Inbox.Review.backToInbox) { end() }
             }
             .padding(.top, CicadaTheme.scaled(48))
         }
@@ -178,12 +179,13 @@ struct ReviewCardView: View {
     let onSubmitText: () -> Void
     let onOpenInInbox: () -> Void
 
+    @Environment(Store.self) private var store: Store?
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Text(ReviewContext.question(item))
+            PageLineText(ReviewContext.question(item))
                 .font(CicadaTheme.displayFont(size: 22))
                 .tracking(CicadaTheme.displayTracking(size: 22))
                 .foregroundStyle(CicadaTheme.textPrimary)
@@ -217,8 +219,10 @@ struct ReviewCardView: View {
                     .font(CicadaTheme.metaFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .lineLimit(1)
+                    .layoutPriority(-1)   // yields to "Asked …" below
             }
-            Spacer(minLength: CicadaTheme.spacingSM)
+            Spacer(minLength: 0)   // the HStack's own spacing is the gap; a minimum here made the row wider than a narrow card
+            AskedByLine(item: item)
             TextButton(title: Copy.Inbox.Review.openInInbox, help: Copy.Inbox.Review.openInInboxHelp,
                        action: onOpenInInbox)
                 .padding(.trailing, -CicadaTheme.scaled(10))
@@ -245,7 +249,7 @@ struct ReviewCardView: View {
             .padding(.top, CicadaTheme.scaled(12))
         }
         if let summary = ReviewContext.summary(item) {
-            Text(summary)
+            PageLineText(summary)
                 .font(CicadaTheme.detailBodyFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -254,7 +258,7 @@ struct ReviewCardView: View {
         if let example = item.fold?.example {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                 SectionLabel(Copy.Inbox.Review.forExample)
-                Text(example)
+                PageLineText(example)
                     .font(CicadaTheme.quoteFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -262,17 +266,9 @@ struct ReviewCardView: View {
             }
             .padding(.top, CicadaTheme.scaled(16))
         }
-        if ReviewContext.showsQuote(item), let segments = QuoteSegments.of(item) {
-            CitedPassage(segments: segments)
-                .quoteBlock()
-                .padding(.top, CicadaTheme.scaled(16))
-            Text(InboxSourceLine.full(item))
-                .font(CicadaTheme.metaFont)
-                .foregroundStyle(CicadaTheme.textTertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .help(InboxSourceLine.help(item) ?? "")
-                .padding(.top, CicadaTheme.spacingXS)
+        if ReviewContext.showsQuote(item), QuestionEvidence.of(item, links: store.links) != .none {
+            // The card's own evidence component (one door for every kind, owner 2026-11-24); no Reader beside this view.
+            QuestionEvidenceView(item: item, opensConversation: false)
         }
     }
 
@@ -282,7 +278,7 @@ struct ReviewCardView: View {
                            text: $text, isFocused: field.wrappedValue == .answer)
                 .focused(field, equals: .answer)
                 .onSubmit(onSubmitText)
-            NeutralButton(title: Copy.Inbox.submit, keyHint: field.wrappedValue == .answer ? "⏎" : "O",
+            NeutralButton(title: Copy.Inbox.submit,
                           isDisabled: isEmpty, disabledHelp: Copy.Inbox.answerNeedsText, action: onSubmitText)
         }
     }

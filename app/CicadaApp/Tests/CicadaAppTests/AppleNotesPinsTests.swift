@@ -1,6 +1,7 @@
 import SQLite3
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-15: a note's pin is read from a copy of Notes' own store, one query for `Z_PK` alone, only with Full Disk
 /// Access the app already holds. Every store here is a synthetic SQLite file with the real column names and invented

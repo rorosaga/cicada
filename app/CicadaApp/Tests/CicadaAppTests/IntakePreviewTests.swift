@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I T5 — a drop of several files becomes ONE preview. A known extra
 /// (`user.json`) is a quiet "Skipped" line; an unreadable file is named with the

@@ -158,6 +158,7 @@ async def page(entity_id: str, memory_path: Path, *, limit: int = DEFAULT_LIMIT,
                      re.MULTILINE)
     rows: list[EntityHistoryEntry] = []
     undone: set[str] = set()   # newest first: an undo is read before the join it took back
+    turns = None               # G118 slice 3: one `TurnAuthorship` for the page, made only when a commit names a call
     for record in records[:limit]:
         head, _, patch = record.partition("\x1d")
         parts = head.split("\x1f", 4)
@@ -175,11 +176,37 @@ async def page(entity_id: str, memory_path: Path, *, limit: int = DEFAULT_LIMIT,
         join = page_join.kind_of(subject)
         if join == "undo":
             undone.update(m.group(1) for m in _UNDOES.finditer(body))
+        # G118 slice 3: the turn that asked for an agent's change, from its `Cicada-Call:` and the commit's sessions
+        # (the same join as `git_service.get_entity_history`). No trailer, no trace.
+        trace = None
+        if call := git_service._parse_call(body):
+            if turns is None:
+                from api.services import turn_authorship
+
+                turns = turn_authorship.TurnAuthorship(memory_path)
+            trace = turns.trace(git_service._parse_sessions(body), call)
         rows.append(EntityHistoryEntry(
-            join=join, undoable=join in ("merge", "split") and commit not in undone,
+            trace=trace, join=join, undoable=join in ("merge", "split", "arrival") and commit not in undone,
             date=day, at=at, change_type=git_service._infer_change_type(subject, body, entity_id),
             description=git_service._build_description(subject, body, entity_id), author=author,
             author_kind=kind, author_provider=provider, commit_hash=commit,
             sessions=git_service._parse_entity_sessions(body, entity_id), trigger=trigger, via=via,
             bucket=bucket(trigger, via, author, kind), summary=summarize(patch)))
+    if any(r.join == "arrival" for r in rows):
+        _name_arrivals(memory_path, entity_id, rows)
     return rows, more
+
+
+def _name_arrivals(memory_path: Path, entity_id: str, rows: list[EntityHistoryEntry]) -> None:
+    """G245: each arrival join's row says whom it joined, read from the page's own alias and record (never the commit)."""
+    from api.services import arrival_join_write, markdown_parser
+
+    try:
+        fm = markdown_parser.parse(Path(memory_path) / "entities" / f"{entity_id}.md").frontmatter
+    except Exception:  # noqa: BLE001 - a row without a name is still a row
+        return
+    records = arrival_join_write.records(fm)
+    for row in rows:
+        if row.join == "arrival":
+            record = next((r for r in records if row.commit_hash in (r.get("commits") or [])), None)
+            row.joined_as = arrival_join_write.name_of(fm, record) if record else None

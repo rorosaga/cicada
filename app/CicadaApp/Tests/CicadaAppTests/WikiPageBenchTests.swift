@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import AppKit
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The wiki page at owner scale (`WikiPageFixture`: ~180 KB of prose, ~1,700 lines): what drawing it used to cost
 /// (`MarkdownBody`, every line laid out at once) against the article (`WikiArticle` rows built once off the main actor,
@@ -53,11 +54,40 @@ final class WikiPageBenchTests: XCTestCase {
         _ = cache.article(key)
         let drawn = layout("article first screen, lazy", ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(full.rows) { WikiRowView(row: $0, onSource: { _ in }) }
+                ForEach(full.rows) { WikiRowView(row: $0) }
             }
         })
         // Generous for a debug build on a loaded machine; `MarkdownBody` took ~2 s here (the opt-in bench).
         XCTAssertLessThan(headBuild, 50)
+        XCTAssertLessThan(drawn, 600)
+    }
+
+    /// Speed 2026-12-04: an article up to `WikiPageView.eagerCharacters` is drawn whole (no lazy stack, so no estimated
+    /// heights moving the scroll content); the whole of one that size must still draw within an open's budget.
+    @MainActor
+    func testAnArticleDrawnWholeAtTheEagerLimitIsCheap() {
+        CicadaTheme.uiScale = 1
+        var prose = ""
+        for line in WikiPageFixture.prose.split(separator: "\n", omittingEmptySubsequences: false) {
+            if prose.count + line.count + 1 > WikiPageView.eagerCharacters { break }
+            prose += line + "\n"
+        }
+        let article = WikiArticle.build(prose)
+        let blocks = WikiPageView.blocks(article.rows, related: [:])
+        XCTAssertFalse(WikiPageView.drawsLazily(blocks), "an article at the limit is drawn whole")
+        let longer = WikiArticle.build(WikiPageFixture.prose)
+        XCTAssertTrue(WikiPageView.drawsLazily(WikiPageView.blocks(longer.rows, related: [:])), "an owner-sized one is lazy")
+        let cache = WikiArticleCache()
+        let key = WikiArticleCache.Key(markdown: prose, dropping: [])
+        _ = cache.article(key)
+        let drawn = layout("article at the eager limit, whole", ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(blocks, id: \.first.anchor) { block in
+                    PageRun(rows: block.rows, entityId: nil, citations: nil, related: [:], index: .empty)
+                }
+            }
+        })
+        // Generous for a debug build on a loaded machine (the lazy first screen's own budget is 600).
         XCTAssertLessThan(drawn, 600)
     }
 
@@ -82,7 +112,7 @@ final class WikiPageBenchTests: XCTestCase {
         _ = layout("old MarkdownBody, every line", ScrollView { MarkdownBody(text: prose) })
         _ = layout("new article, lazy", ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(full.rows) { WikiRowView(row: $0, onSource: { _ in }) }
+                ForEach(full.rows) { WikiRowView(row: $0) }
             }
         })
         _ = layout("new article, inside the card's VStack", ScrollView {
@@ -90,7 +120,7 @@ final class WikiPageBenchTests: XCTestCase {
                 Text("toolbar")
                 VStack(alignment: .leading) {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(full.rows) { WikiRowView(row: $0, onSource: { _ in }) }
+                        ForEach(full.rows) { WikiRowView(row: $0) }
                     }
                 }
                 Text("sections")

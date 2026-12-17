@@ -57,6 +57,7 @@ RETIRED_LINES: dict[str, str] = {
     "claude-3-haiku-20240307": "haiku", "claude-3-5-haiku-20241022": "haiku", "claude-3-5-haiku-latest": "haiku",
 }
 _VERSION = re.compile(r"-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$")
+_LINE_VERSION = re.compile(r"(opus|sonnet|haiku|fable|mythos)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$")
 
 _refreshing = threading.Event()
 
@@ -95,6 +96,13 @@ def newest(line: str) -> str | None:
     return next((m for m, ln in DOCUMENTED if ln == line), None)
 
 
+def active(line: str) -> list[str]:
+    """Every active model of a line, newest first: the list's, else the documented floor's."""
+    listed = sorted((r for r in _rows() if r.get("line") == line and r.get("lifecycle") == "active"),
+                    key=lambda r: str(r.get("created") or ""), reverse=True)
+    return [r["id"] for r in listed] or [m for m, ln in DOCUMENTED if ln == line]
+
+
 def tier(name: str) -> str | None:
     """The model of a tier (``small``, ``standard``, ``top``) today, as stored in the pref. ``None`` for no such tier."""
     line = TIER_LINE.get(name)
@@ -103,8 +111,13 @@ def tier(name: str) -> str | None:
 
 
 def default_model() -> str:
-    """What the API-key card writes for this provider, and the judge's model on a Claude key: the small tier, as on the
-    plan (``agent_disambiguation_model``)."""
+    """What the API-key card writes for this provider: the standard tier, as on the plan (``agent_model``). Owner
+    2026-11-23, on the consolidation benchmark: Sonnet holds more facts as claims than Haiku and fails no calls."""
+    return tier("standard") or stored_id(next(m for m, ln in DOCUMENTED if ln == TIER_LINE["standard"]))
+
+
+def default_judge() -> str:
+    """Sleep's Stage 2 judge on a Claude key: the small tier, as on the plan (``agent_disambiguation_model``)."""
     return tier("small") or stored_id(DOCUMENTED[0][0])
 
 
@@ -206,8 +219,23 @@ def takes_effort(model_id: str, level: str) -> bool:
     return version == (4, 5) and "opus" in model_id
 
 
+def takes_format(model_id: str) -> bool:
+    """Whether the API takes a structured output (``output_config.format``) on this model: the 4.5 models and every one
+    after them, and Opus 4.1 (the vendor's structured-outputs table). An id in the older ``claude-3-7-sonnet`` order
+    names no line-then-version and takes none."""
+    m = _LINE_VERSION.search(model_id)
+    if not m:
+        return False
+    version = (int(m.group(2)), int(m.group(3) or 0))
+    return version >= (4, 5) or (version == (4, 1) and m.group(1) == "opus")
+
+
 def has_key() -> bool:
-    return bool((os.environ.get(KEY_ENV) or "").strip())
+    """The Anthropic API engine has the credential the person chose: their key, or their sign-in
+    (``anthropic_credential``). Either reads the key's own model list the same way."""
+    from api.services import anthropic_credential
+
+    return anthropic_credential.usable()
 
 
 def _row_from(info) -> dict | None:

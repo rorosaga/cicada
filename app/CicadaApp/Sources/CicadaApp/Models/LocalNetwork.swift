@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G132 ruling 51f, slice 1 — the app's half of the home-network door: the Local Network permission asked at the
 // person's first share or add-device click (owner D4), Bonjour on the app's side (TN3179: a launchd agent's own Bonjour

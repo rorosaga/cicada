@@ -11,19 +11,26 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from api.models.schemas import (
     SleepDrainOwnerPage,
     SleepRunBatch,
+    SleepRunCorrectedPage,
+    SleepRunCorrections,
+    SleepRunKeptPage,
     SleepRunDetail,
     SleepRunPages,
     SleepRunPause,
+    SleepRunWriter,
 )
 from api.services import cycle_usage, sleep_runs, telemetry
 
 #: Folded into ``GET /sleep/runs/{id}``'s ETag: bump it when the body's shape changes, so a client holding the
-#: old shape is not answered 304 (``plan-share-1``: ``usage.planShare``, owner 2026-10-16).
-SHAPE = "plan-share-1"
+#: old shape is not answered 304 (``corrections-1``: ``corrections``, G104 slice 3 T4; ``plan-share-1``:
+#: ``usage.planShare``, owner 2026-10-16; ``lighter-1``: ``batches[].model`` and ``batches[].lighter``, ruling 80;
+#: ``roles-1``: ``usage.roles``, the run's cost by role, owner 2026-11-30; ``writer-1``: ``writer``, ruling 85a).
+SHAPE = "writer-1"
 MAX_FIRST_PAGES = 8
 
 
@@ -32,6 +39,50 @@ def _ledger_start(summary: dict | None) -> date:
         return datetime.fromisoformat(str((summary or {}).get("started_at"))).date() - timedelta(days=1)
     except (TypeError, ValueError):
         return date.today() - timedelta(days=35)
+
+
+def _writer(summary: dict) -> SleepRunWriter | None:
+    """Ruling 85a: the run's pages by how they were written (`sleep_runs.note_writer`), or ``None`` when none was."""
+    w = summary.get("writer")
+    if not isinstance(w, dict):
+        return None
+    try:
+        return SleepRunWriter(light=int(w.get("light") or 0), main=int(w.get("main") or 0),
+                              redone=int(w.get("redone") or 0),
+                              redone_why={str(k): int(v) for k, v in (w.get("redone_why") or {}).items()})
+    except (TypeError, ValueError):
+        return None
+
+
+def _corrections(memory_path: Path, summary: dict) -> SleepRunCorrections | None:
+    """The run's Corrections (`corrections_record`), or ``None`` when no conversation was revised. A page is
+    ``restorable`` while it still carries the stamp a correction put on it — read now, so a page the person already
+    restored shows no Restore."""
+    from api.services import bank_index, corrections_record, revision_cascade
+
+    c = corrections_record.public(summary.get("corrections"))
+    if c is None:
+        return None
+
+    def archived_now(page: str) -> bool:
+        try:
+            fm = (bank_index.file(memory_path, "entities", f"{page}.md") or SimpleNamespace(frontmatter={})).frontmatter or {}
+        except Exception:  # noqa: BLE001 - a page that cannot be read offers no restore
+            return False
+        by = fm.get(revision_cascade.ARCHIVED_KEY)
+        return str(fm.get("status") or "") == "archived" and isinstance(by, dict) and by.get("reason") == revision_cascade.REASON
+
+    return SleepRunCorrections(
+        conversations_revised=len(c["revised"]), revised=list(c["revised"]),
+        claims_withdrawn=int(c.get("claims_withdrawn") or 0), claims_superseded=int(c.get("claims_superseded") or 0),
+        passages_rewritten=int(c.get("passages_rewritten") or 0),
+        pages_archived=[SleepRunCorrectedPage(page=r["page"], episode=r["episode"], restorable=archived_now(r["page"]))
+                        for r in c.get("pages_archived") or []],
+        pages_kept=[SleepRunKeptPage(page=r["page"], episode=r["episode"], support=r.get("support") or "")
+                    for r in c.get("pages_kept") or []],
+        aliases_dropped=int(c.get("aliases_dropped") or 0), held_dropped=int(c.get("held_dropped") or 0),
+        questions_withdrawn=int(c.get("questions_withdrawn") or 0),
+        by={str(k): str(v) for k, v in (c.get("by") or {}).items()})
 
 
 async def build(memory_path: Path, drain_id: str) -> SleepRunDetail | None:
@@ -54,6 +105,7 @@ async def build(memory_path: Path, drain_id: str) -> SleepRunDetail | None:
             filed=int(refs.get("episodes_processed") or 0), not_filed=int(refs.get("episodes_requeued") or 0),
             took_ms=r.duration_ms, calls=len(ledger.calls.get(cycle, [])),
             windows=list(plan.windows) if plan else [],
+            model=r.model, lighter=bool(refs.get("lighter")),
         ))
         created += int(refs.get("entities_created") or 0)
 
@@ -100,4 +152,6 @@ async def build(memory_path: Path, drain_id: str) -> SleepRunDetail | None:
         if isinstance(owner, dict) and owner.get("beliefs") is not None else None,
         batches=batches, models=list(usage.models) if usage else [], usage=usage,
         pages=SleepRunPages(created=created, owner_touched=owner_touched, first=first) if rows else None,
+        writer=_writer(summary),
+        corrections=_corrections(memory_path, summary),
     )

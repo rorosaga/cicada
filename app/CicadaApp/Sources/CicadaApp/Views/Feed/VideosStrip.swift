@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G162 (§9 2026-09-30) — the Videos tab's strip: one plain 44 pt row on `bgBase`, no card and no glyph (DR-37),
 /// "Saved videos · 8 not read yet · 4 queued · 1 picked up by an agent · 1 couldn't be done" and *Choose videos…*
@@ -58,7 +59,6 @@ struct VideoPickRow: View {
             }
             .toggleStyle(NeutralCheckToggleStyle())
             .accessibilityLabel(Copy.Videos.selectVideo + ": " + title)
-            .help(Copy.Videos.selectVideo)
             Button(action: toggle) {
                 HStack(spacing: CicadaTheme.scaled(10)) {
                     VideoThumb(preview: row.item.preview, durationS: row.item.durationS, width: 88, height: 50)

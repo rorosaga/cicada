@@ -90,7 +90,7 @@ def promote_relationship_targets(memory_path: Path, *, min_refs: int = 1) -> lis
         name = _titleize(tgt)
         facts = "\n".join(
             f"- {e.get('source')}: {e.get('label','related')}" for e in edge_list)
-        body = (f"## Summary\n{name} — promoted from relationship references.\n\n"
+        body = (f"## Summary\n{name}: promoted from relationship references.\n\n"
                 f"## Key Facts\n{facts}\n")
         fm = {"name": name, "type": "person", "status": "active", "confidence": 0.4,
               "source_episodes": [], "related": [e.get("source") for e in edge_list],

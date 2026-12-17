@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// §5.3 STATE 1 — one project beside the list, top to bottom (Projects v3, decisions 9, 10 and 17, owner 2026-10-28):
 /// the heading (DR-16's H1 role) with the person's line, ONE line of where it stands and what's next, the band, the Log
@@ -156,7 +157,7 @@ struct ProjectDetailColumn: View {
         // R-FA2's one exception: the band depends on its measured width and scales with its marks, never with
         // participants, so it stays here rather than re-deriving off-main on every resize.
         let band = BandLayout.make(t, state: state, width: max(bandWidth - 2 * CicadaTheme.scaled(BandLayout.inset), 1),
-                                   today: today)
+                                   today: today, links: store.links)
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -635,7 +636,7 @@ struct ProjectDetailColumn: View {
             if let next = summary.next, let key = next.key {
                 Text("·").foregroundStyle(CicadaTheme.textTertiary)
                 Button { reveal(key, in: t, state: derived?.state) } label: {
-                    Text(Copy.ProjectsOpen.nextInline(next.text))
+                    Text(Copy.ProjectsOpen.nextInline(PageLine.plain(next.text, links: store.links)))
                         .foregroundStyle(selection == key ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
                         .lineLimit(1)
                         .contentShape(Rectangle())
@@ -644,7 +645,7 @@ struct ProjectDetailColumn: View {
                 .help(Copy.Projects.summaryHelp)
             } else if summary.next == nil {
                 Text("·").foregroundStyle(CicadaTheme.textTertiary)
-                TextButton(title: Copy.Projects.addMilestone, keyHint: "M", help: Copy.Projects.addMilestoneHelp,
+                TextButton(title: Copy.Projects.addMilestone,
                            inline: true) { requestAdd() }
                     .disabled(blocked)
             }

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // G227 follow-up (owner 2026-10-29): "this should be something that can be merged and stuff down the line, or entities
 // can be separated if they were joined like what happened now." Merge is one sheet from the page's menu (DR-81: actions live

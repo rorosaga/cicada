@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G182 phase 3 — Settings → Privacy & data (was Memory → Search model). The wire of `GET /embeddings` (and the
 // same shape back from `POST /embeddings/choice` and `/embeddings/install`), plus the pure
@@ -413,7 +414,7 @@ enum SearchUnderstanding {
         let textHere = sharper(status)?.available ?? !vision.includesText
         if !textHere || vision.includesText {
             return UnderstandRow(detail: Copy.SearchFiles.imagesWaitsForMeaning, button: Copy.SearchFiles.turnOn,
-                                 action: .fetchImages, enabled: false, help: Copy.SearchFiles.imagesWaitsHelp)
+                                 action: .fetchImages, enabled: false)
         }
         return UnderstandRow(detail: Copy.SearchFiles.imagesOffer(bytes: vision.downloadBytes), button: Copy.SearchFiles.turnOn,
                              action: .fetchImages, help: Copy.SearchFiles.imagesTurnOnHelp)

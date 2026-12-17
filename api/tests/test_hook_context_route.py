@@ -79,6 +79,70 @@ def test_past_the_budget_nothing_is_injected_and_the_window_is_untouched(client,
     assert client.post(URL, json=_body()).json()["reason"] == "injected"
 
 
+def test_past_the_budget_the_finished_pages_go_out(client, monkeypatch):
+    """G149 (2026-12-08): a leg after the pages that overruns (the unread conversations on a long message) costs only
+    itself; the pages already built are the note, and the session's window counts them as shown."""
+    real = hook_recall._with_unread
+
+    def slow(*a, **k):
+        time.sleep(0.4)
+        return real(*a, **k)
+
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 0.2)
+    monkeypatch.setattr(hook_recall, "_with_unread", slow)
+    data = client.post(URL, json=_body()).json()
+    assert data["reason"] == "injected" and data["injected"] == ["alpha-project"]
+    assert data["additionalContext"].startswith(recall_text.RECALL_HEADER)
+    assert data["latencyMs"] < 400
+    time.sleep(0.45)
+    monkeypatch.setattr(hook_recall, "_with_unread", real)
+    assert client.post(URL, json=_body("alpha project budget?")).json()["reason"] == "recently_shown"
+
+
+def test_a_session_start_past_its_budget_still_gets_the_primer(client, monkeypatch):
+    """G274 (2026-12-11): the walk for where the last session stopped overran on 60% of starts and took the primer with
+    it. The primer is built first and goes out whole; only the pointer is missing."""
+    real = hook_recall.continuity.assemble
+
+    def slow(*a, **k):
+        time.sleep(0.5)
+        return real(*a, **k)
+
+    monkeypatch.setattr(hook_recall.continuity, "assemble", slow)
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.25)
+    body = {**_body(None, event="session_start"), "cwd": "/tmp/alpha-project", "source": "startup"}
+    data = client.post(URL, json=body).json()
+    assert data["reason"] == "primer" and data["latencyMs"] < 500
+    assert data["additionalContext"].startswith(recall_text.PRIMER_HEADER)
+    assert "## Contract" in data["additionalContext"] and "## Now" in data["additionalContext"]
+
+
+def test_session_starts_that_got_nothing_are_counted_where_a_person_looks(bank, monkeypatch, tmp_path):  # noqa: F811
+    """G274: 60% of the starts on one machine got nothing for two months and no surface said so. Counts per harness,
+    from the ledger's enums; a prompt's row and an install with no bank are no session start."""
+    from datetime import date
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CICADA_TELEMETRY", "on")
+    say = hook_recall.Injection
+    whole = say("x" * 6000, (), "primer", continuity="latest")
+    late = say("x" * 6000, (), "primer", continuity="deadline")
+    bare = say("x" * 200, (), "primer", continuity="latest")
+    for harness, event, note in [("claude-code", "session_start", whole), ("claude-code", "session_start", late),
+                                 ("claude-code", "session_start", bare),
+                                 ("claude-code", "session_start", say.none("timeout")),
+                                 ("codex", "session_start", say.none("error")),
+                                 ("claude-code", "session_start", say.none("no_bank")),
+                                 ("claude-code", "user_prompt_submit", say.none("timeout"))]:
+        hook_recall.record(event, harness, note, latency_ms=10, model=None, bank="b")
+    assert hook_recall.session_starts() == {"claude-code": {"starts": 4, "empty": 1, "bare": 1, "late": 1},
+                                            "codex": {"starts": 1, "empty": 1, "bare": 0, "late": 0}}
+    assert hook_recall.session_starts(today=date(2020, 1, 1)) == {}
+    assert hook_recall.session_start_lines()[0] == (
+        "Session starts, last 7 days, Claude Code: 4, 1 with the whole note, 1 without where the last one stopped, "
+        "1 with a line but no primer, 1 with nothing")
+
+
 def test_a_failure_is_an_empty_answer_never_a_500(client, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("anything")
@@ -112,6 +176,8 @@ def test_the_route_needs_the_bearer_token(bank, monkeypatch, tmp_path):  # noqa:
 def test_the_demo_is_never_read_and_its_real_twin_is(tmp_path, monkeypatch):
     from test_demo_capture import _client, _demo, _open_demo_without_stamps, _root
 
+    # What is read is under test, not the 300 ms budget: a loaded CI shard ran past it once and answered null.
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 10.0)
     root = _root(tmp_path)
     bank_registry.create_bank(root, "work")
     work = bank_registry.bank_dir(root, "work")
@@ -123,7 +189,8 @@ def test_the_demo_is_never_read_and_its_real_twin_is(tmp_path, monkeypatch):
     bank_registry.activate_bank(root, "work")
     bank_registry.activate_bank(root, "demo")
     data = _client(root, monkeypatch).post(URL, json=_body()).json()
-    assert "The real one." in data["additionalContext"] and "Made-up" not in data["additionalContext"]
+    assert "The real one." in (data["additionalContext"] or ""), data["reason"]
+    assert "Made-up" not in data["additionalContext"]
 
     other = tmp_path / "other"
     other.mkdir()
@@ -143,7 +210,13 @@ def test_one_ledger_row_per_firing_ids_and_enums_only_filed_beside_reads(client,
     assert len(rows) == 2
     first = rows[0]
     assert set(first.refs) == {"harness", "event", "reason", "injected", "entity_ids", "inbox", "tokens",
-                               "latency", "model", "continuity", "rendering", "registry"}   # G110: enums only
+                               "latency", "model", "continuity", "rendering", "registry",   # G110: enums only
+                               "stages", "late_in", "cpu_ms"}   # the stage clock: numbers and stage names only
+    for row in rows:
+        assert set(row.refs["stages"]) <= set(hook_recall.STAGES) and "queue" in row.refs["stages"]
+        assert all(type(v) is int and v >= 0 for v in row.refs["stages"].values())
+        assert row.refs["late_in"] is None and type(row.refs["cpu_ms"]) is int
+    assert {"primer", "registry"} <= set(rows[1].refs["stages"]), "a start times its primer and its registry write"
     assert first.refs["entity_ids"] == ["alpha-project"] and first.refs["model"] == "claude-example-1"
     assert rows[1].refs["model"] is None, "only an id-shaped model string is kept"
     assert first.stage == "hook_recall" and first.billing == "free" and first.connection is None

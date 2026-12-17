@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G235 — the one review decodes, sits above the questions, and says who read what in one line; a run says so in one more.
 final class SensitiveReviewTests: XCTestCase {
@@ -55,5 +56,6 @@ final class SensitiveReviewTests: XCTestCase {
         XCTAssertTrue(Copy.Sensitive.effect.contains("History keeps an older copy"))
         XCTAssertTrue(Copy.Sensitive.effect.contains("can't be unread"))
         XCTAssertEqual(Copy.Sensitive.kinds(["key"]), "A key")
+        XCTAssertEqual(Copy.Sensitive.kinds(["password", "seed"]), "A password, a recovery phrase")
     }
 }

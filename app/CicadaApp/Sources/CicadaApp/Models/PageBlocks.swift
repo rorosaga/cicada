@@ -101,6 +101,61 @@ struct PageBlocks: Codable, Equatable {
         var items: [Source]?
     }
 
+    /// G246 (ruling 81) — what a list of saved posts holds, read from the saves each time the page is served (never stored
+    /// on the page): how many, the newest day, when THIS Mac last read the list, a folder's reason in the person's words,
+    /// and the address the cards read (`channel`, `stream`, `folder` → `SourceListKey`). `source` is the origin whose real
+    /// mark the page wears. `recent` is for agents and the CLI: the app draws its own five cards from the items route.
+    struct ListBlock: Codable, Equatable {
+        struct Why: Codable, Equatable {
+            var text: String
+            var at: String?
+        }
+
+        var site: String
+        var stream: String
+        var folder: String?
+        var channel: String
+        var label: String
+        var source: String
+        var count: Int
+        var newest: String?
+        var lastReadAt: String?
+        var why: Why?
+
+        enum CodingKeys: String, CodingKey { case site, stream, folder, channel, label, source, count, newest, lastReadAt, why }
+
+        init(site: String = "", stream: String, folder: String? = nil, channel: String = "", label: String = "",
+             source: String = "", count: Int = 0, newest: String? = nil, lastReadAt: String? = nil, why: Why? = nil) {
+            self.site = site
+            self.stream = stream
+            self.folder = folder
+            self.channel = channel
+            self.label = label
+            self.source = source
+            self.count = count
+            self.newest = newest
+            self.lastReadAt = lastReadAt
+            self.why = why
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            site = (try? c.decodeIfPresent(String.self, forKey: .site)) ?? ""
+            stream = try c.decode(String.self, forKey: .stream)
+            folder = (try? c.decodeIfPresent(String.self, forKey: .folder)) ?? nil
+            channel = (try? c.decodeIfPresent(String.self, forKey: .channel)) ?? ""
+            label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
+            source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? ""
+            count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
+            newest = (try? c.decodeIfPresent(String.self, forKey: .newest)) ?? nil
+            lastReadAt = (try? c.decodeIfPresent(String.self, forKey: .lastReadAt)) ?? nil
+            why = (try? c.decodeIfPresent(Why.self, forKey: .why)) ?? nil
+        }
+
+        /// The key the list's cards and its "All N" read under (`SourceListKey.make`).
+        var listKey: String { SourceListKey.make(channel.isEmpty ? site : channel, stream: stream, folder: folder) }
+    }
+
     struct Contributor: Codable, Equatable {
         var author: String
         var kind: String?
@@ -139,6 +194,12 @@ struct PageBlocks: Codable, Equatable {
             var last: String?
             var episodeId: String?
             var conversationId: String?
+            /// G104 slice 3 — every conversation this reference holds was removed from its source (kept as evidence).
+            var sourceRemoved: Bool?
+            /// Ruling 97 — the person deleted every one: their words are gone, what they taught stays.
+            var sourceDeleted: Bool?
+            /// G244 — an agent edited a source this reference holds (ruling 76); the server's `editedBy`.
+            var editedBy: CorrectedBy?
 
             var id: Int { n }
         }
@@ -150,17 +211,20 @@ struct PageBlocks: Codable, Equatable {
             var until: String?
             var inferred: Bool
             var verbatim: Bool
+            /// ROR-129: the fact has faded; the page draws it dimmed, in its older part. Never closed or hidden.
+            var faded: Bool
 
             var id: String { claimId }
 
             init(claimId: String, text: String, refs: [Int] = [], until: String? = nil, inferred: Bool = false,
-                 verbatim: Bool = false) {
+                 verbatim: Bool = false, faded: Bool = false) {
                 self.claimId = claimId
                 self.text = text
                 self.refs = refs
                 self.until = until
                 self.inferred = inferred
                 self.verbatim = verbatim
+                self.faded = faded
             }
 
             init(from decoder: Decoder) throws {
@@ -171,12 +235,18 @@ struct PageBlocks: Codable, Equatable {
                 until = (try? c.decodeIfPresent(String.self, forKey: .until)) ?? nil
                 inferred = (try? c.decodeIfPresent(Bool.self, forKey: .inferred)) ?? false
                 verbatim = (try? c.decodeIfPresent(Bool.self, forKey: .verbatim)) ?? false
+                faded = (try? c.decodeIfPresent(Bool.self, forKey: .faded)) ?? false
             }
         }
 
         var markers: [Marker]
         var markersTotal: Int
         var refs: [Ref]
+        /// `blocks-7` — the mark each reference wears where it is cited: the distinct keys, and per reference (by number
+        /// order, `refMarks[n - 1]`) an index into them. A passage may cite a source past the six References lines; it
+        /// still draws its own mark. Empty from an older backend: a cluster then draws nothing for it, never a guess.
+        var markKeys: [String]
+        var refMarks: [Int]
         var total: Int
         var conversations: Int
         var web: Int
@@ -184,22 +254,33 @@ struct PageBlocks: Codable, Equatable {
         var beliefs: [Belief]
         /// Nil: part of the page's beliefs is in its claims ledger, which a card read never opens — "more", no count.
         var beliefsTotal: Int?
+        /// ROR-129: on a page whose prose cites, its faded facts (at most five), drawn as quiet text at the end; and how
+        /// many there are (nil: part of them is in the claims ledger a card read never opens).
+        var older: [Belief]
+        var olderTotal: Int?
 
         enum CodingKeys: String, CodingKey {
-            case markers, markersTotal, refs, total, conversations, web, pages, beliefs, beliefsTotal
+            case markers, markersTotal, refs, markKeys, refMarks, total, conversations, web, pages, beliefs, beliefsTotal,
+                 older, olderTotal
         }
 
-        init(markers: [Marker] = [], markersTotal: Int = 0, refs: [Ref] = [], total: Int = 0, conversations: Int = 0,
-             web: Int = 0, pages: Int = 0, beliefs: [Belief] = [], beliefsTotal: Int? = 0) {
+        init(markers: [Marker] = [], markersTotal: Int = 0, refs: [Ref] = [], markKeys: [String] = [],
+             refMarks: [Int] = [], total: Int = 0, conversations: Int = 0,
+             web: Int = 0, pages: Int = 0, beliefs: [Belief] = [], beliefsTotal: Int? = 0, older: [Belief] = [],
+             olderTotal: Int? = 0) {
             self.markers = markers
             self.markersTotal = markersTotal
             self.refs = refs
+            self.markKeys = markKeys
+            self.refMarks = refMarks
             self.total = total
             self.conversations = conversations
             self.web = web
             self.pages = pages
             self.beliefs = beliefs
             self.beliefsTotal = beliefsTotal
+            self.older = older
+            self.olderTotal = olderTotal
         }
 
         init(from decoder: Decoder) throws {
@@ -212,6 +293,8 @@ struct PageBlocks: Codable, Equatable {
             }
             markersTotal = (try? c.decodeIfPresent(Int.self, forKey: .markersTotal)) ?? markers.count
             refs = (try? c.decodeIfPresent([Ref].self, forKey: .refs)) ?? []
+            markKeys = (try? c.decodeIfPresent([String].self, forKey: .markKeys)) ?? []
+            refMarks = (try? c.decodeIfPresent([Int].self, forKey: .refMarks)) ?? []
             total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? refs.count
             conversations = (try? c.decodeIfPresent(Int.self, forKey: .conversations)) ?? 0
             web = (try? c.decodeIfPresent(Int.self, forKey: .web)) ?? 0
@@ -219,6 +302,9 @@ struct PageBlocks: Codable, Equatable {
             beliefs = (try? c.decodeIfPresent([Belief].self, forKey: .beliefs)) ?? []
             beliefsTotal = c.contains(.beliefsTotal)
                 ? ((try? c.decodeIfPresent(Int.self, forKey: .beliefsTotal)) ?? nil) : beliefs.count
+            older = (try? c.decodeIfPresent([Belief].self, forKey: .older)) ?? []
+            olderTotal = c.contains(.olderTotal)
+                ? ((try? c.decodeIfPresent(Int.self, forKey: .olderTotal)) ?? nil) : older.count
         }
 
         func encode(to encoder: Encoder) throws {
@@ -226,13 +312,30 @@ struct PageBlocks: Codable, Equatable {
             try c.encode(markers.map { [$0.at] + $0.refs }, forKey: .markers)
             try c.encode(markersTotal, forKey: .markersTotal)
             try c.encode(refs, forKey: .refs)
+            try c.encode(markKeys, forKey: .markKeys)
+            try c.encode(refMarks, forKey: .refMarks)
             try c.encode(total, forKey: .total)
             try c.encode(conversations, forKey: .conversations)
             try c.encode(web, forKey: .web)
             try c.encode(pages, forKey: .pages)
             try c.encode(beliefs, forKey: .beliefs)
             try c.encode(beliefsTotal, forKey: .beliefsTotal)
+            try c.encode(older, forKey: .older)
+            try c.encode(olderTotal, forKey: .olderTotal)
         }
+
+        /// The mark key of reference `n` (`blocks-7`), or nil when the backend sent none for it.
+        func markKey(forRef n: Int) -> String? {
+            guard n >= 1, n <= refMarks.count else { return nil }
+            let index = refMarks[n - 1]
+            return markKeys.indices.contains(index) ? markKeys[index] : nil
+        }
+
+        /// The facts to draw as the article's sentences, and those that have faded (ROR-129): a page whose prose cites
+        /// nothing carries both among `beliefs` (a faded one is flagged), a page whose prose cites carries its faded
+        /// facts in `older`. A faded fact is dimmed and drawn last; it is never dropped.
+        var currentBeliefs: [Belief] { beliefs.filter { !$0.faded } }
+        var olderFacts: [Belief] { beliefs.filter(\.faded) + older }
 
         /// The markers whose line ends inside `range` (a `WikiRow.source`): a line's own markers, never its neighbour's.
         func markers(endingIn range: Range<Int>) -> [Marker] {
@@ -253,9 +356,11 @@ struct PageBlocks: Codable, Equatable {
     var sources: Sources?
     var citations: Citations?
     var history: History?
+    /// G246 — a list of saved posts' own block; nil on every other page and from an older backend.
+    var list: ListBlock?
 
     enum CodingKeys: String, CodingKey {
-        case shape, order, relevance, summary, ongoing, ongoingTotal, marks, coordinates, looks, sources, citations, history
+        case shape, order, relevance, summary, ongoing, ongoingTotal, marks, coordinates, looks, sources, citations, history, list
     }
 
     init(from decoder: Decoder) throws {
@@ -272,6 +377,7 @@ struct PageBlocks: Codable, Equatable {
         sources = (try? c.decodeIfPresent(Sources.self, forKey: .sources)) ?? nil
         citations = (try? c.decodeIfPresent(Citations.self, forKey: .citations)) ?? nil
         history = (try? c.decodeIfPresent(History.self, forKey: .history)) ?? nil
+        list = (try? c.decodeIfPresent(ListBlock.self, forKey: .list)) ?? nil
     }
 }
 
@@ -294,4 +400,18 @@ struct PageCitationDetail: Codable, Equatable {
     var status: String?
     var span: ProvenanceSpan?
     var lines: Int?
+    /// G104 slice 3 — the source behind this reference was removed; what it taught stays.
+    var sourceRemoved: Bool?
+    /// Ruling 97 — the person deleted the conversation behind this reference: its words are gone, what it taught stays.
+    var sourceDeleted: Bool?
+    /// G244 — an agent edited the source behind this reference (ruling 76); the server's `editedBy`.
+    var editedBy: CorrectedBy?
+
+    var isSourceDeleted: Bool { sourceDeleted == true }
+
+    /// The popover's correction note: the located span's when its words were changed, else the reference's own record.
+    var correctionNote: String? { (span?.correctedBy ?? editedBy)?.note }
+
+    /// Whether the popover says so: the reference's own word, or the located span's.
+    var isSourceRemoved: Bool { sourceRemoved == true || span?.sourceRemoved == true }
 }

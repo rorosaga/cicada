@@ -14,6 +14,19 @@
       "umbrella": "Amp"
     },
     {
+      "file": "antigravity.png",
+      "id": "antigravity",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/antigravity.svg",
+      "sha256": "9eb4388364266bdd63303e4b28c25d8afdf303a2552e5a0a7e3938d6868e68de",
+      "sourceTier": "official site",
+      "sourceUrl": "https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg",
+      "svgSha256": "d775965ea1f8060538c15f758a3e22487317211fcb6051333b5e023f35aa726f",
+      "umbrella": "Google Antigravity"
+    },
+    {
       "file": "arc.png",
       "id": "arc",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",
@@ -53,6 +66,19 @@
       "umbrella": "Chrome"
     },
     {
+      "file": "circleback.png",
+      "id": "circleback",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Circleback, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/circleback.png",
+      "sha256": "3b8e1c9d6b5ddfb5eb44cbd31b3fe9af978d93aeaaf7cf64c7e22012962f7342",
+      "sourceTier": "official site",
+      "sourceUrl": "https://circleback.ai/apple-touch-icon.png",
+      "svgSha256": "debf4cc62986840c43c255e165fc9486e86926a61cdc2395fde544af48ce83c4",
+      "umbrella": "Circleback"
+    },
+    {
       "file": "claude.png",
       "id": "claude",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",
@@ -64,6 +90,19 @@
       "sourceUrl": "https://claude.com/favicon.svg",
       "svgSha256": "b150888bc7257af83e3b85d3c2be4294f88986026f8168f6c12fc1fde6697350",
       "umbrella": "Anthropic / Claude"
+    },
+    {
+      "file": "clickup.png",
+      "id": "clickup",
+      "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
+      "origin": "set",
+      "restrictions": "Trademark of Mango Technologies, Inc. (ClickUp); nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/clickup.svg",
+      "sha256": "04080886c2bc4824f7aede803fc6acb8d5fd885de65b1b3c75549b18b03236d4",
+      "sourceTier": "svgl",
+      "sourceUrl": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/clickup.svg",
+      "svgSha256": "a8b08e70df4a7d7c949a423b4f3caa04671e209617c8b73bc24cff846ae2e017",
+      "umbrella": "ClickUp"
     },
     {
       "file": "comet.png",
@@ -185,6 +224,32 @@
       "umbrella": "Dia"
     },
     {
+      "file": "discord.png",
+      "id": "discord",
+      "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
+      "origin": "set",
+      "restrictions": "Trademark of Discord Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/discord.svg",
+      "sha256": "2873eb16eea0a901eaba8e1aa2a66bd183dc12d14d08a4355144764f1b288175",
+      "sourceTier": "svgl",
+      "sourceUrl": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/discord.svg",
+      "svgSha256": "6634cc2f915db66df7a5237cac0c1b98016289e86a2bb4b7bf6408ec2b95265c",
+      "umbrella": "Discord"
+    },
+    {
+      "file": "fireflies.png",
+      "id": "fireflies",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Fireflies.ai Corp.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/fireflies.png",
+      "sha256": "9dd466204d9628523c14b08edb6c6f3008c6503c6f63781928c76edce1993ab9",
+      "sourceTier": "official site",
+      "sourceUrl": "https://fireflies.ai/icon.png",
+      "svgSha256": "ae4bf3e2208a6e3eebf4b33e469f0eb8fdfb0393a4873cffeb70aa1b1f5bee9d",
+      "umbrella": "Fireflies.ai"
+    },
+    {
       "file": "firefox.png",
       "id": "firefox",
       "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
@@ -290,6 +355,45 @@
       "umbrella": "Google Calendar"
     },
     {
+      "file": "google-drive.png",
+      "id": "google-drive",
+      "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
+      "origin": "set",
+      "restrictions": "Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/google-drive.svg",
+      "sha256": "063d9239ee24bdd3ac3cd3a3a3b9bb19271cd0a1d624a33af09703937916f2b8",
+      "sourceTier": "svgl",
+      "sourceUrl": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/drive.svg",
+      "svgSha256": "2a0272583e3ea138ba5b809d9fa7d099b7b31e18221d5550c4e6f0d8866d4f84",
+      "umbrella": "Google Drive"
+    },
+    {
+      "file": "google-meet.png",
+      "id": "google-meet",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Google LLC; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/google-meet.svg",
+      "sha256": "ef9d4152ad2cd32941a081c5b05d1ffb673de417f3cca973961632c134f173e3",
+      "sourceTier": "official brand asset",
+      "sourceUrl": "https://www.gstatic.com/images/branding/productlogos/meet_2026/v2/web/192px.svg",
+      "svgSha256": "ae2e86aa009fd7e1952082bff7d4fa9eca8f45ff46d0298800d53c5d6bdcb3b4",
+      "umbrella": "Google Meet"
+    },
+    {
+      "file": "granola.png",
+      "id": "granola",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Granola, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/granola.png",
+      "sha256": "65dc0584d7cab12cf0f565acbb1aae534a3708588e16a480add15349388f2123",
+      "sourceTier": "official site",
+      "sourceUrl": "https://granola.ai/favicon/favicon.svg",
+      "svgSha256": "31a2b9c685db21978390ae7434789db1f6c9c3ffc33ef3fabc130edccd472365",
+      "umbrella": "Granola"
+    },
+    {
       "file": "grok.png",
       "id": "grok",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",
@@ -392,6 +496,19 @@
       "sourceUrl": "https://unpkg.com/@lobehub/icons-static-svg@1.97.0/icons/meta-color.svg",
       "svgSha256": "adf9f2c1a646ccd3a37ca8c2e7e5985d64630cd633f4b95fba393d1d44e0578c",
       "umbrella": "Meta (Llama)"
+    },
+    {
+      "file": "microsoft-teams.png",
+      "id": "microsoft-teams",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Microsoft Corporation; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/microsoft-teams.png",
+      "sha256": "8dbe84a0df10e68096a49ac7f345761a9185b26162ec1787151327703bf94174",
+      "sourceTier": "official app icon",
+      "sourceUrl": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/97/c7/03/97c703d6-59b9-6925-68b8-7ab7f361138d/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/1024x1024bb.png",
+      "svgSha256": "5596002b89961e6630d4d8948bb110d446baf4b737274a674eba1fd4cfc98ec8",
+      "umbrella": "Microsoft Teams"
     },
     {
       "file": "minimax.png",
@@ -562,6 +679,19 @@
       "umbrella": "OpenRouter"
     },
     {
+      "file": "otter.png",
+      "id": "otter",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Otter.ai, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/otter.png",
+      "sha256": "c3c1e1bd914136b91d541da523a65b0ae02bfe4602530356b5187f1139adacae",
+      "sourceTier": "official site",
+      "sourceUrl": "https://cdn.prod.website-files.com/618e9316785b3582a5178502/618e943a80919a98b5e9bf69_apple-icon.png",
+      "svgSha256": "c3c1e1bd914136b91d541da523a65b0ae02bfe4602530356b5187f1139adacae",
+      "umbrella": "Otter.ai"
+    },
+    {
       "file": "perplexity.png",
       "id": "perplexity",
       "licence": "Vendor’s own published asset; no licence beyond nominative use",
@@ -612,6 +742,19 @@
       "sourceUrl": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/raindrop.svg",
       "svgSha256": "ed922ed9b8373e2c9522edad857f73e0fdabdc4b0398e215855670f53545c481",
       "umbrella": "Raindrop.io"
+    },
+    {
+      "file": "read-ai.png",
+      "id": "read-ai",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Read AI, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/read-ai.png",
+      "sha256": "12f4e478c92b472b7d0afcb1b9dd02f305e4f27d3b23b8a95b07cc15b1898010",
+      "sourceTier": "official site",
+      "sourceUrl": "https://cdn.prod.website-files.com/614e5e239ea0f25fe5b6a797/615f71de842b191ea061fda6_ReadLogomark_256x256.png",
+      "svgSha256": "12f4e478c92b472b7d0afcb1b9dd02f305e4f27d3b23b8a95b07cc15b1898010",
+      "umbrella": "Read AI"
     },
     {
       "file": "readwise.png",
@@ -666,6 +809,19 @@
       "umbrella": "Google Scholar"
     },
     {
+      "file": "slack.png",
+      "id": "slack",
+      "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
+      "origin": "set",
+      "restrictions": "Trademark of Slack Technologies, LLC (Salesforce); nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/slack.svg",
+      "sha256": "98d1e584d7a8fa1233135fa7fcc2bad386da9641a5d87ba556a92a50a20bf4a9",
+      "sourceTier": "svgl",
+      "sourceUrl": "https://raw.githubusercontent.com/pheralb/svgl/f9b726cee1d1f3c697a18c880185e89d9a55bb70/static/library/slack.svg",
+      "svgSha256": "29734796b3a85f9d0e03150d53142fab0b7f994ae80c7e3e1efd0bef52c12f5d",
+      "umbrella": "Slack"
+    },
+    {
       "file": "spotify.png",
       "id": "spotify",
       "licence": "svgl catalogue (MIT for the catalogue code; each mark stays its owner’s trademark)",
@@ -711,10 +867,24 @@
       "origin": "set",
       "restrictions": "Trademark of Tailscale Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
       "setFile": "app/assets/logo-set/tailscale.svg",
-      "sha256": "2f5d38ca6b496e66ff7f09b86e18f12fdaefc24f03e776d1927884d9101b3bdf",
-      "sourceTier": "official site",
-      "sourceUrl": "https://tailscale.com/favicon.svg",
-      "svgSha256": "a5bad3bf6a94e50a9f7969283721f75a80da92a4086ded04e709830a2086c001",
+      "sha256": "6a1aba55dc07d6f335736f56fa79fa24ed9cd1bf017d70e8b66f23d1e6654a1f",
+      "sourceTier": "official brand assets (press kit)",
+      "sourceUrl": "https://cdn.sanity.io/files/w77i7m8x/production/a426ba5f63316745e108a18a6dbbfed6970752fd.zip?dl=",
+      "svgSha256": "f809040e6675344eafa6945ebcdbba83d1d9503ea12281c0db3f6c6952bada63",
+      "umbrella": "Tailscale"
+    },
+    {
+      "derivedFrom": "tailscale.png (this manifest) — the vendor's white mark: tailscale.svg with its one fill #1e1e1f → #FFFFFF",
+      "file": "tailscale-dark.png",
+      "id": "tailscale-dark",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "recut",
+      "restrictions": "Trademark of Tailscale Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/tailscale.svg",
+      "sha256": "b109276ff4bd83ad0fca932bacb7074f004a1e75a08986d359881cebe61c6729",
+      "sourceTier": "official brand assets (press kit)",
+      "sourceUrl": "https://cdn.sanity.io/files/w77i7m8x/production/a426ba5f63316745e108a18a6dbbfed6970752fd.zip?dl=",
+      "svgSha256": "f809040e6675344eafa6945ebcdbba83d1d9503ea12281c0db3f6c6952bada63",
       "umbrella": "Tailscale"
     },
     {
@@ -887,6 +1057,19 @@
       "sourceUrl": "https://raw.githubusercontent.com/zed-industries/zed/574df448ea9cb9c22df1a5e887a4c6755e7e09ce/assets/images/zed_logo.svg",
       "svgSha256": "c6f6b6b78dbab2d730cb56df7949a9720aa5b80bc2c01cfacdd3674f7f0c4a00",
       "umbrella": "Zed"
+    },
+    {
+      "file": "zoom.png",
+      "id": "zoom",
+      "licence": "Vendor’s own published asset; no licence beyond nominative use",
+      "origin": "set",
+      "restrictions": "Trademark of Zoom Video Communications, Inc.; nominative use only — identifies the product, never restyled, recoloured or combined. No affiliation claimed.",
+      "setFile": "app/assets/logo-set/zoom.png",
+      "sha256": "8d33012ac1570b3cdb2c3f34ae6e727506cd570f0ae40303c64e6cdcfbb17e98",
+      "sourceTier": "official app icon",
+      "sourceUrl": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/fc/d0/96/fcd09664-56c3-f856-4311-da9dcbae1fd2/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/1024x1024bb.png",
+      "svgSha256": "1ec83befbde92fb75f70f1d13cc31d2df52e803f83a530678303851bdc65188b",
+      "umbrella": "Zoom"
     }
   ],
   "size": 256,

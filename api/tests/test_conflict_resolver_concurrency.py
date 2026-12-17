@@ -1,6 +1,6 @@
 """Stage 3's model calls overlap across pages; what it decides and writes does not change.
 
-Stage 3 asks the engine once or twice per page a batch updates (the synthesis, then the contradiction check), and
+Stage 3 asks the engine once per page a batch updates (the write call; the contradiction check is gone, G98), and
 those calls used to run one after another. Each page's calls depend only on that page's change and the pages as
 read before the stage — never on another page's answer — so ``resolve_and_prune`` runs up to
 ``agent_max_concurrency`` pages at once and applies every result in the pages' order.
@@ -148,28 +148,6 @@ class _Engine:
         roll = _h(prompt, 12)
         if roll == 11:
             raise ValueError("synthetic unreadable answer")  # a non-engine failure: logged, the page goes on
-        if "checking, for each entity below" in prompt:
-            # Several pages in one call (`CONTRADICTION_BATCH`): each page's result is a function of its own block.
-            blocks = prompt.split("ENTITY ")[1:]
-            results = []
-            for number, block in enumerate(blocks, start=1):
-                own = _h(block, 12)
-                results.append({"entity": number, "has_unresolvable_contradiction": not own % 3,
-                                "contradiction": f"Two states, variant {own}." if not own % 3 else "",
-                                "question": f"Which state holds, variant {own}?" if not own % 3 else "",
-                                "options": [{"label": f"State {own}a", "description": "From the page."},
-                                            {"label": f"State {own}b", "description": "From the new conversation."}]
-                                if not own % 3 else []})
-            return json.dumps({"results": results})
-        if "checking whether two descriptions" in prompt:
-            if roll % 3:
-                return json.dumps({"has_unresolvable_contradiction": False, "contradiction": "", "question": "",
-                                   "options": []})
-            return json.dumps({"has_unresolvable_contradiction": True,
-                               "contradiction": f"Two states, variant {roll}.",
-                               "question": f"Which state holds, variant {roll}?",
-                               "options": [{"label": f"State {roll}a", "description": "From the page."},
-                                           {"label": f"State {roll}b", "description": "From the new conversation."}]})
         if "SECTION-AWARE ORIENTATION" in prompt:
             return json.dumps({"summary": f"A synthetic subject in its variant {roll} form.",
                                "restated": [0] if roll % 4 == 0 else [], "covered": []})
@@ -206,12 +184,11 @@ def test_overlapped_stage3_writes_exactly_what_the_serial_stage_writes(tmp_path,
     serial_changes, serial_files, serial_engine, serial_progress = _run_stage3_and_write(
         template, tmp_path / "serial", monkeypatch, synthesis=synthesis, concurrency=1, seed=1)
     assert serial_engine.peak == 1
-    # The synthetic batch must reach every branch: conflicts filed (one merged into the open item), rewrites
-    # applied, failed answers survived, and every page of the bank touched by Stage 5.
-    assert any(c["action"] == "conflict_nudge" for c in json.loads(serial_changes))
+    # The synthetic batch must reach every branch: rewrites applied, failed answers survived, and every page of the
+    # bank touched by Stage 5. No question is filed from the prose (G98).
+    assert not any(c["action"] == "conflict_nudge" for c in json.loads(serial_changes))
     assert any(c.get("synthesized_body") for c in json.loads(serial_changes))
     assert any(_h(p, 12) == 11 for p in serial_engine.prompts)
-    assert len([k for k in serial_files if k.startswith("inbox/")]) >= 3
     assert serial_files != _snapshot(template)
 
     for concurrency in (2, 3, 5, 10):
@@ -322,3 +299,49 @@ def test_a_cancel_starts_no_new_page_and_waits_out_the_ones_in_flight(tmp_path, 
     # Each page in flight at the cancel may still make its second call; no new page starts.
     assert len(engine.prompts) <= seen_at_cancel[0] + 3 < len(full.prompts)
     assert engine.inflight == 0
+
+
+def test_the_event_loop_keeps_running_while_a_pages_decision_is_being_made(tmp_path, monkeypatch):
+    """A page's decision calls no model and can be seconds of work (the article writer's inputs for a hub page parse
+    its whole record): it runs on a worker thread, so the loop answers meanwhile (G238). Measured 2026-11-26: 8.4 s
+    for one page of ~9,000 claims, on the loop, with the backend answering nothing."""
+    import threading
+    import time
+
+    bank = tmp_path / "bank"
+    _build_bank(bank)
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
+    monkeypatch.setattr(cr.litellm, "acompletion", _Engine(1))
+    main = threading.get_ident()
+    real = cr._page_job
+    ran_on: list[int] = []
+
+    def slow(*args, **kwargs):
+        ran_on.append(threading.get_ident())
+        time.sleep(0.05)                  # work that holds its thread
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cr, "_page_job", slow)
+
+    async def run():
+        ticks = 0
+        done = asyncio.Event()
+
+        async def heartbeat():
+            nonlocal ticks
+            while not done.is_set():
+                ticks += 1
+                await asyncio.sleep(0.005)
+
+        beat = asyncio.create_task(heartbeat())
+        try:
+            changes = await cr.resolve_and_prune(_batch(), _load_existing(bank), _settings(True, 2), now=NOW, tuning={})
+        finally:
+            done.set()
+            await beat
+        return changes, ticks
+
+    changes, ticks = asyncio.run(run())
+    assert ran_on and main not in ran_on, "every page's decision ran off the event loop's thread"
+    assert ticks >= 3 * len(ran_on), f"the loop ticked {ticks} times through {len(ran_on)} decisions of 50 ms each"
+    assert changes

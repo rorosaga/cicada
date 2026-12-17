@@ -13,6 +13,7 @@ from _relay import Config
 from api.services.sync_relay_crypto import (BUCKETS, MAX_PART_PLAIN, MAX_STREAM_BYTES, Endpoint, Home, Keys, MiB,
                                             Refused, b64d, b64e, bucket, build_frame, canonical, framed_size, pad,
                                             parse_frame, unpad)
+from api.tests._modes import has_mode
 
 
 class Clock:
@@ -207,6 +208,7 @@ def test_a_large_payload_is_split_into_consecutive_parts_and_a_gap_is_refused():
     assert framed_size(len(payload)) >= sum(len(f) for f in frames) - 4 * 400
 
 
+@pytest.mark.slow
 def test_a_bootstrap_over_80_mib_is_spooled_to_a_private_file_never_held_in_memory(tmp_path):
     """The owner's bootstrap is estimated near 90 MB; the device's cap matches the relay's 256 MiB stream bound."""
     import tracemalloc
@@ -225,7 +227,7 @@ def test_a_bootstrap_over_80_mib_is_spooled_to_a_private_file_never_held_in_memo
     tracemalloc.stop()
     assert got is not None and got.meta == {"seq": 7} and got.payload == b""
     assert Path(got.path).stat().st_size == 81 * MiB and filecmp.cmp(got.path, bundle, shallow=False)
-    assert Path(got.path).parent == tmp_path / "spool" and (Path(got.path).stat().st_mode & 0o777) == 0o600
+    assert Path(got.path).parent == tmp_path / "spool" and has_mode(Path(got.path), 0o600)
     assert peak < 16 * MiB, peak                                 # a few parts in flight, never the whole bundle
     # Without a spool directory a stream is refused, never assembled in memory.
     with pytest.raises(Refused) as exc:

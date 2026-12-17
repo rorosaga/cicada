@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G217 (ruling 36 D6) — the Sources page's one catalogue: groups by way in, three status words, Obsidian gone,
 /// Instagram present and honest, Contacts kept (ruling 33), chat exports pointing at their agent.
@@ -17,8 +18,9 @@ final class SourceCatalogTests: XCTestCase {
         XCTAssertEqual(sections, SourceShelf.allCases.map(SourceGridSection.shelf), "six kinds, never vendors")
     }
 
-    /// G95 (2026-11-03) — Meeting recorders: Hex once it is here (or has a folder), Wispr Flow moved in from This Mac, a
-    /// folder of transcripts always; a meeting folder's channel never counts for Folders, nor Hex's for the other.
+    /// G95 (2026-11-03) — Meeting recorders: the ones read through a sign-in always (2026-12-01), then Hex once it is
+    /// here (or has a folder), Wispr Flow's local reader moved in from This Mac, a folder of transcripts always; a meeting
+    /// folder's channel never counts for Folders, nor Hex's for the other.
     func testMeetingRecordersHoldHexWisprAndAFolderOfTranscripts() {
         let hex = FolderRegistration(id: "hex-meetings-1", label: "Hex Meetings", path: "/h", kind: "meetings",
                                      recorder: "hex")
@@ -26,12 +28,14 @@ final class SourceCatalogTests: XCTestCase {
         let notes = FolderRegistration(id: "notes-3", label: "Notes", path: "/n")
         XCTAssertEqual(hex.channelId, "meetings:hex-meetings-1")
         XCTAssertEqual(notes.channelId, "folder:notes-3")
+        let hosted = ["granola", "fireflies", "circleback", "wispr-notetaker", "read-ai", "otter"]
         let none = SourceCatalog.entries(browsers: [], wisprPresent: false, overview: [])
-        XCTAssertEqual(none.filter { $0.group == .meetings }.map(\.id), [SourceCatalog.meetingFoldersId])
+        XCTAssertEqual(none.filter { $0.group == .meetings }.map(\.id), hosted + [SourceCatalog.meetingFoldersId])
         let entries = SourceCatalog.entries(browsers: [], wisprPresent: true, hexPresent: false,
                                             meetingFolders: [hex, calls, notes], overview: [])
-        let meetings = entries.filter { $0.group == .meetings }
+        let meetings = entries.filter { $0.group == .meetings && !hosted.contains($0.id) }
         XCTAssertEqual(meetings.map(\.id), [SourceCatalog.hexId, SourceCatalog.wisprChannel, SourceCatalog.meetingFoldersId])
+        XCTAssertTrue(entries.filter { hosted.contains($0.id) }.allSatisfy { $0.category == .meetings && $0.shelf == .meetings })
         XCTAssertEqual(meetings[0].channels, ["meetings:hex-meetings-1"])
         XCTAssertEqual(meetings[2].channels, ["meetings:calls-2"])
         XCTAssertFalse(entries.contains { $0.id == SourceCatalog.wisprChannel && $0.group == .thisMac })
@@ -159,7 +163,8 @@ final class SourceCatalogTests: XCTestCase {
     /// Tester readiness (2026-10-26, `13-sources.png`): a fresh setup that accepted the pre-ticked saved-lists step with
     /// no agent connected read "Sources · 5 connected", X, YouTube, Instagram and LinkedIn each Connected. A list only
     /// an agent reads is Connected only while an agent on this Mac is connected; until then it is on, says what it
-    /// waits for, and the header does not count it.
+    /// waits for, and the Connected group does not hold it. The header counts what is ON (owner 2026-11-24, "0 connected"
+    /// beside a card that said "On · waits for your agent"), in its own word, so it claims no read.
     func testSavedListsWithNoAgentHereWaitAndAreNotCounted() {
         let entries = SourceCatalog.entries(browsers: [], wisprPresent: false, overview: [])
         let synced = [SourceChannel(id: "calendar-local", label: "Calendar", connected: true,
@@ -172,7 +177,8 @@ final class SourceCatalogTests: XCTestCase {
             XCTAssertNil(SourceCatalog.line(row(id, in: waiting)!, now: .now), "\(id): no sync line while waiting")
         }
         XCTAssertEqual(SourceCatalog.connectedCount(waiting), 1, "only the calendar is connected")
-        XCTAssertEqual(Copy.Catalog.eyebrow(SourceCatalog.connectedCount(waiting)), Copy.Catalog.eyebrow(1))
+        XCTAssertEqual(SourceCatalog.onCount(waiting), 5, "the calendar and the four lists the person turned on")
+        XCTAssertEqual(Copy.Catalog.eyebrow(SourceCatalog.onCount(waiting)), "5 on")
         // Every other row is untouched by the lists: nothing else waits.
         XCTAssertEqual(Set(waiting.filter { $0.status == .waitingForAgent }.map(\.id)), ["x", "youtube", "instagram",
                                                                                       "linkedin"])
@@ -180,6 +186,7 @@ final class SourceCatalogTests: XCTestCase {
                                            savedListsOn: lists, localAgent: true)
         // Lists turned on with an agent here but nothing read yet are on, not connected (sources-truth).
         XCTAssertEqual(SourceCatalog.connectedCount(connected), 1)
+        XCTAssertEqual(SourceCatalog.onCount(connected), 5, "on counts the same with an agent here and nothing read yet")
         XCTAssertEqual(SourceCatalogStatus.waitingForAgent.word, "On · waits for your agent")
         XCTAssertNotEqual(SourceCatalogStatus.waitingForAgent.tone, .on, "never painted as connected")
     }
@@ -441,5 +448,23 @@ extension SourceCatalogTests {
             XCTAssertEqual(status(id, read: []), .waitingForAgent, "\(id): on, never read — no date, not Connected")
             XCTAssertEqual(status(id, read: [id]), .connected, id)
         }
+    }
+
+    /// Ruling 96 (G255): the Claude app is one row under Conversations, Off until its reader is on here; what its
+    /// conversations brought in (the harness's overview row) shows on it and never on a second row.
+    func testTheClaudeAppIsOneConversationsRowThatReadsConnectedOnlyWhileItsReaderIsOn() {
+        let app = ChatWindowApps.reading[0]
+        let harness = SourceOverview(id: "harness:claude-desktop", label: "Claude Desktop", kind: .harness,
+                                     harness: "claude-desktop")
+        let entries = SourceCatalog.entries(browsers: [], wisprPresent: false, overview: [harness])
+        XCTAssertEqual(entries.filter { $0.id == app.channel }.map(\.group), [.conversations])
+        XCTAssertFalse(entries.contains { $0.overviewId == harness.id }, "the harness row folds into the app's")
+        let off = SourceCatalog.rows(entries: entries, channels: [], overview: [harness], readableSites: [])
+        XCTAssertEqual(row(app.channel, in: off)?.status, .off)
+        let on = SourceCatalog.rows(entries: entries, channels: [], overview: [harness], readableSites: [],
+                                    localReaders: [app.channel: true])
+        XCTAssertEqual(row(app.channel, in: on)?.status, .connected)
+        let entry = entries.first { $0.id == app.channel }!
+        XCTAssertEqual(SourceCatalog.overviewRow(for: entry, in: [harness])?.id, harness.id)
     }
 }

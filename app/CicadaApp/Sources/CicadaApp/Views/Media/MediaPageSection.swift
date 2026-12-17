@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // ROR-117 / G43, owner ruling 68 — an added recording, video or photo is a page in memory (`media_pages`). The page
 // leads with the file itself — the player or the photo, the same seam the viewer sheet uses (`MediaPlayerPane`,

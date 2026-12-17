@@ -1,14 +1,18 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// 2026-10-26 (owner) — saved lists asked once in onboarding, pre-ticked, the answer the consent; every "Import a file"
 /// source says where its file comes from; the Calendar row names the accounts it includes and how Google's joins.
 final class SourcesDefaultsCalendarTests: XCTestCase {
     // MARK: Saved lists step
 
-    func testEveryListIsPreTickedUnlessThePersonTurnedItOff() {
-        XCTAssertEqual(SavedListsStepModel.initialTicks(nil), Set(SavedListItem.allCases))
+    func testTheListsStartUntickedAndAnEarlierYesKeepsItsLists() {
+        XCTAssertEqual(SavedListsStepModel.initialTicks(nil), [], "owner 2026-12-03: nothing pre-ticked")
         var settings = ReadingSettingsResponse()
+        XCTAssertEqual(SavedListsStepModel.initialTicks(settings), [], "no yes yet: nothing ticked")
+        settings.agentEnabled = true
+        settings.ackCurrent = true
         settings.savedListsOff = ["instagram": true]
         settings.youtubeListsOff = YouTubeListSwitches(watchLater: false, history: true)
         XCTAssertEqual(SavedListsStepModel.initialTicks(settings),
@@ -48,7 +52,7 @@ final class SourcesDefaultsCalendarTests: XCTestCase {
         XCTAssertTrue(view.contains("consented: readingConsented)) { skip() }"),
                       "the foot's Skip goes through skip(), never advance()")
         let start = try XCTUnwrap(view.range(of: "private func skip() {"))
-        let body = String(view[start.upperBound...].prefix(400))
+        let body = String(view[start.upperBound...].prefix(700))
         let end = body.range(of: "\n    }")?.lowerBound ?? body.endIndex
         let skipBody = String(body[..<end])
         XCTAssertFalse(skipBody.contains("saveLists"), "Skip never sends the step's answer")

@@ -48,10 +48,10 @@ REFUSAL = ("Cicada has its demo memory open. It only holds made-up examples, so 
 AGENT_REFUSAL = ("Not saved: Cicada has its demo memory open, and the demo only holds made-up examples. "
                  "Tell the person to switch back to their own memory in Cicada, then save this again.")
 #: Telegram's chat reply (R-CS14).
-TELEGRAM_ACK = "Not saved — Cicada has its demo memory open. Switch back to your own memory and send it again."
+TELEGRAM_ACK = "Not saved: Cicada has its demo memory open. Switch back to your own memory and send it again."
 #: The Stop hook's 409 when no real bank can be chosen (R-CS12). The hook logs it.
 HOOK_REFUSAL = ("The demo memory is open and Cicada couldn't tell which of your own memories to save this "
-                "session into, so nothing was saved. Switch back to your memory in Cicada — the next reply "
+                "session into, so nothing was saved. Switch back to your memory in Cicada, and the next reply "
                 "saves the whole session.")
 
 _MANIFEST_TEXT = (

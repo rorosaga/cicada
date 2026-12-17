@@ -23,6 +23,7 @@ from api.services import bank_registry, demo_guard, sleep_cycle
 GATED = {
     ("POST", "/sources/save"): "/sources/save",
     ("POST", "/capture/isbn"): "/capture/isbn",                                  # G233: a scanned book
+    ("POST", "/capture/source-edit"): "/capture/source-edit",                    # G244: an agent's edit of a source file
     ("POST", "/sources/apple-books/sync"): "/sources/apple-books/sync",          # G39
     ("PUT", "/sources/apple-books/settings"): "/sources/apple-books/settings",
     ("POST", "/sources/apple-books/covers"): "/sources/apple-books/covers",      # ruling 61
@@ -34,10 +35,19 @@ GATED = {
     ("POST", "/sources/github/connect/poll"): "/sources/github/connect/poll",
     ("POST", "/sources/github/connect/installation"): "/sources/github/connect/installation",
     ("POST", "/sources/saved-why"): "/sources/saved-why",
+    ("POST", "/sources/saved/tiles"): "/sources/saved/tiles",   # G260 S1: a walled list's tiles
+    ("POST", "/sources/keep-as-page"): "/sources/keep-as-page",   # G246: a saved post kept as a page
+    ("POST", "/sources/site-save"): "/sources/site-save",         # G221: a save noticed inside a site
+    ("POST", "/sources/site-unsave"): "/sources/site-unsave",     # G221: taken off the list on the site
+    ("POST", "/sources/site-change"): "/sources/site-change",     # G221: a click the record decides the direction of
+    ("POST", "/sources/site-words"): "/sources/site-words",       # G221: a save on a page that names no post
     ("PUT", "/sources/saved-why"): "/sources/saved-why",          # G191 v3: the person's edit of one answer
+    ("POST", "/sources/save-folder-reason"): "/sources/save-folder-reason",   # G221: a folder's reason
+    ("PUT", "/sources/save-folder-reason"): "/sources/save-folder-reason",
     ("POST", "/sources/bookmarks/remove"): "/sources/bookmarks/remove",   # G191 v3: Remove on a bookmark's page
     ("POST", "/sources/upload"): "/sources/upload",
     ("POST", "/sources/rss"): "/sources/rss",
+    ("POST", "/sources/streams/check"): "/sources/streams/check",     # G245: a connector's sync, a list's check stamp
     ("POST", "/sources/sync-bookmarks"): "/sources/sync-bookmarks",
     # G191 live: the early look writes nothing, but asking why about a bookmark a demo bank will not capture is
     # pointless — gated like the sync it precedes.
@@ -55,11 +65,16 @@ GATED = {
     ("POST", "/sources/tab-groups/sync"): "/sources/tab-groups/sync",
     # G71 (2026-10-16): the YouTube videos watched in Chrome — day episodes.
     ("POST", "/sources/watch-history/sync"): "/sources/watch-history/sync",
+    # G32 (2026-12-09): what played in Spotify's Mac app — listening day episodes.
+    ("POST", "/sources/spotify/listening/sync"): "/sources/spotify/listening/sync",
     ("POST", "/sources/contacts-local/sync"): "/sources/contacts-local/sync",
     # G154: the Contacts page's faces, outside the bank, but a demo bank takes in no address book.
     ("PUT", "/sources/contacts-local/book"): "/sources/contacts-local/book",
     # G219: Apple Reminders — the ticked lists, episodes only.
     ("POST", "/sources/reminders-local/sync"): "/sources/reminders-local/sync",
+    # G155: Apple Mail — the headers pass (computes only) and the words pass; a demo bank reads no mailbox.
+    ("POST", "/sources/apple-mail/screen"): "/sources/apple-mail/screen",
+    ("POST", "/sources/apple-mail/sync"): "/sources/apple-mail/sync",
     # 2026-10-16: LinkedIn connections — the import writes person pages; the preview is pointless into a demo bank.
     ("POST", "/sources/linkedin-connections/preview"): "/sources/linkedin-connections/preview",
     ("POST", "/sources/linkedin-connections/import"): "/sources/linkedin-connections/import",
@@ -75,6 +90,12 @@ GATED = {
     ("PUT", "/sources/whatsapp/settings"): "/sources/whatsapp/settings",
     ("POST", "/sources/whatsapp/conversations"): "/sources/whatsapp/conversations",
     ("PUT", "/sources/telegram/settings"): "/sources/telegram/settings",
+    # G251 (2026-11-30): the chats Cicada follows on the person's yes — ticks and the follow state.
+    ("POST", "/sources/chat-follow/{key}/chat"): "/sources/chat-follow/whatsapp:zed/chat",
+    ("POST", "/sources/chat-follow/{key}/unmatched"): "/sources/chat-follow/whatsapp:zed/unmatched",
+    ("POST", "/sources/chat-follow/{key}/stop"): "/sources/chat-follow/whatsapp:zed/stop",
+    ("POST", "/sources/chat-follow/{key}/extend"): "/sources/chat-follow/whatsapp:zed/extend",
+    ("PUT", "/sources/chat-follow/allow-all"): "/sources/chat-follow/allow-all",
     ("POST", "/sources/telegram/qr"): "/sources/telegram/qr",
     ("POST", "/sources/telegram/connect"): "/sources/telegram/connect",
     ("POST", "/sources/telegram/code"): "/sources/telegram/code",
@@ -110,11 +131,19 @@ HANDLED_ELSEWHERE = {
     ("POST", "/capture/hook-context"):
         "reads only, from bank_registry.capture_bank — the real bank left last while the demo is open "
         "(test_hook_context_route.py)",
+    ("POST", "/capture/hook-embed"):
+        "reads and writes nothing: vectors from the search model this backend already holds (test_hook_server.py)",
     ("POST", "/intake/import"): "checks its TARGET bank in intake.resolve_target",
     ("POST", "/intake/sniff"): "stages nothing; a chat export's TARGET bank is checked in intake.resolve_target",
     ("PUT", "/sources/connectors/{connector_id}/credentials"):
         "stores the secret in ~/.cicada/secrets.env; only restamps the bank's sync_state.json, no content",
+    ("PUT", "/sources/connectors/{connector_id}/scope"):
+        "the person's choice of what a sign-in may read, in ~/.cicada/connectors; touches no bank (the sync it precedes is gated)",
     ("POST", "/sources/connectors/{connector_id}/authorize"): "returns a sign-in link, takes nothing in",
+    ("POST", "/sources/connectors/{connector_id}/finish"): "a phone's end of a sign-in, as the GET callback: the "
+                                                         "token goes to secrets.env, nothing into a bank",
+    ("POST", "/sources/connectors/{connector_id}/client"):
+        "G155: stores the downloaded Google client file in ~/.cicada/secrets.env; only restamps the bank's sync_state.json, no content",
     ("POST", "/sources/telegram/disconnect"):
         "ruling 47a: logs the Telegram session out and deletes its file outside every bank; takes nothing in",
     ("PUT", "/reading/settings"): "a machine-wide setting (~/.cicada/reading.json); writes no bank",
@@ -133,6 +162,9 @@ HANDLED_ELSEWHERE = {
        "G218 (2026-10-28): closes or reopens only claims whose evidence is a traces-day digest, which a demo bank "
        "never receives; trace_memory.remove/undo write nothing in a demo bank (test_trace_routes.py)"
        for path in ("remove-from-memory", "remove-from-memory/undo")},
+    ("PUT", "/sources/chat-window"):
+        "ruling 96: a machine-wide switch ($CICADA_HOME/chat_window_switch.json), never a bank; the window's turns "
+        "arrive on /capture/turn, which refuses a demo bank (test_window_capture.py)",
     ("PUT", "/agent-methods"):
         "a machine-wide choice (~/.cicada/agent_methods.json); the skill page beside it is guarded by "
         "demo_guard inside skill_pages.ensure and reports `demo` without writing (test_agent_methods_rest.py)",

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G218 — the one way Cicada asks for a macOS privacy permission it cannot ask for in a dialog: ONE floating banner
 // (owner 2026-11-03: "the banner with instructions has the logo itself and maybe bounces a bit at the start") holding the
@@ -303,7 +304,7 @@ final class PermissionDragHelper {
         panel.setContentSize(host.fittingSize)
         self.panel = panel
         placeBanner()
-        panel.orderFrontRegardless()
+        AppScreen.orderFront(panel)
     }
 
     /// Open: the exact list in System Settings, and the banner over it.

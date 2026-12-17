@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings → Privacy & data (owner, 2026-10-14): *What Cicada can look through*. One place for the folders Cicada
 /// keeps (G133, moved from Integrations → Notes & files) and for how well search understands what it finds (moved from

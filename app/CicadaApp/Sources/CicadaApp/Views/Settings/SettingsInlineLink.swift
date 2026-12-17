@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// A pointer to another Settings section. Inside the panel it navigates in
 /// place; outside it (an onboarding embed) it is `SettingsSectionLink`, the one

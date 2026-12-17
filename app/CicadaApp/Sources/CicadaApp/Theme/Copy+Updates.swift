@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G182 phase 5 — the in-app updater's words (DR-59: sentence case, plain verbs, no "!"). Provider-neutral: the
 /// update server is "the update server", never a company's name. Its own file for the reason `Copy+Lists.swift` gives.
@@ -24,7 +25,7 @@ extension Copy {
 
         // The one status line, by state.
         static let checking = "Checking for updates…"
-        static func upToDate(checked ago: String) -> String { "Cicada is up to date — checked \(ago)." }
+        static func upToDate(checked ago: String) -> String { "Cicada is up to date, checked \(ago)." }
         static func available(_ version: String) -> String { "Version \(version) is available." }
         static func downloading(_ version: String, percent: Int) -> String {
             "Downloading version \(version)… \(percent)%"
@@ -97,6 +98,8 @@ extension Copy {
             "the download is version \(found ?? "unknown"), not \(expected)"
         }
         static let reasonCodesign = "macOS couldn't verify the new copy's signature"
+        static let reasonSignerUnreadable = "this copy of Cicada couldn't read its own signature"
+        static let reasonWrongTeam = "the download isn't signed by Cicada's developer"
         static let reasonStage = "the new copy couldn't be put beside the old one"
         static func reasonHelper(_ why: String) -> String { "the installer couldn't start (\(phrase(why)))" }
 

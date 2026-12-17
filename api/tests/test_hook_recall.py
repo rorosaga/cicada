@@ -4,6 +4,8 @@ re-rank (R-H4). Synthetic bank only (alpha-project, bob-example, example.com);
 no real bank, no ~/.cicada, no model, no network."""
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import pytest
 
@@ -116,6 +118,20 @@ def test_the_floor_injects_only_what_the_message_names(bank, prompt, expected):
     assert (result.text is None) == (not expected)
 
 
+def test_a_prompt_the_harness_wrote_gets_no_note(bank):
+    """Claude Code runs the prompt hook when a background task reports back; the report's words are not a message."""
+    report = ("[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\n\n"
+              "<task-notification>\n<task-id>a1</task-id>\n<result>The alpha project status is green.</result>\n"
+              "</task-notification>")
+    for prompt in (report, report.split("\n\n", 1)[1], '<task-notification kind="x">alpha project</task-notification>'):
+        result = hook_recall.prompt_context(bank, prompt)
+        assert result.text is None and not result.injected and result.reason == "not_typed"
+    assert not hook_recall.typed(report) and "not_typed" in hook_recall.REASONS
+    # Typed words that only mention the tag far into a paste are still a message.
+    typed = "alpha project status? " + "x" * hook_recall.NOT_TYPED_HEAD_CHARS + " <task-notification>"
+    assert hook_recall.typed(typed) and list(hook_recall.prompt_context(bank, typed).injected) == ["alpha-project"]
+
+
 def test_a_miss_says_why_in_an_enum(bank):
     assert hook_recall.prompt_context(bank, "ok").reason == "no_terms"
     assert hook_recall.prompt_context(bank, "fix the failing test").reason == "no_match"
@@ -149,6 +165,43 @@ def test_an_open_question_rides_the_note_only_when_the_message_is_about_it(bank)
     assert 'cicada_check_nudges(mode="list", entity_ids=["alpha-project"])' in text
     assert result.inbox_id == "inbox-001" and result.tokens <= hook_recall.MAX_TOKENS
 
+
+def test_the_next_note_carries_the_question_as_a_person_would_ask_it(bank):
+    """Ruling 86 (b): the first note carries the plain line and builds the card off the request path; once it is
+    built, the note hands the question as a person would ask it, when it came up, and how to record the answer."""
+    from api.services import nudge_card
+
+    prompt = "Is the Alpha Project beta still shipping in October?"
+    first = hook_recall.prompt_context(bank, prompt)
+    assert first.inbox_id == "inbox-001"
+    nudge_card._WORKER.submit(lambda: None).result(timeout=30)        # the one worker has finished the card
+    card = nudge_card.cached_note(bank, "inbox-001")
+    assert card is not None and "Ask it like:" in card
+    again = hook_recall.prompt_context(bank, prompt)
+    assert "Ask it like:" in again.text and "`inbox-001`" in again.text and "don't ask" in again.text
+    assert again.tokens <= hook_recall.MAX_TOKENS
+
+
+
+def test_near_the_deadline_the_note_goes_out_without_its_question(bank):
+    """The question's pointer is looked for only with :data:`hook_recall.QUESTION_RESERVE_S` left: by meaning it scores
+    every inbox item, and the pages' note is what the budget is for."""
+    prompt = "Is the Alpha Project beta still shipping in October?"
+    late = hook_recall.prompt_context(bank, prompt, deadline=hook_recall.QUESTION_RESERVE_S - 0.01, clock=lambda: 0.0)
+    assert "alpha-project" in late.injected and late.inbox_id is None and "inbox-001" not in late.text
+    on_time = hook_recall.prompt_context(bank, prompt, deadline=10.0, clock=lambda: 0.0)
+    assert on_time.inbox_id == "inbox-001"
+
+
+def test_the_unread_leg_gives_up_at_its_time(monkeypatch, tmp_path):
+    """Past ``until`` the leg answers nothing at once, before a word query or a parse: a long message asked one query
+    per word and a parse per conversation, ~330 ms on the owner-sized bank."""
+    from api.services import ask_sources, search_index
+
+    asked: list = []
+    monkeypatch.setattr(search_index, "ensure_fresh", lambda *a, **k: asked.append("fresh") or "ready")
+    assert ask_sources.rare_word_turns(tmp_path, "alpha beta gamma delta", 3, until=1.0, clock=lambda: 5.0) == []
+    assert asked == []
 
 def test_a_deferred_question_is_never_pointed_at(bank):
     result = hook_recall.prompt_context(bank, "can you ask bob about it")
@@ -258,7 +311,7 @@ def test_the_session_primer_fits_both_harness_caps(bank):
         result = hook_recall.session_primer(bank, harness)
         assert result.reason == "primer" and result.injected == ()
         assert result.text.startswith(recall_text.PRIMER_HEADER)
-        assert "# Cicada — personal memory for this person" in result.text
+        assert "# Cicada: personal memory for this person" in result.text
         assert len(result.text) <= 9_500, "Claude Code caps a hook string at 10,000 chars; Codex at 2,500 tokens"
     assert recall_text.is_injection(hook_recall.session_primer(bank, "codex").text)
 
@@ -374,3 +427,74 @@ def test_pages_that_can_never_be_named_are_cut_before_the_limit(tmp_path):
         refs = {d.ref for d in reader.docs([d for d, _ in rows]).values()}
     assert refs == {"bob-example"}, "archived pages filtered in SQL, before the LIMIT"
     assert hook_recall.prompt_context(memory, f"Ask Bobby about {words}").injected == ("bob-example",)
+
+
+def test_a_question_rides_a_sessions_notes_once_and_three_at_most():
+    """Ruling 86 (f): never nag. A question carried by a note stays out of that session's notes for a while, and a
+    session gets at most three."""
+    asked = hook_recall.AskedQuestions()
+    assert asked.state("s1", now=0.0) == (frozenset(), True)
+    asked.remember("s1", "inbox-001", now=0.0)
+    assert asked.state("s1", now=10.0) == (frozenset({"inbox-001"}), True)
+    assert asked.state("s2", now=10.0) == (frozenset(), True)                     # another session is not this one
+    asked.remember("s1", "inbox-002", now=20.0)
+    asked.remember("s1", "inbox-003", now=30.0)
+    assert asked.state("s1", now=40.0)[1] is False                                 # its share is used
+    assert asked.state("s1", now=hook_recall.ASKED_TTL_S + 40.0) == (frozenset(), True)
+    asked.remember(None, "inbox-009")
+    assert asked.state(None) == (frozenset(), True)
+
+
+def test_a_named_page_is_parsed_once_until_it_changes(bank, monkeypatch):
+    """The pages a message names come back message after message; a big page's parse took ~140 ms of the note."""
+    from api.services import markdown_parser
+
+    parses: list = []
+    real = markdown_parser.parse
+    monkeypatch.setattr(markdown_parser, "parse", lambda p, *a, **k: parses.append(p) or real(p, *a, **k))
+    first = hook_recall._live_claim_rows(bank, "alpha-project")
+    assert hook_recall._live_claim_rows(bank, "alpha-project") == first and len(parses) == 1
+    page = bank / "entities" / "alpha-project.md"
+    page.write_text(page.read_text() + "\n")
+    hook_recall._live_claim_rows(bank, "alpha-project")
+    assert len(parses) == 2, "a changed page is read again"
+
+
+def test_an_unread_conversation_is_parsed_once_until_it_changes(tmp_path, monkeypatch):
+    """A transcript's frontmatter is most of a parse (2-20 ms, up to 12 per message); one waiting for Sleep rarely
+    changes, so the long-lived recall process parses it once."""
+    from api.services import ask_sources, evidence
+
+    (tmp_path / "episodes").mkdir()
+    ep = tmp_path / "episodes" / "ep_2026-12-01_001.md"
+    ep.write_text("---\nid: ep_2026-12-01_001\n---\nuser: the gamma launch slipped a week\n\nassistant: noted\n")
+    reads: list = []
+    real = evidence.source_document
+    monkeypatch.setattr(evidence, "source_document", lambda *a, **k: reads.append(a) or real(*a, **k))
+    first = ask_sources._unread_doc(tmp_path, "ep_2026-12-01_001")
+    assert first is not None and [first[1][t.content_start:t.end] for t in first[2]] == ["the gamma launch slipped a week"]
+    assert ask_sources._unread_doc(tmp_path, "ep_2026-12-01_001") is first and len(reads) == 1
+    ep.write_text(ep.read_text() + "\nuser: and the delta one too\n")
+    assert len(ask_sources._unread_doc(tmp_path, "ep_2026-12-01_001")[2]) == 2 and len(reads) == 2
+
+
+def test_the_note_aims_before_the_route_stops_waiting(monkeypatch, tmp_path):
+    """A note done at 301 ms is a timeout: its deadline is the route's wait less the hand-back from its thread."""
+    import asyncio
+
+    from api.routers import capture
+
+    seen: dict = {}
+
+    def respond(root, **kw):
+        seen["left"] = kw["deadline"] - time.monotonic()
+        return hook_recall.Injection.none("no_match"), None
+
+    monkeypatch.setattr(hook_recall, "respond", respond)
+    req = capture.HookContextRequest(event="user_prompt_submit", harness="claude-code", session_id="s1", prompt="hi")
+    asyncio.run(capture.hook_context_answer(req, tmp_path))
+    # The upper bound carries a float epsilon: on Windows time.monotonic() ticks every ~15 ms, so no time may have
+    # passed between the deadline and this read, and the sum's rounding then lands a few 1e-13 s above the aim.
+    # A real regression (aiming at the whole budget, no hand-back) is 15 ms over, far past 1 ms.
+    assert hook_recall.PROMPT_BUDGET_S - hook_recall.HANDOFF_S - 0.05 < seen["left"] <= (
+        hook_recall.PROMPT_BUDGET_S - hook_recall.HANDOFF_S + 0.001)

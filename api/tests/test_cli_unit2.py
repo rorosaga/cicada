@@ -340,6 +340,7 @@ def test_save_with_an_unverified_backend_saves_and_warns(tmp_path):
     assert out["ok"] is True and "root_unverified" in out["warnings"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a mode bit cannot make a folder read-only on Windows")
 def test_save_into_a_read_only_episodes_folder_is_sandbox_denied(tmp_path):
     memory = _bank(tmp_path, git=False)
     episodes = memory / "episodes"

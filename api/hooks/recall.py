@@ -39,12 +39,21 @@ latency. It NEVER holds the prompt, a page id or a response body (FastAPI's
 422 echoes its input). An error line names the exception class only, because
 a message can carry the input (R-H10).
 
+Antigravity (``--harness antigravity``, registered by the Antigravity plugin Cicada builds): its hooks send camelCase
+and have no prompt event. ``SessionStart`` is the session start; ``PreInvocation`` fires before every model call, so
+only its first in a turn (``invocationNum`` 0) is read as the person's prompt, taken from ``lastUserInput``. Antigravity
+reads a hook's stdout as JSON and takes a note as an injected system message
+(``{"injectSteps": [{"systemMessage": {"systemMessage": …}}]}``), which its log keeps as a step of its own — so the
+capture never reads Cicada's note back as the person's words. With nothing to say this script prints ``{}``. Verified
+against agy 1.5.18 (2026-11-30).
+
 Stdlib only, run by path: a hook has no cwd guarantee and no venv on its
 ``sys.path``, so nothing here imports ``api.*`` (G105 R14).
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -55,6 +64,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import hook_os  # noqa: F401 — stdlib sibling: on Windows, UTF-8 and LF before anything is read or printed (G187)
 from workspace_identity import observe_if_needed, remember  # stdlib sibling, run by path
 
 TIMEOUT_S = 0.9
@@ -62,6 +72,27 @@ LOG_MAX_BYTES = 1024 * 1024
 HEAD_CHARS = 6000
 TAIL_CHARS = 2000
 EVENTS = {"SessionStart": "session_start", "UserPromptSubmit": "user_prompt_submit"}
+
+
+def antigravity_payload(payload: dict) -> dict:
+    """An Antigravity hook payload as the fields this script reads. A ``PreInvocation`` after the turn's first model
+    call is no event (``hook_event_name`` left empty): the agent working, not the person asking."""
+    event = payload.get("hookEventName")
+    if event == "PreInvocation":
+        event = "UserPromptSubmit" if payload.get("invocationNum") in (0, None) else ""
+    return {"session_id": payload.get("conversationId"), "hook_event_name": event, "cwd": payload.get("cwd"),
+            "model": payload.get("modelName"), "prompt": payload.get("lastUserInput")}
+
+
+def antigravity_output(context: str | None, shown: str | None) -> dict:
+    """The note as Antigravity takes it: a system message the agent reads; the line the person sees, when there is
+    one, as the message's ``user_markdown`` (Antigravity shows it in place of the note)."""
+    if not (isinstance(context, str) and context.strip()):
+        return {}
+    message: dict = {"systemMessage": context}
+    if isinstance(shown, str) and shown.strip():
+        message["metadata"] = {"user_markdown": shown}
+    return {"injectSteps": [{"systemMessage": message}]}
 _REASON_RE = re.compile(r"[a-z_]{1,32}")
 
 
@@ -78,6 +109,52 @@ def _default_post(url: str, body: bytes, token: str, timeout: float) -> tuple[in
     except urllib.error.HTTPError as exc:
         # A 4xx body can echo the prompt back (FastAPI's 422): never read it.
         return exc.code, ""
+
+
+SOCKET_PATH = ("sockets", "hook-recall.sock")   # `hook_worker.socket_path`, restated: this script imports nothing
+
+
+def _unix_post(sock: Path, body: bytes, token: str, timeout: float) -> tuple[int, str]:
+    """``POST /capture/hook-context`` to the backend's recall process over its unix socket (``api.hook_server``).
+    Raises ``OSError`` when nobody answers there, so the caller can ask the backend itself."""
+    import http.client
+    import socket
+
+    class _Conn(http.client.HTTPConnection):
+        def connect(self) -> None:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(timeout)
+            try:
+                s.connect(str(sock))
+            except OSError:
+                s.close()
+                raise
+            self.sock = s
+
+    conn = _Conn("localhost", timeout=timeout)
+    try:
+        conn.request("POST", "/capture/hook-context", body=body,
+                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+        resp = conn.getresponse()
+        # A 4xx body can echo the prompt back (FastAPI's 422): never read it.
+        return resp.status, resp.read().decode("utf-8", "replace") if resp.status == 200 else ""
+    finally:
+        conn.close()
+
+
+def _local_post(sock: Path):
+    """The post for a hook on the backend's own machine: its recall process first (its own interpreter, so the
+    backend's other work never eats the budget), then the backend's route with what is left of :data:`TIMEOUT_S` when
+    the socket is not there or refuses. A recall process that answered, even slowly, is never asked twice."""
+    def post(url: str, body: bytes, token: str, timeout: float) -> tuple[int, str]:
+        started = time.monotonic()
+        if sock.exists():
+            try:
+                return _unix_post(sock, body, token, timeout)
+            except (ConnectionRefusedError, FileNotFoundError):
+                pass   # a socket left by a process that is gone: the backend answers
+        return _default_post(url, body, token, max(0.05, timeout - (time.monotonic() - started)))
+    return post
 
 
 def _log(path: Path, message: str) -> None:
@@ -112,8 +189,57 @@ def _client(environ) -> bool:
     return remote_client.is_client(environ)
 
 
+def agent_browser_line(environ, harness: str) -> str | None:
+    """ROR-162: when the browser kept for agents is set up on this machine and the person's switch is on, point this
+    session at it and say so in one line. Claude Code gets ``BU_CDP_URL``/``BU_NAME`` through its own ``CLAUDE_ENV_FILE``
+    (exports run before each shell command of the session: browser-harness attaches there with no word from the agent);
+    another harness gets the line with the variables to set. ``None`` when it is not set up, turned off, or the session
+    already names a browser of its own (``BU_CDP_URL`` / ``BU_CDP_WS``). Never starts the browser; reads no page."""
+    import agent_browser  # stdlib sibling: the one folder, port and switch
+
+    if environ.get("BU_CDP_URL") or environ.get("BU_CDP_WS"):
+        return None
+    if not agent_browser.set_up(environ) or not agent_browser.for_agents(environ):
+        return None
+    pairs = agent_browser.harness_env()
+    exported = False
+    env_file = str(environ.get("CLAUDE_ENV_FILE") or "")
+    if harness == "claude-code" and env_file:
+        try:
+            try:
+                held = Path(env_file).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                held = ""
+            lines = [f"export {k}={v}" for k, v in pairs.items()]
+            missing = [ln for ln in lines if ln not in held.splitlines()]
+            if missing:
+                with open(env_file, "a", encoding="utf-8") as fh:
+                    fh.write(("" if not held or held.endswith("\n") else "\n") + "\n".join(missing) + "\n")
+            exported = True
+        except OSError:
+            exported = False
+    release = agent_browser.home(environ) / "bin" / "cicada-agent-browser"
+    start = str(release) if release.is_file() else f'"{sys.executable}" "{Path(__file__).with_name("agent_browser.py")}"'
+    where = agent_browser.address()
+    if exported:
+        how = "browser-harness already attaches to it in this session"
+    else:
+        how = "point browser-harness at it with " + " ".join(f"{k}={v}" for k, v in pairs.items())
+    return (f"Browser: a Chrome kept for agents runs at {where} and never asks the person to allow debugging; {how}. "
+            f"The person signs in there only to the sites agents may read. If it does not answer, start it: {start}")
+
+
 def _off(environ, key: str) -> bool:
     return str(environ.get(key, "")).strip().lower() == "off"
+
+
+def _emit(stdout, hook_event: str, line: str | None, harness: str = "") -> None:
+    """Print the browser line alone, when the backend could not be asked, in the harness's own shape."""
+    if line:
+        out = antigravity_output(line, None) if harness == "antigravity" else \
+            {"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": line}}
+        stdout.write(json.dumps(out))
+        stdout.flush()
 
 
 def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_path=None, token_path=None) -> int:
@@ -136,6 +262,10 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         except IndexError:
             pass
     tag = f"{harness} ?"
+    browser_line, hook_event, printed = None, "", False
+    if harness == "antigravity":
+        # Antigravity parses a hook's stdout as JSON: something is always printed, ``{}`` when there is no note.
+        real_stdout, stdout = stdout, io.StringIO()
     try:
         if _off(environ, "CICADA_RECALL"):
             _log(log_path, f"{tag} skipped: CICADA_RECALL=off")
@@ -148,6 +278,8 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         if not isinstance(payload, dict):
             _log(log_path, f"{tag} skipped: stdin is not an object")
             return 0
+        if harness == "antigravity":
+            payload = antigravity_payload(payload)
         session_id = str(payload.get("session_id") or "")
         tag = f"{harness} {session_id[:8] or '?'}"
         hook_event = str(payload.get("hook_event_name") or "")
@@ -158,6 +290,11 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         if event == "user_prompt_submit" and payload.get("agent_id"):
             _log(log_path, f"{tag} {event} skipped: a sub-agent's prompt")
             return 0
+        if event == "session_start":
+            try:
+                browser_line = agent_browser_line(environ, harness)
+            except Exception as exc:  # noqa: BLE001 - the browser line never costs the note
+                _log(log_path, f"{tag} agent browser: {type(exc).__name__}")
         if _client(environ):
             # G181 phase 2: the backend is on another machine (CICADA_API_BASE), reached with this device's token.
             import hook_client as remote_client
@@ -165,6 +302,7 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
             base, token, problem = remote_client.target(environ)
             if problem:
                 _log(log_path, f"{tag} {event} skipped: {problem}")
+                _emit(stdout, hook_event, browser_line, harness)
                 return 0
             url = f"{base}/capture/hook-context"
         else:
@@ -176,8 +314,11 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
                     token = ""
             port = str(environ.get("CICADA_PORT") or "8000")
             url = f"http://127.0.0.1:{port}/capture/hook-context"
+            if post is _default_post:
+                post = _local_post(home.joinpath(*SOCKET_PATH))
         if not token:
             _log(log_path, f"{tag} {event} skipped: no api_token at {token_path.name}")
+            _emit(stdout, hook_event, browser_line, harness)
             return 0
         prompt = payload.get("prompt")
         body = {
@@ -213,7 +354,12 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
                 shown = parsed.get("shown")
             except (ValueError, AttributeError, TypeError):
                 reason = "unparseable"
-        if isinstance(context, str) and context.strip():
+        if browser_line:
+            context = f"{context.rstrip()}\n\n{browser_line}" if isinstance(context, str) and context.strip() else browser_line
+        if harness == "antigravity":
+            stdout.write(json.dumps(antigravity_output(context, shown)))
+            printed = True
+        elif isinstance(context, str) and context.strip():
             output = {"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": context}}
             if harness == "claude-code" and isinstance(shown, str) and shown.strip():
                 # The line the person sees; the note itself stays between Cicada and the agent. Claude Code's common
@@ -221,9 +367,22 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
                 output["systemMessage"] = shown
             stdout.write(json.dumps(output))
             stdout.flush()
+            printed = True
         _log(log_path, f"{tag} {event} http {status} {reason} pages={pages} {ms}ms")
     except Exception as exc:  # noqa: BLE001 - the harness must never see a failure
         _log(log_path, f"{tag} error: {type(exc).__name__}")
+        if not printed:   # the backend did not answer: the browser line still reaches the session
+            try:
+                _emit(stdout, hook_event, browser_line, harness)
+            except Exception:  # noqa: BLE001
+                pass
+    finally:
+        if harness == "antigravity":
+            try:
+                real_stdout.write(stdout.getvalue() or "{}")
+                real_stdout.flush()
+            except (OSError, ValueError):
+                pass
     return 0
 
 

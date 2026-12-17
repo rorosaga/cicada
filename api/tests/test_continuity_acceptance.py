@@ -22,6 +22,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _stdio_server import stdio_server
+from api.tests import _clock
 from api import config, main
 from api.services import continuity, continuity_sessions, handshake, hook_recall, markdown_parser, recall_text
 from api.services import transcript_capture as tc
@@ -31,7 +32,9 @@ CWD = "/home/example/alpha-project"
 URL = "/capture/hook-context"
 A, B, C = ("aaaaaaaa-2222-4333-8444-555555555555", "bbbbbbbb-2222-4333-8444-555555555555",
            "cccccccc-2222-4333-8444-555555555555")
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+NOW = _clock.PINNED_NOW.replace(microsecond=0)
 
 
 def _ts(minutes_ago: float) -> str:
@@ -156,6 +159,7 @@ def test_acceptance_1_a_later_prompt_with_no_captured_reply_is_disclosed(env):
     assert "has no captured reply" in out
 
 
+@pytest.mark.usefixtures("old_capture_caps")   # ruling 100: the mechanism at its original sizes
 def test_acceptance_1_over_the_cap_keeps_the_latest_turns_under_b2(env):
     """Gate B2 (ruling 2026-10-07), at the real cap: a 120-turn session whose
     decision, rejection, failing test and next action sit in its last turns,

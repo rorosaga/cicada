@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// R-PP21 — Log progress: one line above the story (the mock). ⏎ saves it as done, ⌘⏎ as still going. The day comes
 /// from the words, decided by the server (`when.py`, the one date grammar); the date chip picks it when the words don't
@@ -44,10 +45,8 @@ struct ProjectLogField: View {
                         return .handled
                     }
                 dateChip
-                if isEmpty {
-                    KeyHint("L")
-                } else {
-                    NeutralButton(title: Copy.Projects.logButton, size: .compact, keyHint: "⏎",
+                if !isEmpty {
+                    NeutralButton(title: Copy.Projects.logButton, size: .compact,
                                   isDisabled: blocked || saving, help: Copy.Projects.logHint,
                                   disabledHelp: Copy.Projects.sleepRunningHelp) { submit("done") }
                 }

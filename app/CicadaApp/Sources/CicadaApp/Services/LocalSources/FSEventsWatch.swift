@@ -8,6 +8,12 @@ import Foundation
 /// for a folder of notes or an app that writes a SQLite WAL (a WAL append
 /// changes no directory entry at all). FSEvents with file events covers both.
 /// Events are delivered on the main queue; the handler is expected to debounce.
+///
+/// sync_watch (9 Dec, #1318): every callback reaches the handler, the rescan flags included (`FSEventsRescan`:
+/// MustScanSubDirs, a dropped batch, the root moved, history done), and each watcher's handler is already a full
+/// catch-up (a folder walk against its manifest, a read past cursors), so a rescan needs no path of its own here.
+/// What a stream cannot do is report events fseventsd never delivers: `CatchUpPulse` (a 5 min beat and wake) covers
+/// that, in each watcher.
 final class FSEventsWatch {
     private var stream: FSEventStreamRef?
     private let handler: @MainActor () -> Void

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G149 — what one agent's "Remembers automatically" row says and does, as
 /// pure functions over `GET /agents/wiring`'s `autorecall` fields, so the view

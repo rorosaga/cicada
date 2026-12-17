@@ -43,11 +43,12 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from api.services import agent_name
 from api.services import name_guard, pair_evidence, person_leads
 
 #: Chats and the person's address book: a name said here (outside a link) is someone from their life.
 CHAT_SOURCES = frozenset({
-    "imessage", "messages", "whatsapp", "telegram-chats", "email", "gmail", "contacts", "linkedin",
+    "imessage", "messages", "whatsapp", "telegram-chats", "email", "gmail", "apple-mail", "contacts", "linkedin",
     "linkedin-connections", "profile-read",
 })
 #: The one platform word a handle's query may carry: the site the record links its account on.
@@ -373,13 +374,13 @@ def settle(memory_path: Path, item_id: str, *, ref: str, quote: str, checker: st
         shape = _shape(parsed_item.frontmatter, facts)
         if parsed_item.frontmatter.get(web_settle.UNDONE_KEY) == "undone" or not enabled() or not shape.public or (
                 shape.handle_id, shape.named_id) != (tested.handle_id, tested.named_id):
-            raise web_settle.NotSettleable("That question is not about a public handle a lookup may answer; it stays "
+            raise web_settle.NotSettleable("That question is not about a public handle a web check may answer; it stays "
                                            "for the person.")
         pair = tested
     else:
         if web_settle.classify(memory_path, parsed_item.frontmatter, parsed_item.body, facts,
                                agent=agent) != ("public", REASON):
-            raise web_settle.NotSettleable("That question is not about a public handle a lookup may answer; it stays "
+            raise web_settle.NotSettleable("That question is not about a public handle a web check may answer; it stays "
                                            "for the person.")
         pair = test(memory_path, parsed_item.frontmatter, facts, agent=agent)
     ref, host = web_settle.check_ref(ref, "public")
@@ -408,7 +409,7 @@ def settle(memory_path: Path, item_id: str, *, ref: str, quote: str, checker: st
         name=f"{pair.handle} and {pair.name}", entity_type="person", has_page=True, predicate=predicate, options=[],
         category=[])
     episode_id = web_settle._write_episode(memory_path, c=c, ref=ref, host=host, quote=quote,
-                                           checker_label=checker if checker and checker != "agent" else "an agent",
+                                           checker_label=agent_name.name(checker),
                                            checker_kind=checker_kind, origin=origin,
                                            session_frontmatter=session_frontmatter)
     answer = f"{pair.name} goes by “{pair.handle}” online"

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Looks on the page of the thing they show (owner rulings 2026-10-20: "the Looks page might be better not to have;
 /// this should be ingrained in the markdown of a specific thing"). The page's markdown carries the `## Looks` section
@@ -368,6 +369,7 @@ struct LooksGallery: View {
     var onImage: (NSImage) -> Void = { _ in }
     var onRetry: () -> Void = {}
     @State private var dropTargeted = false
+    @Environment(IntakeRouter.self) private var intake: IntakeRouter?
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
@@ -394,8 +396,8 @@ struct LooksGallery: View {
                     .allowsHitTesting(false)
             }
         }
-        .onDrop(of: [.image, .fileURL], isTargeted: $dropTargeted) { providers in
-            LooksIntake.load(providers) { onImage($0) }
+        .onDrop(of: PageDrop.types, isTargeted: $dropTargeted) { providers in
+            DropLoader.load(providers) { PageDrop.handOver($0, intake: intake, takesPicture: true, picture: onImage) }
             return true
         }
         .onPasteCommand(of: [.png, .tiff, .jpeg, .image]) { providers in LooksIntake.load(providers) { onImage($0) } }

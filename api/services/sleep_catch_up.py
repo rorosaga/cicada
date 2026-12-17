@@ -27,15 +27,33 @@ history cannot say that a scheduled fire found nothing to read, nor that a fire 
 which in-memory scheduler state does not.
 
 **The settle.** A missed time is first *noticed*, then run one probe later (``SETTLE``) if it is still missed — so the
-catch-up never lands on login or the moment the lid opens. A gap between two probes longer than ``2 × PROBE_MINUTES``
+catch-up never lands on login or the moment the lid opens. The settle is awake time (``SLEPT_IN_SETTLE_S``): a machine
+that slept again in between starts it over, so a run never begins in one of a closed laptop's few-second wakes. A gap between two probes longer than ``2 × PROBE_MINUTES``
 means the Mac slept (or the process just started), and the settle starts again.
 
 **Rails.** A catch-up is a scheduled run: ``user_triggered=False`` (ruling 4/4b — a plan only through the person's
 switch, never flipped here); it reads everything waiting (ruling 16, ``_scheduled_drain``); it never stacks on a
 running cycle (it looks again next probe); a paused run gets the engine-free upkeep only, exactly as the cron's
-``_run_if_idle``; it resolves the bank active when it fires (``bank_registry.unpin``, G183(d)); and it runs only when
-something readable waits (a parked conversation or index-only history is not readable). The run's summary carries
+``_run_if_idle``; it resolves the bank active when it fires (``bank_registry.unpin``, G183(d)); and it *reads* only
+when something readable waits (a parked conversation or index-only history is not readable). A missed time with
+nothing readable runs the engine-free tail alone (G245, ``run(tail_only=True, engine_free=True)``): the polls, expiry
+and the state refresh happen, no engine starts, no plan is spent and no run is recorded. The run's summary carries
 ``catch_up_for`` — the missed time — so Past nights can say "Missed 03:00 — caught up at 08:12".
+
+**A run refused before it read is tried again the same night (2026-11-25).** "Runs once" is about *reading*: the stamps
+above are written before the read so a run that fails after it started (a plan engine the person switched off, a
+spend) is never repeated on every wake — that rule protects the person's plan and money and is unchanged. A run
+that never read anything is another case: ``sleep_cycle.run`` refused it at the write window (a writer admitted before
+it still held the bank for ``write_admission.WAIT_MAX_S``), nothing was spent, nothing recorded, and yet both stamps
+said the night was taken — one slow write cost a whole night, silently. ``sleep_cycle.run`` now records that refusal
+here (``note_refused``, for a scheduled run only: not a person's click, not a paused run's upkeep, not a Continue), and
+the probe tries it again — through the very same gates as a catch-up (settle, never on a running cycle, never over a
+pause, ``user_triggered=False``, ruling 4 untouched): at most ``MAX_TRIES`` attempts in all, the next one
+``RETRY_AFTER`` after the last refusal (10 min, 30 min, then 90 min — a stuck writer is not hammered), and none after
+``RETRY_WINDOW`` from the first, so it stays one night's run. A run that opens the window clears the record, which is
+also what ends the retries on success (``clear_refused``); a pause, or nothing readable, clears it too. While a record
+stands the status carries it as a calm ``notice`` — never as the run's ``error`` (``refusal``: a one-line text, the full
+``detail``, when the next try is) — including when every try was refused.
 """
 from __future__ import annotations
 
@@ -44,7 +62,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import sleep_local
+from api.services import sleep_local, sleep_paused
 
 FILE = "schedule.json"
 JOB_ID = "sleep_catch_up"
@@ -54,9 +72,25 @@ SETTLE = timedelta(minutes=PROBE_MINUTES - 1)
 #: How late the schedule's own timer may still fire as "on time" (a Mac that wakes at 03:00:40); later is ours.
 ON_TIME_GRACE_S = 60
 
+#: A scheduled run refused at the write window before it read anything (see the module docstring).
+REFUSED = "window_refused"
+#: Total attempts for one scheduled time: the run itself plus the retries. The wait for a writer is already bounded by
+#: ``write_admission.WAIT_MAX_S`` per attempt, so four attempts cost at most four minutes of waiting in a night.
+MAX_TRIES = 4
+#: The pause after the Nth refusal before the next attempt (N = 1, 2, 3): growing, so a stuck writer is not hammered.
+RETRY_AFTER = (timedelta(minutes=10), timedelta(minutes=30), timedelta(minutes=90))
+#: A refusal is only retried this long after the first one: the night's run, never the next day's.
+RETRY_WINDOW = timedelta(hours=6)
+
 # In-memory, per bank: the last probe's wall time (a long gap = the Mac slept) and the missed time noticed, with when.
 _last_probe: dict[str, datetime] = {}
-_noticed: dict[str, tuple[datetime, datetime]] = {}
+_noticed: dict[str, tuple] = {}     # (the missed time, when it was noticed, the machine's clocks then)
+#: The settle must be awake time (2026-11-30, G243): a closed laptop wakes for a few seconds every few minutes, and a
+#: run that started in such a wake read in slices (one batch of one conversation took 17 hours, and reads that lost the
+#: network were paid for). More sleep than this between noticing a missed time and running it starts the settle again,
+#: so a catch-up begins only on a machine that stayed awake for the whole settle: one a person is using, or one that
+#: Caffeinate (``keep_awake``) holds.
+SLEPT_IN_SETTLE_S = 5
 
 
 def _now() -> datetime:
@@ -148,6 +182,153 @@ def note_run_started(memory_path, *, now: datetime | None = None) -> None:
     _update(memory_path, last_run_at=_iso(now or _now()))
 
 
+def _refusal(memory_path) -> dict | None:
+    rec = load(memory_path).get(REFUSED)
+    if not isinstance(rec, dict) or _parse(rec.get("for")) is None or _parse(rec.get("last_at")) is None:
+        return None
+    try:
+        rec["tries"] = max(1, int(rec.get("tries") or 1))
+    except (TypeError, ValueError):
+        rec["tries"] = 1
+    return rec
+
+
+def note_refused(memory_path, due_iso: str, *, now: datetime | None = None) -> None:
+    """A scheduled run for ``due_iso`` was refused at the write window before it read: count the attempt. The same
+    scheduled time keeps its first refusal and its count; another time starts afresh. Never raises."""
+    try:
+        now = now or _now()
+        rec = _refusal(memory_path)
+        if rec is not None and rec.get("for") == due_iso:
+            tries, first = rec["tries"] + 1, rec.get("first_at") or _iso(now)
+        else:
+            tries, first = 1, _iso(now)
+        _update(memory_path, **{REFUSED: {"for": due_iso, "first_at": first, "last_at": _iso(now), "tries": tries}})
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"refused-run stamp not written: {type(e).__name__}")
+
+
+def clear_refused(memory_path) -> None:
+    """The run was covered (the window opened, so it reads), or the retry no longer applies. Writes only when a record
+    is there, so a normal run costs one small read."""
+    try:
+        if REFUSED in load(memory_path):
+            data = load(memory_path)
+            data.pop(REFUSED, None)
+            _save(memory_path, data)
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"refused-run stamp not cleared: {type(e).__name__}")
+
+
+def _touch_refused(memory_path, now: datetime) -> None:
+    """A retry is starting: space the next one from now, whatever this one turns out to be."""
+    rec = _refusal(memory_path)
+    if rec is not None:
+        _update(memory_path, **{REFUSED: {**rec, "last_at": _iso(now)}})
+
+
+def _may_retry(rec: dict, now: datetime) -> bool:
+    first = _parse(rec.get("first_at")) or _parse(rec.get("last_at"))
+    return rec["tries"] < MAX_TRIES and now - first <= RETRY_WINDOW
+
+
+def retry_due(memory_path, now: datetime) -> datetime | None:
+    """The scheduled time whose run was refused before it read and is due another try — or ``None``. Pure reads: the
+    record says how often it was refused and when; nothing here decides whether a run may start (``probe`` does)."""
+    rec = _refusal(memory_path)
+    if rec is None or not _may_retry(rec, now):
+        return None
+    last = _parse(rec["last_at"])
+    ran = _parse(load(memory_path).get("last_run_at"))
+    if ran is not None and ran > last:
+        return None                      # a run read since: it covered the night (the window opening clears it too)
+    if now < last + RETRY_AFTER[min(rec["tries"], len(RETRY_AFTER)) - 1]:
+        return None
+    return _parse(rec["for"])
+
+
+#: The ``kind`` of the one notice the status carries today; a client that does not know a kind shows its ``text`` as is.
+NOTICE_KIND = "scheduled_run_refused"
+
+
+def _run_label(due: datetime, now: datetime) -> str:
+    """Which run it was, in the words a person uses, and only when that is true: a run from the small hours or the
+    evening within the last day is "last night's"; otherwise today's, yesterday's, or the day by name."""
+    due, now = due.astimezone(), now.astimezone()
+    hhmm = due.strftime("%H:%M")
+    if now - due < timedelta(hours=18) and (due.hour < 6 or due.hour >= 20):
+        return f"Last night's {hhmm} run"
+    days = (now.date() - due.date()).days
+    if days == 0:
+        return f"Today's {hhmm} run"
+    if days == 1:
+        return f"Yesterday's {hhmm} run"
+    return f"The {due.strftime('%b')} {due.day} {hhmm} run"
+
+
+def _next_scheduled_words(memory_path, now: datetime) -> str:
+    """When the schedule runs next, in words: its time when that is within a day, else only that it will."""
+    try:
+        from api.services import sleep_scheduler
+
+        raw = sleep_scheduler.next_run_at(Path(memory_path), now.astimezone().replace(tzinfo=None))
+        nxt = datetime.fromisoformat(raw) if raw else None
+        if nxt is not None:
+            local = nxt if nxt.tzinfo else nxt.astimezone()
+            if timedelta(0) < local - now <= timedelta(hours=24):
+                return f"at {_local_hhmm(local)}"
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"next scheduled time not read: {type(e).__name__}")
+    return "at its next scheduled time"
+
+
+def refusal(memory_path, *, now: datetime | None = None) -> dict | None:
+    """What the Sleep page says while a scheduled run stands refused, as data: ``kind``, a one-line ``text`` for the
+    page, the full ``detail`` (what happened, that nothing was read or used), when the next try is (``retry_at``, local
+    ISO, ``None`` once it gave up), how many tries it had (``tries`` of ``max_tries``) and ``gave_up``. ``None`` when
+    nothing stands refused (or the bank no longer has a scheduled run to retry). A refusal read nothing and spent
+    nothing: it is a notice, never an error, and it is never stored as a sentence, only derived from the record."""
+    try:
+        from api.services import sleep_scheduler
+
+        rec = _refusal(memory_path)
+        if rec is None or fingerprint(sleep_scheduler.load_schedule(Path(memory_path))) is None:
+            return None
+        now = (now or _now()).astimezone()
+        due = _parse(rec["for"]).astimezone()
+        when = f"{due.strftime('%b')} {due.day} at {_local_hhmm(due)}"
+        tries = rec["tries"]
+        base = (f"The scheduled run for {when} did not start: something was still writing to your memory, so Sleep "
+                "read nothing and used nothing.")
+        label = _run_label(due, now)
+        if _may_retry(rec, now):
+            nxt = max(_parse(rec["last_at"]) + RETRY_AFTER[min(tries, len(RETRY_AFTER)) - 1], now)
+            return {
+                "kind": NOTICE_KIND,
+                "text": f"{label} hasn't started yet. Next try after {_local_hhmm(nxt)}.",
+                "detail": f"{base} It will try again after {_local_hhmm(nxt)} (try {tries + 1} of {MAX_TRIES}).",
+                "retry_at": nxt.astimezone().isoformat(timespec="seconds"),
+                "tries": tries, "max_tries": MAX_TRIES, "gave_up": False,
+            }
+        return {
+            "kind": NOTICE_KIND,
+            "text": f"{label} didn't start. It runs again {_next_scheduled_words(memory_path, now)}.",
+            "detail": (f"{base} It tried {tries} time{'s' if tries != 1 else ''} and stopped; it will run at its next "
+                       "scheduled time, or you can start it yourself."),
+            "retry_at": None,
+            "tries": tries, "max_tries": MAX_TRIES, "gave_up": True,
+        }
+    except Exception as e:  # noqa: BLE001 - a status read never fails on this
+        logger.debug(f"refusal notice not built: {type(e).__name__}")
+        return None
+
+
+def refusal_notice(memory_path, *, now: datetime | None = None) -> str | None:
+    """The full sentence of ``refusal`` (its ``detail``): the notice's ``.help`` and VoiceOver hint, never its line."""
+    notice = refusal(memory_path, now=now)
+    return notice["detail"] if notice else None
+
+
 async def _latest_run(memory_path) -> datetime | None:
     """The record that predates this file: the newest run summary and the newest real Sleep cycle commit."""
     best: datetime | None = None
@@ -224,7 +405,7 @@ async def probe(settings) -> None:
     (``sleep_scheduler.follow_active_bank``), but a probe still in flight, or a switch that came by another path, must
     never catch a bank set to ``manual`` (or ``after_import``, which has no due times) up on another bank's 03:00. A demo bank is never read on a schedule
     (`demo_guard`)."""
-    from api.services import bank_registry, demo_guard, sleep_cycle, sleep_debt, sleep_scheduler
+    from api.services import bank_registry, demo_guard, machine_state, sleep_cycle, sleep_debt, sleep_scheduler
 
     bank_registry.unpin()   # G183(d): the bank active now, whatever context registered this job
     memory_path = settings.memory_path
@@ -239,23 +420,43 @@ async def probe(settings) -> None:
     woke = last is None or now - last > timedelta(minutes=2 * PROBE_MINUTES)
 
     due = await missed_due(memory_path, cfg, now=now)
+    retry = resume = False
+    if due is None:
+        # A scheduled run that was refused before it read (a writer still held the bank) is owed another try.
+        due = retry_due(memory_path, now)
+        retry = due is not None
+    if due is None and resume_owed(settings, memory_path):
+        # A scheduled run paused while the machine slept, now awake on power with Caffeinate on (2026-11-30).
+        due = _parse((sleep_paused.get_paused(memory_path) or {}).get("paused_at")) or now
+        resume = True
     if due is None:
         _noticed.pop(key, None)
         return
     seen = _noticed.get(key)
     if woke or seen is None or seen[0] != due:
-        _noticed[key] = (due, now)       # the settle starts: run on a later probe if still missed
-        logger.info(f"Scheduled sleep: the {_local_hhmm(due)} run was missed — catching up after a short settle")
+        _noticed[key] = (due, now, machine_state.mark())   # the settle starts: run on a later probe if still missed
+        what = ("was refused by a write still in progress, trying again" if retry
+                else "paused while this machine slept, going on" if resume else "was missed, catching up")
+        logger.info(f"Scheduled sleep: the {_local_hhmm(due)} run {what} after a short settle")
         return
     if now - seen[1] < SETTLE:
+        return
+    if len(seen) > 2 and machine_state.slept_s(seen[2]) > SLEPT_IN_SETTLE_S:
+        _noticed[key] = (due, now, machine_state.mark())
+        logger.info(f"Scheduled sleep: this machine slept again before the {_local_hhmm(due)} run could start, "
+                    "it runs once the machine stays awake")
         return
     if sleep_cycle.get_sleep_state().status == "running":
         return                           # never stack; whatever is reading may cover it, else the next probe
     _noticed.pop(key, None)
-    cycle_id = f"sleep_{datetime.now().strftime('%Y-%m-%d_%H%M%S')}"
+    cycle_id = sleep_cycle.new_cycle_id()
+    if retry:
+        _touch_refused(memory_path, now)  # the next try is spaced from this one, whatever this one turns out to be
     if sleep_scheduler._paused_for_the_person(memory_path):
+        if retry:
+            clear_refused(memory_path)    # a pause is the person's: nothing is read over it, and nothing stays owed
         note_handled(memory_path, now=now)
-        logger.info("Scheduled sleep catch-up: a paused run waits for the person — upkeep only")
+        logger.info("Scheduled sleep catch-up: a paused run waits for the person, upkeep only")
         await sleep_cycle.run(settings, cycle_id, user_triggered=False, tail_only=True)
         return
     debt = await sleep_debt.compute(memory_path, settings)
@@ -263,14 +464,54 @@ async def probe(settings) -> None:
     if readable is None:
         readable = getattr(debt, "unprocessed_count", 0)
     note_handled(memory_path, now=now)   # before reading: a run that fails is tried once, not on every wake
-    if not readable:
-        logger.info(f"Scheduled sleep catch-up: nothing to read for the missed {_local_hhmm(due)} run")
+    if not readable and not history_index_turns_due(memory_path):
+        if retry:
+            clear_refused(memory_path)    # nothing waits to be read: the refused run owes nothing
+        # G245 (track C1): nothing to read is no reason to skip the upkeep — the polls, expiry and the state refresh
+        # run, with no engine and no run recorded, so a quiet night never leaves a source stale.
+        logger.info(f"Scheduled sleep catch-up: nothing to read for the missed {_local_hhmm(due)} run, upkeep only")
+        await sleep_cycle.run(settings, cycle_id, user_triggered=False, tail_only=True, engine_free=True)
         return
     if sleep_cycle.get_sleep_state().status == "running":
         return                           # a run began while the queue was counted: it reads what waits
-    logger.info(f"Scheduled sleep: catching up on the missed {_local_hhmm(due)} run")
+    if resume:
+        logger.info("Scheduled sleep: going on with the run paused while this machine slept (Caffeinate is on)")
+        await sleep_cycle.run(settings, cycle_id, user_triggered=False, drain=sleep_scheduler._scheduled_drain(settings))
+        return
+    logger.info(f"Scheduled sleep: {'trying again' if retry else 'catching up on'} the "
+                f"{'refused' if retry else 'missed'} {_local_hhmm(due)} run")
     await sleep_cycle.run(settings, cycle_id, user_triggered=False,
                           drain=sleep_scheduler._scheduled_drain(settings), catch_up_for=_iso(due))
+
+
+def resume_owed(settings, memory_path) -> bool:
+    """A scheduled run paused because the machine slept or lost the network goes on by itself (2026-11-30, owner's
+    ask) only with Caffeinate on, on power, with the network back. A person's run waits for their Continue (ruling
+    15), and with Caffeinate off the next scheduled time picks it up."""
+    try:
+        from api.services import keep_awake, machine_power, machine_state
+
+        rec = sleep_paused.get_paused(Path(memory_path))
+        if not rec or rec.get("phase") != "paused" or rec.get("started_by") != "schedule":
+            return False
+        if not sleep_paused.offline_pause(rec) or not keep_awake.switch_on(settings):
+            return False
+        power = machine_power.read()
+        if power.sleeps and power.source != machine_power.AC:
+            return False
+        return machine_state.has_route()
+    except Exception:  # noqa: BLE001 - never a reason for the probe to fail
+        return False
+
+
+def history_index_turns_due(memory_path: Path) -> bool:
+    """Ruling 80: a missed night with nothing waiting still reads its share of the pile (`history_index.turns_due`)."""
+    from api.services import history_index
+
+    try:
+        return history_index.turns_due(memory_path)
+    except Exception:  # noqa: BLE001 - the pile waits one more night
+        return False
 
 
 def reset_for_tests() -> None:

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G71 §4.2–4.3 — the export overlay: a written step path per platform, and a
 /// drop → live preview → confirm → summary machine over the staging-free

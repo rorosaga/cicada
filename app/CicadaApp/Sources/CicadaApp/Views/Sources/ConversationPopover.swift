@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G48 §4 — "open the conversation that wrote this", from an entity-history
 /// row or a contributor commit.
@@ -90,7 +91,7 @@ struct ConversationPopover: View {
         switch outcome {
         case .launched(let app): store.toast = "Reopening in \(app)…"
         case .copied(let command): store.toast = "Copied “\(command)”"
-        case .gone: store.toast = "That conversation's transcript is gone — nothing to resume"
+        case .gone: store.toast = "That conversation's transcript is gone, so there's nothing to resume"
         case .failed(let message): store.toast = message
         }
     }

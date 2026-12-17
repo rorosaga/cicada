@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G182 — Settings → General's Version row: the Info.plist pair `bundle.sh` writes, and the backend's version only
 /// when the two differ.

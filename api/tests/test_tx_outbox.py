@@ -4,11 +4,11 @@ before the home's 8-day key does. Synthetic only."""
 from __future__ import annotations
 
 import os
-import stat
 
 import pytest
 
 from api.services import idempotency, tx_outbox
+from api.tests._modes import has_mode
 
 
 @pytest.fixture
@@ -29,8 +29,8 @@ def test_order_holds_and_entries_survive_a_restart(home):
         verdict, _s, _b = tx_outbox.submit(_tool(key=f"k{i}"), away, home=home)
         assert verdict in ("queued", "wait")
     folder = tx_outbox.folder(home)
-    assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
-    assert all(stat.S_IMODE(os.stat(p).st_mode) == 0o600 for p in tx_outbox.entries(home))
+    assert has_mode(folder, 0o700)
+    assert all(has_mode(p, 0o600) for p in tx_outbox.entries(home))
     # "A restart": nothing in memory, only the folder; the home is back.
     decided = tx_outbox.flush(lambda e: (sent.append(e["id"]) or 200, {"text": "ok"}), home=home)
     assert sent == ["k0", "k1", "k2"] and all(v[0] == "landed" for v in decided.values())
@@ -114,16 +114,26 @@ SAME_BY_CONTENT = {
     "POST /capture/telegram", "POST /capture/turn", "POST /sources/upload", "POST /sources/calendar-local/sync",
     "POST /sources/contacts-local/sync", "POST /sources/folders/{folder_id}/sync", "POST /sources/messages/sync",
     "POST /sources/reminders-local/sync", "POST /sources/sync-bookmarks", "POST /sources/sync-notes",
+    # G155: a thread is staged under the hash of its root message id and a message already in it is skipped by its own
+    # id hash (`mail_source.stage`) — a resend days later is the same write, whatever the key.
+    "POST /sources/apple-mail/sync",
     # G39: one episode per book, staged by its asset id — a resend is the same edit in place.
     "POST /sources/apple-books/sync",
     # Ruling 61: a cover is stored by its bytes' hash under its asset id — a resend answers `unchanged`.
     "POST /sources/apple-books/covers",
     "POST /sources/sync-safari-tabs", "POST /sources/tab-groups/sync", "POST /sources/traces/sync",
     "POST /sources/watch-history/sync", "POST /sources/whatsapp/sync", "POST /files/media",
+    # G32 (2026-12-09): a play is held by its key (kind, name, the minute it ended) on its day and the days either side
+    # (`listening_history.Held`), so the same plays posted again add nothing.
+    "POST /sources/spotify/listening/sync",
     "POST /files/{file_id}/frames",
     # G43 (#644): each recording is staged under an id made from its source and its own key, and the same bytes posted
     # again answer `unchanged` (`media_files.record_media`) — a resend days later is the same write, whatever the key.
     "POST /files/voice-memos",
+    # G244 (ruling 76): an agent's edit of a source is a hash-matched record — held once per (folder, path, sha, harness,
+    # session) and attached once per episode, so the same post days later answers the same episodes and writes nothing
+    # (`source_edits.hold` "the same record twice is one"; test_source_edits `test_the_same_record_twice_is_held_once`).
+    "POST /capture/source-edit",
 }
 
 

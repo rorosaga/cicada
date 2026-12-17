@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-43 / R-DI21 — every variant renders inside the focus card, and nothing in it is rigid: at the
 /// question column's floor (440) and its cap (720), at 1× and 1.4×, the card never wants more width
@@ -28,6 +29,8 @@ final class InboxFocusCardFitTests: XCTestCase {
         "divergence": #"{"id":"1","kind":"divergence","requiredInput":"choice","title":"Keep your statement?","allowDefer":true"# + options + "}",
         "normalization": #"{"id":"1","kind":"normalization","requiredInput":"choice","title":"Was this fold right?","options":[{"key":"correct","label":"Correct fold"},{"key":"wrong","label":"Wrong fold"}]}"#,
         "followup": #"{"id":"1","kind":"followup","requiredInput":"choice","title":"t","question":"“Wire the lab cluster” — last heard 3 weeks ago. How did it go?","allowOther":true,"options":[{"key":"done","label":"Done","description":"Finished — dated today"},{"key":"still","label":"Still going"},{"key":"stopped","label":"Stopped"},{"key":"didnt","label":"That didn't happen"},{"key":"remind_later","label":"Not now — ask again in 30 days"}]}"#,
+        // 2026-11-24 — the longest step in words beside the header's glyph, name and ×: it truncates, never widens.
+        "askedBy": #"{"id":"1","kind":"clarification","requiredInput":"freetext","asks":"name","title":"What's the name of your partner?","entityName":"A person known only by a relation to you","createdDate":"2026-11-01","askedBy":{"step":"unnamed_check","how":"rule","by":"Sleep's check for people with no name"},"allowOther":true,"allowDefer":true,"options":[{"key":"rather_not_say","label":"I'd rather not say"}]}"#,
         "dismissOnly": #"{"id":"1","kind":"conflict","requiredInput":"none","title":"Nothing to pick"}"#,
         "name": #"{"id":"1","kind":"clarification","requiredInput":"freetext","asks":"name","title":"What's the name of your partner?","question":"What's the name of your partner?","entityName":"Partner","allowOther":true,"allowDefer":true,"options":[{"key":"rather_not_say","label":"I'd rather not say"}]}"#,
     ]

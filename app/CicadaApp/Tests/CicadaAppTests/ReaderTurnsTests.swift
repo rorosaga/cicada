@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Design §4.4 / §4.10 — the Reader's decisions: which turn a wash lands in,
 /// who is speaking, which time is shown, and what the banner says.

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner ruling 2026-10-16 — "Settled by a check": the wire decodes, undo is one tap with rollback, and a citation
 /// becomes a tracked source only on the person's tap. Synthetic values only (example-film, tool-a).

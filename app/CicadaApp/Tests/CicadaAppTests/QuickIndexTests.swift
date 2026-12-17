@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G136 S3 / plan R-SU5, R-SU13 — the instant tier indexes what the app
 /// already holds, and nothing twice.
@@ -30,9 +31,9 @@ final class QuickIndexTests: XCTestCase {
     }
 
     func testSettingsActionsAndBanksReflectTheirState() {
-        // The page first (D6: Intelligence).
-        XCTAssertEqual(ids(index.query("intelligence"), .settings).first, SettingsSection.intelligence.rawValue)
-        XCTAssertEqual(index.query("consolidate").rows.first { $0.key.kind == .action }?.title, "Consolidate now")
+        // The retired page's name finds Sleep first (2026-12-05).
+        XCTAssertEqual(ids(index.query("intelligence"), .settings).first, SettingsSection.sleep.rawValue)
+        XCTAssertEqual(index.query("consolidate").rows.first { $0.key.kind == .action }?.title, "Read now")
         XCTAssertEqual(index.query("beta").rows.first { $0.key.kind == .bank }?.destination, .bank(name: "beta-bank"))
         XCTAssertTrue(index.query("switch to default").rows.filter { $0.key.kind == .bank }.isEmpty,
                       "the active bank is not offered")
@@ -52,7 +53,7 @@ final class QuickIndexTests: XCTestCase {
         let recents = [FindRowKey(kind: .entity, id: "bob-example"), FindRowKey(kind: .entity, id: "gone")]
         let empty = index.emptyState(recents: recents)
         XCTAssertEqual(empty.groups[.recent]?.map(\.key.id), ["bob-example"], "an id that no longer resolves is dropped")
-        XCTAssertEqual(empty.groups[.suggested]?.map(\.title), ["Consolidate now", "Answer 1 question"])
+        XCTAssertEqual(empty.groups[.suggested]?.map(\.title), ["Read now", "Answer 1 question"])
         var quiet = FindFixtures.inputs()
         quiet.unprocessed = 0
         quiet.inbox = []
@@ -105,11 +106,11 @@ final class QuickIndexTests: XCTestCase {
         XCTAssertEqual(size?.destination, .settings(.general, row: .textSize))
         XCTAssertEqual(size?.detail, Copy.PaletteSettings.detail(SettingsSection.general.title))
         XCTAssertEqual(index.query("extra usage").rows.first { $0.group == .settings }?.destination,
-                       .settings(.intelligence, row: .sleepUsePlan))
+                       .settings(.sleep, row: .sleepUsePlan))
         XCTAssertEqual(index.query("tailscale").rows.first { $0.group == .settings }?.destination,
-                       .settings(.devices, row: .fromAnywhere), "Hyrum audit B1: From anywhere's group on Devices")
+                       .settings(.devices, row: .tailscale), "the Tailscale card on Devices (G132)")
         XCTAssertEqual(index.query("intelligence").rows.first { $0.group == .settings }?.destination,
-                       .settings(.intelligence, row: nil), "a page lands on the page")
+                       .settings(.sleep, row: nil), "a page lands on the page")
     }
 
     /// R-HS21 — a page keeps its old key (a recent survives); rows are keyed by row id; none collide.

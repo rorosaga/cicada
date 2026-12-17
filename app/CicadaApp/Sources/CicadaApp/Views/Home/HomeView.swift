@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Home — the front door at ⌘1 (G108, ruled 2026-09-23 as spec decision 12;
 /// design §6), drawn in Direction D (DS-3b, R-HS2; the painted band retired
@@ -36,6 +37,8 @@ struct HomeView: View {
     @AppStorage(AppearanceTipPolicy.seenKey) private var tipSeen = false
     /// Review #1 — the vendor whose drawn export walkthrough is open over Home.
     @State private var seeHow: ChatVendor?
+    /// G246: this Mac's record behind Home's dated line (`HiddenPostsStrip`), read here so the observers below always run.
+    @State private var hiddenPostsRecord: HiddenPostsNote.Record?
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(InboxViewModel.self) private var inboxVM
@@ -87,21 +90,32 @@ struct HomeView: View {
                             // title (DR-17): one line, the mock's words.
                             // ROR-118 round 3 — the worm greets over the headline: the page's one picture, small, on the
                             // window and never behind a word or a figure (DR-13), at rest or at its mood.
-                            HomeGreeter(state: mascotState)
-                                .id(Self.topAnchor)
-                                .padding(.top, CicadaTheme.scaled(HomeLayout.headlineTop(viewportHeight: viewport.size.height)))
-                                .padding(.bottom, CicadaTheme.scaled(HomeLayout.greeterGap))
-                            PageTitle(Copy.homeHeadline, fontSize: HomeLayout.headlineSize)
-                                .multilineTextAlignment(.center)
-                                .accessibilityAddTraits(.isHeader)
-                                .padding(.bottom, CicadaTheme.scaled(HomeLayout.headlineBottom))
+                            // D4 (owner 2026-12-03): while Find or Ask shows results the worm and the headline give
+                            // their room to the results, and the field rises to the room pages' title inset. The field
+                            // keeps its place in the tree (only its siblings above come and go), so its focus holds, and
+                            // the swap is instant like the blocks' (DR-60).
+                            if !showsResults {
+                                HomeGreeter(state: mascotState)
+                                    .id(Self.topAnchor)
+                                    .padding(.top, CicadaTheme.scaled(HomeLayout.headlineTop(viewportHeight: viewport.size.height)))
+                                    .padding(.bottom, CicadaTheme.scaled(HomeLayout.greeterGap))
+                                PageTitle(Copy.homeHeadline, fontSize: HomeLayout.headlineSize)
+                                    .multilineTextAlignment(.center)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .padding(.bottom, CicadaTheme.scaled(HomeLayout.headlineBottom))
+                            }
                             fieldColumn(showsResults: showsResults)
+                                .padding(.top, showsResults ? CicadaTheme.scaled(HomeLayout.headlineTop) : 0)
                                 .frame(maxWidth: CicadaTheme.scaled(HomeLayout.fieldWidth))
                             if !showsResults {
                                 // Between the field and the end of the page, and only while the blocks show (R-IB6): the
                                 // first keystroke replaces them too.
                                 VStack(alignment: .leading, spacing: CicadaTheme.scaled(HomeLayout.blockGap)) {
                                     HomeExportWaitStrip()   // ROR-126: the worm waiting on an export, per provider
+                                    HiddenPostsStrip(record: hiddenPostsRecord) {   // G246: the posts that moved under their lists, said once
+                                        HiddenPostsNote.dismiss(bank: store.bank)
+                                        hiddenPostsRecord = HiddenPostsNote.load(bank: store.bank)
+                                    }
                                     ForEach(Array(arrangement.order.enumerated()), id: \.element) { index, id in
                                         // ROR-118 — Today and Last read are one quiet group when they sit together.
                                         block(id, today: today, gettingStartedVisible: gettingStartedVisible,
@@ -109,7 +123,14 @@ struct HomeView: View {
                                               joinsToday: id == .lastRead && index > 0 && arrangement.order[index - 1] == .today,
                                               takesLastRead: id == .today && index + 1 < arrangement.order.count
                                                   && arrangement.order[index + 1] == .lastRead)
+                                            .rowIn(index, of: "home.blocks")   // DR-84 / DR-67: once per launch
                                     }
+                                }
+                                .onChange(of: HiddenPostsStrip.hidden(in: store), initial: true) { _, now in
+                                    hiddenPostsRecord = HiddenPostsNote.observe(hidden: now, bank: store.bank)
+                                }
+                                .onChange(of: store.bank) { _, _ in
+                                    hiddenPostsRecord = HiddenPostsNote.observe(hidden: HiddenPostsStrip.hidden(in: store), bank: store.bank)
                                 }
                                 .tourAnchor(.home)
                                 .frame(maxWidth: CicadaTheme.scaled(HomeLayout.fieldWidth))   // ROR-118 r2 — one column: the field's edges
@@ -179,8 +200,8 @@ struct HomeView: View {
 
     // MARK: Catch me up (ruling 48 (8))
 
-    private func startCatchup(_ queue: [String]) {
-        search.catchup = CatchupSession.live(queue: queue, store: store, inbox: inboxVM)
+    private func startCatchup(_ queue: [String], leadsWithContext: Bool = false) {
+        search.catchup = CatchupSession.live(queue: queue, store: store, inbox: inboxVM, leadsWithContext: leadsWithContext)
     }
 
     private func closeCatchup() {
@@ -211,9 +232,13 @@ struct HomeView: View {
             }
         case .needsYou:
             if mode == .blocks {
+                // Owner 2026-12-05 (ruling 92, Home only): an agent's decisions are not drawn here; Sleep's own
+                // questions and the status line are. Decisions stay in the Inbox, on Chats and in the sidebar count.
                 NeedsYouSection(empty: empty.needsYouEmpty, selectedTab: $selectedTab,
                                 answerIsPrimary: !gettingStartedVisible,
-                                openPage: { open(.entity(id: $0)) }, startCatchup: { startCatchup($0) })
+                                openPage: { open(.entity(id: $0)) },
+                                startCatchup: { startCatchup($0) },
+                                startAnswer: { startCatchup($0, leadsWithContext: true) })
             }
         case .readingSites:
             ReadingSitesSection()
@@ -282,7 +307,6 @@ struct HomeView: View {
                     .foregroundStyle(CicadaTheme.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: CicadaTheme.spacingSM)
-                KeyHint("⏎")   // DR-49 — the key that acts, shown where it acts
             }
             .padding(.horizontal, CicadaTheme.scaled(10))
             .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))

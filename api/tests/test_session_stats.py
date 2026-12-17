@@ -665,3 +665,41 @@ def test_recent_endpoint_q_filter_applies_before_the_cap_and_varies_the_etag(tmp
     # existing client's validator is byte-identical to before G136.
     blank = client.get("/conversations/recent", params={"limit": 1, "q": "   "})
     assert blank.headers["ETag"] == unfiltered.headers["ETag"]
+
+
+# --- speed 2026-12-04: a captured turn does not re-read the pages ----------
+
+
+def test_a_new_turn_regroups_without_reading_any_pages_claims(tmp_path, monkeypatch):
+    memory = tmp_path / "memory"
+    _episode(memory, "ep_1", timestamp="2026-08-30T10:00:00Z", session_id=UUID_A)
+    _entity(memory, "alpha-project", [], claim_session_id=UUID_A)
+    _entity(memory, "beta-tool", ["ep_1"])
+    session_stats.aggregate_conversations(memory, transcript_exists=_never)
+    reads: list[int] = []
+    real = session_stats.parse_claims
+    monkeypatch.setattr(session_stats, "parse_claims", lambda body: reads.append(1) or real(body))
+
+    _episode(memory, "ep_2", timestamp="2026-08-30T11:00:00Z", session_id=UUID_B)   # a turn: only episodes/ moves
+    rows = {r["conversation_id"]: r for r in session_stats.aggregate_conversations(memory, transcript_exists=_never)}
+    assert reads == [], "no page's claims are parsed again for a new turn"
+    assert set(rows) == {UUID_A, UUID_B}
+    assert rows[UUID_A]["entity_ids"] == ["alpha-project", "beta-tool"]
+
+    _entity(memory, "gamma-place", [], claim_session_id=UUID_B)   # a page moves: its links are read again
+    rows = {r["conversation_id"]: r for r in session_stats.aggregate_conversations(memory, transcript_exists=_never)}
+    assert rows[UUID_B]["entity_ids"] == ["gamma-place"]
+    assert reads, "a changed page is read"
+
+
+def test_the_kept_links_give_what_a_build_from_scratch_gives(tmp_path):
+    memory = tmp_path / "memory"
+    for i, sid in enumerate((UUID_A, UUID_B, UUID_A)):
+        _episode(memory, f"ep_{i}", timestamp=f"2026-08-30T1{i}:00:00Z", session_id=sid)
+    _entity(memory, "alpha-project", ["ep_0"], claim_session_ids=[UUID_A, UUID_B])
+    _entity(memory, "beta-tool", ["ep_1", "ep_unknown"])
+    session_stats.aggregate_conversations(memory, transcript_exists=_never)
+    _episode(memory, "ep_3", timestamp="2026-08-30T13:00:00Z", session_id=UUID_B)
+    kept = session_stats._group(memory)
+    scratch = session_stats._build_groups(bank_index.files(memory, "episodes"), bank_index.files(memory, "entities"))
+    assert kept == scratch

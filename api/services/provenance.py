@@ -39,6 +39,9 @@ from api.models.schemas import (
     EpisodeCitationEntity,
     EpisodeCitations,
     EpisodeFocus,
+    EpisodeChanges,
+    EpisodePost,
+    EpisodeMeeting,
     EpisodeText,
     EpisodeTurn,
     EpisodeReaction,
@@ -65,9 +68,11 @@ from api.services import (
     episode_time,
     evidence,
     git_service,
+    history_index,
     inbox_context,
     markdown_parser,
     media_pages,
+    meeting_transcripts,
     section_provenance,
     source_dates,
     source_spans,
@@ -77,12 +82,14 @@ from api.services import (
 )
 from api.services.claims import Claim, Evidence, is_current, is_event, is_record, parse_claims, served_prose
 from api.services.id_utils import resolve_entity_file
+from api.services import sensitive_titles
 
-# The Reader's cap (R-PB5). A Stop-hook episode is already capped at 100,000
-# chars (`transcript_extract.SESSION_CAP_CHARS`); an import is not, and one
-# pasted log in a chat export must not become a multi-megabyte response.
+# The Reader's cap (R-PB5). A Stop-hook episode is already capped at 1,000,000
+# chars of turn text (`transcript_extract.SESSION_CAP_CHARS`, ruling 100), and this
+# leaves room for its markers so a captured session is never cut; an import is not
+# capped, and one pasted log in a chat export must not become a larger response.
 # Characters, not bytes: offsets index code points and the cut must land on one.
-MAX_TEXT_CHARS = 400_000
+MAX_TEXT_CHARS = 1_200_000
 
 
 class SpanOutOfRange(ValueError):
@@ -194,10 +201,20 @@ def episode_document(
     watch = _watch(memory_path, doc_id, fm) if is_episode else None
     index_at = {t.start: t.index for t in spans}
     extras_at = turn_extras.by_offset(fm) if is_episode else {}
+    meeting = fm.get("meeting") if is_episode and meeting_transcripts.is_meeting(fm) else None
+    summary_turn = next((t.index for t in spans[:1] if meeting is not None and t.role == "assistant"
+                         and meeting_transcripts.is_summary_turn(text[t.content_start:t.end])), None)
     turn_models: list[EpisodeTurn] = []
     for t in spans:
         s = agents.get(t.start) if t.role == "assistant" else None
-        turn_models.append(EpisodeTurn(**asdict(t), model=s.model if s else None, effort=s.effort if s else None,
+        fields = asdict(t)
+        if meeting is not None and t.role == "speaker":
+            # ROR-142: the one place a placeholder label becomes words, derived on read (never the stored marker).
+            fields["speaker"], speaker_kind = meeting_transcripts.speaker_display(t.marker, meeting)
+        else:
+            speaker_kind = None
+        turn_models.append(EpisodeTurn(**fields, speaker_kind=speaker_kind, model=s.model if s else None,
+                                       effort=s.effort if s else None,
                                        fidelity=watch.fidelity if watch is not None and t.role == "media" else None,
                                        extras=_extras(extras_at.get(t.start), index_at)))
 
@@ -209,9 +226,10 @@ def episode_document(
         length=length,
         hash=evidence.body_hash(text),
         truncated=truncated,
-        title=_opt(fm.get("title") if is_episode else fm.get("name")) or doc_id,
+        title=_opt(sensitive_titles.title_shown(fm.get("title"), fm) if is_episode else fm.get("name")) or doc_id,
         timestamp=_opt(fm.get("timestamp")),
         received_at=episode_time.received_shown(fm) if is_episode else None,
+        unsaved_at=history_index.unsaved_wire(fm) if is_episode else None,
         harness=_opt(fm.get("harness")),
         origin=_opt(fm.get("origin")) or _opt(fm.get("source")),
         source=_opt(fm.get("source")),
@@ -228,7 +246,35 @@ def episode_document(
         watch=watch,
         relay=_relay(fm) if is_episode else None,
         unsent=_unsent(fm, spans) if is_episode else [],
+        meeting=EpisodeMeeting(**meeting_transcripts.meeting_wire(fm, summary_turn=summary_turn)) if meeting is not None else None,
+        changes=_changes(memory_path, doc_id, fm, text) if is_episode else None,
+        post=_post(memory_path, doc_id, fm, text) if is_episode else None,
     )
+
+
+def _post(memory_path: Path, doc_id: str, fm: dict, text: str) -> EpisodePost | None:
+    """G249: a saved link's episode as a post card; None for every other episode. Never fails the document."""
+    from api.services import post_card
+
+    if source_spans.kind_of(doc_id, fm) != source_spans.SAVE:
+        return None
+    try:
+        got = post_card.of(memory_path, doc_id, fm, text)
+    except Exception:  # noqa: BLE001 - the Reader's text never waits on a card
+        return None
+    return EpisodePost(**got) if got else None
+
+
+def _changes(memory_path: Path, doc_id: str, fm: dict, text: str) -> EpisodeChanges | None:
+    """Owner 2026-11-23: what changed in a waiting episode since Sleep read it (`episode_revision.since_read`); one
+    git read, and only for an episode read before and edited since. Never fails the document."""
+    from api.services import episode_revision
+
+    try:
+        got = episode_revision.since_read(memory_path, doc_id, fm, text)
+    except Exception:  # noqa: BLE001 - the Reader's text never waits on a diff
+        return None
+    return EpisodeChanges(**got) if got else None
 
 
 def _saved_site(fm: dict) -> str | None:
@@ -356,6 +402,12 @@ class _Episodes:
             except Exception:
                 self._bodies[ep_id] = None
         return self._bodies[ep_id]
+
+    def removed(self, ep_id: str) -> bool:
+        """G104 slice 3: the source behind this conversation was removed (its tombstone); the words and the claims
+        they taught are kept, so this is the one thing a citation adds about it."""
+        indexed = self.meta(ep_id) if evidence.is_episode_id(ep_id) else None
+        return indexed is not None and source_spans.removed_at(indexed.frontmatter) is not None
 
     def held(self, ep_id: str) -> tuple:
         """Where this document holds what may not be drawn (G235, ROR-16); `source_spans` keeps it per body."""
@@ -577,7 +629,7 @@ def entity_provenance(
             conversation_id=group["id"],
             episode_id=last[1],
             episode_ids=ep_ids,
-            title=str(first[2].get("title") or ""),
+            title=sensitive_titles.title_shown(str(first[2].get("title") or ""), first[2]),
             harness=next((_opt(e[2].get("harness")) for e in group["episodes"] if _opt(e[2].get("harness"))), None),
             origin=_opt(last[2].get("origin")) or _opt(last[2].get("source")),
             source=_opt(last[2].get("source")),
@@ -598,6 +650,9 @@ def entity_provenance(
     shown = rows[:MAX_PROVENANCE_CONVERSATIONS]
     for row in shown:
         row.best = _best_span(docs, row.episode_ids, spans_by_episode, name, entity_id)
+        if row.best is not None:
+            row.best.source_removed = docs.removed(row.best.episode)
+            _mark_corrected(row.best, docs.meta(row.best.episode))
 
     pages: list[ProvenancePage] = []
     for doc_id, claim_ids in sorted(page_claims.items()):
@@ -641,9 +696,10 @@ def _section_evidence(ev: Evidence, docs: _Episodes, allowed: set[str]) -> Secti
     row = SectionEvidence(
         evidence=EvidenceModel(**ev.to_dict()),
         source_available=safe,
-        source_title=str(fm.get('title') or ev.episode),
+        source_title=str(sensitive_titles.title_shown(fm.get('title'), fm) or ev.episode),
         conversation_id=_opt(fm.get('session_id')) or _opt(fm.get('source_id')),
         status='not_checked' if safe else 'missing',
+        source_removed=bool(safe and is_episode and source_spans.removed_at(fm) is not None),
     )
     if not safe:
         return row
@@ -677,7 +733,18 @@ def _section_evidence(ev: Evidence, docs: _Episodes, allowed: set[str]) -> Secti
     else:
         row.span = _span_model(text, ev.episode, ev.start, ev.end, hash=ev.hash, kind=ev.kind,
                                grown=row.status == evidence.SPAN_GROWN, held=docs.held(ev.episode))
+    if row.span is not None:
+        row.span.source_removed = row.source_removed
+        _mark_corrected(row.span, indexed)
     return row
+
+
+def _mark_corrected(span: ProvenanceSpan, indexed) -> None:
+    """G244 (ruling 76): the span's words were changed by an agent's edit of the source file (`source_spans.corrected_by`,
+    derived on read). A span with no offsets (stale, held) is never marked."""
+    if span.start is None or span.end is None or span.held or span.stale or indexed is None:
+        return
+    span.corrected_by = source_spans.corrected_by(indexed.frontmatter, span.start, span.end)
 
 
 def _sections(parsed, docs: _Episodes, shown: list[ProvenanceConversation],

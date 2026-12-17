@@ -333,7 +333,7 @@ def test_a_page_indexed_by_another_process_mid_recall_is_never_deleted(tmp_path,
         assert _refs(memory, "quokka") == ["newcomer-page"]
         return []
 
-    monkeypatch.setattr(mcp_tools, "_leann_search_entities", slow_vector_leg)
+    monkeypatch.setattr(mcp_tools, "_vector_search_entities", slow_vector_leg)
     ctx = mcp_tools.ToolContext(memory_path=lambda: memory, session_id="s", harness="unknown")
     mcp_tools.recall(ctx, "walrus")
     assert _refs(memory, "quokka") == ["newcomer-page"]
@@ -382,7 +382,8 @@ def test_warm_caches_see_a_same_size_edit(tmp_path):
     held = path.stat().st_mtime_ns
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("Project Alpha", "Project Omega").replace("walrus", "toucan"), encoding="utf-8")
-    os.utime(path, ns=(held + 1, held + 1))                               # same size, 1 ns later
+    later = held + (100 if os.name == "nt" else 1)                         # NTFS keeps time in 100 ns steps
+    os.utime(path, ns=(later, later))                                     # same size, one clock step later
     assert mcp_tools._entity_id_for_name(entities, "Project Omega") == "alpha-project"
     assert mcp_tools._entity_id_for_name(entities, "Project Alpha") is None
     assert search_index.ensure_fresh(memory, max_age_s=0) == "ready"

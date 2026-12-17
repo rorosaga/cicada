@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Rules a rendered view cannot show, held as source checks (the `HomeF09Tests` pattern).
 final class OnboardingSourceTests: XCTestCase {
@@ -10,7 +11,8 @@ final class OnboardingSourceTests: XCTestCase {
 
     /// Ruling 58 — a new memory still starts from an export, and nothing in the app asks for another one or looks for it.
     func testANewMemoryIsOfferedAnImportAndExportsAreOneTime() throws {
-        let step = try source("Views/Onboarding/SourcesStep.swift")
+        // Owner 2026-12-01: a chat export is Bring your memory's Advanced fold.
+        let step = try source("Views/Onboarding/MemoryStep.swift")
         XCTAssertTrue(step.contains("Copy.sourcesHowToExport"), "How to get an export")
         XCTAssertTrue(step.contains("onSeeHow(.claude)"))
         for file in try ThemeTokenTests.swiftSources() {
@@ -94,7 +96,10 @@ final class OnboardingSourceTests: XCTestCase {
     func testTheWorkingStepsShowAVisibleSkip() throws {
         let text = try source("Views/Onboarding/OnboardingView.swift")
         XCTAssertTrue(text.contains("if page.skippable"))
-        XCTAssertTrue(text.contains("Copy.onboardingSkip"))
+        // #725 (G92): the foot's title goes through `SavedListsStepModel.skipTitle`, which reads "Skip this step" on every
+        // step but a first run's saved lists (where it reads "Not now").
+        XCTAssertTrue(text.contains("SavedListsStepModel.skipTitle"))
+        XCTAssertTrue(try source("Support/OnboardingSteps.swift").contains(": Copy.onboardingSkip"))
     }
 
     /// QA 2026-10-16 — every step opens at its top: the frame's one ScrollView is identified by the step, so a step

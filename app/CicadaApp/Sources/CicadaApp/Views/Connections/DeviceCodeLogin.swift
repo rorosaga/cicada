@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// R-E28 — "Sign in with ChatGPT", in the app. The backend runs `codex login
 /// --device-auth` in Cicada's own Codex home and parses the one-time code and

@@ -152,7 +152,9 @@ def test_whatsapp_keeps_the_same_cards_on_the_same_records(tmp_path):
     assert one["correspondent"].get("contact") == CARD_B
     by_key = {p["key"]: p for p in grp["participants"]}
     assert by_key[MEMBER_A]["contact"] == CARD_A
-    assert "555" not in str(grp)                                    # a number posted as a card is refused
+    posted = "+1 555 000 0009"                                      # a number posted as a card is refused: neither
+    assert posted not in str(grp) and "15550000009" not in str(grp)  # its formatted form nor its digits appear
+    # (never a bare "555": generated ids may hold any three digits)
     # A later pass whose member arrives as `"contact": None` (the route's model_dump) keeps the card (#527 B2).
     wa_ingest(memory, [row("S3", 1_790_000_200, "still here", member=MEMBER_A)], cid=GROUP, group=True,
               members=[{"key": MEMBER_A, "name": "Alice Example", "contact": None}])

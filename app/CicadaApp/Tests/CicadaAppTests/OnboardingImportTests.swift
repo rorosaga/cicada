@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-OB6 … R-OB9 and the owner's decision 2 — only connections known to work, Browsers first, no Obsidian, no social
 /// media, and a table the Contacts and tab-group rows join as one entry each.

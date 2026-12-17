@@ -143,5 +143,7 @@ def test_every_data_file_the_code_reads_is_tracked():
     # Written into the bundle by bundle.sh at release time from CI's variable and secret, never tracked (ruling 47a:
     # Cicada's own Telegram app id; the repo is public). The reader treats its absence as "no app id".
     release_written = {"telegram_app.json"}
-    missing = sorted(f"api/data/{n}" for n in named - release_written if f"api/data/{n}" not in tracked)
+    # A folder (`api/data/bip39`) counts when files under it are tracked: `build-backend.sh` copies `git ls-files -- api`.
+    missing = sorted(f"api/data/{n}" for n in named - release_written
+                     if f"api/data/{n}" not in tracked and not any(t.startswith(f"api/data/{n}/") for t in tracked))
     assert not missing, f"read at runtime but not tracked (re-include in .gitignore): {missing}"

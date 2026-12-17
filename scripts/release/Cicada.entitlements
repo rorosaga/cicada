@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Used only when the app is signed with a real identity (a Developer ID), which turns on
-  the hardened runtime (sign-app.sh). Ad hoc builds carry no entitlements.
-  - allow-unsigned-executable-memory: CPython and onnxruntime allocate executable memory
-    (ctypes callbacks, JIT-style kernels) that the hardened runtime otherwise refuses.
-  - disable-library-validation: the optional larger embedding model installs Python
-    packages into ~/.cicada/extras at runtime; those are not signed by Cicada's Team ID,
-    and library validation would refuse to load them into the bundled interpreter.
-  Revisit both against docs/RELEASING.md when notarization is first run.
+  The app's own entitlements, used only under the hardened runtime (sign-app.sh). Ad hoc builds carry none, and
+  without the hardened runtime none is needed: so a missing one shows up only in a notarized app, as a permission
+  macOS never asks for. Each matches a usage description in bundle.sh's Info.plist (test_release_signing.py).
+  - automation.apple-events: Notes, Mail and the browser's page, through osascript and NSAppleScript.
+  - addressbook, calendars: Contacts; Calendar and Reminders (EventKit).
+  - device.camera: a book's barcode.
+  The bundled Python's are in Cicada-helper.entitlements; the app loads no code that needs them.
 -->
 <plist version="1.0">
 <dict>
-  <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
-  <key>com.apple.security.cs.disable-library-validation</key><true/>
+  <key>com.apple.security.automation.apple-events</key><true/>
+  <key>com.apple.security.personal-information.addressbook</key><true/>
+  <key>com.apple.security.personal-information.calendars</key><true/>
   <key>com.apple.security.device.camera</key><true/>
 </dict>
 </plist>

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Settings → Sleep, beside the scenery. Identity is per viewer and changes no state or capability.
 struct MascotSettings: View {

@@ -310,7 +310,7 @@ async def run_recon(memory_path: Path, settings, report, *, limit=None, extract_
         except Exception as e:
             if isinstance(e, engine_errors.EngineError) or _looks_like_engine_failure(e):
                 report.engine_aborted = type(e).__name__
-                logger.warning(f"link recon engine failure — leaving pages unmarked: {type(e).__name__}: {e}")
+                logger.warning(f"link recon engine failure, leaving pages unmarked: {type(e).__name__}: {e}")
                 report.remaining_recon += len(cards) - start
                 return
             # A malformed response still cost a model call — honest in that
@@ -330,7 +330,7 @@ async def run_recon(memory_path: Path, settings, report, *, limit=None, extract_
                 except Exception as e:
                     if isinstance(e, engine_errors.EngineError) or _looks_like_engine_failure(e):
                         report.engine_aborted = type(e).__name__
-                        logger.warning(f"link recon judge engine failure — leaving pages unmarked: {type(e).__name__}")
+                        logger.warning(f"link recon judge engine failure, leaving pages unmarked: {type(e).__name__}")
                         report.remaining_recon += len(cards) - start
                         return
                     target = None

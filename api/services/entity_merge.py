@@ -7,6 +7,8 @@ loser's claims with their provenance and supersession history (audit
 references loser->winner, then deletes the loser. Reversible via git.
 """
 from __future__ import annotations
+import contextlib
+import contextvars
 import re
 from pathlib import Path
 import yaml
@@ -224,6 +226,59 @@ def _repoint_page(ep: Path, old: set[str], old_id: str, new_id: str, new_name: s
     return changed, efm, new_body
 
 
+def _needles(old_id: str, old_name: str) -> tuple[str, ...] | None:
+    """What a page's text must hold, case folded and with its whitespace runs as one space, to name the old entity at
+    all: every match :func:`_repoint_page` makes (a ``related`` entry, a source's ``entity``, a claim's subject or node
+    object, a wikilink target) is one of these two strings as written. ``None`` (read every page, as before) when a
+    name could be written escaped or quoted (a quote, a backslash, an unprintable character), so the test could miss."""
+    out = []
+    for t in (old_id, old_name):
+        t = str(t or "")
+        if not t:
+            continue
+        if any(ch in t for ch in "\"'\\") or not t.isprintable():
+            return None
+        out.append(" ".join(t.casefold().split()))
+    return tuple(n for n in out if n) or None
+
+
+#: Within :func:`reference_scan_cache` only: a page's folded text by its stamp, so a run of joins (a bring-in's)
+#: reads each unchanged page once instead of once per join.
+_SCAN_CACHE: contextvars.ContextVar[dict | None] = contextvars.ContextVar("entity_merge_scan_cache", default=None)
+
+
+@contextlib.contextmanager
+def reference_scan_cache():
+    """Many joins in a row (G132's bring-in): each page's folded text is read once while it is unchanged. Exact: a page
+    whose stamp moved is read again."""
+    token = _SCAN_CACHE.set({})
+    try:
+        yield
+    finally:
+        _SCAN_CACHE.reset(token)
+
+
+def _could_name(ep: Path, needles: tuple[str, ...]) -> bool:
+    """A cheap, exact pre-test (never a false "no"): the raw text, folded, holds one of ``needles``. Anything
+    unreadable answers yes, and the page is parsed as before."""
+    cache = _SCAN_CACHE.get()
+    try:
+        st = ep.stat() if cache is not None else None
+    except OSError:
+        return True
+    hit = cache.get(str(ep)) if cache is not None else None
+    if hit is not None and hit[0] == (st.st_mtime_ns, st.st_size):
+        low = hit[1]
+    else:
+        try:
+            low = " ".join(ep.read_text(encoding="utf-8", errors="replace").casefold().split())
+        except OSError:
+            return True
+        if cache is not None:
+            cache[str(ep)] = ((st.st_mtime_ns, st.st_size), low)
+    return any(n in low for n in needles)
+
+
 def repoint_references(memory_path: Path, old_id: str, old_name: str, new_id: str, new_name: str,
                        *, skip: tuple[str, ...] = ()) -> list[str]:
     """Point every OTHER entity page's references at ``new_id`` before the old
@@ -237,9 +292,12 @@ def repoint_references(memory_path: Path, old_id: str, old_name: str, new_id: st
     old = _names(old_id, old_name)
     wikilink_re = _wikilink_re(old_id, old_name)
     skip_names = {f"{s}.md" for s in (old_id, new_id, *skip)}
+    needles = _needles(old_id, old_name)
     touched: list[str] = []
     for ep in sorted(ents.glob("*.md")):
         if ep.name in skip_names:
+            continue
+        if needles is not None and not _could_name(ep, needles):
             continue
         changed, efm, new_body = _repoint_page(ep, old, old_id, new_id, new_name, wikilink_re)
         if changed:
@@ -248,16 +306,29 @@ def repoint_references(memory_path: Path, old_id: str, old_name: str, new_id: st
     return touched
 
 
+def _file_may_name(path: Path, page_id: str) -> bool:
+    """Could this YAML file name ``page_id``? A look at its bytes, so a merge of a page the graph never drew does not
+    parse the whole graph (45,000 edges: 1.3 s a parse, two a merge, and a bring-in runs thousands of merges). Only a
+    plain slug is looked for this way; any other id (YAML may write it escaped) is always a maybe."""
+    if not path.exists():
+        return False
+    return not re.fullmatch(r"[A-Za-z0-9_-]+", page_id) or page_id.encode("ascii") in path.read_bytes()
+
+
 def _edges_name(memory_path: Path, old_id: str) -> bool:
     """Does an edge in ``graph_edges.yaml`` end at ``old_id``? (:func:`repoint_edges` rewrites it exactly then.)"""
     edges_file = Path(memory_path) / "graph_edges.yaml"
-    if not edges_file.exists():
+    if not _file_may_name(edges_file, old_id):
         return False
-    data = markdown_parser.load_yaml(edges_file.read_text(encoding="utf-8")) or {}
+    data = markdown_parser.load_yaml_file(edges_file) or {}
     return any(e.get(end) == old_id for e in data.get("edges", []) for end in ("source", "target"))
 
 
-def merge_footprint(memory_path: Path, loser_id: str, winner_id: str) -> list[str]:
+def _both_people(lfm: dict, wfm: dict) -> bool:
+    return str(lfm.get("type") or "") == "person" and str(wfm.get("type") or "") == "person"
+
+
+def merge_footprint(memory_path: Path, loser_id: str, winner_id: str, *, by_sleep: bool = False) -> list[str]:
     """Every memory-relative path :func:`merge_entities` would write or remove,
     computed before it runs and without writing (G183(e)): the winner, the
     loser, ``graph_edges.yaml`` when an edge names the loser, each page the
@@ -297,6 +368,11 @@ def merge_footprint(memory_path: Path, loser_id: str, winner_id: str) -> list[st
     from api.services import page_redirects
 
     paths.append(page_redirects.FILE)
+    # The people held in doubt, and the pages Sleep never splits (`same_name_doubts`), when this merge changes them.
+    from api.services import same_name_doubts
+
+    if same_name_doubts.fold(memory_path, loser_id, winner_id, people=_both_people(lfm, wfm) and not by_sleep, dry=True):
+        paths.append(same_name_doubts.FILE)
     # The open "same as?" questions between the two pages close with the merge (`merge_closes`).
     from api.services import merge_closes
 
@@ -304,6 +380,27 @@ def merge_footprint(memory_path: Path, loser_id: str, winner_id: str) -> list[st
     from api.services import claims_ledger
 
     return claims_ledger.with_ledgers(memory_path, paths, existing_only=True)
+
+
+def carry_in_edges(memory_path: Path, rows: list[dict]) -> int:
+    """Another home's relationships (a reviewed bring-in, ruling 109), their ends already the pages here, after this
+    graph's own. One already here, field for field, or from a page to itself is left out. How many were added."""
+    import json
+
+    edges_file = Path(memory_path) / "graph_edges.yaml"
+    data = (markdown_parser.load_yaml(edges_file.read_text(encoding="utf-8")) or {}) if edges_file.exists() else {}
+    edges = list(data.get("edges") or [])
+    have = {json.dumps(e, sort_keys=True, default=str) for e in edges}
+    added = 0
+    for row in rows:
+        key = json.dumps(row, sort_keys=True, default=str)
+        if key not in have and row.get("source") != row.get("target"):
+            have.add(key)
+            edges.append(row)
+            added += 1
+    if added:
+        markdown_parser.write_yaml(edges_file, {**data, "edges": edges})
+    return added
 
 
 def repoint_edges(memory_path: Path, old_id: str, new_id: str) -> int | None:
@@ -321,9 +418,9 @@ def repoint_edges(memory_path: Path, old_id: str, new_id: str) -> int | None:
     import json
 
     edges_file = Path(memory_path) / "graph_edges.yaml"
-    if not edges_file.exists():
+    if not _file_may_name(edges_file, old_id):
         return None
-    data = markdown_parser.load_yaml(edges_file.read_text(encoding="utf-8")) or {}
+    data = markdown_parser.load_yaml_file(edges_file) or {}
     edges = data.get("edges") or []
 
     def canon(edge: dict) -> str:
@@ -367,6 +464,11 @@ def rename_references(memory_path: Path, old_id: str, old_name: str, new_id: str
     page = Path(memory_path) / "entities" / f"{new_id}.md"
     parsed = markdown_parser.parse(page)
     fm, body = dict(parsed.frontmatter), parsed.body
+    # G146: the person's uploaded picture lives at a path derived from the id, so it moves with the page — first, as the
+    # page has already moved and a corrupt claims block below raises.
+    from api.services import entity_picture
+
+    picture_paths = entity_picture.carry_on_rename(memory_path, old_id, new_id, fm)
     own = parse_claims(body, strict=True)
     old = _names(old_id, old_name)
     changed = False
@@ -388,10 +490,7 @@ def rename_references(memory_path: Path, old_id: str, old_name: str, new_id: str
     if changed or n:
         markdown_parser.write(page, fm, body)
         paths.append(f"entities/{new_id}.md")
-    # G146: the person's uploaded picture lives at a path derived from the id, so it moves with the page.
-    from api.services import entity_picture
-
-    paths += entity_picture.carry_on_rename(memory_path, old_id, new_id, fm)
+    paths += picture_paths
     if repoint_edges(memory_path, old_id, new_id) is not None:
         paths.append("graph_edges.yaml")
     # The old id keeps resolving to the renamed page (`page_redirects`).
@@ -404,11 +503,15 @@ def rename_references(memory_path: Path, old_id: str, old_name: str, new_id: str
 
 @page_lock.locked
 def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
-                   *, author: str = "user") -> dict:
+                   *, author: str = "user", by_sleep: bool = False) -> dict:
     """Fold ``loser_id`` into ``winner_id`` and delete the loser's page.
 
     Returns ``paths``: every memory-relative path written or removed, so the
-    caller commits exactly those (a merge is one writer's change)."""
+    caller commits exactly those (a merge is one writer's change).
+
+    ``by_sleep``: Sleep's own join with no word of the person's behind it (the dedup sweep). Every other merge of two
+    people is the person's word that they are one (their merge, their answer, their words on the record), and marks the
+    page as one Sleep never splits (`same_name_doubts.one`); Sleep's own join does not bind Sleep that way."""
     if loser_id == winner_id:
         raise ValueError(f"cannot merge an entity into itself: {winner_id}")
     ents = memory_path / "entities"
@@ -422,6 +525,11 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
 
     lpar, wpar = markdown_parser.parse(lp), markdown_parser.parse(wp)
     lfm, wfm = dict(lpar.frontmatter), dict(wpar.frontmatter)
+    from api.services import list_pages
+
+    if list_pages.is_list(lfm) or list_pages.is_list(wfm):
+        # G246 (ruling 81): a list's page stands for the list itself, whose address (`list:`) would be orphaned.
+        raise ValueError(f"a list's own page is never merged: {loser_id}, {winner_id}")
     winner_name = str(wfm.get("name", winner_id))
     loser_name = str(lfm.get("name", loser_id))
     # G230: the repository pages whose back-link (`github.projects`) this merge changes, read before anything moves.
@@ -440,6 +548,14 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     # The loser's aliases are NEW names of the winner: a reference or a pronoun the loser carried never travels
     # (G169, 2026-10-29) — what the winner already lists stays as it is.
     lfm["aliases"] = alias_policy.keep(lfm.get("aliases")) if isinstance(lfm.get("aliases"), list) else lfm.get("aliases")
+    if isinstance(lfm.get("aliases"), list):
+        # A title outranks an alias (`wrong_aliases.title_of_other_page`): a name the loser listed that is another live
+        # page's own title is that page's, and does not travel to the winner as one of its names.
+        from api.services import wrong_aliases
+
+        wtype = str(wfm.get("type") or "")
+        lfm["aliases"] = [a for a in lfm["aliases"] if not wrong_aliases.title_of_other_page(
+            memory_path, winner_id, a, wtype, exclude=(loser_id,))]
     for f in _LIST_FIELDS:
         merged = _union(wfm.get(f), lfm.get(f))
         if merged:
@@ -476,11 +592,21 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     kept = decay_policy.merged_keeps(wfm, lfm)
     if kept:
         wfm[decay_policy.KEPT_ON_KEY] = kept
+    # G274: the relation a page with no name stood for ("Partner") is now held by the person it was folded into, so the next
+    # "my partner" reaches them instead of a new page and a new question.
+    from api.services import role_people
+
+    if not by_sleep and str(wfm.get("type") or "") == "person":
+        held = role_people.roles_of(wfm)
+        roles = [*held, *(r for r in role_people.roles_of(lfm) if r not in held)]
+        if roles != held:
+            wfm[role_people.ROLES_KEY] = roles
     # G146: the person's own picture choice travels when the winner has none of its own (its file moves to the
-    # winner's id); a loser's upload the winner's own choice outranks is removed — git keeps it.
+    # winner's id); a loser's upload the winner's own choice outranks is removed — git keeps it. The file is copied
+    # beside the winner's write and the loser's removed beside its page's: some doors have no rollback.
     from api.services import entity_picture
 
-    picture_paths = entity_picture.carry_on_merge(memory_path, loser_id, lfm, winner_id, wfm)
+    picture = entity_picture.carry_on_merge(memory_path, loser_id, lfm, winner_id, wfm)
     wfm["confidence"] = max(float(wfm.get("confidence", 0) or 0),
                             float(lfm.get("confidence", 0) or 0))
     # Mentioned most recently on either page: a merge must not make the
@@ -492,6 +618,14 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     learned = [str(v)[:10] for v in (wfm.get("learned_on"), lfm.get("learned_on")) if v]
     if learned:
         wfm["learned_on"] = max(learned)
+    # G118 slice 4: what Sleep decided on either page, and why, stays with the merged page (oldest first).
+    from api.services import decision_why
+
+    decided = sorted([*decision_why.page_rows(lfm), *decision_why.page_rows(wfm)], key=lambda r: r.get("at", ""))
+    if decided:
+        wfm.pop(decision_why.PAGE_KEY, None)
+        for row in decided:
+            decision_why.add_to_page(wfm, row)
 
     # Section-merge loser body into winner (human-safe: never drop winner prose).
     # merge_sections_human_safe needs the STRUCTURED new_fields shape, so convert
@@ -549,8 +683,14 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     all_claims = _carry_claims(winner_claims, loser_claims, loser_id, loser_name, winner_id)
     if all_claims:
         new_body = write_claims(new_body, all_claims)
-    markdown_parser.write(wp, wfm, new_body)
-    paths = [f"entities/{winner_id}.md", *picture_paths]
+    placed = entity_picture.copy_on_merge(memory_path, picture)
+    try:
+        markdown_parser.write(wp, wfm, new_body)
+    except BaseException:
+        if placed is not None:
+            placed.unlink(missing_ok=True)   # no page names it
+        raise
+    paths = [f"entities/{winner_id}.md", *picture.paths]
 
     repointed = repoint_edges(memory_path, loser_id, winner_id)
     if repointed is not None:
@@ -572,7 +712,12 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
 
     paths += [p for p in merge_closes.close(memory_path, loser_id, winner_id) if p not in paths]
 
+    from api.services import settle_guard
+
+    settle_guard.writing(lp)   # inside a Sleep settle: the loser's page as it is now is its picture (`settle_guard`)
     lp.unlink()
+    settle_guard.wrote(lp, None)
+    entity_picture.drop_on_merge(memory_path, picture)
     paths.append(f"entities/{loser_id}.md")
     # Old links and ids that name the loser keep resolving: to the winner (`page_redirects`).
     from api.services import page_redirects
@@ -588,6 +733,12 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
 
     if claims_ledger.remove(lp):
         paths.append(claims_ledger.rel_for(f"entities/{loser_id}.md"))
+    # 2026-11-23: a pair of people held in doubt (`same_name_doubts`) that this merge settles is gone, the loser's other
+    # doubts are now the winner's, and a person page something was folded into is one Sleep never splits again.
+    from api.services import same_name_doubts
+
+    if same_name_doubts.fold(memory_path, loser_id, winner_id, people=_both_people(lfm, wfm) and not by_sleep):
+        paths.append(same_name_doubts.FILE)
     return {"winner": winner_id, "merged_source_episodes": len(wfm.get("source_episodes", [])),
             "merged_claims": len(all_claims) - len(winner_claims),
             "repointed_edges": repointed or 0, "repointed_refs": len(others), "paths": paths}

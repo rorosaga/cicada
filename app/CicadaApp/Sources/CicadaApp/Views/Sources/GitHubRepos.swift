@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G230 — GitHub's row on the Sources page: connecting with a code (owner 2026-11-03: "why are you asking for a token
 // for github? cant we just do oauth? like a connect?"), then the repositories the person owns, each with its page —
@@ -333,28 +334,42 @@ struct GitHubSourcePage: View {
     var backLabel: String? = nil
     var onShowList: () -> Void = {}
     let onClose: () -> Void
+    /// G245 — the head's quiet line and the Reads block the standard page draws for every source.
+    var line: String? = nil
+    var lineHelp: String? = nil
+    var reads: AnyView? = nil
 
     @State private var connect: GitHubConnectModel
     @State private var repos: GitHubReposModel
+    /// G252 — what agents read of GitHub through Cicada, and the clones kept for them.
+    @State private var access: GitHubAccessModel
 
     /// The models are injected only by tests and the offscreen renders; the app uses the live ones.
     init(row: SourceCatalogRow, backLabel: String? = nil, onShowList: @escaping () -> Void = {},
-         onClose: @escaping () -> Void, connect: GitHubConnectModel? = nil, repos: GitHubReposModel? = nil) {
+         onClose: @escaping () -> Void, line: String? = nil, lineHelp: String? = nil, reads: AnyView? = nil,
+         connect: GitHubConnectModel? = nil, repos: GitHubReposModel? = nil, access: GitHubAccessModel? = nil) {
         self.row = row
+        self.line = line
+        self.lineHelp = lineHelp
+        self.reads = reads
         self.backLabel = backLabel
         self.onShowList = onShowList
         self.onClose = onClose
         _connect = State(initialValue: connect ?? GitHubConnectModel())
         _repos = State(initialValue: repos ?? GitHubReposModel())
+        _access = State(initialValue: access ?? GitHubAccessModel())
     }
     /// Which list fills the column (DR-81's "All N"), or nil for the page.
     @State private var drill: GitHubRepoList.Kind?
     @Environment(Store.self) private var store
 
     var body: some View {
-        SourcePageLayout(title: row.entry.title, origin: row.entry.origin, status: status, backLabel: backLabel,
-                         onShowList: onShowList, onClose: onClose) {
-            if drill == nil { GitHubConnectSlot(model: connect) }
+        SourcePageLayout(title: row.entry.title, origin: row.entry.origin, status: status, line: line, lineHelp: lineHelp,
+                         backLabel: backLabel, onShowList: onShowList, onClose: onClose) {
+            if drill == nil {
+                if let reads { reads }
+                GitHubConnectSlot(model: connect)
+            }
         } content: {
             if let drill {
                 SourceDrillHead(source: row.entry.title, title: nil) { self.drill = nil }
@@ -367,6 +382,7 @@ struct GitHubSourcePage: View {
                 if !repos.lists.starred.isEmpty {
                     GitHubRepoList(kind: .starred, rows: repos.lists.starred) { drill = $0 }
                 }
+                if access.loaded { GitHubAgentAccessSection(model: access) }
             }
         } footer: {
             if drill == nil, connect.status.connected {
@@ -380,6 +396,7 @@ struct GitHubSourcePage: View {
         }
         .task(id: connect.generation) {
             await repos.load()
+            await access.load()
             await store.refresh([.channels, .sourcesOverview])
         }
         .onDisappear { connect.stop() }
@@ -565,7 +582,7 @@ struct GitHubRepoRow: View {
         }
         .buttonStyle(.cicadaPlain)
         .onHover { hovering = $0 }
-        .help(repo.description.map { "\(repo.fullName) — \($0)" } ?? repo.fullName)
+        .help(repo.description.map { "\(repo.fullName): \($0)" } ?? repo.fullName)
         .contextMenu {
             Button(Copy.GitHub.openOnGitHub) {
                 if let url = URL(string: repo.url), url.host?.lowercased() == "github.com" { NSWorkspace.shared.open(url) }

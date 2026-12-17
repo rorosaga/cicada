@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G162 — a saved video's frame: Cicada's stored copy of the video's picture (`MediaFeedItem.preview` — oEmbed's
 /// thumbnail, or YouTube's standard still for the id, fetched once by the backend), with its length in a corner badge
@@ -22,9 +23,9 @@ struct VideoThumb: View {
                 Text(length)
                     .font(CicadaTheme.font(size: 9, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(Color.white)
+                    .foregroundStyle(CicadaTheme.OverMedia.ink)
                     .padding(.horizontal, CicadaTheme.scaled(3))
-                    .background(CicadaTheme.shape(2).fill(Color.black.opacity(0.72)))
+                    .background(CicadaTheme.shape(2).fill(CicadaTheme.OverMedia.shade.opacity(0.72)))
                     .padding(CicadaTheme.scaled(2))
             }
         }

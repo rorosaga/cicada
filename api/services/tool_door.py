@@ -39,6 +39,7 @@ from urllib.parse import quote
 from loguru import logger
 
 from api.services import agent_commits, bank_binding, cli_map, mcp_tools, tool_contract, write_admission
+from api.services import write_trace
 
 SURFACES = ("mcp", "cli")
 MAX_SKIPPED = 500
@@ -63,6 +64,8 @@ class Caller:
     project_dir: str | None = None
     client_name: str | None = None
     client_version: str | None = None
+    #: G118 slice 3: the harness's id for this tool call, forwarded by the client's stdio server (`write_trace`).
+    call: str | None = None
 
 
 @dataclass
@@ -85,15 +88,23 @@ def _s(a: dict, key: str, default="") -> str:
 DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_recall": lambda c, a: mcp_tools.recall(c, _s(a, "query")),
     "cicada_recall_detail": lambda c, a: mcp_tools.recall_detail(c, _s(a, "entity_id"),
-                                                                 start=mcp_tools.line_number(a.get("start"))),
+                                                                 start=mcp_tools.line_number(a.get("start")),
+                                                                 include=a.get("include")),
     "cicada_save_episode": lambda c, a: mcp_tools.save_episode(c, _s(a, "content"), a.get("title")),
     "cicada_check_nudges": lambda c, a: mcp_tools.check_nudges(c, a.get("topic"), a.get("entity_ids"), a.get("mode")),
     "cicada_timeline": lambda c, a: mcp_tools.timeline(c, a.get("since")),
+    "cicada_linkedin_connections": lambda c, a: mcp_tools.linkedin_connections_read(
+        c, a.get("since"), a.get("until"), a.get("limit")),
     "cicada_project": lambda c, a: mcp_tools.project(c, _s(a, "project"), a.get("since"), a.get("tz")),
     "cicada_note_progress": lambda c, a: mcp_tools.note_progress(
         c, _s(a, "project"), _s(a, "kind"), _s(a, "summary"), _s(a, "status"), when=a.get("when"),
         target=a.get("target"), milestone=a.get("milestone"), settles=a.get("settles"),
         participants=a.get("participants"), evidence=a.get("evidence")),
+    "cicada_reminders": lambda c, a: mcp_tools.reminders_today(c, a.get("include"), a.get("you")),
+    "cicada_remind": lambda c, a: mcp_tools.remind(
+        c, a.get("what"), a.get("when"), a.get("quote"), a.get("repeat"), a.get("held_by"), a.get("close"),
+        a.get("outcome"), a.get("move"), every=a.get("every"), until=a.get("until"), count=a.get("count"),
+        anchor=a.get("anchor"), ends_on_done=a.get("ends_on_done"), at=a.get("at")),
     "cicada_backlog": lambda c, a: mcp_tools.backlog(c, _s(a, "project"), a.get("status"), a.get("item")),
     "cicada_add_backlog_item": lambda c, a: mcp_tools.add_backlog_item(
         c, _s(a, "project"), _s(a, "title"), _s(a, "description"), a.get("triage"), a.get("paid")),
@@ -101,9 +112,15 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
                                                                        a.get("status")),
     "cicada_save_design": lambda c, a: mcp_tools.save_design(
         c, a.get("url"), a.get("note"), a.get("image_path"), a.get("image_base64"), a.get("title"),
-        a.get("snippets"), a.get("tags"), a.get("region"), a.get("tokens"), a.get("subject")),
+        a.get("snippets"), a.get("tags"), a.get("region"), a.get("tokens"), a.get("subject"),
+        projects=a.get("projects"), reading=a.get("reading"), more_image_paths=a.get("more_image_paths"),
+        more_images_base64=a.get("more_images_base64")),
+    "cicada_find_saved": lambda c, a: mcp_tools.find_saved(c, a.get("like"), a.get("k", 8), a.get("query"),
+                                                           a.get("image_path"), a.get("image_base64")),
     "cicada_design_search": lambda c, a: mcp_tools.design_search(c, a.get("query"), a.get("image_path"),
-                                                                 a.get("image_base64"), a.get("limit", 8)),
+                                                                 a.get("image_base64"), a.get("limit", 8),
+                                                                 technique=a.get("technique"), feels=a.get("feels"),
+                                                                 stance=a.get("stance")),
     "cicada_skills": lambda c, a: mcp_tools.skills(c),
     "cicada_propose_skill": lambda c, a: mcp_tools.propose_skill(c, a.get("action"), a.get("source"), a.get("skill"),
                                                                  a.get("agents"), a.get("reason")),
@@ -121,6 +138,14 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_video_queue": lambda c, a: mcp_tools.video_queue_list(c, a.get("limit")),
     "cicada_video_claim": lambda c, a: mcp_tools.video_claim(c, a.get("limit"), a.get("release")),
     "cicada_export_requests": lambda c, a: mcp_tools.export_requests(c, a.get("done")),
+    "cicada_ask_decision": lambda c, a: mcp_tools.ask_decision(
+        c, a.get("question"), a.get("options"), a.get("recommend"), a.get("why"), a.get("expires_in_hours"),
+        a.get("close"), a.get("outcome")),
+    "cicada_follow_chat": lambda c, a: mcp_tools.follow_chat(c, _s(a, "person"), _s(a, "source"), _s(a, "reason")),
+    "cicada_forget": lambda c, a: mcp_tools.forget(c, a.get("conversations") or [], a.get("forget", True) is not False),
+    "cicada_github": lambda c, a: mcp_tools.github(c, _s(a, "op"), _s(a, "repo"), _s(a, "path"), _s(a, "ref"),
+                                                  a.get("number"), _s(a, "state", "open"), a.get("page"),
+                                                  _s(a, "script")),
     "cicada_explore_queue": lambda c, a: mcp_tools.explore_queue_list(c, a.get("limit")),
     "cicada_explore_claim": lambda c, a: mcp_tools.explore_claim(c, a.get("limit"), a.get("release")),
     "cicada_record_capture": lambda c, a: mcp_tools.record_capture(
@@ -144,16 +169,22 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
         a.get("summary"), a.get("via")),
     "cicada_record_saved_list": lambda c, a: mcp_tools.record_saved_list(c, _s(a, "platform"), _s(a, "outcome"),
                                                                          a.get("items"), a.get("via"), a.get("handle"),
-                                                                         a.get("profile_url")),
+                                                                         a.get("profile_url"), a.get("continues"),
+                                                                         a.get("folder"), a.get("folder_names"),
+                                                                         a.get("reached_end")),
     "cicada_record_substack_list": lambda c, a: mcp_tools.record_substack_list(c, _s(a, "list"), _s(a, "outcome"),
-                                                                               a.get("items"), a.get("via")),
+                                                                               a.get("items"), a.get("via"),
+                                                                               a.get("reached_end")),
     "cicada_record_youtube_list": lambda c, a: mcp_tools.record_youtube_list(c, _s(a, "list"), _s(a, "outcome"),
-                                                                             a.get("videos"), a.get("via")),
-    "cicada_reading_queue": lambda c, a: mcp_tools.reading_queue(c, a.get("limit")),
+                                                                             a.get("videos"), a.get("via"),
+                                                                             a.get("playlist_names")),
+    "cicada_reading_queue": lambda c, a: mcp_tools.reading_queue(c, a.get("limit"), a.get("unattended")),
     "cicada_record_read": lambda c, a: mcp_tools.record_read(
         c, _s(a, "url"), _s(a, "outcome"), a.get("summary"), a.get("excerpts"), a.get("via"), a.get("note"),
-        a.get("title"), a.get("facts")),
-    "cicada_sources": lambda c, a: mcp_tools.sources(c, _s(a, "entity_id")),
+        a.get("title"), a.get("facts"), a.get("author"), a.get("posted")),
+    "cicada_sources": lambda c, a: mcp_tools.sources(c, _s(a, "entity_id"), a.get("from_turn"), a.get("to_turn")),
+    "cicada_search_conversations": lambda c, a: mcp_tools.search_conversations(
+        c, _s(a, "query"), a.get("since"), a.get("until"), a.get("source"), a.get("speaker"), a.get("limit")),
     "cicada_write_claim": lambda c, a: mcp_tools.write_claim(
         c, _s(a, "subject"), _s(a, "predicate"), _s(a, "object"), a.get("observer", "agent"), a.get("confidence"),
         a.get("context"), a.get("source_episode"), bool(a.get("force_new_entity", False)), a.get("sources"),
@@ -197,7 +228,7 @@ def _relay_turn(ctx: mcp_tools.ToolContext, args: dict, options: dict):
         return mcp_tools.Reply(f"Error: Unknown tool: {relay_capture.TOOL}", code="invalid_arguments")
     offset = options.get("utc_offset_minutes")
     return relay_capture.capture_local(ctx, args.get("message"), args.get("previous_reply"), args.get("conversation"),
-                                       args.get("project"), said_at=options.get("said_at"),
+                                       args.get("project"), earlier=args.get("earlier"), said_at=options.get("said_at"),
                                        utc_offset_minutes=offset if isinstance(offset, int) else None)
 
 
@@ -235,7 +266,7 @@ def context(*, memory_path: Path, bank_name: str | None, caller: Caller, state: 
         read_surface="cli" if surface == "cli" else "mcp",
         available=cli_map.exposed_tools() if surface == "cli" else None,
         local_files=False, sleep_probe=write_admission.holding, sleep_holding=write_admission.holding,
-        device_id=device_id, commits_saves=commits_saves)
+        device_id=device_id, commits_saves=commits_saves, call_id=write_trace.clean_call(caller.call))
 
 
 @dataclass
@@ -264,7 +295,7 @@ def run(tool: str, arguments: dict, *, ctx: mcp_tools.ToolContext, state: Sessio
             raise DoorError(f"{tool} is not in the command line yet; use the MCP tool.", 403)
     memory_path = ctx.memory_path()
     try:
-        with _WRITE_LOCK if row.mutates else _nolock(), \
+        with _WRITE_LOCK if row.mutates else _nolock(), write_trace.calling(ctx.call_id), \
                 agent_commits.setting_apart(memory_path) if row.mutates else _nolock():
             reply = _run(tool, dict(arguments or {}), ctx=ctx, state=state, surface=surface, options=options,
                          root=root, memory_path=memory_path, bank_name=bank_name)
@@ -306,7 +337,7 @@ def _run(tool, args, *, ctx, state, surface, options, root, memory_path, bank_na
     if tool in DISPATCH:
         if tool == "cicada_recall_detail" and surface == "cli" and options.get("whole") is not None:
             return mcp_tools.recall_detail(ctx, _s(args, "entity_id"), start=mcp_tools.line_number(args.get("start")),
-                                           whole=bool(options.get("whole")))
+                                           whole=bool(options.get("whole")), include=args.get("include"))
         return DISPATCH[tool](ctx, args)
     if tool == "cicada_capture_turns":
         return _relay_turn(ctx, args, options)
@@ -318,7 +349,8 @@ def _run(tool, args, *, ctx, state, surface, options, root, memory_path, bank_na
 
             names = frozenset(r.name for r in cli_map.exposed())
             tz = options.get("tz") if isinstance(options.get("tz"), str) else None
-            text = handshake.build_cli(state_dictionary.with_live_engine(state_dictionary.read_state(memory_path)),
+            text = handshake.build_cli(handshake.with_rules(state_dictionary.with_live_engine(
+                                           state_dictionary.read_state(memory_path)), memory_path),
                                        commands=names,
                                        bank=bank_name or memory_path.name, tz=tz, server=_server(options))
             handshake.record("cli", {"variant": handshake.CLI_VARIANT}, bank=memory_path.name, harness=ctx.harness)
@@ -328,6 +360,8 @@ def _run(tool, args, *, ctx, state, surface, options, root, memory_path, bank_na
                                              server=_server(options), relay=options.get("relay") is True)
         handshake.record(delivery, meta, bank=memory_path.name, harness=ctx.harness,
                          client_name=ctx.client_name or None)
+        if options.get("for_initialize") is True:
+            text = handshake.for_initialize(text, handshake.variant_for(ctx.client_name))
         return text
     if tool == "cicada_continue":
         from api.services import local_tools
@@ -337,7 +371,7 @@ def _run(tool, args, *, ctx, state, surface, options, root, memory_path, bank_na
         kwargs = {"spelling": spelling} if spelling is not None else {}
         return local_tools.continue_text(memory_path, root=root, cwd=cwd or ctx.project_dir,
                                          session=args.get("session"), before=args.get("before"),
-                                         identity=(ctx.harness, ctx.session_id), **kwargs)
+                                         query=args.get("query"), identity=(ctx.harness, ctx.session_id), **kwargs)
     if tool == "cicada_pending":
         from api.services import agentic_write
 

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G217 (ruling 36 D6) — the Sources page's one catalogue: every way information comes into Cicada, each with one status
 /// word. It replaces the old Integrations page's list and the "Add a source" sheet's grid (two catalogues of the same
@@ -220,6 +221,35 @@ enum SourceCatalog {
         // ROR-115: the issues the person created or holds in Linear and their comments, read after a browser sign-in.
         SourceCatalogEntry(id: "linear", group: .accounts, category: .notes, title: "Linear", origin: "linear-api",
                            channels: ["linear-api"]),
+        // 2026-12-01: the tasks assigned to the person in ClickUp and their comments, read after a browser sign-in.
+        SourceCatalogEntry(id: "clickup", group: .accounts, category: .notes, title: "ClickUp", origin: "clickup-api",
+                           channels: ["clickup-api"]),
+        // 2026-12-01 (G95): the meeting recorders read after a browser sign-in on the vendor's own hosted MCP server,
+        // one Connect each: the person's meetings, the recorder's summary and the transcript. The Meetings tab.
+        SourceCatalogEntry(id: "granola", group: .meetings, category: .meetings, title: "Granola",
+                           origin: "granola-api", channels: ["granola-api"]),
+        SourceCatalogEntry(id: "fireflies", group: .meetings, category: .meetings, title: "Fireflies",
+                           origin: "fireflies-api", channels: ["fireflies-api"]),
+        SourceCatalogEntry(id: "circleback", group: .meetings, category: .meetings, title: "Circleback",
+                           origin: "circleback-api", channels: ["circleback-api"]),
+        // Wispr Flow's Notetaker through its sign-in: meetings only, never dictation. Not the app's reader of Wispr
+        // Flow's local database (`wisprChannel`, off the offer since 2026-11-04): it reads no file on this Mac.
+        SourceCatalogEntry(id: "wispr-notetaker", group: .meetings, category: .meetings, title: "Wispr Flow",
+                           origin: "wispr-flow-api", channels: ["wispr-flow-api"]),
+        SourceCatalogEntry(id: "read-ai", group: .meetings, category: .meetings, title: "Read AI",
+                           origin: "read-ai-api", channels: ["read-ai-api"]),
+        SourceCatalogEntry(id: "otter", group: .meetings, category: .meetings, title: "Otter",
+                           origin: "otter-api", channels: ["otter-api"]),
+        // G155: the mail the person sent, the threads they answered and the received mail that looks important, read
+        // after a Google sign-in on their own client (a downloaded file, then a browser sign-in).
+        SourceCatalogEntry(id: "gmail", group: .accounts, category: .messaging, title: "Gmail", origin: "gmail-api",
+                           channels: ["gmail-api"]),
+        // G155: the events on the person's Google calendars, on the same Google sign-in as Gmail (one more consent).
+        SourceCatalogEntry(id: "google-calendar", group: .accounts, category: .calendars, title: "Google Calendar",
+                           origin: "google-calendar", channels: ["google-calendar"]),
+        // G155: the Google Docs the person owns or edited lately, exported as text, on the same Google sign-in.
+        SourceCatalogEntry(id: "google-drive", group: .accounts, category: .notes, title: "Google Docs",
+                           origin: "google-drive", channels: ["google-drive"]),
         // G32: Spotify is export-only (its terms bar an API connector): the library and the listening, from the
         // person's own download.
         SourceCatalogEntry(id: "spotify", group: .accounts, category: .media, title: "Spotify", origin: "spotify-saved",
@@ -241,6 +271,11 @@ enum SourceCatalog {
         SourceCatalogEntry(id: RemindersReader.channel, group: .thisMac, category: .calendars,
                            title: Copy.remindersTitle, origin: RemindersReader.channel,
                            channels: [RemindersReader.channel], verb: .connect(Copy.Catalog.connectReminders)),
+        // G155: the accounts the person ticks in Mail (university Outlook, iCloud, any IMAP), read by the app through
+        // Mail's own AppleScript (`MailReader`), one way.
+        SourceCatalogEntry(id: MailReader.channel, group: .thisMac, category: .messaging, title: Copy.mailTitle,
+                           origin: MailReader.channel, channels: [MailReader.channel],
+                           verb: .connect(Copy.Catalog.connectMail)),
         SourceCatalogEntry(id: "imessage", group: .thisMac, category: .messaging, title: "Messages", origin: "imessage",
                            channels: [MessagesWatcher.channel], verb: .connect(Copy.Catalog.chooseChats)),
         // G179 (2026-10-28): WhatsApp read live from its Mac store, the Messages way (`WhatsAppWatcher`).
@@ -277,13 +312,15 @@ enum SourceCatalog {
                            origin: "book-scan", channels: ["book-scan"]),
         SourceCatalogEntry(id: "files", group: .exports, category: .files, title: Copy.Catalog.filesAndLinks,
                            origin: filesOrigin, channels: ["files"], tile: .bookmarksFile, verb: .importFile),
-        // G219 slice 1: a Notion export (Markdown & CSV) through the one intake; ruling 47 tier 2: or live, through the
-        // person's own connection (`notion-api`), on the same row.
-        SourceCatalogEntry(id: "notion", group: .exports, category: .notes, title: "Notion", origin: "notion-export",
-                           channels: ["notion", "notion-api"], verb: .importFile),
+        // Ruling 47 tier 2: Notion is its live connection, through the person's own sign-in (`notion-api`). G245: it left the
+        // file group — no export way on its page (a Notion export still arrives by the window's drop).
+        SourceCatalogEntry(id: "notion", group: .accounts, category: .notes, title: "Notion", origin: "notion-export",
+                           channels: ["notion", "notion-api"], verb: .connect(Copy.Catalog.connect)),
         SourceCatalogEntry(id: "chat-exports", group: .exports, category: .agents, title: Copy.Catalog.chatExports,
                            origin: chatExportsOrigin,
-                           channels: ["chat-export:claude", "chat-export:chatgpt", "chat-export:gemini"],
+                           // `ai-memory` (owner 2026-12-01): another AI app's memory, pasted in — the same entry, never
+                           // a row of its own.
+                           channels: ["chat-export:claude", "chat-export:chatgpt", "chat-export:gemini", "ai-memory"],
                            verb: .importFile),
         SourceCatalogEntry(id: "rss", group: .feeds, category: .reading, title: "RSS", origin: "rss", channels: ["rss"],
                            tile: .rssFeed, verb: .connect(Copy.Catalog.addFeed)),
@@ -338,6 +375,13 @@ enum SourceCatalog {
                                             verb: .connect(Copy.Catalog.addFolder)))
         let exports = all.firstIndex { $0.group == .exports } ?? all.endIndex
         all.insert(contentsOf: recorders, at: exports)
+        // Ruling 96 (G255): an AI chat app whose window the person may let Cicada read. Its row also speaks for the
+        // app's own harness row, so what the app's conversations brought in shows on it, never on a second row.
+        all.append(contentsOf: ChatWindowApps.reading.map { app in
+            SourceCatalogEntry(id: app.channel, group: .conversations, category: .agents, title: app.name,
+                               origin: app.harness, channels: [app.channel, "harness:" + app.harness],
+                               verb: .connect(Copy.Catalog.connect))
+        })
         let claimed = Set(all.flatMap(\.channels))
         for row in overview where row.kind == .harness && !claimed.contains(row.id)
             && !claimed.contains(row.channelId ?? "") {
@@ -348,9 +392,9 @@ enum SourceCatalog {
         return all
     }
 
-    /// 2026-10-26 — where the file an entry imports comes from, said before its Import a file button. Every entry that
-    /// offers a file import has one (Notion says its own in `notionHow`); an
-    /// entry with no line imports no file.
+    /// 2026-10-26 — where the file an entry imports comes from. G245: no source page says it any more (a file comes in by
+    /// the window's drop, ⇧⌘I, the palette, Home, the Agents page and onboarding); the lines stay as the catalogue's record
+    /// of which entries are export-only. An entry with no line imports no file.
     static func exportHow(_ id: String) -> String? {
         switch id {
         case "youtube": Copy.Catalog.howYouTube
@@ -404,7 +448,8 @@ enum SourceCatalog {
     /// The channels a person signs in to (`ChannelActions.connectorChannels`). Only these can need a sign-in: a reader
     /// on this Mac whose failure happens to say "not authorized" or "token" needs a permission or a retry, never an
     /// account (2026-10-23).
-    static let signInChannels: Set<String> = ["pinterest", "reddit", "x", "notion-api", "github", "linear-api"]
+    static let signInChannels: Set<String> = ["pinterest", "reddit", "x", "notion-api", "github", "linear-api",
+                                               "clickup-api", "fireflies-api", "granola-api", "circleback-api", "wispr-flow-api", "read-ai-api", "otter-api", "gmail-api", "google-calendar", "google-drive"]
     /// G206 (#426): the sites whose saved list the person's own agent can keep current from their signed-in browser
     /// (`reading_settings.SAVED_LISTS`).
     static let savedListSites: Set<String> = ["x", "instagram", "linkedin", "reddit", "pinterest", "tiktok", "spotify", "goodreads"]
@@ -458,7 +503,8 @@ enum SourceCatalog {
         if entry.channels.contains(where: { localReaders[$0] == true }) { return (.connected, false) }
         if mine.contains(where: { $0.connected && localReaders[$0.id] != false }) { return (.connected, false) }
         if entry.overviewId != nil, overviewRow(for: entry, in: overview) != nil { return (.connected, false) }
-        if entry.id == "chat-exports", mine.contains(where: { $0.count > 0 }) { return (.connected, false) }
+        if entry.id == "chat-exports", mine.contains(where: { $0.count > 0 })
+            || overviewRow(for: entry, in: overview) != nil { return (.connected, false) }
         // ROR-114 (owner: "why cant i turn on instagram, tiktok or reddit"): a saved list the person turned on is read
         // through their browser, whatever else came in — an import no longer paints it as a connection. Only a real
         // connection or a reader on this Mac (above) outranks it.
@@ -551,9 +597,13 @@ enum SourceCatalog {
         }
     }
 
-    /// "Sources · 6 connected" — the eyebrow counts what the Connected section draws, each reader once (`readerHome`); a
-    /// list waiting for an agent, or a read waiting on a permission, is not.
+    /// What the Connected group draws, each reader once (`readerHome`); a list waiting for an agent, or a read waiting on a
+    /// permission, is not in it.
     static func connectedCount(_ rows: [SourceCatalogRow]) -> Int { rows.filter(\.isConnectedHere).count }
+
+    /// "Sources · 6 on" — the header counts the sources that are on, each reader once, whether or not anything has been
+    /// read yet (G245, owner 2026-11-24): a list the person just turned on is on; its card says it waits for an agent.
+    static func onCount(_ rows: [SourceCatalogRow]) -> Int { rows.filter(\.isOn).count }
 
     /// The second line, only when it says something: when it last synced ("2 h ago"), else nothing (the status word
     /// on the right says the rest — never a sentence, design-refs pattern 4).

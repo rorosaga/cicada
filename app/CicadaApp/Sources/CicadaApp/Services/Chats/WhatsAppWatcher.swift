@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G179 (2026-10-28) — the WhatsApp chats the person ticked, read by the APP from WhatsApp Desktop's store and posted
 /// per memory: the Messages model (`MessagesWatcher`), for a second app.
@@ -27,7 +28,7 @@ import Observation
 /// size or modification time moved since the last pass began (`WhatsAppReader.signature`).
 @MainActor
 @Observable
-final class WhatsAppWatcher {
+final class WhatsAppWatcher: ChatFollowSource {
     nonisolated static let channel = "whatsapp"
     nonisolated static let source = "whatsapp"
 
@@ -84,6 +85,8 @@ final class WhatsAppWatcher {
     @ObservationIgnored private var changedAt: ContinuousClock.Instant?
     /// The store's signature when the last pass began: an event that leaves it unchanged is the pass's own clone.
     @ObservationIgnored private var readSignature: [Double]?
+    /// sync_watch — passes that began reading, for the tests that prove a quiet catch-up beat reads nothing.
+    @ObservationIgnored private(set) var passesStarted = 0
 
     init(api: any ChatSourcesAPI = APIClient.shared, reader: WhatsAppReader = WhatsAppReader(store: WhatsAppReader.standardStore),
          lights: BrowserWatcher? = nil, activity: SyncActivity? = nil, defaults: UserDefaults = .standard,
@@ -91,7 +94,7 @@ final class WhatsAppWatcher {
          makeWatch: FolderWatchFactory? = nil, bank: @escaping @MainActor () -> String = { "default" },
          lookUpCards: @escaping @Sendable ([String]) async -> [String: MessagesContactCard] = { await MessagesContacts.cards(for: $0) },
          lookUpContactsAllowed: @escaping @Sendable () -> Bool = { MessagesContacts.allowed },
-         clock: @escaping @Sendable () -> Date = { Date() }) {
+         clock: @escaping @Sendable () -> Date = { Date() }, pulse: CatchUpPulse? = nil) {
         self.api = api
         self.clock = clock
         self.reader = reader
@@ -105,6 +108,14 @@ final class WhatsAppWatcher {
         self.bank = bank
         self.lookUpCards = lookUpCards
         self.lookUpContactsAllowed = lookUpContactsAllowed
+        (pulse ?? .shared).subscribe(self) { [weak self] _ in self?.catchUp() }
+    }
+
+    /// sync_watch (9 Dec, #1318) — each `CatchUpPulse` beat (5 min, and wake) goes the way an FSEvents change does:
+    /// `changed()` reads nothing unless the store's signature moved since the last good pass began.
+    func catchUp() {
+        guard !tickedIds.isEmpty, running == nil else { return }
+        changed(live: false)
     }
 
     /// Look these handles up, and remember them as looked up only when Contacts could really be read.
@@ -295,6 +306,7 @@ final class WhatsAppWatcher {
 
     private func perform(bank: String) async throws -> String {
         let reader = self.reader
+        passesStarted += 1
         readSignature = reader.signature()   // before the clone: a write after this moment still runs the next pass
         let ticked = tickedIds
         let known = lidAccounts
@@ -369,6 +381,65 @@ final class WhatsAppWatcher {
         }
     }
 
+    // MARK: Following a chat (G251)
+
+    /// Every one-to-one and group chat WhatsApp keeps, with the name the app shows for it — the Contacts card's, else
+    /// WhatsApp's own, never a number — for the follow's own match. Not the picker's list: that one stops at
+    /// `listLimit`, and a chat the person follows may rank below it.
+    func followCandidates() async throws -> [ChatFollowCandidate] {
+        var wide = reader
+        wide.listLimit = 50_000
+        let listed: [WhatsAppChat]
+        do {
+            listed = try await Task.detached(priority: .utility) {
+                try wide.checkAccess()
+                return try wide.chats(lids: wide.lidAccounts())
+            }.value
+        } catch {
+            throw ChatFollowUnavailable(words: Copy.ChatFollow.cannotRead(Copy.Chats.whatsAppTitle))
+        }
+        let found = await lookUp(listed.filter { !$0.isSelf }.compactMap(\.phoneHandle))
+        for chat in listed {
+            if let handle = chat.phoneHandle, let card = found[handle] { cards[chat.id] = card }
+        }
+        return listed.map { chat in
+            ChatFollowCandidate(id: chat.id, name: postedName(of: chat), shown: name(of: chat), isGroup: chat.group,
+                                isSelf: chat.isSelf, lastActivity: chat.lastActivity)
+        }
+    }
+
+    func isTicked(_ chatId: String) -> Bool { tickedIds.contains(chatId) }
+
+    /// The Contacts card's photo (`followCandidates` just looked the card up), else the one WhatsApp keeps for the chat.
+    func followPicture(chatId: String) async -> Data? {
+        if let photo = cards[chatId]?.thumbnail { return photo }
+        let reader = self.reader
+        return await Task.detached(priority: .utility) { () -> Data? in
+            guard let chat = try? reader.chats(ids: [chatId], lids: reader.lidAccounts()).first else { return nil }
+            return reader.picture(chat)
+        }.value
+    }
+
+    /// The backend ticked the chat for a follow: start its cursor at the read-back's first row (a chat the person had
+    /// ticked keeps its own, and a cursor already further back stays), then refresh the ticks and read.
+    func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async {
+        let bank = self.bank()
+        if !tickedBefore {
+            let reader = self.reader
+            let target = try? await Task.detached(priority: .userInitiated) { () throws -> Int64? in
+                guard let chat = try reader.chats(ids: [chatId]).first else { return nil }
+                return try reader.cursor(before: readsFrom, in: chat)
+            }.value
+            if let target, let start = ChatFollowMatcher.startCursor(existing: cursor(bank: bank, id: chatId),
+                                                                    target: target, tickedBefore: false) {
+                save(start, bank: bank, id: chatId)
+            }
+        }
+        await bankChanged()
+    }
+
+    func ticksChanged() async { await bankChanged() }
+
     // MARK: Watching
 
     private func arm() {
@@ -388,11 +459,12 @@ final class WhatsAppWatcher {
         publish()
     }
 
-    private func changed() {
+    /// `live` is false for a catch-up beat: it has no event to time, so it adds nothing to `liveSeconds`.
+    private func changed(live: Bool = true) {
         guard !tickedIds.isEmpty else { return }
         // Nothing WhatsApp writes moved since the last pass began: the event is that pass's own copy (or a picture).
         if let readSignature, reader.signature() == readSignature { return }
-        if changedAt == nil { changedAt = .now }
+        if live, changedAt == nil { changedAt = .now }
         pending?.cancel()
         pending = Task { [weak self] in
             guard let self else { return }

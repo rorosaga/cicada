@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import CicadaUI
 
 /// Where the updater stands (G182). Every case is what Settings → General says in one line.
 enum UpdateState: Equatable {
@@ -327,7 +328,8 @@ final class UpdateService {
             consumeDeferral: { UpdateFailureMarker.consumeDeferral(home: runtime.cicadaHome) },
             recoverStaged: {
                 UpdateInstaller.recoverStaged(installedApp: installer.installedApp, helperPIDFile: installer.helperPIDFile,
-                                              bundleIdentifier: bundleIdentifier, currentVersion: version)
+                                              bundleIdentifier: bundleIdentifier, currentVersion: version,
+                                              signer: installer.signer, signedByTeam: installer.signedByTeam)
             },
             isSleepWriting: isSleepWriting,
             probeSleep: SleepProbe.live(port: runtime.port, tokenFile: installer.tokenFile),

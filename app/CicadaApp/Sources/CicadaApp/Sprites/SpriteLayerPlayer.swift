@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Plays sprite frames by swapping one layer's `contents` at each frame boundary, so SwiftUI never re-renders for a
 /// frame. Measured 2026-10-05 (macOS 26): a `TimelineView` whose entries fall under ~0.3 s apart makes SwiftUI lay

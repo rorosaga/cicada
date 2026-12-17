@@ -27,11 +27,13 @@ from _stdio_server import stdio_server
 from _synthetic_bank import _bank
 from api.services import cli_map, runtime_layout
 from api.version import __version__
+from api.tests._app_source import app_source
+from api.tests import _stubs
 
 REPO = Path(__file__).resolve().parents[2]
 WRITE_LAUNCHERS = REPO / "scripts" / "release" / "write-launchers.sh"
 INSTALL_CLI = REPO / "scripts" / "install-cli.sh"
-SWIFT_RUNTIME = REPO / "app" / "CicadaApp" / "Sources" / "CicadaApp" / "Support" / "CicadaRuntime.swift"
+SWIFT_RUNTIME = app_source("Support/CicadaRuntime.swift")
 TICKED = re.compile(r"`(cicada [^`]*)`")
 
 
@@ -51,6 +53,7 @@ def test_every_launcher_table_names_cicada():
 def bundle_backend(tmp_path):
     """`<bundle>/Contents/Resources/backend` with the real launchers, a `python3.12` that is this venv's
     interpreter, and `app` pointing at this checkout — the release layout `cicada-env` expects."""
+    _stubs.posix_tooling()
     backend = tmp_path / "Cicada Test.app" / "Contents" / "Resources" / "backend"
     (backend / "python" / "bin").mkdir(parents=True)
     proc = subprocess.run(["/bin/bash", str(WRITE_LAUNCHERS), str(backend / "bin")], capture_output=True, text=True)
@@ -95,6 +98,7 @@ def test_the_release_launcher_runs_the_cli_and_keeps_the_callers_folder(tmp_path
 # --- install-cli.sh (make cli / install.sh --cli) -----------------------------------------------
 
 def _install(home: Path, *args):
+    _stubs.posix_tooling()
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home)}
     return subprocess.run(["/bin/bash", str(INSTALL_CLI), *args], env=env, capture_output=True, text=True)
 
@@ -152,7 +156,7 @@ def _block(text: str) -> str:
 def test_the_skill_block_is_generated_from_the_table():
     assert _block(SKILL.read_text(encoding="utf-8")) == cli_map.skill_block(), (
         "SKILL.md's CLI block drifted: rewrite it with "
-        "`api/.venv/bin/python -c 'from api.services import cli_map; cli_map.write_skill_block(\"SKILL.md\")'`")
+        "`api/.venv/bin/python -c 'from api.services import agent_skill; agent_skill.write_committed()'`")
 
 
 def test_every_command_in_the_skill_block_parses_and_is_held():

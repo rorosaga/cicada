@@ -80,7 +80,7 @@ def test_both_prompts_offer_related_and_say_a_part_is_never_the_same():
     for prompt in (entity_resolver._DISAMBIG_PROMPT, entity_resolver._DISAMBIG_BATCH_PROMPT):
         assert '"related"' in prompt and "A part is never the same as its whole" in prompt
         assert entity_relations.PROMPT_LINES in prompt
-    schema = agent_engine.SCHEMA_BY_STAGE["disambiguation"]["properties"]
+    schema = agent_engine.SCHEMA_BY_SHAPE["pair"]["properties"]
     assert schema["relation"]["enum"] == list(entity_relations.RELATIONS)
 
 
@@ -131,6 +131,11 @@ def test_a_part_of_a_project_lands_on_it_never_a_question(tmp_path, monkeypatch)
     memory = _bank(tmp_path)
     mention = _entity("Faster loading PR", "project", EP, TS)
     mention["aliases"] = ["#999"]
+
+    async def second_reading(settings, system, prompt):   # the main model's second reading (`part_landing`) agrees
+        return {"verdict": "part", "reason": "x"}
+
+    monkeypatch.setattr(entity_resolver, "_same_name_ask", second_reading)
     out = _resolve(memory, [{"episode_id": EP, "entities": [mention], "relationships": []}],
                    [_project_page("example-app", "Example App")], monkeypatch, "related:part_of")
     assert _asked(memory) == []
@@ -393,3 +398,40 @@ def test_the_dry_run_refuses_a_live_bank_or_an_output_in_the_repo(tmp_path):
     (copy / "entities").mkdir(parents=True)
     (copy / "inbox").mkdir()
     assert dry.main(["--bank", str(dry.REPO / "memory"), "--out", str(tmp_path / "o")]) == 2
+
+
+# ---------- a label nobody said is held, never asked (ruling 82 (e), G98) ----------
+
+
+def _unsure_about(memory, mention, monkeypatch):
+    return _resolve(memory, [{"episode_id": EP, "entities": [mention], "relationships": []}],
+                    [_tool_page("example-db", "Example DB")], monkeypatch, "unsure")
+
+
+def _conversation(memory, text):
+    markdown_parser.write(memory / "episodes" / f"{EP}.md", {"id": EP, "timestamp": TS, "processed": False, "title": "chat",
+                                                            "source": "claude-code"}, text)
+
+
+def test_an_unsure_match_for_a_label_said_in_no_turn_is_held_and_never_asked(tmp_path, monkeypatch):
+    from api.services import pending_store
+
+    memory = _bank(tmp_path)
+    _conversation(memory, "user: We moved the nightly job to the new hosting plan.\nassistant: Ok.\n")
+    _unsure_about(memory, _entity("Example DB Cloud", "tool", EP, TS), monkeypatch)
+    assert _asked(memory) == []                                           # no question for a name nobody said
+    assert pending_store.held_line(memory, "Example DB Cloud") is not None   # the held line is written exactly as before
+
+
+def test_an_unsure_match_for_a_name_that_was_said_is_still_asked(tmp_path, monkeypatch):
+    memory = _bank(tmp_path)
+    _conversation(memory, "user: The example db CLOUD plan is the one we moved to.\nassistant: Ok.\n")   # case: said
+    _unsure_about(memory, _entity("Example DB Cloud", "tool", EP, TS), monkeypatch)
+    assert [fm["merge_target_hint"] for fm in _asked(memory)] == ["example-db"]
+
+
+def test_a_conversation_that_cannot_be_read_never_stops_a_question(tmp_path, monkeypatch):
+    memory = _bank(tmp_path)
+    assert not (memory / "episodes" / f"{EP}.md").exists()
+    _unsure_about(memory, _entity("Example DB Cloud", "tool", EP, TS), monkeypatch)
+    assert [fm["merge_target_hint"] for fm in _asked(memory)] == ["example-db"]

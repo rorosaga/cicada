@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import CicadaUI
 
 /// ROR-16, G118 — the one way a source is drawn with its spans highlighted: a document (`EpisodeText`) and what to wash
 /// in it (`ReaderPresentation` for the span landed on, `others` for the rest), scrolled to the words. Everything that opens
@@ -24,6 +25,10 @@ struct SourceSpansView<Pinned: View, Below: View>: View {
     @ViewBuilder var below: () -> Below
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// A chat scrolled up from its newest message (`JumpToLatest`); never set for a document.
+    @State private var awayFromLatest = false
+    @State private var latestY: CGFloat?
+    @State private var scroller = JumpToLatestScroller()
 
     var body: some View {
         let layout = state.layout(doc, scalars: scalars, presentation: presentation, others: others, note: note)
@@ -43,6 +48,11 @@ struct SourceSpansView<Pinned: View, Below: View>: View {
         ScrollViewReader { proxy in
             VStack(alignment: .leading, spacing: 0) {
                 pinned()
+                // A meeting's summary and facts sit under its title, pinned like the banners below (never in the
+                // history, which opens at its newest message).
+                if layout.chat != nil, let meeting = ReaderChat.meetingHeader(doc: doc, blocks: blocks) {
+                    ReaderMeetingHeaderView(header: meeting, revealed: state.washVisible)
+                }
                 // A chat opens at its newest message, so what the banners say ("only the first part is shown", "the
                 // words may have moved") is pinned here rather than left at the top of the history.
                 if layout.chat != nil, !presentation.banners.isEmpty {
@@ -83,14 +93,21 @@ struct SourceSpansView<Pinned: View, Below: View>: View {
                         } else {
                             ReaderTurnRows(blocks: blocks, landingTurn: landingBlock?.turn, revealed: state.washVisible)
                         }
+                        if layout.chat != nil { JumpToLatestAnchor(anchorY: $latestY, away: $awayFromLatest) }
                         below()
                     }
                     .scrollTargetLayout()
+                    // Opened on what changed (no quote to land on): the words Sleep already read step back.
+                    .environment(\.readTextFaded, presentation.focus == nil && doc.changes?.state == "updated"
+                                 && doc.changes?.changed.isEmpty == false)
                     .padding(.top, CicadaTheme.scaled(4))
                     .padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
                     .padding(.bottom, CicadaTheme.scaled(layout.chat == nil ? 72 : 24))
+                    .jumpToLatestSpace(scroller)
                 }
                 .scrollPosition(id: $state.topRow, anchor: .top)
+                .jumpToLatest(anchorY: layout.chat != nil ? latestY : nil, away: $awayFromLatest, scroller: scroller,
+                              willJump: { state.topRow = nil })
                 .accessibilityRotor("Cited passages") {
                     ForEach(citedStops, id: \.id) { stop in
                         AccessibilityRotorEntry(Text(stop.label), id: stop.id)
@@ -230,6 +247,7 @@ final class SourceSpansState {
         let unfolded: Set<Int>
         let presentation: ReaderPresentation
         let others: [Range<Int>]
+        let changed: [Range<Int>]
         let note: UUID?
     }
 
@@ -279,13 +297,16 @@ final class SourceSpansState {
 
     func layout(_ doc: EpisodeText, scalars: ScalarText, presentation: ReaderPresentation,
                 others: [Range<Int>], note: NoteDocument? = nil) -> Layout {
+        // What changed since Sleep read it (owner 2026-11-23), washed beside the cited spans.
+        let changed = ReaderChanges.ranges(doc, scalars: scalars)
         let key = MemoKey(episode: doc.episode, hash: doc.hash, length: doc.length, unfolded: unfolded,
-                          presentation: presentation, others: others, note: note?.id)
+                          presentation: presentation, others: others, changed: changed, note: note?.id)
         if memoKey == key, let memo { return memo }
         // A span the formatted page cannot show keeps the plain page: a citation's words are never lost to formatting.
-        if let note, !ReaderChat.isChat(doc), (others + [presentation.focus].compactMap { $0 }).allSatisfy(note.draws) {
+        if let note, !ReaderChat.isChat(doc),
+           (others + changed + [presentation.focus].compactMap { $0 }).allSatisfy(note.draws) {
             let rows = note.rows(doc: doc, turn: doc.turns.first?.index ?? 0, focus: presentation.focus,
-                                 focusStyle: presentation.focusStyle, others: others)
+                                 focusStyle: presentation.focusStyle, others: others, changed: changed)
             let blocks = rows.map(\.reader)
             let landing = presentation.landing.flatMap { ReaderLayout.blockID(containing: $0, in: blocks) }
             let built = Layout(blocks: blocks, chat: nil, landingBlock: landing, noteRows: rows)
@@ -295,13 +316,14 @@ final class SourceSpansState {
         }
         let blocks = ReaderLayout.blocks(doc: doc, scalars: scalars, focus: presentation.focus,
                                          focusStyle: presentation.focusStyle,
-                                         others: others.filter { $0 != presentation.focus })
+                                         others: others.filter { $0 != presentation.focus }, changed: changed)
         let landingBlock = presentation.landing.flatMap { ReaderLayout.blockID(containing: $0, in: blocks) }
         var chat: [ReaderChat.Row]?
         if ReaderChat.isChat(doc) {
             // A turn holding the cited words, or the one landed on, never folds: the wash is always on screen.
             chat = ReaderChat.rows(blocks: blocks, doc: doc, expanded: unfolded,
-                                   keepOpen: ReaderChat.keepOpen(blocks: blocks, landing: landingBlock))
+                                   keepOpen: ReaderChat.keepOpen(blocks: blocks, landing: landingBlock),
+                                   newFrom: ReaderChanges.firstTurn(changed, blocks: blocks))
         }
         let built = Layout(blocks: blocks, chat: chat, landingBlock: landingBlock)
         memoKey = key

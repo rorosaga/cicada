@@ -13,7 +13,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
-from api.services import sync_service, sync_status, sync_ticker
+from api.services import device_live, sync_service, sync_status, sync_ticker
 from api.services.sleep_cycle import get_sleep_state
 
 router = APIRouter(prefix="/sync")
@@ -48,6 +48,7 @@ async def events(settings: Settings = Depends(get_settings)):
     async def stream():
         last = None
         last_sleep = None
+        last_devices = None
         since_ping = 0.0
         while True:
             # Audit A10: one version + debt computation per bank per tick, shared by every subscriber, off the loop.
@@ -78,6 +79,14 @@ async def events(settings: Settings = Depends(get_settings)):
             if sleep_key != last_sleep:
                 last_sleep = sleep_key
                 yield _event("sleep", sleep_payload)
+            # 2026-11-30: a machine's link changed (connected, reconnecting, offline): the app reads
+            # `/devices/status` again at once instead of at its next poll. Memory only (`device_live.signature`).
+            devices_key = device_live.signature()
+            if devices_key != last_devices:
+                if last_devices is not None:
+                    yield _event("devices", {"changed": True})
+                    since_ping = 0.0
+                last_devices = devices_key
             if since_ping >= PING_SECONDS:
                 yield "event: ping\ndata: {}\n\n"
                 since_ping = 0.0
@@ -232,8 +241,14 @@ async def get_status(settings: Settings = Depends(get_settings)):
     memory_path = _published_bank(settings)
     await _fresh_primer(memory_path, settings)
     tick = await sync_ticker.current(memory_path, settings, max_age=SHARED_TICK_SECONDS)
-    return await run_in_threadpool(sync_status.frame, memory_path, settings, get_sleep_state(), tick.debt,
-                                   bank_id=_bank_id(), bank=_bank_name())
+    frame = await run_in_threadpool(sync_status.frame, memory_path, settings, get_sleep_state(), tick.debt,
+                                    bank_id=_bank_id(), bank=_bank_name())
+    if isinstance(frame, dict):
+        from api.services import hard_delete
+
+        # Ruling 98 (2): how many times an emptying rewrote this history; a copy behind it copies the home again.
+        frame["purged"] = hard_delete.generation(memory_path)
+    return frame
 
 
 def _bank_name() -> str | None:
@@ -430,6 +445,17 @@ class AnnounceBody(BaseModel):
     seq: int | None = None
     head: str | None = Field(None, max_length=64)
     door: dict | None = None
+    #: B3, additive: what this device still holds and has not sent — ``{waiting, held, rejected}``, counts only.
+    unsent: dict | None = None
+    #: 2026-11-30, additive: the Cicada this device runs (``build_info.report``) — version, commit id, times only.
+    build: dict | None = None
+    #: 2026-11-30, additive: what is set up on this device (``device_setup``): ``{items, checkedAt}``, enums and
+    #: product names only.
+    setup: dict | None = None
+    #: 2026-11-30, additive: this device's API keys as hints and salted fingerprints, never a key (``device_keys``).
+    keys: dict | None = None
+    #: G252, additive: which jobs this device's person lets agents run there (``{"test": bool}``).
+    jobs: dict | None = None
 
 
 def _refused_move(exc) -> JSONResponse:
@@ -547,9 +573,195 @@ async def post_sync_devices_me(body: AnnounceBody, request: Request, settings: S
         raise HTTPException(status_code=404, detail="No such device.") from None
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+    if body.unsent is not None:
+        from api.services import device_unsent
+
+        try:
+            await run_in_threadpool(device_unsent.record, device.id, body.unsent)
+        except Exception:  # noqa: BLE001 — a count is never worth a refused announcement
+            pass
+    if body.build is not None:
+        from api.services import device_builds
+
+        try:
+            await run_in_threadpool(device_builds.record, device.id, body.build)
+            from api.services import build_info
+
+            if device_builds.compare(device_builds.clean(body.build), build_info.report()) == "current":
+                await run_in_threadpool(device_builds.end_update, device.id)   # the press was carried out
+        except Exception:  # noqa: BLE001 — nor is a version
+            pass
+    if isinstance(body.setup, dict) and device.kind == "full":
+        from api.services import device_setup
+
+        try:
+            if await run_in_threadpool(device_setup.record, device.id, body.setup.get("items")):
+                checked = body.setup.get("checkedAt")
+                if isinstance(checked, (int, float)) and not isinstance(checked, bool):
+                    await run_in_threadpool(device_setup.end_check, device.id, float(checked))
+        except Exception:  # noqa: BLE001 — nor is a list of sign-ins
+            pass
+    if isinstance(body.keys, dict) and device.kind == "full":
+        from api.services import device_keys
+
+        try:
+            await run_in_threadpool(device_keys.record, device.id, body.keys)
+        except Exception:  # noqa: BLE001 — nor are key hints
+            pass
+    if isinstance(body.jobs, dict) and device.kind == "full":
+        from api.services.device_jobs import remote as job_remote
+
+        job_remote.record_allows(device.id, body.jobs)
     rows = await run_in_threadpool(home_move.registry, settings.memory_path)
-    return {"ok": True, "term": await run_in_threadpool(home_move.term, settings.memory_path),
-            "registry": home_move.registry_digest(rows)}
+    answer = {"ok": True, "term": await run_in_threadpool(home_move.term, settings.memory_path),
+              "registry": home_move.registry_digest(rows)}
+    from api.services import device_builds
+
+    # 2026-11-30: the person pressed Update for this computer; it starts its own updater (`replica._announce`).
+    pending = await run_in_threadpool(device_builds.pending_update, device.id)
+    if pending is not None:
+        answer["update"] = {"requestedAt": pending}
+    from api.services import device_setup
+
+    # 2026-11-30: the person pressed Check again for this computer; it probes again (`replica._announce`).
+    check = await run_in_threadpool(device_setup.pending_check, device.id)
+    if check is not None:
+        answer["setupCheck"] = {"requestedAt": check}
+    from api.services import device_keys
+
+    # 2026-11-30: the person changed this computer's keys on the main machine; it asks for them (`replica._announce`).
+    waiting = device_keys.waiting(device.id) if device.kind == "full" else 0
+    if waiting:
+        answer["keys"] = {"waiting": waiting}
+    if device.kind == "full":
+        from api.services.device_jobs import remote as job_remote
+
+        # G252: a job the home asks this computer to run, and the ones it cancelled (`replica._take_jobs`).
+        jobs = job_remote.announce_part(device.id)
+        if jobs:
+            answer["jobs"] = jobs
+    return answer
+
+
+class KeysManaged(BaseModel):
+    on: bool
+
+
+@router.get("/keys-managed")
+async def get_keys_managed():
+    """2026-11-30: on THIS computer, whether the main machine may change its API keys (``device_keys``)."""
+    from api.services import device_keys
+
+    return {"on": await run_in_threadpool(device_keys.managed)}
+
+
+@router.put("/keys-managed")
+async def put_keys_managed(body: KeysManaged):
+    """2026-11-30: turn "main may manage my keys" on or off on THIS computer (on by default for a paired computer).
+    This server's own token only (``auth.MASTER_ONLY_WRITE_PREFIXES``); a copy answers it itself."""
+    from api.services import device_keys
+
+    await run_in_threadpool(device_keys.set_managed, body.on)
+    return {"on": device_keys.managed()}
+
+
+class JobsAllowed(BaseModel):
+    kind: str = "test"
+    on: bool
+
+
+@router.get("/jobs-allowed")
+async def get_jobs_allowed():
+    """G252: on THIS computer, which jobs agents may run here (off unless turned on here), each kind's caps and what
+    the last 24 hours used."""
+    from api.services import device_jobs
+
+    return {"kinds": await run_in_threadpool(device_jobs.status)}
+
+
+@router.put("/jobs-allowed")
+async def put_jobs_allowed(body: JobsAllowed):
+    """G252 (owner 2026-11-30): turn "agents may run tests here" on or off on THIS computer. This server's own token
+    only (``auth.MASTER_ONLY_WRITE_PREFIXES``), never another device's; off kills a running job at once."""
+    from api.services import device_jobs
+
+    if body.kind not in device_jobs.KINDS:
+        raise HTTPException(status_code=422, detail=f"kind is one of {', '.join(device_jobs.KINDS)}")
+    return {"kinds": await run_in_threadpool(device_jobs.set_allowed, body.kind, body.on)}
+
+
+class JobResult(BaseModel):
+    state: str | None = None
+    exit: int | None = None
+    seconds: float | None = None
+    command: str | None = None
+    step: str | None = None
+    failed: list[str] | None = None
+    tail: str | None = Field(None, max_length=20_000)
+    output_bytes: int | None = None
+    why: str | None = None
+    words: str | None = Field(None, max_length=2_000)
+    outcome: str | None = None
+    #: machine_sync's read kind only (``device_jobs.remote.clean_read`` keeps them for a read, drops them for a test).
+    findings: list[dict] | None = Field(None, max_length=10)
+    answer: dict | None = None
+    stopped: str | None = Field(None, max_length=80)
+    calls: int | None = None
+
+
+def _full_device(request: Request):
+    device = getattr(request.state, "device", None)
+    if device is None or device.kind != "full":
+        raise HTTPException(status_code=403, detail="Only a computer of the group takes jobs, with its own token.")
+    return device
+
+
+@router.post("/devices/me/jobs")
+async def take_device_jobs(request: Request):
+    """G252: a computer takes the jobs the home asked it to run, with its own token over its own route; each handed
+    once. What to run and how to check the code, never a credential."""
+    from api.services.device_jobs import remote as job_remote
+
+    device = _full_device(request)
+    return {"jobs": job_remote.take(device.id)}
+
+
+@router.get("/devices/me/jobs/{job_id}/archive")
+async def get_device_job_archive(job_id: str, request: Request):
+    """G252: the code of a job this computer took (a ``tar.gz`` of the home's copy, its SHA-256 in the job)."""
+    from fastapi.responses import FileResponse
+
+    from api.services.device_jobs import remote as job_remote
+
+    device = _full_device(request)
+    path = job_remote.archive(device.id, job_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such job for this computer.")
+    return FileResponse(path, media_type="application/gzip")
+
+
+@router.post("/devices/me/jobs/{job_id}/result")
+async def post_device_job_result(job_id: str, body: JobResult, request: Request):
+    """G252: a computer's result for a job it ran: only the fields a result has, capped and scrubbed again."""
+    from api.services.device_jobs import remote as job_remote
+
+    device = _full_device(request)
+    if not job_remote.finish(device.id, job_id, body.model_dump(exclude_none=True)):
+        raise HTTPException(status_code=404, detail="No such job waiting for this computer's result.")
+    return {"ok": True}
+
+
+@router.post("/devices/me/keys")
+async def take_device_keys(request: Request):
+    """2026-11-30: a computer asks for the key changes the person made for it on the main machine, with its own token,
+    over its own route; each is handed over once and forgotten (``device_keys``: held in memory only). A phone, the
+    server's own token or a computer with nothing waiting gets ``{changes: []}``. Never logged."""
+    from api.services import device_keys
+
+    device = getattr(request.state, "device", None)
+    if device is None or device.kind != "full":
+        return {"changes": []}
+    return {"changes": device_keys.take(device.id)}
 
 
 @router.get("/peer")

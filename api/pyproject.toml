@@ -1,6 +1,6 @@
 [project]
 name = "cicada-api"
-version = "0.8.2"
+version = "0.9.0"
 description = "Cicada companion app backend — filesystem-backed API for the personal knowledge graph"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,12 +24,16 @@ dependencies = [
     # G132 phase 3a: the relay's end-to-end layer (services/relay_e2e.py, relay_pairing.py): Ed25519 signatures,
     # XChaCha20-Poly1305 frames, sealed-box key wraps, Argon2id for the typed-code slot. Pinned (libsodium 1.0.22).
     "pynacl==1.6.2",
+    # The password-protected export (services/sealed_export.py, ruling 111d): the age format, scrypt for the password.
+    # MIT, the binding of rage; wheels for every platform Cicada runs on. Source read 2026-12-11.
+    "pyrage==1.4.0",
     "pyyaml>=6.0.3",
     # `cicada setup` (G213, owner 2026-10-22): the spinner, checklist and prompts. Imported only by that command.
     "questionary>=2.0",
     # A site's SVG icon, sanitised then drawn to a PNG in a locked-down child (api/services/svg_raster.py, 2026-10-20).
     "resvg-py>=0.5.0",
     "rich>=13.7",
+    "segno>=1.6",
     "sentence-transformers>=5.0.0",
     "sqlite-vec>=0.1.9",
     # Telegram chats on the person's own account (ruling 47a, G179): MTProto in pure Python, MIT; imported only once
@@ -57,15 +61,20 @@ local = ["sentence-transformers>=2.2"]
 [dependency-groups]
 dev = [
     "pytest>=9.1.0",
+    # `make test-changed` (api/tests/_affected.py): a timeout per test, so a hang names it, and several processes.
+    "pytest-timeout>=2.4",
+    "pytest-xdist>=3.8",
 ]
 
 [tool.pytest.ini_options]
 # The test tiers (docs/goals/working-method.md): the default run leaves out the wall-clock budgets (`bench`), which
-# flake on a busy Mac. `make test-bench` runs them alone; `make test` (before a release) clears this and runs them too.
-# A later `-m` replaces this one, so `-m crucial` and `-m bench` select exactly their marker.
-addopts = "-m 'not bench'"
+# flake on a busy Mac, and the `slow` runs (5 s or more each). `make test-bench` and `make test-slow` run them alone, CI's
+# shards and `make test` (before a release) pass `-m 'not bench'`: `slow` with everything, `bench` only on its own.
+# A later `-m` replaces this one, so `-m crucial`, `-m bench` and `-m slow` select exactly their marker.
+addopts = "-m 'not bench and not slow'"
 markers = [
     "crucial: guards a CLAUDE.md rail; the daily tier (`make test-crucial`, listed in crucial.txt)",
-    "bench: a wall-clock budget or a benchmark run; `make test-bench` and `make test`, never the default run",
+    "bench: a wall-clock budget or a benchmark run; `make test-bench` alone, never the default run, CI or `make test`",
+    "slow: takes 5 s or more (several backends, a demo bank); CI's shards, `make test-slow` and `make test`, never the default run",
     "shipped_engine_default: a bare Settings() keeps the shipped llm_mode (auto) instead of the suite's key",
 ]

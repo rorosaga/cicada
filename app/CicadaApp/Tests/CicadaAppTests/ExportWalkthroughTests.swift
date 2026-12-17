@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-OB21 — *See how* is data: chat-exports.md's captions, the one table of export links, a camera that walks one
 /// step every three seconds, and nothing moving under Reduce Motion.

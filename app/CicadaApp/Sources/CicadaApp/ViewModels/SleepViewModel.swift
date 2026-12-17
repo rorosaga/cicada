@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Backs the Sleep dashboard. `status` is still `SleepStatusResponse` (richer
 /// than `Store.status`'s `StatusSnapshot.Sleep` — it carries the per-cycle
@@ -70,7 +71,7 @@ final class SleepViewModel {
     /// without an exception. The app wires this to ``GraphViewModel.loadGraph``
     /// so Topics/Graph reflect post-Sleep state without an app restart.
     /// Errors and warnings still trigger the close-out, but the closure is
-    /// only invoked when ``error == nil``; warnings (e.g. partial LEANN
+    /// only invoked when ``error == nil``; warnings (e.g. partial vector index
     /// rebuild failures) do not block the refresh because the markdown
     /// graph itself was committed successfully.
     var onCycleCompleted: (@MainActor () async -> Void)?
@@ -181,12 +182,22 @@ final class SleepViewModel {
     private let putRunOptions: (SleepRunOptionsChange) async throws -> SleepRunOptions
     private let fetchQueue: () async throws -> SleepQueueResponse
     private let fetchRun: (String) async throws -> SleepRunDetail
+    private let putCorrectionRestore: (String) async throws -> Void
+    /// G104 slice 3 (T4): pages whose Restore is in flight, and the ones whose last try failed (the Corrections section
+    /// says so in words; a page already restored elsewhere is no failure — the refetch shows it restored).
+    private(set) var restoringPages: Set<String> = []
+    private(set) var restoreFailedPages: Set<String> = []
 
     /// The run card's dropdown (owner 2026-10-26): what each consolidation read and wrote, by key, with the ETag it was
     /// read under — in memory only, revalidated on each open (a 304 keeps it), emptied on a bank switch.
     private(set) var consolidated: [SleepConsolidatedKey: SleepConsolidated] = [:]
     private(set) var consolidatedFailed: Set<SleepConsolidatedKey> = []
     private var consolidatedETags: [SleepConsolidatedKey: String] = [:]
+    /// What each opened page chip loaded (`pageChange`), with the items tag the card held then: a finished run's
+    /// commits never change, but a live or paused run's do, and so does its tag.
+    private struct PageChangeKey: Hashable { let key: SleepConsolidatedKey; let page: String }
+    private var pageChanges: [PageChangeKey: (etag: String?, change: SleepPageChange)] = [:]
+    private let fetchPageChange: (SleepConsolidatedKey, String) async throws -> SleepPageChange
     private let fetchConsolidated: (SleepConsolidatedKey, String?) async throws -> Conditional<SleepConsolidated>
 
     /// G212 — the machines under the room (`GET /devices/status`), polled while the Sleep page shows. Machine-global
@@ -194,6 +205,43 @@ final class SleepViewModel {
     /// Fetched here so no file under Views/Sleep reaches `APIClient` itself (R-Z10, `RoomFeedTests`).
     private(set) var machines: [MachineStatus] = []
     private let fetchMachines: () async throws -> MachineStatusList
+    private let postUpdate: (String) async throws -> Void
+    /// The sentence of the last refused or failed press of Update, by device id, shown in that machine's detail until
+    /// its next press.
+    private(set) var updateProblems: [String: String] = [:]
+    /// Devices a press was just sent for, until a poll shows the press open (so the button reads "Updating…" at once).
+    private(set) var updatePressed: Set<String> = []
+    /// 2026-11-30 — the detail's setup panel and keys, per machine. Every call goes through these closures so no file
+    /// under Views/Sleep reaches `APIClient`; a key is sent once and never kept here.
+    struct MachineOps {
+        var checkSetup: (String?) async throws -> MachineSetup?
+        var putKey: (String, String, Bool, String?) async throws -> Void
+        var deleteKey: (String, String) async throws -> Void
+        var keyProviders: () async throws -> [MachineKeyProvider]
+        var keysManaged: () async throws -> Bool
+        var setKeysManaged: (Bool) async throws -> Bool
+
+        static let live = MachineOps(
+            checkSetup: { try await APIClient.shared.requestSetupCheck(device: $0) },
+            putKey: { try await APIClient.shared.putDeviceKey(id: $0, provider: $1, from: $2, key: $3) },
+            deleteKey: { try await APIClient.shared.deleteDeviceKey(id: $0, provider: $1) },
+            keyProviders: { try await APIClient.shared.fetchKeyProviders() },
+            keysManaged: { try await APIClient.shared.fetchKeysManaged() },
+            setKeysManaged: { try await APIClient.shared.setKeysManaged($0) })
+    }
+    private let ops: MachineOps
+    /// Machines (by id; "server" for this server's row) with a Check again press in flight.
+    private(set) var setupChecking: Set<String> = []
+    /// A refusal's sentence, as it came, by machine id (setup check) or "id|provider" (a key change).
+    private(set) var setupProblems: [String: String] = [:]
+    private(set) var keyProblems: [String: String] = [:]
+    /// "id|provider" with a key request in flight.
+    private(set) var keysBusy: Set<String> = []
+    /// The providers Plans & keys lists (for the picker), loaded once the first time a detail asks.
+    private(set) var keyProviders: [MachineKeyProvider] = []
+    /// This computer's "main may manage my keys" (nil until read); the switch is on a copy's own detail only.
+    private(set) var keysManaged: Bool?
+    private(set) var keysManagedProblem: String?
     /// G132 phase 2 — the memory's home: who runs consolidation, and moving it (`HomeStripModel`).
     let homeStrip: HomeStripModel
 
@@ -235,6 +283,9 @@ final class SleepViewModel {
         fetchRun: @escaping (String) async throws -> SleepRunDetail = {
             try await APIClient.shared.fetchSleepRun($0)
         },
+        restoreCorrection: @escaping (String) async throws -> Void = {
+            try await APIClient.shared.restoreCorrectedPage($0)
+        },
         fetchEpisodes: @escaping (String?) async throws -> Conditional<[EpisodeQueueItem]> = {
             try await APIClient.shared.fetchEpisodeQueue(etag: $0)
         },
@@ -247,10 +298,18 @@ final class SleepViewModel {
         fetchConsolidated: @escaping (SleepConsolidatedKey, String?) async throws -> Conditional<SleepConsolidated> = {
             try await APIClient.shared.fetchSleepConsolidated($0, etag: $1)
         },
-        homeStrip: HomeStripModel? = nil
+        fetchPageChange: @escaping (SleepConsolidatedKey, String) async throws -> SleepPageChange = {
+            try await APIClient.shared.fetchSleepPageChange($0, page: $1)
+        },
+        homeStrip: HomeStripModel? = nil,
+        postUpdate: @escaping (String) async throws -> Void = { try await APIClient.shared.requestDeviceUpdate(id: $0) },
+        machineOps: MachineOps = .live
     ) {
+        self.ops = machineOps
+        self.postUpdate = postUpdate
         self.homeStrip = homeStrip ?? HomeStripModel()
         self.fetchConsolidated = fetchConsolidated
+        self.fetchPageChange = fetchPageChange
         self.fetchMachines = fetchMachines
         self.fetchEpisodes = fetchEpisodes
         self.fetchSchedule = fetchSchedule
@@ -260,6 +319,7 @@ final class SleepViewModel {
         self.putRunOptions = putRunOptions
         self.fetchQueue = fetchQueue
         self.fetchRun = fetchRun
+        self.putCorrectionRestore = restoreCorrection
         self.store = store
         self.fetchSleepStatus = fetchSleepStatus
         self.requestCancel = requestCancel
@@ -305,6 +365,24 @@ final class SleepViewModel {
     /// rather than waiting on this function's own `/sleep/status` round-trip
     /// — a scheduled run that started while the app was closed becomes live
     /// the instant this view appears, not one network round-trip later.
+    /// Ruling 97 (owner 2026-12-03, "also in sleep queue"): the person's Delete of conversations in Sleep's lists,
+    /// after the shared confirm. The rows leave at once; their words leave the memory and a waiting one is never read. A
+    /// refusal puts the rows back and rethrows, so the sheet can say why. Ruling 98: `forget` is the second choice,
+    /// and the deletion is one entry in Recently Deleted.
+    func deleteEpisodes(_ ids: [String], forget: Bool) async throws {
+        guard !ids.isEmpty else { return }
+        let before = episodes
+        episodes.removeAll { ids.contains($0.id) }
+        do {
+            try await APIClient.shared.deleteConversations(episodes: ids, forget: forget)
+            await load()
+        } catch {
+            episodes = before
+            await load()
+            throw error
+        }
+    }
+
     func load() async {
         loadToken &+= 1
         let token = loadToken
@@ -314,9 +392,7 @@ final class SleepViewModel {
         // and the running→idle edge live only inside that loop's own task, and
         // starting a second one here would race it (and could re-fire
         // `onCycleCompleted` off a fresh, reset `hasSeenRunning`).
-        if pollTask == nil, store.status.value?.sleep.status == "running" {
-            startPolling()
-        }
+        followRunIfRunning()
 
         async let statusTask = fetchSleepStatus()
         async let episodesTask = fetchEpisodes(episodesETag)
@@ -549,6 +625,14 @@ final class SleepViewModel {
         }
     }
 
+    /// A run this app did not start (the schedule, an agent, the CLI) is followed like one it did: when the Store says
+    /// a cycle is running and no poll loop is alive, start one. The page calls it whenever the Store's Sleep status
+    /// changes, so a page that was already open shows the run's progress as it moves, not only at each batch's
+    /// commit. Never a second loop (the guard `load()` always had).
+    func followRunIfRunning() {
+        if pollTask == nil, store.status.value?.sleep.status == "running" { startPolling() }
+    }
+
     /// One `GET /sleep/status`, off the poll loop — a pause appeared, was armed or was cleared with no status change.
     func refreshStatus() async {
         if let next = try? await fetchSleepStatus() { status = next }
@@ -580,8 +664,100 @@ final class SleepViewModel {
     /// `clearingProblem: false` on G229's 5 s poll while a machine syncs: a refused move's sentence stays its usual
     /// half-minute, never gone in five seconds.
     func loadMachines(clearingProblem: Bool = true) async {
-        if let list = try? await fetchMachines() { machines = list.devices }
+        if let list = try? await fetchMachines() {
+            machines = list.devices
+            // A press the poll now shows open (or whose machine is no longer behind) is the backend's to say.
+            updatePressed = updatePressed.filter { id in
+                guard let row = machines.first(where: { $0.id == id }) else { return false }
+                return row.updateRequestedAt == nil && row.updateState == .behind
+            }
+        }
         await homeStrip.load(clearingProblem: clearingProblem)   // the slow poll: a refusal's sentence goes once it answers
+    }
+
+    /// One press of Update on a computer that is behind: the backend keeps the press and the computer starts its own
+    /// updater at its next check-in. A refusal's sentence (`detail`) is shown as it came.
+    func requestUpdate(_ machine: MachineStatus) async {
+        guard let id = machine.deviceId, !updatePressed.contains(id) else { return }
+        updateProblems[id] = nil
+        do {
+            try await postUpdate(id)
+            updatePressed.insert(id)
+        } catch {
+            if case APIError.httpError(_, let raw) = error, let detail = MemoryCopyModel.detail(raw) {
+                updateProblems[id] = detail
+            } else {
+                updateProblems[id] = Copy.Machines.updateFailed
+            }
+        }
+        await loadMachines(clearingProblem: false)
+    }
+
+    private static func sentence(_ error: Error, fallback: String) -> String {
+        if case APIError.httpError(_, let raw) = error, let detail = MemoryCopyModel.detail(raw) { return detail }
+        return fallback
+    }
+
+    /// One press of Check again. The server's own row (`nil` device) answers its list at once and replaces it; a
+    /// computer's press is kept by the backend as a time (its row's `setup.checkRequestedAt`) and the poll shows it.
+    func checkSetup(_ machine: MachineStatus) async {
+        let key = machine.id
+        guard !setupChecking.contains(key) else { return }
+        setupProblems[key] = nil
+        setupChecking.insert(key)
+        defer { setupChecking.remove(key) }
+        do {
+            if let setup = try await ops.checkSetup(machine.deviceId),
+               let at = machines.firstIndex(where: { $0.id == key }) {
+                machines[at].setup = setup
+            }
+        } catch {
+            setupProblems[key] = Self.sentence(error, fallback: Copy.Machines.checkFailed)
+        }
+        if machine.deviceId != nil { await loadMachines(clearingProblem: false) }
+    }
+
+    /// Give a computer a key: the main machine's own (`useMain`) or another one pasted (`key`, sent once, never stored
+    /// or logged here). A refusal's sentence is shown as it came; the row's own `waiting` says the rest.
+    func setKey(_ machine: MachineStatus, provider: String, useMain: Bool, key: String? = nil) async {
+        guard let id = machine.deviceId else { return }
+        let slot = "\(id)|\(provider)"
+        guard !keysBusy.contains(slot) else { return }
+        keyProblems[slot] = nil
+        keysBusy.insert(slot)
+        defer { keysBusy.remove(slot) }
+        do { try await ops.putKey(id, provider, useMain, key) }
+        catch { keyProblems[slot] = Self.sentence(error, fallback: Copy.Machines.keyChangeFailed) }
+        await loadMachines(clearingProblem: false)
+    }
+
+    func removeKey(_ machine: MachineStatus, provider: String) async {
+        guard let id = machine.deviceId else { return }
+        let slot = "\(id)|\(provider)"
+        guard !keysBusy.contains(slot) else { return }
+        keyProblems[slot] = nil
+        keysBusy.insert(slot)
+        defer { keysBusy.remove(slot) }
+        do { try await ops.deleteKey(id, provider) }
+        catch { keyProblems[slot] = Self.sentence(error, fallback: Copy.Machines.keyChangeFailed) }
+        await loadMachines(clearingProblem: false)
+    }
+
+    /// The picker's providers, read once.
+    func loadKeyProviders() async {
+        guard keyProviders.isEmpty, let list = try? await ops.keyProviders() else { return }
+        keyProviders = list
+    }
+
+    func loadKeysManaged() async {
+        if let on = try? await ops.keysManaged() { keysManaged = on }
+    }
+
+    func setKeysManaged(_ on: Bool) async {
+        keysManagedProblem = nil
+        do { keysManaged = try await ops.setKeysManaged(on) }
+        catch { keysManagedProblem = Self.sentence(error, fallback: Copy.Machines.keysManagedFailed) }
+        await loadMachines(clearingProblem: false)
     }
 
     /// A run's detail, cached by id and freshness key: a second open under the same key is a dictionary hit; a
@@ -602,6 +778,27 @@ final class SleepViewModel {
         }
     }
 
+    /// Put back a page a correction archived (`POST /entities/{id}/restore-correction`), then read the run again so its
+    /// Corrections section shows the page restored. A refusal (already restored, or archived by decay) is not an error
+    /// worth a sentence: the refetch is the truth. Only a failure to reach the server is remembered.
+    func restoreCorrectedPage(_ page: String, inRun runId: String) async {
+        guard !restoringPages.contains(page) else { return }
+        restoringPages.insert(page)
+        restoreFailedPages.remove(page)
+        defer { restoringPages.remove(page) }
+        let token = loadToken
+        do {
+            try await putCorrectionRestore(page)
+        } catch APIError.httpError(let code, _) where code == 404 || code == 409 {
+            // Already put back, or never archived by a correction: nothing to do but show the truth.
+        } catch {
+            if token == loadToken { restoreFailedPages.insert(page) }
+            return
+        }
+        guard token == loadToken else { return }
+        if let detail = try? await fetchRun(runId), token == loadToken { runDetails[runId] = detail }
+    }
+
     /// A card's items, revalidated with the ETag held for that key: a 304 keeps the copy, a failure keeps it too and
     /// is remembered only while there is no copy to show (the dropdown then says so in words).
     func loadConsolidated(_ key: SleepConsolidatedKey) async {
@@ -616,6 +813,21 @@ final class SleepViewModel {
             guard token == loadToken else { return }
             if consolidated[key] == nil { consolidatedFailed.insert(key) }
         }
+    }
+
+    /// What a consolidation changed on one page (a click on its chip on a Past sleeps card), ready to draw: why, its
+    /// facts, its text in blocks. A commit is immutable, so a finished run's answer is kept for the session and a
+    /// reopened chip never asks again — but a run still reading or paused gains commits, and its items tag moves with
+    /// each one: an answer is kept only while the card's own tag is the one it was read under, so a chip never shows
+    /// a batch the card above has moved past. A bank switch drops them with the rest.
+    func pageChange(_ key: SleepConsolidatedKey, page: String) async throws -> SleepPageChange {
+        let held = PageChangeKey(key: key, page: page)
+        let tag = consolidatedETags[key]
+        if let kept = pageChanges[held], kept.etag == tag { return kept.change }
+        let token = loadToken
+        let change = try await fetchPageChange(key, page)
+        if token == loadToken { pageChanges[held] = (tag, change) }
+        return change
     }
 
     /// The freshness key a live or paused run's detail is fetched under (`loadRunDetail`): whatever moves when the
@@ -639,6 +851,7 @@ final class SleepViewModel {
         consolidated = [:]
         consolidatedETags = [:]
         consolidatedFailed = []
+        pageChanges = [:]
         queue = nil
         expandedRun = nil
         details = [:]

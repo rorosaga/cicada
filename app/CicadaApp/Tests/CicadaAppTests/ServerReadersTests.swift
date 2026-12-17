@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner's decisions after the app hunt and headless QA (2026-10-16): bookmarks catch up on a bank switch like the
 /// other readers (per-memory seen-state, never the demo); the outbox never lets another memory's refused post block the
@@ -15,15 +16,15 @@ final class BookmarksPerBankTests: XCTestCase {
     override func setUp() async throws {
         dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cicada-bpb-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defaults = UserDefaults(suiteName: suite)
-        defaults.removePersistentDomain(forName: suite)
+        defaults = TestDefaults.suite(suite)
+        defaults.removePersistentDomain(forName: TestDefaults.path(suite))
         store = Store()
         try "{\"roots\": {}}".write(to: dir.appendingPathComponent("Bookmarks"), atomically: true, encoding: .utf8)
         defaults.set(true, forKey: BrowserWatchPolicy.enabledKey("chrome-bookmarks"))
     }
 
     override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suite)
+        defaults.removePersistentDomain(forName: TestDefaults.path(suite))
         try? FileManager.default.removeItem(at: dir)
     }
 
@@ -274,7 +275,7 @@ final class ScheduledPlanCopyTests: XCTestCase {
 
     func testTheCopyNamesNoProvider() {
         let strings = [Copy.ServerPlan.usePlanTitle, Copy.ServerPlan.usePlanOnDetail, Copy.ServerPlan.usePlanOffDetail]
-            + ["no_engine", "plan_signed_out", "plan_not_chosen", "local_down"].compactMap(Copy.ServerPlan.fix(for:))
+            + ["no_engine", "plan_signed_out", "plan_not_chosen", "key_locked", "local_down"].compactMap(Copy.ServerPlan.fix(for:))
         for text in strings {
             for name in ["Claude", "Anthropic", "ChatGPT", "OpenAI", "Ollama", "Codex"] {
                 XCTAssertFalse(text.contains(name), "\(name) in \(text)")

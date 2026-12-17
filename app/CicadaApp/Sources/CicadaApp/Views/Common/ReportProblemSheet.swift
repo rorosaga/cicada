@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Report a problem… (tester readiness, 2026-10-26) — Help menu and Settings → General. The report is shown whole before
 /// anything leaves the Mac: Copy, Save…, and — only in a release carrying the private report address — one Send that
@@ -50,6 +51,7 @@ struct ReportProblemSheet: View {
                         .help(Copy.ReportProblem.sendHelp)
                 }
             }
+            .pillButtons()   // DR-85: a primary's action row
         }
         .padding(CicadaTheme.spacingXL)
         .frame(width: CicadaTheme.scaled(640), height: CicadaTheme.scaled(560))

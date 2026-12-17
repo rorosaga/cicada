@@ -66,8 +66,13 @@ def is_public_ip(value: str) -> bool:
 
 
 def is_fetchable_url(url: str, *, resolver: Resolver | None = None) -> bool:
+    raw = str(url)
+    # ``urlparse`` drops tab, CR and LF and keeps other control characters, so the host it checks need not be the URL a
+    # fetcher reads. httpx refuses such a URL today; the guard refuses it itself rather than rely on that.
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return False
     try:
-        parsed = urlparse(str(url))
+        parsed = urlparse(raw)
         host = parsed.hostname
     except ValueError:
         return False

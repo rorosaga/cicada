@@ -34,6 +34,7 @@ Rails:
 
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 import subprocess
@@ -74,10 +75,6 @@ RUN_ERRORS = ("git_unavailable", "timeout", "missing")
 
 _DENIED_MARKERS = ("Operation not permitted", "Permission denied")
 _MISSING_MARKER = "No such file or directory"
-
-
-def _is_int_like(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _out(outputs: dict, key: str) -> str | None:
@@ -173,10 +170,26 @@ def _main_worktree_path(outputs: dict) -> str | None:
     dir not named ``.git``) are out of scope: ``None``, and every worktree then
     reads ``is_main: False``.
     """
-    raw = (_out(outputs, "common_dir") or "").strip().rstrip("/")
+    raw = (_out(outputs, "common_dir") or "").strip()
+    if _DRIVE_PATH.match(raw):                    # Git for Windows: ``C:/x/.git``
+        raw = _git_path(raw).rstrip("\\")
+        return ntpath.dirname(raw) if ntpath.basename(raw) == ".git" else None
+    raw = raw.rstrip("/")
     if not raw.startswith("/") or not raw.endswith("/.git"):
         return None
     return raw[: -len("/.git")] or "/"
+
+
+#: A path as Git for Windows prints it: a drive letter and forward slashes.
+_DRIVE_PATH = re.compile(r"^[A-Za-z]:/")
+
+
+def _git_path(path: str) -> str:
+    """A path as git printed it, in the spelling of the system git ran on. Git for Windows prints ``C:/x/y``; Windows'
+    own form is ``C:\\x\\y``, which is what a declared path and the person's eyes hold (G187). Decided by the text, not
+    by this machine, since a snapshot may come from another device; a string change only, never ``resolve()``: a POSIX
+    path is kept exactly as git gave it."""
+    return ntpath.normpath(path) if _DRIVE_PATH.match(path) else path
 
 
 def _parse_worktree_porcelain(output: str) -> list[dict[str, Any]]:
@@ -191,7 +204,7 @@ def _parse_worktree_porcelain(output: str) -> list[dict[str, Any]]:
         if line.startswith("worktree "):
             if current:
                 entries.append(current)
-            current = {"path": line[len("worktree ") :]}
+            current = {"path": _git_path(line[len("worktree ") :])}
         elif line.startswith("branch "):
             ref = line[len("branch ") :]
             current["branch"] = ref.rsplit("/", 1)[-1] if ref else None
@@ -350,7 +363,7 @@ def run_repo_commands(path: str, *, timeout_s: float = 2.0) -> tuple[dict[str, d
             proc = subprocess.run(
                 ["git", *GIT_PREFIX, "-C", target, *args],
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8",
                 timeout=timeout_s,
                 check=False,
                 env=env,

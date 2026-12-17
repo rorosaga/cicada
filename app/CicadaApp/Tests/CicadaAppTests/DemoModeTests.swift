@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G117 round 4 (T-Demo) — which bank is the demo (the server's flag, never the name), the order the way home takes
 /// (seam 1 for the bank the server chose), and the ids the tour opens inside the demo, pinned to the generator.
@@ -78,7 +79,7 @@ final class DemoModeTests: XCTestCase {
     }
 
     func testALeaveRefusedWhileConsolidateReadsShowsTheServersSentence() async {
-        let body = #"{"detail":"Cicada is reading — stop it first, or wait for it to finish, then switch."}"#
+        let body = #"{"detail":"Cicada is reading. Stop it first, or wait for it to finish, then switch."}"#
         var calls: [String] = []
         let outcome = await DemoMode.leave(DemoMode.ExitEffects(
             flushHeld: { calls.append("flush") },
@@ -86,7 +87,7 @@ final class DemoModeTests: XCTestCase {
             refreshBanks: { calls.append("refresh") },
             resetOnboarding: { calls.append("reset:\($0)") },
             openOnboarding: { calls.append("open") }))
-        XCTAssertEqual(outcome, .refused("Cicada is reading — stop it first, or wait for it to finish, then switch."))
+        XCTAssertEqual(outcome, .refused("Cicada is reading. Stop it first, or wait for it to finish, then switch."))
         XCTAssertEqual(calls, ["flush"])
         let toast = DemoMode.leaveToast(outcome)
         XCTAssertTrue(toast?.contains("Cicada is reading") == true)

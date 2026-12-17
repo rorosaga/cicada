@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CicadaUI
 
 /// Round 4 C8 — the selected agent's numbered steps: a header ("Connect <name>", found on this Mac or in the
 /// cloud, "● Connected" once Cicada has seen it), one row per `AgentStep`, then the autosave honesty line and an
@@ -74,16 +75,7 @@ struct AgentSetupSteps: View {
                 if let header { caption(header, color: CicadaTheme.textSecondary) }
             }
             Spacer(minLength: CicadaTheme.spacingSM)
-            if connected {
-                HStack(spacing: CicadaTheme.scaled(5)) {
-                    Circle().fill(CicadaTheme.success)
-                        .frame(width: CicadaTheme.scaled(6), height: CicadaTheme.scaled(6))
-                    Text(Copy.agentConnectedBadge)
-                        .font(CicadaTheme.captionFont)
-                        .foregroundStyle(CicadaTheme.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
-            }
+            if connected { StatusDot(word: Copy.agentConnectedBadge, on: true) }
         }
     }
 

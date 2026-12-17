@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I T6 (design §5.3) — every "when will it be read" sentence is a pure
 /// function of schedule × the engine previews. Ruling 4 (a scheduled cycle

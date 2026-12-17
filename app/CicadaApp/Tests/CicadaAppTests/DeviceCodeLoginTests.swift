@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-E28 — the in-app ChatGPT sign-in's decisions.
 final class DeviceCodeLoginTests: XCTestCase {

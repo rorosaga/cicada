@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 /// G117 — one honest "nothing here, here's the one thing to do" component,
 /// reused by every tab that can be empty on a fresh bank (Graph, Inbox,

@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 from api.scripts.migrate_claims_jsonl import backend_running
+from api.services import private_store
 
 
 def main(argv=None) -> int:
@@ -31,7 +32,7 @@ def main(argv=None) -> int:
     parser.add_argument("--apply", action="store_true", help="write and commit; without it, report counts only")
     args = parser.parse_args(argv)
     bank = Path(args.bank).expanduser().resolve()
-    if not (bank / "episodes").is_dir():
+    if not private_store.exists(private_store.folder(bank)):
         print(json.dumps({"error": "not a bank: no episodes/ directory"}))
         return 2
 

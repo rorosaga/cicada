@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Observation
 import SQLite3
+import CicadaUI
 
 /// G43 — the columns the app may read from Voice Memos' `CloudRecordings.db`, named once. Each is taken only if the table
 /// has it (`SQLiteReadOnly.columns`): the schema below is Core Data's usual naming and was NOT checked against a live

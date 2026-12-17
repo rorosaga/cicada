@@ -100,11 +100,11 @@ def test_old_summary_the_article_does_not_carry_is_kept_as_a_key_fact(tmp_path, 
     assert "alpha-project is a notes app." in body._bullet_lines(body.parse_sections(page.body)["Key Facts"])
 
 
-def test_a_summary_update_still_gets_its_contradiction_check(tmp_path, monkeypatch):
+def test_a_summary_update_gets_its_article_and_no_contradiction_check(tmp_path, monkeypatch):
+    # G98 (2026-12-06): the page's prose is never compared with the update's summary for a question.
     _, calls, _ = run(tmp_path, monkeypatch, fields=_fields(summary="alpha-project moved to a beta in March.",
                                                             description="alpha-project moved to a beta in March."))
-    assert sum(ARTICLE_MARK in c for c in calls) == 1
-    assert sum("checking whether two descriptions" in c for c in calls) == 1
+    assert sum(ARTICLE_MARK in c for c in calls) == 1 and len(calls) == 1
 
 
 def test_a_one_conversation_stub_stays_a_stub_with_no_write_call(tmp_path, monkeypatch):

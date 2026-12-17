@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 from collections import Counter
 from pathlib import Path
 
@@ -9,11 +10,11 @@ import yaml
 from loguru import logger
 
 from api.models.schemas import GraphLink, GraphNode, GraphResponse
-from api.services import (bank_index, claim_contexts, decay_policy, entity_picture, fact_sources, logo_service,
-                          media_kinds, predicates, quiet_pages, same_name)
-from api.services.claims import is_current, parse_claims, strip_claims_block
+from api.services import (bank_index, claim_contexts, decay_policy, entity_picture, fact_sources, graph_bubbles, list_pages,
+                          logo_service, media_kinds, predicates, quiet_pages, saved_posts, same_name)
+from api.services.claims import current_day, current_window, in_window, is_current, parse_claims, strip_claims_block
 from api.services.id_utils import sanitize_id
-from api.services.markdown_parser import load_yaml, load_yaml_file, parse, write_yaml
+from api.services.markdown_parser import load_yaml, load_yaml_file, parse, write_yaml, write_yaml_if_changed
 
 _SUMMARY_RE = re.compile(r"^##\s+Summary\s*$", re.IGNORECASE | re.MULTILINE)
 
@@ -102,6 +103,15 @@ def synthetic_hash(*parts) -> str:
 # means the first GET after a sleep cycle pays the scan once and every repeat is
 # a dict lookup. Filters are applied on top of the cached full graph cheaply.
 _CACHE: dict = {"key": None, "value": None}
+#: G246: the graph with every saved post drawn (``include_posts``), its own slot so a client that asks for the rows does
+#: not evict the answer everyone else reads. Without the flip (``saved_posts.HIDE_POSTS``) both slots hold the same graph.
+_CACHE_ALL: dict = {"key": None, "value": None}
+
+
+def reset_cache() -> None:
+    """Forget both cached graphs (tests; a bank switch)."""
+    for slot in (_CACHE, _CACHE_ALL):
+        slot.update(key=None, value=None)
 
 
 def build_graph(
@@ -113,9 +123,13 @@ def build_graph(
     tags: set[str] | None = None,
     include_hubs: bool = True,
     hubs_only: bool = False,
+    include_posts: bool = False,
 ) -> GraphResponse:
-    """Build the graph response, with server-side degree/flags and filtering."""
-    full = _build_full(Path(memory_path))
+    """Build the graph response, with server-side degree/flags and filtering.
+
+    ``include_posts`` (G246): draw every saved post as a page too. By default a post nobody gave a reason to is a row
+    under its list, not a node (``saved_posts``; nothing changes until its ``HIDE_POSTS`` is on)."""
+    full = _build_full(Path(memory_path), include_posts=include_posts)
     return _apply_filters(
         full,
         types=types,
@@ -144,14 +158,103 @@ def _photos_stamp(memory_path: Path) -> str:
         return stamp
 
 
-def _build_full(memory_path: Path) -> GraphResponse:
-    entities_dir = memory_path / "entities"
-    edges_file = memory_path / "graph_edges.yaml"
-    hubs_dir = memory_path / "hubs"
+#: Per page file, across builds, keyed on its stamp (speed 2026-12-04): what the build reads from a page's claims and
+#: text. A rebuild after one page changed parsed every page's claims again (3 of 4.3 s on a 4,700-page bank). Compact on
+#: purpose: the parsed claims themselves are ~3.6 KB each (146 MB for 40,000), so only the fields the build reads are
+#: kept, and the questions that depend on the day or on other files (is a claim current, is an episode a conversation)
+#: are asked again on every build. Bounded: a bank switch or a mass rewrite simply refills it.
+_PAGE_READS: dict[str, tuple[int, int, "_PageRead"]] = {}
+_PAGE_READS_MAX = 65536
+_PAGE_READS_LOCK = threading.Lock()
 
-    key = (
-        # Fingerprints, not "the newest mtime" (audit 2026-10-05 P2-9): an edit
-        # beside a future-dated page must still miss the cache.
+
+class _PageRead:
+    __slots__ = ("summary", "content_hash", "facts", "marks")
+
+    def __init__(self, summary, content_hash_, facts, marks):
+        self.summary = summary
+        self.content_hash = content_hash_
+        #: One per claim: (window, observer, context, predicate, object, id) — `claims.current_window` for the day check.
+        self.facts = facts
+        #: `quiet_pages.claim_marks`.
+        self.marks = marks
+
+
+def _read_page(f, fm: dict, body: str) -> _PageRead:
+    key = str(f.path)
+    with _PAGE_READS_LOCK:
+        hit = _PAGE_READS.get(key)
+    if hit is not None and hit[0] == f.mtime_ns and hit[1] == f.size:
+        return hit[2]
+    try:
+        page_claims = parse_claims(body)
+    except Exception:
+        page_claims = []
+    read = _PageRead(
+        summarize(body), content_hash(fm, body),
+        tuple((current_window(c), c.observer, c.context, c.predicate, c.object, c.id) for c in page_claims),
+        quiet_pages.claim_marks(page_claims),
+    )
+    try:
+        st = os.stat(f.path)
+        unchanged = (st.st_mtime_ns, st.st_size) == (f.mtime_ns, f.size)
+    except OSError:
+        unchanged = False
+    if unchanged:  # never file a read under a stamp it does not match
+        with _PAGE_READS_LOCK:
+            if len(_PAGE_READS) >= _PAGE_READS_MAX:
+                _PAGE_READS.clear()
+            _PAGE_READS[key] = (f.mtime_ns, f.size, read)
+    return read
+
+
+def _page_reads_of(bank: str) -> dict:
+    """For `header_snapshot`: this bank's page reads as plain tuples (the snapshot holds builtins and dates only)."""
+    prefix = os.path.join(bank, "entities") + os.sep
+    # Only a page the bank still holds, at the version read: a removed page's words never reach the disk again.
+    listed = bank_index.listing(Path(bank), "entities")
+    with _PAGE_READS_LOCK:
+        return {k: (m, n, r.summary, r.content_hash, r.facts, r.marks)
+                for k, (m, n, r) in _PAGE_READS.items()
+                if k.startswith(prefix) and tuple(listed.get(os.path.basename(k)) or ()) == (m, n)}
+
+
+def _seed_page_reads(bank: str, data: dict) -> None:
+    """Back after a restart. Safe as it stands: `_read_page` uses an entry only at its file's stamp."""
+    prefix = os.path.join(bank, "entities") + os.sep
+    with _PAGE_READS_LOCK:
+        for key, row in data.items():
+            if not (isinstance(key, str) and key.startswith(prefix) and isinstance(row, tuple) and len(row) == 6):
+                continue
+            mtime_ns, size, summary, hash_, facts, marks = row
+            _PAGE_READS.setdefault(key, (mtime_ns, size, _PageRead(summary, hash_, facts, marks)))
+
+
+def _keep_across_restarts() -> None:
+    """Speed 2026-12-04: the first `/graph` after a restart parsed every page's claims. Kept in `header_snapshot` beside
+    the headers (the same kind of bank data: a page's summary line and its facts' fields), only under this code."""
+    import sys
+
+    from api.services import claim_contexts, claims, header_snapshot, promotion
+
+    header_snapshot.keep("graph_builder.page_reads", _page_reads_of, _seed_page_reads,
+                         header_snapshot.code_mark(sys.modules[__name__], claims, quiet_pages, promotion, claim_contexts))
+
+
+def _claims_loader(body: str):
+    """``same_name.prime``'s claims for one page, read only if another page shares its title."""
+    def load():
+        try:
+            return parse_claims(body)
+        except Exception:  # noqa: BLE001
+            return []
+    return load
+
+
+def _cache_key(memory_path: Path, entities_dir: Path, edges_file: Path, hubs_dir: Path) -> tuple:
+    return (
+        # Fingerprints, not "the newest mtime" (audit 2026-10-05 P2-9): an edit beside a future-dated page must still
+        # miss the cache.
         bank_index.dir_fingerprint(entities_dir),
         _mtime_ns(edges_file),
         bank_index.dir_fingerprint(hubs_dir),
@@ -163,9 +266,34 @@ def _build_full(memory_path: Path) -> GraphResponse:
         # G159 (review B1): the people-photo index, outside the bank too — a stored photo or a miss aging out moves
         # a node's `picture` (`person_photo.stamp`: the index's mtime plus the misses past their window).
         _photos_stamp(memory_path),
+        # G246: a reason stamped on a save moves neither the pages folder nor the edges, yet it changes which posts are
+        # rows; this moves only when the set of earned posts does ("" until the flip).
+        saved_posts.stamp(memory_path),
+        # G246: a list's page is drawn while it holds something and moves with its count (``list_pages``; "" until the flip).
+        list_pages.stamp(memory_path),
+        # Owner 2026-11-25: which pages sit inside which list's bubble (``graph_bubbles``).
+        graph_bubbles.stamp(memory_path),
     )
-    if _CACHE["key"] == key:
-        return _CACHE["value"]
+
+
+def _build_full(memory_path: Path, include_posts: bool = False) -> GraphResponse:
+    entities_dir = memory_path / "entities"
+    edges_file = memory_path / "graph_edges.yaml"
+    hubs_dir = memory_path / "hubs"
+
+    # One listing of each folder for the whole key: the pages folder's fingerprint and the saved posts' stamp read it alike.
+    with bank_index.shared_scans():
+        key = _cache_key(memory_path, entities_dir, edges_file, hubs_dir)
+    slot = _CACHE_ALL if include_posts else _CACHE
+    if slot["key"] == key:
+        return slot["value"]
+
+    # G246: the posts drawn as a row, decided before the first node (a post's edges count toward its targets' degree).
+    hidden = frozenset() if include_posts else saved_posts.hidden_ids(memory_path)
+    earned = saved_posts.earned_ids(memory_path)
+    # G246: a list of saved posts is a node only while it holds something (empty or renamed folders draw nothing), with the
+    # count it holds; empty until the flip, so a list page is never a node before it.
+    lists = list_pages.state(memory_path).drawn
 
     pending_ids = _load_pending_entity_ids(memory_path)
     raw_links = _load_edges(memory_path)
@@ -173,6 +301,8 @@ def _build_full(memory_path: Path) -> GraphResponse:
     # Degree from canonical edges (string endpoints at this stage).
     degree: Counter = Counter()
     for link in raw_links:
+        if link.source in hidden or link.target in hidden:
+            continue
         degree[link.source] += 1
         degree[link.target] += 1
 
@@ -228,6 +358,7 @@ def _build_full(memory_path: Path) -> GraphResponse:
     # before the read — never a second listing and read of the pages.
     same_stamp = same_name.stamp_of(memory_path)
     same_rows: list[tuple] = []
+    today = current_day()   # one day for the whole build
     for f in bank_index.files(memory_path, "entities"):
         fm = f.frontmatter
         eid = f.stem
@@ -235,30 +366,39 @@ def _build_full(memory_path: Path) -> GraphResponse:
             body = f.body()
         except Exception:
             continue
+        try:
+            read = _read_page(f, fm, body)
+        except Exception:  # noqa: BLE001 - one malformed page never costs the graph its answer
+            continue
+        if eid in hidden:
+            # A saved post drawn as a row under its list (G246): no node, no line, no degree. It still counts toward a
+            # shared title (`same_name`'s map is every page's, keyed on the folder's stamp: a partial map would be what
+            # the card and search read too).
+            same_rows.append((eid, fm, read.summary, _claims_loader(body)))
+            continue
+        if list_pages.is_list(fm) and eid not in lists:
+            same_rows.append((eid, fm, read.summary, _claims_loader(body)))
+            continue
         entity_ids.add(eid)
-        try:
-            page_claims = parse_claims(body)
-        except Exception:
-            page_claims = []
         # Owner ruling 2026-10-20: a page only an import made, until the person mentions it — derived here, never stored.
-        quiet = quiet_pages.is_quiet(fm, page_claims, episode_kind)
-        node_summary = summarize(body)
-        same_rows.append((eid, fm, node_summary, page_claims))
+        quiet = quiet_pages.dimmed(quiet_pages.is_quiet_marked(fm, read.marks, episode_kind), eid, earned)
+        node_summary = read.summary
+        same_rows.append((eid, fm, node_summary, _claims_loader(body)))
         try:
-            for claim in page_claims:
-                if not is_current(claim):
+            for window, observer, context, predicate, obj, claim_id in read.facts:
+                if not in_window(window, now=today):
                     continue  # overlay reflects currently-valid beliefs only
-                if claim.observer:
-                    subject_observers.setdefault(eid, set()).add(claim.observer)
-                    all_observers.add(claim.observer)
-                if claim_contexts.is_valid(claim.context):
-                    subject_contexts.setdefault(eid, set()).add(claim.context)
-                if claim.predicate and claim.object:
+                if observer:
+                    subject_observers.setdefault(eid, set()).add(observer)
+                    all_observers.add(observer)
+                if claim_contexts.is_valid(context):
+                    subject_contexts.setdefault(eid, set()).add(context)
+                if predicate and obj:
                     # F1 R-FX1: a value that is not a context (a `folder:` id,
                     # G60's `as of <date>`) never colours an edge.
                     edge_claim_index.setdefault(
-                        (eid, claim.predicate, claim.object),
-                        (claim.id, claim.context if claim_contexts.is_valid(claim.context) else None),
+                        (eid, predicate, obj),
+                        (claim_id, context if claim_contexts.is_valid(context) else None),
                     )
         except Exception:
             pass
@@ -282,7 +422,7 @@ def _build_full(memory_path: Path) -> GraphResponse:
                 observers=sorted(subject_observers.get(eid, set())),
                 contexts=sorted(subject_contexts.get(eid, set())),
                 summary=node_summary,
-                content_hash=content_hash(fm, body),
+                content_hash=read.content_hash,
                 has_logo=eid in logo_ids,
                 decay_class=decay_policy.resolve(fm)[0],
                 is_owner=bool(fm.get("owner")),
@@ -292,6 +432,7 @@ def _build_full(memory_path: Path) -> GraphResponse:
                 last_referenced=entity_picture.day(fm.get("last_referenced")),
                 quiet=quiet,
                 byline=book_byline(fm),
+                member_count=lists[eid].count if eid in lists else 0,
                 media_kind=media_kinds.kind_of(fm),
                 origin=media_kinds.origin_of(fm) if media_kinds.kind_of(fm) else None,
                 media_channel=media_kinds.channel_of(fm) if media_kinds.kind_of(fm) else None,
@@ -346,6 +487,11 @@ def _build_full(memory_path: Path) -> GraphResponse:
                 continue
             hub_id = f"hub:{filepath.stem}"
             members = fm.get("members") or []
+            # A hub's page on the graph is its members (the app draws it from these `member of` links, never from a
+            # request): a hub none of whose members is a node here would open empty, so it is no node either
+            # (owner 2026-12-04). Sleep's hub tier removes the file itself at its next run.
+            if not any(isinstance(m, dict) and m.get("id") in entity_ids for m in members):
+                continue
             nodes.append(
                 GraphNode(
                     id=hub_id,
@@ -423,6 +569,7 @@ def _build_full(memory_path: Path) -> GraphResponse:
                 *(("quiet",) if node.quiet else ()),
                 *(("qualifier", node.qualifier) if node.qualifier else ()),
                 *(("byline", node.byline) if node.byline else ()),
+                *(("members", node.member_count) if node.member_count else ()),
             )
 
     # Filter canonical edges to endpoints that exist (drops legacy dangling slugs).
@@ -436,6 +583,13 @@ def _build_full(memory_path: Path) -> GraphResponse:
         if link.target in entity_ids and (link.source, link.target, link.label) not in drawn:
             drawn.add((link.source, link.target, link.label))
             links.append(link)
+
+    # G246: an earned post joined to the list it is saved in, and a folder's page to its list's page — computed here, on
+    # every build, never stored (a link of the same kind as a source's, which a list of relationships skips).
+    for source, target, label in list_pages.read_time_edges(memory_path, entity_ids, earned):
+        if (source, target, label) not in drawn:
+            drawn.add((source, target, label))
+            links.append(GraphLink(source=source, target=target, label=label, kind="source"))
 
     # M5b: tag each edge with the backing claim's id + context when a valid claim
     # matches (subject, normalized-label, object). Additive — leaves context/
@@ -500,8 +654,9 @@ def _build_full(memory_path: Path) -> GraphResponse:
     nodes.extend(facet_nodes)
     links.extend(facet_links)
 
-    resp = GraphResponse(nodes=nodes, links=links, observers=sorted(all_observers))
-    _CACHE.update(key=key, value=resp)
+    resp = GraphResponse(nodes=nodes, links=links, observers=sorted(all_observers), hidden_posts=len(hidden),
+                         bubbles=graph_bubbles.build(memory_path, entity_ids))
+    slot.update(key=key, value=resp)
     return resp
 
 
@@ -538,7 +693,8 @@ def _apply_filters(
         kept_links = [
             l for l in full.links if l.source in kept_ids and l.target in kept_ids
         ]
-        return GraphResponse(nodes=kept_nodes, links=kept_links, observers=full.observers)
+        return GraphResponse(nodes=kept_nodes, links=kept_links, observers=full.observers, hidden_posts=full.hidden_posts,
+                             bubbles=graph_bubbles.filtered(full.bubbles, kept_ids))
 
     def keep(n: GraphNode) -> bool:
         if n.is_hub:
@@ -556,7 +712,8 @@ def _apply_filters(
     kept_nodes = [n for n in nodes if keep(n)]
     kept_ids = {n.id for n in kept_nodes}
     kept_links = [l for l in full.links if l.source in kept_ids and l.target in kept_ids]
-    return GraphResponse(nodes=kept_nodes, links=kept_links, observers=full.observers)
+    return GraphResponse(nodes=kept_nodes, links=kept_links, observers=full.observers, hidden_posts=full.hidden_posts,
+                         bubbles=graph_bubbles.filtered(full.bubbles, kept_ids))
 
 
 def _claim_edge_row(claim, page_stem: str) -> dict | None:
@@ -566,28 +723,48 @@ def _claim_edge_row(claim, page_stem: str) -> dict | None:
     so the full projection Sleep writes and the per-page one a folder sync writes
     can never disagree about a row's shape (F1 R-FX7). Only an open, node-valued
     claim is an edge; closed and superseded beliefs live on in the page and git."""
-    if not is_current(claim):
+    return _edge_row(edge_fields(claim), page_stem)
+
+
+def edge_fields(claim) -> tuple:
+    """What :func:`_claim_edge_row` reads of a claim, builtins and dates only, so a page version's claims are read once
+    (``tail_reads``) and the day-dependent question (is it current) is asked again on every build."""
+    return (current_window(claim), claim.object_kind, claim.subject, claim.object, claim.predicate, claim.observer,
+            claim.context, claim.id, claim.valid_from)
+
+
+def _edge_row(fields: tuple, page_stem: str, *, now=None) -> dict | None:
+    window, object_kind, subject, obj, predicate, observer, context, claim_id, valid_from = fields
+    if not in_window(window, now=now):
         return None
-    if claim.object_kind not in ("", "node"):
+    if object_kind not in ("", "node"):
         return None
-    source = (claim.subject or page_stem).strip()
-    target = (claim.object or "").strip()
-    label = (claim.predicate or "relates-to").strip()
+    source = (subject or page_stem).strip()
+    target = (obj or "").strip()
+    label = (predicate or "relates-to").strip()
     if not source or not target or source == target:
         return None
     return {
         "source": source,
         "target": target,
         "label": label,
-        "observer": claim.observer or "agent",
-        "context": claim.context or "general",
-        "claim_id": claim.id,
-        "valid_from": claim.valid_from,
+        "observer": observer or "agent",
+        "context": context or "general",
+        "claim_id": claim_id,
+        "valid_from": valid_from,
     }
 
 
 def _row_key(row: dict) -> tuple:
     return (row["source"], row["target"], row["label"], row["observer"], row["context"])
+
+
+def _in_claim_order(rows: list[dict]) -> list[dict]:
+    """One page's claim-edge rows in claim-id order, not the order its claims are written in (G171, 2026-12-07). A
+    page's claims move whenever one changes on a large page (a changed ledger line spills back at the ledger's end,
+    `claims_ledger.split`), and a night's decay moved ~3,800 of the owner's: the edges file, in claim order, rewrote
+    ~38,000 lines for 13 new edges. Which of two rows with one key is kept is then the lower claim id's, every time."""
+    return sorted(rows, key=lambda r: (str(r.get("claim_id") or ""), _row_key(r), str(r.get("valid_from") or "")))
 
 
 def regenerate_edges_from_claims(memory_path: Path) -> int:
@@ -617,18 +794,21 @@ def regenerate_edges_from_claims(memory_path: Path) -> int:
     if not entities_dir.exists():
         return 0
 
+    from api.services import tail_reads
+
     claim_edges: list[dict] = []
     seen: set[tuple[str, str, str, str, str]] = set()
     any_claims = False
-    for filepath in sorted(entities_dir.glob("*.md")):
-        try:
-            parsed = parse(filepath)
-        except Exception:
-            continue
-        for claim in parse_claims(parsed.body):
-            any_claims = True
-            row = _claim_edge_row(claim, filepath.stem)
-            if row is None or _row_key(row) in seen:
+    # Each page's claims are read once per version of the page (speed 2026-12-06, `tail_reads`); which are current is
+    # asked here, today, as a parse of every page did.
+    today = current_day()
+    for stem, _fm, tail in tail_reads.pages(memory_path):
+        if tail.facts is None:
+            raise ValueError("a page's claims could not be read")
+        any_claims = any_claims or bool(tail.facts)
+        rows = [row for row in (_edge_row(fields, stem, now=today) for fields in tail.facts) if row is not None]
+        for row in _in_claim_order(rows):
+            if _row_key(row) in seen:
                 continue
             seen.add(_row_key(row))
             claim_edges.append(row)
@@ -664,7 +844,8 @@ def regenerate_edges_from_claims(memory_path: Path) -> int:
             preserved.append(edge)
 
     merged = preserved + claim_edges
-    write_yaml(edges_file, {"edges": merged})
+    # Unchanged (most rows of a small batch): the file already holds these bytes; a rewrite is a 2 s dump.
+    write_yaml_if_changed(edges_file, {"edges": merged})
     return len(claim_edges)
 
 
@@ -701,11 +882,15 @@ def upsert_claim_edges(memory_path: Path, page_ids) -> bool:
             body = parse(page).body
         except Exception:
             continue
+        rows = []
         for claim in parse_claims(body):
             if claim.id:
                 owned.add(claim.id)
             row = _claim_edge_row(claim, stem)
-            if row is None or _row_key(row) in seen:
+            if row is not None:
+                rows.append(row)
+        for row in _in_claim_order(rows):
+            if _row_key(row) in seen:
                 continue
             seen.add(_row_key(row))
             fresh.append(row)
@@ -842,3 +1027,6 @@ dir_mtime = _dir_mtime
 file_mtime = _mtime
 inbox_mtime = _inbox_mtime
 inbox_stamp = _inbox_stamp
+
+
+_keep_across_restarts()

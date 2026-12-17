@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Sleep page's `?` popover (G125 Task 7) — replaces "About these
 /// actions" there, since the Sleep/Upload buttons themselves leave this page
@@ -11,7 +12,7 @@ import SwiftUI
 /// **The five stage rows are `SleepStages.all` (G125 v3 Task 5, P16).** They
 /// used to be typed here; the strip on the page needed the same five, and two
 /// hand-typed lists is how a pipeline acquires a second description. The copy
-/// is unchanged — `SleepStageStripTests` pins all five titles, details and SF
+/// is unchanged — `SleepStagesTests` pins all five titles, details and SF
 /// Symbols as literals so this hoist cannot silently reword anything.
 /// `capture` stays here, and only here: it is what happens BEFORE a cycle, not
 /// a stage of one.
@@ -23,7 +24,7 @@ struct HowSleepWorksContent: View {
 
             row(icon: "tray.and.arrow.down",
                 title: "Capture",
-                detail: "Conversations, links and imports land as episodes — no model runs at capture time.")
+                detail: "Conversations, links and imports land as episodes, no model runs at capture time.")
 
             ForEach(SleepStages.all) { stage in
                 row(icon: stage.symbol, title: stage.title, detail: stage.detail)
@@ -41,12 +42,12 @@ struct HowSleepWorksContent: View {
             // Names the destination through `Copy.settingsSleep` rather
             // than retyping "Settings → Sleep" — `CopyConstantsTests`
             // greps the whole source tree for the literal.
-            Text("Scheduled runs never use a plan you signed in to — only a cycle you start yourself does. Change when it runs in \(Copy.settingsSleep).")
+            Text("Scheduled runs never use a plan you signed in to, only a cycle you start yourself does. Change when it runs in \(Copy.settingsSleep).")
                 .font(CicadaTheme.captionFont)
                 .foregroundStyle(CicadaTheme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            // The Sleep redesign (2026-10-16) — the lists under the room answer ⌘N, ⌘F and the list keys the Feed did.
+            // The Sleep redesign (2026-10-16) — the lists under the room answer ⌘F and the list keys the Feed did.
             Divider().background(CicadaTheme.border)
             SectionLabel(ListHelp.sleepLists.title)
             ForEach(ListHelp.sleepLists.keys, id: \.key) { k in

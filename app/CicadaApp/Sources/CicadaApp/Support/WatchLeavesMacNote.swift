@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G162 — the watch run's one line about where a video goes, in `LeavesMacNote`'s style: a pure function, so a test
 /// pins the words. Cicada hands the person's own agent each video's link, title, channel and length and nothing else

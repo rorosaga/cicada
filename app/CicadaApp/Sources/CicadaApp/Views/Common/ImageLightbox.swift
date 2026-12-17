@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - ImageThumbnail (G11; owner rulings 2026-10-14)
 //
@@ -80,7 +81,7 @@ struct ImageLightbox: View {
 
     var body: some View {
         ZStack {
-            PhotoViewer(image: image, background: Color.black.opacity(0.92), onDark: true)
+            PhotoViewer(image: image, background: CicadaTheme.OverMedia.shade.opacity(0.92), onDark: true)
 
             VStack {
                 HStack {
@@ -88,9 +89,9 @@ struct ImageLightbox: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                             .font(CicadaTheme.font(size: 14, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(CicadaTheme.OverMedia.ink)
                             .frame(width: 34, height: 34)
-                            .background(.black.opacity(0.5))
+                            .background(CicadaTheme.OverMedia.shade.opacity(0.5))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.cicadaPlain)
@@ -101,7 +102,7 @@ struct ImageLightbox: View {
                 if let caption {
                     Text(caption)
                         .font(CicadaTheme.metaFont)
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(CicadaTheme.OverMedia.ink.opacity(0.8))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, CicadaTheme.spacingLG)
                         .padding(.bottom, CicadaTheme.spacingMD)

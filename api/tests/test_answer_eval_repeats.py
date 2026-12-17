@@ -3,6 +3,7 @@ no plan calls, synthetic questions only."""
 import json
 
 from benchmarks import answer_eval
+from api.tests._modes import has_mode
 
 QUESTIONS = [
     {"id": "steady", "question": "Q1", "expect": ["f1"], "forbid": [], "abstain": False, "tags": ["people"]},
@@ -56,7 +57,7 @@ def test_repeats_answer_every_question_each_run_and_tag_rows_with_their_run(tmp_
     lines = [json.loads(line) for line in out.read_text().splitlines()]
     assert [ln["run"] for ln in lines if ln["kind"] == "run"] == [1, 2, 3]
     assert lines[-1]["kind"] == "summary"
-    assert oct(out.stat().st_mode & 0o777) == "0o600"
+    assert has_mode(out, 0o600)
 
 
 def test_resume_asks_only_the_missing_question_runs(tmp_path):
@@ -211,7 +212,7 @@ def test_effort_pin_reaches_the_plan_cli_for_answer_and_judge(monkeypatch, agent
     argvs = [c["argv"] for c in runner.calls]
     assert argvs[0][argvs[0].index("--effort") + 1] == "medium" and "sonnet" in argvs[0]
     assert argvs[1][argvs[1].index("--effort") + 1] == "medium" and "haiku" in argvs[1]
-    assert "--effort" not in argvs[2]                         # no pin: the model's own default, as before
+    assert argvs[2][argvs[2].index("--effort") + 1] == "low"  # no pin: Ask's own effort (mcp_speed 2026-12-02)
 
 
 def test_fresh_starts_the_file_over_and_with_only_re_asks_just_those(tmp_path):

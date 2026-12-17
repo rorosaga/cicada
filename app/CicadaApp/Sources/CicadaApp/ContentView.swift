@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import CicadaUI
 
 struct ContentView: View {
     /// Home is the front door (G108, R-IB2); a stored selection still wins.
@@ -48,6 +49,7 @@ struct ContentView: View {
     @Environment(AppRouter.self) private var router
     /// G152 — the guided tour: modal over the page area, the rail and the titlebar inert under it.
     @Environment(TourController.self) private var tour
+    @Environment(AppLock.self) private var appLock: AppLock?
     /// Track I T5 — the one intake: every file dropped on this window lands here.
     @Environment(IntakeRouter.self) private var intake
     /// G118 slice 2 — drives the Reader inspector below; a bank switch
@@ -57,7 +59,11 @@ struct ContentView: View {
     @Environment(ProjectsCache.self) private var projectsCache
     @Environment(BacklogCache.self) private var backlogCache
     @Environment(ReadingSitesCache.self) private var readingSitesCache
+    @Environment(SourceStreamsModel.self) private var sourceStreams
     @Environment(ChannelItemsCache.self) private var channelItemsCache
+    @Environment(SavedItemsModel.self) private var savedItems: SavedItemsModel?
+    @Environment(SavedGroupsModel.self) private var savedGroups: SavedGroupsModel?
+    @Environment(GroupSuggestionModel.self) private var groupSuggestion: GroupSuggestionModel?
     @Environment(VideoStateCache.self) private var videoStateCache
     @Environment(ExploreCache.self) private var exploreCache
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,6 +71,10 @@ struct ContentView: View {
     @Environment(MenuBarManager.self) private var menuBar: MenuBarManager?
     /// True while a file is dragged over the window — shows the drop veil (I1).
     @State private var dropTargeted = false
+    /// Drop anything (owner 2026-12-05): where the pointer is while something is dragged over the window (the veil's
+    /// dither follows it), and the card a drop of a picture, a link, a document or words opens.
+    @State private var dropPoint: CGPoint?
+    @State private var dropCapture = DropCaptureCenter()
 
     /// The first half of the window's lifecycle modifiers — split from `body` so the type checker never faces
     /// one chain of every `onChange` (G162 and G166 both add to it).
@@ -89,6 +99,10 @@ struct ContentView: View {
             selectedTab = AppTab.restored(from: selectedTabRaw).landing(tracesPage: tracesPage)
             evaluateFirstRun()
             intake.welcomeActive = showFirstRun
+            // A page's own drop target hands its pictures and documents to the window's drop card.
+            intake.onCaptures = { [dropCapture, store] items in
+                WindowDrop.present(items, capture: dropCapture, store: store)
+            }
             resumePermissionStep()
         }
         // The gear's dot reads the engine the person chose (owner 2026-10-16), so the choice is read once the backend
@@ -129,6 +143,9 @@ struct ContentView: View {
             projectsCache.reset()
             backlogCache.reset()
             channelItemsCache.reset()
+            savedItems?.reset()
+            savedGroups?.reset()
+            groupSuggestion?.reset()
             videoStateCache.reset()
             // G162 — a page on screen keeps its video rows: the reset forgot the answers, never what was asked.
             if videoStateCache.wantsReads { Task { await videoStateCache.revalidate() } }
@@ -137,6 +154,8 @@ struct ContentView: View {
             Task { await exploreCache.revalidate() }
             // G166 — the sites list and its icons are per bank.
             readingSitesCache.reset()
+            // G245 — a source's streams, counts and health are per bank.
+            sourceStreams.reset()
             Task { await SiteIconStore.shared.clear(bank: old) }
             inboxVM.resetColumns()
         }
@@ -156,6 +175,10 @@ struct ContentView: View {
             graphVM.resetNavigationHistory()
         }
         .onChange(of: router.pendingPalette) { _, _ in consumePaletteRequest() }
+        // G260 S4 — the Graph page's view last shown, for the rail's Graph cell and ⌘2.
+        .onChange(of: GraphPageView.showing(tab: selectedTab, pageView: graphVM.pageView)) { _, view in
+            if let view { GraphPageMemory.remember(view) }
+        }
         // G218 — the recorder's answer decides the Traces page; before it answers, the last answer stands. A Wipe (or
         // traces never turned on) takes the page away, and a page left showing lands on Sources.
         .onChange(of: traceRecorder?.pageShown, initial: true) { _, shown in
@@ -181,7 +204,7 @@ struct ContentView: View {
                 router.pendingTabByKey = false
                 Instant.run { selectedTab = newTab }
             } else {
-                withAnimation(CicadaMotion.standard(reduceMotion: reduceMotion)) { selectedTab = newTab }
+                withAnimation(CicadaMotion.pageIn(reduceMotion: reduceMotion)) { selectedTab = newTab }
             }
             router.pendingTab = nil
         }
@@ -269,8 +292,20 @@ struct ContentView: View {
         // DR-33 — Settings is a panel inside this window, above every other layer; the shell
         // under it is inert (R-DS21).
         .overlay { if router.settingsOpen { SettingsPanel() } }
+        // Ruling 98: Delete's one confirm, wherever a conversation shows.
+        .conversationDeleteSheet(Binding(get: { router.deleteRequest }, set: { router.deleteRequest = $0 }))
         // Owner 2026-11-06 — the text size's percentage, a moment after each zoom; it never takes a click.
         .overlay(alignment: .top) { ZoomPill() }
+        // G260 S6 — Sleep's suggested groups: the groups column's line and the Inbox card open it here, wherever he is.
+        .sheet(isPresented: Binding(get: { groupSuggestion?.sheetOpen ?? false }, set: { groupSuggestion?.sheetOpen = $0 })) {
+            if let groupSuggestion, let savedGroups {
+                GroupSuggestionSheet(model: groupSuggestion, groups: savedGroups) { Task { await store.refresh([.inbox]) } }
+            }
+        }
+        // The card and the suggestion go together: a new card, or its answer elsewhere, reads the suggestion again.
+        .onChange(of: inboxVM.groupSuggestions.map(\.id), initial: true) { _, _ in
+            Task { await groupSuggestion?.refresh() }
+        }
         // Report a problem… (tester readiness 2026-10-26): the Help menu and Settings → General open it here.
         .sheet(isPresented: Binding(get: { router.reportProblemOpen }, set: { router.reportProblemOpen = $0 })) {
             ReportProblemSheet { router.reportProblemOpen = false }
@@ -286,6 +321,14 @@ struct ContentView: View {
         // (a drop, the Dock) takes the window back from it.
         .onChange(of: router.settingsOpen) { _, open in if open && paletteOpen { closePalette() } }
         .onChange(of: intake.isOverlayPresented) { _, shown in if shown { router.closeSettings() } }
+        // Drop anything (real drag test 2026-12-05): the drop card sits under the palette and the Settings panel, so a
+        // drop while either was open saved behind it and looked like nothing happened. The card takes the window back
+        // the way the intake's overlay does.
+        .onChange(of: dropCapture.isPresented) { _, shown in
+            guard shown else { return }
+            router.closeSettings()
+            if paletteOpen { closePalette() }
+        }
     }
 
     /// The shell and its window-wide layers (the drop veil, the Welcome,
@@ -299,7 +342,9 @@ struct ContentView: View {
             NavRail(
                 selectedTab: $selectedTab,
                 labelled: labelledSidebar,
-                inboxCount: inboxVM.pendingCount,
+                // Owner 2026-12-05 (G253, ruling 92 amendment): Home no longer draws an agent's decisions, so its
+                // badge counts only Sleep's questions, what Home shows. Decisions keep the Inbox and Chats.
+                inboxCount: inboxVM.badgeCount,
                 isSleeping: store.status.value?.sleep.status == "running" || sleepVM.isRunning,
                 needsAttention: connectionsVM.needsAttention(engine: sleepEngineVM.response)
             )
@@ -311,7 +356,8 @@ struct ContentView: View {
             // DR-31 / R-DI6 — the Reader is a column beside whatever is open, sized first; the page gets
             // the rest. It replaced a trailing `.inspector`, whose width was not the page's to give.
             // The list pages host their own Reader as their third progressive column (R-DI6, R-DL7).
-            ShellReaderHost(showsReader: provenance.isPresented && !selectedTab.hostsOwnReader,
+            ShellReaderHost(panel: "shell.\(selectedTab.rawValue.lowercased())",
+                            showsReader: provenance.isPresented && !selectedTab.hostsOwnReader,
                             navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) {
                 detailContent
                     .disabled(tour.isActive)
@@ -342,7 +388,7 @@ struct ContentView: View {
         .toolbar {
             ShellToolbar(labelled: $labelledSidebar, help: .page(selectedTab),
                          chrome: ShellChrome(welcomeShowing: showFirstRun, settingsOpen: router.settingsOpen,
-                                             tourActive: tour.isActive),
+                                             tourActive: tour.isActive, locked: appLock?.isLocked == true),
                          quietSearch: selectedTab == .home && !tour.spotlights(.commandBar))
         }
         // No `.id(colorSchemeRaw)` here any more. Keying this subtree on the
@@ -361,13 +407,13 @@ struct ContentView: View {
         .environment(\.pageFindSuppressed, router.settingsOpen)
         // R-HO7 — Home's band rests while the Welcome covers it; the Welcome's own painting is in the overlay,
         // outside this environment.
-        .environment(\.scenePaused, showFirstRun)
+        .environment(\.scenePaused, showFirstRun || appLock?.isLocked == true)
         // R-DS21 — the Settings panel is modal the same way: ⌘1–9 and page controls are inert.
         .disabled(showFirstRun || router.settingsOpen)
         .accessibilityHidden(showFirstRun || router.settingsOpen)
         // Track I T5 (R-IA24) — drop anywhere: one window-level target, the veil
         // while a file hovers, the overlay while the router shows it.
-        .overlay { IntakeLayer(dropTargeted: dropTargeted && !showFirstRun) }
+        .overlay { IntakeLayer(dropTargeted: dropTargeted && !showFirstRun, dropPoint: dropPoint, capture: dropCapture) }
         // Track I part b (spec decision 14, R-IB11) — the onboarding flow is a full-window
         // layer, not a sheet: the shell underneath is already on Home, so
         // Open Cicada reveals it. It sits above the intake layer, which stays unused
@@ -376,11 +422,13 @@ struct ContentView: View {
         // after `.onDrop` would take a drag over the Welcome without delivering it.
         // A panel opened from the Welcome (`FoundRow`'s settings link) must own Esc alone.
         .overlay { welcomeLayer.disabled(router.settingsOpen) }
-        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            let origin: IntakeOrigin = showFirstRun ? .welcome : .windowDrop
-            IntakeDrop.load(providers) { intake.accept(urls: $0, from: origin) }
-            return true
-        }
+        // The delegate reads the Welcome's state and routes the drop through the long-lived objects themselves, not
+        // through this view's values: SwiftUI on macOS can keep the delegate made while the Welcome showed, so a
+        // captured `showFirstRun` stayed true after Set up later and every drop went to the Welcome's door (real
+        // drag test, 2026-12-05).
+        .onDrop(of: DropRouting.windowTypes,
+                delegate: WindowDropDelegate(targeted: $dropTargeted, point: $dropPoint,
+                                             drop: WindowDrop(intake: intake, capture: dropCapture, store: store)))
     }
 
     /// Onboarding v3 (2026-10-24) — Cicada was reopened from the drag helper's *Reopen Cicada* (Screen Recording or Full
@@ -623,8 +671,9 @@ struct ContentView: View {
                 .allowsHitTesting(selectedTab == .graph)
                 .accessibilityHidden(selectedTab != .graph)
             if selectedTab != .graph {
-                otherTabContent
-                    .transition(.opacity)   // ROR snappy: the rail's click fades pages (`pageFade`); a key is `Instant`
+                // DR-84: every page but the graph is a page root here, once: a pointer's switch settles it in
+                // (`pageIn`), a key's lands in one frame (DR-60).
+                otherTabContent.pageRoot(selectedTab)
             }
         }
     }
@@ -639,7 +688,8 @@ struct ContentView: View {
         case .graph:
             EmptyView()
         case .clusters:
-            ClustersPage()
+            // G260 S4 — a view of the Graph page: its switch leads the page's eyebrow row.
+            ClustersPage(viewSwitch: AnyView(GraphPageSwitch(selectedTab: $selectedTab)))
         case .sleep:
             // An entity chip in the consolidation history's expanded detail
             // navigates the same way an Ask citation (or a Sources
@@ -651,6 +701,10 @@ struct ContentView: View {
             }
         case .inbox:
             InboxPage()
+        case .chats:
+            // Hidden (owner 2026-12-03, `PageSwitches.chatsPage`): `landing` already sends the selection Home; this
+            // keeps the page, and its list fetch, from ever being built for the one frame before that lands.
+            if PageSwitches.chatsPage { ChatsPage() }
         case .sources:
             // An entity chip on a source page's conversation row navigates the
             // same way an Ask citation does (G123): land on the node, then
@@ -662,11 +716,14 @@ struct ContentView: View {
         case .projects:
             ProjectsPage()
         case .skills:
-            SkillsPage()
+            // Gone as a page (owner 2026-12-14): `landing` sends the selection to Clusters, whose Skills tab holds it.
+            EmptyView()
         case .agents:
             AgentsSidebarPage()
         case .traces:
             TracesPage()
+        case .recentlyDeleted:
+            RecentlyDeletedPage()
         }
     }
 }

@@ -164,6 +164,13 @@ def sentence_transformers_available() -> bool:
     return importlib.util.find_spec("sentence_transformers") is not None
 
 
+def _key_kept(name: str, environ) -> bool:
+    """The key is here, or is kept sealed and out of reach for now (G281): a memory's model never changes over that."""
+    from api.services.connections import secrets
+
+    return bool((environ.get(name) or "").strip()) or (environ is os.environ and secrets.sealed_away(name))
+
+
 def is_available(model_id: str, environ=os.environ) -> bool:
     """Whether this machine can embed with ``model_id`` right now, without asking anyone."""
     from api.services import providers
@@ -176,9 +183,9 @@ def is_available(model_id: str, environ=os.environ) -> bool:
     if is_neural_engine_model(mid):
         return False  # only ever its downloaded Core ML folder (above), on a Mac that runs it
     if providers._model_is_openai(mid):
-        return bool((environ.get("OPENAI_API_KEY") or "").strip())
+        return _key_kept("OPENAI_API_KEY", environ)
     if providers._model_is_openrouter(mid):
-        return bool((environ.get("OPENROUTER_API_KEY") or "").strip())
+        return _key_kept("OPENROUTER_API_KEY", environ)
     if mid == SMALL_ID:
         return False  # only ever the bundled ONNX copy (above) — never a download through sentence-transformers
     if not sentence_transformers_available():
@@ -275,13 +282,13 @@ PART_TEXT, PART_VISION, PART_LARGER = "text", "vision", "larger"
 #: (``test_search_words_are_plain``). The row the step sits on already names the part.
 STEP_STARTING = "Getting ready"
 STEP_CHECKING = "Checking the download"
-STEP_SETTING_UP = "Setting up on this Mac — about a minute and a half, once"
-STEP_LARGER_RUNTIME = "Getting what it needs to run — about 1 GB"
-STEP_LARGER_DOWNLOAD = "Downloading — about 1.2 GB"
+STEP_SETTING_UP = "Setting up on this Mac (about a minute and a half, once)"
+STEP_LARGER_RUNTIME = "Getting what it needs to run (about 1 GB)"
+STEP_LARGER_DOWNLOAD = "Downloading (about 1.2 GB)"
 
 
 def step_downloading(done: int, total: int) -> str:
-    return f"Downloading — {done / 1e6:.0f} of {total / 1e6:.0f} MB"
+    return f"Downloading {done / 1e6:.0f} of {total / 1e6:.0f} MB"
 
 
 @dataclass
@@ -321,7 +328,7 @@ def _pip_install(target: Path, environ) -> None:
             [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir",
              "--only-binary", ":all:", "--require-hashes", "--no-deps", "--target", str(target),
              "-r", str(EXTRAS_LOCK)],
-            capture_output=True, text=True, timeout=INSTALL_TIMEOUT_S, env=env)
+            capture_output=True, text=True, encoding="utf-8", timeout=INSTALL_TIMEOUT_S, env=env)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError("The download took over an hour and was stopped. Check your connection and try again.") from exc
     if done.returncode != 0:
@@ -340,7 +347,7 @@ def _download_model(token: str, environ) -> str:
     try:
         path = snapshot_download(LARGE_ID, token=token, local_dir=str(dest))
     except GatedRepoError as exc:
-        raise RuntimeError("Your Hugging Face account hasn't accepted the terms on its page yet — accept them, "
+        raise RuntimeError("Your Hugging Face account hasn't accepted the terms on its page yet. Accept them, "
                            "then try again.") from exc
     except HfHubHTTPError as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)

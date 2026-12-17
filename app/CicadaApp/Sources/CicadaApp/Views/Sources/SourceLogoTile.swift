@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G217 — the one adapter every Sources and Inbox mark goes through: an origin key (or an umbrella's logo slug) in,
 /// UI-A's `LogoTile` out (ruling 36: one logo tile, every mark the same size and style).
@@ -17,8 +18,8 @@ struct SourceLogoTile: View {
     /// A provider umbrella's logo slug (`GET /providers`, an agent request's `logo`), drawn before the origin's.
     var logo: String? = nil
 
-    /// ROR-118 round 4 — Claude Code keeps its ">_" badge (DR-52, R-AG8): without it the two Claude rows were the same
-    /// sunburst twice and no one could tell them apart.
+    /// R-AG8 as amended 2026-12-02: Claude Code is the plain Claude mark, no `>_` badge; the row's name tells the two
+    /// Claude rows apart.
     private var slug: String? {
         if let logo { return logo }
         return origin == "mcp" ? "claude" : OriginIconography.logoName(for: origin)
@@ -83,8 +84,13 @@ extension SourceLogoTile {
     }
 }
 
-/// Status as a dot and one word (ruling 36's connection model; design-refs pattern 4). The dot's colour is a data hue
-/// (DR-8): success, warning, or the tertiary ink for Off — never the accent (DR-5).
+/// Status as a dot and, when it adds something, one word (ruling 36's connection model; design-refs pattern 4). The
+/// dot's colour is a data hue (DR-8): success, warning, or the tertiary ink for Off, never the accent (DR-5).
+///
+/// Owner 2026-12-01 ("no text that repeats what an icon/component already says"), the rule `StatusDot` follows: a
+/// word that only says on or off ("Connected", "Off", a stream's "Read") is said by the dot's colour, so it is the
+/// hover and the accessibility label, never printed. A word that says more ("Syncing", "Needs you", "Signed out")
+/// stays on screen.
 struct StatusWord: View {
     /// `browser` (ROR-114): the info hue for a source the person's own agent reads in their browser, told apart from
     /// a green connection.
@@ -93,17 +99,29 @@ struct StatusWord: View {
     let word: String
     let tone: Tone
 
+    /// The words the dot's colour already says: `StatusDot`'s, plus a stream's plain Read.
+    static let saidByTheDot: Set<String> = StatusDot.saidByTheDot.union([
+        Copy.SourcePage.connected, Copy.SourcePage.off, Copy.Streams.read, Copy.Streams.off, Copy.Streams.notConnected,
+    ])
+
+    static func printsWord(_ word: String) -> Bool { !saidByTheDot.contains(word) }
+
     var body: some View {
         HStack(spacing: CicadaTheme.scaled(6)) {
             Circle()
                 .fill(color)
                 .frame(width: CicadaTheme.scaled(7), height: CicadaTheme.scaled(7))
-            Text(word)
-                .font(CicadaTheme.metaFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-                .lineLimit(1)
+            if Self.printsWord(word) {
+                Text(word)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .lineLimit(1)
+            }
         }
-        .accessibilityElement(children: .combine)
+        .contentShape(Rectangle())
+        .help(Self.printsWord(word) ? "" : word)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(word)
     }
 
     private var color: Color {

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Report a problem (tester readiness, 2026-10-26): what the app adds on top of the backend's redacted report, and the
 /// one destination Send opens. The backend's redaction is `api/tests/test_diagnostics.py`'s.

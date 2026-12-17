@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Backs the media Feed screen. Thin projection over `Store.sources` (§5.5):
 /// `items` reads straight from the snapshot, sorted server-side by the §3.4

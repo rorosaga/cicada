@@ -162,7 +162,9 @@ enum PictureURL: Hashable, Sendable {
         guard let raw, !raw.isEmpty else { return nil }
         // `/design/<id>/image` (design taste, 2026-10-14): a saved look's screenshot, from the bank through the API.
         // `/explore/captures/…/thumb` (G191 v3): a site capture's thumbnail, from the bank (the bookmark history).
-        if raw.hasPrefix("/entities/") || raw.hasPrefix("/design/") || raw.hasPrefix("/explore/captures/"),
+        // `/capture/pictures/<episode>` (2026-12-01): a picture saved from the phone, from outside the bank.
+        if raw.hasPrefix("/entities/") || raw.hasPrefix("/design/") || raw.hasPrefix("/explore/captures/")
+            || raw.hasPrefix("/capture/pictures/"),
            !raw.contains(".."), !raw.contains("//") {
             return .api(path: raw)
         }

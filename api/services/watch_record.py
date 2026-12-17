@@ -32,7 +32,6 @@ fit and is never asked for (R5 D3).
 """
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -41,7 +40,7 @@ from api.services import (
     agentic_write, bank_index, episode_ids, episode_scrub, markdown_parser, media_ingestor, video_chapters,
     video_state,
 )
-from api.services import evidence as evidence_mod
+from api.services import evidence as evidence_mod, private_store
 
 MAX_SUMMARY_CHARS = 1500
 MAX_EXCERPTS = 12
@@ -148,12 +147,14 @@ def _write_episode(memory_path: Path, target: Target, body: str, session_fm: dic
     episode's frontmatter **in place** (G162 A2): the union of the bases, the
     newest stated engine; ``content_hash`` and ``processed`` are untouched, so
     Sleep does not re-read it and no second episode is minted."""
-    content_hash = hashlib.sha256(f"{target.entity_id}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{target.entity_id}\x00{body}")
     for f in bank_index.files(memory_path, "episodes"):
         if f.frontmatter.get("content_hash") == content_hash:
             _merge_how(f.path, basis, engine)
             return f.stem, True
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     episode_id = episode_ids.next_episode_id(episodes_dir, episode_ids.id_day(at))   # ruling 34: the local day
     frontmatter = {
@@ -273,7 +274,7 @@ def record(
     # the `describes` claim (whose object is the summary) holds a secret.
     summary, scrubbed = episode_scrub.scrub(_one_line(summary))
     if not summary:
-        return {"error": "a summary is required — say what the video covers; nothing was recorded"}
+        return {"error": "a summary is required: say what the video covers; nothing was recorded"}
     clipped = len(summary) > MAX_SUMMARY_CHARS
     summary = summary[:MAX_SUMMARY_CHARS].rstrip()
     kept, dropped = _excerpts(excerpts)
@@ -313,7 +314,7 @@ def record(
         authored_by=author, recorded_ts=recorded_ts,
         today=datetime.fromisoformat(clock).date() if clock else None,
     )
-    paths = [f"episodes/{episode_id}.md"]
+    paths = [private_store.rel(episode_id)]
     if result.get("action") in ("error", "ambiguous_subject", "corrupt_claims_block"):
         return {"error": result.get("error") or result.get("action"), "episode_id": episode_id, "paths": paths}
     wanted = _chapters(chapters)

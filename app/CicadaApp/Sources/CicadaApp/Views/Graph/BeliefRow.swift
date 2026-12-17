@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// One belief as a row (§10 Entity card, R-DG22): the sentence in 14, then at most two chips — the evidence chip
 /// run (who spoke; a click opens the Reader, DR-57) and the age `Tag` — and a clock for its timeline. Everything
@@ -15,11 +16,12 @@ struct BeliefRow: View {
     var onLookUp: ((PageSource) -> Void)? = nil
     @State private var showAllEvidence = false
     @State private var hovering = false
+    @Environment(Store.self) private var store: Store?
 
     var body: some View {
         HStack(alignment: .top, spacing: CicadaTheme.spacingSM) {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
-                Text(renderWikilinks(claim.text))
+                Text(renderWikilinks(claim.text, links: store.links))
                     .font(CicadaTheme.detailBodyFont)
                     .strikethrough(!claim.isValid)
                     .foregroundStyle(claim.isValid ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
@@ -33,6 +35,8 @@ struct BeliefRow: View {
                         chips: chips,
                         subjectId: claim.subject.isEmpty ? nil : claim.subject,
                         expanded: $showAllEvidence)
+                    // G118 slice 3: who began the agent turn that wrote this belief; nothing without a trace.
+                    TraceMark(trace: claim.trace, subjectId: claim.subject.isEmpty ? nil : claim.subject)
                     if signed, SignedLine.who(claim) != nil {
                         SignedLineView(claim: claim)
                     } else if !BeliefWords.ageRepeatsChips(claim, chipEpisodes: shownEpisodes(chips)),

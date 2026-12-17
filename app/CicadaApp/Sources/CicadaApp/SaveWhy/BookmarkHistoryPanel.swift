@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G191 v3 — the menu bar's Bookmarks: a Maccy-like list under the status item — a search field at the top, the
 /// newest bookmarks from every browser below (picture, title, the reasons as small words, when), ⌘1…⌘9 on the first
@@ -250,7 +251,7 @@ final class BookmarkHistoryController {
         panel.contentView = host
         let size = CGSize(width: BookmarkHistoryView.width, height: BookmarkHistoryView.height)
         panel.setFrame(Self.frame(size: size, anchor: anchor, screen: NSScreen.main?.visibleFrame), display: false)
-        panel.makeKeyAndOrderFront(nil)
+        AppScreen.makeKeyAndOrderFront(panel)
         self.panel = panel
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: {
             [weak self] _ in Task { @MainActor in self?.close() }

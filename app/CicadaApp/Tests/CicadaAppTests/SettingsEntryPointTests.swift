@@ -21,9 +21,8 @@ final class SettingsEntryPointTests: XCTestCase {
             .deletingLastPathComponent()   // Tests
             .deletingLastPathComponent()   // CicadaApp (package root)
             .appendingPathComponent("Sources/CicadaApp")
-        let all = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }
-            .filter { $0.pathExtension == "swift" } ?? []
+        let all = SourceWalk.files(under: sources)
+            .filter { $0.pathExtension == "swift" }
         XCTAssertFalse(all.isEmpty, "found no sources under \(sources.path) — the lint would pass vacuously")
         return all
     }

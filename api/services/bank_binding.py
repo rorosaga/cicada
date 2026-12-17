@@ -39,7 +39,7 @@ from api.services import bank_registry
 HEADER = "X-Cicada-Bank"
 ID_HEADER = "X-Cicada-Bank-Id"
 CODE = "bank_mismatch"
-DETAIL = "Memory switched before this was saved — nothing was written."
+DETAIL = "Memory switched before this was saved. Nothing was written."
 MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 #: (method, route path template) — matched against the route FastAPI resolved, never a raw URL.
@@ -55,6 +55,7 @@ NAMED_TARGET = frozenset({
     ("POST", "/banks"),
     ("POST", "/banks/{name}/duplicate"),
     ("POST", "/banks/{name}/rename"),
+    ("POST", "/banks/{name}/export"),
     ("POST", "/banks/{name}/import"),
     ("DELETE", "/banks/{name}"),
 })
@@ -73,8 +74,22 @@ NO_BANK_WRITE = frozenset({
     ("POST", "/devices/pairing"),
     ("DELETE", "/devices/pairing/{pairing_id}"),
     ("POST", "/pair"),
+    # G279: the sealed door's posts; the request inside one is bound on its own.
+    ("POST", "/door/keys"),
+    ("POST", "/door/hello"),
+    ("POST", "/door/frames/{session}"),
     # 2026-10-29: a device binding its own key — $CICADA_HOME's devices.db too.
     ("POST", "/devices/me/key"),
+    # 2026-11-30: a device says what it runs and holds — `$CICADA_HOME/sync`, never a bank.
+    ("POST", "/devices/me/report"),
+    ("POST", "/devices/{device_id}/update"),
+    ("PUT", "/devices/{device_id}/read"),
+    ("PUT", "/devices/{device_id}/keys/{provider}"),
+    ("DELETE", "/devices/{device_id}/keys/{provider}"),
+    ("PUT", "/sync/keys-managed"),
+    # G252: this computer's own "may run tests here" switch — `$CICADA_HOME/sync`, never a bank.
+    ("PUT", "/sync/jobs-allowed"),
+    ("POST", "/devices/setup/check"),
     # G132 phase 1 B: this computer's own copy and its restart — `$CICADA_HOME` and `banks.yaml`, never a bank's pages;
     # right after a restart the app may still name the bank it had open (review of #567).
     ("PUT", "/sync/replica"),
@@ -84,6 +99,11 @@ NO_BANK_WRITE = frozenset({
     ("PUT", "/sync/publish"),
     # G132 phase 2: a device of the group says where it is and how far its copy is — `$CICADA_HOME`'s devices.db.
     ("POST", "/sync/devices/me"),
+    # 2026-11-30: a computer takes its key changes from the home's memory — `secrets.env` on that computer, no bank.
+    ("POST", "/sync/devices/me/keys"),
+    # G252: a computer takes a job and posts its result — the home's memory and `$CICADA_HOME/sync`, never a bank.
+    ("POST", "/sync/devices/me/jobs"),
+    ("POST", "/sync/devices/me/jobs/{job_id}/result"),
     # 2026-10-29 (owner, "Yes, one click"): the person's click runs one tailnet serve — Tailscale's state, no bank.
     ("POST", "/devices/reach/serve"),
     ("POST", "/agent-api/tokens"),

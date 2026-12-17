@@ -133,7 +133,8 @@ def test_ids_count_up_on_one_day_and_newest_lists_first(bank):
 @pytest.mark.parametrize("image, words", [
     (b"", "empty"), (b"GIF89a" + b"\0" * 40, "PNG or JPEG"), (b"\x89PNG\r\n\x1a\n" + b"\0" * 8, "size"),
     (demo_pictures.mark((0, 0, 0), (9, 9, 9), (50, 50, 50), size=16), "too small"),
-    (b"\x89PNG\r\n\x1a\n" + b"\0" * (design_refs.MAX_IMAGE_BYTES), "4 MB")])
+    (b"\x89PNG\r\n\x1a\n" + b"\0" * (design_refs.MAX_IMAGE_BYTES), "4 MB")],
+    ids=["empty", "gif", "png-no-size", "too-small", "over-4-mb"])   # pytest's env var for the id: 32,767 chars on Windows
 def test_what_is_not_a_screenshot_is_refused_and_writes_nothing(bank, image, words):
     result = _add(bank, image=image)
     assert result["action"] == "error" and words in result["error"]
@@ -388,6 +389,7 @@ def test_the_index_is_a_table_of_the_one_meaning_index_and_follows_the_board(ban
     assert out["mode"] in ("words", "none"), "the board answers by words meanwhile"
 
 
+@pytest.mark.slow
 def test_a_lock_held_by_another_process_never_deletes_the_shared_index(bank):
     """Review of #516's repro: another process holds the one index (`BEGIN IMMEDIATE`) past the wait. The board says
     busy and answers by words; every other kind's table — here `keepme` — is still there."""
@@ -656,6 +658,36 @@ def test_an_agent_saves_a_screenshot_it_took_as_itself(server, tmp_path):
     assert ref.id in found and f"screenshot: {bank / ref.image_path}" in found
     listed = srv.handle_tool("cicada_design_search", {})
     assert "newest first (1 saved)" in listed
+
+
+def test_an_agent_saves_why_a_look_works_its_project_and_the_saves_other_pictures(server, tmp_path):
+    """G196 (owner 2026-12-05): the saving agent's own reading (shown as its), the project it was saved for (only a
+    project in memory), a save's other pictures beside the screenshot; search answers by the move."""
+    from _synthetic_bank import _entity
+
+    srv, bank = server
+    _entity(bank, "beta-project", type="project", name="Beta Project")
+    shots = []
+    for n, pic in enumerate((DARK, LIGHT)):
+        shot = tmp_path / "shots" / f"p{n}.png"
+        shot.parent.mkdir(exist_ok=True)
+        shot.write_bytes(pic)
+        shots.append(str(shot))
+    refused = srv.handle_tool("cicada_save_design", {"image_path": shots[0], "note": "n", "projects": ["no-such"]})
+    assert refused.startswith("Not saved") and not design_refs.list_refs(bank)
+    out = srv.handle_tool("cicada_save_design", {
+        "image_path": shots[0], "more_image_paths": shots[1:], "url": "https://dashboard.example.com", "note": "n",
+        "projects": ["beta-project"],
+        "reading": {"aim": "Pulls the eye to the one live number", "why": "Everything else is grey.",
+                    "moves": [{"name": "one lit element", "how": "Only the count is coloured."}]}})
+    assert "Linked to `beta-project`" in out and "Sleep will say" not in out
+    ref = design_refs.list_refs(bank)[0]
+    assert ref.reading["by"] == "claude-code" and ref.projects == ["beta-project"] and len(ref.more_images) == 1
+    head = _git(bank, "show", "--name-only", "--format=", "HEAD")
+    assert ref.more_images[0]["file"] in head and "entities/beta-project.md" in head
+    found = srv.handle_tool("cicada_design_search", {"technique": "One lit element"})
+    assert ref.id in found and "why it works (read by Claude Code from the picture)" in found
+    assert "saved for: beta-project" in found
 
 
 def test_the_agent_tool_refuses_what_it_must_not_read(server, tmp_path, monkeypatch):

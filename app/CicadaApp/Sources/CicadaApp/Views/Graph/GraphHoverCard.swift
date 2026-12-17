@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import CicadaUI
 
 // ROR-135 (owner 2026-11-06) — the small card a hovered graph node shows: a book its cover, title and author; a person
 // their picture and name; a company or anything else its logo or picture, its name and one short line.
@@ -49,7 +50,7 @@ enum GraphHoverCardContent {
         guard sentence.count > limit else { return sentence.isEmpty ? nil : sentence }
         let cut = sentence.prefix(limit)
         let atWord = cut.lastIndex(of: " ").map { String(cut[..<$0]) } ?? String(cut)
-        return atWord.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:—-")) + "…"
+        return atWord.trimmingCharacters(in: CharacterSet(charactersIn: " ,;:\u{2014}-")) + "…"
     }
 }
 
@@ -214,7 +215,7 @@ struct GraphHoverCard: View {
                     .foregroundStyle(CicadaTheme.textPrimary)
                     .lineLimit(2)
                 if let line = content.line {
-                    Text(line)
+                    PageLineText(line)
                         .font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textSecondary)
                         .lineLimit(2)

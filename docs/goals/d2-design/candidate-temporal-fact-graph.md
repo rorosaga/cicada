@@ -1,5 +1,7 @@
 # Cicada Temporal Fact-Graph (TFG)
 
+> **Design candidate, not the decision.** The chosen architecture is [`d2-architecture-final.md`](../d2-architecture-final.md) (G19).
+
 ## Philosophy
 
 Stop modeling *things* as the primary unit. Model **claims about things, over time**.

@@ -13,6 +13,9 @@ actor FakeLocalSourcesAPI: LocalSourcesAPI {
     /// When set, the next `syncFolder` waits here until `release()` — a slow upload.
     private var holdNext = false
     private var gate: CheckedContinuation<Void, Never>?
+    /// G104 slice 3: what each next real sync answers in `resend` (the backend asking for a copy of a meeting again).
+    private var resendScript: [[String]] = []
+    func script(resend: [[String]]) { resendScript = resend }
     var isHolding: Bool { gate != nil }
 
     func failNextFetches(_ n: Int) { failingFetches = n }
@@ -62,6 +65,7 @@ actor FakeLocalSourcesAPI: LocalSourcesAPI {
         var result = FolderSyncResult()
         result.preview = preview
         result.filesNew = files.count
+        if !preview, !resendScript.isEmpty { result.resend = resendScript.removeFirst() }
         return result
     }
     func fetchWisprSettings() async throws -> WisprFlowSettings { settings }
@@ -89,7 +93,7 @@ final class LocalSourceWatcherTests: XCTestCase {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try text.write(to: url, atomically: true, encoding: .utf8)
         }
-        defaults = UserDefaults(suiteName: "LocalSourceWatcherTests-\(UUID().uuidString)")
+        defaults = TestDefaults.suite("LocalSourceWatcherTests-\(UUID().uuidString)")
     }
 
     override func tearDownWithError() throws {
@@ -102,7 +106,8 @@ final class LocalSourceWatcherTests: XCTestCase {
     private func make(_ api: FakeLocalSourcesAPI, lights: BrowserWatcher,
                       retryDelay: Duration = .seconds(2),
                       wisprOffered: Bool = SourceCatalog.wisprOffered,
-                      makeWatch: FolderWatchFactory? = nil) -> LocalSourceWatcher {
+                      makeWatch: FolderWatchFactory? = nil,
+                      pulse: CatchUpPulse? = nil) -> LocalSourceWatcher {
         let root = self.root!
         // Manifests live beside the watched folder, not in it: a mode-000 root
         // must not also hide the manifest the test reads back.
@@ -112,7 +117,44 @@ final class LocalSourceWatcherTests: XCTestCase {
                 .appendingPathComponent(root.lastPathComponent + "-manifests")),
             wisprRoot: root.appendingPathComponent("no-wispr"), wisprOffered: wisprOffered,
             debounce: .seconds(60), minimumInterval: .zero, retryDelay: retryDelay, resolveRoot: { _ in root },
-            makeWatch: makeWatch)
+            makeWatch: makeWatch, pulse: pulse ?? CatchUpPulse())
+    }
+
+    /// sync_watch (9 Dec, #1318) — a note saved while fseventsd delivers nothing: the next beat walks the folder by stat,
+    /// posts that one file, once; a beat with nothing moved reads nothing, and a file over the size limit (which a sync
+    /// skips and never records) does not make every beat sync.
+    func testABeatPostsAFileNoEventReportedAndAQuietBeatReadsNothing() async throws {
+        let folder = FolderRegistration(id: "alpha-1", label: "alpha-project", path: root.path,
+                                        include: ["**/*.md"], exclude: ["**/.git/**"])
+        let api = FakeLocalSourcesAPI(folders: [folder])
+        let lights = BrowserWatcher(defaults: defaults, channels: [])
+        let pulse = CatchUpPulse()
+        var event: (@MainActor () -> Void)?
+        let watcher = make(api, lights: lights, makeWatch: { _, onChange in event = onChange; return nil }, pulse: pulse)
+        await watcher.reload()
+        let first = await api.syncCalls.count
+        XCTAssertEqual(first, 1)
+        let passes = watcher.passesStarted
+
+        let big = String(repeating: "x", count: Int(FolderScanner.maxFileBytes) + 1)
+        try big.write(to: root.appendingPathComponent("huge.md"), atomically: true, encoding: .utf8)
+        await watcher.catchUp()
+        XCTAssertEqual(watcher.passesStarted, passes, "unchanged, or only a file no sync would read: nothing is read")
+
+        try "written while FSEvents was deaf".write(to: root.appendingPathComponent("notes/later.md"), atomically: true,
+                                                    encoding: .utf8)
+        pulse.fire(.timer)
+        for _ in 0..<150 where await api.syncCalls.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        let calls = await api.syncCalls
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(calls.last?.files, ["notes/later.md"])
+
+        for _ in 0..<150 where !watcher.syncing.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        await watcher.catchUp()
+        XCTAssertEqual(watcher.passesStarted, passes + 1, "the manifest has it now: the next beat reads nothing")
+        _ = event   // the stream's handler, never called: FSEvents said nothing in this test
+        let after = await api.syncCalls.count
+        XCTAssertEqual(after, 2, "posted once")
     }
 
     /// Owner 2026-11-04 ("remove wisprflow also from sources for now"): off the offer, someone already connected is read
@@ -169,6 +211,28 @@ final class LocalSourceWatcherTests: XCTestCase {
         await watcher.syncFolder(watcher.folders[0], resolve: false)
         calls = await api.syncCalls
         XCTAssertEqual(calls.last, .init(files: ["README.md"], deleted: ["notes/idea.md"], preview: false, resolve: false))
+    }
+
+    /// G104 slice 3: the answer to a sync names a meeting copy to post again (its held file was deleted); the same pass
+    /// posts it once — or, when the copy is gone from disk, names it deleted — and never asks the disk twice.
+    func testAResendInTheAnswerIsPostedAgainOnTheSamePass() async throws {
+        let folder = FolderRegistration(id: "alpha-1", label: "alpha-project", path: root.path,
+                                        include: ["**/*.md"], exclude: ["**/.git/**", "**/.manifests/**"])
+        let api = FakeLocalSourcesAPI(folders: [folder])
+        let watcher = make(api, lights: BrowserWatcher(defaults: defaults, channels: []))
+        await watcher.reload()                        // the first pass posts both files; nothing asked
+        await api.script(resend: [["README.md", "vanished.md"], ["README.md"]])
+        try "v2, longer".write(to: root.appendingPathComponent("notes/idea.md"), atomically: true, encoding: .utf8)
+        await watcher.syncFolder(watcher.folders[0], resolve: false)
+        let calls = await api.syncCalls
+        XCTAssertEqual(calls.suffix(2), [
+            .init(files: ["notes/idea.md"], deleted: [], preview: false, resolve: false),
+            .init(files: ["README.md"], deleted: ["vanished.md"], preview: false, resolve: false)])
+        XCTAssertEqual(calls.count, 3, "the second answer asked for README.md again: the disk is asked once")
+        // The manifest holds what was posted: the next pass has nothing to send.
+        await watcher.syncFolder(watcher.folders[0], resolve: false)
+        let after = await api.syncCalls
+        XCTAssertEqual(after.count, 3)
     }
 
     func testSyncNowAsksForPaperDetailsEvenWithNothingNew() async throws {

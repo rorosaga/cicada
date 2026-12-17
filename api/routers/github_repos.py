@@ -15,12 +15,13 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
 
 from api.config import Settings, get_settings
 from api.models.schemas import CamelModel
 from api.routers.capture import refuse_capture_into_demo
+from api.services.auth import phone_device
 from api.services import (git_service, github_repos, markdown_parser, media_preview, state_dictionary, sync_state,
                           write_admission)
 from api.services.connectors import github, github_auth, tier2
@@ -28,7 +29,7 @@ from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter()
 _DEMO_GATE = [Depends(refuse_capture_into_demo)]
-BUSY = "Sleep is updating your memory — try again in a moment."
+BUSY = "Sleep is updating your memory. Try again in a moment."
 VIAS = frozenset({"app", "cli"})
 NOT_A_REPO = "That is not a GitHub repository. Name one like owner/name."
 NOT_IN_MEMORY = ("{full} has no page in memory yet. Repositories come in with a GitHub sync: connect GitHub "
@@ -68,6 +69,40 @@ class RepoLists(CamelModel):
     connected: bool
     owned: list[RepoRow] = []
     starred: list[RepoRow] = []
+
+
+class AccessEntry(CamelModel):
+    """One line of what an agent read of the person's GitHub (G252): never what was read."""
+    at: str
+    door: str = ""
+    harness: str = ""
+    session: str = ""
+    repo: str = ""
+    op: str
+    target: str = ""
+    outcome: str
+    bytes: int = 0
+
+
+class CloneRow(CamelModel):
+    """One clone Cicada keeps for agents (G252 slice 2): never its path's contents."""
+    repo: str
+    ref: str = ""
+    commit: str = ""
+    size_bytes: int = 0
+    used: Optional[float] = None
+
+
+class AccessLog(CamelModel):
+    entries: list[AccessEntry] = []
+    keep_days: int
+    #: The clones in Cicada's own folder, most recently used first, and how long an unused one is kept.
+    clones: list[CloneRow] = []
+    idle_days: int = 0
+
+
+class ClonesRemoved(CamelModel):
+    removed: list[str] = []
 
 
 class RepoProjectRequest(CamelModel):
@@ -237,7 +272,7 @@ async def connect_start():
 
 
 @router.post("/sources/github/connect/poll", response_model=ConnectPoll, dependencies=_DEMO_GATE)
-async def connect_poll(settings: Settings = Depends(get_settings)):
+async def connect_poll(request: Request, settings: Settings = Depends(get_settings)):
     """One check on the sign-in under way (GitHub is asked at most once an interval). Connected, the app's
     installation on the person's account is checked once, so the panel can offer *Install on GitHub* next."""
     try:
@@ -246,6 +281,9 @@ async def connect_poll(settings: Settings = Depends(get_settings)):
         return ConnectPoll(state="error", words=exc.words, status=_connect_status())
     if answer["state"] == "connected":
         sync_state.record_credentials_changed(settings.memory_path, github.CHANNEL_ID)
+        # Ruling 104 (slice 7): a phone may connect GitHub by its code too; the connect is stamped as the phone's.
+        phone = phone_device(request)
+        sync_state.record_connected_via(settings.memory_path, github.CHANNEL_ID, phone.id if phone else None)
         await _check_installation()
         # Stars need no install, and an installed app sees the person's repositories: read them now.
         start_first_sync(settings.memory_path)
@@ -279,6 +317,46 @@ async def connect_cancel():
 
 
 # --- the lists ------------------------------------------------------------------------------------------------------
+
+
+@router.get("/sources/github/access", response_model=AccessLog)
+async def access_log(limit: int = 200):
+    """What agents read of the person's GitHub through Cicada, newest first (G252; `github_access`'s log, outside every
+    bank). Readable whether or not GitHub is connected: it is the person's record, kept after a Disconnect."""
+    from api.services import github_access
+
+    rows = await asyncio.to_thread(github_access.read_log, max(1, min(limit, 2000)))
+    entries = []
+    for r in rows:
+        try:
+            entries.append(AccessEntry(**{k: r[k] for k in AccessEntry.model_fields if k in r}))
+        except (TypeError, ValueError):
+            continue
+    from api.services import github_clones
+
+    clones = [CloneRow(repo=str(c.get("repo")), ref=str(c.get("ref") or ""), commit=str(c.get("commit") or "")[:40],
+                       size_bytes=int(c.get("size_bytes") or 0),
+                       used=float(c["used"]) if isinstance(c.get("used"), (int, float)) else None)
+              for c in await asyncio.to_thread(github_clones.clones)]
+    return AccessLog(entries=entries, keep_days=github_access.KEEP_DAYS, clones=clones,
+                     idle_days=github_clones.IDLE_DAYS)
+
+
+@router.delete("/sources/github/clones", response_model=ClonesRemoved)
+async def remove_clones(repo: Optional[str] = None):
+    """The person's Remove: one clone (``repo``, ``owner/name``) or every clone Cicada made for agents. Only folders
+    carrying Cicada's marker in its own folder; nothing in a bank."""
+    from api.services import github_clones
+
+    def run() -> list[str]:
+        gone = []
+        for c in github_clones.clones():
+            if repo is None or str(c.get("repo")).lower() == repo.strip().lower():
+                if github_clones.remove(c["path"]):
+                    gone.append(str(c.get("repo")))
+        return gone
+
+    return ClonesRemoved(removed=await asyncio.to_thread(run))
 
 
 @router.get("/sources/github/repos", response_model=RepoLists)

@@ -47,7 +47,8 @@ from api.services import claims, entity_body, evidence, fact_policy, page_citati
 SECTION = "Article"
 FIELD = "article"            # frontmatter stamp
 STAMP_VERSION = 1
-PROMPT_VERSION = 2           # 2: an inferred claim input is marked, and worded as an inference (ruling 48 (16))
+PROMPT_VERSION = 3           # 2: an inferred claim input is marked, and worded as an inference (ruling 48 (16));
+                             # 3: no em dash (owner 2026-12-01)
 #: The mark an inferred claim input carries in the prompt (`page_citations.inferred`).
 INFERRED = "(inferred)"
 MIN_CONVERSATIONS = 2        # a page resting on this many conversations always gets the writer
@@ -95,7 +96,7 @@ PROMPT = """You are writing a page of a personal wiki: an article about one thin
 Write from the INPUT only. Every input has an id. The record (facts, dated history, claims) stays on the page below
 your article whatever you write, so the article is for reading: connected sentences, not a list.
 
-WHAT TO RETURN — JSON only:
+WHAT TO RETURN (JSON only):
 {"summary": {"text": "...", "from": ["f0", "h2"]},
  "sections": [{"title": "...", "paragraphs": [{"text": "...", "from": ["f3", "c1"]}]}]}
 
@@ -122,6 +123,7 @@ RULES
   "appears to"), never as a plain fact. Something that ended is said as ended in its own sentence ("until March").
 - Name the owner as OWNER, never "the user". No markdown inside paragraphs except [[links]], **bold** and `code`;
   no bullet lists, no headings, no tables.
+- Never use an em dash. Write a comma, a colon, a period or parentheses instead.
 """
 
 
@@ -241,6 +243,7 @@ class Source:
     retain: bool = False  # orientation text that is not yet record: kept as a Key Fact unless the article carries it
     group: tuple[str, str] | None = None   # a claim's (predicate, object): what :func:`fit` folds by
     heard: int = 1        # conversations a folded claim input stands for (:func:`fit`)
+    owed: bool = False    # a Key Fact an earlier batch's merge made of what an update said (`prose_owed`)
 
 
 @dataclass
@@ -278,9 +281,12 @@ def _records(entity: dict, fields=("summary", "description", "key_facts")) -> di
 
 def build(*, name: str, entity_type: str, frontmatter: dict, original_body: str, record: dict,
           incoming: dict, today: str, update_days: list[str], owner: str | None = None,
-          linkable=()) -> Inputs:
+          linkable=(), same_page=None, owed_said=frozenset()) -> Inputs:
     """The writer's numbered inputs and the prompt's data. ``original_body`` is the page as read (claims included),
-    ``record`` its record half after this update (:func:`record_sections`), ``incoming`` the extraction's fields."""
+    ``record`` its record half after this update (:func:`record_sections`), ``incoming`` the extraction's fields.
+    ``owed_said`` (`prose_owed.said_hashes`): the Key Facts an earlier batch's merge made of what its update said, while
+    the page waited for this write. They are inputs of that kind, what was said, kept as Key Facts only when the
+    article does not carry them, exactly as if this write had come in their batch."""
     prose = claims.strip_claims_block(original_body or "")
     page = entity_body.parse_sections(prose)
     matched = section_provenance.matched(frontmatter or {}, original_body or "")
@@ -296,14 +302,15 @@ def build(*, name: str, entity_type: str, frontmatter: dict, original_body: str,
 
     counts: dict[str, int] = {}
 
-    def add(prefix: str, kind: str, text: str, rows: list[dict], said_on=None, retain=False, group=None) -> None:
-        text = " ".join(str(text or "").split()) if kind != "fact" else str(text or "").strip()
+    def add(prefix: str, kind: str, text: str, rows: list[dict], said_on=None, retain=False, group=None,
+            owed=False) -> None:
+        text = " ".join(str(text or "").split()) if kind != "fact" and not owed else str(text or "").strip()
         if not text:
             return
         count = counts.get(prefix, 0)
         counts[prefix] = count + 1
         sources.append(Source(f"{prefix}{count}", kind, text, said_on if said_on is not None else _days(rows),
-                              rows, retain, group))
+                              rows, retain, group, owed=owed))
 
     first_article = not str(page.get(SECTION) or "").strip()
     # A legacy page's opening text (before any `## `) is its lead: `upgrade_legacy_to_v2` reads it the way
@@ -321,8 +328,14 @@ def build(*, name: str, entity_type: str, frontmatter: dict, original_body: str,
     for sentence in entity_body._summary_sentences(said):
         add("s", "said", sentence, said_rows, said_on=list(update_days), retain=True)
 
+    if owed_said:
+        from api.services import prose_owed
+
     for fact in entity_body._bullet_lines(record.get("Key Facts", "")):
         rows = page_rows("key_facts", fact) or list(incoming_rows.get(fact.strip(), []))
+        if owed_said and prose_owed.said_hash(fact) in owed_said:
+            add("s", "said", fact, rows, said_on=_days(rows) or list(update_days), retain=True, owed=True)
+            continue
         add("f", "fact", fact, rows, said_on=_days(rows) or (list(update_days) if fact.strip() in incoming_rows
                                                                 else []))
     for line in free_text(prose):
@@ -365,6 +378,9 @@ def build(*, name: str, entity_type: str, frontmatter: dict, original_body: str,
     fixes = _corrections(frontmatter)
     if fixes:
         data["CORRECTIONS"] = fixes
+    spellings = same_spellings(sources, same_page) if same_page is not None else []
+    if spellings:
+        data["SAME_PAGE"] = spellings
     return Inputs(sources, data)
 
 
@@ -378,6 +394,30 @@ def _corrections(frontmatter: dict) -> list[dict]:
 
 _CORRECTIONS_RULE = ("\n- CORRECTIONS lists fixes made to this page's words: always write each `with`, never its "
                      "`replaced`.")
+
+
+_SAME_PAGE_RULE = ("\n- SAME_PAGE lists names the INPUT writes for one page: each `as` is another name of `is`, one "
+                   "thing. Write it once, under the `is` name; never present the names as different people or "
+                   "things, and never say the record names it differently or lists it again.")
+
+#: Spellings listed to the writer at most (a page whose record links one page under dozens of names).
+MAX_SAME_PAGE = 40
+
+
+def same_spellings(sources, names) -> list[dict]:
+    """The spellings the inputs link for a page that has another name: ``[{"as": "Girlfriend", "is": "Alice Example"}]``,
+    from the links in the inputs' own text. ``names`` is a `link_names.Scope`: only a spelling exactly one page answers
+    to AND this page reads as that page (its own name or id in another form, or a page it already relates to) — a
+    generic alias another conversation used for someone else is never declared "one page". The inputs keep the words
+    the page holds; this tells the writer they name one page."""
+    found: dict[str, str] = {}
+    for source in sources:
+        for match in _WIKILINK.finditer(source.text):
+            spelled = match.group(1).strip()
+            name = names.canonical(spelled)
+            if name and name != spelled:
+                found.setdefault(spelled, name)
+    return [{"as": a, "is": found[a]} for a in sorted(found)[:MAX_SAME_PAGE]]
 
 
 def _item(source: Source) -> dict:
@@ -458,10 +498,11 @@ def fit(inputs: Inputs, *, max_chars: int, people=()) -> Inputs:
     drop_order = sorted((s for s in sources if s.kind == "claim"), key=claim_order)
     drop_order += sorted((s for s in sources if s.kind == "history"),
                          key=lambda s: (max(s.said_on) if s.said_on else "", s.id))
-    base = dict(inputs.data, INPUT=[])
     links = list(inputs.data.get("LINKABLE") or [])
-    overhead = len(PROMPT.replace("OWNER", inputs.data["OWNER"])) + len("\nDATA:\n") \
-        + len(json.dumps(dict(base, LINKABLE=[]), ensure_ascii=False, indent=0))
+    # Measured by the function that builds the prompt (`_text`), rules included: a second way of adding it up once
+    # left out the rules a page with CORRECTIONS or SAME_PAGE gets, so a page over the budget by less than those
+    # rules was never trimmed further and this loop never ended (2026-11-26: a night's run spun on the owner's page).
+    overhead = len(_text(Inputs([], dict(inputs.data, INPUT=[], LINKABLE=[]))))
     sizes = {s.id: _size(_item(s)) for s in sources}
     kept = {s.id for s in sources}
 
@@ -478,20 +519,29 @@ def fit(inputs: Inputs, *, max_chars: int, people=()) -> Inputs:
             nxt += 1
         chosen = [s for s in sources if s.id in kept]
         trimmed = Inputs(chosen, dict(inputs.data, LINKABLE=linkable(kept), INPUT=[_item(s) for s in chosen]))
-        text = prompt(trimmed, max_chars=max_chars)
-        if text is not None or nxt >= len(drop_order):
+        length = len(_text(trimmed))
+        if length <= max_chars or nxt >= len(drop_order):
             return trimmed
-        over = len(PROMPT.replace("OWNER", inputs.data["OWNER"]) + "\nDATA:\n"
-                   + json.dumps(trimmed.data, ensure_ascii=False, indent=0)) - max_chars
+        # Still over: by exactly this much, and by one input at the very least — every pass leaves an input out, so the
+        # loop ends whatever the estimate missed.
+        over = max(length - max_chars, 1)
+
+
+def _text(inputs: Inputs) -> str:
+    """The writer's whole prompt for these inputs, whatever its length: the one place its words are put together, so
+    :func:`prompt` and :func:`fit` can never measure two different texts."""
+    rules = PROMPT.replace("OWNER", inputs.data["OWNER"])
+    if inputs.data.get("CORRECTIONS"):
+        rules = rules.rstrip("\n") + _CORRECTIONS_RULE + "\n"
+    if inputs.data.get("SAME_PAGE"):
+        rules = rules.rstrip("\n") + _SAME_PAGE_RULE + "\n"
+    return rules + "\nDATA:\n" + json.dumps(inputs.data, ensure_ascii=False, indent=0)
 
 
 def prompt(inputs: Inputs, *, max_chars: int) -> str | None:
     """The writer's prompt, or ``None`` when it is over ``max_chars`` (never clipped: the latest dated input could be
     the part cut). The page then keeps the deterministic merge."""
-    rules = PROMPT.replace("OWNER", inputs.data["OWNER"])
-    if inputs.data.get("CORRECTIONS"):
-        rules = rules.rstrip("\n") + _CORRECTIONS_RULE + "\n"
-    text = rules + "\nDATA:\n" + json.dumps(inputs.data, ensure_ascii=False, indent=0)
+    text = _text(inputs)
     return text if len(text) <= max_chars else None
 
 
@@ -687,15 +737,30 @@ def records(written: Written) -> list[dict]:
 
 def payload(inputs: Inputs, written: Written, *, name: str = "", aliases=()) -> dict:
     """What Stage 3 hands Stage 5 on the change (``change["article"]``): plain data, decided once."""
-    return {"lead": written.lead.text, "markdown": written.markdown(), "records": records(written),
-            "retain": retained(inputs, written, name=name, aliases=aliases), "dropped": dict(written.dropped),
-            "prompt_version": PROMPT_VERSION}
+    keep = retained(inputs, written, name=name, aliases=aliases)
+    out = {"lead": written.lead.text, "markdown": written.markdown(), "records": records(written),
+           "retain": keep, "dropped": dict(written.dropped), "prompt_version": PROMPT_VERSION}
+    # What an earlier batch's merge kept as Key Facts and this article now carries leaves Key Facts (`prose_owed`):
+    # the page reads as if the article had been written in that batch.
+    carried = [s.text for s in inputs.sources if s.owed and s.text not in set(keep)]
+    if carried:
+        out["carried"] = carried
+    return out
 
 
 def compose(prose_body: str, entity_type: str, new_fields: dict, article: dict) -> dict:
     """Stage 5's page: the record half merged as Stage 3 saw it, then the written lead and Article, then the
     orientation sentences the article did not carry as Key Facts."""
     sections = record_sections(prose_body, entity_type, new_fields)
+    if article.get("carried"):
+        gone = {entity_body._normalize_fact(t) for t in article["carried"]}
+        lines = entity_body._bullet_lines(sections.get("Key Facts", ""))
+        if not _has_free_text(sections.get("Key Facts", "")) and any(entity_body._normalize_fact(l) in gone for l in lines):
+            kept = [l for l in lines if entity_body._normalize_fact(l) not in gone]
+            if kept:
+                sections["Key Facts"] = entity_body._bullets_block(kept)
+            else:
+                sections.pop("Key Facts", None)
     sections["Summary"] = article["lead"]
     if article.get("markdown"):
         sections[SECTION] = article["markdown"]

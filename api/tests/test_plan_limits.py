@@ -58,8 +58,8 @@ def test_the_chatgpt_plan_stops_before_the_first_spawn_when_its_limit_is_reached
     reached = SimpleNamespace(ordinary_usage_allowed=True, limit_reached="rate_limit_reached",
                               resets_at=AT_14)
     assert plan_limits.codex_stop(reached, now=NOW, tz=timezone.utc) == (
-        "Your ChatGPT plan's Codex limit is used up — Sleep didn't start. It can run again after 14:00.")
+        "Your ChatGPT plan's Codex limit is used up. Sleep didn't start. It can run again after 14:00.")
     off = SimpleNamespace(ordinary_usage_allowed=False, limit_reached=None, resets_at=None)
-    assert plan_limits.codex_stop(off, now=NOW) == "Your ChatGPT plan's Codex limit is used up — Sleep didn't start."
+    assert plan_limits.codex_stop(off, now=NOW) == "Your ChatGPT plan's Codex limit is used up. Sleep didn't start."
     fine = SimpleNamespace(ordinary_usage_allowed=True, limit_reached=None, resets_at=None)
     assert plan_limits.codex_stop(fine, now=NOW) is None and plan_limits.codex_stop(None) is None

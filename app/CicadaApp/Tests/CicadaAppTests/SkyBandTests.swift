@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z Z10 — the optional sky band (spec decision 16, Z-B16). It shows only
 /// a sky the window agrees with, it is a tint and never a block, text over it

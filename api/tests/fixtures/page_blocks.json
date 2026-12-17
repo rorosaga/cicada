@@ -1,7 +1,7 @@
 {
   "_comment": "Shared by test_page_blocks.py and PageBlocksTests.swift: the `blocks` of GET /entities/{id} (page_blocks.build). Regenerate with CICADA_REGEN_FIXTURES=1.",
   "blocks": {
-    "shape": "blocks-5",
+    "shape": "blocks-8",
     "order": [
       "relevance",
       "summary",
@@ -72,7 +72,7 @@
       }
     ],
     "sources": {
-      "total": 4,
+      "total": 3,
       "proposed": 1,
       "tracked": 3,
       "items": [
@@ -85,17 +85,6 @@
           "site": "example.org",
           "checkedAt": null,
           "addedBy": "user",
-          "iconSite": null
-        },
-        {
-          "ref": "https://example.com/alpha",
-          "kind": "url",
-          "label": "example.com",
-          "linkKind": "website",
-          "state": "proposed",
-          "site": "example.com",
-          "checkedAt": null,
-          "addedBy": "claude-code",
           "iconSite": null
         },
         {
@@ -183,12 +172,24 @@
           "sourceKind": "web"
         }
       ],
+      "markKeys": [
+        "claude-code",
+        "messages",
+        "web"
+      ],
+      "refMarks": [
+        0,
+        1,
+        2
+      ],
       "total": 3,
       "conversations": 2,
       "web": 1,
       "pages": 0,
       "beliefs": [],
-      "beliefsTotal": 0
+      "beliefsTotal": 0,
+      "older": [],
+      "olderTotal": 0
     },
     "history": {
       "changes": 3,
@@ -211,6 +212,7 @@
           "last": "2026-10-12"
         }
       ]
-    }
+    },
+    "list": null
   }
 }

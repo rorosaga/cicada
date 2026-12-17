@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Links show as what they are (owner rulings 2026-10-14) — the link cards' and the view switcher's words (DR-59:
 /// sentence case, plain verbs). Provider-neutral (owner 2026-09-30): a card says what Cicada knows and when, never who
@@ -6,7 +7,7 @@ import Foundation
 extension Copy {
     enum Links {
         static let linksOnLine = "Links on this line"
-        static let openHint = "Click to open · ⌘-click opens the browser"
+        static let openHint = "⌘-click opens the browser"
         static let openInBrowser = "Open in the browser"
         static let copyLink = "Copy link"
         static let notRead = "Not read yet"
@@ -17,7 +18,7 @@ extension Copy {
         static let showAs = "Show as"
         static let saving = "Saving…"
         static let couldNotSave = "Couldn't change how this link shows."
-        static let busy = "Sleep is updating your memory — try again in a moment."
+        static let busy = "Sleep is updating your memory. Try again in a moment."
         static let enlarge = "Enlarge"
 
         static func howItLooked(_ n: Int) -> String { n == 1 ? "How it looked · 1 capture" : "How it looked · \(n) captures" }

@@ -36,7 +36,7 @@ import time
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
 
-from . import limits, wire
+from . import limits, passthrough, wire
 from .config import Config
 from .store import Refused, Store
 
@@ -73,6 +73,7 @@ class Relay:
         self._trusted = limits.parse_networks(self.config.trusted_proxies)
         self._server = None
         self._purger: asyncio.Task | None = None
+        self.passthrough = passthrough.Passthrough(self.config)
 
     # -- lifecycle ----------------------------------------------------------------------------------------------
     def _ssl(self):
@@ -83,11 +84,11 @@ class Relay:
         ctx.load_cert_chain(self.config.tls_cert, self.config.tls_key)
         return ctx
 
-    @staticmethod
-    def _http(connection, request):
+    def _http(self, connection, request):
         if request.path == "/healthz":
             return connection.respond(http.HTTPStatus.OK, "ok\n")
-        if request.path != "/v1":
+        tunnel = self.passthrough.enabled and request.path in (passthrough.TUNNEL_PATH, passthrough.STREAM_PATH)
+        if request.path != "/v1" and not tunnel:
             return connection.respond(http.HTTPStatus.NOT_FOUND, "not found\n")
         return None
 
@@ -97,6 +98,8 @@ class Relay:
                                    max_size=cfg.max_frame_bytes + 64 * 1024, ssl=self._ssl(),
                                    ping_interval=20, ping_timeout=20, server_header=None)
         self._purger = asyncio.create_task(self._purge_loop())
+        if self.passthrough.enabled:
+            await self.passthrough.start()
         return self
 
     @property
@@ -104,6 +107,8 @@ class Relay:
         return self._server.sockets[0].getsockname()[1]
 
     async def stop(self):
+        if self.passthrough.enabled:
+            await self.passthrough.stop()
         if self._purger:
             self._purger.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -138,6 +143,13 @@ class Relay:
         return limits.net_key(self._client(ws))
 
     async def _handle(self, ws):
+        path = getattr(getattr(ws, "request", None), "path", "/v1")
+        if path in (passthrough.TUNNEL_PATH, passthrough.STREAM_PATH):
+            try:
+                await self.passthrough.handle_ws(ws, path)
+            except ConnectionClosed:
+                pass
+            return
         client = self._client(ws)
         ip, site = limits.net_key(client), limits.wide_key(client)
         if (self.unauthenticated >= self.config.max_unauthenticated

@@ -24,9 +24,18 @@ def test_every_non_get_route_is_classified_and_none_is_stale():
 
 def test_the_classes_follow_their_rules():
     r = replica_routes.ROUTES
-    # Bank lifecycle, devices, the remote listener and publishing are never done by a copy.
+    # Bank lifecycle, devices, the remote listener and publishing are never done by a copy. The one exception is
+    # each computer's own tailnet node (ruling 51g g2): its switch and sign-in live in this computer's $CICADA_HOME, and
+    # a copy reaches its home through it.
+    own_node = {"POST /devices/tailnet/on", "POST /devices/tailnet/off", "POST /devices/tailnet/logout",
+                "PUT /devices/tailnet/hostname"}
+    # The password-protected export reads this computer's own copy, as the plain one (a GET) does: a POST only so the
+    # password is never in an address. It writes nothing to any bank.
+    reads_here = {"POST /banks/{name}/export"}
     for key, cls in r.items():
-        if key.split(" ", 1)[1].startswith(("/banks", "/devices", "/remote", "/agent-api", "/sync/publish", "/v1")):
+        if key in own_node | reads_here:
+            assert cls == replica_routes.LOCAL, key
+        elif key.split(" ", 1)[1].startswith(("/banks", "/devices", "/remote", "/agent-api", "/sync/publish", "/v1")):
             assert cls == replica_routes.REFUSE, key
     # Sleep's controls are the home's ("Sleep now" pressed anywhere is a transaction to the home).
     assert all(cls == replica_routes.FORWARD for key, cls in r.items() if key.split(" ", 1)[1].startswith("/sleep"))
@@ -36,7 +45,8 @@ def test_the_classes_follow_their_rules():
         assert r[key] == replica_routes.CAPTURE
     # A credential for a source the home holds is never sent across.
     assert all(cls == replica_routes.REFUSE for key, cls in r.items() if "/credentials" in key)
-    assert replica_routes.GET_FROM_HOME == {"GET /sleep/status"}
+    # Ruling 98: Recently Deleted's list is the home's (its entries live outside the bank, on the home).
+    assert replica_routes.GET_FROM_HOME == {"GET /sleep/status", "GET /recently-deleted", "GET /memory/rules"}
 
 
 def test_every_tool_row_says_where_it_runs_on_a_copy():

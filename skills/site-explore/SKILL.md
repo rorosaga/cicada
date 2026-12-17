@@ -70,12 +70,19 @@ goes where the script's cannot:
 Never open more pages than the plan allows, never another site, and never a
 page an earlier visit found behind a sign-in (the claim lists those).
 
-Running several sub-agents in parallel is fine (up to four): each uses its own
-browser-harness daemon name (`BU_NAME=explore-1`, `explore-2`, …) against the
-same Chrome, takes one site at a time, and stops after about five sites so its
-context stays small. If you set `BH_RUNTIME_DIR`, give each daemon its own:
-browser-harness drops the name from the socket under it, so a shared one makes
-every "daemon" the same one, driving the same tab. Use your harness's small model for workers.
+Use one browser-harness connection: the default daemon, with no `BU_NAME`.
+Chrome asks the person "Allow remote debugging?" once for every new connection
+to their everyday profile, so each new daemon name is one more prompt they have
+to come and click. Take the sites one at a time on that one connection, and
+stop after about five so your context stays small.
+
+Run sub-agents in parallel (up to four) only against a browser that never
+prompts: a Chrome started for agents on its own profile, reached through
+`BU_CDP_URL`. Then each sub-agent uses its own daemon name
+(`BU_NAME=explore-1`, `explore-2`, …) and takes one site at a time. If you set
+`BH_RUNTIME_DIR`, give each daemon its own: browser-harness drops the name from
+the socket under it, so a shared one makes every "daemon" the same one, driving
+the same tab. Use your harness's small model for workers.
 
 ## The look: computed type and colours
 

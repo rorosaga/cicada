@@ -33,6 +33,9 @@ words are already the question's cause or one option's evidence).
   knows them and Settings shows them, so they are never asked;
 * ``followup`` — one on a page not in the person's list, never started or taken out (ruling 56, ``not_started``):
   retired with nothing written;
+* ``clarification`` asking a person known only by a description for their name, on a page that rests on one conversation
+  (owner 2026-11-24, ``name_once``): retired with nothing written; asked again, new, when they come up in a second
+  conversation (`role_people.ensure_question`); undone, it is theirs and Sleep never retires it again;
 * everything else — a clarification, a follow-up on a project they started, a proposed edit — stays for the person (move
   1 aside).
 
@@ -68,10 +71,16 @@ and its rule, and the settle's record (``inbox/settled/<id>.md``, ``settled.grou
 :func:`undo` takes back exactly that commit — the reverse of its diff, applied three-way onto each file as it is now,
 refused whole if anything since conflicts with it — and puts the question back, marked so Sleep never settles it
 again (user authority).
+
+**A settle that does not commit leaves nothing behind** (`settle_guard`): :func:`apply` and :func:`undo_committed` take a
+picture of the tree inside the admitted write before the first file is touched, and put every file back exactly if the
+commit does not land (the settle is then reported as not having happened).
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import os
 import re
 import subprocess
@@ -85,9 +94,11 @@ from typing import Any
 
 from loguru import logger
 
-from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, text_fold
+from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
 
 GROUP = "sleep"
+#: ``claim_reconciler.SAID_LATER``.
+SAID_LATER = "said_later"
 SETTLED_DIR = "settled"
 #: The restored question remembers the person took Sleep's answer back: Sleep never settles it again.
 UNDONE_KEY = "sleep_settle"
@@ -101,9 +112,13 @@ RULES: dict[str, str] = {
     "same_spelling": "The same name, spelled differently",
     "judged_same": "Both pages describe the same thing",
     "judged_different": "The two pages describe different things",
+    # G21 (2026-12-06): a part, version, product or alternative of the other: two things, so no question.
+    "judged_related": "Two related things, not one: a part, version or product of the other",
+    "judged_two": "Read twice as two things, not one; nothing was joined, and what is held about it is still held",
     "spelling_fold": "The two labels differ only in spelling",
     "seed_fold": "Cicada's own word list says the two labels mean the same",
     "one_off": "Mentioned once and nothing else rests on it",
+    "unanswered": "Asked twice in conversation over two weeks with no answer",
     "newest_evidence": "Your newest dated statement settles it",
     "multi_valued": "Both can be true at once: every value was already kept",
     "judged_conflict": "The record clearly supports one answer",
@@ -118,35 +133,92 @@ RULES: dict[str, str] = {
     "owner_unsaid": "Nothing you said names you that: it is not a question about you",
     "no_pair_evidence": "No conversation names the two together",
     "two_signals": "Two separate kinds of evidence say these are one person",
+    "full_name_one": "Your own words name them together as one person",
+    "typo_one": "The same name spelled two ways, and the record says one person",
+    "already_one_page": "The record already answers it: they are one page",
+    "already_a_name": "The record already answers it: that name is one of this page's names",
+    "names_one_page": "Both values name one person, spelled two ways",
     "not_started": "It is not one of your projects",
+    "name_once": "They have come up once; their name is asked if they come up again",
+    "already_named": "You already said who this is",
+    "already_known": "You already said who they are to you",
     "same_value": "The same value, said two ways",
+    # `claim_reconciler.SAID_LATER`, #1256's sentence, for a question raised before it (`said_later_decision`).
+    "said_later": "A later word in the same conversation gave a different value",
     "moved_on": "It moved: the latest is current, the earlier ones are kept as past",
     "own_bookkeeping": "About Cicada's own counters, which Cicada already knows",
     "already_described": "Sleep already read what it is; nothing was changed",
     "not_fading": "It is not fading any more; nothing was changed",
+    "source_corrected": "The words it asked about were corrected",
+    # G98 (2026-12-06): Stage 3's prose comparison, which no longer asks.
+    "prose_compare": "Two ways one page was described, not two facts; nothing was changed",
+    # 2026-11-24 (`alias_collisions`): two pages that go by one name.
+    "alias_apart": "Two different things: one no longer lists the other's name as its own",
+    "alias_quiet": "A saved link shares the name; it is no question about your memory",
+    "alias_doubt": "Sleep could not tell whether they are one thing; nothing was changed",
+    # Ruling 83 (`which_one`): a pairwise question about a mention that could be several pages, folded into the one question.
+    "which_one_folded": "Asked once, as one question with every page the name could be on it",
+    # Ruling 83 (`which_one_reader`): the conversation where the name was said says which one it was; the main model read it twice.
+    "which_one_read": "Read where you said it: the words around the name say which one you meant",
+    # Ruling 83 (`which_one_file`): each conversation went to the one it meant; what is left on the line carries no conversation.
+    "which_one_answered": "Read where you said it: each conversation was filed under the one it meant",
+    # 2026-11-24 (`question_revisit`, ruling 82): an open question read again, by the main model, against the whole record.
+    "revisit_one": "Read again against everything on record: it says they are one person",
+    # `name_revisit` (ruling 82): a name with no page, read again against the page it was asked about.
+    "revisit_same": "Read again against everything on record: your own words say it is the same thing",
+    "revisit_apart": "Read again against everything on record: it is a different thing; nothing was joined",
+    # `name_revisit` (ruling 82): the page it asked about has faded since, and the name was not said after its last mention.
+    "target_faded": "The page it asked about has faded, and the name has not come up since; what is held about it is still held",
+    # `name_revisit` (ruling 82 (e)): no conversation it came from says the name: a label Cicada made up for something.
+    "name_not_said": "It asked about a label Cicada made up, not something that was said; what is held about it is still held",
+    # Ruling 84 (2026-11-25, `harness_agent`): Cicada's own agent read the person's files, the web or their browser.
+    "found_by_agent": "Found by Cicada's agent: what it read is shown with the answer",
+    # Ruling 105 (owner 2026-12-07, `fading_close`): fading checks and names that went quiet.
+    "fading_closed": "Not answered in 30 days; the page stays as it is, and it is asked again if it fades further",
+    "fading_archived": "Faded with nothing new said about it; archived, and a later mention brings it back",
+    "name_quiet": "Not said in 30 days; the name is still findable, and it is asked again if it comes up",
 }
 #: What the settled list says each retired "same as?" question became (owner 2026-11-04, `pair_evidence`).
 RETIRED = {"owner_unsaid": "Not asked: nothing you said names you that",
            "no_pair_evidence": "Not asked: no conversation names them together"}
 #: The rules that read only the bank: re-run inside each settle, which goes ahead only when they still agree.
-ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed_fold", "one_off", "newest_evidence",
+#: The rules whose settle is a join Sleep read twice: taking one back is the person saying they are two (74b, 74c).
+JOINS = frozenset({"full_name_one", "typo_one", "revisit_one", "revisit_same"})
+#: The settle that took a name off a page (`alias_collisions`): taking it back is the person keeping the name.
+ALIAS_RULES = frozenset({"alias_apart"})
+ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed_fold", "one_off", "unanswered",
+                         "newest_evidence",
                          "multi_valued", "in_passing", "newest_words", "own_settings", "named_account",
-                         "owner_unsaid", "no_pair_evidence", "two_signals", "not_started", "same_value", "moved_on",
-                         "own_bookkeeping", "already_described", "not_fading"})
-#: The judged kinds (owner, 2026-10-17: the inbox keeps only what genuinely needs the person).
-JUDGED_KINDS = frozenset({"merge_suggestion", "conflict", "normalization", "decay"})
+                         "owner_unsaid", "no_pair_evidence", "two_signals", "not_started", "name_once", "already_named",
+                         "already_known", "same_value", "moved_on",
+                         "own_bookkeeping", "prose_compare", "already_described", "not_fading", "source_corrected",
+                         "already_one_page", "already_a_name", "names_one_page", "which_one_folded",
+                         "fading_closed", "fading_archived", "name_quiet"})
+#: The judged kinds (owner, 2026-10-17: the inbox keeps only what genuinely needs the person). Not ``decay`` since ruling
+#: 105 (owner 2026-12-07): every fading check is settled by a rule (archived, or closed after 30 days) or waits for the
+#: person, so the judge's reads go to the questions it can close (24 of a night's 30 had gone to fading checks).
+JUDGED_KINDS = frozenset({"merge_suggestion", "conflict", "normalization"})
 MAX_REASON_CHARS = 160
 MAX_EVIDENCE_LINES = 2
 #: Kinds the person's words in a conversation may answer (decay is answered by the mention itself; a fold and a
 #: proposed edit are the app's; a follow-up is progress, written only by `progress.py`).
 CONVERSATION_KINDS = frozenset({"conflict", "clarification", "merge_suggestion"})
-NEVER = frozenset({"page_edit", "sensitive"})
+NEVER = frozenset({"page_edit", "sensitive", "chat_follow", "decision"})
 #: The page types a decay question may be assumed for ("pages nobody would miss").
 ONE_OFF_TYPES = frozenset({"concept", "tool", "media", "company"})
 JUDGE_THRESHOLD = 0.9
+#: G21 (2026-12-06): two pages the judge reads as related, kept apart (`judge_merge`).
+RELATED_RULE = "judged_related"
+#: G21: a name with NO page read twice as two things, its question retired with nothing written (`judge_merge`).
+TWO_READS_RULE = "judged_two"
+#: Each read's bar for that retirement. JUDGE_THRESHOLD stays the bar for every write (a join, a pair kept apart).
+TWO_READS_BAR = 0.6
 #: Per batch: how many touched questions the engine reads, and how many duplicate pairs the judge reads.
 CONVERSATION_CAP = 8
-JUDGE_CAP = 6
+#: Questions the judge reads in one drain (Sleep's). 6 until 2026-12-06 (G21): with ~900 open and what it found unclear
+#: remembered for 30 days (G113), six a night reached each question once in five months; one call each (a name with no
+#: page read as two things, two), on the judge's small model.
+JUDGE_CAP = 30
 MAX_LINES = 6
 MAX_LINE_CHARS = 400
 MAX_PAGE_CHARS = 2000
@@ -195,6 +267,17 @@ class Decision:
     guard: dict = field(default_factory=dict)
     #: The judge's one-line reason, shown in "Settled by Sleep" (the rule's own words otherwise).
     reason: str = ""
+    #: ``source_corrected`` only: the corrected conversation the question rested on (G104 slice 3).
+    basis: str = ""
+    #: The located words a read rested on, ``{"episode", "start", "end", "kind"}`` (``kind``: whose words they are), ids
+    #: and offsets only: the settled list shows them beside the reason (`question_revisit`, ruling 82).
+    spans: list = field(default_factory=list)
+    #: ``found_by_agent`` only (ruling 84): ``{"episode": the citations' episode, "evidence": [{where, quote}], "trail": [the
+    #: audit of the session]}``. The claim's span points into the episode; the record keeps the evidence and the trail.
+    found: dict | None = None
+    #: G118 slice 4: the judging model's own one line, when ``reason`` is a template built from the person's words (a
+    #: join's, a revisit's). Empty: a model's decision keeps ``reason`` as its why; an engine-free rule keeps none.
+    why: str = ""
 
 
 @dataclass
@@ -257,7 +340,7 @@ def _page(memory_path: Path, entity_id: str) -> tuple[Path, dict, str] | None:
 
 def _type_of(fm: dict | None, fallback: str = "") -> str:
     raw = str((fm or {}).get("type") or fallback or "").strip().lower()
-    return raw.split(" ")[0].split("—")[0].strip()
+    return re.split(r"[\u2014:]", raw.split(" ")[0])[0].strip()
 
 
 def _fold_name(text) -> str:
@@ -344,6 +427,21 @@ def guard_holds(memory_path: Path, d: "Decision") -> bool:
     return all(_hash(Path(memory_path) / rel) == digest for rel, digest in (d.guard or {}).items())
 
 
+def _first_mention_name(memory_path: Path, fm: dict) -> bool | None:
+    """``True`` when this name question is about an unnamed person page that rests on fewer than two conversations
+    (`role_people.heard_again`), else ``None``. A page that cannot be read, a person who declined and a page the question
+    does not name are never this rule's."""
+    from api.services import role_people
+
+    page = _page(memory_path, str(fm.get("entity_id") or ""))
+    if page is None:
+        return None
+    pfm = page[1]
+    if not pfm.get(role_people.UNNAMED_KEY) or pfm.get(role_people.DECLINED_KEY) or pfm.get("owner"):
+        return None
+    return None if role_people.heard_again(memory_path, pfm) else True
+
+
 def _is_owner_page(fm: dict | None) -> bool:
     return bool((fm or {}).get("owner"))
 
@@ -352,6 +450,21 @@ def _is_owner_page(fm: dict | None) -> bool:
 
 
 def _merge_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | None, str]:
+    from api.services import answered_questions
+
+    answered = answered_questions.pair_answer(memory_path, fm)
+    if answered is not None:
+        # Owner 2026-11-24 (ruling 74c): a question the bank itself already answers — both ends one page, or the asked
+        # name already a name of that page — is closed, nothing joined and nothing written but its record. Before every
+        # other rule: nothing else may ask, judge or join a pair that is no longer two.
+        request = {"action": "merge", "merge_target": answered.target_id} if answered.held else None
+        return Decision(item_id, "merge_suggestion", answered.rule, request, answer="Already one",
+                        guard=_guard(memory_path, answered.mention_id, answered.target_id)), ""
+    if str(fm.get("detected") or "") == "same_name_doubt":
+        # 2026-11-23 (`same_name_tend`): two people who share a first name, held in doubt, asked once after everything on
+        # record was read. A conversation that answers it settles it (move 1); no rule and no judge reading the same
+        # pages again does: that is the guess this question exists to avoid.
+        return None, "needs_person"
     target_id = str(fm.get("merge_target_hint") or "").strip()
     target = _page(memory_path, target_id)
     if target is None:
@@ -390,9 +503,19 @@ def _merge_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | N
         return None, "same_page"
     if mention is not None and _split_apart(memory_path, mention[0].stem, target[0].stem):
         return None, "kept_apart"   # the person split these two pages: Sleep never joins them back (G227 follow-up)
-    if mention_type and target_type and mention_type != target_type:
-        return None, "judgement"
     name = _fold_name(fm.get("entity_name") or fm.get("entity_mention") or mention_fm.get("name"))
+    if (mention is not None and fm.get("fold_page") is not True and name != _fold_name(target[1].get("name"))
+            and name in _names(target[1])):
+        # 2026-11-24 (`alias_collisions`, G21): two PAGES that meet only because one lists the other's title as an alias are
+        # not "the same name, spelled differently": the resolver refuses a fold of a page that is no flagged page question
+        # ("the fold is the person's call"), so settling it here only left the question open — and read as a join in the
+        # dry run. The tending of alias collisions owns the pair: it reads both pages, then removes the alias, asks once, or holds.
+        return None, "alias_collision"
+    if mention_type and target_type and mention_type != target_type:
+        # G21 (2026-12-06): two types are no join, but they were no reason to ask for ever either — 42 of the owner's open
+        # "same as?" (a project name beside a concept page, mostly a feature beside the product) sat here unread. The
+        # judge reads them: two things, or a relation, closes the question; its "same" across types never joins.
+        return None, "needs_judge"
     if name and name in _names(target[1]):
         return Decision(item_id, "merge_suggestion", "same_spelling",
                         {"action": "merge", "merge_target": target[0].stem},
@@ -405,7 +528,10 @@ def _split_apart(memory_path: Path, a: str, b: str) -> bool:
     from api.services import merge_rejections
 
     try:
-        return merge_rejections.is_split(memory_path, a, b)
+        from api.services import same_name_doubts
+
+        # Two people of one first name held in doubt are kept apart here too: only `same_name_tend` settles or asks.
+        return merge_rejections.is_split(memory_path, a, b) or tuple(sorted((a, b))) in same_name_doubts.kept(memory_path)
     except Exception:  # noqa: BLE001 — an unreadable list keeps nothing apart here; the rule asks as before
         return False
 
@@ -452,8 +578,13 @@ def _confidence(fm: dict) -> float:
         return 0.0
 
 
-def _decay_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | None, str]:
-    from api.services import decay_policy
+def _decay_rule(memory_path: Path, item_id: str, fm: dict, today: str | None = None) -> tuple[Decision | None, str]:
+    """A fading check, settled by a rule or left for the person; never the judge's (ruling 105, owner 2026-12-07).
+    A concept, tool, company or media page is archived (``one_off``, ``unanswered``, else ``fading_archived``); any
+    other page, or one the person kept or that never fades, is closed with the page as it is once the check has waited
+    :data:`fading_close.QUIET_DAYS` (``fading_closed``), or at once when it was offered twice in conversation with no
+    answer (ruling 86 (e), which parks only the archived kinds now). All undoable."""
+    from api.services import decay_policy, fading_close, fading_offers
     from api.services.claims import MalformedClaimsBlockError, parse_claims
 
     page = _page(memory_path, str(fm.get("entity_id") or ""))
@@ -462,25 +593,38 @@ def _decay_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | N
     _path, pfm, body = page
     from api.services.age_recompute import NUDGE_THRESHOLD
 
+    guard = _guard(memory_path, _path.stem)
     if str(pfm.get("status") or "") == "active" and _confidence(pfm) >= NUDGE_THRESHOLD:
         # The question asks whether something fading still matters; a later mention already lifted it back over the
         # line a decay question needs. Retired, no claim and no confidence touched: it raises again if it fades again.
-        return Decision(item_id, "decay", "not_fading", None, answer="Not fading any more",
-                        guard=_guard(memory_path, _path.stem)), ""
-    if _type_of(pfm) not in ONE_OFF_TYPES or _is_owner_page(pfm):
-        return None, "judgement"   # the person's projects, skills, people and places stay theirs
+        return Decision(item_id, "decay", "not_fading", None, answer="Not fading any more", guard=guard), ""
     cls, _rate = decay_policy.resolve(pfm)
-    if cls.value == "evergreen":
-        return None, "judgement"
-    try:
-        claims = parse_claims(body, strict=True)
-    except MalformedClaimsBlockError:
-        return None, "judgement"
-    if (cls.value == "durable" or decay_policy.conversations(pfm.get("source_episodes")) > 1
-            or decay_policy.kept_dates(pfm) or any(persons_words(c) for c in claims)):
-        return None, "needs_judge"   # the judge reads the page and its last mentions: still live?
-    return Decision(item_id, "decay", "one_off", {"action": "archive"}, answer="Archived",
-                    guard=_guard(memory_path, _path.stem)), ""
+    # The person's keep wins (an evergreen page, the owner's own, a page they kept): never archived by a rule.
+    archivable = (_type_of(pfm) in fading_close.ARCHIVE_TYPES and cls.value != "evergreen" and not _is_owner_page(pfm)
+                  and not decay_policy.kept_dates(pfm))
+    closed = Decision(item_id, "decay", fading_close.CLOSED, None, answer="Closed: not answered", guard=guard)
+    if fading_offers.unanswered(memory_path, item_id, since=str(fm.get("created_date") or "") or None):
+        # Ruling 86 (e) (owner 2026-12-01): offered in conversation twice, 14+ days apart, and never answered. Parked
+        # (archived, undoable) for the kinds Sleep archives; a person's, project's, skill's or place's page stays as it
+        # is (ruling 105 (1)).
+        if archivable:
+            return Decision(item_id, "decay", "unanswered", {"action": "archive"}, answer="Archived", guard=guard), ""
+        return closed, ""
+    if archivable:
+        try:
+            claims = parse_claims(body, strict=True)
+        except MalformedClaimsBlockError:
+            claims = None
+        if claims is not None and not (cls.value == "durable" or decay_policy.conversations(pfm.get("source_episodes")) > 1
+                                       or any(persons_words(c) for c in claims)):
+            return Decision(item_id, "decay", "one_off", {"action": "archive"}, answer="Archived", guard=guard), ""
+        # Ruling 105 (2): never asked; a later mention brings the page back (`conflict_resolver`'s recovery).
+        return Decision(item_id, "decay", fading_close.ARCHIVED, {"action": "archive"}, answer="Archived",
+                        guard=guard), ""
+    waited = fading_close.days_since(str(fm.get("created_date") or ""), date.fromisoformat(today) if today else None)
+    if waited is not None and waited >= fading_close.QUIET_DAYS:
+        return closed, ""   # ruling 105 (1): the page stays; asked again only if it fades further (`fading_close.held`)
+    return None, "needs_person"
 
 
 def persons_words(claim) -> bool:
@@ -558,6 +702,40 @@ def label_claims(options: list[dict], claims: list, predicate: str = "") -> dict
     return {key: [c for c in found if seen[c.id] == 1] for key, found in tied.items()}
 
 
+def _prose_said(memory_path: Path, item_id: str, fm: dict) -> Decision | None:
+    """A prose comparison the person's own newest words already answer (`newest_words`, the label path's mechanical
+    settle), or ``None``. Never on the owner's page or a person's: who someone is is settled only as `_conflict_rule`
+    allows, and there it never is for a description."""
+    from api.services.claims import MalformedClaimsBlockError, parse_claims
+
+    page = _page(memory_path, str(fm.get("entity_id") or ""))
+    if page is None or _is_owner_page(page[1]) or _type_of(page[1]) == "person":
+        return None
+    try:
+        claims = list(parse_claims(page[2], strict=True))
+    except MalformedClaimsBlockError:
+        return None
+    options = [o for o in inbox_questions.normalize_options(fm.get("options"))
+               if str(o.get("key")) not in _GENERIC_KEYS]
+    if len(options) < 2:
+        return None
+    guard = _guard(memory_path, page[0].stem)
+    d, _why = newest_words(memory_path, item_id, options, label_claims(options, claims, "description"),
+                           label_lines(memory_path, fm, options))
+    if d is not None:
+        d.guard = guard
+    return d
+
+
+def prose_compare(fm: dict) -> bool:
+    """A conflict Stage 3 raised by comparing a page's prose with an update's summary (before G98, 2026-12-06): the
+    literal ``description`` predicate, and no option carrying a claim. Stage 3 raises none any more."""
+    if str(fm.get("kind") or "") != "conflict" or str(fm.get("predicate") or "") != "description" or fm.get("asks"):
+        return False
+    options = inbox_questions.normalize_options(fm.get("options"))
+    return not any(str(o.get("claim_id") or "") for o in options)
+
+
 def _conflict_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | None, str]:
     from api.services import predicates
     from api.services.claims import MalformedClaimsBlockError, is_event, parse_claims
@@ -568,6 +746,18 @@ def _conflict_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision 
         return None, "judgement"
     if (moved := _moved_rule(memory_path, item_id, fm, predicate, page)) is not None:
         return moved, ""
+    from api.services import answered_questions
+
+    spelled = answered_questions.labels_one_page(memory_path, fm)
+    if spelled is not None:
+        # Owner 2026-11-24 (ruling 74c): two values that are one person's name, spelled two ways, are not a conflict. The
+        # option written as the page's own name stays; the other is closed (`same_value`'s resolver).
+        page_id, options = spelled
+        own = _fold_name(_page(memory_path, page_id)[1].get("name"))
+        kept = next((o for o in options if _fold_name(o.get("label")) == own), None)
+        if kept is not None:
+            return Decision(item_id, "conflict", "names_one_page", {"action": "resolve", "option_key": str(kept["key"])},
+                            answer=str(kept["label"]), guard=_guard(memory_path, page[0].stem, page_id)), ""
     if predicates.cardinality(memory_path, predicate) == "multi":
         # G98: a set, not a contradiction — Stage 3 already kept every value open; the question asks for a winner
         # that does not exist. The resolver's own "informational" dismiss closes nothing.
@@ -649,6 +839,74 @@ def _value_rule(memory_path: Path, item_id: str, fm: dict, predicate: str, page)
                     answer=str(kept["label"]), guard=_guard(memory_path, page[0].stem))
 
 
+def said_later_decision(memory_path: Path, item_id: str, fm: dict) -> Decision | None:
+    """The reconciler's ``said_later`` (G98, #1256) for a question raised before it: both values said on one day in the
+    conversation that raised it, and the person's own turn says one of them after everything said there for the other
+    (an offered value said before the held one is written as closed history). Stricter than at arrival, because the
+    question kept no span for the offered value: it is located whole-word, and a pair whose values interleave stays a
+    question. Not part of :func:`policy`, so Sleep never runs it: only a vetted row asks for it."""
+    from api.services import evidence
+    from api.services.claim_reconciler import said_order
+    from api.services.claims import Claim, Evidence, MalformedClaimsBlockError, is_value_predicate, parse_claims
+
+    predicate = str(fm.get("predicate") or "")
+    page = _page(memory_path, str(fm.get("entity_id") or ""))
+    if str(fm.get("kind") or "") != "conflict" or not is_value_predicate(predicate) or page is None:
+        return None
+    try:
+        claims = {c.id: c for c in parse_claims(page[2], strict=True)}
+    except MalformedClaimsBlockError:
+        return None
+    options = [o for o in inbox_questions.normalize_options(fm.get("options")) if str(o.get("key")) not in _GENERIC_KEYS]
+    held = claims.get(str(fm.get("existing_claim_id") or ""))
+    offer = next((o for o in options if str(o.get("claim_id") or "") == str(fm.get("claim_id") or "")), None)
+    if held is None or offer is None or len(options) != 2 or held.valid_to or held.superseded_by or held.picked:
+        return None
+    if str(offer["claim_id"]) in claims or {str(o.get("claim_id") or "") for o in options} != {held.id, str(offer["claim_id"])}:
+        return None
+    label, episode = str(offer.get("label") or "").strip(), str(fm.get("source_episode") or "")
+    day = str(offer.get("observed_at") or "")[:10]
+    doc = evidence.source_document(memory_path, episode)
+    if doc is None or not label or not day or day != str(held.valid_from or "")[:10]:
+        return None
+    ep_fm, text = doc
+    # A span minted before the conversation was rewritten no longer says where anything was said: it orders nothing.
+    spans = [ev for ev in held.evidence or [] if ev.is_span() and ev.episode == episode
+             and evidence.span_status(text, end=ev.end, hash=ev.hash) != evidence.SPAN_STALE]
+    if not spans:
+        return None
+    gaps = evidence.gap_ranges(ep_fm, text)
+
+    def where(value: str) -> list[Evidence]:
+        found = evidence._pattern(value, whole_word=True, flags=re.IGNORECASE).finditer(text) if value else ()
+        return [Evidence(episode=episode, start=m.start(), end=m.end(), hash="",
+                         kind=evidence.kind_for(episode, text, m.start(), override=ep_fm.get("evidence_kind"), gaps=gaps))
+                for m in found]
+
+    hits = where(label)
+    if not hits:
+        return None
+    # Every place the conversation shows each value, so the order is read over all of them.
+    said = Claim(id=str(offer["claim_id"]), text=label, subject=held.subject, predicate=predicate, object=label,
+                 evidence=hits)
+    seen = Claim(id=held.id, text=held.text, subject=held.subject, predicate=predicate, object=held.object,
+                 evidence=[*spans, *where(str(held.object or "").strip())])
+    order = said_order(said, seen)[0]
+    last = max(ev.start for ev in spans)
+    if order > 0 and hits[0].start < max(ev.end for ev in spans if ev.start == last):
+        return None   # the offered value was also said before the held one
+    if order < 0 and hits[-1].end > last:
+        return None
+    if not order:
+        return None
+    kept = offer if order > 0 else next(o for o in options if o is not offer)
+    # The offered value's own span: the person's last words for it when it wins.
+    at = [ev for ev in hits if ev.kind == "user"][-1] if order > 0 else hits[-1]
+    return Decision(item_id, "conflict", SAID_LATER, {"action": "resolve", "option_key": str(kept["key"])},
+                    answer=str(kept.get("label") or ""), guard=_guard(memory_path, page[0].stem),
+                    spans=[{"episode": episode, "start": at.start, "end": at.end, "kind": at.kind}])
+
+
 #: Predicates whose value moves: a part belongs to a new whole when the project moves (question audit A10, owner
 #: 2026-11-06 "the latest stays current, older ones close"). Every other multi-valued predicate keeps every value.
 MOVES = frozenset({"part-of"})
@@ -702,7 +960,8 @@ def already_described(memory_path: Path, item_id: str, fm: dict, body: str = "")
         return None
     if str(fm.get("uncertainty_type") or "") not in _TYPE_QUESTIONS:
         return None
-    typ, _, words = str(fm.get("suggested_classification") or "").partition("—")
+    # "type: words"; a question written before 2026-12-01 used an em dash.
+    typ, _, words = re.sub("\u2014", ":", str(fm.get("suggested_classification") or ""), count=1).partition(":")
     typ, words = _type_of({}, typ.strip()), words.strip()
     page = _page(memory_path, str(fm.get("entity_id") or ""))
     if page is not None and (_type_of(page[1]) in _NOT_ASKED_ABOUT_TYPE or _is_owner_page(page[1])):
@@ -714,6 +973,28 @@ def already_described(memory_path: Path, item_id: str, fm: dict, body: str = "")
                     guard=_guard(memory_path, str(fm.get("entity_id") or "")))
 
 
+def known_already(memory_path: Path, fm: dict) -> str | None:
+    """G274: the person page that already answers "Who or what is <name>?", or ``None``. The name is one live page's alone, and
+    the person's own words on the record say who they are to them (`role_people.known_relation`), or the page the question was
+    about (a relation's, "Partner") has since been folded into that person. Asked on purpose or not: what rests on the answer
+    (``why_asked``) does not change that it is already there."""
+    from api.services import answered_questions, role_people
+
+    asked = str(fm.get("entity_id") or "")
+    if str(fm.get("asks") or "") or not asked:
+        return None
+    page = _page(memory_path, asked)
+    if page is None or _type_of(page[1]) != "person" or _is_owner_page(page[1]):
+        return None
+    stem = page[0].stem
+    if stem == asked and answered_questions._pages_answering(  # noqa: SLF001
+            memory_path, answered_questions._key(fm.get("entity_name") or asked)) != [stem]:  # noqa: SLF001
+        return None   # two people go by it: which one this is stays a question
+    if stem != asked and role_people.already_named(memory_path, asked) == stem:
+        return stem
+    return stem if role_people.known_relation(memory_path, stem) else None
+
+
 def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None) -> tuple[Decision | None, str]:
     """The engine-free rule for one open question: ``(decision, "")`` or ``(None, why it stays)``. ``needs_judge``
     means a duplicate pair only the judge can read."""
@@ -722,6 +1003,34 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
     blocked = _blocked(fm, today)
     if blocked:
         return None, blocked
+    if kind == "clarification" and str(fm.get("asks") or "") == "speaker":
+        # ROR-142: who a meeting's unnamed voice was is the person's to say — no rule or judge names anyone. Only a
+        # question whose meeting is gone is retired.
+        from api.services import meeting_speakers
+
+        if meeting_speakers.gone(memory_path, fm):
+            return Decision(item_id, kind, "subject_gone", None, answer="Retired", guard=_guard(memory_path, "")), ""
+        return None, "needs_person"
+    if kind == "clarification" and str(fm.get("asks") or "") == "name":
+        # Owner 2026-11-24: someone known only by a description is not asked about on a first mention. One asked before
+        # that rule, whose page still rests on one conversation, is retired with nothing written (the page, its
+        # claims and its title stay); `role_people.ensure_question` raises it again, new, once they come up again.
+        held = _first_mention_name(memory_path, fm)
+        if held is not None:
+            return Decision(item_id, kind, "name_once", None, answer="Not asked yet: they have come up once",
+                            guard=_guard(memory_path, str(fm.get("entity_id") or ""))), ""
+        # G274: their name is on the record, on another page. The page folds into the person the answer names, as the
+        # person's own answer would fold it; a page already folded leaves only the question to close.
+        from api.services import role_people
+
+        asked = str(fm.get("entity_id") or "")
+        holder = role_people.already_named(memory_path, asked, str(fm.get("owner_role") or ""))
+        if holder is not None:
+            page = _page(memory_path, asked)
+            folded = page is None or page[0].stem == holder
+            name = role_people._page_name(memory_path, holder)  # noqa: SLF001
+            return Decision(item_id, kind, "already_named", None if folded else {"action": "answer", "answer": name},
+                            answer=name, guard=_guard(memory_path, asked, holder)), ""
     page_state = _page_state(memory_path, fm)
     if page_state == "missing" or _gone(memory_path, fm):
         return Decision(item_id, kind, "subject_gone", None, answer="Retired",
@@ -751,6 +1060,17 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
         # and never lead. Retired as `own_settings` is: no claim touched, one Sleep commit, undoable.
         return Decision(item_id, kind, "own_bookkeeping", None, answer="Cicada's own counters",
                         guard=_guard(memory_path, str(fm.get("entity_id") or ""))), ""
+    if kind == "conflict" and prose_compare(fm):
+        # G98 (2026-12-06): Stage 3 no longer raises these. Two descriptions of one page set side by side, under labels
+        # the model coined with no claim behind either, are not two facts. The person's own newest words on one side
+        # still settle it (`newest_words`, engine-free, never on a person's or the owner's page); anything else is
+        # retired like `own_settings`, nothing written (the page and its claims stay as they are), one Sleep commit,
+        # undoable. No judge picks between coined labels. A real disagreement about a fact is the claim layer's.
+        said = _prose_said(memory_path, item_id, fm)
+        if said is not None:
+            return said, ""
+        return Decision(item_id, kind, "prose_compare", None, answer="Not a question: two descriptions of one page",
+                        guard=_guard(memory_path, str(fm.get("entity_id") or ""))), ""
     if kind == "followup":
         # Ruling 56 (owner 2026-11-04: "Yeah only projects I started."): one asked before that rule is retired like a
         # question whose subject is gone, moved to its record, no claim touched, one Sleep commit. What it asked stays.
@@ -765,15 +1085,22 @@ def policy(memory_path: Path, path: Path, fm: dict, *, today: str | None = None)
     if kind == "normalization":
         return _normalization_rule(item_id, fm)
     if kind == "decay":
-        return _decay_rule(memory_path, item_id, fm)
+        return _decay_rule(memory_path, item_id, fm, today)
     if kind == "conflict":
         return _conflict_rule(memory_path, item_id, fm)
     if kind == "clarification":
+        known = known_already(memory_path, fm)
+        if known is not None:
+            return Decision(item_id, kind, "already_known", None, answer="Already on record",
+                            guard=_guard(memory_path, known)), ""
         decided, why = passing_rule(memory_path, item_id, fm)
         if decided is None:
             described = already_described(memory_path, item_id, fm, markdown_parser.parse(path).body)
             if described is not None:
                 return described, ""
+            quiet = quiet_name_rule(memory_path, item_id, fm, today)
+            if quiet is not None:
+                return quiet, ""
         return decided, why
     return None, "needs_person"
 
@@ -878,7 +1205,7 @@ saved_origin = authorship.saved_origin
 
 
 #: Calendar entries: an event's title is the calendar's words (``entity_resolver.CARD_REFUSED_SOURCES``' rule).
-_CALENDAR_ORIGINS = frozenset({"calendar", "calendar-local"})
+_CALENDAR_ORIGINS = frozenset({"calendar", "calendar-local", "google-calendar"})
 #: G219: a reminder is the person's own words but a list entry, not a conversation an agent can pick up or a skill's
 #: grounding — a record like a calendar entry.
 _RECORD_ORIGINS = _CALENDAR_ORIGINS | {"reminders-local"}
@@ -1048,6 +1375,45 @@ def passing_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | 
     return Decision(item_id, "clarification", "in_passing", {"action": "dismiss"},
                     answer="Code, mentioned in passing" if code else "Mentioned in passing",
                     guard=_guard(memory_path, entity_id)), ""
+
+
+def quiet_name_rule(memory_path: Path, item_id: str, fm: dict, today: str | None = None) -> Decision | None:
+    """Ruling 105 (3) (owner 2026-12-07): a "what is X?" about a name with no page, asked
+    :data:`fading_close.QUIET_DAYS` ago or more, that no conversation has said for as long, is dropped (``name_quiet``,
+    the person's own dismiss: nothing is written about who or what it is, the name stays in its conversations and the
+    pending store, where recall finds it). Stage 2 raises it again when a conversation names it. Never a relation's
+    name, a meeting voice or any other ``asks`` question, and never a name a page holds. Engine-free: the item, the
+    page names and the lexical index; a name its own conversation does not say (a label made for it), an index that
+    cannot be read, or a name said in too many conversations to date them all, drops nothing."""
+    from api.services import episode_ids, evidence, fading_close, inbox_ask_gate, role_people
+
+    if (str(fm.get("asks") or "") or fm.get("owner_role") or fm.get("why_asked")
+            or str(fm.get("uncertainty_type") or "") == role_people.UNCERTAINTY):
+        return None
+    if not str(fm.get("entity_name") or fm.get("entity_mention") or "").strip():
+        return None
+    now = date.fromisoformat(today) if today else date.today()
+    waited = fading_close.days_since(str(fm.get("created_date") or ""), now)
+    if waited is None or waited < fading_close.QUIET_DAYS:
+        return None
+    full = inbox_ask_gate.with_page_names(memory_path, fm)
+    entity_id = str(fm.get("entity_id") or "")
+    if _page(memory_path, entity_id) is not None or set(inbox_ask_gate.names(full)) & _page_names(memory_path):
+        return None
+    source = str(fm.get("source_episode") or "")
+    if not source or not inbox_ask_gate.named_in(full, evidence.source_text(Path(memory_path), source) or ""):
+        return None   # its own conversation does not say it (a label made for it): nothing would find it once dropped
+    others = _other_conversations(memory_path, full, source)
+    if others is None or len(others) >= PASSING_SEARCH:
+        return None
+    days = [parsed[0] for eid in [source, *others] if (parsed := episode_ids.parse_episode_id(eid)) is not None]
+    if not days or episode_ids.parse_episode_id(source) is None:
+        return None   # no dated conversation it was raised in: nothing to measure the quiet from
+    quiet = fading_close.days_since(max(days), now)
+    if quiet is None or quiet < fading_close.QUIET_DAYS:
+        return None
+    return Decision(item_id, "clarification", fading_close.NAME_QUIET, {"action": "dismiss"},
+                    answer="Not said since", guard=_guard(memory_path, entity_id))
 
 
 # --------------------------------------------------------------------------- part 3: a label conflict's newest words
@@ -1247,9 +1613,18 @@ def default_llm_fn(settings, *, sink: Callable[..., None] | None = None) -> Call
 
     if str(getattr(settings, "llm_mode", "")).lower() in CLI_MODES:
         return providers.resolve_llm_fn(settings, stage=STAGE, is_async=False, sink=sink)
-    import litellm
+    from api.services.price_supplement import load_litellm
+    litellm = load_litellm()
 
     return providers.resolve_llm_fn(settings, model=model, stage=STAGE, completion=litellm.completion, sink=sink)
+
+
+async def _off_loop(fn: Callable[..., Any], *args, **kwargs) -> Any:
+    """A judge or a record read (an ``async`` function here) on a worker thread, with a loop of its own for its one
+    engine call. Around that call each is searches over the whole record and page parses: on the backend's loop, an
+    inbox of 400 questions held every request for most of three minutes (2026-12-11). The caller still awaits one at a
+    time, so nothing is decided in another order."""
+    return await asyncio.to_thread(lambda: asyncio.run(fn(*args, **kwargs)))
 
 
 async def _ask(llm_fn: Callable[..., Any], prompt: str) -> tuple[dict, str | None]:
@@ -1270,8 +1645,32 @@ def _page_text(page: tuple[Path, dict, str] | None, fallback: str = "") -> str:
     return (head + strip_claims_block(body))[:MAX_PAGE_CHARS]
 
 
+_SCEPTIC_TWO = ("You are the sceptical reader. A first reader called these two things (a part, a version, a product, an "
+                "alternative, or unrelated). Look for any reason they are ONE thing before you answer: an abbreviation and "
+                "its full name, a name with and without a suffix, two descriptions of the same thing. Say \"related\" or "
+                "\"different\" only if you find none.\n\n")
+
+
 async def judge_merge(memory_path: Path, path: Path, fm: dict, body: str, llm_fn) -> tuple[Decision | None, str]:
-    """G21's judge, on one duplicate question: both pages' context, same / different / unsure."""
+    """G21's judge, on one duplicate question: both pages' context, same / different / related / unsure.
+
+    2026-12-06 (G21): the judge speaks Stage 2's vocabulary (`entity_relations`). Told only "a part is different", it read
+    a feature beside its product, a version beside its line, a stage beside its project as ``unsure`` and named the
+    relation in its own reason (111 of the owner's 133 judged questions stayed open that way), and two parts came back
+    ``same`` (a stay inside a trip). Now:
+
+    * ``same`` >= 0.9 joins (``judged_same``), never across two types; ``different`` >= 0.9 keeps them apart
+      (``judged_different``), as before.
+    * Two PAGES ``related`` >= 0.9 are kept apart as the person's "No, different" keeps them (``judged_related``).
+    * A name with NO page that the judge reads as two things (``related`` or ``different``, >= ``TWO_READS_BAR``), and
+      a second, sceptical read (looking for why they are one thing) reads as two things too, is retired with nothing
+      written (``judged_two``): no join, nothing kept apart, its held lines as they were, so a later mention can still
+      land on the whole through Stage 2's confirmed part reading (`_settle_unborn`). Stage 2 raises no question at all
+      once its judge says related, and asks no confidence; two reads are the alias tending's standard
+      (`alias_collisions`, measured 0 wrong on the owner's battery).
+    * A relation the names contradict (`entity_relations.plausible`: "<x>" a part of "<x> Head") is unsure."""
+    from api.services import entity_relations
+
     target = _page(memory_path, str(fm.get("merge_target_hint") or ""))
     if target is None:
         return None, "no_target"
@@ -1282,31 +1681,58 @@ async def judge_merge(memory_path: Path, path: Path, fm: dict, body: str, llm_fn
     mention_text = _page_text(mention, f"name: {fm.get('entity_name') or ''}\n"
                                        f"type: {fm.get('suggested_classification') or ''}\n{body}")
     prompt = (
-        "Two entries in one person's memory may name the SAME real-world thing. Read both and decide. "
-        "Say \"same\" only when they are clearly one thing, \"different\" only when they are clearly two, and "
-        "\"unsure\" otherwise. A part, feature, stage or pull request of the other, a product of the other's maker, "
-        "an alternative to it, or one version, model or unit of it is two things: \"different\", never \"same\" "
-        "(2026-10-29, `entity_relations`). Reply JSON {\"verdict\":\"same|different|unsure\",\"confidence\":0..1,"
+        "Two entries in one person's memory may name the SAME real-world thing. Entry A is a page of the memory; "
+        "entry B is the name asked about. Read both and decide. Say \"same\" only when they are clearly one thing, "
+        "\"different\" only when they are clearly two unrelated things, and \"related\" when they are two things and "
+        "B stands to A in one of these ways, naming it as \"relation\":\n" + entity_relations.PROMPT_LINES +
+        "A part is never the same as its whole, a product never the same as its maker, an alternative never the same "
+        "as the original, one version never the same as the line it belongs to: those are \"related\", never "
+        "\"same\" and never \"unsure\". Say \"unsure\" otherwise. Reply JSON {\"verdict\":\"same|different|related|"
+        "unsure\",\"relation\":\"<one of the relations, only with related>\",\"confidence\":0..1,"
         "\"reason\":\"<one short line>\"}.\n\n"
-        f"ENTRY A:\n{mention_text}\n\nENTRY B:\n{_page_text(target)}"
+        f"ENTRY A:\n{_page_text(target)}\n\nENTRY B:\n{mention_text}"
     )
     verdict, model = await _ask(llm_fn, prompt)
-    word = str(verdict.get("verdict") or "").strip().lower()
-    try:
-        confidence = float(verdict.get("confidence") or 0)
-    except (TypeError, ValueError):
-        confidence = 0.0
-    if confidence < JUDGE_THRESHOLD or word not in ("same", "different"):
-        return None, "unsure"
+    word, confidence = _verdict(verdict)
     name = str(target[1].get("name") or target[0].stem)
+    asked = str(fm.get("entity_name") or fm.get("entity_mention") or (mention[1].get("name") if mention else "") or "")
     reason = _reason(verdict)
-    if word == "same":
+    relation = None
+    if word == "related":
+        relation = entity_relations.relation_of(entity_relations.parse(word, verdict.get("relation")))
+        if relation is not None and not entity_relations.plausible(relation, asked, name):
+            return None, "unsure"   # read backwards: no verdict to act on
+    if word == "same" and confidence >= JUDGE_THRESHOLD:
+        mention_type = _type_of(mention[1] if mention else None, str(fm.get("suggested_classification") or ""))
+        target_type = _type_of(target[1])
+        if mention_type and target_type and mention_type != target_type:
+            return None, "unsure"   # two types never join on a judge's word
+        if mention is None and str(target[1].get("status") or "").lower() in ("archived", "dropped"):
+            # A held name joined to a faded page leaves its lines on a page nobody sees (`name_revisit`'s rule too).
+            return None, "unsure"
         return Decision(path.stem, "merge_suggestion", "judged_same",
                         {"action": "merge", "merge_target": target[0].stem}, answer=f"Same as {name}",
                         model=model, guard=guard, reason=reason), ""
-    return Decision(path.stem, "merge_suggestion", "judged_different",
-                    {"action": "reject", "merge_target": target[0].stem}, answer=f"Not the same as {name}",
-                    model=model, guard=guard, reason=reason), ""
+    reject = {"action": "reject", "merge_target": target[0].stem}
+    if word == "different" and confidence >= JUDGE_THRESHOLD:
+        return Decision(path.stem, "merge_suggestion", "judged_different", reject, answer=f"Not the same as {name}",
+                        model=model, guard=guard, reason=reason), ""
+    if mention is not None:
+        if word == "related" and confidence >= JUDGE_THRESHOLD:
+            # The answer names no direction: the small judge reads "a part of" backwards often enough (a project "part
+            # of" its own pull request, measured 2026-12-06) that the settled list would state it wrongly.
+            rule = RELATED_RULE if relation is not None else "judged_different"
+            return Decision(path.stem, "merge_suggestion", rule, reject, answer=f"Not the same as {name}",
+                            model=model, guard=guard, reason=reason), ""
+        return None, "unsure"
+    if word not in ("related", "different") or confidence < TWO_READS_BAR:
+        return None, "unsure"
+    second, model_two = await _ask(llm_fn, _SCEPTIC_TWO + prompt)
+    word_two, confidence_two = _verdict(second)
+    if word_two not in ("related", "different") or confidence_two < TWO_READS_BAR:
+        return None, "reads_disagree"
+    return Decision(path.stem, "merge_suggestion", TWO_READS_RULE, None, answer=f"Not the same as {name}",
+                    model=model if model == model_two else None, guard=guard, reason=reason), ""
 
 
 def _reason(verdict: dict) -> str:
@@ -1337,23 +1763,6 @@ def _evidence_lines(memory_path: Path, claim, limit: int = MAX_EVIDENCE_LINES) -
         line = " ".join(text[ev.start:ev.end].split())[:240]
         if line:
             out.append(f"{ev.kind or 'text'} said: {line}")
-    return out
-
-
-def _mention_lines(memory_path: Path, fm: dict, limit: int = MAX_EVIDENCE_LINES) -> list[tuple[str, str]]:
-    """``(day, line)`` for the page's latest conversations that name it, newest first."""
-    from api.services import episode_ids, evidence, inbox_ask_gate
-
-    names_fm = {"entity_name": fm.get("name"), "aliases": fm.get("aliases") or []}
-    refs = [str(r) for r in (fm.get("source_episodes") or []) if episode_ids.parse_episode_id(str(r))]
-    out: list[tuple[str, str]] = []
-    for ref in sorted(refs, reverse=True):
-        if len(out) >= limit:
-            break
-        text = evidence.source_text(Path(memory_path), ref) or ""
-        line = next((ln for ln in text.splitlines() if inbox_ask_gate.named_in(names_fm, ln)), "")
-        if line:
-            out.append((episode_ids.parse_episode_id(ref)[0], " ".join(line.split())[:240]))
     return out
 
 
@@ -1490,34 +1899,6 @@ async def judge_fold(memory_path: Path, path: Path, fm: dict, llm_fn) -> tuple[D
                     answer=f"{raw} is {canonical}", model=model, guard=guard, reason=_reason(verdict)), ""
 
 
-async def judge_decay(memory_path: Path, path: Path, fm: dict, llm_fn) -> tuple[Decision | None, str]:
-    """A fading concept/tool/media/company page: is it still live? Archive or keep; never the person's own
-    projects, skills or people (the rule never sends those)."""
-    page = _page(memory_path, str(fm.get("entity_id") or ""))
-    if page is None:
-        return None, "judgement"
-    guard = _guard(memory_path, page[0].stem)   # what the judge reads, as read
-    mentions = _mention_lines(memory_path, page[1])
-    told = "\n".join(f"- {day}: {line}" for day, line in mentions) or "- (no mention lines found)"
-    prompt = (
-        "A memory page has not come up in a while. From the page and its last mentions, decide whether it is still "
-        "live for this person (something they still use, follow or work with) or a passing thing that can be "
-        "archived. Archiving is undoable and keeps everything. Say \"keep\" or \"archive\" only when it is clear, "
-        "\"unsure\" otherwise. Reply JSON {\"verdict\":\"keep|archive|unsure\",\"confidence\":0..1,"
-        f"\"reason\":\"<one short line>\"}}.\n\nToday: {date.today().isoformat()}\nPAGE:\n{_page_text(page)}\n\n"
-        f"Last mentions (newest first):\n{told}"
-    )
-    verdict, model = await _ask(llm_fn, prompt)
-    word, confidence = _verdict(verdict)
-    if word not in ("keep", "archive") or confidence < JUDGE_THRESHOLD:
-        return None, "unsure"
-    if word == "archive":
-        return Decision(path.stem, "decay", "judged_archive", {"action": "archive"}, answer="Archived",
-                        model=model, guard=guard, reason=_reason(verdict)), ""
-    return Decision(path.stem, "decay", "judged_keep", {"action": "keep_active"}, answer="Still tracked",
-                    model=model, guard=guard, reason=_reason(verdict)), ""
-
-
 async def judge_item(memory_path: Path, path: Path, fm: dict, body: str, llm_fn) -> tuple[Decision | None, str]:
     kind = str(fm.get("kind") or "")
     if kind == "merge_suggestion":
@@ -1526,9 +1907,7 @@ async def judge_item(memory_path: Path, path: Path, fm: dict, body: str, llm_fn)
         return await judge_conflict(memory_path, path, fm, llm_fn)
     if kind == "normalization":
         return await judge_fold(memory_path, path, fm, llm_fn)
-    if kind == "decay":
-        return await judge_decay(memory_path, path, fm, llm_fn)
-    return None, "needs_person"
+    return None, "needs_person"   # a fading check is never judged (ruling 105): a rule settles it, or the person
 
 
 # --------------------------------------------------------------------------- move 1: answered in conversation
@@ -1555,7 +1934,7 @@ def _cited_episodes(memory_path: Path, fm: dict) -> set[str]:
     """The conversations a question already rests on: the one that raised it and each option claim's evidence."""
     from api.services.claims import parse_claims
 
-    out = {str(fm.get("source_episode") or "")}
+    out = {str(fm.get("source_episode") or ""), *(str(e) for e in fm.get("source_episodes") or [])}   # a folded which-one question's too
     ids = {str(o.get("claim_id")) for o in inbox_questions.normalize_options(fm.get("options")) if o.get("claim_id")}
     if ids:
         page = _page(memory_path, str(fm.get("entity_id") or ""))
@@ -1581,7 +1960,7 @@ def touched(memory_path: Path, episodes: list[dict], items: list[tuple[Path, dic
     convos = [(eid, lines) for eid, lines in convos if eid and lines]
     for path, fm, _body in items:
         kind = str(fm.get("kind") or "")
-        if kind not in CONVERSATION_KINDS or _blocked(fm, today) or str(fm.get("asks") or "") == "sources":
+        if kind not in CONVERSATION_KINDS or _blocked(fm, today) or str(fm.get("asks") or "") in ("sources", "speaker"):
             continue   # taken back, or put off by the person (a where-to-check question: its own rule only)
         full = inbox_ask_gate.with_page_names(memory_path, fm)
         cited = None
@@ -1648,8 +2027,12 @@ def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
         how = ("Give only the person's name, exactly as they wrote it, in \"answer\". If their words call the person "
                "only by a nickname or pet name, give that in \"answer\" and add \"nickname\": true.")
     else:
-        how = (f"Give the answer as a short phrase (at most {MAX_ANSWER_CHARS} characters) in their words, "
-               "in \"answer\".")
+        # The answer is checked against the quote by the person's own words (`answer_supported`): so it is the quote's
+        # own words, in the person's language, never a rewording of them (audit 2026-11-24: "Their sister, who is moving
+        # to Valencia" from "Mi hermana Lucía se muda …" was refused, the question stayed for the person).
+        how = (f"Give the answer in \"answer\": the words of that same line that say it, copied character for "
+               f"character, in the person's own language and not reworded or translated (at most "
+               f"{MAX_ANSWER_CHARS} characters).")
     numbered = "\n".join(lines if tagged else [f"{i + 1}. {ln}" for i, ln in enumerate(lines)])
     where = ("one line per turn, each tagged with its conversation and the day it was said"
              if tagged else "one line per turn")
@@ -1829,7 +2212,32 @@ async def read_answer(memory_path: Path, path: Path, fm: dict, episode_id: str, 
     """Ask the engine whether the person's lines answer the question; a decision only on their located words."""
     prompt, choices = _question_prompt(memory_path, fm, lines)
     reply, model = await _ask(llm_fn, prompt)
-    return _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, "said_in_conversation")
+    d, why = _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, "said_in_conversation")
+    return await _confirmed(llm_fn, fm, d, why)
+
+
+async def _confirmed(llm_fn, fm: dict, d: Decision | None, why: str) -> tuple[Decision | None, str]:
+    """A free-text answer taken from the person's words is read twice (ruling 74a: a read is added where it buys
+    accuracy). The first read copies the words and the code finds them; this one sees only the line, the question and the
+    answer and says whether the line itself states it. The check that the answer's words are in the quote cannot tell a
+    line that defines the subject from one that merely names it, and it refused a right answer in another language
+    (audit 2026-11-24: "Mi hermana Lucía …" and an answer in English); with the answer now the line's own words, this
+    read is what keeps a passing mention from settling "who is it?". A decision that is not a free-text answer passes."""
+    if d is None or d.kind != "clarification" or str((d.request or {}).get("action") or "") != "answer" or d.quote is None:
+        return d, why
+    line = d.quote.get("quote") or ""
+    prompt = (
+        "A person wrote this line in one of their own conversations:\n\n"
+        f"\"{line}\"\n\nOpen question about their memory: {fm.get('question') or fm.get('title') or ''}\n"
+        f"Proposed answer: {d.answer}\n\n"
+        "Does that line, by itself, plainly state the answer to the question: what or who it is, in the line's own "
+        "terms? A line that only mentions the subject, or from which the answer would have to be guessed, does not. "
+        "Reply JSON {\"states\": true|false}."
+    )
+    reply, _model = await _ask(llm_fn, prompt)
+    if reply.get("states") is True:
+        return d, why
+    return None, "answer_not_stated"
 
 
 # --------------------------------------------------------------------------- move 3: answered anywhere in the record
@@ -1983,21 +2391,25 @@ def record_lines(memory_path: Path, fm: dict) -> list[tuple[str, str, str]]:
 #: engine twice, so a drain's few reads move on to questions with something new on the record. In this process only
 #: (ids and a hash; a restart reads each once more).
 _RECORD_READ: dict[tuple[str, str], str] = {}
-_NOT_ANSWERED = frozenset({"not_answered", "quote_not_found", "no_option", "no_answer", "quote_says_otherwise"})
+_NOT_ANSWERED = frozenset({"not_answered", "quote_not_found", "no_option", "no_answer", "quote_says_otherwise",
+                           "answer_not_stated"})
 
 
 def _record_key(memory_path: Path, path: Path) -> tuple[str, str]:
     return os.path.realpath(memory_path), path.stem
 
 
-async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn) -> tuple[Decision | None, str]:
+async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn, *, lines: list | None = None,
+                              memory: dict | None = _RECORD_READ) -> tuple[Decision | None, str]:
     """Move 3 for one question: the person's own lines about it across the record, one engine call, and a decision
     only on their words located exactly in the conversation the reply names. ``not_on_record``: no engine call
     (nothing names it, or the same lines were already read without an answer)."""
     import hashlib
 
     guard = _guard(memory_path, str(fm.get("entity_id") or ""))   # the page whose claims and dates it reads, as read
-    found = await asyncio.to_thread(record_lines, memory_path, fm)   # file reads and the index, off the loop
+    # ``lines``: the caller already searched (`question_revisit` keeps its own memory, outside every bank, and passes
+    # ``memory=None`` so the in-process one never hides a read the stronger model should make).
+    found = lines if lines is not None else await asyncio.to_thread(record_lines, memory_path, fm)   # off the loop
     if not found:
         return None, "not_on_record"
     if str(fm.get("kind") or "") == "followup" and not _followup_choices(memory_path, fm)[0]:
@@ -2007,7 +2419,7 @@ async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn) ->
     seen = hashlib.sha256("\n".join([str(fm.get("kind") or ""), str(fm.get("question") or ""), *lines])
                           .encode("utf-8")).hexdigest()
     key = _record_key(memory_path, path)
-    if _RECORD_READ.get(key) == seen:
+    if memory is not None and memory.get(key) == seen:
         return None, "not_on_record"
     prompt, choices = _question_prompt(memory_path, fm, lines, tagged=True)
     reply, model = await _ask(llm_fn, prompt)
@@ -2016,11 +2428,13 @@ async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn) ->
         episode_id = episodes.get(str(reply.get("conversation") or "").strip().strip("[]").split(",")[0].strip(), "")
         d, why = ((None, "quote_not_found") if not episode_id else
                   _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, "said_on_record"))
+        d, why = await _confirmed(llm_fn, fm, d, why)
     if d is not None:
         d.guard = guard
-        _RECORD_READ.pop(key, None)
-    elif why in _NOT_ANSWERED:
-        _RECORD_READ[key] = seen
+        if memory is not None:
+            memory.pop(key, None)
+    elif why in _NOT_ANSWERED and memory is not None:
+        memory[key] = seen
     return d, why
 
 
@@ -2029,11 +2443,11 @@ async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn) ->
 
 def _head(memory_path: Path) -> str:
     proc = subprocess.run(["git", "-C", str(memory_path), "rev-parse", "-q", "--verify", "HEAD"],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8")
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def _record(fm: dict, d: Decision, by: str, evidence_span: dict | None) -> dict:
+def _record(fm: dict, d: Decision, by: str, evidence_span: dict | None, engine: str | None = None) -> dict:
     rec = {
         "group": GROUP, "at": _now(), "by": by, "by_kind": GROUP, "rule": d.rule,
         "reason": d.reason or RULES.get(d.rule, ""), "answer": d.answer, "entity_id": str(fm.get("entity_id") or ""),
@@ -2042,7 +2456,29 @@ def _record(fm: dict, d: Decision, by: str, evidence_span: dict | None) -> dict:
     }
     if evidence_span:
         rec["evidence"] = evidence_span
+    if d.spans:
+        rec["evidence_spans"] = [dict(s) for s in d.spans]
+    if d.found:
+        rec["found"] = [dict(e) for e in d.found.get("evidence") or []]
+        rec["trail"] = [dict(t) for t in d.found.get("trail") or []]
+    why = decision_why_of(d, engine=engine)
+    if why:
+        rec["why"] = why
     return rec
+
+
+def decision_why_of(d: Decision, *, engine: str | None = None) -> dict | None:
+    """G118 slice 4: why Sleep decided, and which model — only when a model decided (``d.model``): its own line
+    (``d.why``), else its ``reason``. An engine-free rule's fixed sentence is already the record's ``reason``."""
+    from api.services import decision_why
+
+    if d.rule == SAID_LATER:
+        # The same ``closed_why`` Stage 3 leaves when it closes a value this way, the conversation as ``ref``.
+        return decision_why.make(RULES[SAID_LATER], by=decision_why.RULE, at=date.today().isoformat(), rule=SAID_LATER,
+                                 what="close", ref=d.spans[0]["episode"])
+    if not d.model:
+        return None
+    return decision_why.make(d.why or d.reason, by=d.model, at=_now(), rule=d.rule, engine=engine)
 
 
 def _now() -> str:
@@ -2056,20 +2492,58 @@ def still_holds(memory_path: Path, d: Decision) -> bool:
     rule decides the same again. Asked inside the settle's own hold (Sleep's window or the tidy's admission)."""
     if not guard_holds(memory_path, d):
         return False
-    if d.rule not in ENGINE_FREE:
+    if d.rule == "full_name_one":
+        # Ruling 74b (2026-11-24): a model read twice; what is re-checked here is everything that is not a reading.
+        from api.services import full_name_join
+
+        return full_name_join.still_holds(memory_path, d)
+    if d.rule == "typo_one":
+        # Ruling 74c (2026-11-24): the same, for one name spelled two ways.
+        from api.services import typo_join
+
+        return typo_join.still_holds(memory_path, d)
+    if d.rule == "revisit_one":
+        # Ruling 82 (2026-11-24): the same, for two pages the question revisit read against the whole record.
+        from api.services import question_revisit
+
+        return question_revisit.still_holds(memory_path, d)
+    if d.rule == "which_one_read":
+        # Ruling 83 (2026-11-26): the conversation where the name was said, read twice by the main model; the same question, the
+        # same conversations and the picked page still a candidate.
+        from api.services import which_one_reader
+
+        return which_one_reader.still_holds(memory_path, d)
+    if d.rule in ("revisit_same", "revisit_apart", "target_faded", "name_not_said"):
+        # Ruling 82 (2026-11-24): the same, for a name with no page read against the page it was asked about.
+        from api.services import name_revisit
+
+        return name_revisit.still_holds(memory_path, d)
+    if d.rule not in ENGINE_FREE and d.rule != SAID_LATER:
         return True
     path = _inbox(Path(memory_path)) / f"{d.item_id}.md"
     try:
         fm = markdown_parser.parse(path).frontmatter
     except Exception:  # noqa: BLE001
         return False
-    again, _why = policy(Path(memory_path), path, fm)
+    if d.rule == "source_corrected":
+        from api.services import revision_cascade
+
+        return bool(d.basis) and revision_cascade.question_withdrawal(Path(memory_path), dict(fm), d.basis) is not None
+    again = (said_later_decision(Path(memory_path), d.item_id, dict(fm)) if d.rule == SAID_LATER
+             else policy(Path(memory_path), path, fm)[0])
     return again is not None and (again.rule, again.request) == (d.rule, d.request)
 
 
-async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None = None) -> bool:
+async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None = None,
+                decided_now: bool = False) -> bool:
     """Settle one question through the person's own resolver, as Sleep. The caller holds the bank (Sleep's window,
-    or the tidy's per-item admission). True when it settled and committed; False leaves the question as it was."""
+    or the tidy's per-item admission). True when it settled and committed; False leaves the question as it was.
+
+    Inside a Sleep pass's :func:`batch`, a retire (nothing written but the question's move to its record) and an engine-free
+    archive or dismiss whose files no other settle of the batch wrote are written now and committed with the pass's others
+    (:func:`flush_sync`); any other settle commits the batch first, then alone.
+    ``decided_now``: the caller decided ``d`` a moment ago inside the same hold, with nothing written in between (Sleep's
+    policy pass), so an engine-free rule is not derived a second time; the pages it read are still checked (``guard``)."""
     from api.models.schemas import InboxResolveRequest
     from api.services import evidence, inbox_service
 
@@ -2080,7 +2554,7 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
     raw = path.read_bytes()
     if d.fingerprint and raw != d.fingerprint:
         return False   # the question changed since it was read: it is read again next time
-    if not still_holds(memory_path, d):
+    if not (guard_holds(memory_path, d) if decided_now and d.rule in ENGINE_FREE else still_holds(memory_path, d)):
         return False   # a page it read changed since (a conversation, an edit, a Sleep batch): read again next time
     parsed = markdown_parser.parse(path)
     fm, body = dict(parsed.frontmatter), parsed.body
@@ -2098,39 +2572,128 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
     line = f"{record_rel}: created (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})"
     # The record is written by the commit itself (after the resolver's dirty snapshot), so it rides in that commit.
     # A "same" merge folds the duplicate's page into the target (`fold_pages`): never a question gone, both pages left.
+    found_rel = f"episodes/{d.found['episode']}.md" if d.found else ""
     actor = inbox_actor.Actor(rule=d.rule, authors=authors, engine=engine if d.model else None,
-                              extra_paths=[record_rel], extra_lines=[line],
-                              record=(record_path, {**fm, "settled": _record(fm, d, authors[0], span)}, body),
-                              fold_pages=bool(d.request and d.request.get("action") == "merge"))
+                              extra_paths=[record_rel, *([found_rel] if found_rel else [])],
+                              extra_lines=[line, *([f"{found_rel}: created (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})"]
+                                                   if found_rel else [])],
+                              record=(record_path, {**fm, "settled": _record(fm, d, authors[0], span,
+                                                                             engine if d.model else None)}, body),
+                              fold_pages=bool(d.request and d.request.get("action") == "merge"),
+                              why=decision_why_of(d, engine=engine if d.model else None))
+    held = _BATCH.get()
+    joins = False
+    if held is not None and held.memory_path == memory_path:
+        if d.request is None and not d.found:
+            return await asyncio.to_thread(_retire_batched, held, path, fm, d, actor)
+        joins = _joins(held, d, fm, actor)
+        if not joins and not await asyncio.to_thread(flush_sync, held):
+            return False   # the batch did not land (its retires were put back): nothing more is settled on top of it
     if d.request and d.request.get("action") == NICKNAME_ACTION:
         # Not a settle (ruling 41): no record, no Sleep actor, no answer quote set — its own commit (`_nickname`).
-        return await asyncio.to_thread(_nickname, memory_path, path, d, settings)
+        try:
+            return await asyncio.to_thread(_nickname, memory_path, path, d, settings)
+        except Exception as exc:  # noqa: BLE001 — one question that will not settle never stops the others
+            logger.info(f"inbox tend: {d.item_id} left for the person ({type(exc).__name__})")
+            return False   # the guard put back what the title wrote (or could not read the tree: nothing was done)
     token = inbox_actor.set_actor(actor)
-    quote_token = inbox_service._ANSWER_QUOTE.set([d.quote] if d.quote else None)
+    found_quote = ([{"episode": d.found["episode"], "quote": d.found["evidence"][0]["quote"]}]
+                   if d.found and d.found.get("evidence") else None)
+    if d.rule == SAID_LATER:
+        # Where the later value was said: the kept claim's evidence span, and the day the earlier one closes.
+        said = d.spans[0]
+        text = evidence.source_document(memory_path, said["episode"])[1]
+        found_quote = [{"episode": said["episode"], "quote": text[said["start"]:said["end"]],
+                        "window": [said["start"], said["end"]]}]
+    quote_token = inbox_service._ANSWER_QUOTE.set([d.quote] if d.quote else found_quote)
     try:
+        # One picture of the tree, taken before the first file is touched and inside the same admitted write; every writer
+        # of the settle reports what it wrote and a settle that does not commit puts back that and only that
+        # (`settle_guard`). Nothing of the guard runs on the event loop: mark and restore are one worker thread's work.
+        mine = [f"inbox/{d.item_id}.md", record_rel]
         if d.request is None:
-            await asyncio.to_thread(_retire, memory_path, path, fm, d, actor)
+            await asyncio.to_thread(_guarded_thread, memory_path, actor, mine, lambda: _retire(memory_path, path, fm, d, actor))
+        elif joins and await asyncio.to_thread(_resolve_batched, held, actor, mine, fm, d, settings) != "apart":
+            pass   # written, its commit the batch's (or skipped by its resolver and put back)
+        elif joins:
+            # It wrote a file another settle of the batch wrote: put back, so the batch lands first and it commits alone.
+            if not await asyncio.to_thread(flush_sync, held):
+                return False
+            await asyncio.to_thread(_guarded_thread, memory_path, actor, mine, lambda: _resolve_page_locked(memory_path, d, settings))
         elif d.kind == "normalization":
-            # Its resolver holds the page lock itself, from re-reading the item through its own commit.
-            await inbox_service._resolve_admitted(d.item_id, InboxResolveRequest(**d.request), settings, None)
+            # Its resolver takes the page lock itself, in a thread of its own, so the resolver cannot run inside one
+            # locked thread (the lock is a thread's). It awaits here, and the restore is a worker thread that takes the same
+            # lock, so a task cancelled meanwhile waits out the resolver's thread before it puts anything back.
+            mark = await asyncio.to_thread(_take_locked, memory_path, mine)
+            with settle_guard.activate(mark):
+                try:
+                    await inbox_service._resolve_admitted(d.item_id, InboxResolveRequest(**d.request), settings, None)
+                except BaseException as exc:
+                    if mark.landed or actor.committed:
+                        actor.committed = True   # the commit is a fact: a step after it that failed does not undo it
+                        settle_guard.after_landing(exc)
+                    else:
+                        await asyncio.to_thread(_put_back_locked, memory_path, mark, actor)
+                        raise
+            if not (actor.committed or mark.landed):
+                await asyncio.to_thread(_put_back_locked, memory_path, mark, actor)
+            actor.committed = actor.committed or mark.landed
         else:
-            await asyncio.to_thread(_resolve_page_locked, memory_path, d, settings)
+            await asyncio.to_thread(_guarded_thread, memory_path, actor, mine, lambda: _resolve_page_locked(memory_path, d, settings))
     except Exception as exc:  # noqa: BLE001 — one question that will not settle never stops the others
         logger.info(f"inbox tend: {d.item_id} left for the person ({type(exc).__name__})")
-        if not actor.committed:
-            record_path.unlink(missing_ok=True)
-            bank_index.invalidate(memory_path)
-        return False
+        return False   # the guard put back what the settle wrote (`settle_guard`); never a file it did not write
     finally:
         inbox_service._ANSWER_QUOTE.reset(quote_token)
         inbox_actor.reset(token)
     if not actor.committed or path.exists():
-        # Skipped by its resolver: nothing of ours may linger for another writer to sweep up.
-        if not actor.committed:
-            record_path.unlink(missing_ok=True)
-            bank_index.invalidate(memory_path)
-        return False
+        return False   # skipped by its resolver: the guard has put back anything it wrote
     return True   # the resolver committed under Sleep's name (`git_service.commit_resolution_sync`)
+
+
+def _take_locked(memory_path: Path, mine: list[str]) -> settle_guard.Mark:
+    """The picture of the tree, under the bank's page lock, with the settle's own question and record declared."""
+    from api.services import page_lock
+
+    with page_lock.page_lock(memory_path):
+        mark = settle_guard.take(memory_path)
+        settle_guard.declare(mark, *mine)
+        return mark
+
+
+def _put_back_locked(memory_path: Path, mark: settle_guard.Mark, actor: inbox_actor.Actor) -> None:
+    """Put back what a settle wrote that did not commit, under the page lock: a resolver's thread still writing (its task was
+    cancelled) holds the lock, so this waits for it, and only then judges whether its commit landed."""
+    from api.services import page_lock
+
+    with page_lock.page_lock(memory_path):
+        if not (actor.committed or mark.landed):
+            settle_guard.put_back(mark)
+
+
+def _guarded_thread(memory_path: Path, actor: inbox_actor.Actor, mine: list[str], work: Callable[[], Any]) -> None:
+    """Run one settle's writes and commit in a worker thread under the bank's page lock (so an agent's page write waits
+    for it), with the tree's picture taken inside that lock before the first write and what the settle wrote put back if it
+    does not commit: it raised, it was told to stop, or its resolver skipped. Mark and restore are in the one thread, so a
+    task that is cancelled meanwhile cannot restore under a write still running. A commit that landed is never taken back."""
+    from api.services import page_lock
+
+    with page_lock.page_lock(memory_path):
+        mark = settle_guard.take(memory_path)
+        settle_guard.declare(mark, *mine)
+        with settle_guard.activate(mark):
+            try:
+                work()
+            except BaseException as exc:
+                if mark.landed or actor.committed:
+                    actor.committed = True   # the commit is a fact: a step after it that failed does not undo it
+                    settle_guard.after_landing(exc)
+                    return
+                settle_guard.put_back(mark)
+                raise
+            if not (actor.committed or mark.landed):
+                settle_guard.put_back(mark)
+            actor.committed = actor.committed or mark.landed
 
 
 def _resolve_page_locked(memory_path: Path, d: Decision, settings) -> None:
@@ -2157,28 +2720,29 @@ def _nickname(memory_path: Path, path: Path, d: Decision, settings) -> bool:
         page_id = str(qfm.get("entity_id") or "")
         if not (memory_path / "entities" / f"{page_id}.md").is_file() or _nickname_known(memory_path, qfm, d.answer):
             return False
-        before = git_service.snapshot_dirty_sync(memory_path)
-        owner_fm = role_people.owner_frontmatter(memory_path, settings)
-        outcome = role_people.title_by_nickname(memory_path, page_id, d.answer, owner_fm)
-        qfm["entity_id"], qfm["entity_name"] = outcome.page_id, d.answer
-        markdown_parser.write(path, qfm, parsed.body)
-        rel = path.relative_to(memory_path).as_posix()
-        paths = [*outcome.paths, rel]
-        others = role_people.same_name(memory_path, d.answer, exclude=outcome.page_id)
-        if len(others) == 1:
-            asked = role_people.ask_same(
-                memory_path, outcome.page_id, others[0],
-                f"You call this person {d.answer}, a name another person in this memory also goes by.")
-            if asked:
-                paths.append(asked)
-        bank_index.invalidate(memory_path)
-        lines = [f"{p}: updated (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})" for p in dict.fromkeys(paths)]
-        message = git_service.build_commit_message(
-            f"Titled by a nickname by Sleep {date.today().isoformat()}", lines,
-            authors=[d.model] if d.model else ["cicada"])
-        git_service.commit_touched_sync(memory_path, message, list(dict.fromkeys(paths)), before=before,
-                                        kept_subject=f"Uncommitted edit kept apart {date.today().isoformat()}",
-                                        kept_trigger="inbox/kept-apart")
+        with settle_guard.guarded(memory_path):   # a commit that does not land puts every file back
+            before = git_service.snapshot_dirty_sync(memory_path)
+            owner_fm = role_people.owner_frontmatter(memory_path, settings)
+            outcome = role_people.title_by_nickname(memory_path, page_id, d.answer, owner_fm)
+            qfm["entity_id"], qfm["entity_name"] = outcome.page_id, d.answer
+            markdown_parser.write(path, qfm, parsed.body)
+            rel = path.relative_to(memory_path).as_posix()
+            paths = [*outcome.paths, rel]
+            others = role_people.same_name(memory_path, d.answer, exclude=outcome.page_id)
+            if len(others) == 1:
+                asked = role_people.ask_same(
+                    memory_path, outcome.page_id, others[0],
+                    f"You call this person {d.answer}, a name another person in this memory also goes by.")
+                if asked:
+                    paths.append(asked)
+            bank_index.invalidate(memory_path)
+            lines = [f"{p}: updated (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})" for p in dict.fromkeys(paths)]
+            message = git_service.build_commit_message(
+                f"Titled by a nickname by Sleep {date.today().isoformat()}", lines,
+                authors=[d.model] if d.model else ["cicada"])
+            git_service.commit_touched_sync(memory_path, message, list(dict.fromkeys(paths)), before=before,
+                                            kept_subject=f"Uncommitted edit kept apart {date.today().isoformat()}",
+                                            kept_trigger="inbox/kept-apart")
     return True
 
 
@@ -2188,9 +2752,11 @@ def _retire(memory_path: Path, path: Path, fm: dict, d: Decision, actor: inbox_a
 
     rel = path.relative_to(memory_path).as_posix()
     before = git_service.snapshot_dirty_sync(memory_path)
+    settle_guard.writing(path)
     path.unlink()
+    settle_guard.wrote(path, None)
     inbox_actor.write_record(actor)
-    bank_index.invalidate(memory_path)
+    bank_index.invalidate(memory_path, INBOX_SUBDIRS)   # only the question and its record moved
     lines = [f"{rel}: settled (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})", *actor.extra_lines]
     message = git_service.build_commit_message(
         f"Inbox settled by Sleep ({d.kind}) {date.today().isoformat()}", lines, authors=actor.authors)
@@ -2198,6 +2764,13 @@ def _retire(memory_path: Path, path: Path, fm: dict, d: Decision, actor: inbox_a
                                     kept_subject=f"Uncommitted edit kept apart {date.today().isoformat()}",
                                     kept_trigger="inbox/kept-apart")
     actor.committed = True
+    _retire_row(memory_path, fm, d)
+
+
+def _retire_row(memory_path: Path, fm: dict, d: Decision) -> None:
+    """The G113 ledger row of a retire that landed: ids and enums only."""
+    from api.services import telemetry
+
     try:
         telemetry.record(telemetry.UsageEvent(
             kind="resolution", stage="feedback", bank=Path(memory_path).name, invocations=0, billing="free",
@@ -2205,6 +2778,204 @@ def _retire(memory_path: Path, path: Path, fm: dict, d: Decision, actor: inbox_a
                   "action": "retire", "verdict": "neutral", "by": GROUP, "rule": d.rule}))
     except Exception:  # noqa: BLE001 — a ledger row never fails a settle
         pass
+
+
+# --------------------------------------------------------------------------- one commit per pass
+
+#: What a retire writes: the question and its record. Nothing else in the bank's header cache is forgotten for it.
+INBOX_SUBDIRS = ("inbox", f"inbox/{SETTLED_DIR}")
+#: The manifest line every settle writes for each of its files names the question it is for (``source: <id>``): in a
+#: commit that carries several settles, an undo takes back only the files of its own question.
+_BATCH_SUBJECT = re.compile(r"Inbox settled by Sleep \(\d+ questions\) ")
+_SOURCE_RE = re.compile(r"^(?P<path>[^\n]+?): [a-z_ -]+ \(source: (?P<item>inbox-\d{3,})[,)]", re.M)
+
+
+@dataclass
+class _Batch:
+    """The retires one Sleep pass decided, each written when decided (so every later decision reads the inbox exactly as
+    it would have) and committed together by :func:`flush` (G113, 2026-12-07: a commit, a git status and a re-parse
+    of every header per settled question made the drain's last batch spend 8 of its 10 minutes here). One settle guard
+    covers them all: a batch whose commit does not land puts back every file it wrote, and its retires count as left."""
+    memory_path: Path
+    report: Report | None = None
+    mark: settle_guard.Mark | None = None
+    before: dict | None = None
+    paths: list[str] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)
+    authors: list[str] = field(default_factory=list)
+    #: ``(decision, question frontmatter, retired)``: a retire's telemetry row is written when the batch lands; a resolver's
+    #: was written by the resolver.
+    items: list[tuple[Decision, dict, bool]] = field(default_factory=list)
+    commits: int = 0
+
+
+_BATCH: "contextvars.ContextVar[_Batch | None]" = contextvars.ContextVar("inbox_tend_batch", default=None)
+
+
+@contextlib.asynccontextmanager
+async def batch(memory_path: Path, report: Report | None = None):
+    """Within this block (Sleep's own window: nothing else writes the bank), :func:`apply`'s retires share one commit,
+    made when the block ends or before any other settle. Nested: the outer batch holds."""
+    if _BATCH.get() is not None:
+        yield _BATCH.get()
+        return
+    held = _Batch(Path(memory_path), report=report)
+    token = _BATCH.set(held)
+    try:
+        yield held
+    finally:
+        _BATCH.reset(token)
+        if held.items:
+            await asyncio.shield(asyncio.to_thread(flush_sync, held))
+
+
+def _retire_batched(held: _Batch, path: Path, fm: dict, d: Decision, actor: inbox_actor.Actor) -> bool:
+    """:func:`_retire`'s writes, no commit: the question moves to its record under the page lock, inside the batch's guard."""
+    from api.services import page_lock
+
+    memory_path = held.memory_path
+    rel = path.relative_to(memory_path).as_posix()
+    with page_lock.page_lock(memory_path):
+        _start(held)
+        settle_guard.declare(held.mark, rel, *actor.extra_paths)
+        with settle_guard.activate(held.mark):
+            settle_guard.writing(path)
+            path.unlink()
+            settle_guard.wrote(path, None)
+            inbox_actor.write_record(actor)
+    bank_index.invalidate(memory_path, INBOX_SUBDIRS)
+    held.paths += [rel, *actor.extra_paths]
+    held.lines += [f"{rel}: settled (source: {d.item_id}, trigger: {TRIGGER}:{d.rule})", *actor.extra_lines]
+    held.authors += [a for a in actor.authors if a not in held.authors]
+    held.items.append((d, fm, True))
+    return True
+
+
+#: The settles that may ride in a pass's commit besides retires: engine-free, one page at most (an archive, a dismissal).
+_JOIN_ACTIONS = frozenset({("decay", "archive"), ("decay", "keep_active"), ("clarification", "dismiss")})
+
+
+def _joins(held: _Batch, d: Decision, fm: dict, actor: inbox_actor.Actor) -> bool:
+    """Whether ``d`` is written into the batch rather than committed alone: an archive or dismissal no model decided,
+    whose page no settle of the batch has written yet (one file, one question: an undo takes back only its own)."""
+    if d.found or d.model or actor.engine or not d.request or (d.kind, d.request.get("action")) not in _JOIN_ACTIONS:
+        return False
+    page = str(fm.get("entity_id") or "")
+    return not page or not ({f"entities/{page}.md", f"entities/{page}.claims.jsonl"} & set(held.paths))
+
+
+def _resolve_batched(held: _Batch, actor: inbox_actor.Actor, mine: list[str], fm: dict, d: Decision, settings) -> str:
+    """The resolver's writes under the page lock, its commit handed to the batch (``Actor.defer``). Its own guard (a child
+    of the batch's) puts back what it wrote when its resolver skips, raises, or wrote a file the batch already holds
+    (``"apart"``: the caller lands the batch, then settles it alone). ``"joined"`` or ``"skipped"`` otherwise."""
+    from api.models.schemas import InboxResolveRequest
+    from api.services import inbox_service, page_lock
+
+    memory_path = held.memory_path
+    got: dict = {}
+    actor.defer = lambda lines, paths, authors: got.update(lines=list(lines), paths=list(dict.fromkeys(paths)),
+                                                           authors=list(authors))
+    try:
+        with page_lock.page_lock(memory_path):
+            _start(held)
+            mark = settle_guard.child(held.mark)
+            settle_guard.declare(mark, *mine)
+            with settle_guard.activate(mark):
+                try:
+                    asyncio.run(inbox_service._resolve_admitted(d.item_id, InboxResolveRequest(**d.request), settings, None))
+                except BaseException:
+                    settle_guard.put_back(mark)
+                    raise
+            ours = set(got.get("paths") or ()) | set(mark.recs)
+            if not got or ours & (set(held.paths) | set(held.mark.recs)):
+                settle_guard.put_back(mark)
+                actor.committed = False
+                return "apart" if got else "skipped"
+            settle_guard.adopt(held.mark, mark)
+    finally:
+        actor.defer = None
+    tag = f" (source: {d.item_id}, trigger: "
+    held.paths += got["paths"]
+    held.lines += [line if "(source: " in line else line.replace(" (trigger: ", tag, 1) for line in got["lines"]]
+    held.authors += [a for a in got["authors"] if a not in held.authors]
+    held.items.append((d, fm, False))
+    return "joined"
+
+
+def _start(held: _Batch) -> None:
+    """The batch's picture of the tree and of the uncommitted edits before its first write (the caller holds the page lock)."""
+    from api.services import git_service
+
+    if held.mark is None:
+        held.before = git_service.snapshot_dirty_sync(held.memory_path)
+        held.mark = settle_guard.take(held.memory_path)
+
+
+def flush_sync(held: _Batch) -> bool:
+    """Commit the batch's retires as one Sleep commit: one manifest line per file naming its question, the authors of
+    every settle in it. One retire alone keeps the single settle's subject; several say how many (:data:`_BATCH_SUBJECT`,
+    which tells :func:`undo` to take back only its own question's files). True when it landed (or there was nothing);
+    False puts back every file it wrote."""
+    from api.services import git_service, page_lock
+
+    if not held.items:
+        return True
+    memory_path, items = held.memory_path, list(held.items)
+    kinds = sorted({d.kind for d, _fm, _retired in items})
+    what = kinds[0] if len(items) == 1 else f"{len(items)} questions"
+    message = git_service.build_commit_message(f"Inbox settled by Sleep ({what}) {date.today().isoformat()}",
+                                               held.lines, authors=held.authors or ["cicada"])
+    mark = held.mark
+    landed = False
+    with page_lock.page_lock(memory_path):
+        with settle_guard.activate(mark) if mark is not None else contextlib.nullcontext():
+            try:
+                git_service.commit_touched_sync(memory_path, message, held.paths, before=held.before,
+                                                kept_subject=f"Uncommitted edit kept apart {date.today().isoformat()}",
+                                                kept_trigger="inbox/kept-apart")
+                landed = True
+            except BaseException as exc:
+                if mark is not None and mark.landed:
+                    landed = True
+                    settle_guard.after_landing(exc)
+                else:
+                    if mark is not None:
+                        settle_guard.put_back(mark)
+                    logger.info(f"inbox tend: {len(items)} settle(s) left for the person ({type(exc).__name__})")
+                    if not isinstance(exc, Exception):
+                        _reset(held)
+                        raise
+    _reset(held)
+    if landed:
+        held.commits += 1
+        for d, fm, retired in items:
+            if retired:
+                _retire_row(memory_path, fm, d)
+    elif held.report is not None:
+        for d, _fm, _retired in items:
+            held.report.settled -= 1
+            held.report.asked += 1
+            held.report.count(d.kind, "left:changed")
+            row = held.report.by_kind.get(d.kind or "unknown", {})
+            if row.get(d.rule):
+                row[d.rule] -= 1
+    return landed
+
+
+def _reset(held: _Batch) -> None:
+    held.mark, held.before = None, None
+    held.paths, held.lines, held.authors, held.items = [], [], [], []
+
+
+def own_paths(memory_path: Path, sha: str, item_id: str) -> set[str] | None:
+    """The files of ``item_id`` in a commit that carries several questions' settles (its manifest names more than one
+    ``source``); ``None`` for a commit of one question's settle, whose every file is that question's."""
+    proc = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--format=%B", sha], capture_output=True, text=True, encoding="utf-8")
+    if proc.returncode != 0:
+        raise NotUndoable("The settle's commit could not be read; nothing was changed.")
+    if not _BATCH_SUBJECT.match(proc.stdout):
+        return None
+    return {m.group("path") for m in _SOURCE_RE.finditer(proc.stdout) if m.group("item") == item_id}
 
 
 # --------------------------------------------------------------------------- the passes
@@ -2215,7 +2986,7 @@ class _SleepStarted(Exception):
 
 
 async def _settle_one(memory_path: Path, settings, d: Decision, report: Report, *, engine: str | None,
-                      admitted: bool) -> bool:
+                      admitted: bool, decided_now: bool = False) -> bool:
     """Settle ``d`` now — right after it was decided — inside Sleep's own window, or (the tidy) under the bank's write
     admission, refused while Sleep holds the pages. False when the pass must stop."""
     from api.services import write_admission
@@ -2228,7 +2999,7 @@ async def _settle_one(memory_path: Path, settings, d: Decision, report: Report, 
             report.stopped = "sleep_running"
             return False
     else:
-        ok = await apply(memory_path, settings, d, engine=engine)
+        ok = await apply(memory_path, settings, d, engine=engine, decided_now=decided_now)
     if ok:
         report.settled += 1
         report.count(d.kind, d.rule)
@@ -2257,6 +3028,62 @@ def _sleep_holds(admitted: bool) -> bool:
     return write_admission.probe()
 
 
+#: Sleep's judge memory, outside every bank (`inbox_judged/<bank>.json`): ``id → {"d": digest of the question and the pages
+#: the judge read, "at": day}`` for a question the judge read and found unclear. Ids, a digest and a day, never a word.
+JUDGED_DIR = "inbox_judged"
+#: A question judged unclear is judged again after this many days even when nothing it read changed (a stronger engine,
+#: a better prompt), so it is never shut out for good.
+JUDGE_AGAIN_DAYS = 30
+
+
+def _judged_file(memory_path: Path) -> Path:
+    from api.services import auth, continuity_sessions
+
+    return auth.cicada_home() / JUDGED_DIR / f"{continuity_sessions.bank_file_id(Path(memory_path))}.json"
+
+
+def _load_judged(memory_path: Path) -> dict[str, dict]:
+    import json
+
+    try:
+        data = json.loads(_judged_file(memory_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): dict(v) for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+def _save_judged(memory_path: Path, data: dict[str, dict]) -> None:
+    """A file that cannot be written only means a question is judged again."""
+    import json
+
+    try:
+        open_ids = {p.stem for p in _inbox(Path(memory_path)).glob("inbox-*.md")}
+        path = _judged_file(memory_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_bytes(path, json.dumps({k: v for k, v in data.items() if k in open_ids}, sort_keys=True).encode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        logger.info(f"inbox tend: judge memory not saved ({type(exc).__name__})")
+
+
+def _judge_mark(memory_path: Path, fm: dict, fingerprint: bytes) -> str:
+    """The question as it stands and every page the judge reads, as hashes: any change is a reason to judge again."""
+    import hashlib
+    import json
+
+    pages = _guard(memory_path, str(fm.get("entity_id") or ""), str(fm.get("merge_target_hint") or ""))
+    return hashlib.sha256(fingerprint + json.dumps(pages, sort_keys=True).encode("utf-8")).hexdigest()[:20]
+
+
+def _judged_already(seen: dict[str, dict], item_id: str, mark: str) -> bool:
+    entry = seen.get(item_id)
+    if not entry or entry.get("d") != mark:
+        return False
+    try:
+        return (date.today() - date.fromisoformat(str(entry.get("at") or ""))).days < JUDGE_AGAIN_DAYS
+    except ValueError:
+        return False
+
+
 async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=None, judge_cap: int | None = JUDGE_CAP,
                       limit: int | None = None, dry_run: bool = False, judge: bool = True,
                       admitted: bool = False, engine: str | None = None, record_cap: int | None = 0,
@@ -2274,6 +3101,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
     judged = 0
     searched = 0
     seen = 0
+    judge_seen = _load_judged(memory_path) if judge_cap is not None and not dry_run else {}
+    judge_dirty = False
     verdicts: list[dict] = []
     call_fn = llm_fn
     if trace is not None and llm_fn is not None:
@@ -2283,7 +3112,7 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             resp = llm_fn(*args, **kwargs)
             verdicts.append(json_parse.parse_json_object_or(_content(resp), {}))
             return resp
-    for path, _fm, _body in pending(memory_path):
+    for path, _fm, _body in await asyncio.to_thread(pending, memory_path):
         if kinds is not None and str(_fm.get("kind") or "") not in kinds:
             continue
         if limit is not None and seen >= limit:
@@ -2302,26 +3131,35 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
         verdicts.clear()
         fm, body = dict(parsed.frontmatter), parsed.body
         kind = str(fm.get("kind") or "")
-        d, why = policy(memory_path, path, fm, today=today)
+        d, why = await asyncio.to_thread(policy, memory_path, path, fm, today=today)
         if d is None and why == "needs_judge" and kind in JUDGED_KINDS:
-            if judge and llm_fn is not None and (judge_cap is None or judged < judge_cap):
+            # A capped drain (Sleep's) skips what the judge already read and found unclear while nothing it read has
+            # changed, so its few judgements move on through the inbox (G113, 2026-12-06: six October questions took the
+            # whole cap of every drain and 376 others were never judged). The person's tidy (no cap) judges every one.
+            mark = await asyncio.to_thread(_judge_mark, memory_path, fm, fingerprint) if judge_cap is not None else ""
+            if mark and _judged_already(judge_seen, path.stem, mark):
+                why = "judged_already"
+            elif judge and llm_fn is not None and (judge_cap is None or judged < judge_cap):
                 judged += 1
                 report.judged += 1
                 try:
-                    d, why = await judge_item(memory_path, path, fm, body, call_fn)
+                    d, why = await _off_loop(judge_item, memory_path, path, fm, body, call_fn)
                 except Exception as exc:  # noqa: BLE001
                     paused = _plan_paused(exc)
                     if paused:
                         report.stopped = paused
                     logger.info(f"inbox tend: judge failed ({type(exc).__name__}: {exc})")
                     d, why = None, "judge_failed"
+                if mark and d is None and why in ("unsure", "meaning_changes", "judgement", "reads_disagree"):
+                    judge_seen[path.stem] = {"d": mark, "at": today}
+                    judge_dirty = True
         if (d is None and kind in RECORD_KINDS and why not in _RECORD_SKIP and llm_fn is not None
                 and not report.stopped and (record_cap is None or searched < record_cap)):
             if _sleep_holds(admitted):
                 report.stopped = "sleep_running"
                 break
             try:
-                found, rwhy = await read_record_answer(memory_path, path, fm, call_fn)
+                found, rwhy = await _off_loop(read_record_answer, memory_path, path, fm, call_fn)
             except Exception as exc:  # noqa: BLE001
                 paused = _plan_paused(exc)
                 if paused:
@@ -2348,11 +3186,16 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             report.settled += 1
             report.count(kind, d.rule)
             continue
-        ok = await _settle_one(memory_path, settings, d, report, engine=engine, admitted=admitted)
+        # Sleep's window: decided this moment with nothing written since, so the rule is not derived again (the tidy is
+        # admitted per question, and another write may come between its decision and its settle).
+        ok = await _settle_one(memory_path, settings, d, report, engine=engine, admitted=admitted,
+                               decided_now=not admitted)
         if progress is not None:
             progress()    # the counts so far survive a restart (the tidy's own file, outside the bank)
         if not ok:
             break
+    if judge_dirty:
+        _save_judged(memory_path, judge_seen)
 
 
 async def conversation_pass(memory_path: Path, settings, episodes: list[dict], report: Report, *, llm_fn,
@@ -2360,13 +3203,15 @@ async def conversation_pass(memory_path: Path, settings, episodes: list[dict], r
     """Move 1: questions the batch's conversations touched, answered only by the person's own located words."""
     if llm_fn is None:
         return
-    items = pending(memory_path)
-    for path, fm, eid, lines in touched(memory_path, episodes, items)[:max(0, cap)]:
+
+    def _touched():
+        return touched(memory_path, episodes, pending(memory_path))[:max(0, cap)]
+    for path, fm, eid, lines in await asyncio.to_thread(_touched):
         kind = str(fm.get("kind") or "")
         report.read += 1
         try:
             fingerprint = path.read_bytes()
-            d, why = await read_answer(memory_path, path, fm, eid, lines, llm_fn)
+            d, why = await _off_loop(read_answer, memory_path, path, fm, eid, lines, llm_fn)
         except Exception as exc:  # noqa: BLE001
             paused = _plan_paused(exc)
             if paused:
@@ -2384,11 +3229,39 @@ async def conversation_pass(memory_path: Path, settings, episodes: list[dict], r
             await _settle_one(memory_path, settings, d, report, engine=engine, admitted=False)
 
 
+async def corrected_pass(memory_path: Path, settings, corrected: dict[str, str], report: Report, *,
+                         engine: str | None = None) -> None:
+    """G104 slice 3 (T3): the open questions a corrected conversation made moot (``revision_cascade``'s report:
+    ``{inbox item id: the corrected episode}``), withdrawn through the person's own resolver as Sleep's commit, one each,
+    undoable. Engine-free: the rule re-derives from the bank (`revision_cascade.question_withdrawal`) and a question
+    that no longer holds, changed since, or was undone stays for the person."""
+    from api.services import revision_cascade
+
+    today = date.today().isoformat()
+    for item_id, basis in sorted(corrected.items()):
+        if report.stopped:
+            break
+        path = _inbox(memory_path) / f"{item_id}.md"
+        try:
+            fingerprint = path.read_bytes()
+            fm = dict(markdown_parser.parse(path).frontmatter)
+        except Exception:  # noqa: BLE001 - gone or unreadable: nothing to settle
+            continue
+        if _blocked(fm, today) or revision_cascade.question_withdrawal(memory_path, fm, basis) is None:
+            report.count(str(fm.get("kind") or ""), "left:not_corrected")
+            continue
+        kind = str(fm.get("kind") or "")
+        d = Decision(item_id, kind, "source_corrected", None, answer="Withdrawn: the words it asked about were corrected",
+                     fingerprint=fingerprint, basis=basis, guard=_guard(memory_path, str(fm.get("entity_id") or "")))
+        if not await _settle_one(memory_path, settings, d, report, engine=engine, admitted=False):
+            break
+
+
 async def tend(memory_path: Path, settings, *, episodes: list[dict], run_policy: bool, llm_fn=None,
-               engine: str | None = None) -> Report:
+               engine: str | None = None, corrected: dict[str, str] | None = None) -> Report:
     """One Sleep batch's tending, inside Sleep's own write window, after the batch's commit: move 1 for what its
-    conversations touched, and (once per drain) move 2 over the whole inbox. Each settle commits alone; the state
-    projection is left to the run's tail."""
+    conversations touched, and (once per drain) move 2 over the whole inbox. The retires share one commit
+    (:func:`batch`); a settle that writes pages commits alone. The state projection is left to the run's tail."""
     memory_path = Path(memory_path)
     report = Report(engine=engine)
     if not (memory_path / ".git").exists() or not _inbox(memory_path).is_dir():
@@ -2399,9 +3272,12 @@ async def tend(memory_path: Path, settings, *, episodes: list[dict], run_policy:
         except Exception as exc:  # noqa: BLE001 — no engine: the engine-free rules still run
             logger.info(f"inbox tend: no engine ({type(exc).__name__}); engine-free rules only")
             llm_fn = None
-    await conversation_pass(memory_path, settings, episodes, report, llm_fn=llm_fn, engine=engine)
-    if run_policy and not report.stopped:
-        await policy_pass(memory_path, settings, report, llm_fn=llm_fn, engine=engine, record_cap=RECORD_CAP)
+    async with batch(memory_path, report):   # the passes' retires share one commit (G113, 2026-12-07)
+        if corrected:
+            await corrected_pass(memory_path, settings, corrected, report, engine=engine)
+        await conversation_pass(memory_path, settings, episodes, report, llm_fn=llm_fn, engine=engine)
+        if run_policy and not report.stopped:
+            await policy_pass(memory_path, settings, report, llm_fn=llm_fn, engine=engine, record_cap=RECORD_CAP)
     # The state projection is refreshed by Sleep's own tail at the end of the run, once.
     return report
 
@@ -2557,12 +3433,18 @@ VETTED_RULES: dict[str, tuple[frozenset[str] | None, frozenset]] = {
     "spelling_fold": (frozenset({"normalization"}), frozenset({"resolve"})),
     "seed_fold": (frozenset({"normalization"}), frozenset({"resolve"})),
     "one_off": (frozenset({"decay"}), frozenset({"archive"})),
+    "unanswered": (frozenset({"decay"}), frozenset({"archive"})),
+    "fading_archived": (frozenset({"decay"}), frozenset({"archive"})),
+    "fading_closed": (frozenset({"decay"}), frozenset({None})),
+    "name_quiet": (frozenset({"clarification"}), frozenset({"dismiss"})),
     "newest_evidence": (frozenset({"conflict"}), frozenset({"resolve"})),
     "multi_valued": (frozenset({"conflict"}), frozenset({"dismiss"})),
     "in_passing": (frozenset({"clarification"}), frozenset({"dismiss"})),
     "newest_words": (frozenset({"conflict"}), frozenset({"resolve"})),
     "judged_same": (frozenset({"merge_suggestion"}), frozenset({"merge"})),
     "judged_different": (frozenset({"merge_suggestion"}), frozenset({"reject"})),
+    "judged_related": (frozenset({"merge_suggestion"}), frozenset({"reject"})),
+    "judged_two": (frozenset({"merge_suggestion"}), frozenset({None})),
     "judged_fold": (frozenset({"normalization"}), frozenset({"resolve"})),
     "judged_conflict": (frozenset({"conflict"}), frozenset({"resolve"})),
     "judged_archive": (frozenset({"decay"}), frozenset({"archive"})),
@@ -2573,14 +3455,17 @@ VETTED_RULES: dict[str, tuple[frozenset[str] | None, frozenset]] = {
     "no_pair_evidence": (frozenset({"merge_suggestion"}), frozenset({None})),
     "two_signals": (frozenset({"merge_suggestion"}), frozenset({"merge"})),
     "not_started": (frozenset({"followup"}), frozenset({None})),
+    "name_once": (frozenset({"clarification"}), frozenset({None})),
     "same_value": (frozenset({"conflict"}), frozenset({"resolve"})),
+    "said_later": (frozenset({"conflict"}), frozenset({"resolve"})),
     "moved_on": (frozenset({"conflict"}), frozenset({"resolve"})),
     "own_bookkeeping": (frozenset({"conflict"}), frozenset({None})),
+    "prose_compare": (frozenset({"conflict"}), frozenset({None})),
     "already_described": (frozenset({"clarification"}), frozenset({None})),
     "not_fading": (frozenset({"decay"}), frozenset({None})),
 }
 #: The rules an engine read: only these may carry the judging model and its engine as the commit's author.
-VETTED_ENGINE_RULES = frozenset({"judged_same", "judged_different", "judged_fold", "judged_conflict",
+VETTED_ENGINE_RULES = frozenset({"judged_same", "judged_different", "judged_related", "judged_two", "judged_fold", "judged_conflict",
                                  "judged_archive", "judged_keep", "said_on_record"})
 #: The model ids each engine may name as author (the CLI aliases, or a provider's own id shape).
 _ENGINE_MODELS = {
@@ -2592,6 +3477,7 @@ _ENGINE_MODELS = {
     "cursor-cli": re.compile(r"[a-z0-9][a-z0-9._:-]{0,80}"),
     "opencode-cli": re.compile(r"[a-z0-9][a-z0-9._-]{0,40}/[a-z0-9][a-z0-9._:/-]{0,80}"),
     "grok-cli": re.compile(r"[a-z0-9][a-z0-9._:-]{0,80}"),
+    "antigravity-cli": re.compile(r"[a-z0-9][a-z0-9._:-]{0,80}"),
 }
 MAX_VETTED = 500
 _VETTED_ID = re.compile(r"inbox-[A-Za-z0-9_-]{1,96}")
@@ -2807,7 +3693,9 @@ def vetted_decision(memory_path: Path, row: dict) -> tuple[Decision, str | None]
     fresh, why = policy(memory_path, path, fm, today=today)
     entity_id = str(fm.get("entity_id") or "")
 
-    if rule in ENGINE_FREE:
+    if rule == SAID_LATER:
+        fresh = said_later_decision(memory_path, item_id, fm)
+    if rule in ENGINE_FREE or rule == SAID_LATER:
         if fresh is None or fresh.rule != rule or fresh.request != request:
             raise Unvetted("changed")
         _vetted_guard(memory_path, plan.get("guard") or {}, fresh.guard)
@@ -2929,7 +3817,7 @@ def _git_bytes(memory_path: Path, rev_path: str) -> bytes | None:
 
 def _commit_of(memory_path: Path, record_rel: str) -> str:
     proc = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--diff-filter=A", "--format=%H", "--",
-                           record_rel], capture_output=True, text=True)
+                           record_rel], capture_output=True, text=True, encoding="utf-8")
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
@@ -2982,6 +3870,18 @@ def _reverse_list(rel: str, current: bytes, after: bytes, before: bytes) -> byte
                 c[key] = [list(p) for p in sorted(kept)]
             else:
                 c.pop(key, None)
+        # The person's "same" answers (`merge_rejections.SAME_KEY`), a name to its page: never sorted inside the pair.
+        bs, as_, cs = ({str(r[0]): str(r[1]) for r in x.get("same") or [] if isinstance(r, (list, tuple)) and len(r) == 2}
+                       for x in (b, a, c))
+        for name in set(as_) | set(bs):
+            if as_.get(name) != bs.get(name) and cs.get(name) == as_.get(name):
+                cs.pop(name, None)
+                if name in bs:
+                    cs[name] = bs[name]
+        if cs:
+            c["same"] = [[k, v] for k, v in sorted(cs.items())]
+        else:
+            c.pop("same", None)
         return yaml.safe_dump(c, allow_unicode=True, sort_keys=False).encode("utf-8")
     if rel == "_redirects.yaml":
         from api.services import page_redirects
@@ -3000,14 +3900,23 @@ def _reverse_list(rel: str, current: bytes, after: bytes, before: bytes) -> byte
 
 def _write_bytes(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    settle_guard.writing(path)   # inside a settle: what the file holds now is its picture (`settle_guard`)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         os.replace(tmp, path)
+        settle_guard.wrote(path, data)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def _remove(path: Path) -> None:
+    """Remove a file the undo took out, saying so to the settle guard."""
+    settle_guard.writing(path)
+    path.unlink()
+    settle_guard.wrote(path, None)
 
 
 def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], dict]:
@@ -3032,7 +3941,10 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
     if not sha:
         raise NotUndoable("The settle's commit could not be found; nothing was changed.")
     writes: list[tuple[str, bytes | None]] = []
+    own = own_paths(memory_path, sha, item_id)   # a commit of several settles: only this question's files are its own
     for rel in _changed(memory_path, sha):
+        if own is not None and rel not in own:
+            continue
         if rel in (f"inbox/{item_id}.md", record_rel):
             continue   # the question and its record are put back below
         before = _git_bytes(memory_path, f"{sha}^:{rel}")
@@ -3064,22 +3976,94 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
     for rel, data in writes:
         target = memory_path / rel
         if data is None:
+            settle_guard.writing(target)
             target.unlink(missing_ok=True)
+            settle_guard.wrote(target, None)
         else:
             _write_bytes(target, data)
         paths.append(rel)
         lines.append(f"{rel}: updated (source: {item_id}, trigger: inbox/sleep-settle/undone)")
+    if rec.get("rule") in ALIAS_RULES:
+        # 2026-11-24 (`alias_collisions`): taking back the removal of a name is the person keeping it. The page is back as it
+        # was (above); the name is marked kept so it is never removed or proposed for removal again, and the question does
+        # not come back (it was never theirs to answer: Sleep read two things).
+        from api.services import wrong_aliases
+
+        for row in rec.get("alias_apart") or []:
+            page = memory_path / "entities" / f"{str((row or {}).get('page') or '')}.md"
+            if page.is_file() and wrong_aliases.remember_kept(page, [str((row or {}).get("alias") or "")]):
+                rel = page.relative_to(memory_path).as_posix()
+                if rel not in paths:
+                    paths.append(rel)
+                    lines.append(f"{rel}: updated (source: {item_id}, trigger: inbox/sleep-settle/undone)")
+        _remove(rec_path)
+        bank_index.invalidate(memory_path)
+        markdown_parser.invalidate_pages(os.path.realpath(memory_path))
+        paths.append(record_rel)
+        lines.append(f"{record_rel}: removed (source: {item_id}, trigger: inbox/sleep-settle/undone)")
+        return item_id, paths, lines, rec
+    if rec.get("rule") in JOINS:
+        # Ruling 74b: taking back Sleep's join of a held full name is the person saying they are two people. The
+        # question does not come back: the pair is kept apart by the writer their own "No, different" uses
+        # (`inbox_service.reject_effects`), inside this one undo, so nothing asks or joins them again.
+        from types import SimpleNamespace
+
+        other = str(fm.get("merge_target_hint") or "")
+        effects = inbox_service.reject_effects(SimpleNamespace(memory_path=memory_path), fm,
+                                               str(fm.get("entity_id") or ""), other, [other])
+        for line in effects:
+            rel = line.split(": ", 1)[0]
+            if rel not in paths:
+                paths.append(rel)
+            lines.append(line.replace("trigger: inbox/merge_suggestion/rejected", "trigger: inbox/sleep-settle/undone"))
+        _remove(rec_path)
+        bank_index.invalidate(memory_path)
+        markdown_parser.invalidate_pages(os.path.realpath(memory_path))
+        paths.append(record_rel)
+        lines.append(f"{record_rel}: removed (source: {item_id}, trigger: inbox/sleep-settle/undone)")
+        return item_id, paths, lines, rec
     inbox_dir = _inbox(memory_path)
     restored = item_id
     if (inbox_dir / f"{restored}.md").exists():   # never replace a question that took the number since
         restored = f"inbox-{inbox_service.next_inbox_num(inbox_dir):03d}"
     markdown_parser.write(inbox_dir / f"{restored}.md", {**fm, UNDONE_KEY: "undone"}, parsed.body)
-    rec_path.unlink()
+    _remove(rec_path)
     bank_index.invalidate(memory_path)
     markdown_parser.invalidate_pages(os.path.realpath(memory_path))
     paths += [f"inbox/{restored}.md", record_rel]
     lines.append(f"inbox/{restored}.md: reopened (source: {item_id}, trigger: inbox/sleep-settle/undone)")
     return restored, paths, lines, rec
+
+
+def undo_committed(memory_path: Path, item_id: str, *, before: dict[str, bytes | None] | None = None) -> tuple[str, dict]:
+    """:func:`undo` and its commit as one write, under the bank's page lock: ``(restored id, the record)``. The caller holds
+    the bank's write admission. The picture of the tree is taken before the first file is touched; if anything fails before
+    the commit lands (the undo refused part-way, the index locked, a hook, a stop) every file is put back exactly as it was
+    (`settle_guard`) and the error propagates: the settle stays settled, nothing is half-undone. ``before`` is the person's
+    own uncommitted edits (``git_service.snapshot_dirty``), committed apart first."""
+    from api.services import page_lock, web_settle
+
+    memory_path = Path(memory_path)
+    with page_lock.page_lock(memory_path):
+        try:
+            mark = settle_guard.take(memory_path)
+        except settle_guard.TreeUnreadable:
+            raise NotUndoable("The memory's folder could not be read, so nothing was changed.") from None
+        with settle_guard.activate(mark):
+            try:
+                target, paths, lines, rec = undo(memory_path, item_id)
+            except BaseException:
+                settle_guard.put_back(mark)
+                raise
+            try:
+                web_settle.commit_sync(memory_path, web_settle.commit_message("Sleep's settle undone", lines, authors=["user"]),
+                                       paths, before=before)
+            except BaseException as exc:
+                if not mark.landed:
+                    settle_guard.put_back(mark)
+                    raise
+                settle_guard.after_landing(exc)   # the undo is committed: a step after it that failed does not undo it
+        return target, rec
 
 
 def record_undo(memory_path: Path, item_id: str, rec: dict) -> None:

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // MARK: - The run card's words (owner 2026-10-26)
 
@@ -50,6 +51,8 @@ struct RunCardModel: Equatable, Identifiable {
     let members: [SleepHistoryEntry]
     /// G235 — "1 conversation may hold a password"; `nil` when this run has nothing to say.
     var sensitiveLine: String? = nil
+    /// G243 — "This Mac slept for 6 h during this run. …", when it did.
+    var asleepLine: String? = nil
 
     /// "Claude Code (your plan) · claude-haiku-5-5" — the engine in words (the person's own choice, `Copy.engineLabel`)
     /// and the models the ledger says ran; `nil` when neither was recorded.
@@ -71,25 +74,14 @@ struct RunCardModel: Equatable, Identifiable {
     }
 
     /// Every card Past nights draws, newest first: one per run, one per plain Sleep cycle; decay and inbox commits drop.
-    /// `items` are the dropdowns' lists as far as they have loaded (`SleepViewModel.consolidated`): the card's question
-    /// count is the dropdown's own, so the two never disagree; before a card's items load it names no questions.
     static func cards(_ entries: [SleepHistoryEntry], details: [String: SleepRunDetail] = [:],
-                      items: [SleepConsolidatedKey: SleepConsolidated] = [:],
                       locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> [RunCardModel] {
         PastNightItem.group(entries).compactMap {
-            make($0, detail: nil, details: details, items: items, locale: locale, timeZone: timeZone)
+            make($0, detail: nil, details: details, locale: locale, timeZone: timeZone)
         }
     }
 
-    /// The questions a card names: the dropdown's raised and settled, whole counts; `nil` until its items load.
-    static func questions(_ items: SleepConsolidated?) -> Int? {
-        guard let items else { return nil }
-        return items.count("questions_raised", items.questionsRaised.count)
-            + items.count("questions_settled", items.questionsSettled.count)
-    }
-
     static func make(_ item: PastNightItem, detail: SleepRunDetail? = nil, details: [String: SleepRunDetail] = [:],
-                     items: [SleepConsolidatedKey: SleepConsolidated] = [:],
                      locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> RunCardModel? {
         switch item {
         case .cycle(let entry):
@@ -98,8 +90,9 @@ struct RunCardModel: Equatable, Identifiable {
             return RunCardModel(
                 id: entry.commitHash, key: .commit(entry.commitHash), ranAt: entry.date, starter: nil, catchUp: nil,
                 summary: Copy.RunCard.summary(conversations: conversations, created: entry.entitiesCreated,
-                                              updated: entry.entitiesUpdated,
-                                              questions: questions(items[.commit(entry.commitHash)]), locale: locale),
+                                              updated: entry.entitiesUpdated, archived: entry.entitiesArchived,
+                                              removed: entry.entitiesRemoved, faded: entry.entitiesFaded,
+                                              locale: locale),
                 engine: entry.engine ?? entry.usageSummary?.engine,
                 models: entry.authors.filter { $0 != "user" }, usage: entry.usageSummary,
                 durationMs: entry.durationMs, outcome: .finished, members: [entry])
@@ -112,12 +105,14 @@ struct RunCardModel: Equatable, Identifiable {
                 starter: ref.startedBy == "schedule" ? Copy.RunCard.startedBySchedule : Copy.RunCard.startedByYou,
                 catchUp: RunPresentation.catchUp(ref, timeZone: timeZone),
                 summary: Copy.RunCard.summary(conversations: ref.filed, created: ref.created, updated: ref.updated,
-                                              questions: questions(items[.run(ref.id)]), locale: locale),
+                                              archived: ref.archived, removed: ref.removed, faded: ref.faded,
+                                              locale: locale),
                 engine: newest.engine ?? ref.usageSummary?.engine, models: models,
                 usage: ref.usageSummary ?? (members.count == 1 ? newest.usageSummary : nil),
                 durationMs: ref.readMs > 0 ? ref.readMs : nil,
                 outcome: outcome(ref, detail: detail ?? details[ref.id]), members: members,
-                sensitiveLine: ref.sensitive.map { Copy.Sensitive.runLine(conversations: $0.conversations, kinds: $0.kinds, locale) })
+                sensitiveLine: ref.sensitive.map { Copy.Sensitive.runLine(conversations: $0.conversations, kinds: $0.kinds, locale) },
+                asleepLine: RunPresentation.asleep(ref))
         }
     }
 
@@ -137,16 +132,54 @@ struct RunCardModel: Equatable, Identifiable {
         }
     }
 
-    /// "Today, 7:27 AM" style heading parts: the day and the time, each in the reader's zone.
+    /// "Nov 22" style heading parts: the day and the time, each in the reader's zone.
     func dayText(timeZone: TimeZone = .current) -> String { SleepHistoryPresentation.dateText(ranAt, timeZone: timeZone) }
     func timeText(timeZone: TimeZone = .current) -> String { SleepHistoryPresentation.timeText(ranAt, timeZone: timeZone) }
 
+    /// The card's first words (owner 2026-11-24): "Today, 2:10 AM", "Yesterday, 11:40 PM", else "Nov 22, 3:00 AM". A
+    /// legacy date with no hour says the day alone, never a fabricated midnight.
+    func whenText(now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        let time = timeText(timeZone: timeZone)
+        let day = Self.dayWord(ranAt, now: now, timeZone: timeZone) ?? dayText(timeZone: timeZone)
+        return !time.contains(":") ? day : "\(day), \(time)"
+    }
+
+    /// "Today" / "Yesterday" for an instant in the reader's zone; nil for any other day.
+    static func dayWord(_ iso: String, now: Date = Date(), timeZone: TimeZone = .current) -> String? {
+        guard iso.contains("T"), let date = SleepHistoryPresentation.parsed(iso) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        if calendar.isDate(date, inSameDayAs: now) { return Copy.RunCard.today }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return Copy.RunCard.yesterday
+        }
+        return nil
+    }
+
+    /// Whether a conversation's own timestamp falls on the run's day (its row then says no date: said once).
+    func isSameDay(as iso: String, timeZone: TimeZone = .current) -> Bool {
+        guard let a = SleepHistoryPresentation.parsed(ranAt), let b = SleepHistoryPresentation.parsed(iso) else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = iso.contains("T") ? timeZone : (TimeZone(identifier: "UTC") ?? timeZone)
+        let day = calendar.dateComponents([.year, .month, .day], from: b)
+        calendar.timeZone = timeZone
+        return calendar.dateComponents([.year, .month, .day], from: a) == day
+    }
+
+    /// The head's one quiet line after the day: who started it, and how long it read (nothing for what was not recorded).
+    var metaLine: String? {
+        let parts = [starter, durationText.map(Copy.RunCard.took)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// Everything the card's head draws, in words, for VoiceOver.
-    func accessibilityLabel(locale: Locale = .autoupdatingCurrent) -> String {
-        var parts = [dayText()]
-        let time = timeText()
-        if time != "—" { parts.append(time) }
-        parts += [starter, catchUp, summary, engineWords, usageLine(locale: locale), durationText, outcome.words]
+    /// `pages` is what a closed card's chips say (the dots are colour, so the words ride here), `sources` the origins its
+    /// marks show.
+    func accessibilityLabel(summary shown: String? = nil, pages: String? = nil, sources: [String] = [],
+                            locale: Locale = .autoupdatingCurrent) -> String {
+        var parts = [whenText()]
+        parts += [starter, catchUp, shown ?? summary, sources.isEmpty ? nil : Copy.RunCard.readFrom(sources), pages,
+                  engineWords, usageLine(locale: locale), durationText, outcome.words]
             .compactMap { $0 }
         return parts.joined(separator: ", ")
     }
@@ -183,36 +216,11 @@ enum RunCardMotion {
     }
 }
 
-/// The dropdown's groups, pure: each group's title, its count (the server's whole count) and its rows.
+/// A page's and a conversation's words, pure.
 enum RunItemGroups {
-    /// Rows a group shows before "Show all N".
-    static let preview = 8
-
-    struct Group: Equatable, Identifiable {
-        enum Kind: String, Equatable { case conversations, created, updated, raised, settled }
-        let kind: Kind
-        let title: String
-        let count: Int
-        var id: String { kind.rawValue }
-    }
-
-    /// The groups that hold anything, in reading order: what it read, what it made, what it changed, then questions.
-    static func groups(_ items: SleepConsolidated) -> [Group] {
-        [
-            Group(kind: .conversations, title: Copy.RunCard.conversationsRead,
-                  count: items.count("conversations", items.conversations.count)),
-            Group(kind: .created, title: Copy.RunCard.pagesCreated, count: items.count("created", items.created.count)),
-            Group(kind: .updated, title: Copy.RunCard.pagesUpdated, count: items.count("updated", items.updated.count)),
-            Group(kind: .raised, title: Copy.RunCard.questionsRaised,
-                  count: items.count("questions_raised", items.questionsRaised.count)),
-            Group(kind: .settled, title: Copy.RunCard.questionsSettled,
-                  count: items.count("questions_settled", items.questionsSettled.count)),
-        ].filter { $0.count > 0 }
-    }
-
     /// A page's label: its name as the bank has it now, else the graph's name for the id, else the id verbatim.
     static func pageLabel(_ page: SleepConsolidated.Page, names: EntityNames) -> String {
-        // G227 (owner 2026-10-29): a page here IS a `Tag`, so a shared title's qualifier rides inside it after a
+        // G227 (owner 2026-10-29): a page here IS a chip, so a shared title's qualifier rides inside it after a
         // middle dot — the plain name first, never a parenthesis.
         if let name = page.name, !name.isEmpty, let q = page.qualifier, !q.isEmpty { return Copy.RunCard.qualified(name, q) }
         if let shown = page.displayName, !shown.isEmpty { return shown }
@@ -229,9 +237,13 @@ enum RunItemGroups {
 
 // MARK: - The card
 
-/// DR-9, DR-37 (a card holds a group — here one consolidation's head and its dropdown), DR-39 (the dropdown starts
-/// collapsed), DR-44 (pages are `Tag`s), DR-48 (rows), DR-52 (real marks), DR-53 (`DisclosureChevron`), DR-60/61 (a key
-/// never animates). A resting ring on `bgFocus`, no shadow; §9 2026-10-26 records the owner's card over the list rows.
+/// One consolidation as a card, in the Queue's source-card chrome (owner 2026-11-24: "apply the same cards into the past
+/// reads … showing less unnecessary information and avoiding repetition"). The whole head is the button, no chevron, its
+/// ring lifting under the pointer. Line one: when it ran, then one quiet meta line (who started it, how long it read), and
+/// at the trailing edge how it ended when it did not simply finish and the sources it read as their marks. Line two: what
+/// it read and what that did to the memory, said once. Closed, a line of page chips as a preview; opened, the card of each
+/// source with its conversations and their pages (`RunItemsView`). DR-9 (a ring, no shadow), DR-37 (a card holds a group),
+/// DR-39 (starts collapsed), DR-52 (real marks), DR-60/61 (a key never animates).
 struct RunCardView: View {
     let card: RunCardModel
     let isOpen: Bool
@@ -240,16 +252,27 @@ struct RunCardView: View {
     /// The run's detail (models, cost, batches) for a run; a plain cycle's comes from its commit's detail.
     let runDetail: SleepRunDetail?
     let cycleDetail: SleepCycleDetail?
-    /// False when Past nights' label already says no card recorded usage (say it once, 2026-10-19).
+    /// False when no card recorded usage (say it once, 2026-10-19).
     var showsUsage = true
     let onToggle: () -> Void
     var onSelectEntity: ((String) -> Void)?
-    /// Asked once the card is on screen: its items carry the question count its summary names (the dropdown's own).
+    /// Asked once the card is on screen: its items carry the marks and the page names the card shows.
     var onAppear: () -> Void = {}
+    /// The machine the page is narrowed to (`MachineStatus.id`), and every machine (for a conversation's machine name).
+    var machineId: String? = nil
+    var machines: [MachineStatus] = []
+    /// Renders seed these (the snapshot): a live card opens on All with no page open.
+    var initialFilter: SleepConsolidated.Change? = nil
+    var initiallyOpenPage: String? = nil
 
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppRouter.self) private var router: AppRouter?
+    @Environment(Store.self) private var store: Store?
+
+    /// What the card says it did: the items' own counts once they have loaded (they carry archived and removed pages,
+    /// and narrow to a machine), else the history's figures.
+    private var summary: String { items.map { RunItemsModel.summary($0, machineId: machineId) } ?? card.summary }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -262,64 +285,72 @@ struct RunCardView: View {
                         .foregroundStyle(CicadaTheme.textSecondary)
                     InlineLink(title: Copy.Sensitive.review) { router?.routeToInbox() }
                 }
-                .padding(.horizontal, CicadaTheme.scaled(14))
+                .padding(.horizontal, Self.padding)
                 .padding(.bottom, CicadaTheme.scaled(10))
             }
             if isOpen {
                 RunItemsView(card: card, items: items, failed: itemsFailed, runDetail: runDetail,
-                             cycleDetail: cycleDetail, onSelectEntity: onSelectEntity)
-                    .padding(.horizontal, CicadaTheme.scaled(14))
-                    .padding(.bottom, CicadaTheme.scaled(14))
+                             cycleDetail: cycleDetail, showsUsage: showsUsage, onSelectEntity: onSelectEntity,
+                             machines: machines, machineId: machineId, initialFilter: initialFilter,
+                             initiallyOpenPage: initiallyOpenPage)
+                    .padding(.horizontal, RunItemsView.inset)
+                    .padding(.bottom, RunItemsView.inset)
                     .transition(.opacity)
             }
         }
-        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
-        .ringed(hovering && !isOpen ? .strong : .resting, in: CicadaTheme.shape(CicadaTheme.cornerRadius))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sourceCardChrome(lit: hovering && !isOpen)
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
         .onAppear(perform: onAppear)
     }
 
+    static var padding: CGFloat { CicadaTheme.spacingMD + CicadaTheme.scaled(2) }
+
     private var head: some View {
-        Button(action: onToggle) {
-            HStack(alignment: .top, spacing: CicadaTheme.scaled(10)) {
-                VStack(alignment: .leading, spacing: CicadaTheme.scaled(3)) {
-                    HStack(spacing: CicadaTheme.spacingSM) {
-                        Text("\(card.dayText()), \(card.timeText())")
-                            .font(CicadaTheme.rowFont)
-                            .monospacedDigit()
-                            .foregroundStyle(CicadaTheme.textPrimary)
-                        if let starter = card.starter {
-                            Text(starter)
-                                .font(CicadaTheme.metaFont)
-                                .foregroundStyle(CicadaTheme.textTertiary)
-                        }
-                        Spacer(minLength: CicadaTheme.spacingSM)
-                        // DR-38: a card with a summary has finished; only another ending is worth a word.
-                        if card.outcome != .finished { outcome }
-                    }
-                    if let catchUp = card.catchUp {
-                        Text(catchUp)
-                            .font(CicadaTheme.metaFont)
-                            .monospacedDigit()
-                            .foregroundStyle(CicadaTheme.textSecondary)
-                    }
-                    Text(card.summary)
-                        .font(CicadaTheme.bodyFont)
+        let preview = RunItemsModel.preview(items, machineId: machineId)
+        let origins = RunItemsModel.origins(items, machineId: machineId)
+        return Button(action: onToggle) {
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
+                HStack(alignment: .center, spacing: CicadaTheme.spacingSM) {
+                    Text(card.whenText())
+                        .font(CicadaTheme.rowFont)
                         .monospacedDigit()
                         .foregroundStyle(CicadaTheme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    meta
+                    if let meta = card.metaLine {
+                        Text(meta)
+                            .font(CicadaTheme.metaFont)
+                            .monospacedDigit()
+                            .foregroundStyle(CicadaTheme.textTertiary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: CicadaTheme.spacingSM)
+                    // DR-38: a card with a summary has finished; only another ending is worth a word.
+                    if card.outcome != .finished { outcome }
+                    if !origins.isEmpty { RunSourceMarks(origins: origins) }
                 }
-                DisclosureChevron(isOpen: isOpen)
-                    .padding(.top, CicadaTheme.scaled(4))
+                Text(summary)
+                    .font(CicadaTheme.bodyFont)
+                    .monospacedDigit()
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !isOpen, !preview.pages.isEmpty {
+                    RunPagePreview(pages: preview.pages, total: preview.total)
+                        .padding(.top, CicadaTheme.scaled(2))
+                }
             }
-            .padding(CicadaTheme.scaled(14))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Self.padding)
+            .padding(.vertical, CicadaTheme.spacingMD)
             .contentShape(Rectangle())
         }
         .buttonStyle(.cicadaPlain)
         .onHover { hovering = $0 }
+        .help(card.catchUp ?? "")
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(card.accessibilityLabel())
+        .accessibilityLabel(card.accessibilityLabel(
+            summary: summary,
+            pages: isOpen ? nil : RunPagePreview.spoken(preview.pages, total: preview.total, names: store?.entityNames ?? .empty),
+            sources: origins.map { OriginIconography.label(for: $0) }))
         .accessibilityValue(isOpen ? Copy.Lists.expanded : Copy.Lists.collapsed)
         // DR-60: an assistive press opens the card in one frame, whatever event came last.
         .modifier(AssistivePress(action: { RunCardMotion.assistive(onToggle) }))
@@ -338,237 +369,53 @@ struct RunCardView: View {
                 .foregroundStyle(card.outcome.needsYou ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
         }
     }
+}
 
-    /// The engine's mark and words, the plan usage or cost (its basis on hover), and how long it read — one wrapping
-    /// line of `textTertiary` facts.
-    private var meta: some View {
-        FlowLayout(spacing: CicadaTheme.scaled(10)) {
-            if let words = card.engineWords {
-                HStack(spacing: CicadaTheme.scaled(4)) {
-                    if let engine = card.engine {
-                        EngineMark(engine: engine, size: CicadaTheme.scaled(12), model: card.models.first)
-                    }
-                    Text(words).lineLimit(1).truncationMode(.tail)
+/// The sources a consolidation read, as their real marks (DR-52), overlapping like a stack of faces, most-read first;
+/// a fourth source and beyond is a "+N" after the last mark. Drawn only once the items say what it read.
+struct RunSourceMarks: View {
+    let origins: [String]
+
+    static let places = 3
+    static var mark: CGFloat { CicadaTheme.scaled(20) }
+    static var step: CGFloat { CicadaTheme.scaled(15) }
+    static var knock: CGFloat { CicadaTheme.scaled(2) }
+    static var moreGap: CGFloat { CicadaTheme.scaled(4) }
+
+    var body: some View {
+        let shown = origins.count > Self.places ? Array(origins.prefix(Self.places - 1)) : origins
+        let extra = origins.count - shown.count
+        // The marks overlap like a stack of faces; the "+N" is not one of them — it follows the last mark with a gap, so
+        // no mark can cover its plus.
+        HStack(spacing: Self.moreGap) {
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(shown.enumerated()), id: \.element) { i, origin in
+                    tile { StudyListCard.mark(origin, size: Self.mark) }
+                        .offset(x: CGFloat(i) * Self.step)
+                        .zIndex(Double(Self.places - i))
                 }
             }
-            if showsUsage, let usage = card.usageLine() {
-                Text(usage)
+            .frame(width: Self.mark + 2 * Self.knock + CGFloat(max(shown.count - 1, 0)) * Self.step,
+                   height: Self.mark + 2 * Self.knock, alignment: .topLeading)
+            if extra > 0 {
+                Text(Copy.RunCard.moreSources(extra))
+                    .font(CicadaTheme.metaFont)
                     .monospacedDigit()
-                    .help(card.usageHelp ?? "")
-            }
-            if let took = card.durationText {
-                Text(took).monospacedDigit()
-            }
-        }
-        .font(CicadaTheme.metaFont)
-        .foregroundStyle(CicadaTheme.textTertiary)
-    }
-}
-
-// MARK: - The dropdown
-
-/// What the consolidation read and wrote, grouped (DR-39 folds through `DisclosureHeader`, the one fold): the
-/// conversations open to the Reader, pages open to the page, questions open in the Inbox. Then its models and
-/// batches — ruling 12's figures, each with its basis — under one fold of their own.
-struct RunItemsView: View {
-    let card: RunCardModel
-    let items: SleepConsolidated?
-    let failed: Bool
-    let runDetail: SleepRunDetail?
-    let cycleDetail: SleepCycleDetail?
-    var onSelectEntity: ((String) -> Void)?
-
-    @State private var openGroups: Set<String> = ["conversations", "created"]
-    @State private var showingAll: Set<String> = []
-    @State private var detailsOpen = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-            if let items {
-                ForEach(RunItemGroups.groups(items)) { group in
-                    DisclosureHeader(title: group.title, summary: Copy.RunCard.count(group.count, .autoupdatingCurrent),
-                                     summaryWhenOpen: true, isOpen: openGroups.contains(group.id), fillsWidth: true,
-                                     spokenTitle: group.title) { toggleGroup(group.id) }
-                    if openGroups.contains(group.id) {
-                        rows(group, items)
-                            .transition(.opacity)
-                    }
-                }
-                if items.truncated {
-                    note(Copy.RunCard.moreNotListed)
-                }
-            } else if failed {
-                note(Copy.RunCard.unavailable)
-            } else {
-                note(Copy.RunCard.loading)
-            }
-            DisclosureHeader(title: Copy.RunCard.detailsTitle, isOpen: detailsOpen, fillsWidth: true) {
-                let animation = RunCardMotion.current(reduceMotion: reduceMotion)
-                withAnimation(animation) { detailsOpen.toggle() }
-            }
-            if detailsOpen {
-                details.transition(.opacity)
-            }
-            if let replaced = runDetail?.replaced, replaced > 0 {
-                note(Copy.Sensitive.replaced(replaced))
-            }
-        }
-    }
-
-    private func toggleGroup(_ id: String) {
-        let animation = RunCardMotion.current(reduceMotion: reduceMotion)
-        withAnimation(animation) { openGroups.formSymmetricDifference([id]) }
-    }
-
-    private func toggleShowAll(_ id: String) {
-        let animation = RunCardMotion.current(reduceMotion: reduceMotion)
-        withAnimation(animation) { showingAll.formSymmetricDifference([id]) }
-    }
-
-    @ViewBuilder
-    private func rows(_ group: RunItemGroups.Group, _ items: SleepConsolidated) -> some View {
-        let all = showingAll.contains(group.id)
-        // Lazy, like every "All N" (inbox freeze, 2026-10-29).
-        LazyVStack(alignment: .leading, spacing: 0) {
-            switch group.kind {
-            case .conversations:
-                let list = all ? items.conversations : Array(items.conversations.prefix(RunItemGroups.preview))
-                ForEach(list) { ConsolidatedConversationRow(conversation: $0) }
-                more(group, shown: list.count, total: items.conversations.count)
-            case .created, .updated:
-                let pages = group.kind == .created ? items.created : items.updated
-                let list = all ? pages : Array(pages.prefix(RunItemGroups.preview * 3))
-                ConsolidatedPageTags(pages: list, onSelectEntity: onSelectEntity)
-                    .padding(.vertical, CicadaTheme.scaled(4))
-                more(group, shown: list.count, total: pages.count)
-            case .raised, .settled:
-                let questions = group.kind == .raised ? items.questionsRaised : items.questionsSettled
-                let list = all ? questions : Array(questions.prefix(RunItemGroups.preview))
-                ForEach(list) { ConsolidatedQuestionRow(question: $0) }
-                more(group, shown: list.count, total: questions.count)
-            }
-        }
-        .padding(.leading, CicadaTheme.scaled(18))
-    }
-
-    @ViewBuilder
-    private func more(_ group: RunItemGroups.Group, shown: Int, total: Int) -> some View {
-        if total > RunItemGroups.preview, shown < total || showingAll.contains(group.id) {
-            TextButton(title: showingAll.contains(group.id) ? Copy.RunCard.showFewer : Copy.RunCard.showAll(total)) {
-                toggleShowAll(group.id)
-            }
-        }
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .font(CicadaTheme.metaFont)
-            .foregroundStyle(CicadaTheme.textTertiary)
-            .frame(minHeight: CicadaTheme.scaled(DisclosureHeader.height), alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var details: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-            switch card.key {
-            case .run:
-                RunDetailBlock(detail: runDetail, onSelectEntity: onSelectEntity)
-            case .commit:
-                CycleUsageBlock(detail: cycleDetail)
-            }
-        }
-        .padding(.leading, CicadaTheme.scaled(18))
-    }
-}
-
-/// One conversation the run read: its real mark (DR-52), its title, its day; a click opens it in the Reader.
-private struct ConsolidatedConversationRow: View {
-    let conversation: SleepConsolidated.Conversation
-    @Environment(ProvenanceRouter.self) private var reader: ProvenanceRouter?
-    @State private var hovering = false
-
-    var body: some View {
-        let label = RunItemGroups.conversationLabel(conversation)
-        Button {
-            reader?.open(ReaderTarget(episode: conversation.id, knownTitle: conversation.title))
-        } label: {
-            HStack(spacing: CicadaTheme.spacingSM) {
-                OriginMark(origin: conversation.origin, size: CicadaTheme.scaled(12))
-                Text(label)
-                    .font(CicadaTheme.bodyFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
+                    .foregroundStyle(CicadaTheme.textSecondary)
                     .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: CicadaTheme.spacingSM)
-                if let ts = conversation.timestamp {
-                    Text(SleepHistoryPresentation.dateText(ts))
-                        .font(CicadaTheme.metaFont)
-                        .monospacedDigit()
-                        .foregroundStyle(CicadaTheme.textTertiary)
-                }
+                    .fixedSize()
             }
-            .padding(.horizontal, CicadaTheme.scaled(8))
-            .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
-            .rowHoverFill(hovering: hovering)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.cicadaPlain)
-        .onHover { hovering = $0 }
-        .help(conversation.id)
-        .accessibilityLabel(Copy.RunCard.openConversation(label))
+        .help(origins.isEmpty ? "" : Copy.RunCard.readFrom(origins.map { OriginIconography.label(for: $0) }))
+        .accessibilityHidden(true)   // the card's label says what it read (`accessibilityLabel(sources:)`)
     }
-}
 
-/// The pages a run made or changed, as neutral `Tag`s by name (DR-44, DR-54): a click opens the page; a page gone since
-/// shows its id and opens nothing.
-private struct ConsolidatedPageTags: View {
-    let pages: [SleepConsolidated.Page]
-    var onSelectEntity: ((String) -> Void)?
-    @Environment(Store.self) private var store: Store?
-
-    var body: some View {
-        let names = store?.entityNames ?? .empty
-        FlowLayout(spacing: 6) {
-            ForEach(pages) { page in
-                let label = RunItemGroups.pageLabel(page, names: names)
-                if page.gone {
-                    Tag(text: label).opacity(0.6).help(Copy.RunCard.goneHelp)
-                } else {
-                    Button { onSelectEntity?(page.id) } label: { Tag(text: label) }
-                        .buttonStyle(.cicadaPlain)
-                        .help(page.id)
-                        .accessibilityLabel(Copy.RunCard.openPage(label))
-                }
-            }
-        }
-    }
-}
-
-/// One question the run raised or settled; a click opens it in the Inbox.
-private struct ConsolidatedQuestionRow: View {
-    let question: SleepConsolidated.Question
-    @Environment(AppRouter.self) private var router: AppRouter?
-    @State private var hovering = false
-
-    var body: some View {
-        let label = (question.title ?? "").isEmpty ? question.id : (question.title ?? question.id)
-        Button { router?.routeToInboxItem(question.id) } label: {
-            HStack(spacing: CicadaTheme.spacingSM) {
-                Text(label)
-                    .font(CicadaTheme.bodyFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, CicadaTheme.scaled(8))
-            .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
-            .rowHoverFill(hovering: hovering)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.cicadaPlain)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(Copy.RunCard.openQuestion(label))
+    /// One place: the mark (or a stand-in) on a quiet tile, knocked out of the card by 2 pt so overlaps stay legible.
+    private func tile<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .frame(width: Self.mark, height: Self.mark)
+            .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(CicadaTheme.bgBadge))
+            .padding(Self.knock)
+            .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall + Self.knock).fill(CicadaTheme.bgFocus))
     }
 }

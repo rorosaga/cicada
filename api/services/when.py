@@ -201,5 +201,5 @@ def split_phrase(text: str) -> tuple[str | None, str]:
         raise TwoDates(text)
     m = found[0]
     rest = (text[: m.start()] + " " + text[m.end():])
-    rest = re.sub(r"\s+([,.;:!?])", r"\1", re.sub(r"\s+", " ", rest)).strip(" ,;:-–—")
+    rest = re.sub(r"\s+([,.;:!?])", r"\1", re.sub(r"\s+", " ", rest)).strip(" ,;:-–\u2014")
     return m.group(0).strip(), rest

@@ -223,6 +223,79 @@ def test_coreml_is_imported_without_its_converter_frameworks():
     assert sys.modules.get("torch", sentinel) is before, "torch is never left hidden or half-imported"
 
 
+_SLOW_CT = "import time\ntime.sleep(0.4)\nclass models:\n    CompiledMLModel = object\n"
+
+
+def test_a_call_that_arrives_while_coremltools_is_imported_waits_for_all_of_it(tmp_path, monkeypatch):
+    """2026-12-11: the first recall after a start, beside another first use, was handed the half-imported module. Its
+    model load failed and the recall went out with no meaning leg."""
+    import sys
+    import threading
+
+    (tmp_path / "coremltools.py").write_text(_SLOW_CT)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.delitem(sys.modules, "coremltools", raising=False)
+    got, failed = [], []
+
+    def use(after):
+        time.sleep(after)
+        try:
+            got.append(coreml_embedder.import_coremltools().models.CompiledMLModel)
+        except AttributeError as exc:
+            failed.append(exc)
+
+    threads = [threading.Thread(target=use, args=(after,)) for after in (0, 0.05, 0.1, 0.2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    sys.modules.pop("coremltools", None)
+    assert not failed and len(got) == 4
+
+
+def test_a_torch_model_first_used_during_that_import_waits_too(tmp_path, monkeypatch):
+    """`torch` is hidden while coremltools is imported: a sentence-transformers model loaded then failed to import."""
+    import sys
+    import threading
+
+    (tmp_path / "coremltools.py").write_text(_SLOW_CT)
+    (tmp_path / "torch.py").write_text("")
+    (tmp_path / "sentence_transformers.py").write_text("import torch\nSentenceTransformer = object\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    fakes = ("coremltools", "torch", "sentence_transformers")
+    for name in fakes:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    core = threading.Thread(target=coreml_embedder.import_coremltools)
+    core.start()
+    time.sleep(0.1)
+    try:
+        assert providers._default_sentence_transformer_factory()() is not None
+    finally:
+        core.join()
+        for name in fakes:
+            sys.modules.pop(name, None)
+
+
+def test_a_search_that_loses_its_meaning_leg_says_so_once_a_minute_and_never_the_query(tmp_path, monkeypatch):
+    from loguru import logger
+
+    from api.services import embedding_health, mcp_tools, vector_index
+
+    def broken(self, query, **_kw):
+        raise coreml_embedder.EmbedderUnavailable(f"could not embed {query}")
+    monkeypatch.setattr(vector_index.SqliteVecIndexer, "search_entities", broken)
+    monkeypatch.setattr(embedding_health, "_LEG_LOST", {})
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="WARNING", format="{message}")
+    try:
+        for _ in range(3):
+            assert mcp_tools._vector_search_entities(tmp_path, "alpha-project words", 3) == []
+    finally:
+        logger.remove(sink)
+    assert [line.strip() for line in lines] \
+        == ["search without its meaning leg (entities): EmbedderUnavailable; answering on words"]
+
+
 # --------------------------------------------------------------------------- the runtime
 
 def test_documents_pack_like_singles_and_widths_are_renormalised(mac15):

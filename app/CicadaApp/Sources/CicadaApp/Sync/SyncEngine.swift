@@ -107,6 +107,9 @@ final class SyncEngine {
         case "sleep":
             guard let payload = try? JSONDecoder().decode(SleepEventPayload.self, from: data) else { return }
             store.applySleepEvent(payload)
+        case "devices":
+            // `{"changed": true}` — a machine's link changed; the Sleep page asks `/devices/status` again at once.
+            store.applyDevicesEvent()
         case "ping":
             // The heartbeat is also the retry clock for a refresh that failed while the vector stood still (P2-7).
             await store.retryPending()

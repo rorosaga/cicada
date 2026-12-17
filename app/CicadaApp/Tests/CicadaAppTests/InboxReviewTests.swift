@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The quick review (owner 2026-10-19): one kind at a time, one card at a time, the same answers in the same place,
 /// keyboard-first, a progress count, and undo. The queue, the answers, the keys, undo and progress are pure; the

@@ -1,6 +1,8 @@
 """Stage 1: Entity & Relationship Extraction via litellm."""
 
 import asyncio
+import calendar
+import contextlib
 import hashlib
 import re
 import sys
@@ -8,13 +10,29 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
-import litellm
 from loguru import logger
 from tqdm import tqdm
 
+
+def _litellm():
+    """litellm, imported when a model is first called, never at import time."""
+    from api.services import price_supplement
+
+    return price_supplement.load_litellm()
+
+
+def __getattr__(name: str):
+    if name == "litellm":
+        mod = _litellm()
+        globals()["litellm"] = mod
+        return mod
+    if name == "_EXTRACT_RETRYABLE":
+        return _extract_retryable()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 from api.config import Settings
-from api.services import (act_object, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
-                          episode_revision, evidence, fact_policy, participation, phone_numbers, project_birth, promotion, section_provenance,
+from api.services import (act_object, agent_labels, coined_names, meeting_speakers, note_conversation, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
+                          episode_revision, evidence, fact_policy, grouped_save_read, participation, phone_numbers, project_birth, promotion, saved_reading, section_provenance,
                           sensitive_flags, source_dates)
 from api.services.json_parse import parse_json_object
 
@@ -56,6 +74,7 @@ Output valid JSON with this exact structure:
       "target": "Entity Name B",
       "label": "specific relationship verb phrase",
       "evidence_quote": "the exact words from the transcript this relationship rests on (verbatim, at most 240 characters)",
+      "fact_class": "evergreen|durable|active|volatile   (always; see FACT CLASS below)",
       "starts": "YYYY-MM-DD   (optional; see STARTS below)",
       "ends": "YYYY-MM-DD   (optional; see ENDS below)",
       "at": "Organisation Name   (optional; reports to / managed by / manages only; see AT below)"
@@ -66,23 +85,24 @@ Output valid JSON with this exact structure:
       "entity": "Entity Name",
       "attribute": "what is measured, in a few plain words",
       "value": "the value as stated",
-      "evidence_quote": "the exact words from the transcript that state the value (verbatim, at most 240 characters)"
+      "evidence_quote": "the exact words from the transcript that state the value (verbatim, at most 240 characters)",
+      "fact_class": "evergreen|durable|active|volatile   (always; see FACT CLASS below)"
     }
   ]
 }
 
 The entity body is rendered as ordered markdown sections: ## Summary, ## Key Facts,
 ## History, ## Links, ## Open Questions. The fields above map directly onto those
-sections. ## Related is generated from `relationships` — do NOT emit a related field.
+sections. ## Related is generated from `relationships`; do NOT emit a related field.
 
 WHAT A PAGE IS FOR: each entity becomes a wiki article about the thing AS IT FIGURES IN THE USER'S
-LIFE — what it is, what it is to them (they built it, use it, work with them, are deciding about it,
+LIFE: what it is, what it is to them (they built it, use it, work with them, are deciding about it,
 visited it), where it stands, and the facts worth remembering, once each. The article is written from
 what you extract here, so its length follows yours: a thing the user worked through at length deserves
 every fact the conversation established, a passing mention one or two. Every line must earn its place:
 if the user would never ask about it months later, leave it out.
 
-SUMMARY (## Summary) — one paragraph, at most 600 characters:
+SUMMARY (## Summary): one paragraph, at most 600 characters:
 - What it is, then what it is to the user and where it stands in this conversation.
 - skill: 1 sentence, written as an instruction. person, tool, concept, location, directory: 1-2
   sentences. project, company: 2-3 sentences.
@@ -90,15 +110,15 @@ SUMMARY (## Summary) — one paragraph, at most 600 characters:
 - A sentence about something other than the entity names it ("is applying to [[<event>]]; its form
   was filled in on …"), never "the form", "the event" or "it" left for the sentence before to explain.
 
-KEY FACTS (## Key Facts) — facts about the thing worth remembering:
+KEY FACTS (## Key Facts): facts about the thing worth remembering:
 - First the user's relation to it: what they built, chose, use it for, decided, plan, think of it.
 - Then durable facts about the thing that this conversation established: roles, components the
   user relies on, dates-as-facts, identifiers, quantities, prices, versions the user chose,
   locations, affiliations, contact handles.
 - Every fact stands alone: it is read without the facts around it, on a page that may hold thousands.
-  Name what it is about — "the [[<event>]] application form", never "the application form",
-  "the event", "the trip" or "it" when the thing has a name — on whichever entity it sits, the user's
-  own included.
+  Name what it is about, "the [[<event>]] application form", never "the application form",
+  "the event", "the trip" or "it" when the thing has a name (on whichever entity it sits, the user's
+  own included).
 - Write each fact about the thing, not about the conversation: never "the assistant suggested /
   said / recommended / explained …", "was described as …", "was mentioned / discussed in a
   conversation", "the user asked about …".
@@ -115,19 +135,19 @@ KEY FACTS (## Key Facts) — facts about the thing worth remembering:
   never taking part: write what the text says ("<user> coached <person> for <event>", "<user>'s application essay
   was about <event>"), or "mentioned". An assistant's summary or memory note compresses: read it for what it states,
   never for what its shorthand could imply.
-- An act the assistant did itself in the user's tools — filled in a form, drafted, booked, uploaded,
-  sent — is the assistant's: write it with the assistant's name as the note before the conversation
+- An act the assistant did itself in the user's tools (filled in a form, drafted, booked, uploaded,
+  sent) is the assistant's: write it with the assistant's name as the note before the conversation
   gives it ("[[<agent>]] filled in the [[<event>]] application form on <date>"), never as the
   user's, and never as "the assistant". A step it left to the user (submit, send, pay, confirm) is not
   done: say so on the thing it belongs to ("the request to join had not been sent as of <date>"), add
   an open question there ("Has <user> sent the [[<event>]] request to join?"), and give that
   thing a status value (VALUES).
-- Leave out implementation trivia of a single debugging or how-to session — an artifact or file
-  name, an action or package version, an error message, a command, a line of code — unless the user
+- Leave out implementation trivia of a single debugging or how-to session (an artifact or file
+  name, an action or package version, an error message, a command, a line of code) unless the user
   said it matters beyond that session.
 - One fact per bullet, said once: never restate the summary, and never two bullets that say the
   same thing in different words.
-- No fixed number: as many facts as the conversation establishes about the thing — the decisions and
+- No fixed number: as many facts as the conversation establishes about the thing: the decisions and
   their reasons, what was tried and how it went, the parts, people and numbers involved. A minor thing
   may have one or none. Never pad.
 
@@ -148,35 +168,54 @@ OPEN QUESTIONS (## Open Questions):
 - Capture unresolved points the user or system still needs to settle about this entity
   (an unconfirmed identity, an undecided choice, a missing date). Leave empty if none.
 
-DECAY CLASS (optional, per entity) — how fast this belief should fade if it stops
-being mentioned:
-- volatile: a fact you expect to change within weeks (a current role, a status, a
-  current focus, an in-flight decision).
-- durable: a stable preference, a skill, or a long-lived concept that rarely moves.
-- active: everything else — the default. Omit the field when unsure.
+DECAY CLASS (optional, per entity): how fast THIS PAGE should fade if the person stops mentioning the
+entity. The class belongs to the entity, never to a fact about it: a fact in motion (a new role, a move, a
+promotion, a status, a price) is written as a fact or a value on the page and is closed when it changes; it
+never makes the person, company, place or tool itself volatile.
+- volatile: the entity is itself short-lived and stops mattering once it is over (an event, a trip, a race,
+  an application, an errand, a decision still being made, something the person is trying for a week). Never a
+  person, a company or a project, and never because a fact about it is changing: a parent who is changing
+  jobs, a client in a busy quarter, a neighbour who is about to move are not volatile.
+- durable: a stable preference, a skill, a language, a city, or a long-lived concept that rarely moves.
+- active: everything else: the default, and the right class for the people in the person's life, the
+  companies they work for or with, the projects they are working on and the tools they use. Omit the field
+  when unsure.
 - NEVER EVERGREEN a belief here: "evergreen" is reserved for ingested artifacts
-  (bookmarks, saved media) and the user — an extraction may only propose
+  (bookmarks, saved media) and the user; an extraction may only propose
   durable|active|volatile.
 
-WEBSITE (optional, company, tool or project ONLY) — the entity's own official site:
+FACT CLASS (every relationship and every value, in whatever language the conversation is in): how long
+THIS fact stays true, judged by what it means, never by a word in it. It is separate from the entity's class above:
+- evergreen: true for life once true (who someone's parent or sibling is, where they were born or grew up, their
+  legal name, an allergy), and a finished milestone of their life story, the kind a biography or CV keeps, because
+  what happened stays true (a school or degree they completed, something they founded, a job or internship they held,
+  a prize they won, a city they lived in, a background they have). Use it only when you are sure; the person can undo
+  it.
+- durable: long-lived but can change (a current role, home or course of study, a friendship, a lasting skill or
+  taste).
+- active: the default. Answer it when unsure.
+- volatile: a one-off or in-flight thing (a question asked, a plan, a balance, a debt, a price, today's task, and a
+  finished everyday act: a message sent, a bug found, a file exported, a call or meeting held).
+
+WEBSITE (optional, company, tool or project ONLY): the entity's own official site:
 - Emit it ONLY when the transcript states it, or you are certain it is that entity's own site.
 - An origin URL only ("https://example.com"): never a profile, an article, a repository host or a social page.
 - Omit it when unsure. A guess is worse than nothing: it is checked against the site itself and removed when wrong.
 
-APPLICATION (optional, per entity) — only on a SPECIFIC event, program, hackathon, fellowship, course or job
-opening the user acted on in this conversation: applied to it, registered or signed up for it, filled in its form —
+APPLICATION (optional, per entity): only on a SPECIFIC event, program, hackathon, fellowship, course or job
+opening the user acted on in this conversation: applied to it, registered or signed up for it, filled in its form,
 or the assistant did one of those for them in their tools ("by": "assistant").
-- status: where it stands at the end of the conversation — drafted, filled (form filled in, not sent), sent,
+- status: where it stands at the end of the conversation, drafted, filled (form filled in, not sent), sent,
   registered, accepted, rejected, attended.
 - The entity is the event or program itself (its own name), never the user, and never the place it is held or who
   runs it: "I signed up for a <workshop> at the <venue>" is "<user> signed up for <workshop>" and "<workshop> held at
-  <venue>" — never "<user> signed up for <venue>". Its facts — the form, the dates, the
-  status, what is left to do — go on it, not on the user's own entity; the user keeps only the relationship
+  <venue>", never "<user> signed up for <venue>". Its facts (the form, the dates, the
+  status, what is left to do) go on it, not on the user's own entity; the user keeps only the relationship
   ("<user> applied to <event>").
 - Never for a bookmark, a link saved for later, a thing only mentioned or considered, or an assistant only
   explaining how to apply. Omit the field otherwise.
 
-READING STATUS (optional, per entity) — only on a SPECIFIC book, named by its title, when the USER'S OWN line, read in
+READING STATUS (optional, per entity): only on a SPECIFIC book, named by its title, when the USER'S OWN line, read in
 the context of the conversation, says where THEY stand with it now:
 - status: reading (they started it or are in it), finished (they read it to the end), want (they mean to read it),
   not_started (they have it and say they have not begun).
@@ -188,7 +227,7 @@ the context of the conversation, says where THEY stand with it now:
   the film or series of the name, a book they are writing, and anything only the assistant said. This field is the
   only place for it: no value for it in values[]. Unsure? Omit it.
 
-ASK PERSON (optional, per entity) — a question goes to the person's inbox and costs their attention, so it has to earn
+ASK PERSON (optional, per entity): a question goes to the person's inbox and costs their attention, so it has to earn
 it. Set ask_person only when both of these hold, and write the stake itself in one short clause, in plain words ("the
 lease depends on him"), never that you do not know who this is:
 - Only they can answer: the conversation leaves open who or what this is to them, who holds it or where it stands, and no
@@ -205,8 +244,8 @@ TIME (every conversation is written up as of its own date):
 - A note before the conversation gives the date it took place and today's date. Write what it says as of the
   conversation's date, never as of today.
 - When the note says the conversation is older than 90 days, every statement that can change (a role, a status,
-  a plan, a current focus, an intention) names its month and year — "In February 2025, the user was considering …"
-  — and is never presented as current.
+  a plan, a current focus, an intention) names its month and year ("In February 2025, the user was considering …")
+  and is never presented as current.
 - Plans, intentions and states of mind ("considering", "planning", "interested in", "wants", "hopes") always name
   the month and year they were stated, whatever the conversation's age.
 - Never write words that only make sense relative to when the page is read: "currently", "now", "recently",
@@ -218,17 +257,45 @@ TIME (every conversation is written up as of its own date):
   of the conversation, and one never replaces the other.
 - history_entries: the date the event happened when it is stated, otherwise the conversation's date.
 
-VALUES (values[]) — a value of something about an entity that a later conversation can replace with a new one:
+VALUES (values[]): a value of something about an entity that a later conversation can replace with a new one:
 a count ("korean restaurants tried": "4"), a time, score or personal best ("charity 5k personal best": "25:50"),
-a price or amount, a size, a version or plan in use, a current status — an application, booking, order or
+a price or amount, a size, a version or plan in use, a current status, an application, booking, order or
 message the conversation leaves part-done included ("application status": "form filled in, not sent"), so a
 later conversation's "sent" or "accepted" replaces it. One entry per value the conversation
 states as true at the time; when it states two for the same thing, the later one.
-- attribute: the thing measured, in plain lowercase words, without the entity's name and without the value — the
+- attribute: the thing measured, in plain lowercase words, without the entity's name and without the value: the
   words someone would use for it again next time ("personal best 5k time", not "new record set last spring").
 - value: as stated, with its unit ("25:50", "4", "$1,200 a month"). Never a guess, never a list (several things
   held at once are relationships), never the date something happened (that is history).
 - evidence_quote: as for relationships below. The value stays in key_facts too.
+- A value about a thing (a race, a project, an application) goes on that thing's entity, even when the conversation
+  says "my goal" or "my plan"; the attribute names only what is measured ("goal time", not "half marathon goal time").
+  A value about the person themselves (their weight, their salary) goes on the person.
+- A CHANGED VALUE IS THE NEW VALUE. "I lowered my goal to 1:45", "we're at 120 users now", "it moved to the 12th":
+  one values[] entry with the new value, never only a relationship like "lowered" or "changed".
+- PLANS AND DECISIONS ARE VALUES TOO (G148, 2026-11-23). What the user decided or plans for something they are doing
+  (which option, how long, how much, whether) is a value on that thing, so a later change replaces it: "taper
+  length": "ten days", "carb loading": "planned", "approach": "Python rewrite in TypeScript". A suggestion the user
+  declined is not their value; the decision they took instead is.
+- A SCHEDULED DATE IS A VALUE: when something is set for a day ahead ("my review is in two weeks", "the move is on the
+  12th"), write it as "<what> date": "YYYY-MM-DD", resolved from the conversation's date as TIME says, on the thing
+  scheduled. When the day is unclear, write the month and year ("2026-12"), never a guess.
+- A DATE THE USER MUST ACT BY IN THEIR OWN AFFAIRS IS A VALUE ON THE USER (2026-12-11): a permit, a lease, a filing, an
+  enrolment, a renewal. One value for each date the conversation gives, the day something opens, its deadline and the
+  day it ends ("<thing> window opens", "<thing> deadline", "<thing> ends": "YYYY-MM-DD"), on the user and never on the
+  office, landlord, lawyer or firm involved. It counts whoever read the date out of a document. A date of a project or
+  task of theirs stays on that project.
+- STANDING FACTS ARE VALUES TOO (2026-11-23). What a person is or has that holds until it changes, and a later
+  conversation could confirm or replace, is a value on whoever it is about, though it links to no other entity: a diet,
+  an allergy, a first language, a condition they manage, a rule they live by, a job title ("job title": "<title> at
+  <employer>"), what a project or thing does ("what it does"), what someone is going to do (a leave, a degree, a visit).
+  The attribute names the kind ("diet": "pescatarian"); a kind a person can hold several of gets one attribute each,
+  naming the item ("shellfish allergy": "allergic"), so one never replaces another. It rests on the user's own line (or a
+  speaker's own line, that speaker's), about themselves or about someone else ("my brother is starting a
+  pottery course" is a value on him): never an assistant's guess. A mood or a
+  passing remark is no value; a finding of a study or test ("participants who failed": "3 of 10") is. Before you answer,
+  read each entity's key_facts once more: one that states such a fact, a plan or a finding and has no values[] entry yet
+  gets one.
 
 EXTRACTION GUIDELINES:
 - The agent's own runtime (its working directory, platform, shell, git status, the date of the session)
@@ -236,12 +303,15 @@ EXTRACTION GUIDELINES:
 - Extract entities that are meaningful to the user's life, work, or goals. Skip trivial mentions.
 - An entity's name is a name: what the thing is called, something a person could say again in another conversation. What
   someone does, knows or is good at, said as a phrase ("maintains <x> checklists for <y>"), is a key_fact on whoever does
-  it or on the thing it is for, never an entity of its own. Write a name as it was said, with nothing added to it.
+  it or on the thing it is for, never an entity of its own. Write a name as it was said, with nothing added to it. The one
+  exception: two different people of one conversation who share a name are each written "<name> (what tells them apart)",
+  in the conversation's own words ("<name> (cousin)", "<name> (finance lead)"), never with it in front of the name or after it, and the
+  same way every time they are named.
 - A detail of the assistant's answer is not an entity: a function or variable in a code example, a
   command, a library, tool or place the assistant only suggested or listed. Extract it only when the
-  user engaged with it — used it, asked about it by name, chose it, built it, went there.
+  user engaged with it: used it, asked about it by name, chose it, built it, went there.
 - ATTACHMENTS ARE NOT THE USER'S WORDS. A turn written `attachment [<file name>]:` (its lines quoted
-  with "> ") is the text of a document the user shared — a CV, contract, paper, article. Never
+  with "> ") is the text of a document the user shared (a CV, contract, paper, article). Never
   attribute a document's contents to the user (no "user works at / lives in / is ..." taken from a
   CV or contract), and do not create a page for a person or company that appears only inside a
   document unless the conversation itself discusses them.
@@ -255,53 +325,63 @@ EXTRACTION GUIDELINES:
   reference that only makes sense inside this conversation ("the database", "this project", "my app",
   "the new format"), and never the name of a part, product, dataset, file format or version of the
   entity, nor of the larger thing it belongs to, its maker or an alternative to it ("<product>" is
-  not an alias of "<product> Desktop") — that is a different thing. Leave empty if there is only one name.
+  not an alias of "<product> Desktop"). That is a different thing. Leave empty if there is only one name.
 - Use wikilinks `[[Entity Name]]` inside summary and key_facts to reference other entities.
-  Do NOT fabricate links bullets — those come only from real URLs in the source.
+  Do NOT fabricate links bullets: those come only from real URLs in the source.
 - Entity types must be exactly one of: person, project, company, concept, tool, skill, location, directory.
 - A language's built-in or a single function or method (len(), asyncio.gather) is no entity: at most a key_fact on its language or library.
 - DUE-DATES ARE NOT ENTITIES. Do NOT create a standalone entity for a deadline or a bare date.
   When something is due by a date, attach it as a relationship whose source is the thing that is
   due (the project/task), label is "due", and target is the date literal (e.g. "2026-06-30"). You
   may also note the date as a key_fact on that entity. Never emit a `deadline`-typed entity.
-- DIRECTORY vs LOCATION. Classify a filesystem PATH — anything that looks like `/Users/...`, a
-  `~/...` home-relative path, a repo/folder path, or a drive path — as type `directory`. Classify a
+- DIRECTORY vs LOCATION. Classify a filesystem PATH (anything that looks like `/Users/...`, a
+  `~/...` home-relative path, a repo/folder path, or a drive path) as type `directory`. Classify a
   physical, real-world place (a city, an office, a campus, a venue) as type `location`. When in doubt
   and the string is a slash/tilde path, prefer `directory`.
-- Relationships are critical — capture every meaningful connection between entities with a specific
+- Relationships are critical: capture every meaningful connection between entities with a specific
   verb phrase in the active voice, source first (e.g. "works at", "built with", "supervised by", "depends on",
   "evaluated against", "dropped", "due"). Use short verb phrases, not full sentences or generic "related to".
-- "works at" says the place is CURRENT. A job or role that ended is labelled by its ending — "left",
-  "previously worked at" — never "works at". Two places at once (a job and a lab, a day job and a side
+  What the user's own line says they did with a named thing (read, saw, visited, bought, took), said in passing in a
+  conversation about something else, is one too, from the user to that thing; never only a key_fact.
+- WHO SOMEONE IS TO THE USER ("my partner X", "my cousin X") is a relationship of its own ("partner of", "cousin of"),
+  whatever the conversation is about; an act they share ("travels with") is never a substitute.
+- A ROLE IN A LABEL BELONGS TO THE SOURCE. "<source> <label> <target>" must read as a true sentence, so a label that
+  names a role ("aunt of", "mentor of", "client of", "manager of") says what the source IS to the target, in any
+  language. "My aunt X" is source X, label "aunt of", target the user; "I am X's manager" is source the user, label
+  "manager of", target X. Never put the user first just because the words are the user's ("my aunt").
+- "works at" says the place is CURRENT. A job or role that ended is labelled by its ending ("left",
+  "previously worked at"), never "works at". Two places at once (a job and a lab, a day job and a side
   project) are two "works at" relationships; one never replaces the other.
 - The same holds for where someone lives, studies and who they report to: "lives in", "studies at" and
   "reports to" say it is CURRENT; one that ended is "previously lived in", "studied at", "graduated from",
-  "previously reported to". A job, home or school someone had before — a public figure's earlier employers
-  included, whether the conversation says it or you know it — is never written in the present tense.
+  "previously reported to". A job, home or school someone had before (a public figure's earlier employers
+  included, whether the conversation says it or you know it) is never written in the present tense.
   A job that began ("joined", "started at", "was hired by") is "works at", a home someone moved to "lives in",
   each with STARTS when the day is said; joining a club, a team, a course or a university is never "works at".
 - A SWITCH IS SAID ABOUT WHAT SWITCHED. When the user's words say they dropped, stopped using, moved off,
-  moved from or switched away from something — "moved from A to B", "replaced A with B" included — FOR A PROJECT (the project is named in that turn, or is plainly what that turn is
+  moved from or switched away from something ("moved from A to B", "replaced A with B" included) FOR A PROJECT (the project is named in that turn, or is plainly what that turn is
   about), the source is the PROJECT: "<project> dropped <old thing>", and what takes its place is "<project> uses
   <new thing>". Never write a project's switch only on the user ("<user> dropped <old thing>"), and never label it
-  "replaces" or "replaced by" — those say which thing took whose place, and read backwards.
-- ENDS (optional): the day a relationship stops or stopped being true, when the conversation states that day —
+  "replaces" or "replaced by": those say which thing took whose place, and read backwards.
+- ENDS (optional): the day a relationship stops or stopped being true, when the conversation states that day:
   a last day at a job, a contract's end, the day something was dropped. Always an absolute YYYY-MM-DD resolved
   from the conversation's date as TIME says: said on 2026-03-04, "my last day is a week from today" is
   2026-03-11; "yesterday was my last day" is 2026-03-03. On an ending ("left", "dropped") it is the day it ended;
   on any other relationship ("works at" with a last day ahead) it is the day it will stop. Omit it when no day is
-  stated, or when the day is unclear — never a relative phrase, never a guess.
-- STARTS (optional): the day a relationship began, when the conversation states that day — a first day at a
+  stated, or when the day is unclear; never a relative phrase, never a guess.
+- STARTS (optional): the day a relationship began, when the conversation states that day: a first day at a
   job, the day someone joined or moved. An absolute YYYY-MM-DD resolved from the conversation's date as TIME
   says: said on 2026-05-20, "as of yesterday, joined" is 2026-05-19. Omit it when no day is stated or it is
-  unclear, and on an ending or a past tense ("left", "worked at") — never a relative phrase, never a guess.
+  unclear, and on an ending or a past state ("left", "worked at"); never a relative phrase, never a guess.
+  A one-off act (passed, ran, finished, bought, met, submitted) STARTS on the day it happened (G148,
+  2026-11-23): said on 2026-10-10, "I passed the exam yesterday" is 2026-10-09.
 - AT (optional, only on "reports to", "managed by" and "manages"): the organisation that working relationship
   belongs to, when the conversation says it (the user's manager at the company they work at: "at" is that
   company).
   Omit it when the conversation does not say where. Write the user's own working relationships from the user's
   side, the user as the source: "<user> reports to <manager>", never "<manager> manages <user>".
 - EVIDENCE QUOTE (required on every relationship): copy the shortest passage of the transcript,
-  VERBATIM and at most 240 characters, that states this relationship — the sentence the user or
+  VERBATIM and at most 240 characters, that states this relationship: the sentence the user or
   assistant actually wrote, not your paraphrase. If the relationship is your own inference across
   several passages and no single passage states it, omit evidence_quote entirely. Never invent one:
   a quote that is not in the transcript is discarded and the relationship is recorded as inference."""
@@ -319,15 +399,17 @@ def owner_block(name: str | None) -> str:
         "\n\nTHE OWNER OF THIS MEMORY:\n"
         f'- "the user" in these instructions is the person this memory belongs to: "{name}". In the transcript\n'
         "  they write the user turns and speak of themselves in the first person, in any language.\n"
-        f"- In everything you write — entity names, relationship sources and targets, summaries, key_facts,\n"
-        f'  history entries, open questions — call them "{name}". When you mean them, never write\n'
+        f"- In everything you write (entity names, relationship sources and targets, summaries, key_facts,\n"
+        f'  history entries, open questions) call them "{name}". When you mean them, never write\n'
         f'  {self_reference_list()}; write "{name}" in a conversation in any language.\n'
         f'- Their own facts go on one entity named exactly "{name}" (type person); never a second entity for them.\n'
+        "- The tool running you may be signed in under another person's account. That person is not in this\n"
+        f'  transcript: never write their name, and never use any name for the user but "{name}".\n'
         "- A real company, product, tool or concept that happens to be called one of those words keeps its own\n"
         "  name and type.\n"
         f"- A person the conversation names only by their relation to {name} (a partner, a parent, a friend, a\n"
-        '  teacher) and never by a name: name the entity by the relation followed by "(unnamed)" — "Partner (unnamed)",\n'
-        f'  "Father (unnamed)", "Former roommate (unnamed)" — never "{name}\'s partner". When the conversation gives\n'
+        '  teacher) and never by a name: name the entity by the relation followed by "(unnamed)" ("Partner (unnamed)",\n'
+        f'  "Father (unnamed)", "Former roommate (unnamed)"), never "{name}\'s partner". When the conversation gives\n'
         "  their name, use the name and keep the relation as a key fact."
     )
 
@@ -367,12 +449,14 @@ EXTRACTION_EXTRA_BODY = {"reasoning": {"enabled": False}}
 # attempt — deliberately NOT ``EngineThrottled`` (the breaker handles it; a
 # retry would just spawn again), ``EngineUnavailable``, ``EngineExhausted`` or
 # ``EngineModelNotFound``, all of which need a human rather than a retry.
-_EXTRACT_RETRYABLE = (
-    litellm.exceptions.RateLimitError,
-    litellm.exceptions.Timeout,
-    ValueError,
-    *engine_errors.RETRYABLE,
-)
+def _extract_retryable() -> tuple:
+    lt = _litellm()
+    return (
+        lt.exceptions.RateLimitError,
+        lt.exceptions.Timeout,
+        ValueError,
+        *engine_errors.RETRYABLE,
+    )
 
 
 # Historical name: the parser now lives in ``json_parse`` (six other call
@@ -386,12 +470,13 @@ def sanitize_decay_class(entity: dict) -> None:
 
     The extractor may PROPOSE ``durable|active|volatile``. Anything else — junk,
     a missing key, or ``evergreen`` (reserved for the ingest writers and the
-    user) — is removed so the downstream writer falls back to its own default.
+    user) — is removed so the downstream writer falls back to its own default;
+    so is ``volatile`` on a person, a company or a project (``decay_policy.ENDURING_TYPES``).
     Mutates in place; never raises.
     """
     if "decay_class" not in entity:
         return
-    cls = decay_policy.agent_class(entity.pop("decay_class"))
+    cls = decay_policy.agent_class(entity.pop("decay_class"), entity.get("type"))
     if cls is not None:
         entity["decay_class"] = cls.value
 
@@ -431,6 +516,8 @@ def _chunk_spans(content: str) -> list[tuple[int, int]]:
             if newline_pos > start:
                 end = newline_pos + 1
         spans.append((start, end))
+        if end >= len(content):
+            break   # this chunk reached the end: a further one would hold only its own tail again
         start = end - CHUNK_OVERLAP
     return spans
 
@@ -444,7 +531,7 @@ def _chunk_content(content: str) -> list[str]:
 #: the chunk, never the frontmatter). Chunk offsets are unaffected: evidence spans
 #: are computed against the episode body, not against this message.
 MEMORY_SOURCE_NOTE = (
-    "[Source: claude_memory — the assistant's own older summary about the user; "
+    "[Source: claude_memory: the assistant's own older summary about the user; "
     "dated, possibly outdated, lower trust.]\n\n"
 )
 #: Episode sources that get :data:`MEMORY_SOURCE_NOTE`: a chat export's memory entry and (ruling 43) an agent's own
@@ -490,6 +577,10 @@ def _agent_name(episode: dict) -> str | None:
     ``None`` for a message conversation (its correspondent says who), a relayed one (``evidence_kind``: stored as
     relayed, its own rail) and anything else. An agent's saved note (ruling 50) is the harness or app that saved it,
     named by its own record, so a claim resting on it is that agent's (``external:<harness>``)."""
+    if episode.get("source") == "memory_import":
+        # Owner 2026-12-01: a memory another app gave when prompted is that app's contribution, never the person's
+        # words; no model is named, since none can be known (`memory_import`).
+        return str(episode.get("memory_provider") or "").strip().lower() or None
     if isinstance(episode.get("correspondent"), dict) or episode.get("evidence_kind"):
         return None
     from api.services.episode_title import assistant_of
@@ -514,6 +605,27 @@ def agent_save_note(episode: dict) -> str | None:
             "Keep what it records about the person as the agent's statement.]\n\n")
 
 
+def memory_import_note(episode: dict) -> str | None:
+    """The note for a memory another AI app gave when the person prompted it (`memory_import`): all of it is that
+    app's account, a summary dated when it was given, and its ``[inferred]`` lines are the app's guesses. ``None`` for
+    every other episode."""
+    if episode.get("source") != "memory_import":
+        return None
+    from api.services import memory_import
+
+    p = memory_import.provider(str(episode.get("memory_provider") or "")) or memory_import.PROVIDERS["other"]
+    who = p.name if p.id != "other" else "another AI app"
+    return (f"[Source: {who}'s own summary of what it remembers about the person, which the person asked it for and "
+            f"pasted in. All of it is {who}'s account, never the person's own words. A \"[stated]\" line reports what "
+            f"the person told {who}; an \"[inferred]\" line is {who}'s guess (confidence below 0.5); an "
+            "\"[unmarked]\" line is either. A date or a range in parentheses at the end of a line is when that fact was "
+            "learned or true, never today, and never a STARTS or ENDS: it does not say when anything began or ended. "
+            "When a line's own words say when something began or ended and only the month is given (\"from June 2025 "
+            "to August 2025\"), give STARTS and ENDS as YYYY-MM; a job, school or role that ended keeps its ending "
+            "label (\"previously worked at\", \"studied at\") with ENDS. "
+            "It may be outdated and is lower trust: a conversation's own statement wins.]\n\n")
+
+
 def agent_session_note(episode: dict) -> str | None:
     """The note for a harness-captured session: its ``assistant:`` lines are that agent, acting in the person's tools
     (its acts are its own, a step it left to the person is not done). ``None`` for every other episode."""
@@ -534,24 +646,68 @@ def agent_session_note(episode: dict) -> str | None:
 MEETING_NOTE_PREFIX = "[Source: a recorded meeting's transcript"
 
 
-def meeting_note(episode: dict) -> str | None:
+def meeting_note(episode: dict, named: list | None = None) -> str | None:
     """The note for a meeting transcript (``meeting_transcripts``): ``user:`` lines are the person's own (the recorder
     labelled them ``You``/``Me``), every ``speaker:<label>:`` line is someone else in the meeting, and ``assistant:``
-    lines are the recorder's own model-written summary, never the person's words. ``None`` for every other episode."""
+    lines are the recorder's own model-written summary, never the person's words. ``named`` (ROR-142) is what
+    ``meeting_speakers.identify`` kept for its placeholders. ``None`` for every other episode."""
     meeting = episode.get("meeting")
     if not isinstance(meeting, dict):
         return None
     from api.services import meeting_transcripts
 
     recorder = meeting_transcripts.RECORDERS.get(str(meeting.get("recorder") or ""), "")
-    by = f", written by {recorder} on the person's computer" if recorder else ", kept in the person's meeting folder"
+    hosted = meeting_transcripts.HOSTED_RECORDERS.get(str(meeting.get("recorder") or ""), "")
+    by = (f", recorded by {hosted} and read from the person's {hosted} account" if hosted else
+          f", written by {recorder} on the person's computer" if recorder else ", kept in the person's meeting folder")
     own = [str(x) for x in meeting.get("own_labels") or [] if str(x).strip()]
     own_line = (f' Lines starting "user:" are the person\'s own words (the recorder labelled them '
                 f'"{own[0]}").' if own else " None of its lines is marked as the person's own words.")
+    if meeting.get("own_notes"):
+        own_line += (' The "user:" turn headed "Your own notes in …" is notes the person typed in their own account: '
+                     "their words.")
     return (f'{MEETING_NOTE_PREFIX}{by}.{own_line} Each line starting "speaker:<label>:" is someone else in the '
             'meeting, labelled by the recorder: their words, never the person\'s, and "I" in such a line is that '
             'speaker. Lines starting "assistant:" are the recorder\'s own model-written summary, never the person\'s '
-            "words. What someone says about the person is that speaker's statement, not something the person said.]\n\n")
+            "words. What someone says about the person is that speaker's statement, not something the person said."
+            f"{_unnamed_speakers_line(episode, named or [])}]\n\n")
+
+
+def _unnamed_speakers_line(episode: dict, named: list) -> str:
+    """ROR-142: the labels the recorder gave people it could not name. Those ``meeting_speakers`` identified from the
+    transcript's own words are said with the line that names them; the rest are placeholders Stage 1 never makes a
+    page for, never takes for the person, and credits to someone only where the transcript's words say who speaks."""
+    from api.services import meeting_speakers
+
+    placeholders = meeting_speakers.unnamed(episode)
+    meeting = episode.get("meeting") if isinstance(episode.get("meeting"), dict) else {}
+    by_person = {str(k): str(v) for k, v in (meeting.get("named_by_person") or {}).items() if v}
+    from api.services import meeting_transcripts
+
+    line = "".join(f' Lines starting "{meeting_transcripts.marker(name)}:" are {name}\'s; the person named them.'
+                   for name in dict.fromkeys(by_person.values()))
+    if not placeholders:
+        return line
+    by_marker: dict[str, list] = {}
+    for n in named:
+        by_marker.setdefault(n.marker, []).append(n)
+    for marker, ns in by_marker.items():
+        who = "; ".join(f'{n.name} (the transcript says: "{n.quote}")' for n in ns)
+        line += (f' Lines starting "{marker}:" are {who}' + (", so tell those people apart by what the lines say."
+                                                            if len(ns) > 1 else ": credit them to that person."))
+    left = [(m, g) for m, g in placeholders if m not in by_marker or g]
+    if left:
+        markers = ", ".join(f'"{m}"' for m, _ in left)
+        line += (f" {markers} {'is a placeholder' if len(left) == 1 else 'are placeholders'} the recorder gave "
+                 "people it could not name, not a name: never create a page for such a label, never call anyone by "
+                 "it, and never take it for the person themselves. Credit such a line to someone only where the "
+                 "transcript's own words say who is speaking (another speaker addresses them by name, or they "
+                 "introduce themselves); otherwise say \"someone in the meeting\".")
+        group = [f'"{m}"' for m, g in left if g]
+        if group:
+            line += (f" {', '.join(group)} may be several different people, everything the call's audio carried: "
+                     "tell them apart by what the lines say, never by the label.")
+    return line
 
 
 def linear_note(episode: dict) -> str | None:
@@ -567,6 +723,40 @@ def linear_note(episode: dict) -> str | None:
             '"speaker:<label>:" are other people in the workspace: their words, never the person\'s.]\n\n')
 
 
+def clickup_note(episode: dict) -> str | None:
+    """2026-12-01: a ClickUp task thread (``origin: clickup-api``), read under the same rule as a Linear issue."""
+    if str(episode.get("origin") or "").strip().lower() != "clickup-api":
+        return None
+    return ('[Source: a ClickUp task and its comments, read from the person\'s workspace. Lines starting '
+            '"assistant:" were written under the person\'s own ClickUp account or by an AI agent; ClickUp does not '
+            'say which, so they are not marked as the person\'s own words: treat what they state as the account\'s '
+            'statement, and a plan or decision there as recorded, not as something the person said. Lines starting '
+            '"speaker:<label>:" are other people in the workspace: their words, never the person\'s.]\n\n')
+def google_drive_note(episode: dict) -> str | None:
+    """G155: a Google Doc (``origin: google-drive``). The text is one document; it is never a ``user:`` turn, because a
+    document has several editors and an agent also writes documents under the person's account."""
+    if str(episode.get("origin") or "").strip().lower() != "google-drive":
+        return None
+    return ('[Source: a Google Doc from the person\'s Drive (one they own or edited lately), exported as text. The text '
+            'is the document as it now stands, not something the person said in conversation: lines starting '
+            '"assistant:" were written under the person\'s account (the person, or an agent working for them: say '
+            'which only if the text does), and lines starting "speaker:<label>:" were last changed by someone else. '
+            'What the document says someone will do is that author\'s statement; treat a plan or decision there as '
+            'recorded in the document, not as something the person said.]\n\n')
+def gmail_note(episode: dict) -> str | None:
+    """G155: a Gmail thread (``origin: gmail-api``), only the messages worth keeping. ``user:`` lines are mail the
+    person sent; ``speaker:<label>:`` lines are other people writing in the thread, never the person; ``assistant:``
+    lines are mail an AI agent sent through the person's account."""
+    if str(episode.get("origin") or "").strip().lower() != "gmail-api":
+        return None
+    return ('[Source: an email thread from the person\'s Gmail, only the messages worth keeping (mail they sent, threads '
+            'they answered, and received mail that looked important); earlier quoted mail is cut. Lines starting '
+            '"user:" are mail the person sent. Lines starting "speaker:<label>:" are other people writing to them in '
+            'the same thread: their words, never the person\'s. Lines starting "assistant:" were sent from the '
+            'person\'s account by an AI agent. What a line says someone will do or agrees to is that sender\'s '
+            'statement; a plan in someone else\'s message is not something the person said.]\n\n')
+
+
 #: ROR-15 (owner 2026-11-05: a pinned note "normally has a reason and can have some influence for consolidation"): one
 #: line, told as a fact about the note. The model judges what it means; there is no score and no rule, and a pin alone
 #: makes no page and no claim.
@@ -578,6 +768,49 @@ def pinned_note(episode: dict) -> str | None:
     if episode.get("origin") == "apple-notes" and episode.get("pinned") is True:
         return PINNED_NOTE
     return None
+
+
+def _is_relay(episode: dict) -> bool:
+    """A chat an app's model relayed, every turn of it, with no export's words in it yet (rulings 32, 57)."""
+    relay = episode.get("relay")
+    return isinstance(relay, dict) and not relay.get("upgraded_at") and episode.get("capture_kind") == "transcript"
+
+
+def _relaying_app(episode: dict) -> str:
+    from api.services.episode_title import PRODUCT
+
+    harness = str(episode.get("harness") or "").strip().lower()
+    return PRODUCT.get(harness) or "the app's AI"
+
+
+def relay_note(episode: dict) -> str | None:
+    """Who speaks in a relayed chat (2026-12-11). Its whole episode is declared ``assistant`` (a model passed the words
+    on), so nothing told Stage 1 the person's lines from the app's, and its suggestions could read as their plans."""
+    if not _is_relay(episode):
+        return None
+    who = _relaying_app(episode)
+    return (f'[Source: a chat between the person and {who}, passed on by {who}. Lines starting "user:" are the person\'s '
+            f'messages; lines starting "assistant:" are {who}\'s answers. What {who} advises, plans, ranks, guesses or '
+            "offers as an option is its own: never something the person decided, plans, wants, considers or did, unless "
+            f'a "user:" line takes it up. What {who} reads out of a document the person showed it is kept as its '
+            "account.]\n\n")
+
+
+def relay_observer(item: dict, episode: dict, content: str) -> str | None:
+    """``external:<app>`` for a claim of a relayed chat that rests only on the app's own lines. The spans' ``kind`` cannot
+    say it (the episode's declared ``assistant`` covers both sides, ruling 32), so the line's own marker does."""
+    if not _is_relay(episode):
+        return None
+    from api.services.episode_title import assistant_of
+    from api.services.id_utils import sanitize_id
+
+    harness = str(episode.get("harness") or "").strip().lower()
+    slug = sanitize_id(assistant_of(harness) or (harness if harness not in ("", "unknown") else "") or "")
+    spans = [e for e in item.get("evidence") or [] if isinstance(e, dict) and e.get("kind") != "reasoning"]
+    if not spans or not slug or slug == "unnamed":
+        return None
+    said = {evidence.speaker_kind(content, int(e.get("start", 0))) for e in spans}
+    return f"external:{slug}" if said == {"assistant"} else None
 
 
 def relayed_note(episode: dict) -> str | None:
@@ -736,6 +969,9 @@ def _member_of(content: str, start: int) -> str | None:
 #: names joined: a joined name would mint a new observer for every combination and split one belief across them,
 #: while the evidence spans already say exactly who said what. It is never the person's.
 GROUP_OBSERVER = "external:group"
+#: The key of an extraction result that came from a saved item (`saved_reading.applies`): `entities_to_claims` folds one fact
+#: two authors state into the first author's claim, never into Cicada's own reading.
+SAVED_KEY = "saved_item"
 
 
 def _observer_for(item: dict, their_observer: str | None, members: list[dict], content: str, *,
@@ -808,10 +1044,14 @@ async def _extract_chunk(
     reasoning model that wraps the object in fences or prose.
     """
     try:
+        from api.services import engine_schemas
         from api.services.providers import resolve_llm_fn
 
+        lt = _litellm()
         llm_fn = resolve_llm_fn(
-            settings, model=settings.litellm_model, completion=litellm.acompletion, stage=stage
+            settings, model=settings.litellm_model, completion=lt.acompletion, stage=stage,
+            # Stage 1's answer is what this call parses: it states it (the engines force it only for a caller that does)
+            shape=stage if stage in engine_schemas.SHAPES else None,
         )
         response = await llm_fn(
             messages=[
@@ -829,14 +1069,14 @@ async def _extract_chunk(
         return _parse_json_lenient(raw)
     except engine_errors.EngineRefused:
         raise   # the model declined this text: asking again is paying twice for the same answer (G237)
-    except _EXTRACT_RETRYABLE as e:
+    except _extract_retryable() as e:
         if _attempt >= 1:
             raise
         # Rate limits need a real cooldown; timeouts/parse failures retry fast.
-        slow = isinstance(e, (litellm.exceptions.RateLimitError, engine_errors.EngineTimeout))
+        slow = isinstance(e, (_litellm().exceptions.RateLimitError, engine_errors.EngineTimeout))
         backoff = 10 if slow else 2
         logger.warning(
-            f"  {ep_id} chunk {chunk_idx + 1}/{total_chunks} — "
+            f"  {ep_id} chunk {chunk_idx + 1}/{total_chunks}, "
             f"{type(e).__name__}, retrying in {backoff}s..."
         )
         await asyncio.sleep(backoff)
@@ -845,6 +1085,50 @@ async def _extract_chunk(
             owner=owner, source_note=source_note, stage=stage,
             _attempt=_attempt + 1,
         )
+
+
+async def _extract_group(
+    texts: list[str],
+    settings: Settings,
+    *,
+    owner: str | None = None,
+    stage: str = "extraction",
+    _attempt: int = 0,
+) -> list[dict] | None:
+    """One call for several short saves of one origin (G246, Track 3; ``grouped_save_read``): the same Stage 1 prompt
+    and the same model, one result per save, or ``None`` when the answer does not line up exactly (or the model declined
+    the text, or the answer was malformed or timed out twice) — the caller then reads each save alone, so a bad grouped
+    answer costs money, never facts. An engine's own trouble (a limit, a sign-out, the network) is raised as it is for a
+    single read. Metered and limited under the same stage as a single read: no new stage."""
+    try:
+        from api.services.providers import resolve_llm_fn
+
+        lt = _litellm()
+        llm_fn = resolve_llm_fn(settings, model=settings.litellm_model, completion=lt.acompletion, stage=stage)
+        response = await llm_fn(
+            messages=[
+                {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT + grouped_save_read.GROUP_PROMPT + owner_block(owner)},
+                {"role": "user", "content": grouped_save_read.render(texts)},
+            ],
+            response_format={"type": "json_object"},
+            extra_body=EXTRACTION_EXTRA_BODY,
+            timeout=grouped_save_read.TIMEOUT_S,
+        )
+        aligned = grouped_save_read.align(_parse_json_lenient(response.choices[0].message.content), len(texts))
+    except ValueError:   # malformed (``EngineRefused`` is one too: the model declined this text, a read alone may not)
+        return None
+    except (_litellm().exceptions.RateLimitError, _litellm().exceptions.Timeout, *engine_errors.RETRYABLE) as e:
+        if _attempt < 1:
+            slow = isinstance(e, (_litellm().exceptions.RateLimitError, engine_errors.EngineTimeout))
+            await asyncio.sleep(10 if slow else 2)
+            return await _extract_group(texts, settings, owner=owner, stage=stage, _attempt=_attempt + 1)
+        if isinstance(e, (engine_errors.EngineTimeout, engine_errors.EngineProtocolError, _litellm().exceptions.Timeout)):
+            return None   # too much for one answer: each save may still read alone
+        raise
+    if aligned is not None:
+        logger.info(f"  grouped read: {len(texts)} saves in one call, {grouped_save_read.lifted(aligned, texts)} quote(s) "
+                    "taken from a neighbouring save")
+    return aligned
 
 
 async def extract(
@@ -912,6 +1196,12 @@ async def extract(
     from api.services.claims import current_day
 
     today = today or current_day()
+    # G264: the labels this batch's agent sessions give themselves and their workers (a worker named in its
+    # orchestrator's session, read in the same Sleep), taken out of every agent session's read below.
+    batch_labels: set[str] = set()
+    for item in episodes:
+        if isinstance(item, dict) and agent_labels.is_agent_session(item):
+            batch_labels |= agent_labels.own_labels(item, str(item.get("content") or ""))
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
     themes_read: list[list[str]] = []
     #: Ruling 64: one book at a time, each told the themes the last ones named, so two books can land on one name and
@@ -979,6 +1269,29 @@ async def extract(
 
     plan_ids = await engine_identity.aidentities(settings)
 
+    # G246 Track 3 (off until measured, `grouped_save_read.ON`): short saves of one origin read in one call. Each save is
+    # still prepared and finished alone below; only the model call is shared, and a group that does not answer exactly
+    # falls back to one call per save.
+    async def _read_group(members: list[tuple[int, str]]) -> grouped_save_read.Outcome:
+        if len(members) < 2:
+            return grouped_save_read.Outcome()
+        async with semaphore:
+            if cancel_check is not None and cancel_check():
+                return grouped_save_read.Outcome(skipped="cancel")
+            if stop_check is not None and stop_check():
+                return grouped_save_read.Outcome(skipped="stop")
+            aligned = await _extract_group([text for _i, text in members], settings, owner=owner, stage=stage)
+        if aligned is None:
+            logger.info(f"  grouped read of {len(members)} saves did not line up: reading each alone")
+            return grouped_save_read.Outcome()
+        return grouped_save_read.Outcome(parsed={i: result for (i, _t), result in zip(members, aligned)})
+
+    group_of: dict[int, grouped_save_read.Group] = {}
+    if stage == "extraction":
+        for indexes in grouped_save_read.plan(episodes):
+            meeting = grouped_save_read.Group(indexes, _read_group)
+            group_of.update({i: meeting for i in indexes})
+
     def _note_failed(episode: dict, exc: BaseException) -> None:
         if on_episode_failed is not None:
             try:
@@ -1013,6 +1326,21 @@ async def extract(
             # No LLM call needed, but record a zero-entity result so the Sleep
             # cycle marks this episode processed (done — nothing to extract)
             # instead of leaving it queued and re-scanning it every run.
+            results[i] = {
+                "episode_id": ep_id,
+                "episode_timestamp": episode.get("timestamp"),
+                "origin": episode.get("origin", "unknown"),
+                "entities": [],
+                "relationships": [],
+            }
+            success += 1
+            return
+
+        # Ruling 80 (G246): a saved link that holds nothing but a title, a link, a site and a day has nothing for a model
+        # to read — a call could only restate its title (ruling 62 measured 25 bookmarks costing 56 calls for that).
+        # It is filed with no entities and no call; what a public page says of itself is read by the page read
+        # (`link_enrichment`), and what the person says of it by the conversation that names it.
+        if saved_reading.nothing_to_read(episode):
             results[i] = {
                 "episode_id": ep_id,
                 "episode_timestamp": episode.get("timestamp"),
@@ -1060,21 +1388,35 @@ async def extract(
         # "Facts yes, activity no" (owner 2026-10-08): a memory export entry's date is the summary's, not a
         # mention's — its pages keep the facts and the source, never its date as when the thing came up.
         untimed = not episode_time.counts_as_activity(episode)
+        # G245 (owner 2026-11-24): a saved item is the author's text, dated by when it was posted — never the day the
+        # person saved it, or Cicada took it in (`saved_reading`).
+        saved = saved_reading.applies(episode)
+        post_day = saved_reading.post_day(episode) if saved else None
+        if post_day is not None and post_day > today:
+            post_day = None   # a post "from the future" is no date
+        person_ranges = saved_reading.person_ranges(content) if saved else []
         # Ruling 39: a feed item is untimed too (no mention by the person), but its date is its publisher's, so the
         # model is told when it was published rather than that it is an assistant's summary.
         if episode_time.is_feed_item(episode):
             date_note = source_dates.feed_note(ep_day, today)
+        elif saved:
+            date_note = source_dates.saved_note(post_day, today)
         elif untimed:
             date_note = source_dates.summary_note(ep_day, today)
         else:
             date_note = source_dates.date_note(ep_day, today)
         # G179: a message conversation says who its other side is, before every chunk.
         # A harness session says whose its assistant lines are, and that their acts are not the person's.
-        source_note = (correspondent_note(episode.get("correspondent")) or agent_session_note(episode)
-                       or agent_save_note(episode) or meeting_note(episode)
-                       or linear_note(episode)
+        source_note = (correspondent_note(episode.get("correspondent")) or memory_import_note(episode)
+                       or agent_session_note(episode) or relay_note(episode)
+                       or agent_save_note(episode) or saved_reading.note(episode, content) or meeting_note(episode)
+                       or linear_note(episode) or clickup_note(episode) or gmail_note(episode)
+                       or google_drive_note(episode)
                        or book_marks.note(episode, themes=book_themes() if book else (),
                                           shown=(book_plan[1], book_plan[2]) if book_plan else None))
+        # 2026-12-11: an agent's note is read beside the conversation it was saved in, for what that does not say.
+        if (beside := note_conversation.prompt_note(getattr(settings, "memory_path", None), episode)) is not None:
+            source_note = (source_note or "") + beside
         # Ruling 45 addendum: the provider's project grouping, or the relaying app's word on it, as context.
         if (pinned := pinned_note(episode)) is not None:
             source_note = (source_note or "") + pinned
@@ -1097,7 +1439,16 @@ async def extract(
         # The owner, 2026-10-28: replies, reactions, forwards and unsends, told to each chunk they fall in.
         signals = list(episode.get("signals") or [])
 
-        async with semaphore:
+        # A group's member whose own preparation says it needs a read of its own (more than one chunk, an edit since it
+        # was read, a book's marks) reads alone, and the others no longer wait for it.
+        shared = group_of.get(i)
+        if shared is not None and (len(chunks) != 1 or revision is not None or book or gaps or signals):
+            shared.leave(i)
+            shared = None
+        # A member waits for its group's one call without holding a slot (the call holds one); a read of its own does.
+        slot = contextlib.nullcontext() if shared is not None else semaphore
+
+        async with slot:
             # Sleep-control checkpoint 2: this task may have waited a while
             # for a slot to free up — re-check right after acquiring one, so
             # a cancel that arrived during that wait still stops it before
@@ -1111,26 +1462,52 @@ async def extract(
                 on_episode_started(episode)
             if guard.hits and on_sensitive is not None:
                 on_sensitive(episode, guard.kinds(), _engine, guard.held())   # before the send: the record outlives a crash
+            # ROR-142: one call names a meeting's placeholder speakers from the transcript's own words, over the
+            # same masked text the chunks send; the note then says who they are. A failure reads it as labelled.
+            named: list = []
+            placeholders = meeting_speakers.unnamed(episode)
+            if placeholders:
+                meeting = episode.get("meeting") or {}
+                named = await meeting_speakers.identify(
+                    ep_id, "\n\n".join(chunks), placeholders, settings, owner=owner,
+                    attendees=[str(a) for a in meeting.get("attendees") or [] if str(a).strip()])
+                if named and source_note:
+                    source_note = source_note.replace(meeting_note(episode), meeting_note(episode, named), 1)
             try:
                 # Extract from all chunks and merge results
                 all_entities = []
                 all_relationships = []
                 all_values = []
                 held_participation = 0
+                together: dict | None = None
+                if shared is not None:
+                    # One call for the group, its answer split per save: this save's own result, or none when the group's
+                    # answer did not line up (then it is read alone below, exactly as ever).
+                    outcome = await shared.join(i, (date_note or "") + (source_note or "") + chunks[0])
+                    if outcome.skipped == "cancel":
+                        return
+                    if outcome.skipped == "stop":
+                        _note_skipped(episode)
+                        return
+                    together = (outcome.parsed or {}).get(i)
                 for ci, chunk in enumerate(chunks):
                     note = _gap_note(gaps, *spans[ci])
                     signal_note = turn_signals.chunk_note(signals, *spans[ci]) if signals else None
                     chunk_note = (source_note or "") + (signal_note or "")
-                    parsed = await _extract_chunk(
-                        ep_id, chunk, ci, len(chunks), settings,
-                        # Only a memory episode carries a note; every other call keeps its shape.
-                        **({"source": "claude_memory"} if episode.get("source") in MEMORY_SOURCES else {}),
-                        **({"gap_note": note} if note else {}),
-                        **({"date_note": date_note} if date_note else {}),
-                        **({"owner": owner} if owner else {}),
-                        **({"source_note": chunk_note} if chunk_note else {}),
-                        **({"stage": stage} if stage != "extraction" else {}),
-                    )
+                    if together is not None:
+                        parsed = together
+                    else:
+                        async with (semaphore if shared is not None else contextlib.nullcontext()):
+                            parsed = await _extract_chunk(
+                                ep_id, chunk, ci, len(chunks), settings,
+                                # Only a memory episode carries a note; every other call keeps its shape.
+                                **({"source": "claude_memory"} if episode.get("source") in MEMORY_SOURCES else {}),
+                                **({"gap_note": note} if note else {}),
+                                **({"date_note": date_note} if date_note else {}),
+                                **({"owner": owner} if owner else {}),
+                                **({"source_note": chunk_note} if chunk_note else {}),
+                                **({"stage": stage} if stage != "extraction" else {}),
+                            )
                     all_entities.extend(parsed.get("entities", []))
                     chunk_rels = [r for r in (parsed.get("relationships", []) or []) if isinstance(r, dict)]
                     # G118: verify the cited passage against the body this
@@ -1169,11 +1546,14 @@ async def extract(
                                 "the cited words state no such role")
                 if revision is not None:
                     # What the unchanged lines say is the first read's: never written twice, never a second
-                    # chance at a page for a name only they name.
+                    # chance at a page for a name only they name. First, a name the re-read gave with only a
+                    # note added is the entity this conversation's first read made (G104 slice 3).
+                    episode_revision.canonical_names(getattr(settings, "memory_path", None), revision,
+                                                     all_entities, all_relationships, all_values)
                     all_entities, all_relationships, all_values, left = episode_revision.keep_changed(
                         revision, all_entities, all_relationships, all_values)
                     if left:
-                        logger.info(f"  {ep_id}: revision — {left} item(s) from unchanged lines left as first read")
+                        logger.info(f"  {ep_id}: revision: {left} item(s) from unchanged lines left as first read")
                 if book:
                     # What a read of a book's record may add is its themes and the person's own notes (ruling 64).
                     all_entities, all_relationships, all_values = book_marks.of_a_read(
@@ -1181,11 +1561,21 @@ async def extract(
                 # G235: a value is taken back out of what the model answered, whatever it was shown; a page never
                 # repeats it. After the spans above: a quote is consumed there and never stored.
                 all_entities, all_relationships, all_values = guard.clean(all_entities, all_relationships, all_values)
+                if saved:
+                    # G245: nothing a post says lands on the owner's page or as an alias on a person's; a save asks
+                    # nothing (nobody talked about it) and yields at most `MAX_ENTITIES` entities.
+                    all_entities, all_relationships, all_values = saved_reading.clean(
+                        all_entities, all_relationships, all_values, content, owner=owner)
                 # What the model was given counts as said: the conversation, the owner's name and the source note.
                 given = "\n".join(t for t in (masked, owner or "", source_note or "") if t)
                 if plan_ids and engine_identity.scrub_extraction(all_entities, all_relationships, all_values,
                                                                  given, plan_ids):
                     logger.info(f"  {ep_id}: dropped what the engine took from its own account, not the conversation")
+                # G264: an agent's own label (a session's name, a worker's window, a team role) is never a page.
+                labels = agent_labels.labels_for(episode, content, memory_path=getattr(settings, "memory_path", None),
+                                                 batch=batch_labels, owner=owner)
+                if dropped_labels := agent_labels.scrub(all_entities, all_relationships, all_values, labels):
+                    logger.info(f"  {ep_id}: {dropped_labels} item(s) named an agent's own label, never a page")
 
                 ep_origin = episode.get("origin", "unknown")
                 # The promotion rule's "more than 3 exchanges" and "the person's own words", counted on the
@@ -1205,7 +1595,9 @@ async def extract(
                     day=ep_day.isoformat() if ep_day and not untimed else None,
                     override=authorship.of_episode(episode), gaps=gaps)
                     for entity in all_entities if isinstance(entity, dict)) if m]
+                booked_names = {m["name"] for m in said_books}
                 narration = 0
+                coined_reading = None
                 for entity in all_entities:
                     facts = entity.get("key_facts")
                     if isinstance(facts, list):
@@ -1236,19 +1628,34 @@ async def extract(
                     entity["source_episode_timestamp"] = None if untimed else episode.get("timestamp")
                     # G194 fix 1: the day the date note gave (timestamp, else the id's date) rides along for Stage
                     # 3's prompts only — never written, so no stored timestamp is invented from an id.
-                    entity["source_episode_day"] = ep_day.isoformat() if ep_day and not untimed else None
+                    entity["source_episode_day"] = (post_day or ep_day).isoformat() if (post_day or ep_day) and not untimed \
+                        else None
                     if untimed:
                         entity["untimed"] = True
                     entity["origin"] = ep_origin
                     sanitize_entity_type(entity)
                     sanitize_decay_class(entity)
                     sanitize_website(entity)
+                    # 2026-11-25 (G148): a concept or project whose name no text of the conversation says is a label the model
+                    # wrote, not a name — marked from the text, never the model's to say. It asks the person nothing, and
+                    # Stage 2 never gives it a page from this one conversation (`coined_names`).
+                    entity.pop(coined_names.COINED, None)
+                    if coined_reading is None:   # the conversation read once for every entity of this episode
+                        coined_reading = coined_names.Reading(
+                            content, override=authorship.of_episode(episode), gaps=gaps, persons=promotion.person_kinds(episode),
+                            extra="\n".join(t for t in (owner or "", source_note or "") if t))
+                    if coined_names.coined(entity, content, reading=coined_reading,
+                                           booked=" ".join(str(entity.get("name") or "").split()) in booked_names):
+                        entity[coined_names.COINED] = True
+                        entity.pop("ask_person", None)
                 if narration:
                     # "X was mentioned in a conversation": the page's sources already say so.
                     logger.debug(f"  {ep_id}: {narration} fact(s) that only said the thing came up were left out")
+                # A saved item's claims are dated by its post day when it has one (`_claim_date` reads this stamp).
+                claim_stamp = post_day.isoformat() if post_day is not None else episode.get("timestamp")
                 for rel in all_relationships:
                     rel["source_episode"] = ep_id
-                    rel["source_episode_timestamp"] = episode.get("timestamp")
+                    rel["source_episode_timestamp"] = claim_stamp
                     rel["origin"] = ep_origin
                     # The observer is never the model's to set; G179: a claim resting only on the other side's
                     # words is theirs (`external:<name>`), never the person's and never Cicada's own reading —
@@ -1256,16 +1663,20 @@ async def extract(
                     rel.pop("observer", None)
                     if signals:
                         _weigh_reaction(rel, episode, content, ep_id)
-                    if (observer := _observer_for(rel, their_observer, members, content, group=in_group)) is not None:
+                    if (observer := (saved_reading.observer_for(rel, episode, content, person_ranges) if saved else None)
+                            or _observer_for(rel, their_observer, members, content, group=in_group)
+                            or relay_observer(rel, episode, content)) is not None:
                         rel["observer"] = observer
                 for value in all_values:
                     value["source_episode"] = ep_id
-                    value["source_episode_timestamp"] = episode.get("timestamp")
+                    value["source_episode_timestamp"] = claim_stamp
                     value["origin"] = ep_origin
                     value.pop("observer", None)
                     if signals:
                         _weigh_reaction(value, episode, content, ep_id)
-                    if (observer := _observer_for(value, their_observer, members, content, group=in_group)) is not None:
+                    if (observer := (saved_reading.observer_for(value, episode, content, person_ranges) if saved else None)
+                            or _observer_for(value, their_observer, members, content, group=in_group)
+                            or relay_observer(value, episode, content)) is not None:
                         value["observer"] = observer
                 for value, by_agent in app_values:
                     value["source_episode"] = ep_id
@@ -1283,8 +1694,13 @@ async def extract(
                     "relationships": all_relationships,
                     "values": all_values,
                 }
+                if saved:
+                    results[i][SAVED_KEY] = True   # a saved item's claims fold across authors (`entities_to_claims`)
                 if said_books:
                     results[i][book_said.KEY] = said_books
+                if placeholders:
+                    # ROR-142: who the identification named, and the voices it left for the person (Stage 5.4c asks).
+                    results[i][meeting_speakers.RESULT_KEY] = meeting_speakers.result_record(placeholders, named)
                 if session_id:
                     # The session it was said in, from the episode's own record: every claim read from it carries
                     # it (`entities_to_claims`), so an agent's act names the session that did it.
@@ -1309,14 +1725,14 @@ async def extract(
             # are already retried once INSIDE _extract_chunk; anything reaching
             # here is a final failure. The episode is left out of `results`
             # (results[i] stays None) so the Sleep cycle requeues it.
-            except litellm.exceptions.AuthenticationError as e:
+            except _litellm().exceptions.AuthenticationError as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — auth error (check API key): {e}")
-            except litellm.exceptions.NotFoundError as e:
+                logger.error(f"  [{i+1}/{total}] {ep_id}: auth error (check API key): {e}")
+            except _litellm().exceptions.NotFoundError as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — model not found: {settings.litellm_model}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: model not found: {settings.litellm_model}")
             # G74(a): the agent rung's failures are subprocess-shaped. Each one
             # names its own fix so the Sleep page never says "check API credits"
             # for a plan that has no credits to check.
@@ -1325,30 +1741,30 @@ async def extract(
             except engine_errors.EngineThrottled as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — {plan_name} throttled: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: {plan_name} throttled: {e}")
             except engine_errors.EngineExhausted as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — {plan_name} budget exhausted: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: {plan_name} budget exhausted: {e}")
             except engine_errors.EngineUnavailable as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — {tool_name} is signed out or missing: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: {tool_name} is signed out or missing: {e}")
             except engine_errors.EngineModelNotFound as e:
                 failed += 1
                 _note_failed(episode, e)
                 logger.error(
-                    f"  [{i+1}/{total}] {ep_id} — model not accepted by the {tool_name} CLI "
+                    f"  [{i+1}/{total}] {ep_id}: model not accepted by the {tool_name} CLI "
                     f"({engine_select.author_model(settings)}): {e}"
                 )
             except engine_errors.EngineError as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — engine failure: {type(e).__name__}: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: engine failure: {type(e).__name__}: {e}")
             except Exception as e:
                 failed += 1
                 _note_failed(episode, e)
-                logger.error(f"  [{i+1}/{total}] {ep_id} — {type(e).__name__}: {e}")
+                logger.error(f"  [{i+1}/{total}] {ep_id}: {type(e).__name__}: {e}")
 
     async def process_one(i: int, episode: dict) -> None:
         try:
@@ -1359,6 +1775,8 @@ async def extract(
             else:
                 await _do_process(i, episode)
         finally:
+            if (shared_group := group_of.get(i)) is not None:
+                shared_group.leave(i)   # a member that never reached its group's call must not hold the others up
             progress.update(1)
             if progress_callback is not None:
                 progress_callback()
@@ -1399,12 +1817,21 @@ def _claim_date(timestamp: str | None, episode_id: str) -> str:
 
 
 _ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ISO_MONTH = re.compile(r"(\d{4})-(\d{2})")
 
 
-def _stated_day(raw) -> str | None:
-    """A relationship's ``ends`` as an ISO day, or ``None``: only an absolute date that exists — nothing relative is
-    stored (W7, 2026-10-23); the prompt resolves "a week from today" against the conversation's day."""
+def _stated_day(raw, *, end: bool = False) -> str | None:
+    """A relationship's ``starts`` or ``ends`` as an ISO day, or ``None``: only an absolute date that exists — nothing
+    relative is stored (W7, 2026-10-23); the prompt resolves "a week from today" against the conversation's day. A month
+    alone ("2025-06", owner 2026-12-03: an imported memory states periods by the month) is its first day, or its last
+    as an ``end``."""
     text = str(raw or "").strip()
+    month = _ISO_MONTH.fullmatch(text)
+    if month:
+        y, m = int(month.group(1)), int(month.group(2))
+        if not (1 <= m <= 12 and 1900 <= y <= 2100):
+            return None
+        return date(y, m, calendar.monthrange(y, m)[1] if end else 1).isoformat()
     if not _ISO_DAY.fullmatch(text):
         return None
     try:
@@ -1457,6 +1884,7 @@ def entities_to_claims(
 
     claims: list = []
     by_id: dict[str, Claim] = {}
+    from_saves: set[str] = set()   # ids of claims a saved item's author made (an `external:` observer from a save)
     for extraction in extracted:
         episode_id = str(extraction.get("episode_id", "") or "")
         origin = str(extraction.get("origin") or "unknown")
@@ -1482,7 +1910,7 @@ def entities_to_claims(
             valid_from = _claim_date(rel.get("source_episode_timestamp"), ep)
             # W7 (2026-10-23): a stated day. On an ending ("left", "dropped") it is the day it ended, so the
             # belief it closes closes then, not on the day it was said; on any other label it is a stated end.
-            ends = _stated_day(rel.get("ends"))
+            ends = _stated_day(rel.get("ends"), end=True)
             expected_end = None
             hit = endings(raw_label)
             starts = _stated_day(rel.get("starts"))
@@ -1491,7 +1919,9 @@ def entities_to_claims(
                 # ending or a past tense, whose record is history dated when it was said.
                 valid_from = starts
             if ends:
-                if hit is not None and hit.mode == predicates.ENDING_OVER:
+                if hit is not None:
+                    # An ending ("left") and a past state ("worked at") alike are history dated the day it ended, when
+                    # that day is said (owner 2026-12-03: an imported past job was dated the day of the import).
                     valid_from = ends
                 elif hit is None and (not valid_from or ends >= valid_from):
                     expected_end = ends
@@ -1510,8 +1940,15 @@ def entities_to_claims(
                         first.evidence.append(ev)
                 first.reactions = clean_reactions(first.reactions + list(rel.get("reactions") or []))
                 if first.observer != observer:
-                    # G179: the person's own words (or Cicada's reading) back it too — no longer only theirs.
-                    first.observer = "agent"
+                    if cid in from_saves and extraction.get(SAVED_KEY) and observer.startswith("external:"):
+                        # Two authors state one fact (two saved posts, G246): it stays the first author's with both
+                        # sources, as Stage 3 folds it (`saves_bounded.fold_target`) — never Cicada's own reading, which
+                        # would take it out of the saves' bound.
+                        if ep and ep not in first.source_episodes:
+                            first.source_episodes.append(ep)
+                    else:
+                        # G179: the person's own words (or Cicada's reading) back it too — no longer only theirs.
+                        first.observer = "agent"
                 first.expected_end = first.expected_end or expected_end
                 continue
             claim = Claim(
@@ -1535,6 +1972,7 @@ def entities_to_claims(
                 expected_end=expected_end,
                 session_ids=list(sessions),
                 reactions=clean_reactions(rel.get("reactions")),
+                **_fact_class_kwargs(rel),
             )
             # The pre-normalization label (for the Stage-3 normalization audit).
             setattr(claim, "predicate_raw", raw_label)
@@ -1544,6 +1982,8 @@ def entities_to_claims(
                 setattr(claim, "premise_at", to_id(at))
             by_id[cid] = claim
             claims.append(claim)
+            if extraction.get(SAVED_KEY) and observer.startswith("external:"):
+                from_saves.add(cid)
         for value in extraction.get("values", []) or []:
             claim = _value_claim(value, episode_id, origin, to_id)
             if claim is None:
@@ -1589,7 +2029,18 @@ def _value_claim(value: dict, episode_id: str, origin: str, to_id: Callable[[str
         valid_from=valid_from or None, source_episodes=[ep] if ep else [], origin=origin,
         evidence=[Evidence.from_dict(e) for e in (value.get("evidence") or []) if isinstance(e, dict)],
         reactions=clean_reactions(value.get("reactions")),
+        **_fact_class_kwargs(value),
     )
+
+
+def _fact_class_kwargs(item: dict) -> dict:
+    """ROR-129: the extraction model's class for one fact (any of the four, any language), or nothing."""
+    from api.services import decay_policy
+
+    cls = decay_policy.fact_class_proposal(item.get("fact_class"))
+    # Read by the model either way: no class is its "active, the default" (ruling 94), so the fact fades by its page's
+    # class, which on a page that never fades is ``active`` (`decay_policy.fact_class`).
+    return {"decay_class": cls.value if cls is not None else None, "class_by": "model"}
 
 
 def _slug_label(label: str) -> str:

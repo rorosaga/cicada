@@ -1,6 +1,6 @@
 import Foundation
+import CicadaUI
 
-/// G179 (2026-10-28) — WhatsApp and Telegram on the Sources page. Provider-neutral: nothing here names who reads.
 extension Copy {
     enum Chats {
         static let whatsAppTitle = "WhatsApp"
@@ -33,8 +33,8 @@ extension Copy {
             + "Refresh to try again."
         /// chats-ux-v2 (owner 2026-10-29: a bare "Couldn't send the chat to Cicada." over his self-chat) — what failed
         /// and what to do, never a bare "couldn't": the backend's own sentence when it gave one, else these.
-        static let syncFailed = "Cicada couldn't save this chat's messages. Refresh to try again; if it fails again, "
-            + "update Cicada — this version may not read something in the chat."
+        static let syncFailed = "Cicada couldn't save this chat's messages. Refresh to try again. If it fails again, "
+            + "update Cicada, since this version may not read something in the chat."
         static func saveFailed(_ status: Int) -> String {
             "Cicada's backend refused this chat's messages (error \(status)). Refresh to try again; if it fails "
                 + "again, update Cicada."
@@ -88,41 +88,14 @@ extension Copy {
         /// agreement); the backend's own session sentence follows it word for word.
         static let telegramFacts = "Only the one-to-one chats you tick are read, each with the other person's agreement."
         static let disconnect = "Disconnect"
-        static let disconnectHelp = "End Cicada's Telegram session now — it is logged out at Telegram"
+        static let disconnectHelp = "End Cicada's Telegram session now (it is logged out at Telegram)"
         static let notConnected = "Not connected"
         static let connected = "Connected"
-        static let sessionEnded = "Session ended — connect again to keep reading"
+        static let sessionEnded = "Session ended. Connect again to keep reading"
         // The per-chat consent (ruling 47a amendment, owner 2026-10-28).
         static let consentTitle = "Did they agree?"
         static let consentYes = "They agreed"
         static let consentCancel = "Cancel"
         static let theOtherPerson = "the other person"
-    }
-
-    /// 2026-11-03 — a chat source's page: the chats Cicada holds, and one chat's stored conversation in the panel.
-    enum ChatPage {
-        static let today = "Today"
-        static let yesterday = "Yesterday"
-        static let synced = "Synced"
-        static func lastSynced(_ ago: String) -> String { "Last synced \(ago)" }
-        static let notSyncing = "Not syncing"
-        static let pin = "Pin to Top"
-        static let unpin = "Unpin"
-        static let pinned = "Pinned"
-        static let pinFailed = "Cicada couldn't pin this chat. Try again."
-        static let openHelp = "Show this chat's messages"
-        static let closeHelp = "Close the chat (Esc)"
-        static let close = "Close"
-        static let earlier = "Earlier messages"
-        static let loading = "Loading messages…"
-        static let failed = "Cicada couldn't load this chat's messages."
-        static let empty = "No messages stored for this chat yet."
-        /// An unticked chat: its name, picture and recency, never its words (G179's ticked-only rail).
-        static let notTicked = "Cicada isn't syncing this chat, so its messages aren't shown here. Tick it in Choose… "
-            + "to sync it."
-        static func rowLabel(_ name: String, sync: String, recency: String?, pinned: Bool) -> String {
-            [name, pinned ? pinned_ : nil, sync, recency].compactMap { $0 }.joined(separator: ", ")
-        }
-        private static let pinned_ = "pinned"
     }
 }

@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-33 — the owner (2026-09-23): "a window inside the app, like the one in claude desktop
 /// app". A panel over the dimmed main window, never a second window.
@@ -10,7 +11,7 @@ final class SettingsPanelTests: XCTestCase {
     func testThePanelSitsOverTheDimmedAppNotASolidField() throws {
         XCTAssertGreaterThanOrEqual(SettingsPanelLayout.backdropDim, 0.9, "dark enough that page text cannot be read")
         let panel = try source("Views/Settings/SettingsPanel.swift")
-        XCTAssertTrue(panel.contains("Color.black.opacity(SettingsPanelLayout.backdropDim)"))
+        XCTAssertTrue(panel.contains("CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)"))
         XCTAssertFalse(panel.contains("settingsBackdrop"))
     }
 

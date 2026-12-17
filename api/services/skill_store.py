@@ -11,7 +11,9 @@ refresh, removal or publish writes goes through this module — the backend's ro
 - ``$CICADA_HOME/skills/drafts/<name>/`` — skills an agent made, held until the person publishes them (G112);
 - ``$CICADA_HOME/skills/{requests,updates,onboarding,kinds}.json`` — agents' asks, the last update check, the
   onboarding answer, the person's own kind for a skill (TODO ruling 35 §5, G201); ``removed/`` — anything Cicada took out of an agent's folder that it had not written itself, kept so it
-  can be put back (a turn-off or a refresh never destroys the person's own copy).
+  can be put back (a turn-off or a refresh never destroys the person's own copy); ``links.json`` — where a linked
+  skill pointed when its last link was turned off;
+- ``$CICADA_HOME/skills-archive/`` — skills the person archived, every copy as it was, restorable (owner 2026-12-01).
 
 **What it never writes:** a bank, a Claude Code plugin's folder or switch (``skill_plugins`` only reads them), an
 agent's settings or hooks (a skill is text an agent loads when it chooses; a
@@ -28,7 +30,6 @@ One file lock (``$CICADA_HOME/skills/.lock``) serialises writers across processe
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import re
@@ -41,6 +42,7 @@ from pathlib import Path
 
 import yaml
 
+from api.services import oslock
 from api.services import skill_folders, skill_tools
 from api.services.auth import cicada_home
 
@@ -72,11 +74,11 @@ def state_dir() -> Path:
 def _locked():
     lock = state_dir() / ".lock"
     with open(lock, "a+") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        oslock.flock(handle, oslock.LOCK_EX)
         try:
             yield
         finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            oslock.flock(handle, oslock.LOCK_UN)
 
 
 def _check_name(name: str) -> str:
@@ -277,12 +279,37 @@ def install_plan(plan_id: str, agents: list[str], *, base: Path | None = None) -
     return {"name": plan.name, "agents": written, "commit": plan.source.get("commit")}
 
 
+def _links() -> dict[str, str]:
+    """Where a linked skill pointed when its last link was turned off: ``{name: absolute folder}``."""
+    return _read_json(state_dir() / "links.json", {})
+
+
+def _link_target(name: str, base: Path | None = None) -> Path | None:
+    """The folder a linked skill lives in (a repo the person develops it in, ``npx skills``' shared copy): another
+    agent gets a link to it too, so the skill keeps following that folder. ``None`` for a skill held as a copy."""
+    for copy in _copies(name, base):
+        if copy.linked:
+            target = copy.path.resolve()
+            if (target / skill_folders.SKILL_FILE).is_file():
+                return target
+    remembered = _links().get(name)
+    if remembered and (Path(remembered) / skill_folders.SKILL_FILE).is_file():
+        return Path(remembered)
+    return None
+
+
 def turn_on(name: str, agent: str, *, base: Path | None = None) -> None:
-    """Give one agent a skill another agent (or the library) already has. No fetch, no new code."""
+    """Give one agent a skill another agent (or the library) already has. No fetch, no new code. A linked skill is
+    linked again (owner 2026-12-01: hoff-harness lives in its own repo and must stay manageable like any skill)."""
     name = _check_name(name)
     dest = _own(agent, base) / name
     with _locked():
-        if dest.exists():
+        if dest.exists() or dest.is_symlink():
+            return
+        target = _link_target(name, base) if name not in library() else None
+        if target is not None:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(target, dest)
             return
         files = library_files(name)
         source = library().get(name)
@@ -302,6 +329,16 @@ def turn_off(name: str, agent: str, *, base: Path | None = None) -> None:
     dest = _own(agent, base) / name
     with _locked():
         if not (dest.exists() or dest.is_symlink()):
+            return
+        if dest.is_symlink():
+            # A link takes nothing with it: the folder it points at stays where it is, and is remembered so the
+            # skill can be linked again from its row once no agent has it.
+            target = dest.resolve()
+            if (target / skill_folders.SKILL_FILE).is_file():
+                links = _links()
+                links[name] = str(target)
+                _write_json(state_dir() / "links.json", links)
+            dest.unlink()
             return
         if name not in library():
             files = skill_folders.folder_files(dest)
@@ -336,6 +373,118 @@ def remove(name: str, *, base: Path | None = None) -> list[str]:
             keep.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(lib), str(keep))
     return gone
+
+
+# --------------------------------------------------------------------------- archive (owner 2026-12-01)
+
+_ARCHIVE_ID = re.compile(r"^\d{4}-\d{2}-\d{2}/[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
+
+
+def archive_dir() -> Path:
+    """``$CICADA_HOME/skills-archive/<day>/<name>-<id>/``: each archived skill, every copy as it was (a link stays a
+    link), Cicada's library copy, and a ``manifest.json`` that says where each goes back."""
+    return cicada_home() / "skills-archive"
+
+
+def archive(name: str, *, base: Path | None = None) -> dict:
+    """Take a skill out of every agent at once, keeping every copy so Restore puts it back exactly. Nothing is
+    deleted; the skill stops loading in every agent (its folders are no longer where agents look)."""
+    name = _check_name(name)
+    base = base or skill_folders.home()
+    with _locked():
+        copies = _copies(name, base)
+        lib = library_dir() / name
+        if not copies and not lib.exists():
+            raise StoreError(f"{name} isn't installed.")
+        day = datetime.now().strftime("%Y-%m-%d")
+        entry_id = f"{day}/{name}-{uuid.uuid4().hex[:6]}"
+        entry = archive_dir() / entry_id
+        (entry / "copies").mkdir(parents=True)
+        first = next((c for c in copies if not c.linked), copies[0] if copies else None)
+        moved = []
+        for i, copy in enumerate(copies):
+            shutil.move(str(copy.path), str(entry / "copies" / str(i)))
+            moved.append({"root": copy.root, "store": f"copies/{i}", "linked": copy.linked})
+        if lib.exists():
+            shutil.move(str(lib), str(entry / "library"))
+        manifest = {"v": 1, "id": entry_id, "name": name, "archivedAt": now_iso(),
+                    "description": skill_folders.one_line((first.meta if first else {}).get("description") or ""),
+                    "copies": moved, "library": lib.exists() or (entry / "library").exists()}
+        _write_json(entry / "manifest.json", manifest)
+    return manifest
+
+
+def archived() -> list[dict]:
+    """Every archived skill, the newest first: ``[{id, name, description, archivedAt, folders}]``."""
+    root = archive_dir()
+    out = []
+    if not root.is_dir():
+        return out
+    for path in root.glob("*/*/manifest.json"):
+        data = _read_json(path, {})
+        if not data.get("name") or not _ARCHIVE_ID.match(str(data.get("id") or "")):
+            continue
+        out.append({"id": data["id"], "name": data["name"], "description": data.get("description") or "",
+                    "archivedAt": data.get("archivedAt"),
+                    "folders": [f"~/{c['root']}/{data['name']}" for c in data.get("copies") or []
+                                if isinstance(c, dict) and c.get("root")]})
+    return sorted(out, key=lambda r: (str(r.get("archivedAt") or ""), r["name"]), reverse=True)
+
+
+def restore(entry_id: str, *, base: Path | None = None) -> dict:
+    """Put an archived skill back where every copy was. A place something else now holds is left alone and its copy
+    stays in the archive (said in ``skipped``)."""
+    if not _ARCHIVE_ID.match(entry_id or ""):
+        raise StoreError("Cicada has no archived skill by that id.")
+    base = base or skill_folders.home()
+    entry = archive_dir() / entry_id
+    with _locked():
+        data = _read_json(entry / "manifest.json", {})
+        name = data.get("name")
+        if not name or not entry.is_dir():
+            raise StoreError("Cicada has no archived skill by that id.")
+        name = _check_name(name)
+        restored, skipped, left = [], [], []
+        for copy in data.get("copies") or []:
+            src = entry / str(copy.get("store") or "")
+            dest = base / str(copy.get("root") or "") / name
+            if not copy.get("root") or not (src.exists() or src.is_symlink()) or src.parent != entry / "copies":
+                continue
+            if dest.exists() or dest.is_symlink():
+                skipped.append(copy["root"])
+                left.append(copy)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dest))
+            restored.append(copy["root"])
+        if (entry / "library").exists() and not (library_dir() / name).exists():
+            library_dir().mkdir(parents=True, exist_ok=True)
+            shutil.move(str(entry / "library"), str(library_dir() / name))
+        if left:
+            _write_json(entry / "manifest.json", {**data, "copies": left})
+        else:
+            shutil.rmtree(entry)
+            with contextlib.suppress(OSError):
+                entry.parent.rmdir()
+    return {"name": name, "restored": restored, "skipped": skipped}
+
+
+def skill_body(name: str, *, base: Path | None = None) -> str:
+    """A skill's whole instructions (its SKILL.md after the frontmatter), for the detail to render."""
+    name = _check_name(name)
+    copies = _copies(name, base)
+    copy = next((c for c in copies if not c.linked), copies[0] if copies else None)
+    text = copy.text if copy else ""
+    if not text:
+        files = library_files(name) or {}
+        text = files.get(skill_folders.SKILL_FILE, b"").decode("utf-8", "replace")
+    if not text:
+        raise StoreError(f"{name} isn't installed.")
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end >= 0:
+            text = text[end + 4:]
+    return text.strip("\n") + "\n"
 
 
 # --------------------------------------------------------------------------- tools (browser-harness, macos-harness)
@@ -386,6 +535,14 @@ def own_bundle(name: str) -> bytes | None:
     rel = OWN_BUNDLES.get(name)
     if rel is None:
         return None
+    if name == "cicada":
+        # G76 (2026-12-05): Cicada's own skill is generated from the code (`agent_skill.guide`), never read stale.
+        from api.services import agent_skill
+
+        try:
+            return agent_skill.guide().encode("utf-8")
+        except (OSError, ValueError):
+            return None
     try:
         return (REPO_ROOT / rel).read_bytes()
     except OSError:
@@ -398,6 +555,35 @@ def install_own(name: str, agents: list[str], *, base: Path | None = None) -> li
         raise StoreError("Cicada can't find its own copy of that skill.")
     return install_files(name, {skill_folders.SKILL_FILE: data}, {"origin": "cicada", "source": OWN_BUNDLES[name]},
                          agents, base=base)
+
+
+def place_own(name: str, files: dict[str, bytes], source: dict, folders: list[Path]) -> list[Path]:
+    """`cicada skill setup` and its refresh (G76): Cicada's own skill into each skills folder given, as one folder
+    with its marker. A copy already there is replaced the way every install replaces one: Cicada's unchanged copy
+    rewritten, anything else kept in ``removed/``. The caller decides the folders (``agent_skill.plan``), including
+    whether a copy Cicada did not write may be replaced at all."""
+    name = _check_name(name)
+    mark = marker(name, files, source)
+    written = []
+    with _locked():
+        for folder in dict.fromkeys(folders):
+            _place(Path(folder) / name, files, mark, "replaced")
+            written.append(Path(folder))
+    return written
+
+
+def take_out_own(name: str, folders: list[Path]) -> list[Path]:
+    """`cicada skill remove`, and a copy beside the Claude Code plugin (G76): take Cicada's skill out of each folder
+    given. Cicada's unchanged copy is deleted; an edited one is kept in ``removed/``."""
+    name = _check_name(name)
+    gone = []
+    with _locked():
+        for folder in dict.fromkeys(folders):
+            path = Path(folder) / name
+            if path.exists() or path.is_symlink():
+                _set_aside(path, "removed")
+                gone.append(Path(folder))
+    return gone
 
 
 # --------------------------------------------------------------------------- drafts (made by your agents)
@@ -433,7 +619,10 @@ def save_draft(name: str, description: str, body: str, *, author: str, session: 
     with _locked():
         meta = _read_json(folder / "draft.json", {})
         if meta and meta.get("author") not in (None, author):
-            raise StoreError(f"Another agent already drafted a skill called {name}. Pick another name.")
+            from api.services import agent_name
+
+            raise StoreError(f"{agent_name.cap(agent_name.name(meta.get('author')))} already drafted a skill called "
+                             f"{name}. Pick another name.")   # ruling 106: the other agent by name
         record = {"name": name, "author": author, "session": session or None, "reason": " ".join(reason.split()),
                   "created": meta.get("created") or now_iso(), "updated": now_iso(),
                   "revision": int(meta.get("revision") or 0) + 1, "state": "held"}

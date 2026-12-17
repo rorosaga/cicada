@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import CicadaUI
 
 // MARK: - EntityCardNavigation
 //
@@ -43,6 +44,7 @@ struct EntityDetailCard: View {
     @Environment(GraphViewModel.self) private var graphVM
     @Environment(Store.self) private var store
     @Environment(AppRouter.self) private var router
+    @Environment(IntakeRouter.self) private var intake: IntakeRouter?
     /// `nil` (the default) means "use `graphVM`'s own history" — see
     /// `EntityCardNavigation` above.
     let navigation: EntityCardNavigation?
@@ -128,13 +130,16 @@ struct EntityDetailCard: View {
     /// DR-28 — the page decides what Esc closes (the Reader first). Clusters passes its own Esc order, so Esc there
     /// no longer clears the Graph's selection behind it. Nil: Esc does nothing here.
     let onEscape: (() -> Void)?
+    /// G260 S3 — set where the card shows a save's Look-alikes row (Sources › Saved first): a look-alike's click opens
+    /// that save's card. Nil: no row.
+    let openLookAlike: ((String) -> Void)?
 
     /// `defaultRaw` opens the card on the verbatim Source view — used by the
     /// graph's click-to-preview overlay so a node tap shows raw markdown first.
     init(
         entity: Entity, defaultRaw: Bool = false, showsCloseButton: Bool = true,
         navigation: EntityCardNavigation? = nil, style: EntityCardStyle = .card,
-        onClose: (() -> Void)? = nil, onEscape: (() -> Void)? = nil
+        onClose: (() -> Void)? = nil, onEscape: (() -> Void)? = nil, openLookAlike: ((String) -> Void)? = nil
     ) {
         self.entity = entity
         self.showsCloseButton = showsCloseButton
@@ -142,6 +147,7 @@ struct EntityDetailCard: View {
         self.style = style
         self.onClose = onClose
         self.onEscape = onEscape
+        self.openLookAlike = openLookAlike
         _showRawMarkdown = State(initialValue: defaultRaw)
     }
 
@@ -203,6 +209,8 @@ struct EntityDetailCard: View {
                     case .timeline: timelineTab
                     }
                 }
+                // Owner 2026-11-23: scrolled text fades out under the tabs instead of being cut mid-line.
+                .fadedTopEdge()
             }
         }
         .frame(maxHeight: .infinity)
@@ -234,6 +242,16 @@ struct EntityDetailCard: View {
         // never shown for the new numbering.
         .onChange(of: entity.blocks, initial: true) { _, blocks in
             CitationDetailCache.shared.track(entity.id, blocks: blocks)
+        }
+        // Ruling 98: a conversation was deleted (from this page or another): read the page, its citations and its
+        // sources again, so nothing here still names words that are gone.
+        .onChange(of: router.deletedSerial) { _, _ in
+            CitationDetailCache.shared.forget(entity.id)
+            provenanceCache?.forgetSpans()
+            Task {
+                await graphVM.reloadEntity(id: entity.id)
+                await loadProvenance()
+            }
         }
         .onChange(of: entity.id) { _, _ in
             provenanceAskedFor = nil
@@ -269,15 +287,27 @@ struct EntityDetailCard: View {
     /// What the page holds (`GET /entities/{id}`'s `blocks`); nil on a graph stub or from an older backend.
     private var blocks: PageBlocks? { isStub ? nil : entity.blocks }
 
+    /// G246 (ruling 81): a list of saved posts' own block, on its own page only.
+    private var listBlock: PageBlocks.ListBlock? {
+        guard entity.type == .media, entity.media?.isList == true else { return nil }
+        return blocks?.list
+    }
+
     /// Ruling 48 (7) — the brand leads when looks are what the page is about.
     private var brandLeads: Bool {
         PageBrandBlock.leads(looks: blocks?.looks.count ?? 0,
                              articleEmpty: WikiArticleCache.shared.article(articleKey).isEmpty)
     }
 
+    /// A `skill` page Cicada wrote for one of the person's own skills (the `agent-skill` tag), as against a skill Sleep
+    /// noticed in their conversations.
+    private var isInstalledSkillPage: Bool {
+        entity.type == .skill && entity.tags.contains("agent-skill")
+    }
+
     /// Where to check is drawn when it holds something, or while the person is adding the page's first link (DR-81).
     private var showsWhereToCheck: Bool {
-        !PageWords.rows(blocks?.sources).isEmpty || PageWords.proposals(blocks?.sources) > 0 || addingLink
+        !PageWords.rows(blocks?.sources).isEmpty || addingLink
     }
 
     /// Ruling 48 (2026-10-28; DR-78…DR-81) — the page reads top to bottom in the server's order, the same for every
@@ -292,7 +322,7 @@ struct EntityDetailCard: View {
                 // served why-it-matters line in the same slot.
                 if let summary = blocks?.summary {
                     InShortBlock(summary: summary)
-                } else if PageInShort.isDrawn(relevance: blocks?.relevance ?? entity.relevance, media: entity.media) {
+                } else if !isInstalledSkillPage, PageInShort.isDrawn(relevance: blocks?.relevance ?? entity.relevance, media: entity.media) {
                     // ROR-117: an added file has its own Why it matters section, or none; "no relation" isn't news.
                     // G233 (DR-38): nor on a book, which says how it came in in its head.
                     PageInShort(relevance: blocks?.relevance ?? entity.relevance)
@@ -301,6 +331,9 @@ struct EntityDetailCard: View {
                 if entity.type == .person, entity.rawMarkdown.contains("[number:") {
                     PersonNumbersRow(entityId: entity.id)
                 }
+                // Owner 2026-12-14: a skill is a page like any other type, managed from its page — the providers it is
+                // available for, Update, Show in Finder, Archive. Only the pages Cicada wrote for the person's skills.
+                if isInstalledSkillPage { SkillPageSection(pageId: entity.id, part: .manage) }
                 if showsWhereToCheck {
                     WhereToCheckBox(entityId: entity.id, isPerson: entity.type == .person, sources: blocks?.sources,
                                     adding: $addingLink, onChanged: reloadPage,
@@ -324,9 +357,18 @@ struct EntityDetailCard: View {
                 if let marks = blocks.marks { PageMarks(marks: marks, entityId: entity.id) }
             }
             if !pageBlockIsEmpty { pageBlock }
-            if !isStub, !showRawMarkdown, let cites = blocks?.citations, !cites.beliefs.isEmpty {
-                PageBeliefSentences(entityId: entity.id, beliefs: cites.beliefs, total: cites.beliefsTotal,
+            if isInstalledSkillPage, !isStub, !showRawMarkdown { SkillPageSection(pageId: entity.id, part: .instructions) }
+            if !isStub, !showRawMarkdown, let cites = blocks?.citations {
+                // Ruling 94 (d): a faded fact dims and closes the article under Older, never a fold and never hidden.
+                // The link to Perspectives sits under the last paragraph drawn and counts what neither draws.
+                let more = !cites.beliefs.isEmpty
+                    ? PageWords.moreBeliefs(shown: cites.beliefs.count, total: cites.beliefsTotal)
+                    : (cites.older.isEmpty ? nil : PageWords.moreBeliefs(shown: cites.older.count, total: cites.olderTotal))
+                PageBeliefSentences(entityId: entity.id, beliefs: cites.currentBeliefs, citations: cites,
+                                    more: cites.olderFacts.isEmpty ? more : nil,
                                     onMore: { selectedTab = .perspectives })
+                PageOlderFacts(entityId: entity.id, facts: cites.olderFacts, citations: cites, more: more,
+                               onMore: { selectedTab = .perspectives })
             }
             if !isStub, !showRawMarkdown, !(blocks?.looks.isEmpty ?? true), !brandLeads { looksSection }
             if !isStub, !showRawMarkdown, let cites = blocks?.citations {
@@ -344,11 +386,14 @@ struct EntityDetailCard: View {
                     .allowsHitTesting(false)
             }
         }
-        .onDrop(of: [.image, .fileURL], isTargeted: $lookDropTargeted) { providers in
-            guard !isStub else { return false }
-            let id = entity.id
-            LooksIntake.load(providers) { image in
-                Task { store.toast = await PageLooks.drop(image, on: id) }
+        .onDrop(of: PageDrop.types, isTargeted: $lookDropTargeted) { providers in
+            let id = entity.id, intake = intake, stub = isStub
+            // The page keeps the first picture as a look; links, words and documents go up to the window's drop card
+            // (a stub keeps nothing, so everything does).
+            DropLoader.load(providers) { loaded in
+                PageDrop.handOver(loaded, intake: intake, takesPicture: !stub) { image in
+                    Task { store.toast = await PageLooks.drop(image, on: id) }
+                }
             }
             return true
         }
@@ -447,7 +492,7 @@ struct EntityDetailCard: View {
             Menu("\(Copy.Pages.fades): \(fadesLabel)") {
                 ForEach(DecayClass.allCases) { option in
                     Button { setDecay(option) } label: {
-                        Label("\(DetailsWords.fades(option)) — \(option.blurb)",
+                        Label("\(DetailsWords.fades(option)): \(option.blurb)",
                               systemImage: option == shownDecayClass ? "checkmark" : option.icon)
                     }
                 }
@@ -506,6 +551,10 @@ struct EntityDetailCard: View {
                     loadRepository(entity.id)
                     reloadPage()
                 })
+            } else if let list = listBlock {
+                // G246 (ruling 81): a list of saved posts — what it is, how many, the five newest as the Sources page's own
+                // cards and "All N" (its words, the count and the cards are read from the saves each time it opens).
+                ListPageCard(entity: entity, list: list)
             } else if entity.type == .media, let media = entity.media, media.isFile {
                 // ROR-117: the file itself leads (the viewer's own player or photo), then the article, then its words.
                 MediaPageHead(media: media, session: mediaPage)
@@ -522,7 +571,12 @@ struct EntityDetailCard: View {
                                mediaEntityId: entity.id)
                 }
             }
-            if showRawMarkdown { rawMarkdownView } else { renderedMarkdownView }
+            if let openLookAlike, entity.type == .media, listBlock == nil, !showRawMarkdown {
+                SavedGroupRow(entityId: entity.id)   // G260 S5: the save's group, his to change
+                LookAlikesRow(entityId: entity.id, open: openLookAlike)
+            }
+            // A list's own page says its one line inside `ListPageCard`: the rendered body would say it twice (DR-38).
+            if showRawMarkdown { rawMarkdownView } else if listBlock == nil { renderedMarkdownView }
             if !showRawMarkdown, entity.type == .media, let id = entity.media?.fileId, entity.media?.isFile == true {
                 MediaPageTranscript(fileId: id, session: mediaPage, markdown: entity.markdownContent, changed: reloadPage)
             }
@@ -718,8 +772,7 @@ struct EntityDetailCard: View {
         }
         .padding(CicadaTheme.spacingMD)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
-        .ringed(.resting, in: CicadaTheme.shape(CicadaTheme.cornerRadius))
+        .softCard(shape: .block, inset: .none)
     }
 
     private func copyPath(_ p: String) {
@@ -755,6 +808,7 @@ struct EntityDetailCard: View {
     /// and no article (the first screen is built synchronously, so an empty one is known now, never a guess).
     private var pageBlockIsEmpty: Bool {
         guard !showRawMarkdown, !isStub, paperDetail == nil else { return false }
+        if listBlock != nil { return false }
         if entity.type == .media, let media = entity.media, media.hasURL, !media.isPaper, !media.isBook { return false }
         if entity.type == .media, entity.media?.isFile == true { return false }
         // ROR-138: a book's page leads with its own head (cover, authors, where the person stands, the description
@@ -785,7 +839,7 @@ struct EntityDetailCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else if isStub {
                 // The full page is on its way, said in words (it lands in well under a second); a failed read says so.
-                SectionLoading(text: Copy.Graph.readingPage)
+                SectionLoading(text: Copy.Graph.readingPage, after: CicadaMotion.loadingLineDelay)
             } else {
                 // DR-80 — the article carries the beliefs: each cited line ends with its sources' markers.
                 WikiPageView(key: articleKey, entityId: isStub ? nil : entity.id, citations: blocks?.citations)
@@ -830,8 +884,7 @@ struct EntityDetailCard: View {
                 }
             }
             .padding(CicadaTheme.spacingMD)
-            .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
-            .ringed(.resting, in: CicadaTheme.shape(CicadaTheme.cornerRadius))
+            .softCard(shape: .block, inset: .none)
         }
     }
 
@@ -940,8 +993,7 @@ struct EntityDetailCard: View {
         }
         .padding(CicadaTheme.spacingMD)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
-        .ringed(.resting, in: CicadaTheme.shape(CicadaTheme.cornerRadius))
+        .softCard(shape: .block, inset: .none)
     }
 
     // MARK: - Timeline Tab (§4)

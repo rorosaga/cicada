@@ -131,10 +131,10 @@ def backfill_decay_watermarks(memory_path) -> dict:
     try:
         counts, written = _rewrite_pages(entities_dir)
     except Exception as e:
-        logger.error(f"Decay-watermark backfill FAILED — leaving entities/ untouched: {e}")
+        logger.error(f"Decay-watermark backfill FAILED: leaving entities/ untouched: {e}")
         counts, written = {"entities": 0, "claims": 0}, []
 
-    written_rel = {str(p.relative_to(memory_path)) for p in written}
+    written_rel = {p.relative_to(memory_path).as_posix() for p in written}
     # Recover any path a prior run rewrote but never committed (finding 2).
     # Filter to what still exists — a page may have been deleted/merged
     # between runs, and `git add` on a vanished path would just error.

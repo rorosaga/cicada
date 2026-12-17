@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-import stat
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from api.remote import catalog, store
+from api.tests._modes import has_mode
 
 NOW = datetime(2026, 9, 23, 12, 0, tzinfo=timezone.utc)
 
@@ -34,8 +34,8 @@ def test_a_token_is_shown_once_and_only_its_hash_is_stored(db):
 
 
 def test_the_store_is_private_to_this_user(db):
-    assert stat.S_IMODE(db.path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(db.path.parent.stat().st_mode) == 0o700
+    assert has_mode(db.path, 0o600)
+    assert has_mode(db.path.parent, 0o700)
     # SQLite deletes -wal/-shm on the last close, so hold a reader open while
     # writing: the sidecars then exist, and must be as private as the db (SQLite
     # copies the main file's mode, which is why the store creates it 0600 first).
@@ -46,7 +46,7 @@ def test_the_store_is_private_to_this_user(db):
         sidecars = list(db.path.parent.glob("connectors.db-*"))
         assert sidecars, "WAL mode leaves -wal/-shm beside the db while a connection is open"
         for sidecar in sidecars:
-            assert stat.S_IMODE(sidecar.stat().st_mode) == 0o600, sidecar.name
+            assert has_mode(sidecar, 0o600), sidecar.name
     finally:
         holder.close()
 
@@ -126,7 +126,7 @@ def test_settings_round_trip_privately(tmp_path, monkeypatch):
     assert store.load_settings() == store.RemoteSettings()
     store.save_settings(store.RemoteSettings(enabled=True, public_base_url="https://mac.example-tailnet.ts.net"))
     assert store.load_settings().enabled is True
-    assert stat.S_IMODE(store.settings_path().stat().st_mode) == 0o600
+    assert has_mode(store.settings_path(), 0o600)
 
 
 @pytest.mark.parametrize("raw,want", [

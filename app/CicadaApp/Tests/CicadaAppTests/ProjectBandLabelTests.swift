@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The band's two labels over the track — "You, today" and the next milestone's words — never collide (owner
 /// 2026-10-28: "You, todayFibreglass the hull"). Pure: `BandLayout.nextLabel` with a fixed-width measure (6 units a

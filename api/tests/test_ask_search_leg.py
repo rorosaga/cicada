@@ -167,7 +167,7 @@ def test_an_agents_saved_note_is_never_the_persons_words(bank):
     search_index.ensure_fresh(bank, wait=True, max_age_s=0)
     _, model = _ask(bank, "Does alpha-project reporting use Postgres?")
     other = model.prompts[0].split("OTHER CONVERSATIONS", 1)[1]
-    assert "[ep_2025-06-01_001], an agent's saved note (not the person's own words)" in other
+    assert "[ep_2025-06-01_001], an unknown agent's saved note (not the person's own words)" in other
 
 
 def test_the_assistants_words_are_labelled_as_the_assistants(bank):
@@ -176,7 +176,7 @@ def test_the_assistants_words_are_labelled_as_the_assistants(bank):
     search_index.ensure_fresh(bank, wait=True, max_age_s=0)
     _, model = _ask(bank, "Which broker for alpha-project queues?")
     other = model.prompts[0].split("OTHER CONVERSATIONS", 1)[1]
-    assert "the assistant (an AI agent, not the person): \"I would suggest a Kafkaesque broker" in other
+    assert "the assistant (an unknown agent, not the person): \"I would suggest a Kafkaesque broker" in other
 
 
 def test_a_turn_the_page_leg_showed_is_not_repeated(bank):

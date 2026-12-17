@@ -9,14 +9,16 @@ struct AgentLiveRow: Decodable, Equatable, Identifiable {
     /// Onboarding v3 — the latest tool call (the agent asked Cicada something), never a connect or a harness's own
     /// wiring check; nil on an older backend, which then never confirms a first call.
     var lastCalledAt: String? = nil
+    /// Its own config names Cicada right now (2026-12-01, additive) — apart from any sighting; false on an older backend.
+    var configured = false
 
     init(id: String, connected: Bool = false, lastSeenAt: String? = nil, via: String? = nil,
-         lastCalledAt: String? = nil) {
+         lastCalledAt: String? = nil, configured: Bool = false) {
         self.id = id; self.connected = connected; self.lastSeenAt = lastSeenAt; self.via = via
-        self.lastCalledAt = lastCalledAt
+        self.lastCalledAt = lastCalledAt; self.configured = configured
     }
 
-    enum CodingKeys: String, CodingKey { case id, connected, lastSeenAt, via, lastCalledAt }
+    enum CodingKeys: String, CodingKey { case id, connected, lastSeenAt, via, lastCalledAt, configured }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -25,6 +27,7 @@ struct AgentLiveRow: Decodable, Equatable, Identifiable {
         lastSeenAt = c.lenient(.lastSeenAt)
         via = c.lenient(.via)
         lastCalledAt = c.lenient(.lastCalledAt)
+        configured = c.lenient(.configured, false)
     }
 
     /// Connected on this Mac — its config names Cicada or it called through stdio (`via` `config` or `mcp`), never

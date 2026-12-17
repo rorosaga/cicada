@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Track I T4 (design §3.8, §7) — one "found on this Mac" row. One component,
 /// many hosts: the `+` sheet's On this Mac strip (Task 8), and in part b the

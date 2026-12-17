@@ -21,7 +21,6 @@ claim a device; the token is the only evidence.
 """
 from __future__ import annotations
 
-import hashlib
 import hmac
 import os
 import re
@@ -61,7 +60,8 @@ CREATE TABLE IF NOT EXISTS devices (
     copy_bank_id TEXT,
     copy_seq INTEGER,
     copy_at TEXT,
-    is_self INTEGER NOT NULL DEFAULT 0
+    is_self INTEGER NOT NULL DEFAULT 0,
+    browser INTEGER NOT NULL DEFAULT 0
 )"""
 #: G132 phase 2 (ruling 51a, "moving the home"): what a device of the group says about itself to its home, so any
 #: of them can become the home and the others can follow it — never a secret, all outside every bank:
@@ -78,7 +78,17 @@ CREATE TABLE IF NOT EXISTS devices (
 #: routes of a device that may become the home; addresses only, outside every bank, never in the telemetry ledger.
 _SYNC_COLUMNS = (("sign_jwk", "TEXT"), ("address", "TEXT"), ("copy_bank_id", "TEXT"), ("copy_seq", "INTEGER"),
                  ("copy_at", "TEXT"), ("is_self", "INTEGER NOT NULL DEFAULT 0"), ("relay_ed", "TEXT"),
-                 ("relay_x", "TEXT"), ("copy_head", "TEXT"), ("door", "TEXT"))
+                 ("relay_x", "TEXT"), ("copy_head", "TEXT"), ("door", "TEXT"), ("icon", "TEXT"),
+                 ("browser", "INTEGER NOT NULL DEFAULT 0"), ("presence_thumbprint", "TEXT"))
+#: Ruling 111b (owner 2026-12-10): ``presence_thumbprint`` — a SECOND key of a paired phone's, which its Secure Enclave
+#: uses only after Face ID or the phone's passcode. Set once by the phone (:meth:`DeviceStore.set_presence_key`); from
+#: then on ``auth.PRESENCE_ROUTES`` need its signature over that very request, so the home knows the person said yes.
+#: A phone left unused this long pairs again (ruling 111b): its next request is a 401 that says so. Any admitted
+#: request counts as use (``touch``); a phone never used counts from its pairing.
+UNUSED_PHONE_DAYS = 60
+#: G187: ``browser`` marks a web browser paired with the web UI (`routers/web_ui`, `POST /pair` with ``browser``). A
+#: browser reaches this API and nothing else: it sends no capture through the home-network door and keeps no copy, so
+#: pairing one shares nothing (``sync_net._door_wanted`` passes over it) and it wears the globe in Devices.
 #: G212 (owner 2026-10-29): a **key-bound** device's token works only with a proof signed by the device's own key
 #: (``device_proof``, RFC 9449's shape). ``key_thumbprint`` is that public key's RFC 7638 thumbprint — a hash of a
 #: public key, never a secret — set at pairing (the redeem carried a proof) or once by the device itself
@@ -87,6 +97,25 @@ _SYNC_COLUMNS = (("sign_jwk", "TEXT"), ("address", "TEXT"), ("copy_bank_id", "TE
 #: what `cicada device add` and a computer's pairing issue); ``capture`` — a phone's: send links and notes, read back
 #: its own recent captures, nothing else (``auth.CAPTURE_ROUTES``). A row from before the column is ``full``.
 KINDS = ("full", "capture")
+#: What a paired phone may do, in the person's words, said wherever one is paired (`cicada device pair`, `cicada setup`;
+#: the Mac's pairing sheet has its own line, `Copy.DevicesPage.phoneCan`). G212: "links and notes only" outlived its
+#: truth by six rulings. Each part names the routes it covers, and `test_phone_can_words.py` fails when
+#: `auth.CAPTURE_ROUTES` gains one no part names, so the sentence moves with the access.
+PHONE_CAN = (
+    ("send links, notes and files", ("/sources/save", "/capture/")),
+    ("read every page", ("/capture/pages/",)),
+    ("answer questions and reminders", ("/inbox/", "/reminders")),
+    ("run Sleep and change its schedule and engine", ("/sleep/", "/providers")),
+    ("change your name and profile", ("/settings/owner",)),
+    ("approve or remove connected apps", ("/remote/",)),
+    ("connect sources", ("/sources/connectors", "/sources/github/")),
+)
+
+
+def phone_can() -> str:
+    """"It can send links, …, and connect sources, until you remove it." """
+    parts = [words for words, _ in PHONE_CAN]
+    return f"It can {', '.join(parts[:-1])} and {parts[-1]}, until you remove it."
 #: G212: one-time pairing codes. A code is the credential a new device (a phone, another machine) trades ONCE for its
 #: own device token; only its sha256 is kept, it lives ten minutes, and it is spent by the first redeem that names it.
 _PAIRING_SCHEMA = """
@@ -129,6 +158,12 @@ class Device:
     relay_x: str | None = None
     copy_head: str | None = None
     door: str | None = None
+    #: The picture the person chose for this device in Settings > Devices (one of :data:`ICONS`); None = the default
+    #: :func:`default_icon` picks. Carried in the registry, so every device of the group shows the same one.
+    icon: str | None = None
+    #: G187: a browser paired with the web UI (see ``browser`` above).
+    browser: bool = False
+    presence_thumbprint: str | None = None
 
     @property
     def active(self) -> bool:
@@ -138,11 +173,59 @@ class Device:
     def key_bound(self) -> bool:
         return bool(self.key_thumbprint)
 
+    def lapsed(self, now: datetime | None = None) -> bool:
+        """A phone unused for :data:`UNUSED_PHONE_DAYS`. Never a computer: its hooks run with nobody to pair it again."""
+        if self.kind != "capture":
+            return False
+        try:
+            last = datetime.fromisoformat((self.last_used_at or self.created_at).replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            return False
+        last = last if last.tzinfo else last.replace(tzinfo=timezone.utc)
+        return (now or datetime.now(timezone.utc)) - last > timedelta(days=UNUSED_PHONE_DAYS)
+
     def wire(self) -> dict:
         # The thumbprint itself stays here: the wire says only whether the device is bound, and since when.
         return {"id": self.id, "name": self.name, "createdAt": self.created_at, "revokedAt": self.revoked_at,
                 "lastUsedAt": self.last_used_at, "useCount": self.use_count, "active": self.active,
-                "kind": self.kind, "keyBound": self.key_bound, "keyBoundAt": self.key_bound_at}
+                "kind": self.kind, "keyBound": self.key_bound, "keyBoundAt": self.key_bound_at,
+                "faceIdChecked": bool(self.presence_thumbprint), "lapsed": self.active and self.lapsed(),
+                "icon": resolved_icon(self.icon or ("globe" if self.browser else None), kind=self.kind, name=self.name),
+                # G187: present only on a browser's row, so every other device keeps the shape its clients pinned.
+                **({"browser": True} if self.browser else {})}
+
+
+#: The pictures a device can carry (owner 2026-12-04: "use the icons that rex uses for computer, machines"): Rex's
+#: Edit Host picker, in its order, then a phone and a tablet for the paired phones. SF Symbols names, so the Mac app
+#: and the phone draw the same symbol; never a free string on the wire.
+ICONS = ("globe", "server.rack", "cloud", "macbook", "macmini", "macstudio", "desktopcomputer", "iphone", "ipad")
+
+
+def clean_icon(raw: str | None) -> str | None:
+    """One of :data:`ICONS`, or None for "the default"; ``ValueError`` for anything else."""
+    if raw is None or raw == "":
+        return None
+    if raw not in ICONS:
+        raise ValueError("Pick one of the listed pictures.")
+    return raw
+
+
+def default_icon(*, kind: str = "full", name: str = "") -> str:
+    """The picture a device shows until the person picks one: a phone's capture token is a phone (a tablet when its
+    name says so); a computer is read from the words of the name it was given, else a MacBook, the common case."""
+    words = (name or "").casefold()
+    if kind == "capture":
+        return "ipad" if "ipad" in words else "iphone"
+    for hint, icon in (("ipad", "ipad"), ("iphone", "iphone"), ("phone", "iphone"), ("mini", "macmini"),
+                       ("studio", "macstudio"), ("imac", "desktopcomputer"), ("server", "server.rack"),
+                       ("cloud", "cloud"), ("vps", "cloud")):
+        if hint in words:
+            return icon
+    return "macbook"
+
+
+def resolved_icon(chosen: str | None, *, kind: str = "full", name: str = "") -> str:
+    return chosen if chosen in ICONS else default_icon(kind=kind, name=name)
 
 
 def _now() -> str:
@@ -150,7 +233,9 @@ def _now() -> str:
 
 
 def _hash(secret: str) -> str:
-    return hashlib.sha256(secret.encode("ascii")).hexdigest()
+    from api.services import auth
+
+    return auth.hash_token(secret)
 
 
 def clean_name(raw: str | None) -> str:
@@ -184,7 +269,10 @@ def _row(row: sqlite3.Row) -> Device:
                   relay_ed=row["relay_ed"] if "relay_ed" in keys else None,
                   relay_x=row["relay_x"] if "relay_x" in keys else None,
                   copy_head=row["copy_head"] if "copy_head" in keys else None,
-                  door=row["door"] if "door" in keys else None)
+                  door=row["door"] if "door" in keys else None,
+                  icon=row["icon"] if "icon" in keys and row["icon"] in ICONS else None,
+                  browser=bool(row["browser"]) if "browser" in keys else False,
+                  presence_thumbprint=row["presence_thumbprint"] if "presence_thumbprint" in keys else None)
 
 
 #: Stores whose schema this process already made or migrated, by path — so the auth gate, which opens the store on
@@ -350,7 +438,7 @@ class DeviceStore:
         undone; ``is_self`` is this computer's own row only (``me``). Returns how many rows it took."""
         cols = ("id", "name", "token_hash", "created_at", "revoked_at", "last_used_at", "use_count", "kind",
                 "key_thumbprint", "key_bound_at", "sign_jwk", "address", "copy_bank_id", "copy_seq", "copy_at",
-                "relay_ed", "relay_x", "copy_head", "door")
+                "relay_ed", "relay_x", "copy_head", "door", "icon", "browser", "presence_thumbprint")
         taken = 0
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -363,6 +451,7 @@ class DeviceStore:
                 kind_at = cols.index("kind")
                 values[kind_at] = values[kind_at] if values[kind_at] in KINDS else "full"
                 values[cols.index("use_count")] = int(r.get("use_count") or 0)
+                values[cols.index("browser")] = 1 if r.get("browser") else 0     # a registry from before G187 has none
                 if not values[cols.index("created_at")]:
                     values[cols.index("created_at")] = _now()
                 if not values[cols.index("name")]:
@@ -378,6 +467,15 @@ class DeviceStore:
     def verify(self, token: str | None) -> Device | None:
         """The active device a token belongs to, else None — malformed, unknown, a wrong secret for a real id and a
         revoked device all answer None (the gate says nothing more to a stranger)."""
+        device = self._holder(token)
+        return device if device is not None and device.active else None
+
+    def removed(self, token: str | None) -> Device | None:
+        """The removed device this very token was issued to, else None (G279: only its holder is told)."""
+        device = self._holder(token)
+        return device if device is not None and device.revoked_at else None
+
+    def _holder(self, token: str | None) -> Device | None:
         match = TOKEN_RE.match(token or "")
         if not match:
             return None
@@ -386,8 +484,7 @@ class DeviceStore:
             row = db.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
         if row is None or not hmac.compare_digest(row["token_hash"], _hash(secret)):
             return None
-        device = _row(row)
-        return device if device.active else None
+        return _row(row)
 
     def touch(self, device_id: str) -> None:
         """Record a use, at most once a minute per device (never on the request's critical path for long)."""
@@ -401,6 +498,20 @@ class DeviceStore:
                 db.execute("UPDATE devices SET last_used_at=?, use_count=use_count+1 WHERE id=?", (_now(), device_id))
         except sqlite3.Error:
             pass
+
+    def relabel(self, device_id: str, *, name: str | None = None, icon: str | None = None,
+                set_icon: bool = False) -> Device:
+        """The person's Edit sheet (owner 2026-12-04): a new name, a new picture, or both. ``KeyError`` for an unknown
+        or revoked device, ``ValueError`` for an empty name or a picture not in :data:`ICONS`. ``set_icon`` tells
+        "back to the default" (``icon=None``) from "picture untouched"."""
+        device = self.get(device_id) if ID_RE.match(device_id or "") else None
+        if device is None or not device.active:
+            raise KeyError(device_id)
+        clean = clean_name(name) if name is not None else device.name
+        chosen = clean_icon(icon) if set_icon else device.icon
+        with self._db() as db:
+            db.execute("UPDATE devices SET name=?, icon=? WHERE id=?", (clean, chosen, device_id))
+        return self.get(device_id)
 
     def revoke(self, device_id: str) -> Device:
         if not ID_RE.match(device_id or "") or self.get(device_id) is None:
@@ -437,6 +548,23 @@ class DeviceStore:
                 db.execute("UPDATE devices SET kind='capture' WHERE id=?", (device_id,))
                 changed = True
         return self.get(device_id), changed
+
+    def set_presence_key(self, device_id: str, thumbprint: str) -> tuple[Device, bool]:
+        """Keep the phone's Face ID key, once (ruling 111b). ``(device, changed)``; another key later is ``ValueError``,
+        as :meth:`bind_key` says: whoever holds the phone's token must not be able to swap the check for their own."""
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM devices WHERE id=?", (device_id,)).fetchone()
+            if row is None or row["revoked_at"]:
+                raise KeyError(device_id)
+            if row["kind"] != "capture" or not row["key_thumbprint"]:
+                raise ValueError("Only a phone already tied to its own key can add its Face ID key.")
+            current = row["presence_thumbprint"]
+            if current and not hmac.compare_digest(current, thumbprint):
+                raise ValueError("This phone already has a Face ID key. Pair it again for a new one.")
+            if not current:
+                db.execute("UPDATE devices SET presence_thumbprint=? WHERE id=?", (thumbprint, device_id))
+        return self.get(device_id), not current
 
     # ── G212: pairing ──────────────────────────────────────────────────────────
 
@@ -478,14 +606,19 @@ class DeviceStore:
         return self.pairing(pairing_id)
 
     def redeem(self, code: str, name: str, *, now: datetime | None = None, key_thumbprint: str | None = None,
-               kind: str | None = None, pairing_id: str | None = None) -> tuple[Device, str]:
+               kind: str | None = None, pairing_id: str | None = None, browser: bool = False) -> tuple[Device, str]:
         """Spend a code: the device the new machine named is issued its own token. ``KeyError`` for a code that
         matches nothing waiting — unknown, used, cancelled and expired all look the same to the asker. The code is
         spent in the same statement that checks it, so two redeems of one code make one device.
 
         ``key_thumbprint`` (2026-10-29): the redeem carried a proof of the device's own key, so the token is born
         key-bound. ``kind``: what the device asks to be — it may only **narrow** the code (a phone asking for
-        ``capture`` on a computer's code gets a capture token), never widen it."""
+        ``capture`` on a computer's code gets a capture token), never widen it. ``browser`` (G187): the web UI's own
+        redeem; the device row says it is a browser.
+
+        Over the sealed door (``pairing_id``, which hands out no token), a phone that holds its key already and pairs
+        again keeps its row: one phone is one row, removing it removes all of it, and whatever the phone held before
+        goes on working if it never hears this answer."""
         clean = clean_name(name)
         if kind is not None and kind not in KINDS:
             raise ValueError("kind must be 'capture' or 'full'")
@@ -510,17 +643,25 @@ class DeviceStore:
                 kind = "capture"
             if key_thumbprint and kind == "full":
                 raise FullDeviceKey()   # raised inside the transaction: the code is not spent
-            secret = secrets.token_urlsafe(32)
-            while True:
-                device_id = "".join(secrets.choice(_ID_ALPHABET) for _ in range(8))
-                if db.execute("SELECT 1 FROM devices WHERE id=?", (device_id,)).fetchone() is None:
-                    break
-            bound_at = _now() if key_thumbprint else None
-            db.execute("INSERT INTO devices (id, name, token_hash, created_at, kind, key_thumbprint, key_bound_at) "
-                       "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (device_id, clean, _hash(secret), _now(), kind, key_thumbprint or None, bound_at))
+            known = db.execute(
+                "SELECT id FROM devices WHERE key_thumbprint=? AND kind='capture' AND revoked_at IS NULL "
+                "ORDER BY created_at LIMIT 1", (key_thumbprint,)).fetchone() if pairing_id and key_thumbprint else None
+            secret = None if known else secrets.token_urlsafe(32)
+            if known:
+                device_id = known["id"]
+                db.execute("UPDATE devices SET name=?, last_used_at=? WHERE id=?", (clean, _now(), device_id))
+            else:
+                while True:
+                    device_id = "".join(secrets.choice(_ID_ALPHABET) for _ in range(8))
+                    if db.execute("SELECT 1 FROM devices WHERE id=?", (device_id,)).fetchone() is None:
+                        break
+                bound_at = _now() if key_thumbprint else None
+                db.execute("INSERT INTO devices (id, name, token_hash, created_at, kind, key_thumbprint, key_bound_at, "
+                           "browser) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                           (device_id, clean, _hash(secret), _now(), kind, key_thumbprint or None, bound_at,
+                            1 if browser else 0))
             db.execute("UPDATE pairings SET device_id=? WHERE id=?", (device_id, row["id"]))
-        return self.get(device_id), f"{PREFIX}{device_id}_{secret}"
+        return self.get(device_id), f"{PREFIX}{device_id}_{secret}" if secret else ""
 
 
 class FullDeviceKey(ValueError):

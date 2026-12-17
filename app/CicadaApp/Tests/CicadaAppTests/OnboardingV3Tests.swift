@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 // Onboarding v3 (2026-10-24, after HeyClicky): permissions as a designed flow, a live first agent call, Done ending on
 // the person's own memory, the real menu-bar worm in the show, fewer words, and every way out. Everything here runs on
@@ -57,12 +58,12 @@ final class OnboardingV3PermissionTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        defaults = UserDefaults(suiteName: suite)
-        defaults.removePersistentDomain(forName: suite)
+        defaults = TestDefaults.suite(suite)
+        defaults.removePersistentDomain(forName: TestDefaults.path(suite))
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        defaults.removePersistentDomain(forName: TestDefaults.path(suite))
         super.tearDown()
     }
 
@@ -526,13 +527,8 @@ final class OnboardingV3WormTests: XCTestCase {
         XCTAssertFalse(plain.contains("pose"), "an ordinary frame's key is unchanged")
     }
 
-    /// On a rerun the real item is already up there: the step points at it and asks it to say hello.
-    func testTheStepAsksTheRealWormToReact() throws {
-        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first {
-            $0.path.hasSuffix("Views/Onboarding/OnboardingView.swift")
-        })
-        let view = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(view.contains("if next == .menuBar { menuBar?.greet() }"))
+    /// D2: with no worm step, a first run's worm says hello on landing, after Done's flight.
+    func testTheRealWormSaysHelloOnLanding() throws {
         let manager = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("MenuBarManager.swift") })
         XCTAssertTrue(try String(contentsOf: manager, encoding: .utf8).contains("self?.greet()"),
                       "a first run's worm says it on landing")
@@ -548,12 +544,12 @@ final class OnboardingV3ExitTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        defaults = UserDefaults(suiteName: suite)
-        defaults.removePersistentDomain(forName: suite)
+        defaults = TestDefaults.suite(suite)
+        defaults.removePersistentDomain(forName: TestDefaults.path(suite))
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+        defaults.removePersistentDomain(forName: TestDefaults.path(suite))
         super.tearDown()
     }
 
@@ -561,7 +557,7 @@ final class OnboardingV3ExitTests: XCTestCase {
         let frame = CGRect(x: 100, y: 100, width: 108, height: 108)
         for exit in OnboardingExit.allCases {
             for reduceMotion in [false, true] {
-                defaults.removePersistentDomain(forName: suite)
+                defaults.removePersistentDomain(forName: TestDefaults.path(suite))
                 let manager = MenuBarManager()
                 manager.setIntroPhase(.waiting)
                 XCTAssertFalse(manager.isVisible)
@@ -581,20 +577,20 @@ final class OnboardingV3ExitTests: XCTestCase {
         }
     }
 
-    /// The window closing on any path still introduces the worm, and Skip on the worm's step never strands it.
+    /// The window closing on any path still introduces the worm (D2: there is no worm step to skip).
     func testTheCatchAllAndSkipStillStand() throws {
         let content = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("/ContentView.swift") })
         XCTAssertTrue(try String(contentsOf: content, encoding: .utf8).contains("if !showing { menuBar?.introduce(.instant) }"))
-        XCTAssertTrue(OnboardingPage.menuBar.skippable)
-        XCTAssertEqual(OnboardingPage.menuBar.next, .done)
+        XCTAssertFalse(OnboardingPage.allCases.map(\.storedName).contains("menuBar"))
     }
 
     /// Hyrum: no step id or stored name moved, so a saved step resumes where it did. *Saved lists* (2026-10-26) and
-    /// *Permissions* (2026-11-03) add new names; every earlier one is unchanged.
+    /// *Permissions* (2026-11-03) and *Bring your memory* (2026-12-01) add new names; every earlier one is unchanged.
     func testSavedProgressStillResumes() {
         XCTAssertEqual(OnboardingPage.allCases.map(\.storedName),
-                       ["welcome", "intelligence", "agents", "permissions", "sources", "savedLists", "menuBar", "done"])
-        for (stored, page) in [("agents", OnboardingPage.agents), ("menuBar", .menuBar), ("done", .done),
+                       ["welcome", "intelligence", "agents", "sources", "memory", "savedLists", "done"])
+        // D2: the two retired steps' names resume on the step that holds their job now.
+        for (stored, page) in [("agents", OnboardingPage.agents), ("menuBar", .done), ("permissions", .sources), ("done", .done),
                                ("import", .sources), ("whoReads", .intelligence), ("ready", .done)] {
             XCTAssertEqual(OnboardingPage(stored: stored), page, stored)
         }
@@ -622,7 +618,7 @@ final class OnboardingV3WordsTests: XCTestCase {
             XCTAssertNotEqual(letters, letters.uppercased(), "no ALL CAPS: \(line)")
         }
         XCTAssertTrue(Copy.sourcesSubline.hasPrefix("Tick what I may read"), "first person")
-        XCTAssertTrue(Copy.MeetWorm.number.hasPrefix("My number"))
+        XCTAssertTrue(Copy.MeetWorm.doneLine.contains("My number"))
         XCTAssertEqual(Copy.doneTitle, "That's it. I'll take it from here.", "the flow's one wink")
     }
 
@@ -630,7 +626,8 @@ final class OnboardingV3WordsTests: XCTestCase {
     func testSecondaryRowsFold() {
         let tiles = SourceTiles.tiles(imports: ImportCatalog.entries(ImportContext()))
         let groups = SourceTileGroups.split(tiles)
-        XCTAssertEqual(groups.lead.map(\.title), ["Calendar", Copy.contactsTitle, Copy.sourcesChats])
+        // Chat history left the grid for Bring your memory's Advanced fold (owner 2026-12-01).
+        XCTAssertEqual(groups.lead.map(\.title), ["Calendar", Copy.contactsTitle])
         XCTAssertEqual(groups.more.map(\.title), ["Messages", "YouTube", "X", "Instagram"])
         XCTAssertFalse(SourceTileGroups.moreStartsOpen(remembered: false, anyOnInside: false))
         XCTAssertTrue(SourceTileGroups.moreStartsOpen(remembered: false, anyOnInside: true), "what is on is never hidden")

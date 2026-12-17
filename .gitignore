@@ -14,13 +14,15 @@ data/
 !/api/data/predicates-seed.yaml
 !/api/data/extras-requirements.lock
 !/api/data/embeddinggemma-2.lock.json
+!/api/data/bip39/
 
 # Raw chat-export corpus used to consolidate the memory graph (claude/gemini/openai).
 # ~200MB of personal conversations; kept local for source-grounded re-consolidation
 # and provenance review, never committed.
 cicada-data/
 
-# Memory runtime data is a separate git repo
+# Memory runtime data is a separate git repo. `/memory` with no slash also covers a link left there after the folder moved
+/memory
 memory/
 memory_backup/
 
@@ -44,3 +46,9 @@ benchmarks/queries.txt
 
 # launchd backend service logs
 logs/
+
+# SwiftPM build products, wherever a swift command was run from (a stray app/.build was once committed)
+.build/
+
+# The graph an install copies in from the app (G187); in a checkout it is served from the app folder.
+api/web/graph/

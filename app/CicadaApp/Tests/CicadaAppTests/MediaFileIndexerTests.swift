@@ -3,6 +3,7 @@ import CoreText
 import ImageIO
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Meaning index 2 — a recording or video the person adds: read on this Mac, only derivatives posted, Speech
 /// Recognition asked for only by the person's own drop. Fixtures only: no recogniser runs, no prompt is raised.
@@ -40,7 +41,7 @@ final class FakeMediaAPI: MediaFilesAPI, @unchecked Sendable {
 @MainActor
 final class MediaFileIndexerTests: XCTestCase {
     private var dir: URL!
-    private let places = MediaFilePlaces(defaults: UserDefaults(suiteName: "media-places-\(UUID().uuidString)")!)
+    private let places = MediaFilePlaces(defaults: TestDefaults.suite("media-places-\(UUID().uuidString)")!)
 
     override func setUp() async throws {
         dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("media-\(UUID().uuidString)")

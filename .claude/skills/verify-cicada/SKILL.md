@@ -12,7 +12,7 @@ Shell state does not persist between an agent's Bash calls. Start every call wit
 
 ```sh
 CV="$(git rev-parse --show-toplevel)/.claude/skills/verify-cicada/bin/cv"
-$CV launch --run-id my-check --evidence ~/cicada-verify-evidence/my-check      # prints the run dir
+$CV launch --run-id my-check --evidence ~/code/cicada-work/verify-evidence/my-check      # prints the run dir
 ```
 
 ```sh
@@ -24,7 +24,7 @@ $CV doctor
 Every verb but `launch`, `residue`, `deny` and `selftest` refuses without the run, and refuses a directory `launch`
 did not create under the run root (`$CICADA_VERIFY_ROOT`, else `$TMPDIR/cicada-verify`). Run ids are letters, digits,
 `.` and `-`, so the app's bundle id is the run id itself. Evidence defaults to `$CICADA_VERIFY_EVIDENCE`, else
-`~/cicada-verify-evidence/<id>`, never inside the run dir; every `--save` and evidence name stays inside it.
+`~/code/cicada-work/verify-evidence/<id>`, never inside the run dir; every `--save` and evidence name stays inside it.
 
 ## What isolation means here
 
@@ -33,6 +33,10 @@ Never drive, query, POST to or kill the person's own install: their app (`~/Appl
 `memory/`, their `~/Library/Application Support/Cicada`, or anything `com.cicada.*` in launchd. Never call the
 `mcp__cicada__*` tools of your own session: they are wired to the person's bank. `cv` refuses ports 8000 and 8765 and
 kills only pids it recorded whose command line still carries the marker it recorded.
+
+`cv` also refuses a run whose memory, banks or homes lead outside the run dir, and a backend on a scratch home refuses to
+start on the account's own memory (`memory_place.refuse_live`). To use a copy of a bank, copy `banks/<name>` itself: the old
+place of a memory that was moved is a link, and `cp -R` copies the link, so that "copy" is the live memory.
 
 | Surface | How a run is kept apart | What still touches the real account |
 |---|---|---|
@@ -132,6 +136,12 @@ $CV app click 300 200  # a real click at window-relative points; refused outside
 $CV app windows        # our pid's windows as JSON
 ```
 
+`app launch` starts the copy with `-CicadaLaunchKind background`: its window shows behind the person's work and the
+app never activates (owner rule 2026-12-05: an agent's window never takes the front). Never Raise or activate it, and
+`cv app click` posts its click to the app's pid without raising it, but prefer: drive it with `vh` and `vclick` (AX presses and
+`set_value`, which work on a background window) and shoot it with `cv app shot`. A step that truly needs the window in
+front is a question for the orchestrator, not something to do.
+
 The person's app may be running with the same executable name. Everything here goes by our pid and our copy's path,
 never by name. The app finds its backend through `CICADA_PORT` and its token through `CICADA_HOME`; it spawns no
 backend because ours already holds the port. A run whose bank has had no Sleep may open on the welcome screen
@@ -198,7 +208,7 @@ deletes the run dir unless `--keep-state`. Evidence is never removed. After a fa
 - Never press a Connect, Disconnect, Sign in, Sign out, Install, Set up, Turn on/off or Update button in the app in a
   verify run, nor Open Cicada at login (it registers this copy as the person's login item), Restart Cicada (`open -n`
   drops the scratch home), Open in Cursor, Remove bookmark (drives Chrome) or Allow Contacts / Allow… (TCC prompts):
-  Settings → Intelligence (with its Plans & keys group), Integrations, Agents, Skills and General. The Claude plan's Disconnect signs
+  Settings → Sleep (with its Plans & keys group), Integrations, Agents, Skills and General. The Claude plan's Disconnect signs
   the real `claude` out. `vclick` and `cv app click` refuse them; their `--allow-forbidden` only skips the check and
   never makes the press safe. They reach the real keychain, browsers, Contacts or Calendar,
   launchd or the harness configs, and an OAuth sign-in's callback defaults to `localhost:8000`, the person's own

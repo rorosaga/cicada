@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G166 — how a saved link was read, and whether an agent may be asked to read it: `GET /sources`'s `read` block on a
 /// row. Every field is lenient (an older backend sends no block at all, and a value this build cannot read is dropped
@@ -689,20 +690,9 @@ enum ReadWords {
         return read.status != "none" || read.askable || read.wall != nil
     }
 
-    /// Who read it, in words: the connection's own label when it sent one.
+    /// Who read it, in words: the connection's own label by name (ruling 106), "an unknown agent" when it sent none.
     static func reader(_ read: MediaReadState) -> String {
-        if let harness = read.harness?.trimmingCharacters(in: .whitespaces), !harness.isEmpty {
-            return ReadWords.harnessName(harness)
-        }
-        return Copy.Reading.anAgent
-    }
-
-    /// A connection label as the app names it (`claude-code` reads as "Claude Code").
-    static func harnessName(_ raw: String) -> String {
-        let names = ["claude-code": "Claude Code", "codex": "Codex", "claude-web": "Claude", "chatgpt": "ChatGPT",
-                     "cursor": "Cursor", "gemini": "Gemini"]
-        if let known = names[raw.lowercased()] { return known }
-        return raw.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+        AgentName.name(harness: read.harness)
     }
 
     /// The status sentence. `day` is the already-formatted absolute day of `at`, or `nil`.

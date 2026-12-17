@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -97,9 +98,13 @@ class PendingEntity:
     # to the mention, never to the name: a later conversation naming one of those pages still joins it; only a re-read
     # of these conversations is kept apart, and the line's claims never follow the name onto one of these pages.
     apart: dict = field(default_factory=dict)
+    # 2026-11-23 (`same_name_people`): two people known only by one first name are two lines, and the second is keyed by
+    # the id its page will get (``marc-2``, never the plain name). ``title`` is the name that page will carry ("Marc");
+    # a line of any other kind has none and is titled by its name.
+    title: str = ""
 
     _OPTIONAL = ("summary", "key_facts", "links", "open_questions", "aliases", "item_inputs", "heard_in",
-                 "correspondent", "held_against", "apart")
+                 "correspondent", "held_against", "apart", "title")
 
     def to_dict(self) -> dict:
         data = {
@@ -158,6 +163,7 @@ class PendingEntity:
             correspondent=data.get("correspondent") if isinstance(data.get("correspondent"), dict) else {},
             held_against=str(data.get("held_against") or ""),
             apart=_apart(data.get("apart")),
+            title=str(data.get("title") or ""),
         )
 
     def apart_pages(self) -> set[str]:
@@ -175,6 +181,11 @@ def _apart(raw) -> dict:
     pages = [str(p) for p in raw.get("pages") or [] if isinstance(p, str) and p.strip()]
     episodes = [str(e) for e in raw.get("episodes") or [] if isinstance(e, str) and e.strip()]
     return {"pages": pages, "episodes": episodes} if pages else {}
+
+
+def _labels(line: PendingEntity) -> list[str]:
+    """A held name and its aliases: what a save's reason must name to make the held line his (`saves_bounded.Saves.of`)."""
+    return [t for t in (line.name, *(line.aliases or ())) if str(t or "").strip()]
 
 
 def _texts(*lists) -> list[str]:
@@ -239,6 +250,7 @@ def _carry(prior: PendingEntity, entity: PendingEntity) -> None:
     entity.source_episode = prior.source_episode or entity.source_episode
     entity.confidence = max(float(prior.confidence or 0), float(entity.confidence or 0))
     entity.correspondent = entity.correspondent or prior.correspondent
+    entity.title = entity.title or prior.title
     if prior.apart:   # the person's answer about this mention outlives a re-park (G227)
         entity.apart = _apart({"pages": [*prior.apart_pages(), *entity.apart_pages()],
                                "episodes": [*prior.apart_episodes(), *entity.apart_episodes()]})
@@ -267,12 +279,25 @@ def store_path(memory_path: Path) -> Path:
     return Path(memory_path) / PENDING_STORE_FILE
 
 
+#: ``load``'s last read: (store path, (mtime_ns, size, inode), the lines pickled). A Sleep batch loads the store several
+#: times (release, hold, the waiting count; ~0.9 s each on the owner's 7,000-line store, 2026-12-07); unchanged since,
+#: a load is one unpickle. Each caller still gets its own lines to change. ``save`` replaces the file: a new stamp.
+_LOADED: tuple[str, tuple[int, int, int], bytes] | None = None
+
+
 def load(memory_path: Path) -> list[PendingEntity]:
     """Every line, in file order. A line that is not JSON is skipped, as
     ``SqliteVecIndexer._load_pending`` always did."""
+    global _LOADED
     path = store_path(memory_path)
-    if not path.exists():
+    try:
+        st = path.stat()
+    except OSError:
         return []
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    cached = _LOADED
+    if cached is not None and cached[0] == str(path) and cached[1] == stamp:
+        return pickle.loads(cached[2])
     out: list[PendingEntity] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -282,6 +307,12 @@ def load(memory_path: Path) -> list[PendingEntity]:
             out.append(PendingEntity.from_dict(json.loads(line)))
         except Exception:
             continue
+    try:
+        st = path.stat()
+        if (st.st_mtime_ns, st.st_size, st.st_ino) == stamp:   # unchanged while read: kept
+            _LOADED = (str(path), stamp, pickle.dumps(out, protocol=pickle.HIGHEST_PROTOCOL))
+    except (OSError, pickle.PicklingError, TypeError, AttributeError):
+        pass
     return out
 
 
@@ -368,11 +399,15 @@ def save(memory_path: Path, entries: list[PendingEntity]) -> None:
     path = store_path(memory_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     text = "\n".join(json.dumps(e.to_dict()) for e in entries) + "\n" if entries else ""
+    from api.services import settle_guard
+
+    settle_guard.writing(path)   # inside a Sleep settle: what the file holds now is its picture (a no-op anywhere else)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".pending_entities-", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
         os.replace(tmp, path)
+        settle_guard.wrote(path, text.encode("utf-8"))
     except BaseException:
         try:
             os.unlink(tmp)
@@ -437,6 +472,19 @@ def upsert(memory_path: Path, entity: PendingEntity) -> None:
         save(memory_path, kept)
 
 
+def carry_in(memory_path: Path, lines: list[PendingEntity]) -> int:
+    """Another home's held names (a reviewed bring-in, ruling 109), what they cite already re-pointed: a name held
+    here too is heard again (:func:`upsert`), any other is added. One write for the new ones. How many came."""
+    known = {e.name.strip().lower() for e in load(memory_path)}
+    new = [e for e in lines if e.name.strip().lower() not in known]
+    if new:
+        save(memory_path, [*load(memory_path), *new])
+    for entity in lines:
+        if entity.name.strip().lower() in known:
+            upsert(memory_path, entity)
+    return len(lines)
+
+
 def take(memory_path: Path, name: str) -> tuple[PendingEntity | None, bool]:
     """Promotion's read-and-remove: ``(line, removed)`` for the first line named
     ``name`` (case-insensitive); ``(None, False)`` when there is none.
@@ -473,10 +521,17 @@ def hold(
     (head-stable, R-HP3). One read and at most one write for the whole cycle,
     and nothing is written when nothing changed — a bank with no store never
     gains one. Returns an outcome for every subject offered a non-empty list:
-    ``(0, 0)`` for one with no line."""
+    ``(0, 0)`` for one with no line.
+
+    G245 (ruling 80, Track 2c): a line every one of whose sources is a save with no words of the person's holds at most
+    ``saves_bounded.MAX_HELD_CLAIMS`` claims (a name nobody talked about does not collect a post's worth of facts). What
+    that limit refuses is in ``capped`` like any refusal (:func:`saves_refused` says how many were such)."""
     offers = {s: list(c) for s, c in offers.items() if c}
     if not offers:
         return {}
+    from api.services import saves_bounded
+
+    saves = saves_bounded.for_bank(memory_path)
     with _LOCK:
         entries = load(memory_path)
         by_slug: dict[str, PendingEntity] = {}
@@ -491,13 +546,16 @@ def hold(
                 continue
             by_id = {d.get("id"): d for d in line.held_claims}
             held = capped = 0
+            limit = cap
+            if cap > saves_bounded.MAX_HELD_CLAIMS and saves.all_of(line.episodes(), _labels(line)):
+                limit = saves_bounded.MAX_HELD_CLAIMS
             for claim in claims:
                 data = claim.to_dict()
                 prior = by_id.get(claim.id)
                 if prior is not None:
                     changed = _merge_into(prior, data) or changed
                     held += 1
-                elif len(line.held_claims) >= cap:
+                elif len(line.held_claims) >= limit:
                     capped += 1
                 else:
                     line.held_claims.append(data)
@@ -510,11 +568,27 @@ def hold(
         return out
 
 
+def saves_refused(memory_path: Path, refused: dict[str, int]) -> int:
+    """Of the claims :func:`hold` refused per subject (``{slug: how many}``), how many were refused by the limit on a
+    line nothing but saves named (G245): the number a run reports as ``saves_held_capped``. Zero when no line is one."""
+    refused = {s: n for s, n in refused.items() if n}
+    if not refused:
+        return 0
+    from api.services import saves_bounded
+
+    saves = saves_bounded.for_bank(memory_path)
+    with _LOCK:
+        lines = {sanitize_id(e.name): e for e in load(memory_path)}
+    return sum(n for subject, n in refused.items()
+               if subject in lines and saves.all_of(lines[subject].episodes(), _labels(lines[subject])))
+
+
 def reanchor_held(memory_path: Path, move: Callable[[list[Claim]], int]) -> int:
     """G104 (#581's "left" list): the held claims' spans into a conversation edited since they were heard, moved onto
-    its new body. ``move`` changes the claims' evidence in place and returns how many spans it moved
-    (`episode_revision.reanchor`). Only the ``evidence`` of a held dict is replaced, every other field kept byte for
-    byte; one read, and one write only when a span moved. Returns how many moved."""
+    its new body. ``move`` changes the claims' evidence (and, for words found in another conversation,
+    `revision_support`, their ``source_episodes``) in place and returns how many it changed (`episode_revision.reanchor`).
+    Only those two fields of a held dict are replaced, every other field kept byte for byte; one read, and one write
+    only when one changed. Returns how many changed."""
     with _LOCK:
         entries = load(memory_path)
         moved = 0
@@ -530,11 +604,130 @@ def reanchor_held(memory_path: Path, move: Callable[[list[Claim]], int]) -> int:
             n = move([c for _, c in parsed])
             if n:
                 for i, claim in parsed:
-                    line.held_claims[i] = {**line.held_claims[i], "evidence": [e.to_dict() for e in claim.evidence]}
+                    line.held_claims[i] = {**line.held_claims[i], "evidence": [e.to_dict() for e in claim.evidence],
+                                           "source_episodes": list(claim.source_episodes or [])}
                 moved += n
         if moved:
             save(memory_path, entries)
         return moved
+
+
+def withdraw_episode(memory_path: Path, episode_id: str, gone: Callable[[PendingEntity], bool]) -> dict[str, int]:
+    """G104 slice 3 (T3): ``episode_id`` was edited and ``gone(line)`` says a line's name is no longer in it. Each such
+    line leaves that conversation: out of ``heard_in`` (and ``source_episode`` moves to the next one), its held claims
+    only that conversation said go with it. A line it was the ONLY conversation of is removed whole, with its inputs and
+    links. A name heard elsewhere keeps its description, summary and key facts — the extraction's text is not
+    attributable per conversation. One read, one write only when something changed, under ``_LOCK``. Returns
+    ``{"lines_removed", "episodes_left", "claims_dropped"}``."""
+    counts = {"lines_removed": 0, "episodes_left": 0, "claims_dropped": 0}
+    with _LOCK:
+        entries = load(memory_path)
+        kept: list[PendingEntity] = []
+        for line in entries:
+            if episode_id not in line.episodes() or not gone(line):
+                kept.append(line)
+                continue
+            others = [e for e in line.episodes() if e != episode_id]
+            if not others:
+                counts["lines_removed"] += 1
+                counts["claims_dropped"] += len(line.held_claims)
+                continue
+            line.heard_in = [r for r in line.heard_in if r.get("episode") != episode_id]
+            if line.source_episode == episode_id:
+                line.source_episode = others[0]
+            before = len(line.held_claims)
+            line.held_claims = [d for d in line.held_claims
+                                if not (d.get("source_episodes") and set(d["source_episodes"]) <= {episode_id})]
+            counts["episodes_left"] += 1
+            counts["claims_dropped"] += before - len(line.held_claims)
+            kept.append(line)
+        if counts["lines_removed"] or counts["episodes_left"]:
+            save(memory_path, kept)
+    return counts
+
+
+def drop_prose(memory_path: Path, episode_id: str, prior_hash: str, says_gone: Callable[[str], bool]) -> int:
+    """G104 slice 3 (T6): the first read's PROSE a line holds for a name with no page — its ``summary``, ``description``,
+    ``key_facts`` and ``history_entries`` — is what a page born from the line would be written from, so a conversation
+    edited since must not seed it with words only the removed text said. ``says_gone(text)`` is the revision's own
+    "says a removed word" test (`revision_prose`); ``prior_hash`` is the body hash of the version Sleep read.
+
+    An item goes only when its input rows (``item_inputs``, the G118 reasoning rows) are ALL this conversation at that
+    version and it says a removed word: a row citing another conversation, or another version, keeps it (independent
+    support), and an item with no row is unattributable and stays. A history entry has no row of its own, so it goes only
+    from a line whose every conversation is this one, and only when that line's rows rest on the version Sleep read.
+    The dropped items' rows go with them; everything else, the held claims included, is untouched. One read, one write
+    only when something left, under ``_LOCK``. Returns how many items left."""
+    dropped = 0
+    with _LOCK:
+        entries = load(memory_path)
+        for line in entries:
+            if episode_id not in line.episodes():
+                continue
+
+            def mine(record: dict) -> bool:
+                rows = [r for r in record.get("evidence") or [] if isinstance(r, dict)]
+                return bool(rows) and all(r.get("episode") == episode_id and r.get("hash") == prior_hash for r in rows)
+
+            def stale(record: dict) -> bool:
+                return any(isinstance(r, dict) and r.get("episode") == episode_id and r.get("hash") != prior_hash
+                           for r in record.get("evidence") or [])
+
+            def goes(field_name: str, text: str) -> bool:
+                records = [r for r in line.item_inputs
+                           if r.get("field") == field_name and str(r.get("text") or "").strip() == text.strip()]
+                return bool(text.strip()) and bool(records) and all(mine(r) for r in records) and says_gone(text)
+
+            gone: list[tuple[str, str]] = []
+            for field_name in ("summary", "description"):
+                text = getattr(line, field_name)
+                if goes(field_name, text):
+                    gone.append((field_name, text))
+                    setattr(line, field_name, "")
+            kept_facts = []
+            for fact in line.key_facts:
+                if goes("key_facts", fact):
+                    gone.append(("key_facts", fact))
+                else:
+                    kept_facts.append(fact)
+            line.key_facts = kept_facts
+            if (line.episodes() == [episode_id] and line.history_entries
+                    and any(mine(r) for r in line.item_inputs) and not any(stale(r) for r in line.item_inputs)):
+                kept_history = []
+                for entry in line.history_entries:
+                    event = str(entry.get("event") or "") if isinstance(entry, dict) else ""
+                    if event and says_gone(event):
+                        dropped += 1
+                    else:
+                        kept_history.append(entry)
+                line.history_entries = kept_history
+            if gone:
+                texts = {(f, t.strip()) for f, t in gone}
+                line.item_inputs = [r for r in line.item_inputs
+                                    if (r.get("field"), str(r.get("text") or "").strip()) not in texts]
+                dropped += len(gone)
+        if dropped:
+            save(memory_path, entries)
+    return dropped
+
+
+def drop_held(memory_path: Path, claim_ids: Iterable[str]) -> int:
+    """G104 slice 3 (T3): take the claims ``claim_ids`` off every line that holds them — a conversation was edited and
+    only its removed text said them, so they must never reach a page. Each line stays (what else it heard is still a
+    first mention). One read, one write only when a claim left. Returns how many claims left."""
+    ids = {str(i) for i in claim_ids if i}
+    if not ids:
+        return 0
+    with _LOCK:
+        entries = load(memory_path)
+        gone = 0
+        for e in entries:
+            kept = [d for d in e.held_claims if d.get("id") not in ids]
+            gone += len(e.held_claims) - len(kept)
+            e.held_claims = kept
+        if gone:
+            save(memory_path, entries)
+        return gone
 
 
 def ready(memory_path: Path, target_of: Callable[[str, str], str],
@@ -583,15 +776,54 @@ def ready(memory_path: Path, target_of: Callable[[str, str], str],
     return out
 
 
+def repointed(subject: str, obj: str, slug: str, target: str) -> tuple[str, str]:
+    """``(subject, object)`` of a claim of the line ``slug`` once it is re-keyed onto ``target`` (:func:`_repoint`'s one
+    rule, also read by `revision_pairs` to know where a released claim went)."""
+    if subject != slug and obj == slug:
+        return subject, target
+    return target, obj
+
+
 def _repoint(claims: list[Claim], slug: str, target: str) -> list[Claim]:
     """A line's claims re-keyed onto ``target``: a claim held for this name as another page's OBJECT keeps its subject
     (that page keeps the claim) and points its object at ``target``; every other claim takes ``target`` as subject."""
     for claim in claims:
-        if claim.subject != slug and claim.object == slug:
-            claim.object = target
-        else:
-            claim.subject = target
+        claim.subject, claim.object = repointed(claim.subject, claim.object, slug, target)
     return claims
+
+
+def replace_held(memory_path: Path, name: str, old_id: str,
+                 stands: Callable[[Claim, list[Claim]], str | None]) -> str | None:
+    """G104 (2026-11-25, `revision_pairs.apply_held`): take the held claim ``old_id`` off the ONE line named ``name``
+    (case-insensitive) when ``stands(old, the line's other claims)`` names the claim of that same line that now stands in
+    its place; the check runs under the lock on the line as it is now, after this pass's hold merged what it heard (a
+    conversation read the same night that also says the old claim has added itself to its support by then). Every
+    other line and claim is untouched, byte for byte; one write only when the claim left. Returns the id of the claim
+    standing in its place, or ``None`` when nothing left."""
+    key = (name or "").strip().lower()
+    if not key or not old_id:
+        return None
+    with _LOCK:
+        entries = load(memory_path)
+        for e in entries:
+            if e.name.lower() != key:
+                continue
+            parsed: list[tuple[int, Claim]] = []
+            for i, data in enumerate(e.held_claims):
+                try:
+                    parsed.append((i, Claim.from_dict(data)))
+                except (TypeError, ValueError):
+                    continue
+            old = next(((i, c) for i, c in parsed if c.id == old_id), None)
+            if old is None:
+                return None
+            by = stands(old[1], [c for i, c in parsed if i != old[0]])
+            if not by:
+                return None
+            del e.held_claims[old[0]]
+            save(memory_path, entries)
+            return by
+        return None
 
 
 def answered(memory_path: Path, name: str, target: str, *, subject_page: str = "") -> Release | None:

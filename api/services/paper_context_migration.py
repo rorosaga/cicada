@@ -52,7 +52,7 @@ def repair_paper_contexts(memory_path) -> dict:
             try:
                 edges = graph_builder.upsert_claim_edges(memory_path, paper_ids)
             except Exception as e:
-                logger.error(f"Paper-edge projection FAILED — will retry on next start: {e}")
+                logger.error(f"Paper-edge projection FAILED: will retry on next start: {e}")
                 edges, failed = False, True
             report = {"pages": len(written), "claims": moved, "edges": edges}
             rel = [f"entities/{p.name}" for p in written] + (["graph_edges.yaml"] if edges else [])
@@ -69,7 +69,7 @@ def repair_paper_contexts(memory_path) -> dict:
                     return report
     except Exception as e:
         # No marker: the next boot retries, and finds done whatever did land.
-        logger.error(f"Paper-context repair FAILED — will retry on next start: {e}")
+        logger.error(f"Paper-context repair FAILED: will retry on next start: {e}")
         return dict(_NOTHING)
     if not failed:
         (memory_path / _MARKER).write_text("v1", encoding="utf-8")

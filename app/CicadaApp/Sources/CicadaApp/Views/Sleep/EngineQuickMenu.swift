@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // The owner's request (2026-09-23): "in the mascot page there should be a quick and easy way to
 // change which model to use for consolidation." DESIGN_RULES §10 (Sleep), §9 2026-09-23.
@@ -6,7 +7,7 @@ import SwiftUI
 /// Every decision the quick menu makes, as a value (`EngineQuickMenuTests`), so its views render.
 ///
 /// **One source of truth (R-HS7).** It is built from `SleepEngineViewModel.response` — the object
-/// `EngineChooser` (Settings → Intelligence) reads, over the same `GET/PUT /sleep/engine` — and a tap
+/// `EngineChooser` (Settings → Sleep) reads, over the same `GET/PUT /sleep/engine` — and a tap
 /// writes through the same rule (`EngineWrite`). No second pref, no Store domain (Track E's
 /// ruling 6). Since the 2026-09-28 ruling a plan row's caption is its window's state and a key
 /// row's is its model's list price (`CycleUsageText`); with no `usage` on the wire it is the
@@ -132,7 +133,7 @@ struct EngineQuickMenuModel: Equatable {
                        logo: EngineOption.logoName(for: candidate), symbol: EngineOption.symbol(for: candidate.id),
                        isSelected: candidate.id == current, isSelectable: selectable,
                        help: response.isPinnedByEnvironment ? Copy.EngineMenu.pinnedByEnvironment(response.mode)
-                           : selectable ? "\(candidate.label) — \(usage?.help ?? caption)" : Copy.EngineMenu.signInFirst(candidate.label))
+                           : selectable ? "\(candidate.label): \(usage?.help ?? caption)" : Copy.EngineMenu.signInFirst(candidate.label))
         }
         let chosen = response.candidates.first { $0.id == current }
         // R-HS10 — a model list only where the engine has one to pick from; Auto and the API key say
@@ -181,7 +182,7 @@ struct EngineQuickMenuModel: Equatable {
 }
 
 /// R-HS12 — one source for every engine line on the Sleep page: the chooser's response when it has
-/// one (the echo of the newest write, from this menu or from Settings → Intelligence), else the page's
+/// one (the echo of the newest write, from this menu or from Settings → Sleep), else the page's
 /// own load. Before this, a switch in Settings left the caption on the old engine until the next visit.
 enum SleepEnginePreviewSource {
     static func current(chooser: SleepEngineResponse?, page: SleepEnginePreviews?) -> SleepEnginePreviews? {
@@ -193,10 +194,11 @@ enum SleepEnginePreviewSource {
 /// engine's mark, its name and model, and a disclosure glyph; it opens the menu below it. It owns
 /// the menu's open state and the writes; `EngineQuickMenu` is a pure renderer.
 /// D6 (owner brief, 2026-10-22): on the Sleep page the engine is a label — what reads, with its mark — that opens
-/// Settings → Intelligence, where the choice lives. The full menu stays in Sleep → Options (*Runs on*), which keeps the
+/// Settings → Sleep, where the choice lives. The full menu stays in Sleep → Options (*Runs on*), which keeps the
 /// plan reserve and the model prices reachable where ruling 12 allows them.
 struct EngineLabelButton: View {
     @Environment(SleepEngineViewModel.self) private var engineVM
+    @Environment(SleepViewModel.self) private var sleepVM
     @Environment(AppRouter.self) private var router
     var size: NeutralButton.Size = .regular
     /// ROR-118 — beside a primary on the Sleep page: the label without its fill and ring.
@@ -209,8 +211,10 @@ struct EngineLabelButton: View {
                               leading: AnyView(EngineMark(engine: response.preview?.manual.engine ?? "",
                                                           size: CicadaTheme.scaled(14),
                                                           model: response.preview?.manual.model)),
-                              size: size, help: Copy.EngineMenu.moreInSettings, quiet: quiet) {
-                    router.openSettings(.intelligence, row: .engineChoice)
+                              size: size,
+                              help: EngineLabelHelp.text(runKeepsEngine: sleepVM.isRunning && response.runKeepsEngine),
+                              quiet: quiet) {
+                    router.openSettings(.sleep, row: .engineChoice)
                 }
                 .accessibilityLabel(Copy.EngineMenu.buttonAccessibility(label))
             }
@@ -394,7 +398,7 @@ struct EngineQuickMenu: View {
             previewsSection
             HStack {
                 Spacer(minLength: 0)
-                InlineLink(title: Copy.EngineMenu.moreInSettings) { openSettings(.intelligence, .engineChoice) }
+                InlineLink(title: Copy.EngineMenu.moreInSettings) { openSettings(.sleep, .engineChoice) }
             }
             .padding(.horizontal, CicadaTheme.spacingSM)
             .padding(.vertical, CicadaTheme.spacingXS)
@@ -425,7 +429,7 @@ struct EngineQuickMenu: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if model.showsPlansAndKeysLink {
-                    InlineLink(title: Copy.EngineMenu.plansAndKeys) { openSettings(.intelligence, .plansAndKeys) }
+                    InlineLink(title: Copy.EngineMenu.plansAndKeys) { openSettings(.sleep, .plansAndKeys) }
                 }
                 if let command = model.command {
                     CommandBox(command: command)

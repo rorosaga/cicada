@@ -37,6 +37,7 @@ from loguru import logger
 from thefuzz import fuzz
 
 from api.services import decay_policy, entity_body, episode_ids, git_service, markdown_parser, phone_numbers, telemetry
+from api.services import write_trace
 # Aliased on purpose: `write_claim` takes a keyword argument named `evidence`
 # (the MCP schema, the tests and the docs all use that name), and a bare
 # `from api.services import evidence` would be shadowed inside the function.
@@ -46,6 +47,7 @@ from api.services.claim_reconciler import is_human, reconcile_stage3
 from api.services.claims import (EVENT_PREDICATES, RETRACT_PREDICATE, Claim, MalformedClaimsBlockError,
                                  parse_claims, write_claims)
 from api.services.id_utils import resolve_entity_file, sanitize_id
+from api.services import sensitive_titles
 
 _EP_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
@@ -159,6 +161,7 @@ def _ensure_subject_page(
     source_episode: str | None,
     *,
     summary: str = "",
+    attach_connection: bool = True,
 ) -> tuple[Path, str]:
     """Resolve the subject's entity page, creating a minimal v2 stub if absent.
 
@@ -220,6 +223,23 @@ def _ensure_subject_page(
         links=[],
         open_questions=[],
     )
+    if entity_type == "person" and attach_connection:
+        # G245 (ruling 78): an agent's first claim about a new person births their page; the kept LinkedIn connection that
+        # matches attaches in this same write (never a page made from a connection alone).
+        try:
+            from api.services import linkedin_people
+
+            frontmatter, body = linkedin_people.Attacher(memory_path).attach(frontmatter, body, entity_id)
+        except Exception as exc:  # noqa: BLE001 — the page is still born; Sleep's tail retries
+            logger.warning(f"agentic write: a LinkedIn connection was not attached ({type(exc).__name__})")
+    if entity_type in ("person", "company", "tool") and attach_connection:
+        # Ruling 79 (b): an account the person follows attaches to a page being born, never the reason one is made.
+        try:
+            from api.services import follows_people
+
+            frontmatter, body = follows_people.Attacher(memory_path).attach(frontmatter, body, entity_id)
+        except Exception as exc:  # noqa: BLE001 — the page is still born; Sleep's tail retries
+            logger.warning(f"agentic write: a followed account was not attached ({type(exc).__name__})")
     markdown_parser.write(filepath, frontmatter, body)
     return filepath, entity_id
 
@@ -245,6 +265,9 @@ def _determine_action(
     - "superseded": our claim did NOT make it onto the page — an existing
       claim already tops it (REJECT) or the two are tied and need a human
       call (CONFLICT_NUDGE); the existing claim stands unchanged.
+    - "reinforced" (G204): the page already held this fact under another id (Sleep's, or another writer's), so our
+      statement was folded into that claim as support and our own id is on the page nowhere. The caller names the
+      surviving claim with :func:`_survivor`; this id must never be handed back as if it were stored.
     """
     # Open copies only: ids are deterministic per (subject, predicate, object,
     # observer), so a fact restated after G140 expiry closed it leaves the
@@ -260,8 +283,19 @@ def _determine_action(
     if any(n.get("claim_id") == claim_id for n in nudges):
         return "superseded"
     # Not present anywhere and no audit/nudge trail => it was folded into an
-    # existing claim as a reinforcing duplicate (same object, same key).
-    return "written"
+    # existing claim as a reinforcing duplicate (same object, same key). G204: said so, never "written": the id
+    # this write minted is not on the page.
+    return "reinforced"
+
+
+def _survivor(reconciled_claims: list[Claim], new_claim: Claim) -> Claim | None:
+    """The open claim a folded write reinforced: the page's claim on the same slot and the same object, under an id
+    other than the one this write minted. ``None`` when no such claim can be found (the caller then names none)."""
+    from api.services.claim_reconciler import K, same_object
+
+    return next((c for c in reconciled_claims
+                 if c.id != new_claim.id and c.valid_to is None and K(c) == K(new_claim) and same_object(c, new_claim)),
+                None)
 
 
 def _iso_date(value) -> str | None:
@@ -297,6 +331,7 @@ def write_claim(
     expected_end: str | None = None,
     today: date | None = None,
     recorded_ts: str | None = None,
+    attach_connection: bool = True,
 ) -> dict:
     """Write one atomic fact as a Claim, reusing the Sleep cycle's Stage-3
     trust-gated reconciler for dedup/supersession. Never raises.
@@ -404,7 +439,7 @@ def write_claim(
             "action": "error",
             "observer": observer,
             "error": (
-                "a remote app can't record a fact as the person's own words — use observer='agent' "
+                "a remote app can't record a fact as the person's own words; use observer='agent' "
                 "(you inferred it) or 'external' (someone else said it); nothing was written"
             ),
         }
@@ -429,7 +464,7 @@ def write_claim(
         return {"subject": subject_raw, "entity_id": None, "claim_id": None, "action": "error",
                 "observer": observer,
                 "error": f"'{sanitize_id(predicate_raw)}' is a happening or a milestone, not a plain fact; "
-                         "nothing was written — record it with cicada_note_progress"}
+                         "nothing was written; record it with cicada_note_progress"}
 
     try:
         memory_path = Path(memory_path)
@@ -462,6 +497,7 @@ def write_claim(
         page, entity_id = _ensure_subject_page(
             memory_path, subject_raw, predicate_raw, source_episode,
             summary=entity_body.summary_line(claim_text, predicate=predicate_raw),
+            attach_connection=attach_connection,
         )
 
         predicate_slug = sanitize_id(predicate_raw) or "relates-to"
@@ -512,6 +548,7 @@ def write_claim(
             authored_by=(authored_by or "").strip() or None,
             expected_end=end,
             recorded_ts=(recorded_ts or "").strip() or None,
+            call=write_trace.call_for(recorded_ts),
         )
 
         parsed = markdown_parser.parse(page)
@@ -558,6 +595,15 @@ def write_claim(
         reconciled_claims = reconciled.get(entity_id, existing_claims)
 
         action = _determine_action(claim_id, reconciled_claims, nudges, audit)
+        held_id: str | None = claim_id
+        mine = True
+        if action == "reinforced":
+            # G204: the reply names the claim the page holds, and says whether this caller may withdraw it. The
+            # surviving claim keeps its own author, origin and first session; this write only adds its session
+            # and its evidence (`_reinforce`), so it is the earlier writer's claim, restated.
+            held = _survivor(reconciled_claims, new_claim)
+            held_id = held.id if held is not None else None
+            mine = held is not None and owns(held, author=(authored_by or "agent"), origin=claim_origin)
 
         new_body = write_claims(parsed.body, reconciled_claims)
         if new_body != parsed.body:
@@ -597,8 +643,9 @@ def write_claim(
         return {
             "subject": subject_raw,
             "entity_id": entity_id,
-            "claim_id": claim_id,
+            "claim_id": held_id,
             "action": action,
+            "mine": mine,
             "observer": observer,
             "evidence": [e.to_dict() for e in spans],
             # `_ensure_subject_page` only ever resolves or creates
@@ -706,6 +753,7 @@ def _withdrawal_record(target: Claim, claims: list[Claim], *, reason: str, autho
         session_id=(session_id or "").strip() or None,
         evidence=spans,
         recorded_ts=(recorded_ts or "").strip() or None,
+        call=write_trace.call_for(recorded_ts),
     )
 
 
@@ -737,7 +785,7 @@ def retract_claim(
     """
     reason = " ".join(str(reason or "").split())[:MAX_REASON_CHARS]
     if not reason:
-        return {"action": "error", "error": "a reason is required — say why the claim is wrong; nothing was changed"}
+        return {"action": "error", "error": "a reason is required: say why the claim is wrong; nothing was changed"}
     memory_path = Path(memory_path)
     page = resolve_entity_file(memory_path, (subject or "").strip())
     if page is None or not page.exists():
@@ -761,7 +809,9 @@ def retract_claim(
         return {"action": "already_closed", "entity_id": page.stem, "claim_id": claim_id,
                 "valid_to": target.valid_to}
     if not owns(target, author=author, origin=origin):
-        return {"action": "not_yours", "entity_id": page.stem, "claim_id": claim_id}
+        # G204: said apart when this caller's session only restated it (its statement was folded in as support).
+        restated = bool((session_id or "").strip()) and (session_id or "").strip() in target.all_session_ids()
+        return {"action": "not_yours", "entity_id": page.stem, "claim_id": claim_id, "restated": restated}
     day = (today or date.today()).isoformat()
     spans = evidence_mod.verify_many(memory_path, evidence) or [evidence_mod.reasoning("")]
     record = _withdrawal_record(target, claims, reason=reason, author=author, origin=origin,
@@ -822,7 +872,7 @@ def list_unprocessed_episodes(memory_path: Path, limit: int = 50, *, newest_firs
                 continue
         out.append({
             "id": fm.get("id", filepath.stem),
-            "title": fm.get("title", filepath.stem),
+            "title": sensitive_titles.title_shown(fm.get("title", filepath.stem), fm),
             "content": parsed.body,
             # The text the caller is handed, so its mark can retire exactly this and nothing newer (A01).
             "revision": episode_ids.body_revision(parsed.body),
@@ -929,7 +979,7 @@ def pending_text(memory_path: Path, limit, listed: dict[str, str], query=None) -
         ep_id = str(ep.get("id"))
         listed[ep_id] = ep["revision"]
         snippet = (ep.get("content") or "")[:300].strip().replace("\n", " ")
-        lines.append(f"- `{ep_id}` (rev `{revision_tag(ep['revision'])}`) — {ep.get('title', '')}: {snippet}")
+        lines.append(f"- `{ep_id}` (rev `{revision_tag(ep['revision'])}`), {ep.get('title', '')}: {snippet}")
     return "\n".join(lines)
 
 

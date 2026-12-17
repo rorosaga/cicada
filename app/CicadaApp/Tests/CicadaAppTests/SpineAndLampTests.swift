@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track Z §7 — the room's props as controls. Every label, help string and
 /// popover line is a pure function, so what a spine or the lamp SAYS can be
@@ -22,13 +23,13 @@ final class SpineAndLampTests: XCTestCase {
     func test_aSpineSaysWhatItsRowSays() {
         XCTAssertEqual(StudyListCard.rowAccessibilityLabel(idleRow), "Claude Code, 12 waiting, oldest 3d")
         XCTAssertEqual(spineAccessibilityLabel(spec: spine, row: idleRow), StudyListCard.rowAccessibilityLabel(idleRow))
-        XCTAssertEqual(spineAccessibilityLabel(spec: remainder, row: nil), "4 more on the pile, in Waiting")
+        XCTAssertEqual(spineAccessibilityLabel(spec: remainder, row: nil), "4 more on the pile, in the Queue")
     }
 
     func test_aSpinesHelpIsItsNumbersWithTheirNouns() {
         XCTAssertEqual(spineHelp(spec: spine, row: idleRow, locale: en), "Claude Code · 12 waiting · oldest 3d")
         XCTAssertEqual(spineHelp(spec: spine, row: runningRow, locale: en), "Claude Code · 4 of 12 read")
-        XCTAssertEqual(spineHelp(spec: remainder, row: nil, locale: en), "4 more on the pile, in Waiting")
+        XCTAssertEqual(spineHelp(spec: remainder, row: nil, locale: en), "4 more on the pile, in the Queue")
     }
 
     func test_queueRowWords() {

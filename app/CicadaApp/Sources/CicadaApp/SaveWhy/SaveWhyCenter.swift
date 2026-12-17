@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import OSLog
@@ -93,6 +94,12 @@ enum BookmarkSyncSignal {
 
 /// What shows the panel. The live one is `SaveWhyPanelController` (an `NSPanel`); tests record calls.
 @MainActor
+/// The bar an untouched question shows: when its timer started, on the monotonic clock, and how long it runs.
+struct SaveWhyCountdown: Equatable, Sendable {
+    let from: TimeInterval
+    let length: TimeInterval
+}
+
 protocol SaveWhyPresenting: AnyObject {
     func show(_ center: SaveWhyCenter)
     func hide()
@@ -140,6 +147,8 @@ final class SaveWhyCenter {
 
     @ObservationIgnored let prefs: SaveWhyPrefs
     @ObservationIgnored let outbox: SaveWhyOutbox
+    /// G245 — site saves the backend could not take when they were made (`SiteSaveOutbox`).
+    @ObservationIgnored let siteOutbox: SiteSaveOutbox
     @ObservationIgnored private var retrying = false
     /// The event being handled, so a close knows whether the person left by clicking elsewhere (the keyboard is then
     /// theirs to place) or not (it goes back to the browser).
@@ -194,11 +203,16 @@ final class SaveWhyCenter {
     private(set) var noBookmark = false
     /// The memory on screen (the split-brain rule): a held answer is stamped with it and sent only while it is active.
     @ObservationIgnored var activeBank: (@MainActor () -> String?)?
-    /// Review 2026-10-19 — the panel closed because a click inside Chrome's bubble closed the bubble: Done or Remove,
-    /// which bounds alone cannot tell apart. Its answer is held until the file shows whether the bookmark survived:
-    /// a removal drops it (`bookmarkRemoved`), none within `SaveWhyPolicy.pendingBound` lets it go.
+    /// Review 2026-10-19 — a click inside Chrome's bubble closed the bubble: Done or Remove, which bounds alone cannot
+    /// tell apart. An answer given soon after is held until the file shows whether the bookmark survived: a removal
+    /// drops it (`bookmarkRemoved`), none within `SaveWhyPolicy.pendingBound` lets it go.
     @ObservationIgnored private(set) var removalWatch: (url: String, channel: String, confirmed: Bool)?
-    @ObservationIgnored private var leavingByBubble = false
+    /// When that click closed the bubble (uptime); nil when none did on this panel. Since 2026-11-25 the panel stays
+    /// after it (a click elsewhere never closes it at once), so "left by the bubble" is a time, not a moment.
+    @ObservationIgnored private var bubbleClosedAt: TimeInterval?
+    /// The open panel's bar: when the untouched question's timer started (uptime) and how long it runs. nil once the
+    /// person touched the panel, and for the quiet wait after they click away (owner 2026-11-25: no bar there).
+    private(set) var countdown: SaveWhyCountdown?
     /// How long a held answer waits to learn whether the bubble's click was Remove (tests shorten it).
     @ObservationIgnored var removalWait: TimeInterval = SaveWhyPolicy.pendingBound
     /// The open panel is a bookmark Cicada already holds (the star on a saved page), adopted by `adopt`.
@@ -207,6 +221,10 @@ final class SaveWhyCenter {
     // G191 v7 — suggested reasons from the bank, ranked on the Mac (`SaveWhySuggest`).
     /// The open panel's suggestions, in the order shown (empty until its link is known).
     private(set) var suggestions: [SavedWhyOptions.Reason] = []
+    /// 2026-12-05 — the taste rows' chips for the open panel's link, chosen once per link so a tap never reorders
+    /// them on screen (`SaveWhyTaste.chips`). Empty when the backend's options carry no `taste`.
+    private(set) var tasteChips: [SaveWhyTasteRow: [String]] = [:]
+    @ObservationIgnored private var tasteFor: String?
     /// When they appeared (uptime seconds): a tap on one inside `SaveWhyPolicy.armDelay` was aimed at what was there.
     @ObservationIgnored private(set) var suggestionsAt: TimeInterval?
     /// The link the suggestions were ranked for, so a later bind of the same link never re-ranks under the person.
@@ -221,6 +239,7 @@ final class SaveWhyCenter {
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.prefs = prefs
         self.outbox = SaveWhyOutbox(defaults: prefs.defaults)
+        self.siteOutbox = SiteSaveOutbox(defaults: prefs.defaults)
         self.api = api
         self.presenter = presenter
         self.now = now
@@ -228,6 +247,18 @@ final class SaveWhyCenter {
     }
 
     func attach(presenter: any SaveWhyPresenting) { self.presenter = presenter }
+
+    /// The bundle id of the app in front (tests set it).
+    @ObservationIgnored var frontBundleId: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+
+    /// Whether the browser a bookmark channel belongs to is the app in front — asked only of a browser that records no
+    /// instant for a bookmark (Safari); the Chromium browsers date every one, so their instant stands for itself. A
+    /// channel that is no browser's (a site's own source) has no browser to witness it and counts as witnessed.
+    nonisolated static func browserInFront(channel: String, front: String?) -> Bool {
+        guard let spec = BrowserInventory.catalog.first(where: { $0.bookmarksChannel == channel }),
+              spec.engine == .safari else { return true }
+        return spec.bundleId == front
+    }
 
     /// Listen to every bookmark sync from now on.
     func start() {
@@ -311,7 +342,7 @@ final class SaveWhyCenter {
     /// Chrome showed its bookmark bubble (`BookmarkBubbleWatcher`): open the question now, pending — before Chrome
     /// has written the file. The four fixed reasons stand in when the backend's options are not in hand yet.
     func bubbleSeen(channel: String, frame: CGRect? = nil) {
-        guard prefs.enabled else { return }
+        guard prefs.enabled, prefs.notchOn else { return }
         if isShowing {
             if onSaved, state?.channel == channel {
                 // The star again on the saved page it is open for: the same panel, with this bubble's frame.
@@ -398,11 +429,15 @@ final class SaveWhyCenter {
         armBound(SaveWhyPolicy.confirmBound)
     }
 
-    private func decide(_ result: BookmarkSyncResult, live: Bool, ours: Bool) -> SaveWhyPolicy.Decision {
+    private func decide(_ result: BookmarkSyncResult, live: Bool, ours: Bool,
+                        site: Bool = false) -> SaveWhyPolicy.Decision {
+        // A save inside a site is asked about because the person connected that site: the bookmark switch, which a
+        // site's Yes never turns on, does not gate it (found 2026-11-24: "Saving on X will ask why" could be false).
         SaveWhyPolicy.decide(.init(
-            enabled: prefs.enabled, live: live, result: result, now: now(), lastAsked: prefs.lastAsked,
+            enabled: (site || prefs.enabled) && prefs.notchOn, live: live, result: result, now: now(), lastAsked: prefs.lastAsked,
             mutedHosts: prefs.mutedHosts, writing: !ours && state?.isWriting == true, lastURL: prefs.lastURL,
-            lastAddedAt: prefs.lastAddedAt))
+            lastAddedAt: prefs.lastAddedAt,
+            witnessed: result.fresh.first.map { Self.browserInFront(channel: $0.channel, front: frontBundleId()) } ?? true))
     }
 
     private func open(_ panel: SaveWhyPanelState, options: SavedWhyOptions, confirmed: Bool) {
@@ -410,6 +445,7 @@ final class SaveWhyCenter {
         self.options = options
         self.confirmed = confirmed
         bubbleFrame = nil
+        bubbleClosedAt = nil
         noBookmark = false
         onSaved = false
         unconfirmedAnswer = nil
@@ -417,6 +453,8 @@ final class SaveWhyCenter {
         suggestions = []
         suggestionsAt = nil
         suggestedFor = nil
+        tasteChips = [:]
+        tasteFor = nil
         state = panel
         shownAt = uptime()
         marks["shown"] = shownAt
@@ -433,7 +471,9 @@ final class SaveWhyCenter {
     /// when the backend has it installed and answers within `SaveWhyPolicy.suggestBudget`. Once per link: a later bind
     /// of the same link never reorders chips on screen. A reason already chosen (an answer being edited) leads.
     func considerSuggestions() {
-        guard let panel = state, panel.isOpen, let item = panel.item, suggestedFor != item.url else { return }
+        guard let panel = state, panel.isOpen, let item = panel.item else { return }
+        considerTaste(item)
+        guard suggestedFor != item.url else { return }
         if options.more.isEmpty, let cached = cachedOptions, !cached.more.isEmpty {
             // A panel opened before the options arrived (the four stood in): the bank the backend knows, now.
             options.more = cached.more
@@ -454,6 +494,21 @@ final class SaveWhyCenter {
             self.suggestionsAt = self.uptime()
             self.marks["suggested"] = self.suggestionsAt
         }
+    }
+
+    /// 2026-12-05 — the taste ladder for the open panel's link, once per link: whether it is a design save (the rows
+    /// show at once; nothing is ticked) and each row's chips. Only when the backend's options carry `taste`, so an
+    /// older backend is never sent a field it refuses.
+    func considerTaste(_ item: FreshBookmark) {
+        if options.taste == nil, let cached = cachedOptions?.taste { options.taste = cached }
+        guard let taste = options.taste, tasteFor != item.url, let panel = state else { return }
+        tasteFor = item.url
+        if SaveWhyTaste.isDesignSave(url: item.url, taste: taste) { state?.markDesignSave() }
+        var chips: [SaveWhyTasteRow: [String]] = [:]
+        for row in SaveWhyTasteRow.allCases {
+            chips[row] = SaveWhyTaste.chips(row, taste: taste, url: item.url, picked: panel.selection.picks(row))
+        }
+        tasteChips = chips
     }
 
     /// The installed search model's scores, or nil — no model, no answer, or none within the budget.
@@ -545,6 +600,12 @@ final class SaveWhyCenter {
             SaveWhyTimings.logger.info("save-why: the bookmark was removed in the bubble; its answer was not kept")
         }
         guard isShowing, state?.channel == channel else { return }
+        if leftByBubble {
+            // The panel stayed after the bubble's click (2026-11-25), and that click was Remove: nothing to ask about.
+            send(.withdraw)
+            SaveWhyTimings.logger.info("save-why: withdrawn (the bookmark was removed in the bubble)")
+            return
+        }
         if onSaved {
             // The star on a saved page, then Remove (2026-10-19): the removal path applies — nothing is written here.
             send(.withdraw)
@@ -598,7 +659,8 @@ final class SaveWhyCenter {
     }
 
     /// A click outside the panel, in window-list coordinates. Inside Chrome's own bookmark bubble it is the person
-    /// working there, not leaving (owner 2026-10-19) — unless that click closed the bubble (Done), which leaves too.
+    /// working there, not leaving (owner 2026-10-19) — unless that click closed the bubble (Done), which is leaving.
+    /// Leaving never closes the panel at once (owner 2026-11-25): see `SaveWhyPanelState`.
     func click(at point: CGPoint) {
         guard isShowing else { return }
         guard let bubbleFrame, bubbleFrame.contains(point) else {
@@ -610,11 +672,11 @@ final class SaveWhyCenter {
             try? await Task.sleep(for: .seconds(SaveWhyPolicy.bubbleCloseCheck))
             guard let self, self.isShowing, self.bubbleFrame == bubbleFrame else { return }
             if !bubbleOpen() {
-                // Done or Remove — bounds cannot tell which: leave, holding the answer until the file says.
+                // Done or Remove — bounds cannot tell which: the person left, and an answer given before the file
+                // says which is held until it does.
                 self.bubbleFrame = nil
-                self.leavingByBubble = true
+                self.bubbleClosedAt = self.uptime()
                 self.input(.clickOutside)
-                self.leavingByBubble = false
             }
         }
     }
@@ -623,10 +685,10 @@ final class SaveWhyCenter {
 
     /// A bookmark sync (or an early look) finished. Asks only when `SaveWhyPolicy` says so; otherwise does nothing —
     /// except that a refusal withdraws an unconfirmed panel on that browser.
-    func noticed(_ result: BookmarkSyncResult, live: Bool, early: Int? = nil) async {
+    func noticed(_ result: BookmarkSyncResult, live: Bool, early: Int? = nil, site: Bool = false) async {
         let channels = Set(result.sources.compactMap(\.channel) + result.fresh.map(\.channel))
         let ours = channels.contains { unconfirmedOn($0) }
-        let decision = decide(result, live: live, ours: ours)
+        let decision = decide(result, live: live, ours: ours, site: site)
         lastDecision = decision
         guard case .ask(let item) = decision else {
             if live, ours, case .skip(let reason) = decision, Self.withdraws(reason) {
@@ -657,6 +719,131 @@ final class SaveWhyCenter {
              options: fetched, confirmed: true)
     }
 
+    /// G221 — a save the person just made inside a site (`SiteSaveWatcher`): saved under that site's own source
+    /// first, then asked about like a bookmark the browser's file confirmed. The same rules decide (a muted site,
+    /// one save one question) except the bookmark switch: connecting the site is what turns its question on. A save the
+    /// backend cannot take now (Sleep is writing, the backend is away) is held (`SiteSaveOutbox`), stored when it can,
+    /// and asked about only if the moment is still near.
+    func siteSaved(_ item: SiteSaveItem, text: String = "", folder: String? = nil) async {
+        let reply: SiteSaveReply
+        do {
+            reply = try await api.saveSiteItem(site: item.site, url: item.url, text: text, folder: folder)
+        } catch {
+            // Sleep is writing, or the backend is away: hold the save and store it when it can (found 2026-11-24: it was
+            // dropped, so a save made in Sleep's write window was never stored nor asked about).
+            if SaveWhyOutbox.verdict(for: error) == .hold {
+                siteOutbox.hold(.init(site: item.site, url: item.url, text: text, folder: folder, at: now(),
+                                      bank: activeBank?()))
+                SaveWhyTimings.logger.info("a site save is held until the backend can take it")
+            } else {
+                SaveWhyTimings.logger.info("a site save was refused for good, so it is not asked about")
+            }
+            return
+        }
+        await askAboutSite(reply)
+    }
+
+    /// G221 (owner 2026-11-25: "everything else you say its not covered should be covered") — the person's click
+    /// changed a site's save control and nothing on the page said which way (no count moved, no label this Mac has
+    /// learned, no other post to compare: a post's own page on Instagram, a repository's page on GitHub, a menu's
+    /// first click). Until now that click was dropped. The record decides: a post Cicada does not hold as on the list
+    /// was saved, and is asked about like any save; one it holds was taken off, and is marked. Nothing is taught from
+    /// it (`SiteSaveWatcher` learns a site's labels only from the page's own evidence), and a click refused or made
+    /// while the backend is away is let go: a guess is never held to be sent later.
+    func siteChanged(_ item: SiteSaveItem, text: String = "", folder: String? = nil) async {
+        let reply: SiteChangeReply
+        do {
+            reply = try await api.changeSiteItem(site: item.site, url: item.url, text: text, folder: folder)
+        } catch {
+            SaveWhyTimings.logger.info("a save control's change could not be settled by the record; it is let go")
+            return
+        }
+        SaveWhyTimings.logger.info("save control on \(item.site, privacy: .public): \(reply.direction, privacy: .public) by record")
+        if reply.direction == "saved", let save = reply.save {
+            await askAboutSite(save)
+        } else {
+            siteOutbox.discard(site: item.site, url: item.url)
+            withdrawAsk(about: [item.url, reply.unsave?.url ?? ""])
+        }
+    }
+
+    /// G221 (ruling 77e, owner 2026-11-25: "make sure the saves work in all apps (linkedin, instagram, etcetc)") —
+    /// the person clicked the save item of a post's menu on a page that names the post by no link (LinkedIn's feed).
+    /// The backend names it by the words its block showed: a post Cicada holds is settled by its link, any other is
+    /// held outside the memory until the site's saved list names it, and is asked about now like any save (the answer
+    /// goes to the address the reply carries, and joins the save when the list is next read). Which way the click
+    /// went is the record's word (the menu has closed, and its label is matched in no language). A click made while
+    /// the backend is away is let go: the saved list will bring the post, only this moment's question is lost.
+    func siteWords(_ item: SiteSaveItem, words: String) async {
+        let reply: SiteChangeReply
+        do {
+            reply = try await api.wordsSiteItem(site: item.site, words: words)
+        } catch {
+            SaveWhyTimings.logger.info("a save named by its words could not be settled; it is let go")
+            return
+        }
+        SaveWhyTimings.logger.info("""
+            save control on \(item.site, privacy: .public): \(reply.direction, privacy: .public) by record,             named by its words
+            """)
+        if reply.direction == "saved", let save = reply.save {
+            await askAboutSite(save)
+        } else {
+            withdrawAsk(about: [reply.unsave?.url ?? ""])
+        }
+    }
+
+    /// A stored site save, asked about like a bookmark the browser's file confirmed.
+    private func askAboutSite(_ reply: SiteSaveReply) async {
+        let fresh = FreshBookmark(url: reply.url, title: reply.title, origin: reply.origin, channel: reply.origin,
+                                  episodeId: reply.episodeId, addedAt: reply.addedAt,
+                                  resave: reply.status == "duplicate")
+        var result = BookmarkSyncResult(new: reply.status == "created" ? 1 : 0, skipped: 0, sources: [
+            BookmarkSyncSourceSummary(origin: reply.origin, channel: reply.origin, found: 1,
+                                      new: reply.status == "created" ? 1 : 0, skipped: 0, firstSync: false),
+        ])
+        result.fresh = [fresh]
+        result.freshTotal = 1
+        await noticed(result, live: true, site: true)
+    }
+
+    /// Store every held site save the backend can take now; ask only about one whose moment is still near.
+    private func retrySiteSaves() async -> Bool {
+        for entry in siteOutbox.entries {
+            if siteOutbox.expired(entry, now: now()) { siteOutbox.remove(entry); continue }
+            if let bank = entry.bank, let active = activeBank?(), bank != active { continue }
+            do {
+                let reply = try await api.saveSiteItem(site: entry.site, url: entry.url, text: entry.text,
+                                                       folder: entry.folder)
+                siteOutbox.remove(entry)
+                if SiteSaveOutbox.isFresh(entry, now: now()) { await askAboutSite(reply) }
+            } catch {
+                switch SaveWhyOutbox.verdict(for: error) {
+                case .hold: return false
+                case .waitForSync, .drop: siteOutbox.remove(entry)
+                }
+            }
+        }
+        return true
+    }
+
+    /// G221 — the person took a post off their list on the site. Never asked about; the save stays, marked. A save of
+    /// the same post still held (it never landed) is let go: it is never stored.
+    func siteUnsaved(_ item: SiteSaveItem) async {
+        siteOutbox.discard(site: item.site, url: item.url)
+        withdrawAsk(about: [item.url])
+        try? await api.unsaveSiteItem(site: item.site, url: item.url)
+    }
+
+    /// Ruling 87 (owner 2026-11-30: "unsaves must be captured") — the person took the post off their list while the
+    /// notch still asked what made them save it. The question has no save to be about any more, so a panel they have
+    /// not touched leaves; one they touched stays, as always (only the person closes what they started answering).
+    private func withdrawAsk(about urls: [String]) {
+        guard isShowing, let panel = state, let asked = panel.item?.url, !asked.isEmpty,
+              urls.contains(asked), !panel.engaged else { return }
+        send(.withdraw)
+        SaveWhyTimings.logger.info("save-why: withdrawn (the post was taken off its list)")
+    }
+
     /// The refusals that mean the unconfirmed panel's bookmark will not be asked about.
     static func withdraws(_ reason: SaveWhyPolicy.Reason) -> Bool {
         switch reason {
@@ -671,8 +858,11 @@ final class SaveWhyCenter {
     func preview(channel: String) async {
         let fetched = (try? await api.savedWhyOptions()).flatMap { $0.reasons.isEmpty ? nil : $0 }
             ?? SaveWhyPreview.sampleOptions
+        show(preview: SaveWhyPreview.sample(channel: channel), options: fetched)
+    }
+
+    private func show(preview item: FreshBookmark, options fetched: SavedWhyOptions) {
         if isShowing { send(.escape) }
-        let item = SaveWhyPreview.sample(channel: channel)
         open(SaveWhyPanelState(item: item, order: fetched.order, maxText: fetched.maxText),
              options: fetched, confirmed: true)
         previewing = true
@@ -686,7 +876,7 @@ final class SaveWhyCenter {
     func input(_ event: SaveWhyPanelState.Event) {
         let guarded: Bool
         switch event {
-        case .tapReason, .dontAskForSite, .clickOutside, .submit: guarded = true
+        case .tapReason, .tapTaste, .dontAskForSite, .clickOutside, .submit, .touch: guarded = true
         default: guarded = false
         }
         if guarded, let shownAt, uptime() - shownAt < SaveWhyPolicy.armDelay {
@@ -715,6 +905,8 @@ final class SaveWhyCenter {
             switch effect {
             case .startTimer(let seconds):
                 timer?.cancel()
+                // Only the untouched question's timer is shown as a bar.
+                countdown = state?.countsDown == true ? SaveWhyCountdown(from: uptime(), length: seconds) : nil
                 timer = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(seconds))
                     guard !Task.isCancelled, let self else { return }
@@ -723,10 +915,12 @@ final class SaveWhyCenter {
             case .stopTimer:
                 timer?.cancel()
                 timer = nil
+                countdown = nil
             case .post(let answer):
                 guard !previewing, let state else { continue }
+                let answer = answer.given(in: SavedBookmarkLookup.origin(forChannel: state.channel))
                 let at = now()
-                if leavingByBubble, let item = state.item {
+                if leftByBubble, let item = state.item {
                     if !confirmed { unconfirmedAnswer = (answer, at, state.channel, item.url) }
                     holdUntilTheBubblesOutcome(SaveWhyOutbox.Entry(url: item.url, answer: answer, at: at,
                                                                    addedAt: item.addedAt, channel: item.channel))
@@ -747,9 +941,10 @@ final class SaveWhyCenter {
                 posting = Task { @MainActor [weak self] in await self?.deliver(entry) }
             case .edit(let answer, let at):
                 guard !previewing, let item = state?.item else { continue }
+                let answer = answer.given(in: SavedBookmarkLookup.origin(forChannel: item.channel))
                 let entry = SaveWhyOutbox.Entry(url: item.url, answer: answer, at: now(), addedAt: item.addedAt,
                                                 channel: item.channel, editAt: at, bank: activeBank?())
-                if leavingByBubble {
+                if leftByBubble {
                     holdUntilTheBubblesOutcome(entry)
                     continue
                 }
@@ -759,10 +954,18 @@ final class SaveWhyCenter {
             case .close:
                 timer?.cancel()
                 timer = nil
+                countdown = nil
                 if case .closed(let outcome)? = state?.phase { lastOutcome = outcome }
-                presenter?.hide(returnFocus: closingEvent != .clickOutside)
+                // A timer closed it: the person is somewhere else (or never came), so the keyboard stays where it is.
+                presenter?.hide(returnFocus: closingEvent != .timeout)
             }
         }
+    }
+
+    /// A click inside Chrome's bubble closed it a moment ago, and the file has not yet had time to say whether that
+    /// was Done or Remove.
+    private var leftByBubble: Bool {
+        bubbleClosedAt.map { uptime() - $0 < removalWait } ?? false
     }
 
     /// Review 2026-10-19 — a click inside Chrome's bubble closed it: Done keeps the bookmark, Remove deletes it, and
@@ -825,6 +1028,7 @@ final class SaveWhyCenter {
     private enum PassEnd { case done, stopped }
 
     private func retryPass() async -> PassEnd {
+        if !(await retrySiteSaves()) { return .stopped }
         for entry in outbox.entries {
             if outbox.expired(entry, now: now()) {
                 outbox.remove(entry)

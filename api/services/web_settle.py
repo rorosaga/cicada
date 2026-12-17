@@ -37,8 +37,10 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import (bank_index, episode_ids, episode_scrub, inbox_questions, markdown_parser, predicates,
-                          role_people, text_fold, wrong_aliases)
+from api.services import private_store
+from api.services import agent_name
+from api.services import (bank_index, decision_why, episode_ids, episode_scrub, inbox_questions, markdown_parser,
+                          predicates, role_people, text_fold, wrong_aliases)
 
 SOURCE = "web-check"
 SETTLED_DIR = "settled"
@@ -514,7 +516,7 @@ def bank_facts(memory_path: Path) -> BankFacts:
 def _subject_type(fm: dict, page: dict | None) -> str:
     if page is not None:
         return str(page.get("type") or "").strip().lower()
-    return str(fm.get("suggested_classification") or "").split(" ")[0].strip().lower()
+    return str(fm.get("suggested_classification") or "").split(" ")[0].strip().rstrip(":").lower()
 
 
 def _local_description(fm: dict, page: dict | None, body: str) -> str:
@@ -689,7 +691,7 @@ def description_for(fm: dict, page: dict | None, page_body: str = "", pending: t
         own = str(page.get("description") or page.get("summary") or "").strip() or _summary_line(page_body)
         return _one_liner(own)
     suggested = str(fm.get("suggested_classification") or "")
-    words = re.split(r"\s+[—–-]\s+", suggested, maxsplit=1)
+    words = re.split(r"\s+[\u2014–-]\s+|(?<=\w):\s+", suggested, maxsplit=1)
     own = words[1] if len(words) == 2 else ""
     if not own and pending:
         own = pending[0]
@@ -768,7 +770,7 @@ def context_category(c: "Candidate", context: list[str]) -> list[str]:
         found: list[str] = []
         # "<name>, a small café" / "<name> is a band" / "<name> (a startup)": the first vocabulary word within four
         # words of the determiner, before any punctuation ends the phrase.
-        for m in re.finditer(name + rf"\s*[,(:—–-]?\s*(?:{_COPULA}\s+)?{_DETERMINERS}\s+([\w'’\- ]+)", text):
+        for m in re.finditer(name + rf"\s*[,(:\u2014–-]?\s*(?:{_COPULA}\s+)?{_DETERMINERS}\s+([\w'’\- ]+)", text):
             for token in m.group(1).split()[:4]:
                 word = category_word(token)
                 if word:
@@ -989,8 +991,10 @@ def _write_episode(memory_path: Path, *, c: Candidate, ref: str, host: str, quot
             else f"Looked up {c.name} on the web.")
     body = "\n".join([f"assistant: {verb}", "", f"attachment [{host}]: as {checker_label} read it at {ref}",
                       f"> {quote}"])
-    content_hash = hashlib.sha256(f"{c.item_id}\x00{ref}\x00{body}".encode("utf-8")).hexdigest()[:12]
-    episodes_dir = memory_path / "episodes"
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{c.item_id}\x00{ref}\x00{body}")
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     fm = {
         "id": episode_ids.next_episode_id(episodes_dir, date.today().isoformat()),
@@ -1044,7 +1048,7 @@ def settle(
     if via_source:
         scopes = ("source",)
     if c is None or c.scope not in scopes:
-        raise NotSettleable("That question is not one a lookup may answer: it is about a person, the person's own "
+        raise NotSettleable("That question is not one a web check may answer: it is about a person, the person's own "
                             "files, projects or life, or something only their conversations know. It stays for them.")
     if c.kind == PAIR:
         raise NotSettleable("A \"same as\" question is settled by how the two are related (`settle_pair`), never "
@@ -1092,10 +1096,10 @@ def settle(
         raise NotSettleable("That option says how things stand for the person, not what the thing is; it stays "
                             "for them.")
     predicate = predicates.load_normalizer(memory_path)(c.predicate) or c.predicate or "description"
-    label = checker if checker and checker != "agent" else "an agent"
+    label = agent_name.name(checker)
     episode_id = _write_episode(memory_path, c=c, ref=ref, host=host, quote=quote, checker_label=label,
                                 checker_kind=checker_kind, origin=origin, session_frontmatter=session_frontmatter)
-    paths = [f"episodes/{episode_id}.md"]
+    paths = [private_store.rel(episode_id)]
     evidence = _evidence_for(memory_path, episode_id, quote)
     new_claims = [Claim(
         id=_claim_id(c.entity_id, predicate, obj, today), text=predicates.predicate_phrase(predicate, c.name, obj),
@@ -1128,6 +1132,9 @@ def settle(
                         before = old.to_dict()
                         old.valid_to = today
                         old.superseded_by = claim.id
+                        # G118 slice 4: why it closed, and who checked (the words are the page's, cited by the new claim).
+                        old.closed_why = decision_why.make(f"a page on {host or 'the web'} says {' and '.join(objs)}",
+                                                           by=checker or "agent", at=today, rule="web_check")
                         closed.append({"id": old.id, "before": json.dumps(before, sort_keys=True),
                                        "after": json.dumps(old.to_dict(), sort_keys=True)})
             claims.extend(new_claims)
@@ -1140,7 +1147,7 @@ def settle(
             held = True
             paths.append(pending_store.PENDING_STORE_FILE)
     except BaseException:
-        (memory_path / "episodes" / f"{episode_id}.md").unlink(missing_ok=True)
+        private_store.unlink(private_store.path(memory_path, episode_id), missing_ok=True)
         bank_index.invalidate(memory_path)
         raise
     settled_dir = memory_path / "inbox" / SETTLED_DIR
@@ -1159,7 +1166,7 @@ def settle(
     bank_index.invalidate(memory_path)
     paths += [f"inbox/{item_id}.md", f"inbox/{SETTLED_DIR}/{item_id}.md"]
     trigger = "sleep/web-check" if origin == "sleep" else f"mcp/{checker or 'agent'}"
-    lines = [f"episodes/{episode_id}.md: created (source: {item_id}, trigger: {trigger})",
+    lines = [f"{private_store.rel(episode_id)}: created (source: {item_id}, trigger: {trigger})",
              (f"entities/{c.entity_id}.md: updated (source: {episode_id}, trigger: {trigger})" if not held
               else f"{pending_store.PENDING_STORE_FILE}: updated (source: {episode_id}, trigger: {trigger})"),
              f"inbox/{item_id}.md: settled (source: {episode_id}, trigger: {trigger})"]
@@ -1202,11 +1209,11 @@ def settle_pair(
     facts = facts or bank_facts(memory_path)
     c = candidate(memory_path, item_path, facts)
     if c is None or c.kind != PAIR or c.scope != "public" or not c.other_id or c.handle is not None:
-        raise NotSettleable("That question is not one a lookup may answer: one side is a person, the person's own "
+        raise NotSettleable("That question is not one a web check may answer: one side is a person, the person's own "
                             "project, file or life. It stays for them.")
     relation = entity_relations.clean(relation)
     if relation not in entity_relations.RELATIONS and relation != entity_relations.DIFFERENT:
-        raise NotSettleable("A lookup settles a pair only with how the two are related; the same thing stays for "
+        raise NotSettleable("A web check settles a pair only with how the two are related; the same thing stays for "
                             "the person to merge.")
     ref, host = check_ref(ref, c.scope)
     quote = clean_quote(quote)
@@ -1220,7 +1227,7 @@ def settle_pair(
     predicate = entity_relations.predicate_for(relation)
     obj = c.entity_id
     answer = entity_relations.phrase(relation, c.name, c.other_name)
-    label = checker if checker and checker != "agent" else "an agent"
+    label = agent_name.name(checker)
     pair_c = Candidate(**{**c.__dict__, "name": f"{c.name} and {c.other_name}"})
     page = markdown_parser.parse(entity_path)
     try:
@@ -1241,7 +1248,7 @@ def settle_pair(
         claims.append(claim)
         markdown_parser.write(entity_path, page.frontmatter, write_claims(page.body, claims))
     except BaseException:
-        (memory_path / "episodes" / f"{episode_id}.md").unlink(missing_ok=True)
+        private_store.unlink(private_store.path(memory_path, episode_id), missing_ok=True)
         bank_index.invalidate(memory_path)
         raise
     settled_dir = memory_path / "inbox" / SETTLED_DIR
@@ -1264,10 +1271,10 @@ def settle_pair(
                           parsed_item.body)
     item_path.unlink()
     bank_index.invalidate(memory_path)
-    paths = [f"episodes/{episode_id}.md", f"entities/{c.other_id}.md", f"inbox/{item_id}.md",
+    paths = [private_store.rel(episode_id), f"entities/{c.other_id}.md", f"inbox/{item_id}.md",
              f"inbox/{SETTLED_DIR}/{item_id}.md", *proposals]
     trigger = "sleep/web-check" if origin == "sleep" else f"mcp/{checker or 'agent'}"
-    lines = [f"episodes/{episode_id}.md: created (source: {item_id}, trigger: {trigger})",
+    lines = [f"{private_store.rel(episode_id)}: created (source: {item_id}, trigger: {trigger})",
              f"entities/{c.other_id}.md: updated (source: {episode_id}, trigger: {trigger})",
              f"inbox/{item_id}.md: settled (source: {episode_id}, trigger: {trigger})",
              *(f"{rel}: created (source: {item_id}, trigger: {trigger})" for rel in proposals)]
@@ -1285,7 +1292,8 @@ def list_settled(memory_path: Path) -> list[dict]:
     out: list[dict] = []
     settled_dir = Path(memory_path) / "inbox" / SETTLED_DIR
     # ``ctx-*``: a light-context lookup's record (owner ruling 44, ``web_context``) — undone by ``web_context.undo``.
-    for path in [*settled_dir.glob("inbox-*.md"), *settled_dir.glob("ctx-*.md")]:
+    # ``land-*``: a fact said about a part of a page, landed on it (`described_landing`) — undone by ``described_landing.undo``.
+    for path in [*settled_dir.glob("inbox-*.md"), *settled_dir.glob("ctx-*.md"), *settled_dir.glob("land-*.md")]:
         try:
             parsed = markdown_parser.parse(path)
         except Exception as exc:  # noqa: BLE001 — one unreadable record never hides the others

@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-DI6 / DR-31 — the Reader is never pushed off-window and never wants more than its column. The
 /// clipped-text bug had two possible roots — a rigid child inside the Reader, or a page beside it
@@ -54,7 +55,7 @@ final class ReaderColumnLayoutTests: XCTestCase {
     /// rest, never the Reader past the window's edge.
     func testAPageThatWillNotGiveWayNeverPushesTheReaderOffWindow() throws {
         for (content, reader) in [(CGFloat(1144), CGFloat(360)), (1384, 420)] {
-            let host = ShellReaderHost(showsReader: true, navWidth: 56) {
+            let host = ShellReaderHost(panel: "test", showsReader: true, navWidth: 56) {
                 Color.clear.frame(width: 2000, height: 10)
             } reader: {
                 Color.clear

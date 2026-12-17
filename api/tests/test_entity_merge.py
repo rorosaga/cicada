@@ -122,3 +122,39 @@ def test_merge_carries_a_loser_links_section(tmp_path):
     win = (ents / "alpha.md").read_text()
     assert "[Repo](https://git.example/beta) — code" in win
     assert win.count("https://alpha.example") == 1        # deduped by URL
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_the_reference_pretest_never_skips_a_page_that_names_the_loser(tmp_path, cached):
+    """G132: `repoint_references` reads a page only when its folded text holds the loser's id or name; every way a
+    page can name it (another case, a long name YAML wraps, a wikilink with a label, a claim's subject) still moves,
+    with and without the bring-in's scan cache, and a page changed between two joins is read again."""
+    from api.services import entity_merge
+
+    long_name = "The Very Long Name Of A Research Group That Keeps Going Well Past Eighty Characters Wide"
+    ents = tmp_path / "entities"; ents.mkdir()
+    _write(ents, "winner", {"name": "Winner", "type": "org"}, "## Summary\nW.\n")
+    _write(ents, "long-group", {"name": long_name, "type": "org"}, "## Summary\nL.\n")
+    _write(ents, "old-group", {"name": "Old Group", "type": "org"}, "## Summary\nO.\n")
+    _write(ents, "by-case", {"name": "By case", "type": "org", "related": ["OLD GROUP"]}, "## Summary\nx\n")
+    _write(ents, "by-long", {"name": "By long", "type": "org", "related": [long_name]}, "## Summary\nx\n")
+    _write(ents, "by-link", {"name": "By link", "type": "org"}, "## Summary\nSee [[old group|them]].\n")
+    claim = claims.Claim(id="clm_2026-01-01_001", text="Old Group plans", subject="old-group", predicate="plans",
+                         object="ship", object_kind="literal", source_episodes=["ep_1"])
+    _write(ents, "by-claim", {"name": "By claim", "type": "org"}, claims.write_claims("## Summary\nx\n", [claim]))
+    _write(ents, "unrelated", {"name": "Unrelated", "type": "org"}, "## Summary\nNothing here.\n")
+    assert yaml.safe_dump({"related": [long_name]}).count("\n") > 2       # YAML really wraps it
+
+    def run():
+        merge_entities(tmp_path, loser_id="old-group", winner_id="winner")
+        merge_entities(tmp_path, loser_id="long-group", winner_id="winner")
+
+    if cached:
+        with entity_merge.reference_scan_cache():
+            run()
+    else:
+        run()
+    assert "OLD GROUP" not in (ents / "by-case.md").read_text()
+    assert long_name not in " ".join((ents / "by-long.md").read_text().split())
+    assert "[[Winner|them]]" in (ents / "by-link.md").read_text()
+    assert '"subject": "winner"' in (ents / "by-claim.md").read_text()

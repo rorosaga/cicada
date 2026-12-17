@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // 2026-11-04 (owner, on the Sources pages of Apple Notes, Reminders, Contacts and Calendar: "replicate this layout …
 // starting from those that are iCloud, those that are iPhone, or whatever, and then you go into it, and then you can see
@@ -18,11 +19,31 @@ enum SourceListKey {
         return channel + String(separator) + collection
     }
 
+    /// G245 — a list of one STREAM (and, inside it, one folder) of a channel: `x` + `x.likes` + a folder. The suffix
+    /// rides after the collection and never occurs in a channel, a collection, a stream id or a folder's name.
+    static let streamSeparator: Character = "\u{1D}"
+
+    static func make(_ channel: String, stream: String?, folder: String? = nil) -> String {
+        guard let stream, !stream.isEmpty else { return channel }
+        let tail = String(streamSeparator) + stream
+        guard let folder, !folder.isEmpty else { return channel + tail }
+        return channel + tail + String(streamSeparator) + folder
+    }
+
     /// The channel and, when the key names one, the collection.
     static func parts(_ key: String) -> (channel: String, collection: String?) {
-        guard let cut = key.firstIndex(of: separator) else { return (key, nil) }
-        let collection = String(key[key.index(after: cut)...])
-        return (String(key[..<cut]), collection.isEmpty ? nil : collection)
+        let head = key.split(separator: streamSeparator, maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? key
+        guard let cut = head.firstIndex(of: separator) else { return (head, nil) }
+        let collection = String(head[head.index(after: cut)...])
+        return (String(head[..<cut]), collection.isEmpty ? nil : collection)
+    }
+
+    /// The stream a key names and, inside it, the folder — nil for a plain list.
+    static func streamParts(_ key: String) -> (stream: String, folder: String?)? {
+        let pieces = key.split(separator: streamSeparator, maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        guard pieces.count >= 2, !pieces[1].isEmpty else { return nil }
+        let folder = pieces.count > 2 && !pieces[2].isEmpty ? pieces[2] : nil
+        return (pieces[1], folder)
     }
 
     static func channel(of key: String) -> String { parts(key).channel }
@@ -34,18 +55,21 @@ struct ChannelCollections: Decodable, Equatable, Sendable {
     var accounts: [SourceAccount]
     /// G234: locked notes the last read found (Notes only); nothing else of them is kept.
     var locked: Int
+    /// A.4 (G245) — Notes only: whether the last read could tell which notes are pinned. Nil from an older backend.
+    var pinsRead: Bool?
 
-    init(channel: String, accounts: [SourceAccount], locked: Int = 0) {
-        self.channel = channel; self.accounts = accounts; self.locked = locked
+    init(channel: String, accounts: [SourceAccount], locked: Int = 0, pinsRead: Bool? = nil) {
+        self.channel = channel; self.accounts = accounts; self.locked = locked; self.pinsRead = pinsRead
     }
 
-    enum CodingKeys: String, CodingKey { case channel, accounts, locked }
+    enum CodingKeys: String, CodingKey { case channel, accounts, locked, pinsRead }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         channel = (try? c.decodeIfPresent(String.self, forKey: .channel)) ?? ""
         accounts = (try? c.decodeIfPresent([SourceAccount].self, forKey: .accounts)) ?? []
         locked = (try? c.decodeIfPresent(Int.self, forKey: .locked)) ?? 0
+        pinsRead = try? c.decodeIfPresent(Bool.self, forKey: .pinsRead)
     }
 }
 
@@ -89,15 +113,28 @@ struct SourceCollection: Decodable, Equatable, Hashable, Sendable, Identifiable 
     /// ROR-108, a followed feed only: the bundled mark it wears, else the key of its own site.
     var mark: String?
     var site: String?
+    /// A.4 (G245), a Notes folder or a Notion database or page only: where the folder sits. `path` is its names outermost
+    /// first (its own last), `parent` the id of the folder holding it (nil at the top), `children` the ids of the folders
+    /// in it in the owning app's order, `depth` how far down it is, `total` its count with everything under it. The
+    /// array the collections come in is already the tree walked top-down. Nil from an older backend, and for sources
+    /// that file nothing in folders of folders.
+    var path: [String]?
+    var parent: String?
+    var children: [String]?
+    var depth: Int?
+    var total: Int?
 
     init(id: String, name: String, count: Int, latest: String? = nil, url: String? = nil, polled: String? = nil,
-         problem: String? = nil, mark: String? = nil, site: String? = nil) {
+         problem: String? = nil, mark: String? = nil, site: String? = nil, path: [String]? = nil, parent: String? = nil,
+         children: [String]? = nil, depth: Int? = nil, total: Int? = nil) {
         self.id = id; self.name = name; self.count = count; self.latest = latest
         self.url = url; self.polled = polled; self.problem = problem
         self.mark = mark; self.site = site
+        self.path = path; self.parent = parent; self.children = children; self.depth = depth; self.total = total
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, count, latest, url, polled, problem, mark, site }
+    enum CodingKeys: String, CodingKey { case id, name, count, latest, url, polled, problem, mark, site
+        case path, parent, children, depth, total }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -110,6 +147,11 @@ struct SourceCollection: Decodable, Equatable, Hashable, Sendable, Identifiable 
         problem = try? c.decodeIfPresent(String.self, forKey: .problem)
         mark = try? c.decodeIfPresent(String.self, forKey: .mark)
         site = try? c.decodeIfPresent(String.self, forKey: .site)
+        path = try? c.decodeIfPresent([String].self, forKey: .path)
+        parent = try? c.decodeIfPresent(String.self, forKey: .parent)
+        children = try? c.decodeIfPresent([String].self, forKey: .children)
+        depth = try? c.decodeIfPresent(Int.self, forKey: .depth)
+        total = try? c.decodeIfPresent(Int.self, forKey: .total)
     }
 }
 
@@ -215,5 +257,30 @@ enum SourceBrowserText {
         let minutes = seconds / 60
         if minutes < 60 { return "\(minutes) min" }   // count-lint:ok — minutes never reach a thousand
         return String(format: "%d h %02d min", minutes / 60, minutes % 60)
+    }
+}
+
+
+/// The two channels whose collections are a tree (G245, plan 5): Apple Notes' folders and Notion's databases and pages.
+enum SourceBrowserTree {
+    static let notesChannel = "notes"
+    static let notionChannel = "notion-api"
+
+    /// How many notes the page's root lists under the tree before "All N".
+    static let recent = 8
+
+    static func isTree(_ channel: String) -> Bool { channel == notesChannel || channel == notionChannel }
+
+    /// The folders directly in `folder`, in the owning app's order (`children`), found in the account that holds it.
+    static func subfolders(of folder: SourceCollection, in account: SourceAccount?) -> [SourceCollection] {
+        guard let account, let children = folder.children, !children.isEmpty else { return [] }
+        let byId = Dictionary(account.collections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return children.compactMap { byId[$0] }
+    }
+
+    /// Whether the one quiet "pins are not shown" line stands: Notes only, and only when the last read said it could not
+    /// tell (nil is "before any read said": nothing to say yet).
+    static func pinsUnread(channel: String, tree: ChannelCollections?) -> Bool {
+        channel == notesChannel && tree?.pinsRead == false
     }
 }

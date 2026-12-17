@@ -150,6 +150,26 @@ class TurnAuthorship:
                     self._by_session.setdefault(sid, stem)
         return self._by_session.get(session_id)
 
+    def capture_of(self, session_id: str) -> str | None:
+        """The session's capture episode (`capture_kind: transcript`), or None."""
+        return self._capture_of(session_id)
+
+    def frontmatter(self, episode: str) -> dict | None:
+        """An episode's cached header (no ``turns`` sidecar), or None."""
+        if self._frontmatter is not None and (fm := self._frontmatter(episode)) is not None:
+            return fm
+        f = self._index().get(episode)
+        return f.frontmatter if f is not None else None
+
+    def body(self, episode: str) -> str | None:
+        return self._body(episode)
+
+    def trace(self, session_ids, call) -> dict | None:
+        """G118 slice 3: the wire trace of a write that named ``call`` (`write_trace.resolve`), None when it named none."""
+        from api.services import write_trace
+
+        return write_trace.trace_dict(write_trace.resolve(self, session_ids, call))
+
     def stamps(self, episode: str) -> list[agent_turns.Stamp]:
         if episode not in self._stamps:
             fm = self._frontmatter(episode) if self._frontmatter is not None else None

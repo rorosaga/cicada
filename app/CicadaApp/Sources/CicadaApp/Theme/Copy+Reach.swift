@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Production blocker (2026-11-06) — what the app says when it cannot reach, or cannot read, its own memory. One line
 /// each, plain verbs (DR-59), provider-neutral (owner 2026-09-30): no backend, port-as-jargon or domain name where a

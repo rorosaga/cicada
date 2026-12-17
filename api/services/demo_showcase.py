@@ -28,11 +28,13 @@ import hashlib
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlparse
 
 from api.services import (calendar_local, decay_policy, demo_pictures, entity_body, entity_picture, episode_ids,
                           episode_scrub, episode_staging, git_service, markdown_parser, media_ingestor, owner_identity,
                           paper_metadata, papers, sync_state, tab_groups, watch_record)
 from api.services.agentic_write import write_claim
+from api.services import private_store
 
 Commit = Callable[[Path, str, list[str]], None]
 
@@ -271,12 +273,12 @@ def _write_media_rows(bank_dir: Path, today: date, rows, idx: dict) -> list[str]
               **decay_policy.frontmatter_fields(decay_policy.default_class_for("media", source="media")),
               "source_episodes": [ep], "tags": sorted({media_type, folder.lower().replace(" ", "-")}), "related": [],
               "version": 1, "folder": folder, "origin": origin, "enrichment_attempted": True, "media": media}
-        body = "\n".join(["## Summary", f"Saved {media_type} — {title}."]
+        body = "\n".join(["## Summary", "Saved from " + ((urlparse(url).hostname or "").removeprefix("www.") or "the web") + "."]
                          + (["", "## Description", description] if description else []))
         markdown_parser.write(bank_dir / "entities" / f"{eid}.md", fm, body)
         idx[media_ingestor.url_hash(url)] = {"media_entity_id": eid, "episode_id": ep, "url": url, "title": title,
                                              "media_type": media_type, "thumbnail": thumb, "saved_at": at}
-        paths += [f"entities/{eid}.md", f"episodes/{ep}.md"]
+        paths += [f"entities/{eid}.md", private_store.rel(ep)]
     return paths
 
 
@@ -303,7 +305,7 @@ def _write_watch_records(bank_dir: Path, today: date) -> list[str]:
             clock=f"{today}T{hms}+00:00")
         paths += result["paths"]
         if url == VIDEO_URL:
-            path = bank_dir / "episodes" / f"{result['episode_id']}.md"
+            path = private_store.path(bank_dir, result['episode_id'])
             parsed = markdown_parser.parse(path)
             markdown_parser.write(path, {**parsed.frontmatter, "processed": True, "processed_by": "sleep"},
                                   parsed.body)
@@ -312,7 +314,7 @@ def _write_watch_records(bank_dir: Path, today: date) -> list[str]:
 
 def _media_episode(bank_dir: Path, eid: str, title: str, url: str, media_type: str, site: str, channel: str | None,
                    origin: str, folder: str, day: str, at: str, description: str, *, processed: bool) -> str:
-    episodes = bank_dir / "episodes"
+    episodes = private_store.folder(bank_dir)
     ep = episode_ids.next_episode_id(episodes, day)
     lines = [f"# {title}", "", f"**Source:** {media_type}", f"**URL:** {url}", f"**Site:** {site}"]
     if channel:
@@ -351,10 +353,10 @@ def _write_paper_page(bank_dir: Path, today: date, idx: dict) -> list[str]:
                     "updated": None, "primary_category": None, "journal_ref": None, "venue": None, "sections": [],
                     "title_from": "placeholder"},
           "sources": [{"ref": key.abs_url, "kind": "url", "added_by": "cicada", "added_at": day}]}
-    markdown_parser.write(papers.page_path(bank_dir, PAPER_ID), fm, f"## Summary\nSaved paper — arXiv {PAPER_ARXIV_ID}.")
+    markdown_parser.write(papers.page_path(bank_dir, PAPER_ID), fm, f"## Summary\nSaved paper: arXiv {PAPER_ARXIV_ID}.")
     papers.index_aliases(idx, key, PAPER_ID, title=_PAPER_META["title"], episode_id=ep)
     idx[media_ingestor.url_hash(key.abs_url)]["saved_at"] = at      # its clock, pinned (R-PJB7)
-    return [f"entities/{PAPER_ID}.md", f"episodes/{ep}.md"]
+    return [f"entities/{PAPER_ID}.md", private_store.rel(ep)]
 
 
 def _index_saved_pages(bank_dir: Path, idx: dict) -> None:
@@ -404,7 +406,7 @@ def _write_calendar(bank_dir: Path, today: date) -> list[str]:
             origin=calendar_local.ORIGIN, body=body, timestamp=f"{today}T07:00:00+00:00", original_date=str(today),
             received_at=f"{today}T07:00:00+00:00",
             extra={"event_start": start, "event_end": end, "calendar_id": cal}, writer="demo"))
-    result = episode_staging.stage(drafts, bank_dir / "episodes", bank=bank_dir.name)
+    result = episode_staging.stage(drafts, private_store.folder(bank_dir), bank=bank_dir.name)
     sync_state.record_sync(bank_dir, calendar_local.CHANNEL_ID, count=len(_EVENTS), at=f"{today}T07:00:00+00:00")
     return list(result.paths)
 
@@ -418,7 +420,7 @@ def _write_tab_group(bank_dir: Path, today: date) -> list[str]:
         received_at=f"{today}T08:00:00+00:00",
         original_date=str(today), extra={"browser": "chrome", "profile": "Default", "tab_group_color": group["color"]},
         writer="demo")
-    return list(episode_staging.stage([draft], bank_dir / "episodes", bank=bank_dir.name).paths)
+    return list(episode_staging.stage([draft], private_store.folder(bank_dir), bank=bank_dir.name).paths)
 
 
 # --- Beliefs: the person's own, Sleep's, and an agent's signed ones ---------------------------------------------------
@@ -460,7 +462,7 @@ def _write_sleep_findings(bank_dir: Path, today: date) -> list[str]:
         "kind": "divergence", "required_input": "choice", "status": "pending", "priority": 0.5,
         "entity_id": "grace-example", "entity_name": "Grace Example",
         "title": "I'm reading something different about Grace Example", "created_date": day,
-        "options": ["Keep my statement (Acme Example)", "Update to Initech Example", "Both true — different context"],
+        "options": ["Keep my statement (Acme Example)", "Update to Initech Example", "Both true: different context"],
         "predicate": None, "question": None, "allow_other": False, "allow_defer": False,
         "claim_id": agent["claim_id"], "existing_claim_id": owner.id, "source_episode": capture,
         "trigger": "sleep/conflict_resolution", "raw_predicate": None, "canonical_predicate": None},
@@ -469,13 +471,13 @@ def _write_sleep_findings(bank_dir: Path, today: date) -> list[str]:
     markdown_parser.write(inbox / f"{normalization}.md", {
         "kind": "normalization", "required_input": "choice", "status": "pending", "priority": 0.3,
         "entity_id": "nina-example", "entity_name": "Nina Example", "title": "Confirm a predicate fold for Nina Example",
-        "created_date": day, "options": ["Correct fold", "Wrong fold — keep separate"], "predicate": None,
+        "created_date": day, "options": ["Correct fold", "Wrong fold: keep separate"], "predicate": None,
         "question": None, "allow_other": False, "allow_defer": False, "claim_id": nina["claim_id"],
         "existing_claim_id": None, "source_episode": capture, "trigger": "sleep/conflict_resolution",
         "raw_predicate": "is employed by", "canonical_predicate": "works-at"},
         "Predicate 'is employed by' was auto-folded to canonical 'works-at'. Confirm this fold is correct.")
     return ["entities/grace-example.md", "entities/nina-example.md", f"entities/{TOOL_CLI}.md", f"entities/{PERSON}.md",
-            f"episodes/{capture}.md", f"inbox/{divergence}.md", f"inbox/{normalization}.md"]
+            private_store.rel(capture), f"inbox/{divergence}.md", f"inbox/{normalization}.md"]
 
 
 def _write_capture(bank_dir: Path, today: date) -> str:
@@ -489,7 +491,7 @@ def _write_capture(bank_dir: Path, today: date) -> str:
                              effort=EFFORT if speaker == "assistant" else None)
         for speaker, hms, text in _LEO_TURNS])
     body, stamps, _ = episode_staging.render(draft)
-    episodes = bank_dir / "episodes"
+    episodes = private_store.folder(bank_dir)
     ep = episode_ids.next_episode_id(episodes, day)
     fm = {"id": ep, "timestamp": f"{day}T10:00:00+00:00", "source": "claude-code", "origin": "claude-code",
           "title": "Leo and motion planning", "processed": False,
@@ -505,7 +507,7 @@ def _write_leo_beliefs(bank_dir: Path, today: date) -> str:
     """Three claims an agent wrote over MCP during that session — `mcp_tools.write_claim`'s call: observer `agent`,
     the harness as author, the session, the second it landed as `recorded_ts` (C2) — so `turn_authorship` joins each
     to the reply that answered its question and the card signs it "Claude Code · Opus 5.5 · high effort"."""
-    capture = next(p.stem for p in sorted((bank_dir / "episodes").glob("*.md"))
+    capture = next(p.stem for p in sorted(private_store.paths(private_store.folder(bank_dir), "*.md"))
                    if markdown_parser.parse(p).frontmatter.get("session_id") == SESSION)
     for predicate, obj, kind, text, quote, hms in _LEO_CLAIMS:
         write_claim(bank_dir, PERSON, predicate, obj, observer="agent", object_kind=kind, text=text,

@@ -39,9 +39,12 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import markdown_parser
+from api.services import sensitive_titles
 
 SUBJECT_MERGE = "Merged pages"
 SUBJECT_SPLIT = "Split a page"
+#: The person's yes kept for a name already joined (:func:`keep`): no page changed, so it is no join in the History.
+SUBJECT_KEPT = "Kept a yes about a name"
 SUBJECT_UNDO = "Undid a page join"
 SUBJECTS = (SUBJECT_MERGE, SUBJECT_SPLIT)
 #: The undo commit's body line naming the join it took back (read by ``page_history`` to stop offering it).
@@ -61,9 +64,21 @@ class JoinError(ValueError):
         self.status = status
 
 
+#: G245 (the arrival join): Sleep's own commit that added a joined name to a first-name page ("Arrival join <day>"; never the later
+#: "Arrival join recorded" or "Arrival join refusals"), and the person's "Not them" ("Undid an arrival join <day>").
+_ARRIVAL = re.compile(r"^Arrival join \d{4}-\d{2}-\d{2}")
+SUBJECT_ARRIVAL_UNDO = "Undid an arrival join"
+
+
 def kind_of(subject: str) -> str | None:
-    """``merge`` / ``split`` / ``undo`` for a join commit's subject line, else ``None``."""
+    """``merge`` / ``split`` / ``undo`` / ``arrival`` for a join commit's subject line, else ``None``. ``arrival`` is Sleep's
+    join of a first name to the person who newly appeared the same week (`arrival_join_write`); its undo is "Not them" and
+    reads as ``undo`` here so the History marks the join taken back."""
     s = str(subject or "")
+    if _ARRIVAL.match(s):
+        return "arrival"
+    if s.startswith(SUBJECT_ARRIVAL_UNDO):
+        return "undo"
     if s.startswith(SUBJECT_MERGE):
         return "merge"
     if s.startswith(SUBJECT_SPLIT):
@@ -85,12 +100,16 @@ def _clean_reason(reason: str | None) -> str:
     return " ".join(str(reason or "").split())[:MAX_REASON]
 
 
-def _invalidate(memory_path: Path) -> None:
+def _invalidate(memory_path: Path, paths=None) -> None:
+    """``paths``: exactly what the change wrote (memory-relative); only those headers are forgotten."""
     import os
 
     from api.services import bank_index, page_redirects
 
-    bank_index.invalidate(memory_path)
+    if paths is None:
+        bank_index.invalidate(memory_path)
+    else:
+        bank_index.forget(memory_path, paths)
     markdown_parser.invalidate_pages(os.path.realpath(memory_path))
     page_redirects.invalidate()
 
@@ -110,7 +129,7 @@ def _commit(memory_path: Path, subject: str, lines: list[str], paths: list[str],
                                         kept_subject=f"Uncommitted edit kept apart {date.today().isoformat()}",
                                         kept_trigger="user/kept-apart")
         out = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--format=%H%x1f%s"],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding="utf-8")
     sha, _, subj = out.stdout.strip().partition("\x1f")
     return sha if out.returncode == 0 and subj.startswith(subject) else None
 
@@ -132,8 +151,9 @@ def _manifest(paths: list[str], trigger: str, *, created: set[str] = frozenset()
 
 def merge(memory_path, loser_id: str, winner_id: str, *, author: str | list[str] = "user",
           trigger: str = TRIGGER_APP, reason: str | None = None, session: str | None = None, before=None,
-          extra_paths=(), extra_lines=()) -> dict:
-    """Fold ``loser_id`` into ``winner_id`` and commit it alone. ``{winner, loser, commit, paths, ...}``."""
+          extra_paths=(), extra_lines=(), by_sleep: bool = False) -> dict:
+    """Fold ``loser_id`` into ``winner_id`` and commit it alone. ``{winner, loser, commit, paths, ...}``.
+    ``by_sleep``: Sleep's own join, with no word of the person's behind it (`entity_merge.merge_entities`)."""
     from api.services import entity_merge, merge_rejections
     from api.services.claims import MalformedClaimsBlockError
     from api.services.id_utils import sanitize_id
@@ -144,19 +164,29 @@ def merge(memory_path, loser_id: str, winner_id: str, *, author: str | list[str]
         raise JoinError("A page cannot be merged into itself.")
     lfm = markdown_parser.parse(lp).frontmatter
     wfm = markdown_parser.parse(wp).frontmatter
+    from api.services import list_pages
+
+    if list_pages.is_list(lfm) or list_pages.is_list(wfm):
+        # G246 (ruling 81): the page of a list of saved posts stands for the list itself.
+        raise JoinError("The page of a list of saved posts stands for that list; it is never merged.", 409)
 
     def names(fm: dict, pid: str) -> set[str]:
         return {pid, sanitize_id(str(fm.get("name") or pid))}
 
     try:
-        result = entity_merge.merge_entities(memory_path, loser_id=lp.stem, winner_id=wp.stem)
+        result = entity_merge.merge_entities(memory_path, loser_id=lp.stem, winner_id=wp.stem, by_sleep=by_sleep)
     except MalformedClaimsBlockError as exc:
         raise JoinError("A page's beliefs could not be read; nothing was merged.", 409) from exc
     # The person said they are one: any "different" answer or split between them is cleared.
     cleared = merge_rejections.clear_pairs(
         memory_path, [(a, b) for a in names(lfm, lp.stem) for b in names(wfm, wp.stem) if a != b])
     paths = list(dict.fromkeys(result.get("paths") or []))
-    if cleared:
+    # ...and, unless it is Sleep's own join, kept: the name never makes a page of its own again (`merge_rejections.SAME_KEY`).
+    said = False
+    if not by_sleep:
+        for name in sorted(names(lfm, lp.stem)):
+            said |= merge_rejections.add_same(memory_path, name, wp.stem)
+    if cleared or said:
         paths.append(merge_rejections.FILE)
     # And a held mention's "Another one" (#546, `pending_store.mark_apart`) under either page's name that kept it apart
     # from the other: the person has now said they are one.
@@ -172,10 +202,32 @@ def merge(memory_path, loser_id: str, winner_id: str, *, author: str | list[str]
         lines += ["", f"Reason: {_clean_reason(reason)}"]
     commit = _commit(memory_path, SUBJECT_MERGE, lines, [*paths, *extra_paths], authors=_authors(author),
                      session=session, before=before)
-    _invalidate(memory_path)
+    _invalidate(memory_path, [*paths, *extra_paths, f"entities/{lp.stem}.md"])
     logger.info(f"page_join: merged {lp.stem} into {wp.stem} ({len(paths)} paths)")
     return {"winner": wp.stem, "loser": lp.stem, "commit": commit, "paths": paths,
             "merged_claims": result.get("merged_claims", 0), "repointed_refs": result.get("repointed_refs", 0)}
+
+
+def keep(memory_path, name_id: str, winner_id: str, *, author: str | list[str] = "user", trigger: str = TRIGGER_APP,
+         reason: str | None = None, session: str | None = None, before=None) -> dict:
+    """The person says ``name_id`` is ``winner_id`` when it was already merged there: nothing to fold, so only their yes is
+    kept (`merge_rejections.SAME_KEY`), in a commit of its own. ``{winner, loser, commit, kept}``; ``kept`` is False
+    when it was kept before. Refused unless the name has no page and its redirect ends at that page."""
+    from api.services import merge_rejections, page_redirects
+
+    memory_path = Path(memory_path)
+    wp, name = _page(memory_path, winner_id), str(name_id or "").strip()
+    if page_redirects.resolve(memory_path, name) != wp.stem:
+        raise JoinError("A page cannot be merged into itself.")
+    out = {"winner": wp.stem, "loser": name, "commit": None, "kept": False}
+    if not merge_rejections.add_same(memory_path, name, wp.stem):
+        return out
+    lines = _manifest([merge_rejections.FILE], trigger)
+    if reason:
+        lines += ["", f"Reason: {_clean_reason(reason)}"]
+    commit = _commit(memory_path, SUBJECT_KEPT, lines, [merge_rejections.FILE], authors=_authors(author),
+                     session=session, before=before)
+    return {**out, "commit": commit, "kept": True}
 
 
 # --- split ------------------------------------------------------------------------------------------------------------
@@ -312,7 +364,7 @@ def split_plan(memory_path, page_id: str, moves=(), *, own_words: str | None = N
     for eid in fm.get("source_episodes") or []:
         ep = bank_index.file(memory_path, "episodes", f"{eid}.md")
         efm = (ep.frontmatter if ep is not None else {}) or {}
-        conversations.append({"id": str(eid), "title": str(efm.get("title") or "") or None,
+        conversations.append({"id": str(eid), "title": sensitive_titles.title_shown(str(efm.get("title") or ""), efm) or None,
                               "date": str(efm.get("timestamp") or "")[:10] or None})
     staying = {str(e) for e in fm.get("source_episodes") or []}
     references = [{"page_id": r.page_id, "name": r.name, "claims": len(r.claims), "links": r.links,
@@ -402,27 +454,266 @@ def _take_sentences(prose: str, picked: set[int]) -> tuple[str, list[tuple[str, 
     return text, moved
 
 
+#: The sections a machine page writes as bullets: moved lines go back as bullets, never run together as prose.
+_BULLET_SECTIONS = ("Key Facts", "History", "Related", "Open Questions")
+
+
 def _new_body(moved: list[tuple[str, str]]) -> str:
-    """The new page's prose: the moved sentences under the headings they sat under, a Summary first."""
+    """The new page's prose: the moved sentences under the headings they sat under, a Summary first. A section the old page
+    wrote as bullets stays bullets; a group that becomes the Summary reads as sentences (each one ends where it ends)."""
+    from api.services import entity_body
+
     groups: dict[str, list[str]] = {}
     for section, text in moved:
         groups.setdefault(section or "Summary", []).append(text)
+    promoted = ""
     if "Summary" not in groups and groups:
-        first = next(iter(groups))
-        groups = {"Summary": groups[first], **{k: v for k, v in groups.items() if k != first}}
-    return "\n\n".join(f"## {sec}\n{' '.join(texts)}" for sec, texts in groups.items())
+        promoted = next(iter(groups))
+        groups = {"Summary": groups[promoted], **{k: v for k, v in groups.items() if k != promoted}}
+    order = {title: n for n, title in enumerate(entity_body.CANONICAL_SECTIONS)}
+    groups = dict(sorted(groups.items(), key=lambda kv: order.get(kv[0], len(order))))   # the writer's own order
+    out = []
+    for sec, texts in groups.items():
+        if sec in _BULLET_SECTIONS:
+            out.append(f"## {sec}\n" + "\n".join(f"- {t}" for t in texts))
+        elif sec == "Summary" and promoted:
+            out.append(f"## {sec}\n" + " ".join(entity_body.summary_line(t) for t in texts))
+        else:
+            out.append(f"## {sec}\n{' '.join(texts)}")
+    return "\n\n".join(out)
+
+
+TAGS_SECTION = "tags"
+
+
+_DASHES = "\u2014–-"
+_EDGE_LEAD = re.compile(r"^(?:[;,:]|[\u2014–-](?=\s))\s*")
+_EDGE_TRAIL = re.compile(r"\s*(?:[;,:]|(?<=\s)[\u2014–-])$")
+
+
+def _tidy_cut(content: str, original: str, at_start: bool) -> str:
+    """A line with a stretch cut out of it, mended: no doubled space, no dangling clause punctuation (a dash only when it
+    stands apart, never the hyphen inside a word), its closing full stop kept, a capital where the cut took the line's
+    start. Changes no word."""
+    out = re.sub(r"\s{2,}", " ", content).strip()
+    while True:
+        mended = _EDGE_TRAIL.sub("", _EDGE_LEAD.sub("", out)).strip()
+        if mended == out:
+            break
+        out = mended
+    if out and original.rstrip()[-1:] in ".!?" and out[-1:] not in ".!?":
+        out += original.rstrip()[-1:]
+    if out and at_start and out[0].islower():
+        out = out[0].upper() + out[1:]
+    return out
+
+
+def _bracket_spans(line: str) -> list[tuple[int, int]]:
+    """``(open, close)`` of every matched ``[...]`` and ``(...)`` of a line (a ``[[link]]`` is two nested ``[]``, a markdown
+    link a ``[]`` and a ``()``). An unmatched bracket ("1) first") encloses nothing."""
+    spans: list[tuple[int, int]] = []
+    stack: list[tuple[str, int]] = []
+    pair = {"]": "[", ")": "("}
+    for i, ch in enumerate(line):
+        if ch in "[(":
+            stack.append((ch, i))
+        elif ch in pair:
+            for k in range(len(stack) - 1, -1, -1):
+                if stack[k][0] == pair[ch]:
+                    spans.append((stack[k][1], i))
+                    del stack[k:]
+                    break
+    return spans
+
+
+def inside_brackets(line: str, start: int, end: int) -> bool:
+    """A cut ``line[start:end]`` that starts or ends strictly inside a ``[...]``, ``(...)`` or ``[[...]]``."""
+    return any(o < start <= c or o < end <= c for o, c in _bracket_spans(line))
+
+
+def cut_edges_clean(line: str, start: int, end: int) -> bool:
+    """``line[start:end]`` starts and ends at a clause edge: the line's own ends, or a ``; , : .`` followed or preceded by
+    a space (never a comma in a number, a stop in "e.g."), or a dash with a space on both sides (never the hyphen of a
+    word); and neither end is inside a ``[...]``, ``(...)`` or ``[[...]]``, so no link or aside is torn."""
+    if not 0 <= start < end <= len(line) or inside_brackets(line, start, end):
+        return False
+    before = line[:start].rstrip()
+    gap = line[len(before):start]
+    if before:
+        last = before[-1]
+        spaced_dash = last in _DASHES and (len(before) < 2 or before[-2].isspace())
+        if not (gap and (last in ";,:" or spaced_dash)):
+            return False
+    after_raw = line[end:]
+    after = after_raw.lstrip()
+    if after:
+        first = after[0]
+        lead_gap = len(after_raw) - len(after)
+        nxt = after[1:2]
+        if first in ";,:.!?":
+            if nxt and not nxt.isspace():
+                return False
+        elif first in _DASHES:
+            if not (lead_gap and nxt.isspace()):
+                return False
+        else:
+            return False
+    return True
+
+
+_WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
+
+
+def _linked(prose: str, claims) -> set[str]:
+    """The page ids a stretch of prose and a set of beliefs point at (a ``[[link]]``, a belief's node object)."""
+    from api.services.id_utils import sanitize_id
+
+    out = {sanitize_id(m.group(1).strip()) for m in _WIKILINK.finditer(prose or "")}
+    out |= {str(c.object) for c in claims if getattr(c, "object_kind", "") == "node" and c.object}
+    return out
+
+
+def _related_that_leave(related, moved_claims, moved_sentences, kept_claims, kept_prose: str) -> list[str]:
+    """The old page's ``related`` entries that only what moved points at: the other person's pages, which stay on the
+    old page's list otherwise (nothing else on it says why they are there). One a staying belief or line still points
+    at stays."""
+    kept = _linked(kept_prose, kept_claims)
+    gone = _linked(" ".join(text for _sec, text in moved_sentences), moved_claims)
+    return [str(r) for r in related or [] if str(r) in gone and str(r) not in kept]
+
+
+def _span_with_connector(content: str, start: int, end: int) -> tuple[int, int]:
+    """A cut's span widened to take one clause connector with it, so what is left reads as it did: the ``;`` or ``,``
+    before it, else the one after it. Never a hyphen inside a word."""
+    b = start
+    while b > 0 and content[b - 1].isspace():
+        b -= 1
+    if b > 0 and b < start and (content[b - 1] in ";,:" or (content[b - 1] in _DASHES and (b < 2 or content[b - 2].isspace()))):
+        return b - 1, end
+    a = end
+    while a < len(content) and content[a].isspace():
+        a += 1
+    if start == 0 or not content[:start].strip():
+        if a < len(content) and (content[a] in ";,:" or (content[a] in _DASHES and a > end)):
+            return start, a + 1
+    return start, end
+
+
+def _place_cut(rows: list[tuple[int, str, str]], section: str, cut: tuple) -> tuple[int, int, int] | None:
+    """``(row, start, end)`` where ``cut`` lies, or ``None`` when it cannot be placed exactly once. A cut with the sentence
+    the judge saw and its offset in it is placed at that offset of that sentence, which must occur once in the section;
+    a short sourced cut (no sentence) is a whole line that occurs once in the section."""
+    text = str(cut[1])
+    here = [(i, content) for i, sec, content in rows if sec == section]
+    if len(cut) >= 4 and str(cut[2]):
+        sentence, at = str(cut[2]), int(cut[3])
+        found = [(i, content, m) for i, content in here for m in _all_at(content, sentence)]
+        if len(found) != 1 or not (0 <= at and sentence[at:at + len(text)] == text):
+            return None
+        i, content, base = found[0]
+        start = base + at
+        whole = text == sentence
+        if content[start:start + len(text)] != text or inside_brackets(content, start, start + len(text)):
+            return None
+        if not whole and not cut_edges_clean(sentence, at, at + len(text)):
+            return None
+        if section == "History" and content.strip() != text.strip():
+            return None   # a split may move a History bullet whole, never cut inside one
+        return i, start, start + len(text)
+    lines = [(i, content) for i, content in here if " ".join(content.split()) == " ".join(text.split())]
+    if len(lines) != 1:
+        return None
+    i, content = lines[0]
+    return i, len(content) - len(content.lstrip()), len(content.rstrip())
+
+
+def _all_at(content: str, needle: str) -> list[int]:
+    out, at = [], content.find(needle)
+    while at >= 0 and needle:
+        out.append(at)
+        at = content.find(needle, at + 1)
+    return out
+
+
+def _apply_cuts(prose: str, cuts: list[tuple]) -> tuple[str, list[tuple[str, str]]]:
+    """``prose`` without each cut, and the ``[(section, text)]`` that were found, in reading order. A cut is
+    ``(section, text, sentence, at)``: ``text`` is the stretch at offset ``at`` of ``sentence``, the sentence the judge
+    saw, under the heading ``section`` (or ``(section, text)``, a whole short line); it is applied at exactly that place,
+    which must hold once in the section as it is now and start and end at a clause edge, and otherwise is not applied,
+    never at the first matching text. A line left with nothing is dropped, and a heading whose section is left empty goes
+    with it."""
+    wanted = [tuple(c) for c in cuts if str(c[0]) != TAGS_SECTION and str(c[1]).strip()]
+    lines = prose.splitlines()
+    rows: list[tuple[int, str, str]] = []
+    markers: dict[int, str] = {}
+    section, in_fence = "", False
+    for i, raw in enumerate(lines):
+        line = raw.strip()
+        if line.startswith("```"):
+            in_fence = not in_fence
+        elif in_fence or not line:
+            pass
+        elif line.startswith("#"):
+            section = line.lstrip("#").strip()
+        else:
+            marker = re.match(r"^(\s*(?:(?:[-*+]|\d+[.)])\s+)?)", raw).group(1)
+            markers[i] = marker
+            rows.append((i, section, raw[len(marker):]))
+    spans: dict[int, list[tuple[int, int, tuple]]] = {}
+    for cut in wanted:
+        where = _place_cut(rows, str(cut[0]), cut)
+        if where is None:
+            continue
+        i, start, end = where
+        if any(s < end and start < e for s, e, _c in spans.get(i, [])):
+            continue   # two cuts over the same words: the second is not applied
+        spans.setdefault(i, []).append((start, end, cut))
+    out_lines: list[str] = []
+    moved: list[tuple[str, str]] = []
+    contents = {i: content for i, _sec, content in rows}
+    for i, raw in enumerate(lines):
+        if i not in spans:
+            out_lines.append(raw)
+            continue
+        content = contents[i]
+        mended = content
+        first = min(s for s, _e, _c in spans[i])
+        for start, end, cut in sorted(spans[i], reverse=True):
+            a, b = _span_with_connector(mended, start, end)
+            mended = mended[:a] + mended[b:]
+        for start, end, cut in sorted(spans[i]):
+            moved.append((str(cut[0]), str(cut[1])))
+        mended = _tidy_cut(mended, content, not content[:first].strip())
+        if re.search(r"\w", mended):
+            out_lines.append(markers[i] + mended)
+    moved_sections = {sec for sec, _t in moved}
+    cleaned: list[str] = []
+    for i, raw in enumerate(out_lines):
+        if raw.strip().startswith("#") and raw.strip().lstrip("#").strip() in moved_sections:
+            nxt = next((r for r in out_lines[i + 1:] if r.strip()), "")
+            if not nxt or nxt.strip().startswith("#"):
+                continue
+        cleaned.append(raw)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(cleaned)).strip(), moved
 
 
 def split(memory_path, page_id: str, *, sentences=(), claims=(), sources=(), episodes=(), references=None,
           name: str | None = None, entity_type: str | None = None, author: str | list[str] = "user",
           trigger: str = TRIGGER_APP, reason: str | None = None, session: str | None = None, before=None,
-          extra_paths=(), extra_lines=()) -> dict:
+          extra_paths=(), extra_lines=(), cuts=(), related_follows: bool = False) -> dict:
     """Move what the person picked from ``page_id`` to a new page and commit it alone.
 
     ``sentences``: numbers from :func:`split_plan`; ``claims``: claim ids; ``sources``: source refs; ``episodes``:
     conversation ids; ``references``: ``{other page id: "new" | "stay"}`` — a page not named is re-pointed only when
     its evidence says the new page (:func:`reference_choice`), never otherwise. Refused, nothing written (400): nothing
-    picked, an id the page does not hold, a type outside the closed set."""
+    picked, an id the page does not hold, a type outside the closed set.
+
+    ``cuts``: ``[(section, text, sentence, at)]`` stretches of the page's prose (``section`` ``tags`` for a tag) that move with the
+    rest, each ``text`` at offset ``at`` of the one ``sentence`` the judge saw under its heading, or ``(section, text)``, a whole short
+    line (`same_name_leftovers`); applied only where that holds exactly once as the page is when the split runs: what Sleep's split moves besides the
+    sentences it numbered. They ride in this same commit, so :func:`undo` takes them back with it. ``related_follows``:
+    the old page's ``related`` entries that only what moved points at go with it (Sleep's split; the person's own split
+    sheet keeps its list as it was)."""
     from api.services import decay_policy, entity_merge, entity_types, fact_sources, merge_rejections, same_name_split
     from api.services.claims import MalformedClaimsBlockError, parse_claims, strip_claims_block, write_claims
 
@@ -469,6 +760,24 @@ def split(memory_path, page_id: str, *, sentences=(), claims=(), sources=(), epi
 
     # The page that stays.
     kept_prose, moved_sentences = _take_sentences(strip_claims_block(parsed.body), picked_n)
+    cut_list = [(str(c[0]), str(c[1]), str(c[2]), int(c[3])) if len(c) >= 4 else (str(c[0]), str(c[1])) for c in cuts or ()]
+    if cut_list:
+        from api.services import same_name_leftovers
+
+        # Re-read inside the lock, against the page as it is now: a line a person or an agent has since written or pinned,
+        # or a sentence that no longer holds exactly once, is not cut.
+        cut_list = same_name_leftovers.still_placeable(memory_path, pid, cut_list)
+        kept_prose, cut_moved = _apply_cuts(kept_prose, cut_list)
+        moved_sentences += cut_moved
+    own_tags = [str(t) for t in fm.get("tags") or []]
+    moved_tags = [c[1] for c in cut_list if c[0] == TAGS_SECTION and c[1] in own_tags]
+    if moved_tags:
+        fm["tags"] = [t for t in own_tags if t not in moved_tags]
+    moved_claims_now = [c for c in all_claims if c.id in claim_ids]
+    moved_related = _related_that_leave(fm.get("related"), moved_claims_now, moved_sentences,
+                                        [c for c in all_claims if c.id not in claim_ids], kept_prose) if (cut_list or related_follows) else []
+    if moved_related:
+        fm["related"] = [r for r in fm.get("related") or [] if r not in moved_related]
     moved_claims = [c for c in all_claims if c.id in claim_ids]
     kept_claims = [c for c in all_claims if c.id not in claim_ids]
     fm["source_episodes"] = [e for e in page_eps if e not in ep_ids]
@@ -498,7 +807,7 @@ def split(memory_path, page_id: str, *, sentences=(), claims=(), sources=(), epi
            {k: fm[k] for k in ("decay_class", "decay_rate") if k in fm}),
         "source_episodes": [e for e in page_eps if e in ep_ids],
         **({"sources": moved_sources} if moved_sources else {}),
-        "tags": [], "related": [], "version": 1, "layout_version": 2,
+        "tags": moved_tags, "related": moved_related, "version": 1, "layout_version": 2,
     }
     nbody = _new_body(moved_sentences) or f"## Summary\n{new_name}."
     if moved_claims:
@@ -619,14 +928,14 @@ def _repoint_edges(memory_path: Path, old_id: str, new_id: str, claim_ids: set[s
 
 def _subject(memory_path: Path, sha: str) -> str:
     out = subprocess.run(["git", "-C", str(memory_path), "log", "-1", "--format=%s", sha], capture_output=True,
-                         text=True)
+                         text=True, encoding="utf-8")
     return out.stdout.strip() if out.returncode == 0 else ""
 
 
 def undone(memory_path, sha: str) -> bool:
     """Has a later commit taken this join back?"""
     out = subprocess.run(["git", "-C", str(memory_path), "log", "--format=%H", "-F", f"--grep={UNDOES}{sha}",
-                          "-n1", "HEAD"], capture_output=True, text=True)
+                          "-n1", "HEAD"], capture_output=True, text=True, encoding="utf-8")
     return out.returncode == 0 and bool(out.stdout.strip())
 
 
@@ -637,7 +946,7 @@ def latest(memory_path, page_id: str) -> tuple[str, str] | None:
     if not (memory_path / ".git").exists():
         return None
     out = subprocess.run(["git", "-C", str(memory_path), "log", "-n200", "--format=%x1e%H%x1f%s%x1f%b",
-                          "--", f"entities/{page_id}.md"], capture_output=True, text=True)
+                          "--", f"entities/{page_id}.md"], capture_output=True, text=True, encoding="utf-8")
     if out.returncode != 0:
         return None
     taken_back: set[str] = set()
@@ -645,9 +954,9 @@ def latest(memory_path, page_id: str) -> tuple[str, str] | None:
         sha, _, rest = record.partition("\x1f")
         subject, _, body = rest.partition("\x1f")
         kind = kind_of(subject)
-        if kind == "undo":
-            taken_back.update(line[len(UNDOES):].strip() for line in body.splitlines() if line.startswith(UNDOES))
-        elif kind in ("merge", "split") and sha.strip() not in taken_back:
+        # Any commit that names a join it takes back: an undo of this one, or a whole bring-in undone in one commit.
+        taken_back.update(line[len(UNDOES):].strip() for line in body.splitlines() if line.startswith(UNDOES))
+        if kind in ("merge", "split") and sha.strip() not in taken_back:
             return sha.strip(), kind
     return None
 
@@ -658,7 +967,7 @@ def undo(memory_path, sha: str, *, author: str | list[str] = "user", trigger: st
     a sentence and nothing written, when anything since changed the same place (409), when it is not a join (404) or
     was already taken back (409). ``{kind, commit, paths, restored, removed}`` — ``removed``: pages the undo took away
     (a split's new page), so the app leaves one it was showing."""
-    from api.services import inbox_tend
+    from api.services import inbox_tend, merge_rejections, same_name_doubts
 
     memory_path = Path(memory_path)
     if not (memory_path / ".git").exists():
@@ -667,7 +976,7 @@ def undo(memory_path, sha: str, *, author: str | list[str] = "user", trigger: st
     if not _SHA.match(sha):
         raise JoinError("No such change.", 404)
     full = subprocess.run(["git", "-C", str(memory_path), "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"],
-                          capture_output=True, text=True).stdout.strip()
+                          capture_output=True, text=True, encoding="utf-8").stdout.strip()
     kind = kind_of(_subject(memory_path, full)) if full else None
     if kind not in ("merge", "split"):
         raise JoinError("That change is not a merge or a split.", 404)
@@ -686,6 +995,13 @@ def undo(memory_path, sha: str, *, author: str | list[str] = "user", trigger: st
             continue
         if c == a:
             writes.append((rel, b))
+            continue
+        if rel == same_name_doubts.FILE:
+            # Taken back by meaning (`same_name_doubts.reverse`): Sleep rewrites this small file on most drains, and a
+            # line-based reverse would refuse the person's undo of their own merge because of it.
+            data = same_name_doubts.reverse(c, a, b)
+            if data != c:
+                writes.append((rel, data))
             continue
         if rel in inbox_tend._LIST_FILES and None not in (c, a):
             merged = inbox_tend._reverse_list(rel, c, a, b or b"")
@@ -714,7 +1030,9 @@ def undo(memory_path, sha: str, *, author: str | list[str] = "user", trigger: st
             if rel in created_by_join and rel.startswith("entities/") and rel.endswith(".md"):
                 restored.append(Path(rel).stem)
         paths.append(rel)
-    _invalidate(memory_path)
+    if kind == "merge" and merge_rejections.drop_same(memory_path, restored):
+        paths = list(dict.fromkeys([*paths, merge_rejections.FILE]))   # a yes kept after the merge (`keep`) goes with it
+    _invalidate(memory_path, [*paths, *extra_paths])
     lines = _manifest(paths, trigger, created={f"entities/{r}.md" for r in restored},
                       removed={rel for rel, data in writes if data is None})
     lines += [*extra_lines, "", f"{UNDOES}{full}"]

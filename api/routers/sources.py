@@ -21,6 +21,9 @@ from api.models.schemas import (
     BookmarkSyncRequest,
     BookmarkSyncResponse,
     BookmarkTreePreview,
+    FolderReasonRequest,
+    FolderReasonResponse,
+    FolderWhy,
     MediaSourceItem,
     NotesSyncRequest,
     NotesSyncResponse,
@@ -30,6 +33,7 @@ from api.models.schemas import (
     SafariTabsPreview,
     SafariTabsSyncRequest,
     SafariTabsSyncResponse,
+    SaveFolderRef,
     SavedWhyEditRequest,
     SavedWhyOptions,
     SavedWhyRecord,
@@ -37,6 +41,7 @@ from api.models.schemas import (
     SavedWhyResponse,
     SavedWhySuggestRequest,
     SavedWhySuggestResponse,
+    SiteFoldersResponse,
     SourceChannel,
     SourceChannelsResponse,
     SourceListResponse,
@@ -49,6 +54,7 @@ from api.models.schemas import (
     SourceUploadPreview,
     SourceUploadResponse,
 )
+from api.services import private_store
 from api.services import (
     agent_commits,
     bank_index,
@@ -60,7 +66,10 @@ from api.services import (
     channel_registry,
     entity_picture,
     feed_registry,
+    history_index,
+    list_pages,
     media_ingestor,
+    mention_asks,
     notes_sync,
     reading_asks,
     reading_hosts,
@@ -71,12 +80,17 @@ from api.services import (
     reader_catch_up,
     safari_tabs,
     saved_at as saved_at_service,
+    saved_groups,
+    saved_items,
+    saved_posts,
+    save_folders,
     saved_why,
     site_captures,
     source_collections,
     source_overview,
     sync_service,
     sync_state,
+    source_streams,
     sync_ticker,
     watch_history,
     listening_history,
@@ -129,12 +143,22 @@ async def save_source(
 ):
     """Save a single URL (menu-bar quick action, app paste field, MCP tool, a paired phone).
 
+    G91 (2026-11-30): ``why`` is the reason given with the save — a phone's share sheet, where both are one queued
+    item. It becomes the link's ``saved_why`` record through ``saved_why.attach`` (the writer behind ``POST
+    /sources/saved-why``), in the save's own commit for a new link and alone for one already saved (a new dated
+    reason beside the earlier ones; the same ``at`` sent again replaces itself). ``via`` is ``phone`` from a
+    capture-only token, never the client's word. An answer that names nothing or something unknown, or a time that is
+    naive or in the future, is a 422 before anything is fetched or written.
+
     G212: an ``Idempotency-Key`` (the phone's offline queue sends one) makes a resend the first answer, never a second
     write — no second episode and no second "Note on …" (``idempotency``)."""
     from api.services import idempotency
 
+    device = getattr(http_request.state, "device", None)
+    via = saved_why.VIA_PHONE if device is not None and device.kind == "capture" else None
+
     async def work():
-        answer = await _save_source(request, settings)
+        answer = await _save_source(request, settings, via=via, device=device)
         return 200, answer.model_dump(by_alias=True, mode="json")
 
     _, body, _ = await idempotency.run_once(idempotency.scope_of(http_request), "/sources/save",
@@ -142,7 +166,8 @@ async def save_source(
     return body
 
 
-async def _save_source(request: SourceSaveRequest, settings: Settings) -> SourceSaveResponse:
+async def _save_source(request: SourceSaveRequest, settings: Settings, *, via: str | None = None,
+                       device=None) -> SourceSaveResponse:
     import httpx
 
     url = request.url.strip()
@@ -150,10 +175,24 @@ async def _save_source(request: SourceSaveRequest, settings: Settings) -> Source
         raise HTTPException(status_code=422, detail="URL must start with http:// or https://")
 
     memory_path = settings.memory_path
+    why = None
+    if request.why is not None:
+        try:
+            why = (saved_why.validate(memory_path, reasons=request.why.reasons, project=None, text=request.why.text,
+                                       **saved_why.taste_args(request.why)),
+                   saved_why.client_at(request.why.at, max_age=None), via)
+        except saved_why.SavedWhyError as e:
+            raise HTTPException(status_code=e.status, detail=str(e))
     item = RawItem(
         url=url,
         tags=request.tags,
-        note=request.note,
+        # When the reason carries words, they are the reason's; `note` is then what a server from before `why` keeps
+        # instead. A reason of taps alone leaves the note a note (words past the reason's cap arrive that way).
+        note=None if why and why[0].text else request.note,
+        # A save queued on a phone is dated when the person saved it, not when the home was next reachable.
+        # With no reason to carry it, the phone's own `at` (bounded: never future, never before it was paired) does.
+        added_at=(why[1] if why and why[1] else None) or saved_at_service.capture_instant(
+            request.at, not_before=getattr(device, "created_at", None)),
         # G9 provenance. Without it these pages were the bank's only nil-origin
         # media, so the Sources page could count them but never attribute an
         # episode, a conversation or an entity to them. An MCP save also passes
@@ -172,25 +211,36 @@ async def _save_source(request: SourceSaveRequest, settings: Settings) -> Source
         prepared = await media_ingestor.prepare_one(
             item, memory_path, client, media_ingestor.load_url_index(memory_path))
     return await write_admission.run_admitted(
-        memory_path, lambda: _write_saved_source(memory_path, item, prepared, request),
+        memory_path, lambda: _write_saved_source(memory_path, item, prepared, request, why),
         refuse=lambda: SleepWriting(SAVE_BUSY))
 
 
 #: A single save while Sleep holds the pages (G183 round 2).
-SAVE_BUSY = "Sleep is updating your memory — save the link again in a moment."
+SAVE_BUSY = "Sleep is updating your memory. Save the link again in a moment."
 
 
-async def _write_saved_source(memory_path, item, prepared, request) -> SourceSaveResponse:
+async def _write_saved_source(memory_path, item, prepared, request, why=None) -> SourceSaveResponse:
     idx = media_ingestor.load_url_index(memory_path)
     result = media_ingestor.write_prepared(prepared, memory_path, idx)
     media_ingestor.save_url_index(memory_path, idx)
+
+    # G91: the reason sent with the save, on the link's own episode — before the commit below, so a new link and its
+    # reason are one commit as the person.
+    reason = None
+    if why is not None:
+        answer, said_at, via = why
+        try:
+            reason = await run_in_threadpool(saved_why.attach, memory_path, url=item.url, answer=answer, at=said_at,
+                                             via=via)
+        except saved_why.SavedWhyError as e:   # the save stands; its reason did not find it
+            logger.warning(f"Save reason not attached: {e.status}")
 
     if result.status == "created":
         # G135 R-R12: this call used to omit `paths` and raise a TypeError that
         # the except below swallowed, so no single save was ever committed. An
         # MCP save (it carries a session id) is the agent's, not the person's.
         paths = ["sources/url_index.json", f"entities/{result.media_entity_id}.md",
-                 f"episodes/{result.episode_id}.md"]
+                 private_store.rel(result.episode_id)]
         by_agent = bool((request.session_id or "").strip())
         author = agent_commits.author_for(request.harness) if by_agent else "user"
         try:
@@ -219,17 +269,29 @@ async def _write_saved_source(memory_path, item, prepared, request) -> SourceSav
                 try:
                     await git_service.commit_paths(memory_path, git_service.build_commit_message(
                         f"Sources note {date.today().isoformat()}",
-                        [f"episodes/{note_episode_id}.md: created (trigger: {trigger})"],
+                        [f"{private_store.rel(note_episode_id)}: created (trigger: {trigger})"],
                         authors=[author], sessions=[request.session_id] if by_agent else None,
-                    ), [f"episodes/{note_episode_id}.md"])
+                    ), [private_store.rel(note_episode_id)])
                 except Exception as e:
                     logger.warning(f"Note commit failed: {type(e).__name__}: {e}")
 
+    if result.status == "duplicate" and reason is not None and reason["changed"]:
+        from api.services import git_service
+
+        try:
+            await git_service.commit_paths(memory_path, saved_why.commit_message(reason["episode_id"]),
+                                           [private_store.rel(reason['episode_id'])])
+        except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the reason
+            logger.warning(f"Save reason commit failed: {type(e).__name__}: {e}")
+
     if result.status == "created":
-        message = "Saved — it joins the graph after the next Sleep cycle"
+        message = "Saved for the next Sleep"
+    elif reason is not None:
+        message = "Already saved. Your reason was kept"
     else:
-        message = "Already saved — your note was kept" if note_episode_id else "Already saved"
+        message = "Already saved. Your note was kept" if note_episode_id else "Already saved"
     return SourceSaveResponse(
+        saved_why=SavedWhyRecord.model_validate(reason["saved_why"]) if reason is not None else None,
         status=result.status,
         media_entity_id=result.media_entity_id,
         episode_id=result.episode_id,
@@ -348,7 +410,7 @@ async def upload_sources(
             status="ok",
             episodes_created=0,
             duplicates_skipped=duplicates,
-            message=("Nothing new — every URL was already saved" if items or not history_rows
+            message=("Nothing new, every URL was already saved" if items or not history_rows
                      else "No saved links in this file.") + history_note,
             source=source_label,
         )
@@ -367,7 +429,7 @@ async def upload_sources(
         )
         created = len(fresh)
         message = (
-            f"Queued {created} item(s) from {source_label} — "
+            f"Queued {created} item(s) from {source_label}, "
             "enrichment continues in the background"
         )
 
@@ -423,7 +485,7 @@ async def ingest_rss(
     memory_path = settings.memory_path
     items = media_ingestor.parse_rss(xml)
     if not items:
-        raise HTTPException(status_code=422, detail="No feed items found — not a valid RSS/Atom feed?")
+        raise HTTPException(status_code=422, detail="No feed items found: not a valid RSS/Atom feed?")
 
     # Bound the batch the same way /sources/upload does (sources.py:84-88): a
     # large or malicious feed must not trigger N enrichment fetches + 2N file
@@ -450,7 +512,7 @@ async def ingest_rss(
             status="ok",
             episodes_created=0,
             duplicates_skipped=duplicates,
-            message="Nothing new — every feed item was already saved",
+            message="Nothing new, every feed item was already saved",
             source="RSS Feed",
         )
 
@@ -586,12 +648,19 @@ async def sync_bookmarks(
     # R4: one sync_state entry per browser actually synced — the catalog has
     # one tile per browser, and a channel must map to exactly one tile. The
     # legacy combined "bookmarks" key is read as a fallback, never written.
+    stamped = False
     for s in result.get("sources", []):
         channel = s.get("channel") or bookmark_sync.CHANNEL_BY_ORIGIN.get(s.get("origin", ""))
         if channel:
             # R-SR14: Safari's two counts ride the entry as `extra`, so the row can say them.
             extra = {k: int(s[k]) for k in bookmark_sync.PART_KEYS if k in s}
             sync_state.record_sync(memory_path, channel, count=int(s.get("found") or 0), extra=extra or None)
+            stamped = True
+    if stamped:
+        # G183: the stamp lands apart under `cicada`, never inside the next writer's commit.
+        from api.services import git_service
+
+        await git_service.commit_sync_state_apart(memory_path)
 
     return BookmarkSyncResponse(**result)
 
@@ -633,7 +702,410 @@ async def sync_bookmarks_fresh(
 
 
 #: G191 — an answer that finds Sleep holding the pages.
-SAVED_WHY_BUSY = "Sleep is updating your memory — your answer wasn't saved. Try again in a moment."
+SAVED_WHY_BUSY = "Sleep is updating your memory. Your answer wasn't saved. Try again in a moment."
+
+
+class SiteSaveRequest(BaseModel):
+    """A save the person just made inside a site, noticed by the app from the control they clicked (G221)."""
+    #: The site's key (``x``, ``instagram``, ``github``, ``tiktok``, ``reddit``, ``youtube``; ``site_saves.target``).
+    site: str = Field(..., min_length=1, max_length=20)
+    #: The post's own link, in any spelling of that site's.
+    url: str = Field(..., min_length=1, max_length=2000)
+    #: The post's own words as its page showed them to the person, when the app could read them: a preview of the
+    #: post, never the person's words.
+    text: str | None = Field(None, max_length=4000)
+    #: G221 (owner 2026-11-23): the site's own folders the post is filed in, as the site shows them. Joined to the
+    #: folders the save already has, on that one save, in place; filing a saved post later is never a second row.
+    folders: list[str] = Field(default_factory=list, max_length=save_folders.MAX_PER_SAVE)
+    #: Folders the person took the post out of.
+    removeFolders: list[str] = Field(default_factory=list, max_length=save_folders.MAX_PER_SAVE)
+
+
+class SiteSaveResponse(BaseModel):
+    status: str
+    #: The link as stored (the site's canonical spelling), which is what an answer is posted against.
+    url: str
+    title: str
+    origin: str
+    episodeId: str
+    mediaEntityId: str
+    #: This moment of saving, as the answer's ``added_at`` (a save made again later is a new moment).
+    addedAt: str
+    #: The post's folders under this site now.
+    folders: list[str] = []
+    #: Whether the post already has a reason: `own` (the person said why they saved it), `folder` (only a folder's
+    #: reason covers it), or null. A client has no need to ask again for either.
+    reason: str | None = None
+
+
+class SiteUnsaveResponse(BaseModel):
+    #: ``marked`` (the save now says since when it is off the list), ``unchanged`` or ``unknown`` (never saved here).
+    status: str
+    url: str
+
+
+class SiteChangeResponse(BaseModel):
+    #: Which way the record says the click went: ``saved`` or ``unsaved``.
+    direction: str
+    #: The save as stored, when the click was a save (the body of ``POST /sources/site-save``).
+    save: SiteSaveResponse | None = None
+    #: What the unsave did, when it was one (the body of ``POST /sources/site-unsave``).
+    unsave: SiteUnsaveResponse | None = None
+
+
+#: A save noticed while Sleep holds the pages (the app tries again with the next save; nothing is written).
+SITE_SAVE_BUSY = "Sleep is updating your memory. This save is not in Cicada yet."
+
+
+@router.post("/sources/site-save", response_model=SiteSaveResponse, dependencies=_DEMO_GATE)
+async def save_site_item(request: SiteSaveRequest, settings: Settings = Depends(get_settings)) -> SiteSaveResponse:
+    """G221 (owner 2026-11-23) — the person saved a post inside a site (X's Bookmark, Instagram's Save, GitHub's Star,
+    TikTok's Favorite, Reddit's Save, a list in YouTube's save sheet) and the app noticed their own click. The post becomes one saved item under that site's own
+    origin and list label — the row ``cicada_record_saved_list`` and the site's connector write for the same post, by
+    the same canonical link and aliases (``site_saves.target``), so a later list read is this row and never a second.
+
+    Nothing is fetched (the post is behind a login) and no model runs: the row is the link, a title, and the post's
+    own words when the app could read them off the person's page. Like every save from a platform's list, Sleep reads it
+    (ruling 80: saving is already a reason, so the notch's answer is not needed); the notch's answer
+    (``POST /sources/saved-why``, by the returned ``url``) adds the person's own words to it. A post saved again after an unsave loses its ``left_site_at``
+    mark. 422 for a site with no saved list or a link that is not a post of it, 409 in a demo bank or while Sleep
+    holds the pages. Committed alone, as the person."""
+    from api.services import episode_ids, later_saves, site_later, site_saves
+    from api.services.media_ingestor import MediaMeta, PreparedItem
+
+    target = site_saves.target(request.site, request.url)
+    if target is None:
+        raise HTTPException(status_code=422, detail="That is not a post of a site Cicada keeps saves for.")
+    url = target.url
+    memory_path = Path(settings.memory_path)
+    text = site_saves.clean_text(request.text)
+    title = site_saves.title_for(text, media_ingestor._fallback_title(url))
+    added_at = episode_ids.utc_now_seconds()
+    later = site_later.key_of(url)
+    if later is not None:
+        # Ruling 77e: a post its page named by no link. Its words, title and moment are the held entry's (what the
+        # post's block showed when the person clicked), never the request's.
+        entry = await run_in_threadpool(site_later.find, memory_path, later[1])
+        if entry is None and not await run_in_threadpool(later_saves.in_bank, memory_path, later[0], later[1]):
+            raise HTTPException(status_code=422, detail="That is not a post of a site Cicada keeps saves for.")
+        text = str((entry or {}).get("words") or "")
+        title = site_later.title_of(text, target.site)
+        added_at = str((entry or {}).get("at") or added_at)
+    item = RawItem(url=url, title=title, folder=site_saves.list_label(target, request.folders), origin=target.origin,
+                   aliases=list(target.aliases),
+                   preview=text or None, defer_enrich=True, added_at=added_at)
+    meta = MediaMeta(title=title, description=text, site=media_ingestor._site_of(url),
+                     media_type=media_ingestor._classify(url))
+
+    async def write() -> SiteSaveResponse:
+        def stage():
+            idx = media_ingestor.load_url_index(memory_path)
+            result = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True)
+            media_ingestor.save_url_index(memory_path, idx)
+            cleared = False
+            if result.status != "created" and result.episode_id:
+                episode = private_store.path(memory_path, result.episode_id)
+                cleared = private_store.exists(episode) and site_saves.clear_left(episode)
+            # G221: the folders the site shows for it — on this one save, in place (also what makes it readable when a
+            # folder carries the person's reason).
+            filed = save_folders.file_save(memory_path, result.episode_id, target.origin,
+                                           add=request.folders, remove=request.removeFolders)
+            return result, cleared, filed
+
+        result, cleared, filed = await run_in_threadpool(stage)
+        paths = (["sources/url_index.json", f"entities/{result.media_entity_id}.md", private_store.rel(result.episode_id)]
+                 if result.status == "created"
+                 else [filed["path"] or private_store.rel(result.episode_id)] if (cleared or filed["path"]) else [])
+        if paths:
+            try:
+                await media_ingestor._commit_media(memory_path, 1, paths, author="user", sessions=None,
+                                                   trigger="user/site_save")
+            except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the save
+                logger.warning(f"Site save commit failed: {type(e).__name__}: {e}")
+        return SiteSaveResponse(status=result.status, url=url, title=result.title or title, origin=target.origin,
+                                episodeId=result.episode_id, mediaEntityId=result.media_entity_id, addedAt=added_at,
+                                folders=filed["folders"], reason=filed["reason"])
+
+    saved = await write_admission.run_admitted(memory_path, write, refuse=lambda: SleepWriting(SITE_SAVE_BUSY))
+    # A save that made a list's first item gets its page moments later, in the writer's own commit (G246, ruling 81): a
+    # background no-op until the flip, on a replica and on a demo bank.
+    list_pages.start_sync(memory_path, delay_s=list_pages.SETTLE_S)
+    return saved
+
+
+@router.post("/sources/site-unsave", response_model=SiteUnsaveResponse, dependencies=_DEMO_GATE)
+async def unsave_site_item(request: SiteSaveRequest, settings: Settings = Depends(get_settings)) -> SiteUnsaveResponse:
+    """G221 — the person took a post off their list on the site (the app noticed their own click). Nothing is removed
+    here: the save, its reasons and whatever Sleep learned from it stay, and the save's episode records since when it
+    is off the list (``left_site_at``, served as ``leftBrowser`` beside a bookmark's). A post Cicada never held is
+    ``unknown`` and nothing is written. 422 and 409 as ``POST /sources/site-save``. Committed alone, as the person."""
+    from api.services import episode_ids, site_saves
+
+    target = site_saves.target(request.site, request.url)
+    if target is None:
+        raise HTTPException(status_code=422, detail="That is not a post of a site Cicada keeps saves for.")
+    memory_path = Path(settings.memory_path)
+    try:
+        episode_id, _, path = saved_why.find_episode(memory_path, target.url)
+    except saved_why.SavedWhyError:
+        return SiteUnsaveResponse(status="unknown", url=target.url)
+
+    async def write() -> SiteUnsaveResponse:
+        changed = await run_in_threadpool(site_saves.mark_left, path, episode_ids.utc_now_seconds())
+        if changed:
+            from api.services import git_service
+
+            try:
+                await git_service.commit_paths(memory_path, git_service.build_commit_message(
+                    f"Sources: off the list on {target.name} {date.today().isoformat()}",
+                    [f"{private_store.rel(episode_id)}: updated (trigger: user/site_unsave)"], authors=["user"]),
+                    [private_store.rel(episode_id)])
+            except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the mark
+                logger.warning(f"Site unsave commit failed: {type(e).__name__}: {e}")
+        return SiteUnsaveResponse(status="marked" if changed else "unchanged", url=target.url)
+
+    return await write_admission.run_admitted(memory_path, write, refuse=lambda: SleepWriting(SITE_SAVE_BUSY))
+
+
+@router.post("/sources/site-change", response_model=SiteChangeResponse, dependencies=_DEMO_GATE)
+async def change_site_item(request: SiteSaveRequest, settings: Settings = Depends(get_settings)) -> SiteChangeResponse:
+    """G221 (owner 2026-11-25: "everything else you say its not covered should be covered") — the person clicked a
+    site's save control and the app saw it change, but nothing on the page said which way: no count moved by one, the
+    labels are not ones this Mac has learned, and there is no other post on the page to compare (a post's own page on
+    Instagram, a repository's page on GitHub, the first click on a menu's save). Until now such a click was dropped.
+
+    The record decides: a post Cicada holds as on the person's list (``site_saves.on_list``) was taken off it, and is
+    marked as ``POST /sources/site-unsave`` marks it; any other post was saved, and is stored as
+    ``POST /sources/site-save`` stores it. Both bodies, refusals and commits are those routes' own. This is a guess of
+    the direction from what Cicada holds, never from the page: a post saved somewhere else since the list was last
+    read and taken off the list now is read as a save. The app says so in the answer's ``direction`` and teaches
+    itself nothing from it."""
+    from api.services import site_saves
+
+    target = site_saves.target(request.site, request.url)
+    if target is None:
+        raise HTTPException(status_code=422, detail="That is not a post of a site Cicada keeps saves for.")
+    held = await run_in_threadpool(site_saves.on_list, Path(settings.memory_path), target.url)
+    if held:
+        return SiteChangeResponse(direction="unsaved", unsave=await unsave_site_item(request, settings))
+    return SiteChangeResponse(direction="saved", save=await save_site_item(request, settings))
+
+
+class SiteWordsRequest(BaseModel):
+    """A save click on a post its page names by no link (LinkedIn's feed), noticed by the app (G221, ruling 77e)."""
+    #: The site's key (``site_later.SITES``).
+    site: str = Field(..., min_length=1, max_length=20)
+    #: What the post's own block showed the person, one run of text a line: a preview of the post and its header,
+    #: never the person's words.
+    words: str = Field(..., min_length=1, max_length=8000)
+
+
+@router.post("/sources/site-words", response_model=SiteChangeResponse, dependencies=_DEMO_GATE)
+async def words_site_item(request: SiteWordsRequest, settings: Settings = Depends(get_settings)) -> SiteChangeResponse:
+    """G221 (ruling 77e, owner 2026-11-25: "make sure the saves work in all apps (linkedin, instagram, etcetc)") — the
+    person clicked the save item of a post's menu on a page that names the post by no link (LinkedIn's feed), and the
+    app read the words the post's block showed. The post is named by those words (``site_later``).
+
+    A post Cicada holds whose own first words are among them is that post: the click is settled as
+    ``POST /sources/site-change`` settles it, by its link (held as on the list: taken off; else saved again). Any
+    other post was just saved and has no link yet. It is a save from this moment (owner 2026-11-30): stored as
+    ``POST /sources/site-save`` stores one, under a placeholder address on the site's own host with the block's
+    words as the post's, so tonight's Sleep reads it and the notch's answer (``POST /sources/saved-why``, by that
+    address) is attached the usual way; the next read of the site's saved list gives it its real link in place. The
+    same words clicked again are the same post, and the record decides which way that click went, as for any link.
+
+    While Sleep holds the pages nothing can be written: the save waits outside the bank with whatever the person
+    answers the notch (the answer's ``save`` then carries no episode), and is written when the pages are free; the
+    same words clicked again before that take it back. The direction is the record's word, never the page's: a post
+    saved somewhere else since the list was last read, or held with no words of its own, and taken off the list now
+    is read as a save. 422 for a site whose pages name their posts, or for too few words to name one; 409 in a demo
+    bank, or for a save already in the bank clicked again while Sleep holds the pages."""
+    from api.services import episode_ids, later_saves, saved_lists, site_later
+
+    if request.site not in site_later.SITES:
+        raise HTTPException(status_code=422, detail="That site's pages name their posts by a link.")
+    words = await run_in_threadpool(site_later.clean, request.words)
+    if len(site_later.fold(words)) < site_later.MIN_HELD_FOLD:
+        raise HTTPException(status_code=422, detail="Too few words to name a post.")
+    memory_path = Path(settings.memory_path)
+    held = await run_in_threadpool(site_later.held_url, memory_path, request.site, words)
+    if held is not None:
+        return await change_site_item(SiteSaveRequest(site=request.site, url=held), settings)
+    entry, known = await run_in_threadpool(site_later.hold, memory_path, request.site, words)
+    address = site_later.later_url(request.site, entry["key"])
+    stored = await run_in_threadpool(later_saves.in_bank, memory_path, request.site, entry["key"])
+    if known and not stored:
+        # Clicked again before it reached the bank: the save is taken back, and nothing was ever written.
+        await run_in_threadpool(site_later.drop, memory_path, [entry["key"]])
+        return SiteChangeResponse(direction="unsaved", unsave=SiteUnsaveResponse(status="unknown", url=address))
+    if not known:
+        # The list is what gives the post its link: ask for it to be read at the agent's next chance.
+        await run_in_threadpool(saved_lists.request_check, memory_path, request.site)
+    try:
+        return await change_site_item(SiteSaveRequest(site=request.site, url=address), settings)
+    except SleepWriting:
+        if stored:
+            raise
+        land_held_saves_soon(settings, delay_s=_LAND_RETRY_S)
+        platform = saved_lists.PLATFORMS[request.site]
+        return SiteChangeResponse(direction="saved", save=SiteSaveResponse(
+            status="created", url=address, title=site_later.title_of(words, request.site), origin=platform.origin,
+            episodeId="", mediaEntityId="", addedAt=entry.get("at") or episode_ids.utc_now_seconds()))
+
+
+#: How long a held save waits before the next try while Sleep holds the pages, and how many tries (half a day).
+_LAND_RETRY_S = 300.0
+_LAND_TRIES = 144
+_LANDING: dict[str, asyncio.Task] = {}
+
+
+async def land_held_saves(settings: Settings) -> int:
+    """Ruling 77e — write every save still held outside the bank (noticed while Sleep held the pages, or held by a
+    build that kept such saves out of the bank until their list was read) as the save it is, with the answers the
+    person gave the notch attached as said when they were said. Each write is ``POST /sources/site-save``'s and
+    ``POST /sources/saved-why``'s own, committed as the person. Raises :class:`SleepWriting` while Sleep holds the
+    pages (nothing is lost; :func:`land_held_saves_soon` tries again). Returns how many saves it wrote or completed.
+    A demo bank and a replica do nothing."""
+    from api.services import demo_guard, git_service, later_saves, replica_guard, site_later
+
+    memory_path = Path(settings.memory_path)
+    if demo_guard.is_demo(memory_path) or replica_guard.blocks():
+        return 0
+    done = 0
+    for entry in await run_in_threadpool(site_later.waiting, memory_path):
+        site, key = str(entry.get("site") or ""), str(entry.get("key") or "")
+        answers = [a for a in entry.get("answers") or [] if isinstance(a, dict)]
+        if site not in site_later.SITES or not key:
+            continue
+        stored = await run_in_threadpool(later_saves.in_bank, memory_path, site, key)
+        if stored and not answers:
+            continue
+        address = site_later.later_url(site, key)
+        if not stored:
+            try:
+                await save_site_item(SiteSaveRequest(site=site, url=address), settings)
+            except SleepWriting:
+                raise
+            except HTTPException as e:   # one entry that cannot be a save never keeps the others out
+                logger.warning(f"held saves: one was not written ({e.status_code})")
+                continue
+
+        async def attach() -> None:
+            paths: list[str] = []
+            for record in answers:
+                answer = saved_why.Answer(reasons=tuple(str(k) for k in record.get("reasons") or ()), project=None,
+                                          project_name=None, text=record.get("text") or None,
+                                          **saved_why._taste_of(record))
+                try:
+                    result = await run_in_threadpool(
+                        saved_why.attach, memory_path, url=address, answer=answer, at=record.get("at"),
+                        added_at=record.get("added_at"), via=record.get("via"))
+                except (ValueError, OSError):
+                    continue
+                path = private_store.rel(result['episode_id'])
+                if result["changed"] and path not in paths:
+                    paths.append(path)
+            if paths:
+                try:
+                    await git_service.commit_paths(
+                        memory_path, saved_why.commit_message(Path(paths[0]).stem), paths)
+                except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the answer
+                    logger.warning(f"held save answer commit failed: {type(e).__name__}: {e}")
+
+        if answers:
+            await write_admission.run_admitted(memory_path, attach, refuse=lambda: SleepWriting(SAVED_WHY_BUSY))
+            await run_in_threadpool(site_later.answered, memory_path, key, [a.get("at") for a in answers])
+        done += 1
+    return done
+
+
+def land_held_saves_soon(settings: Settings, *, delay_s: float = 0.0) -> bool:
+    """:func:`land_held_saves` in the background, one runner a memory: after ``delay_s``, and again every
+    :data:`_LAND_RETRY_S` while Sleep holds the pages. Never raises; a failure is tried again by the next trigger (a
+    start of the backend, the next save named by its words, an answer given to a held save)."""
+    try:
+        key = str(Path(settings.memory_path))
+        loop = asyncio.get_running_loop()
+        running = _LANDING.get(key)
+        if running is not None and not running.done() and running.get_loop() is loop:
+            return False
+
+        async def run() -> None:
+            wait = delay_s
+            for _ in range(_LAND_TRIES):
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                try:
+                    done = await land_held_saves(settings)
+                    if done:
+                        logger.info(f"held saves: {done} written into memory")
+                    gone = await withdraw_unsaved_saves(settings)
+                    if gone:
+                        logger.info(f"unsaved saves: {gone} taken out of the queue")
+                    return
+                except SleepWriting:
+                    wait = _LAND_RETRY_S
+                except Exception as e:  # noqa: BLE001 — a save held outside the bank is never lost by a failed try
+                    logger.warning(f"held saves: not written ({type(e).__name__})")
+                    return
+
+        _LANDING[key] = loop.create_task(run())
+        return True
+    except Exception as e:  # noqa: BLE001
+        logger.debug(f"held saves: not started ({type(e).__name__})")
+        return False
+
+
+async def withdraw_unsaved_saves(settings: Settings) -> int:
+    """Ruling 87 — a save that carries the unsaved mark and still waits for Sleep leaves the queue now
+    (``history_index.withdraw_unsaved``): one marked before that rule, so the person does not see it wait until the
+    night's own sweep. Committed alone as Cicada's bookkeeping. Raises :class:`SleepWriting` while Sleep holds the pages
+    (its drain's start does the same sweep). A demo bank and a replica do nothing. Returns how many it withdrew."""
+    from api.services import demo_guard, git_service, replica_guard
+
+    memory_path = Path(settings.memory_path)
+    if demo_guard.is_demo(memory_path) or replica_guard.blocks():
+        return 0
+
+    async def write() -> int:
+        paths = await run_in_threadpool(history_index.withdraw_unsaved, memory_path)
+        if paths:
+            try:
+                await git_service.commit_paths(memory_path, git_service.build_commit_message(
+                    f"Sources: saves off their list leave the queue {date.today().isoformat()}",
+                    [f"{path}: updated (trigger: sync/unsaved)" for path in paths], authors=["cicada"]), paths)
+            except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the change
+                logger.warning(f"unsaved saves commit failed: {type(e).__name__}: {e}")
+        return len(paths)
+
+    return await write_admission.run_admitted(memory_path, write, refuse=lambda: SleepWriting(SITE_SAVE_BUSY))
+
+
+def _later_answer(memory_path, request, *, editing: bool) -> SavedWhyResponse | None:
+    """The answer to a save named by its words that is not in the bank yet (noticed while Sleep held the pages): kept
+    beside it, outside the bank, and attached when the save is written. ``None`` for an ordinary saved link's address,
+    and for a save named by its words that the bank holds (answered like any other, by its placeholder address)."""
+    from api.services import episode_ids, later_saves, site_later
+
+    named = site_later.key_of(request.url)
+    if named is None:
+        return None
+    site, key = named
+    if later_saves.in_bank(Path(memory_path), site, key):
+        return None
+    answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text,
+                                editing=editing, **saved_why.taste_args(request))
+    at = request.at if editing else (saved_why.client_at(request.at) or episode_ids.utc_now_seconds())
+    record = saved_why._record(answer, at=at, added_at=None if editing else request.added_at,
+                               via=saved_why.via_of(request.via))
+    if editing:
+        record["edited_at"] = episode_ids.utc_now_seconds()
+    answers = site_later.answer(Path(memory_path), key, record, replacing=request.at if editing else None)
+    if answers is None:
+        raise saved_why.SavedWhyError(404, "That link isn't saved yet")
+    return SavedWhyResponse(episode_id="", media_entity_id="", saved_why=SavedWhyRecord.model_validate(
+        saved_why.wire(record, added_at=None)), history=[SavedWhyRecord.model_validate(h) for h in
+                                                         saved_why.history_wire(answers, added_at=None)])
 
 
 @router.get("/sources/saved-why/options", response_model=SavedWhyOptions)
@@ -641,6 +1113,50 @@ async def saved_why_options(settings: Settings = Depends(get_settings)) -> Saved
     """G191 — the one-tap answers to "What made you save this?": the four fixed reasons (v4), the bank the panel
     suggests a few from (`more`, v7) and the cap on the words; `projects` always empty. Deterministic — no model call."""
     return SavedWhyOptions.model_validate(await run_in_threadpool(saved_why.options, settings.memory_path))
+
+
+class SavedTile(BaseModel):
+    url: str = Field(..., max_length=2048)
+    #: The tile's picture, base64: the image the list page already showed for this post.
+    image: str = Field(..., max_length=800_000)
+
+
+class SavedTilesRequest(BaseModel):
+    items: list[SavedTile] = Field(..., max_length=50)
+
+
+@router.post("/sources/saved/tiles", dependencies=_DEMO_GATE)
+async def saved_tiles(request: SavedTilesRequest, settings: Settings = Depends(get_settings)) -> dict:
+    """G260 S1: the tiles a walled saved list showed (X, Instagram, TikTok, LinkedIn, Reddit, Pinterest), sent by the
+    person's own agent, kept as those saves' pictures outside every bank (``media_preview.store_posted``). The backend
+    fetches nothing: it finds each post's save by its link and keeps the bytes it was given (raster, at most 512 KB).
+    Counts only in the answer, never a link or a title."""
+    import base64
+    import binascii
+
+    from api.services import media_preview
+
+    memory_path = settings.memory_path
+
+    def work() -> dict:
+        counts: dict[str, int] = {}
+        for item in request.items:
+            entity_id = media_preview.entity_for_url(memory_path, item.url)
+            if entity_id is None:
+                outcome = "not_a_save"
+            else:
+                try:
+                    data = base64.b64decode(item.image, validate=True)
+                except (binascii.Error, ValueError):
+                    data = b""
+                outcome = media_preview.store_posted(memory_path, entity_id, data)
+            counts[outcome] = counts.get(outcome, 0) + 1
+        return counts
+
+    counts = await run_in_threadpool(work)
+    if counts.get("stored"):
+        media_preview._picture_stored(memory_path)
+    return {"counts": counts}
 
 
 @router.post("/sources/saved-why/suggest", response_model=SavedWhySuggestResponse)
@@ -665,21 +1181,28 @@ async def save_why(request: SavedWhyRequest, settings: Settings = Depends(get_se
     naive, in the future or more than a day old."""
     memory_path = settings.memory_path
     try:
-        answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text)
+        later = await run_in_threadpool(_later_answer, memory_path, request, editing=False)
+        if later is not None:
+            # A save named by its words that Sleep kept out of the bank (G221, ruling 77e): written when it can be.
+            land_held_saves_soon(settings, delay_s=_LAND_RETRY_S)
+            return later
+        answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text,
+                                    **saved_why.taste_args(request))
         said_at = saved_why.client_at(request.at)
+        via = saved_why.via_of(request.via)
         saved_why.find_episode(memory_path, request.url)
     except saved_why.SavedWhyError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
 
     async def write() -> dict:
         result = await run_in_threadpool(saved_why.attach, memory_path, url=request.url, answer=answer, at=said_at,
-                                         added_at=request.added_at)
+                                         added_at=request.added_at, via=via)
         if result["changed"]:
             from api.services import git_service
 
             try:
                 await git_service.commit_paths(memory_path, saved_why.commit_message(result["episode_id"]),
-                                               [f"episodes/{result['episode_id']}.md"])
+                                               [private_store.rel(result['episode_id'])])
             except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the answer
                 logger.warning(f"saved-why commit failed: {type(e).__name__}: {e}")
         return result
@@ -706,20 +1229,26 @@ async def edit_saved_why(request: SavedWhyEditRequest, settings: Settings = Depe
     holds the pages."""
     memory_path = settings.memory_path
     try:
+        later = await run_in_threadpool(_later_answer, memory_path, request, editing=True)
+        if later is not None:
+            land_held_saves_soon(settings, delay_s=_LAND_RETRY_S)
+            return later
         answer = saved_why.validate(memory_path, reasons=request.reasons, project=request.project, text=request.text,
-                                    editing=True)
+                                    editing=True, **saved_why.taste_args(request))
+        via = saved_why.via_of(request.via)
         saved_why.find_episode(memory_path, request.url)
     except saved_why.SavedWhyError as e:
         raise HTTPException(status_code=e.status, detail=str(e))
 
     async def write() -> dict:
-        result = await run_in_threadpool(saved_why.edit, memory_path, url=request.url, at=request.at, answer=answer)
+        result = await run_in_threadpool(saved_why.edit, memory_path, url=request.url, at=request.at, answer=answer,
+                                         via=via)
         if result["changed"]:
             from api.services import git_service
 
             try:
                 await git_service.commit_paths(memory_path, saved_why.commit_message(result["episode_id"]),
-                                               [f"episodes/{result['episode_id']}.md"])
+                                               [private_store.rel(result['episode_id'])])
             except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the answer
                 logger.warning(f"saved-why edit commit failed: {type(e).__name__}: {e}")
         return result
@@ -731,8 +1260,101 @@ async def edit_saved_why(request: SavedWhyEditRequest, settings: Settings = Depe
     return _saved_why_response(result)
 
 
+#: G221 — a folder's reason that finds Sleep holding the pages.
+FOLDER_REASON_BUSY = "Sleep is updating your memory. The folder's reason wasn't saved. Try again in a moment."
+
+
+@router.get("/sources/save-folders", response_model=SiteFoldersResponse)
+async def list_save_folders(site: str = Query(..., min_length=1, max_length=40),
+                            settings: Settings = Depends(get_settings)) -> SiteFoldersResponse:
+    """G221 — the folders a site's saves are filed in (X bookmark folders, Instagram collections, Pinterest boards,
+    TikTok collections, YouTube playlists): each with how many saves it holds, how many of those are in the older pile,
+    not read yet (`indexOnly`, the name kept: what a reason given to the folder would queue for the next run) and its
+    reason when it has one. A folder
+    is a filing label, never a page. 422 for a site Cicada keeps no saves for."""
+    try:
+        return SiteFoldersResponse.model_validate(
+            await run_in_threadpool(save_folders.list_folders, settings.memory_path, site))
+    except saved_why.SavedWhyError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+
+async def _commit_folder_paths(memory_path: Path, paths: list[str]) -> None:
+    """The folder reason's files, committed alone as the person — in chunks, because a commit names each path three
+    times on the command line (`history_index.COMMIT_STEP`)."""
+    from api.services import git_service, history_index
+
+    step = history_index.COMMIT_STEP
+    for i in range(0, len(paths), step):
+        chunk = paths[i:i + step]
+        try:
+            await git_service.commit_paths(memory_path, save_folders.commit_message(chunk), chunk)
+        except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the change
+            logger.warning(f"folder reason commit failed: {type(e).__name__}: {e}")
+
+
+@router.post("/sources/save-folder-reason", response_model=FolderReasonResponse, dependencies=_DEMO_GATE)
+@router.put("/sources/save-folder-reason", response_model=FolderReasonResponse, dependencies=_DEMO_GATE)
+async def set_folder_reason(request: FolderReasonRequest,
+                            settings: Settings = Depends(get_settings)) -> FolderReasonResponse:
+    """G221 (owner 2026-11-23) — give a site's folder ONE reason, or change the one it has (POST and PUT are the same
+    upsert; the words it replaced stay under `reason.before`). Same shape as a save's own answer: reason keys and/or a
+    few words, scrubbed, the person's own words about the FOLDER. A save filed there with no answer of its own inherits
+    it, marked as the folder's (`folderWhy`, `From its folder "…"`), never as said about that save; its own answer
+    always wins.
+
+    The saves it queues (`counts.makesReadable`: the older pile and the saves with nothing to read, ruling 80) are read
+    at Sleep's next run instead of at the pile's pace, which is model work, so the answer says how many and the route
+    never does it silently: `dryRun` writes nothing and
+    only counts; more than 100 saves write nothing until the request says `confirm` (`needsConfirm: true`, 200).
+    422 for an empty or unknown reason or a site without saves, 409 in a demo bank or while Sleep holds the pages.
+    Committed alone, as the person (`Cicada-Author: user`)."""
+    memory_path = settings.memory_path
+    try:
+        answer = saved_why.validate(memory_path, reasons=request.reasons, project=None, text=request.text)
+        save_folders.resolve(request.site, request.folder)
+    except saved_why.SavedWhyError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+
+    async def write() -> dict:
+        result = await run_in_threadpool(lambda: save_folders.set_reason(
+            memory_path, site=request.site, folder=request.folder, answer=answer, dry_run=request.dry_run,
+            confirm=request.confirm))
+        if result["paths"]:
+            await _commit_folder_paths(memory_path, result["paths"])
+        return result
+
+    try:
+        result = await write_admission.run_admitted(memory_path, write, refuse=lambda: SleepWriting(FOLDER_REASON_BUSY))
+    except saved_why.SavedWhyError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return FolderReasonResponse.model_validate({k: v for k, v in result.items() if k != "paths"})
+
+
+@router.delete("/sources/save-folder-reason", response_model=FolderReasonResponse, dependencies=_DEMO_GATE)
+async def clear_folder_reason(site: str = Query(..., min_length=1, max_length=40),
+                              folder: str = Query(..., min_length=1, max_length=200),
+                              settings: Settings = Depends(get_settings)) -> FolderReasonResponse:
+    """G221 — take a folder's reason away. The saves it queued lose that (`counts.noLongerReadable`); one no model read
+    yet stays queued and is read without the folder's words, one a model read keeps what it made. 404 for a folder with
+    no reason, 409 in a demo bank or while Sleep holds the pages. Committed alone, as the person."""
+    memory_path = settings.memory_path
+
+    async def write() -> dict:
+        result = await run_in_threadpool(lambda: save_folders.clear_reason(memory_path, site=site, folder=folder))
+        if result["paths"]:
+            await _commit_folder_paths(memory_path, result["paths"])
+        return result
+
+    try:
+        result = await write_admission.run_admitted(memory_path, write, refuse=lambda: SleepWriting(FOLDER_REASON_BUSY))
+    except saved_why.SavedWhyError as e:
+        raise HTTPException(status_code=e.status, detail=str(e))
+    return FolderReasonResponse.model_validate({k: v for k, v in result.items() if k != "paths"})
+
+
 #: G191 v3 — a removal that finds Sleep holding the pages.
-BOOKMARK_REMOVE_BUSY = "Sleep is updating your memory — the bookmark wasn't removed. Try again in a moment."
+BOOKMARK_REMOVE_BUSY = "Sleep is updating your memory. The bookmark wasn't removed. Try again in a moment."
 
 
 @router.post("/sources/bookmarks/remove", response_model=BookmarkRemoveResponse, dependencies=_DEMO_GATE)
@@ -875,6 +1497,16 @@ def _saved_why_of(fm: dict) -> SavedWhyRecord | None:
         return None
 
 
+def _save_folders_of(memory_path: Path, fm: dict) -> tuple[list[SaveFolderRef], list[FolderWhy]]:
+    """G221: the folders the save is filed in and the reasons they carry, marked as the folders' — never raises."""
+    try:
+        folders = [SaveFolderRef(origin=o, name=n) for o, n in save_folders.folders_of(fm)]
+        why = [FolderWhy.model_validate(e) for e in save_folders.inherited(memory_path, fm)]
+        return folders, why
+    except Exception:  # noqa: BLE001
+        return [], []
+
+
 def _saved_why_history_of(fm: dict) -> list[SavedWhyRecord]:
     """G191 v3: every answer on the episode, oldest first — never raises."""
     try:
@@ -893,6 +1525,20 @@ def _left_browser(left_by_hash: dict, raw_key: str, entry: dict) -> list[Bookmar
     marks = left_by_hash.get(str(raw_key)) or left_by_hash.get(media_ingestor.url_hash(str(entry.get("url") or ""))) or []
     return [BookmarkLeft(browser=bookmark_sync.BROWSER_BY_CHANNEL.get(channel, channel), channel=channel, since=at)
             for channel, at in marks]
+
+
+def _left_site(fm: dict) -> list[BookmarkLeft]:
+    """G221 — a save the person took off their list on the site itself: the same "no longer in …" line a bookmark
+    that left its browser shows, named for the site."""
+    from api.services import saved_lists, site_saves
+
+    at = site_saves.left_at(fm)
+    origin = str(fm.get("origin") or "")
+    if not at or origin.endswith("-bookmark"):
+        return []   # ruling 87: a bookmark's own save carries the mark too; its browser's entry already says it
+    name = next((platform.name for platform in saved_lists.PLATFORMS.values() if platform.origin and platform.origin == origin),
+                "GitHub" if origin == "github-starred" else origin)
+    return [BookmarkLeft(browser=name, channel=origin, since=at)]
 
 
 def _capture_thumbs(memory_path: Path) -> dict[str, str]:
@@ -919,8 +1565,12 @@ def _capture_thumbs(memory_path: Path) -> dict[str, str]:
 #: The `/sources` payload's shape version, folded into its ETag: `saved-why-2` added `savedWhyHistory`,
 #: `lastSavedAt` and `captureThumb` (G191 v3); `saved-why-3` added `leftBrowser` (G191 v4) and the four reason labels;
 #: `device-1` added `device` (G181 phase 3: which of the person's devices posted the save); `site-key-1` added
-#: `siteKey` (owner 2026-10-20: the key every surface draws the item's own site mark under).
-SHAPE = "site-key-1"
+#: `siteKey` (owner 2026-10-20: the key every surface draws the item's own site mark under); `why-before-1` added each
+#: answer's `before` (2026-11-23: the words an edit replaced, for the app's history); `site-key-2`: `siteKey` is the
+#: link's own host, not its registrable domain (owner 2026-11-23); `save-folders-1` added `saveFolders` and
+#: `folderWhy` (G221: the site's folders a save is filed in and the reasons they carry).
+#: `unsaved-1` added `unsavedAt` (ruling 87) and halves an unsaved save's `relevance`.
+SHAPE = "site-key-2+save-folders-1+unsaved-1"
 
 
 def _device_of(fm: dict) -> str | None:
@@ -955,8 +1605,8 @@ async def list_sources(
     # `SHAPE` moves the tag once when the payload gains a field (`preview`), so a client holding the older body
     # re-reads it instead of keeping a 304'd copy without the field.
     # G191 v3: `captures` too — a new site capture gives a bookmark row its thumbnail.
-    etag = sync_service.etag_for(memory_path, "sources", "episodes", "entities", "reading", "captures",
-                                 extra=f"{sort}|{SHAPE}")
+    etag = await sync_service.etag_for_async(memory_path, "sources", "episodes", "entities", "reading", "captures",
+                                             extra=f"{sort}|{SHAPE}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     memo_key = (str(memory_path), sort)
@@ -969,7 +1619,7 @@ async def list_sources(
         reading_enabled = reading_settings.agent_enabled()
         reading_allowed = tuple(reading_settings.allowed_sites())
         try:
-            ask_rows = {r["url_hash"]: r for r in reading_asks.all_rows(memory_path)}
+            ask_rows = {r["url_hash"]: r for r in reading_queue.honoured_rows(reading_asks.all_rows(memory_path))}
         except ValueError:
             ask_rows = {}
         reading_paused = reading_queue.paused_sites(list(ask_rows.values()))
@@ -1054,6 +1704,9 @@ async def list_sources(
                     enrichment_status = str(fm.get("enrichment_status") or "")
                     tags = fm.get("tags") or []
                     relevance = media_ingestor.compute_relevance(fm)
+                    if history_index.unsaved_at(episode_fm.get(str(entry.get("episode_id") or "")) or {}):
+                        # Ruling 87: off the list it was saved on, it ranks at a share of what a kept save would.
+                        relevance *= history_index.UNSAVED_WEIGHT
                     pr = fm.get("personal_relevance")
                     personal_relevance = pr if isinstance(pr, str) and pr else None
                     # site/channel live in the entity frontmatter (media.site /
@@ -1094,6 +1747,7 @@ async def list_sources(
                 # unless it is a wall an agent can be asked to read, or an agent already read it —
                 # the person can find it, ask for it, or see what the agent brought back.
                 continue
+            _folders = _save_folders_of(memory_path, episode_fm.get(str(entry.get("episode_id") or "")) or {})
             items.append(
                 MediaSourceItem(
                     media_entity_id=entity_id,
@@ -1111,8 +1765,12 @@ async def list_sources(
                     saved_why_history=_saved_why_history_of(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     last_saved_at=saved_why.last_saved(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     capture_thumb=capture_thumbs.get(entity_id),
-                    left_browser=_left_browser(left_by_hash, raw_key, entry),
+                    left_browser=_left_browser(left_by_hash, raw_key, entry)
+                    + _left_site(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
+                    unsaved_at=history_index.unsaved_wire(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     device=_device_of(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
+                    save_folders=_folders[0],
+                    folder_why=_folders[1],
                     tags=tags,
                     status=status,
                     related_count=related_count,
@@ -1221,7 +1879,7 @@ async def sources_where_to_check(
     from api.services import source_roster
 
     memory_path = settings.memory_path
-    etag = sync_service.etag_for(memory_path, "entities", extra=source_roster.SHAPE)
+    etag = await sync_service.etag_for_async(memory_path, "entities", extra=source_roster.SHAPE)
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     rows = await run_in_threadpool(source_roster.roster, memory_path)
@@ -1263,10 +1921,10 @@ async def sources_overview(
 
     # Source page speed (2026-10-29): the ETag and the build share one listing per directory (`request_scans`).
     with sync_ticker.request_scans(memory_path):
-        etag = sync_service.etag_for(
+        etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities", "photos", "siteIcons",
             extra=(f"{source_overview.SHAPE}|telegram:{settings.telegram_enabled}|connectors:{connector_tag}"
-                   f"|feeds:{feed_fetch}"),
+                   f"|feeds:{feed_fetch}" + ("|another-way" if saved_posts.HIDE_POSTS else "")),   # G246 Track 3
         )
         if (early := sync_service.conditional(request, response, etag)) is not None:
             return early
@@ -1300,7 +1958,7 @@ async def list_source_channels(
     # The feed gate is an env fact too: a feed row is connected only while feeds are fetched (2026-10-23).
     feed_fetch = feed_registry.fetch_allowed()
     with sync_ticker.request_scans(memory_path):   # one listing per directory for ETag and build (2026-10-29)
-        etag = sync_service.etag_for(
+        etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities",
             extra=(f"{channel_registry.CHANNELS_SHAPE}|telegram:{settings.telegram_enabled}"
                    f"|connectors:{connector_tag}|feeds:{feed_fetch}"),
@@ -1318,6 +1976,91 @@ async def list_source_channels(
             feed_fetch_allowed=feed_fetch,
         )
     return SourceChannelsResponse(channels=[SourceChannel(**c) for c in channels])
+
+
+#: The channel rows a streams answer is built from, by bank: ``(the /sources/channels ETag's own inputs, rows)``. The rows
+#: are what `/sources/channels` computes per change; reusing them while those inputs hold keeps `GET /sources/streams`
+#: (whose own ETag is its body's digest, because pauses lapse with the clock) from rebuilding them per request.
+_STREAM_ROWS: dict[str, tuple[str, list[dict]]] = {}
+
+
+def _stream_rows(settings: Settings) -> tuple[list[dict], dict[str, bool], bool]:
+    """``(channel rows, connectors connected, feeds fetched)`` for a streams answer — the same inputs `/sources/channels`
+    folds into its ETag, so a row is rebuilt exactly when that route's would be."""
+    memory_path = settings.memory_path
+    connected = {cid: adapter.is_connected() for cid, adapter in ADAPTERS.items()}
+    feed_fetch = feed_registry.fetch_allowed()
+    tag = ",".join(f"{k}:{v}" for k, v in sorted(connected.items()))
+    with sync_ticker.request_scans(memory_path):
+        etag = sync_service.etag_for(
+            memory_path, "sources", "episodes", "entities",
+            extra=f"{channel_registry.CHANNELS_SHAPE}|telegram:{settings.telegram_enabled}|connectors:{tag}"
+                  f"|feeds:{feed_fetch}")
+        held = _STREAM_ROWS.get(str(memory_path))
+        if held is not None and held[0] == etag:
+            return held[1], connected, feed_fetch
+        rows = channel_registry.build_channels(
+            memory_path, telegram_enabled=settings.telegram_enabled, connectors_connected=connected,
+            feed_fetch_allowed=feed_fetch)
+    if len(_STREAM_ROWS) > 8:
+        _STREAM_ROWS.clear()
+    _STREAM_ROWS[str(memory_path)] = (etag, rows)
+    return rows, connected, feed_fetch
+
+
+@router.get("/sources/streams")
+async def get_source_streams(request: Request, response: Response, settings: Settings = Depends(get_settings)):
+    """What each source reads (G245, ruling 78): one list of **streams** per source — a name, whether it is on, how it is
+    read, when it was last read and how that went, how many items memory holds from it (list membership, one cached pass,
+    never a scan per request) and how deep they go. Browser lists are derived from the lists' own tables, the rest from
+    the stores that already hold them; nothing existing is replaced (`source_streams`).
+
+    The ETag is a digest of the body (the `/reading/settings` precedent): a pause lapsing, a read landing or a check
+    stamped changes it with no clock of its own. Never a Store domain. It writes no page itself: it asks the list pages'
+    writer (`list_pages`, G246) to catch up in the background — a list whose first item has arrived gets its page —
+    which does nothing before the flip, on a replica or on a demo bank."""
+    list_pages.start_sync(settings.memory_path, delay_s=list_pages.SETTLE_S)
+
+    def build() -> dict:
+        with sync_ticker.request_scans(settings.memory_path):   # one listing per directory for every pass below
+            rows, connected, feed_fetch = _stream_rows(settings)
+            return source_streams.build(settings.memory_path, channels=rows, connectors_connected=connected,
+                                        feed_fetch_allowed=feed_fetch)
+
+    body = await run_in_threadpool(build)
+    if (early := sync_service.conditional(request, response, source_streams.etag(body))) is not None:
+        return early
+    return body
+
+
+class StreamsCheck(BaseModel):
+    #: The source ids to check; none, or empty, checks every source.
+    sources: list[str] | None = Field(None, max_length=200)
+
+
+@router.post("/sources/streams/check", dependencies=_DEMO_GATE)
+async def check_source_streams(body: StreamsCheck | None = None, settings: Settings = Depends(get_settings)):
+    """Check connections (G245, plan 3.3): the backend's half of a check, then the same rows `GET /sources/streams` serves
+    for the sources asked about, with ``checked`` — one word per stream. A list the person's own agent reads is stamped
+    (``checkRequestedAt``) so it is offered first, still inside the day's bound and never lifting a pause; a stream an
+    app reads is reported, never run; a stream read through a sign-in the person gave runs that connector's own sync,
+    their click. A demo bank answers 409."""
+    ids = list(dict.fromkeys(body.sources)) if body and body.sources else None
+    rows, connected, feed_fetch = await run_in_threadpool(_stream_rows, settings)
+    checked = await source_streams.check(settings.memory_path, ids, channels=rows, connectors_connected=connected)
+
+    def build() -> dict:
+        with sync_ticker.request_scans(settings.memory_path):
+            fresh, now_connected, fetch = _stream_rows(settings)
+            out = source_streams.build(settings.memory_path, channels=fresh, connectors_connected=now_connected,
+                                       feed_fetch_allowed=fetch)
+        if ids:
+            out["sources"] = [s for s in out["sources"] if s["id"] in ids]
+        return out
+
+    out = await run_in_threadpool(build)
+    out["checked"] = checked
+    return out
 
 
 class CatchUpReader(BaseModel):
@@ -1366,9 +2109,14 @@ async def list_channel_items(
     limit: int = Query(channel_items.LIMIT_DEFAULT, ge=1, le=channel_items.LIMIT_MAX),
     q: str | None = Query(None, max_length=channel_items.Q_MAX),
     collection: str | None = Query(None, max_length=200),
+    stream: str | None = Query(None, max_length=120),
+    folder: str | None = Query(None, max_length=200),
     settings: Settings = Depends(get_settings),
 ):
     """What a channel brought in, by name (G161): each item's title and day, newest first, a page at a time.
+
+    G245: `stream` (an id from `GET /sources/streams`) keeps the items that list holds, and `folder` one of the site's own
+    folders by name; an unknown stream answers 404. A saved-list row carries `lists`, `folders`, `depth` and `posted`.
 
     `collection` (2026-11-04) narrows the page to one calendar, Reminders list or Notes folder — an id from
     `GET /sources/channels/{id}/collections`.
@@ -1391,18 +2139,68 @@ async def list_channel_items(
     # this context) — the SSE walk's when its gate allows (`request_scans`), so a list reads only its own source's files.
     with sync_ticker.request_scans(memory_path):
         # Sources v4 (review of #358): `photos` too — a Messages row carries its chat photo's hash.
-        etag = sync_service.etag_for(
+        etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities", "photos",
-            extra=f"{channel_items.SHAPE}|{channel_id}|{offset}|{limit}|{q or ''}|{collection or ''}",
+            extra=(f"{channel_items.SHAPE}|{channel_id}|{offset}|{limit}|{q or ''}|{collection or ''}"
+                   f"|{stream or ''}|{folder or ''}|{mention_asks.stamp(memory_path)}"
+                   # G246: a row's `keep` word follows the earned set, which a graph edge can move with no file of these
+                   # folders changing; empty (so the digest is what it was) until the posts-as-rows flip.
+                   + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
         )
         if (early := sync_service.conditional(request, response, etag)) is not None:
             return early
         # Off the event loop: a cold `bank_index` re-parses every frontmatter (the `/sources/channels` reason).
-        page = await run_in_threadpool(channel_items.items, memory_path, channel_id, offset=offset, limit=limit, q=q,
-                                       collection=collection)
+        try:
+            page = await run_in_threadpool(channel_items.items, memory_path, channel_id, offset=offset, limit=limit,
+                                           q=q, collection=collection, stream=stream, folder=folder)
+        except channel_items.UnknownStream:
+            raise HTTPException(status_code=404, detail="Unknown stream")
     if page is None:
         raise HTTPException(status_code=404, detail="Unknown channel")
     return page
+
+
+@router.get("/saved/items")
+async def list_saved_items(
+    request: Request,
+    response: Response,
+    source: str | None = Query(None, max_length=120),
+    stream: str | None = Query(None, max_length=120),
+    folder: str | None = Query(None, max_length=200),
+    order: str = Query("newest", max_length=20),
+    q: str | None = Query(None, max_length=channel_items.Q_MAX),
+    group: str | None = Query(None, max_length=80),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(saved_items.LIMIT_DEFAULT, ge=1, le=saved_items.LIMIT_MAX),
+    settings: Settings = Depends(get_settings),
+):
+    """G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES") — every save from every source, one filter
+    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `order` newest|oldest|look, `q`) that Sources › Saved and
+    Graph › Grid share. A source's saves are the rows its own page lists, so its "All N" and this grid filtered
+    to it agree. The body carries the sources holding saves (the filter's rows), a chosen source's stream and folder
+    chips, and one page of rows, each naming its `source`. An unknown source, stream or order answers 404.
+
+    Read-only and engine-free; NOT a Store domain: the app keeps each answer in memory and revalidates it with this ETag,
+    which rides the items route's components and inputs plus the filter and the page (the find rides only the digest)."""
+    memory_path = settings.memory_path
+    flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
+                                  order=order or "newest", q=q or None, group=group or None)
+    # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
+    look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order, flt.q)
+    with sync_ticker.request_scans(memory_path):
+        etag = await sync_service.etag_for_async(
+            memory_path, "sources", "episodes", "entities",
+            extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{flt.key()}|{offset}|{limit}"
+                   f"|{look}"
+                   f"|{mention_asks.stamp(memory_path)}|{saved_groups.stamp(memory_path)}"
+                   + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
+        )
+        if (early := sync_service.conditional(request, response, etag)) is not None:
+            return early
+        try:
+            return await run_in_threadpool(saved_items.read, memory_path, flt, offset=offset, limit=limit)
+        except saved_items.UnknownFilter:
+            raise HTTPException(status_code=404, detail="Unknown source, stream, group or order")
 
 
 @router.get("/sources/channels/{channel_id}/items/{item_id}/place")
@@ -1437,8 +2235,8 @@ async def list_channel_collections(
     with sync_ticker.request_scans(memory_path):
         # RSS counts media pages; `sources` holds `feeds.yaml` (the polls' results) and the url index (the stamps).
         pages = ("entities",) if channel_id in channel_items.FEED_CHANNELS else ()
-        etag = sync_service.etag_for(memory_path, "sources", "episodes", *pages,
-                                     extra=f"{channel_items.SHAPE}|collections|{channel_id}|{digest}")
+        etag = await sync_service.etag_for_async(memory_path, "sources", "episodes", *pages,
+                                                 extra=f"{channel_items.SHAPE}|collections|{channel_id}|{digest}")
         if (early := sync_service.conditional(request, response, etag)) is not None:
             return early
         tree = await run_in_threadpool(channel_items.collections, memory_path, channel_id)
@@ -1520,8 +2318,8 @@ async def get_watched_day(episode_id: str, request: Request, response: Response,
     the app keeps it in memory and revalidates with this ETag (`episodes` for the day, `sources`+`entities` for which
     videos are also saved)."""
     memory_path = settings.memory_path
-    etag = sync_service.etag_for(memory_path, "sources", "episodes", "entities",
-                                 extra=f"{channel_items.SHAPE}|day|{episode_id}")
+    etag = await sync_service.etag_for_async(memory_path, "sources", "episodes", "entities",
+                                             extra=f"{channel_items.SHAPE}|day|{episode_id}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     day = await run_in_threadpool(channel_items.watched_day, memory_path, episode_id)
@@ -1573,6 +2371,59 @@ async def get_saved_video_still(media_entity_id: str, request: Request, settings
     return _serve_still(request, path)
 
 
+class SavedFindRequest(BaseModel):
+    """G260 S8 — the Saved find by a picture: ``image_base64`` (a PNG or JPEG the person dropped or pasted, ≤ 4 MB), or
+    ``q`` (words). A POST, so neither lands in a URL or an access log."""
+    q: str | None = Field(None, max_length=channel_items.Q_MAX)
+    image_base64: str | None = None
+    k: int = Field(24, ge=1, le=24)
+
+
+@router.post("/saved/find")
+async def find_saved(body: SavedFindRequest, settings: Settings = Depends(get_settings)):
+    """G260 S8 (owner 2026-12-05: search saves by words or by a picture): the saves, from every source, that match words
+    (what they look like and what they say) or a picture (what looks like it), best first, at most `k`, the body
+    `cicada_find_saved` returns (`look_alikes.search`). Local and read-only: the vectors never leave the Mac, the picture
+    is embedded in the picture child and never kept, nothing is fetched (`unavailable: "picture_model"` when the
+    encoder is not installed), the query is never logged. 400: neither or both, a picture that is not base64, a PNG
+    or JPEG, or is over 4 MB."""
+    import base64
+    import binascii
+
+    from api.services import entity_picture, look_alikes
+
+    words = (body.q or "").strip()
+    if bool(words) == bool(body.image_base64):
+        raise HTTPException(400, "send words (q) or a picture (image_base64), not both or neither")
+    image = None
+    if body.image_base64:
+        raw = body.image_base64.split(",", 1)[1] if body.image_base64.startswith("data:") and "," in body.image_base64 else body.image_base64
+        if len(raw) > (4 * 1024 * 1024 * 4) // 3 + 8:
+            raise HTTPException(400, "that picture is over 4 MB")
+        try:
+            image = base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(400, "image_base64 is not base64") from None
+        if entity_picture.sniff(image) is None:
+            raise HTTPException(400, "that picture is not a PNG or JPEG")
+    return await run_in_threadpool(look_alikes.search, settings.memory_path, words, image, body.k)
+
+
+@router.get("/sources/saved/{media_entity_id}/like")
+async def get_saved_look_alikes(media_entity_id: str, k: int = Query(8, ge=1, le=24),
+                                settings: Settings = Depends(get_settings)):
+    """G260 S3 (owner 2026-12-05): the saves that look like this one, from every source, for the entity card's
+    Look-alikes row: by its picture against every other save's picture, else by its words (`basis`), lift-scored, best
+    first, at most `k`. The same body as `cicada_find_saved(like=<id>)` (`look_alikes.find`). Read-only, local: nothing
+    embedded or fetched, the id never logged. 404: not a saved page in this bank."""
+    from api.services import look_alikes
+
+    try:
+        return await run_in_threadpool(look_alikes.find, settings.memory_path, media_entity_id, k)
+    except look_alikes.NotASave:
+        raise HTTPException(404, "not a save") from None
+
+
 def _serve_still(request: Request, path):
     import hashlib
 
@@ -1599,8 +2450,8 @@ async def get_messages_chat_sittings(conversation: str, request: Request, respon
     the app keeps it in memory and revalidates with this ETag. 2026-11-03: an unticked chat lists none (G179's
     ticked-only rail on the chat page's panel), so the ETag rides `sources` too, where the chat settings' ticks move."""
     memory_path = settings.memory_path
-    etag = sync_service.etag_for(memory_path, "sources", "episodes",
-                                 extra=f"{channel_items.SHAPE}|sittings|{conversation}")
+    etag = await sync_service.etag_for_async(memory_path, "sources", "episodes",
+                                             extra=f"{channel_items.SHAPE}|sittings|{conversation}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     page = await run_in_threadpool(channel_items.chat_sittings, memory_path, conversation)
@@ -1761,10 +2612,17 @@ async def sync_notes(
 
     result = await notes_sync.sync_notes(memory_path, dump=request.notes_dump, accounts=request.note_accounts,
                                          locked_ids=request.locked_note_ids, locked_keys=request.locked_note_keys,
-                                         pinned_ids=request.pinned_note_ids)
+                                         pinned_ids=request.pinned_note_ids, folder_paths=request.note_folder_paths,
+                                         folders=request.note_folders, created=request.note_created)
 
-    # G234: a locked note leaves only this count in the bank; the ids posted beside the dump are never stored.
+    # G234: a locked note leaves only this count in the bank; the ids posted beside the dump are never stored. A.4: and
+    # whether pins could be read, and the folder list in Notes' own order (names only).
     sync_state.record_sync(memory_path, "notes", count=int(result.get("total") or 0),
-                           extra={notes_sync.LOCKED_COUNT_KEY: int(result.get("locked") or 0)})
+                           extra=notes_sync.state_extra(int(result.get("locked") or 0), request.pinned_note_ids is not None,
+                                                        request.note_folders))
+    # G183: the stamp lands apart under `cicada`, never inside the next writer's commit.
+    from api.services import git_service
+
+    await git_service.commit_sync_state_apart(memory_path)
 
     return NotesSyncResponse(**result)

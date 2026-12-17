@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The entity column's header (Direction D, §10 Entity card; R-DG14 … R-DG16). Top to bottom: Back ⌘[ when the
 /// trail has somewhere to go; the type as a `Tag` with its dot (DR-44), the status and confidence in words — or, for
@@ -44,7 +45,7 @@ struct EntityCardHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if canGoBack {
-                TextButton(title: Copy.Graph.backTo(backTargetName), keyHint: "⌘[", help: Copy.Graph.backHelp(backTargetName),
+                TextButton(title: Copy.Graph.backTo(backTargetName),
                            action: onBack)
                     .keyboardShortcut("[", modifiers: .command)
                     .lineLimit(1)
@@ -53,13 +54,15 @@ struct EntityCardHeader: View {
             }
             HStack(spacing: CicadaTheme.spacingSM) {
                 Tag(text: entity.type.label, dot: CicadaTheme.entityColor(for: entity.type))
-                Text(EntityHeaderWords.statusLine(status: entity.status, confidence: entity.confidence,
-                                                  lastReferenced: entity.lastReferenced, today: today ?? .today()))
-                    .font(CicadaTheme.metaFont)
-                    .foregroundStyle(CicadaTheme.textTertiary)
-                    .lineLimit(1)
-                    .help(EntityHeaderWords.statusHelp(status: entity.status, confidence: entity.confidence,
-                                                       lastReferenced: entity.lastReferenced, today: today ?? .today()))
+                if EntityHeaderWords.saysStatus(of: entity) {
+                    Text(EntityHeaderWords.statusLine(status: entity.status, confidence: entity.confidence,
+                                                      lastReferenced: entity.lastReferenced, today: today ?? .today()))
+                        .font(CicadaTheme.metaFont)
+                        .foregroundStyle(CicadaTheme.textTertiary)
+                        .lineLimit(1)
+                        .help(EntityHeaderWords.statusHelp(status: entity.status, confidence: entity.confidence,
+                                                           lastReferenced: entity.lastReferenced, today: today ?? .today()))
+                }
                 Spacer(minLength: 0)
                 if let onShowOnGraph {
                     IconButton(systemName: "point.3.connected.trianglepath.dotted", help: Copy.People.showOnGraphHelp,
@@ -178,7 +181,7 @@ struct EntitySummaryText: View {
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .lineLimit(2)
         } else if let lineLimit, !expanded {
-            Text(MarkdownBody.inlineAttributed(text))
+            Text(MarkdownBody.inlineAttributed(text, quietLinks: true))
                 .font(CicadaTheme.detailBodyFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .lineLimit(lineLimit)
@@ -190,7 +193,7 @@ struct EntitySummaryText: View {
                 .accessibilityHint(Copy.Graph.showWholeSummary)
         } else {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                Text(MarkdownBody.inlineAttributed(text))
+                Text(MarkdownBody.inlineAttributed(text, quietLinks: true))
                     .font(CicadaTheme.detailBodyFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .textSelection(.enabled)

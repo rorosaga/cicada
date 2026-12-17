@@ -43,6 +43,18 @@ echo "→ swift build ($CONFIG)…"
 swift build -c "$CONFIG"
 
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+
+# The binary must record the SDK it was built with, not the macOS 14 floor (Package.swift's `currentSDK`): a binary
+# stamped `sdk 14.0` runs in macOS 14 compatibility mode and draws the old controls.
+major_minor() { awk -F. '{ printf "%d.%d", $1, $2 }'; }   # 26 and 26.0 and 26.0.1 compare alike
+WANT_SDK="$(xcrun --sdk macosx --show-sdk-version | major_minor)"
+GOT_SDK="$(otool -l "$BIN_DIR/CicadaApp" | awk '/LC_BUILD_VERSION/{f=1} f && $1=="sdk"{print $2; exit}' | major_minor)"
+if [ "$GOT_SDK" != "$WANT_SDK" ]; then
+  echo "✗ CicadaApp records SDK ${GOT_SDK:-none}, not the macOS SDK $WANT_SDK it was built with." >&2
+  echo "  Build with /usr/bin/swift (xcrun sets SDKROOT), or export SDKROOT=\"\$(xcrun --sdk macosx --show-sdk-path)\"." >&2
+  exit 1
+fi
+
 APP="$BIN_DIR/Cicada.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -81,6 +93,14 @@ if [ -d "$BIN_DIR/CicadaApp_CicadaApp.bundle" ]; then
 </dict>
 </plist>
 PLIST
+  fi
+  # Xcode 27's build system (SwiftPM's `.build/out/Products/…`) already emits a real bundle, but its
+  # Contents/Resources holds the copied `Resources/` folder itself (Contents/Resources/Resources/logos…), so
+  # `Bundle.cicadaResources` (which looks for "logos", not "Resources/logos") finds nothing and every bundled
+  # picture, sprite and logo is missing (owner 2026-11-09, the first build after the Xcode licence). Flatten it.
+  if [ -d "$RESBUNDLE/Contents/Resources/Resources" ]; then
+    ditto "$RESBUNDLE/Contents/Resources/Resources" "$RESBUNDLE/Contents/Resources"
+    rm -rf "$RESBUNDLE/Contents/Resources/Resources"
   fi
 fi
 
@@ -143,6 +163,23 @@ APP_VERSION="$(head -n1 "$VERSION_FILE" 2>/dev/null | tr -d '[:space:]')"
 BUILD_NUMBER="${CICADA_BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}"
 plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
+
+# G268 (unreleased): offline licence keys. Only a build made with CICADA_LICENSING=1 and a public key file gets
+# the key, the build day, the Buy page and the trial length, and only such a build shows the licence card in Settings. Every other
+# build, releases included, has none of the three. CICADA_LICENCE_PUBLIC_KEY_FILE lets a test build use a
+# throwaway key; the real one is scripts/release/licence-public-key.txt, from `licence.py public-key`.
+LICENCE_KEY_FILE="${CICADA_LICENCE_PUBLIC_KEY_FILE:-$(cd ../.. && pwd)/scripts/release/licence-public-key.txt}"
+if [ "${CICADA_LICENSING:-0}" = "1" ]; then
+  [ -s "$LICENCE_KEY_FILE" ] || { echo "✗ CICADA_LICENSING=1 but no licence public key at $LICENCE_KEY_FILE" >&2; exit 1; }
+  plutil -replace CicadaLicencePublicKey -string "$(tr -d '[:space:]' < "$LICENCE_KEY_FILE")" "$APP/Contents/Info.plist"
+  plutil -replace CicadaBuildDate -string "$(date -u +%Y-%m-%d)" "$APP/Contents/Info.plist"
+  if [ -n "${CICADA_BUY_URL:-}" ]; then
+    plutil -replace CicadaBuyURL -string "$CICADA_BUY_URL" "$APP/Contents/Info.plist"
+  fi
+  if [ -n "${CICADA_TRIAL_DAYS:-}" ]; then
+    plutil -replace CicadaTrialDays -string "$CICADA_TRIAL_DAYS" "$APP/Contents/Info.plist"
+  fi
+fi
 
 if [ "$WITH_BACKEND" = "1" ]; then
   # G182 — the installable app. No checkout path is stamped: the app finds its backend inside itself

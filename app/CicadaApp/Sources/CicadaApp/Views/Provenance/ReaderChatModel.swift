@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The Reader's chat layout (owner, 2026-10-19: "looking at it as a chat layout … like a historical chat where you
 /// have to go up to go back in history"), pure and tested (`ReaderChatTests`), so `ReaderChatRows` only draws it.
@@ -212,6 +213,8 @@ enum ReaderChat {
             case toggle(Int)
             /// An unsent message: before the turn with this index, the n-th there.
             case unsent(Int, Int)
+            /// The line between what Sleep read and what is new.
+            case boundary
         }
         enum Kind: Hashable {
             /// "Today", "Yesterday", "Monday", "Sep 3" — computed when read (DR-58).
@@ -223,6 +226,9 @@ enum ReaderChat {
             case toggle(turn: Int, side: Side, expanded: Bool)
             /// "You unsent a message" — where it was, never its words (2026-10-20).
             case unsent(String)
+            /// Owner 2026-11-23 — where what Sleep already read ends and what waits begins: a dotted line with these
+            /// words in it, in a conversation that went on after it was read.
+            case boundary(String)
         }
         let id: ID
         let kind: Kind
@@ -247,7 +253,15 @@ enum ReaderChat {
     /// The chat rows for `blocks` (all of the document's, in order). `expanded` holds the turns the person unfolded;
     /// `keepOpen` the turns that must never fold (the landing turn, a turn holding a cited span), so a wash is always
     /// on screen. `now` is when the Reader reads it (DR-58).
+    ///
+    /// `newFrom` is the first turn Sleep has not read (`ReaderChanges.firstTurn`): the boundary line sits above it,
+    /// whenever a turn comes before it.
+    ///
+    /// `namesOtherSide`: the Reader names a one-to-one chat's other side once, in its own header, so its first run
+    /// carries no name; a quote of that chat elsewhere (the question card) has no such header, so its first run says
+    /// who spoke beside the mark.
     static func rows(blocks: [ReaderBlock], doc: EpisodeText, expanded: Set<Int> = [], keepOpen: Set<Int> = [],
+                     newFrom: Int? = nil, namesOtherSide: Bool = false,
                      now: Date = Date(), locale: Locale = .autoupdatingCurrent,
                      timeZone: TimeZone = .autoupdatingCurrent) -> [Row] {
         let turnsByIndex = Dictionary(doc.turns.map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a })
@@ -270,7 +284,7 @@ enum ReaderChat {
         var out: [Row] = []
         var day: DateComponents?
         var last: (side: Side, speaker: String, date: Date?)?
-        var lastOtherName: String? = namedParty(doc)
+        var lastOtherName: String? = namesOtherSide ? nil : namedParty(doc)
         var lastPersonName: String?
         // Ruling 32: a relayed person's turn is on their side but is not "You" — the model relayed it.
         let relayed = doc.relay.map { relay in
@@ -284,8 +298,14 @@ enum ReaderChat {
                 last = nil
             }
         }
+        // A meeting's recorder summary is the header card above the chat (`meetingHeader`), never a bubble; the day of
+        // the chat still comes from the first real turn.
+        let summaryTurn = doc.meeting?.summaryTurn
+        let firstIndex = order.first { $0 != summaryTurn }
+        let isMeeting = doc.meeting != nil
         for (position, index) in order.enumerated() {
             guard var turnBlocks = pieces[index], let head = turnBlocks.first else { continue }
+            if index == summaryTurn { continue }
             let turn = turnsByIndex[index]
             var extras = turn?.extras.map { chatExtras($0, doc: doc, pieces: pieces, files: files[index] ?? []) }
             if extras?.isEmpty == true { extras = nil }
@@ -295,7 +315,12 @@ enum ReaderChat {
                 turnBlocks[turnBlocks.count - 1] = cut
             }
             let date = turn?.ts.flatMap { ReaderTime.instant($0, timeZone: timeZone) }
-                ?? (position == 0 ? docDate : nil)
+                ?? (index == firstIndex ? docDate : nil)
+
+            if index == newFrom, !out.isEmpty {
+                out.append(Row(id: .boundary, kind: .boundary(Copy.Provenance.newSinceRead), gap: .section))
+                last = nil
+            }
 
             // Day separators: the day of the first turn, then wherever it changes.
             if let date {
@@ -333,7 +358,9 @@ enum ReaderChat {
             if startsRun {
                 switch side {
                 case .other:
-                    let name: String? = speaker.isEmpty || speaker == lastOtherName ? nil : speaker
+                    // A one-to-one chat names its other side once; a meeting names every run — several voices alternate
+                    // with the person's, and a bare avatar would not say which (ROR-142).
+                    let name: String? = speaker.isEmpty || (!isMeeting && speaker == lastOtherName) ? nil : speaker
                     if !speaker.isEmpty { lastOtherName = speaker }
                     let avatar = avatar(for: head, doc: doc, chat: chat)
                     if name != nil || avatar != .none || head.time != nil {
@@ -372,6 +399,62 @@ enum ReaderChat {
         // An unsent message after the last turn.
         emitUnsent(before: (order.last ?? 0) + 1)
         return out
+    }
+
+    // MARK: The meeting header (ROR-142 follow-up)
+
+    /// What the card above a meeting's chat says: the recorder's summary (a turn the server marks, drawn here and never
+    /// as a bubble), the meeting's facts, and — when a tool on this Mac split the voices — that its numbers are a guess.
+    struct MeetingHeader: Hashable {
+        let summaryTurn: Int?
+        /// The summary's blocks without the heading line, its quote markers left for `ReaderText.segments` to strip.
+        let summary: [ReaderBlock]
+        /// "Summary · written by Hex"; nil when the recorder wrote none.
+        let title: String?
+        /// The recorder's own note on its summary ("written on this Mac by …") — its words, shown quietly.
+        let writer: String?
+        let facts: String?
+        let voices: String?
+        /// The call app as its mark's origin id (`MeetingApp`), its name, the length and the invitees, drawn in the
+        /// header's one line (owner 2026-11-23: icons instead of words); `facts` says the same in words for VoiceOver.
+        var appMark: String? = nil
+        var appName: String? = nil
+        var length: String? = nil
+        var attendees: Int? = nil
+        var hasSummary: Bool { !summary.isEmpty }
+        var holdsFocus: Bool { summary.contains(where: \.holdsFocus) }
+    }
+
+    /// The header for `doc`, or nil when it is no meeting or has nothing to say. Derived from the wire's `meeting` and
+    /// the document's blocks; the stored body is never touched.
+    static func meetingHeader(doc: EpisodeText, blocks: [ReaderBlock]) -> MeetingHeader? {
+        guard let meeting = doc.meeting else { return nil }
+        let summary = blocks.filter { meeting.summaryTurn != nil && $0.index == meeting.summaryTurn }.map(withoutHeading)
+            .filter { !$0.text.isEmpty }
+        let facts = Copy.Provenance.meetingFacts(minutes: meeting.durationS.map { ($0 + 30) / 60 }, app: meeting.app,
+                                                 attendees: meeting.attendees)
+        let voices = meeting.voicesSplitBy.map { Copy.Provenance.voicesSplit(by: $0, voices: meeting.voices) }
+        guard !summary.isEmpty || facts != nil || voices != nil else { return nil }
+        let recorder = meeting.recorder.map { OriginIconography.label(for: $0) }
+        return MeetingHeader(summaryTurn: meeting.summaryTurn, summary: summary,
+                             title: summary.isEmpty ? nil : Copy.Provenance.meetingSummary(by: recorder),
+                             writer: summary.isEmpty ? nil : meeting.summaryWriter, facts: facts, voices: voices,
+                             appMark: MeetingApp.origin(for: meeting.app), appName: meeting.app,
+                             length: MeetingApp.length(seconds: meeting.durationS), attendees: meeting.attendees)
+    }
+
+    /// The summary's first block without its heading line (`Summary (written by …)`), its washes moved with the text.
+    private static func withoutHeading(_ block: ReaderBlock) -> ReaderBlock {
+        guard block.chunk == 0 else { return block }
+        let text = ScalarText(block.text)
+        let cut = (text.scalars.firstIndex(of: "\n") ?? (text.count - 1)) + 1
+        let washes = block.washes.compactMap { wash -> ReaderWash? in
+            let lo = max(0, wash.range.lowerBound - cut), hi = wash.range.upperBound - cut
+            return hi > lo ? ReaderWash(range: lo..<hi, style: wash.style) : nil
+        }
+        return ReaderBlock(index: block.index, chunk: block.chunk, role: block.role, speaker: block.speaker,
+                           mark: block.mark, time: block.time, text: text.slice(min(cut, text.count), text.count),
+                           contentStart: block.contentStart + cut, washes: washes, showsTurnNumber: block.showsTurnNumber)
     }
 
     // MARK: Extras (2026-10-20)

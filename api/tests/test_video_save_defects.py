@@ -93,7 +93,7 @@ def test_the_save_route_keeps_the_persons_note_on_a_duplicate(tmp_path, monkeypa
         first = client.post("/sources/save", json={"url": URL}).json()
         again = client.post("/sources/save", json={"url": URL, "note": "Watch the indexing part."}).json()
         assert again["status"] == "duplicate" and again["episodeId"] == first["episodeId"]
-        assert again["noteEpisodeId"] and again["message"] == "Already saved — your note was kept"
+        assert again["noteEpisodeId"] and again["message"] == "Already saved. Your note was kept"
         body = markdown_parser.parse(memory / "episodes" / f"{again['noteEpisodeId']}.md").body
         assert body.endswith("## Note\nWatch the indexing part."), "the app's note is the person's"
         assert client.post("/sources/save", json={"url": URL}).json()["noteEpisodeId"] is None

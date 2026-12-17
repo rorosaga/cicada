@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-42 — one tap resolves, and Undo is a SEND DELAY: nothing is POSTed until the window closes,
 /// the next answer starts, the bank changes, the window closes or the app quits. An undone answer
@@ -147,7 +148,7 @@ final class ResolveGraceTests: XCTestCase {
         hold(store, "inbox-001")
         await store.flushHeld()
         XCTAssertEqual(store.visibleInbox.map(\.id), ["inbox-001", "inbox-002"])
-        XCTAssertEqual(store.toast, "Couldn't resolve that item — reverted")
+        XCTAssertEqual(store.toast, "Couldn't resolve that item (reverted)")
     }
 
     /// R-DI4 — a skipped question is still pending: gone for the window, back after the send.

@@ -201,7 +201,7 @@ def _read_recall(memory_path: Path, query: str) -> str:
 
     hits = search_service.search(memory_path, query, mode="prefix", per_kind=6, vectors=False).results
     return "\n".join(f"{getattr(h, 'kind', '')} {getattr(h, 'episode_id', '') or getattr(h, 'id', '')}: "
-                     f"{getattr(h, 'title', '')} — {getattr(h, 'snippet', '')}" for h in hits) or "Nothing found."
+                     f"{getattr(h, 'title', '')}: {getattr(h, 'snippet', '')}" for h in hits) or "Nothing found."
 
 
 def _read_page(memory_path: Path, page_id: str) -> str:
@@ -239,7 +239,7 @@ def _read_contacts(memory_path: Path, name: str) -> str:
         return "Give a name."
     hits = []
     try:
-        for held in name_guard.store_names(Path(memory_path).name):
+        for held in name_guard.store_names(Path(memory_path).name, include_follows=False):   # no model reads a follow list (ruling 79 (b))
             words = frozenset(text_fold.words(held))
             if words and (wanted <= words or words <= wanted):
                 hits.append(held)

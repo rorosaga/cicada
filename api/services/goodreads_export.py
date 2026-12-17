@@ -26,7 +26,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from api.services import books, episode_staging
+from api.services import books, episode_staging, private_store
 from api.services.episode_staging import EpisodeDraft
 
 CHANNEL_ID = "goodreads"
@@ -121,7 +121,7 @@ def draft_for(row: dict, *, now: datetime) -> EpisodeDraft | None:
                             or None), "pages": int(pages) if pages.isdigit() else None,
               "has_note": bool(review or notes)}
     return EpisodeDraft(
-        title=f"{title} — Goodreads", source_id=f"goodreads:{book_id}", timestamp=f"{when}T12:00:00Z",
+        title=f"{title} (Goodreads)", source_id=f"goodreads:{book_id}", timestamp=f"{when}T12:00:00Z",
         original_date=when, source=books.GOODREADS_ORIGIN, origin=books.GOODREADS_ORIGIN, body=body,
         extra={books.EPISODE_KEY: record}, queue_for_sleep=bool(review or notes), processed_by="index",
         writer="goodreads")
@@ -165,7 +165,7 @@ def stage_rows(memory_path: Path, rows: list[dict], *, bank: str | None = None, 
     drafts = [d for d in (draft_for(r, now=now) for r in rows) if d is not None]
     if ids is not None:
         drafts = [d for d in drafts if d.extra[books.EPISODE_KEY]["goodreads_id"] in ids]
-    result = episode_staging.stage(drafts, Path(memory_path) / "episodes", bank=bank or Path(memory_path).name)
+    result = episode_staging.stage(drafts, private_store.folder(Path(memory_path)), bank=bank or Path(memory_path).name)
     return {"books": len(drafts), "created": result.created, "updated": result.updated,
             "unchanged": result.skipped, "queued": sum(1 for d in drafts if d.queue_for_sleep),
             "paths": list(result.paths)}

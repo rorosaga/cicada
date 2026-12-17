@@ -19,12 +19,13 @@ UUID_A = "0f8f1c2a-4b5d-4e6f-8a9b-0c1d2e3f4a5b"
 UUID_B = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 
 
-def _episode(memory, episode_id, *, session_id, project_dir=None, timestamp="2026-08-30T10:00:00Z"):
+def _episode(memory, episode_id, *, session_id, project_dir=None, timestamp="2026-08-30T10:00:00Z",
+             harness="claude-code"):
     episodes_dir = memory / "episodes"
     episodes_dir.mkdir(parents=True, exist_ok=True)
     lines = ["---", f"id: {episode_id}", f"timestamp: '{timestamp}'",
              "title: A chat", "processed: true", f"session_id: {session_id}",
-             "harness: claude-code"]
+             f"harness: {harness}"]
     if project_dir is not None:
         lines.append(f"project_dir: {project_dir}")
     lines += ["---", "", "body"]
@@ -135,3 +136,28 @@ def test_a_relative_cwd_is_refused(client):
     bank_index.invalidate()
 
     assert c.post(f"/conversations/{UUID_A}/resume").json()["cwd"] is None
+
+
+def test_a_codex_session_resumes_with_codex(client):
+    """G253: a captured Codex session opens with its own CLI, in the folder it ran in."""
+    c, memory = client
+    _episode(memory, "ep_2026-08-30_009", session_id=UUID_B, project_dir="/tmp/alpha-project", harness="codex")
+    bank_index.invalidate()
+    body = c.post(f"/conversations/{UUID_B}/resume").json()
+    assert body["argv"] == ["codex", "resume", UUID_B] and body["cwd"] == "/tmp/alpha-project"
+    assert body["displayCommand"] == f"codex resume {UUID_B}"
+
+
+def test_codex_sessions_are_found_by_name_only(tmp_path, monkeypatch):
+    from api.services import session_stats
+
+    day = tmp_path / "2026" / "12" / "01"
+    day.mkdir(parents=True)
+    (day / f"rollout-2026-12-01T10-00-00-{UUID_B}.jsonl").write_text("")
+    (day / "notes.txt").write_text("")
+    monkeypatch.setattr(session_stats, "_CODEX_IDS", (0.0, "", frozenset()))
+    assert session_stats.codex_session_ids(tmp_path) == frozenset({UUID_B})
+    monkeypatch.setattr(session_stats, "codex_sessions_root", lambda: tmp_path)
+    monkeypatch.setattr(session_stats, "_CODEX_IDS", (0.0, "", frozenset()))
+    assert session_stats.default_transcript_exists(None, UUID_B)            # no project folder needed
+    assert not session_stats.default_transcript_exists(None, UUID_A)

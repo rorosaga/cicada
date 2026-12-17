@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G141 PJ-5 — the Projects page's in-memory cache (R-PP3, R-PJ7; spec §10.1). One for the app, owned by `CicadaApp`
 /// as `@State` beside `ProvenanceCache`, so a tab switch keeps what was read and the page repaints at once.

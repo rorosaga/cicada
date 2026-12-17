@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-10-16 — "For Claude plans could you see how much usage was used from the plan instead of money?"
 /// A plan run leads with its share of each window and the share's basis (measured, under a point, or estimated —

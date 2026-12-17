@@ -6,9 +6,9 @@ import re
 from pathlib import Path
 
 from api.services import page_history
+from api.tests._app_source import app_source
 
-SWIFT = (Path(__file__).resolve().parents[2] / "app" / "CicadaApp" / "Sources" / "CicadaApp" / "Models"
-         / "PageHistory.swift")
+SWIFT = app_source("Models/PageHistory.swift")
 
 
 def test_the_app_pages_history_by_the_served_page():

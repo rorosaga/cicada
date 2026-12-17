@@ -20,7 +20,7 @@ def test_total_miss_falls_through_to_episode_excerpts(monkeypatch, tmp_path):
     monkeypatch.setattr(mcp.mcp_tools, "_relevant_inbox", lambda memory_path, query, **_: [])
     monkeypatch.setattr(mcp.mcp_tools, "_match_hub", lambda memory_path, query: (None, []))
     monkeypatch.setattr(
-        mcp.mcp_tools, "_leann_search_entities", lambda memory_path, query, top_k: []
+        mcp.mcp_tools, "_vector_search_entities", lambda memory_path, query, top_k: []
     )
     monkeypatch.setattr(
         mcp.mcp_tools, "_keyword_search_entities", lambda entities_dir, query, top_k: []
@@ -30,7 +30,7 @@ def test_total_miss_falls_through_to_episode_excerpts(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(
         mcp.mcp_tools,
-        "_leann_search_episodes",
+        "_vector_search_episodes",
         lambda memory_path, query, top_k: [
             {
                 "metadata": {"episode_id": "ep_x"},

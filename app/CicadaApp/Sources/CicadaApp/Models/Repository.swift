@@ -282,3 +282,83 @@ struct RepositoryDetail: Codable, Equatable, Sendable {
 
     private enum ExtraKey: String, CodingKey { case readme, candidates }
 }
+
+/// G252 — one line of what an agent read of the person's GitHub through Cicada (`GET /sources/github/access`): which
+/// harness, which operation on which repository, and how it ended. Never what was read.
+struct GitHubAccessEntry: Codable, Equatable, Sendable {
+    var at: String
+    var door: String
+    var harness: String
+    var repo: String
+    var op: String
+    var target: String
+    var outcome: String
+
+    init(at: String, door: String = "", harness: String = "", repo: String = "", op: String, target: String = "",
+         outcome: String) {
+        self.at = at
+        self.door = door
+        self.harness = harness
+        self.repo = repo
+        self.op = op
+        self.target = target
+        self.outcome = outcome
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        at = try c.decodeIfPresent(String.self, forKey: .at) ?? ""
+        door = try c.decodeIfPresent(String.self, forKey: .door) ?? ""
+        harness = try c.decodeIfPresent(String.self, forKey: .harness) ?? ""
+        repo = try c.decodeIfPresent(String.self, forKey: .repo) ?? ""
+        op = try c.decodeIfPresent(String.self, forKey: .op) ?? ""
+        target = try c.decodeIfPresent(String.self, forKey: .target) ?? ""
+        outcome = try c.decodeIfPresent(String.self, forKey: .outcome) ?? ""
+    }
+}
+
+/// G252 — a clone Cicada keeps for agents in its own folder (never in a bank).
+struct GitHubClone: Codable, Equatable, Sendable {
+    var repo: String
+    var sizeBytes: Int
+    var used: Double?
+
+    init(repo: String, sizeBytes: Int = 0, used: Double? = nil) {
+        self.repo = repo
+        self.sizeBytes = sizeBytes
+        self.used = used
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        repo = try c.decodeIfPresent(String.self, forKey: .repo) ?? ""
+        sizeBytes = try c.decodeIfPresent(Int.self, forKey: .sizeBytes) ?? 0
+        used = try c.decodeIfPresent(Double.self, forKey: .used)
+    }
+}
+
+struct GitHubAccessLog: Codable, Equatable, Sendable {
+    var entries: [GitHubAccessEntry]
+    var keepDays: Int
+    var clones: [GitHubClone]
+    var idleDays: Int
+
+    init(entries: [GitHubAccessEntry] = [], keepDays: Int = 30, clones: [GitHubClone] = [], idleDays: Int = 14) {
+        self.entries = entries
+        self.keepDays = keepDays
+        self.clones = clones
+        self.idleDays = idleDays
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try c.decodeIfPresent([GitHubAccessEntry].self, forKey: .entries) ?? []
+        keepDays = try c.decodeIfPresent(Int.self, forKey: .keepDays) ?? 30
+        clones = try c.decodeIfPresent([GitHubClone].self, forKey: .clones) ?? []
+        idleDays = try c.decodeIfPresent(Int.self, forKey: .idleDays) ?? 14
+    }
+}
+
+struct GitHubClonesRemoved: Codable, Equatable, Sendable {
+    var removed: [String]
+}

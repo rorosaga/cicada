@@ -39,6 +39,7 @@ from pathlib import Path
 from api.services import (decay_policy, demo_guard, demo_showcase, entity_body, episode_ids, episode_scrub,
                           episode_staging, fact_sources, git_service, markdown_parser, owner_identity)
 from api.services.agentic_write import write_claim
+from api.services import private_store
 
 # --- Entity roster (~60 total + the owner page `ensure_owner_entity` adds) --
 #
@@ -156,7 +157,7 @@ _SOURCED_REF = "https://example.com/dana-example/team"
 # fixed, small set of literal templates over a fixed entity rotation is what
 # keeps this deterministic (R7) without hand-typing 40 unique paragraphs.
 _EPISODE_SENTENCES = [
-    "Spent the afternoon pairing on {a} with {b} — {c} kept coming up as the thing to fix next.",
+    "Spent the afternoon pairing on {a} with {b}: {c} kept coming up as the thing to fix next.",
     "Quick sync about {a}: {b} is blocking progress, so we talked through using {c} instead.",
     "{a} and {b} were the whole conversation today, with {c} left as the open question.",
     "Caught up on {a}. {b} is going well; still deciding whether {c} is worth adopting.",
@@ -192,8 +193,9 @@ def populate(bank_dir: Path, today: date | None = None) -> None:
     _write_inbox(bank_dir, episodes, today)
     owner_identity.ensure_owner_entity(bank_dir, "Bob Example")
     _write_claims_with_evidence(bank_dir, episodes, today)
-    _commit_history(bank_dir, today)
+    _commit_history(bank_dir, today, _page_sources(episodes))
     scenario = _write_scenario(bank_dir, today)
+    _record_scenario_sources(bank_dir, scenario)
     _commit_scenario(bank_dir, today, scenario)
     _write_scenario_ownership(bank_dir, today)   # ruling 45 — before the events, whose commits tests read as newest
     _write_scenario_backlog(bank_dir, today)   # G150 R-B26 — before the events: a test reads their commits as newest
@@ -204,6 +206,56 @@ def populate(bank_dir: Path, today: date | None = None) -> None:
     _write_scenario_followups(bank_dir, today)
     _write_showcase(bank_dir, today)   # round 4 T-Demo — so no id or byte the scenario tests pin moves
     _write_source_kinds(bank_dir, today)   # ROR-16 — last, for the same reason
+    _write_retired(bank_dir, today)   # G125 — a decay archive and a removal, the last Sleep run: nothing earlier moves
+    _write_save_tiles(bank_dir)   # G260 — outside the bank (the previews cache): no byte or commit above moves
+
+
+#: G260 — the demo's saves' tiles, drawn in code (`demo_pictures`, never a real picture). A topic is the id's first
+#: word after `media-`. A topic with two saves or more is a page in its own colours, each save a different cut of it
+#: (`_PAGE_CUTS`): measured with the picture model, cuts of one page sit at 0.95 to 0.98 (alike, under the 0.98 that
+#: reads as one picture), another page's colours at about 0.91, a mark or a portrait at about 0.75, so a topic's saves
+#: are each other's Look-alikes. A lone save is a mark or a portrait (two cuts of one generator read as one picture).
+_PAGE_COLOURS = (
+    ((24, 28, 38), (255, 255, 255), (228, 232, 240), (120, 200, 160)),
+    ((246, 242, 232), (255, 255, 255), (40, 40, 44), (210, 90, 60)),
+    ((232, 240, 252), (255, 255, 255), (30, 50, 90), (60, 110, 220)),
+)
+_PAGE_CUTS = ({}, {"width": 600, "height": 900}, {"dense": True, "centred": True, "rounded": 30})
+_LONE_LOOKS = (
+    ("mark", ((205, 225, 250), (235, 245, 255), (40, 80, 160))),
+    ("avatar", ((248, 222, 205), (255, 244, 234), (155, 85, 62))),
+    ("mark", ((60, 20, 16), (120, 40, 20), (250, 170, 60))),
+    ("avatar", ((40, 90, 60), (90, 150, 110), (230, 240, 220))),
+)
+
+
+def _write_save_tiles(bank_dir: Path) -> None:
+    """G260 (graph_peek 2026-12-05: "the demo makes no pictures for saves, so Map's tap gathers nothing") — every
+    demo save with no picture of its own gets a synthetic tile, kept the way a list's tile is
+    (`media_preview.store_posted`: the previews cache, nothing written in the bank, a save with its own picture
+    refused). Deterministic: topics take their looks in sorted order, a topic's saves its cuts in id order."""
+    from api.services import demo_pictures, media_preview
+
+    pages = sorted((bank_dir / "entities").glob("media-*.md"))
+    topics: dict[str, list[str]] = {}
+    for page in pages:
+        topics.setdefault(page.stem.split("-")[1] if page.stem.count("-") >= 1 else page.stem, []).append(page.stem)
+    shared = [t for t in sorted(topics) if len(topics[t]) > 1]
+    lone = [t for t in sorted(topics) if len(topics[t]) == 1]
+    for n, topic in enumerate(shared):
+        for k, eid in enumerate(topics[topic]):
+            image = demo_pictures.website(*_PAGE_COLOURS[n % len(_PAGE_COLOURS)], **_PAGE_CUTS[k % len(_PAGE_CUTS)])
+            _store_tile(media_preview, bank_dir, eid, image)
+    for n, topic in enumerate(lone):
+        kind, colours = _LONE_LOOKS[n % len(_LONE_LOOKS)]
+        _store_tile(media_preview, bank_dir, topics[topic][0], getattr(demo_pictures, kind)(*colours))
+
+
+def _store_tile(media_preview, bank_dir: Path, eid: str, image: bytes) -> None:
+    try:
+        media_preview.store_posted(bank_dir, eid, image)
+    except OSError:
+        pass   # a tile is an extra: the demo stands without it
 
 
 def _write_scenario_ownership(bank_dir: Path, today: date) -> None:
@@ -306,7 +358,7 @@ def _write_episodes(bank_dir: Path, day: date) -> list[dict]:
     inventing their own — the same "cite what was actually written" shape a
     live bank's Sleep cycle produces.
     """
-    episodes_dir = bank_dir / "episodes"
+    episodes_dir = private_store.folder(bank_dir)
     today = day
     n = len(_ALL_ENTITIES)
     records: list[dict] = []
@@ -516,7 +568,109 @@ def _run_commit(bank_dir: Path, message: str, paths: list[str]) -> None:
         asyncio.run(git_service.commit_paths(bank_dir, message, paths))
 
 
-def _commit_history(bank_dir: Path, day: date) -> None:
+def _page_sources(episodes: list[dict]) -> dict[str, list[str]]:
+    """Which generated conversations fed each roster page, the way a real page's ``source_episodes`` records it: the
+    conversations whose sentence names the page, and the one each claim on it was read from (the owner's page aside:
+    its one claim is the person's own, not a Sleep read). Sorted by id, so the bank is deterministic."""
+    by_page: dict[str, set[str]] = {}
+    for record in episodes:
+        for entity_id in record["entities"]:
+            by_page.setdefault(entity_id, set()).add(record["id"])
+    for subject, _predicate, _obj, idx in _CLAIM_SPECS:
+        if subject != "bob-example":
+            by_page.setdefault(subject, set()).add(episodes[idx]["id"])
+    return {entity_id: sorted(ids) for entity_id, ids in by_page.items()}
+
+
+def _set_sources(bank_dir: Path, entity_id: str, ids: list[str], *, extend: bool = False) -> bool:
+    """Write a page's ``source_episodes`` header (frontmatter only; the claims fence is untouched). With ``extend`` the
+    ids are added to what the page holds. True when the file changed."""
+    page = bank_dir / "entities" / f"{entity_id}.md"
+    parsed = markdown_parser.parse(page, ledger=False)
+    fm = dict(parsed.frontmatter)
+    have = [str(e) for e in (fm.get("source_episodes") or [])]
+    merged = sorted(set(have) | set(ids)) if extend else list(ids)
+    if merged == have:
+        return False
+    fm["source_episodes"] = merged
+    markdown_parser.write(page, fm, parsed.body)
+    return True
+
+
+def _record_scenario_sources(bank_dir: Path, scenario: dict) -> None:
+    """The scenario's pages name the conversations that fed them, from the claims each conversation yielded: the
+    subject of a claim, and the page a node claim points at. Only pages the scenario's own commit writes (the owner's
+    and Carol's, made earlier, are updated by it)."""
+    in_commit = {Path(p).stem for p in scenario["paths"] if p.startswith("entities/")}
+    by_page: dict[str, set[str]] = {}
+    for key, subject, _predicate, obj, kind, _text, _quote in _SCENARIO_CLAIMS:
+        by_page.setdefault(subject, set()).add(scenario["episodes"][key])
+        if kind == "node":
+            by_page.setdefault(obj, set()).add(scenario["episodes"][key])
+    for entity_id in sorted(in_commit & set(by_page)):
+        _set_sources(bank_dir, entity_id, sorted(by_page[entity_id]), extend=True)
+
+
+def _edit_page(bank_dir: Path, entity_id: str, change) -> None:
+    """Read a roster page, let ``change(frontmatter, body)`` return its new ``(frontmatter, body)``, write it back (the
+    claims fence rides in the body, untouched unless ``change`` touches it)."""
+    page = bank_dir / "entities" / f"{entity_id}.md"
+    parsed = markdown_parser.parse(page, ledger=False)
+    fm, body = change(dict(parsed.frontmatter), parsed.body)
+    markdown_parser.write(page, fm, body)
+
+
+def _write_late_episode(bank_dir: Path, today: date) -> dict:
+    """The one conversation the demo's last run reads (already consolidated, so the Waiting queue is as it was): the
+    run's fed page names it, and a fact on that page cites its words."""
+    episodes_dir = private_store.folder(bank_dir)
+    ep_id = episode_ids.next_episode_id(episodes_dir, str(today))
+    sentence = "Cleared the review queue for Alpha Project today; most of open source maintenance is keeping that queue short."
+    fm = {"id": ep_id, "timestamp": f"{today}T09:30:00+00:00", "processed": True, "processed_by": "sleep",
+          "origin": "claude-code", "harness": "claude-code", "session_id": "ses_demo_late",
+          "title": "Keeping the review queue short"}
+    body = episode_scrub.scrub_body(f"user: {sentence}", writer="demo", bank=bank_dir.name)
+    episode_ids.stamp_received(fm, now=fm["timestamp"])
+    markdown_parser.write(episodes_dir / f"{ep_id}.md", fm, body)
+    return {"id": ep_id, "sentence": sentence}
+
+
+def _write_retired(bank_dir: Path, today: date) -> None:
+    """G125: the Sleep page's Past sleeps shows what a run did to each page — made, changed, archived, removed — so the
+    demo's history ends with the kinds the earlier runs lack, all in ONE run (owner 2026-11-24, "what influenced this
+    change?"): a night's decay (its own `(decay)` commit, authored `cicada`, made just before the run's, as a real
+    batch's `_finalize` does) archives one page, lets another fade (its confidence moved by silence alone — a quiet
+    entry, never "updated") and only stamps a third (bookkeeping: in no list at all); then the run reads one
+    conversation, which feeds a page (a fact it states, a sentence it adds, the conversation named beside them) and
+    removes another. The roster pages nothing else in the bank points at, so the rest of the demo reads as it did."""
+    archived, removed = "morning-routine", "knowledge-management"
+    faded, stamped, fed = "minimalism", "note-taking", "open-source"
+    day = str(today)
+    _edit_page(bank_dir, archived, lambda fm, body: ({**fm, "status": "archived"}, body))
+    _edit_page(bank_dir, faded, lambda fm, body: ({**fm, "confidence": 0.55, "decayed_through": day}, body))
+    _edit_page(bank_dir, stamped, lambda fm, body: ({**fm, "decayed_through": day, "learned_on": day}, body))
+    decay_paths = [f"entities/{p}.md" for p in (archived, faded, stamped)]
+    _run_commit(bank_dir, git_service.build_commit_message(
+        f"Sleep cycle {today} (decay)", [f"{p}: updated (source: n/a, trigger: sleep/decay)" for p in decay_paths],
+        authors=["cicada"]), decay_paths)
+    late = _write_late_episode(bank_dir, today)
+    write_claim(bank_dir, fed, "description", "keeping the review queue short", observer="agent", confidence=0.75,
+                source_episode=late["id"], evidence=[{"episode": late["id"], "quote": late["sentence"]}], today=today)
+    summary = _SUMMARIES[fed]
+    _edit_page(bank_dir, fed, lambda fm, body: (fm, body.replace(summary, f"{summary} Most of the work is keeping the "
+                                                                    f"review queue short.", 1)))
+    _set_sources(bank_dir, fed, [late["id"]], extend=True)
+    (bank_dir / f"entities/{removed}.md").unlink()
+    batch_paths = [f"entities/{removed}.md", f"entities/{fed}.md", private_store.rel(late['id'])]
+    _run_commit(bank_dir, git_service.build_commit_message(
+        f"Sleep cycle {today}",
+        [f"entities/{removed}.md: removed (source: n/a, trigger: sleep/dedup)",
+         f"entities/{fed}.md: updated (source: {late['id']}, trigger: sleep/extraction)",
+         f"{private_store.rel(late['id'])}: created (source: n/a, trigger: sleep/extraction)"],
+        authors=["claude-sonnet-5"], engine="claude-cli"), batch_paths)
+
+
+def _commit_history(bank_dir: Path, day: date, sources: dict[str, list[str]] | None = None) -> None:
     """A handful of commits grouped roughly the way a real Sleep cycle would
     write them, so `GET /contributors` and entity-history views have
     something real to show on a bank that has never actually run Sleep.
@@ -557,9 +711,18 @@ def _commit_history(bank_dir: Path, day: date) -> None:
     # Episode paths are re-derived from disk rather than threaded through as
     # a parameter — this function only needs paths to commit, not the record
     # dicts `_write_claims_with_evidence` needed for their sentence text.
-    all_episode_paths = sorted(p.relative_to(bank_dir).as_posix() for p in (bank_dir / "episodes").glob("*.md"))
+    all_episode_paths = sorted(p.relative_to(bank_dir).as_posix() for p in private_store.paths(private_store.folder(bank_dir), "*.md"))
     first_half_episodes = all_episode_paths[:20]
     second_half_episodes = all_episode_paths[20:]
+
+    # G125: a page records the conversations that fed it, and a run's card lists them under the run that read them —
+    # so the first run's pages name the first half's conversations, and the second run, which reads the other half,
+    # makes its own pages and updates the first run's pages those conversations also named.
+    sources = sources or {}
+    first_ids = {Path(p).stem for p in first_half_episodes}
+    second_ids = {Path(p).stem for p in second_half_episodes}
+    for eid in _PEOPLE + _PROJECTS:
+        _set_sources(bank_dir, eid, [e for e in sources.get(eid, []) if e in first_ids])
 
     _run_commit(
         bank_dir,
@@ -573,17 +736,23 @@ def _commit_history(bank_dir: Path, day: date) -> None:
     )
 
     tools_companies_concepts = [f"entities/{eid}.md" for eid in _TOOLS + _COMPANIES + _CONCEPTS]
+    for eid in _TOOLS + _COMPANIES + _CONCEPTS:
+        _set_sources(bank_dir, eid, [e for e in sources.get(eid, []) if e in second_ids])
+    updated_by_second = [f"entities/{eid}.md" for eid in _PEOPLE + _PROJECTS
+                         if _set_sources(bank_dir, eid, [e for e in sources.get(eid, []) if e in second_ids],
+                                         extend=True)]
     inbox_paths = sorted(p.relative_to(bank_dir).as_posix() for p in (bank_dir / "inbox").glob("*.md"))
     _run_commit(
         bank_dir,
         git_service.build_commit_message(
             f"Sleep cycle {today}",
             [f"{p}: created (source: n/a, trigger: sleep/extraction)"
-             for p in tools_companies_concepts + second_half_episodes + inbox_paths],
+             for p in tools_companies_concepts + second_half_episodes + inbox_paths]
+            + [f"{p}: updated (source: n/a, trigger: sleep/extraction)" for p in updated_by_second],
             authors=["claude-sonnet-5"],
             engine="claude-cli",
         ),
-        tools_companies_concepts + second_half_episodes + inbox_paths,
+        tools_companies_concepts + updated_by_second + second_half_episodes + inbox_paths,
     )
 
     # The owner page ONLY. `entities/bob-example.md` is never referenced by
@@ -648,7 +817,7 @@ _SCENARIO_PAGES = (
 # (key, offset, origin, session, hour UTC, user line, assistant line, turns sidecar?, processed?)
 _SCENARIO_EPISODES = (
     ("S1", -70, "claude-code", "ses_demo_rover_01", 9,
-     "Started the Rover Arm Project today: a small arm that picks parts off a tray.", "Noted — a new project.", True, True),
+     "Started the Rover Arm Project today: a small arm that picks parts off a tray.", "Noted: a new project.", True, True),
     ("S2", -63, "claude-code", "ses_demo_rover_01", 10,
      "Plan for the Rover Arm Project: arm assembled by {m42}, first grasp by {m14}, the Pick And Place Demo "
      "by {p12} and the lab showcase by {p40}.", "Four dates noted.", True, True),
@@ -746,7 +915,7 @@ def _write_scenario(bank_dir: Path, today: date) -> dict:
     is PJ-3's). Returns ``{"episodes": {key: id}, "paths": [...]}``."""
     from api.services import media_ingestor
 
-    ents, eps = bank_dir / "entities", bank_dir / "episodes"
+    ents, eps = bank_dir / "entities", private_store.folder(bank_dir)
     paths: list[str] = []
     for eid, etype, name, created, last, summary in _SCENARIO_PAGES:
         cls = decay_policy.default_class_for(etype)       # media → evergreen (G66), the rest active
@@ -791,7 +960,7 @@ def _write_scenario(bank_dir: Path, today: date) -> dict:
         episode_ids.stamp_received(fm, now=fm["timestamp"])   # ruling 39: a synthetic capture, received as it happened
         markdown_parser.write(eps / f"{ep_id}.md", fm, body)
         ids[key] = ep_id
-        paths.append(f"episodes/{ep_id}.md")
+        paths.append(private_store.rel(ep_id))
 
     for key, subject, predicate, obj, kind, text, quote in _SCENARIO_CLAIMS:
         ep = ids[key]

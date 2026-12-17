@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G129 slice 2: the pure filter `ChannelSourceView`'s Deletions subsection
 /// runs on `store.visibleInbox` (Task 4) — tested here without a view.

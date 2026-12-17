@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-V8: the Swift half of the one classification table. This file and
 /// `api/tests/test_video_urls.py` read the SAME

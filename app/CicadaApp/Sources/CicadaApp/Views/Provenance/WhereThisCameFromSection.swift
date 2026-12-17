@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// What the entity card knows about its own provenance payload.
 enum ProvenanceSectionState {
@@ -41,6 +42,7 @@ struct WhereThisCameFromSection: View {
     var showsConversationsSentence = true
 
     @Environment(ProvenanceRouter.self) private var router: ProvenanceRouter?
+    @Environment(AppRouter.self) private var appRouter: AppRouter?
     @State private var showAll = false
     /// Rows hover by fill, never a lift (DR-48, DS-3a).
     @State private var hoveredRow: String?
@@ -224,6 +226,13 @@ struct WhereThisCameFromSection: View {
         .buttonStyle(.cicadaPlain)
         .onHover { inside in hoveredRow = inside ? row.id : (hoveredRow == row.id ? nil : hoveredRow) }
         .disabled(!row.available || router == nil)
+        // Ruling 98: a page's sources can be deleted from here, with the same two choices.
+        .contextMenu {
+            let ids = ConversationDeleteRequest.deletable(row.episodeIds + [row.episodeId])
+            if row.available, !ids.isEmpty {
+                Button(Copy.RecentlyDeleted.delete, role: .destructive) { appRouter?.requestDelete(.episodes(ids)) }
+            }
+        }
         .accessibilityLabel([title, ProvenanceSummary.placeName(harness: row.harness, origin: row.origin),
                              day ?? "", Copy.Provenance.beliefs(row.claimCount)]
                                 .filter { !$0.isEmpty }.joined(separator: ", ")
@@ -238,12 +247,22 @@ struct WhereThisCameFromSection: View {
         let style: QuoteBlock.Style = best.stale ? .plain : (best.derived ? .bold : .wash)
         let caption: String = best.stale ? Copy.Provenance.staleCaption
             : (best.derived ? Copy.Provenance.derivedCaption : Copy.Provenance.quotedCaption)
-        return QuoteBlock(before: parts.before, span: parts.span, after: parts.after, kind: best.displayKind,
-                          label: EvidenceLabel.speaker(kind: best.displayKind,
-                                                       agent: EvidenceSpeaker.agentName(harness: row.harness,
-                                                                                         origin: row.origin),
-                                                       source: row.source, origin: row.origin),
-                          caption: caption, style: style, lineLimit: 4)
+        return VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+            QuoteBlock(before: parts.before, span: parts.span, after: parts.after, kind: best.displayKind,
+                       label: EvidenceLabel.speaker(kind: best.displayKind,
+                                                    agent: EvidenceSpeaker.agentName(harness: row.harness,
+                                                                                      origin: row.origin),
+                                                    source: row.source, origin: row.origin),
+                       caption: caption, style: style, lineLimit: 4)
+            if best.sourceRemoved {
+                // G104 slice 3: the words are kept; say only that their source is gone.
+                Text(Copy.Provenance.sourceRemoved).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+            }
+            if let note = best.correctedBy?.note {
+                // G244: who edited the words in their source; the speaker label above is unchanged.
+                Text(note).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+            }
+        }
     }
 
     private func open(_ row: ProvenanceConversation) {

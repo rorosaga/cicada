@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-22 — navigation is an icon rail: one cell per page in ⌘ order, state by brightness and one
 /// neutral fill, a neutral numeral, no wordmark; a labelled sidebar one toggle away.
@@ -28,18 +29,19 @@ final class NavRailTests: XCTestCase {
         XCTAssertEqual(RailItem.shortcut(for: .projects), "⌘8", "the eighth page, after Sources — no shortcut moved")
         XCTAssertEqual(RailItem.key(for: .graph), KeyEquivalent("2"))
         XCTAssertEqual(RailItem.shortcut(for: .sleep), "⌘5", "Sleep kept its digit when the Feed folded into it")
-        XCTAssertEqual(AppTab.allCases.last, .traces, "Traces joined last (2026-10-26)")
+        XCTAssertEqual(AppTab.allCases.dropLast().last, .chats, "Chats joined after Traces (G253, 2026-12-01)")
+        XCTAssertEqual(AppTab.allCases.last, .recentlyDeleted, "Recently Deleted joined last (ruling 98), the sidebar's foot")
         XCTAssertEqual(RailItem.shortcut(for: .agents), "⌘9")
-        XCTAssertEqual(RailItem.key(for: .skills), KeyEquivalent("4"))
-        XCTAssertEqual(RailItem.shortcut(for: .skills), "⌘4")
+        XCTAssertNil(RailItem.key(for: .skills), "the Skills page went (owner 2026-12-14): ⌘4 stays unused")
+        XCTAssertEqual(RailItem.shortcut(for: .skills), "")
     }
 
     func testTooltipsAndLabelsSayWhatTheCellIsDoing() {
         XCTAssertEqual(RailItem.tooltipTitle(.inbox, busy: false), "Inbox")
-        XCTAssertEqual(RailItem.tooltipTitle(.sleep, busy: true), "Sleep · consolidating")
+        XCTAssertEqual(RailItem.tooltipTitle(.sleep, busy: true), "Sleep · reading")
         XCTAssertEqual(RailItem.accessibilityLabel(.home, count: 6, busy: false), "Home, 6 pending",
                        "ruling 48 (2): the pending count moved to Home")
-        XCTAssertEqual(RailItem.accessibilityLabel(.sleep, count: 0, busy: true), "Sleep, consolidating")
+        XCTAssertEqual(RailItem.accessibilityLabel(.sleep, count: 0, busy: true), "Sleep, reading")
         XCTAssertEqual(RailItem.accessibilityLabel(.graph, count: 0, busy: false), "Graph")
     }
 
@@ -85,6 +87,10 @@ final class NavRailTests: XCTestCase {
         XCTAssertEqual(ShellChrome(settingsOpen: true).itemOpacity, 0)
         XCTAssertTrue(ShellChrome(settingsOpen: true).itemsDisabled)
         XCTAssertFalse(ShellChrome(settingsOpen: true).itemsHidden)
+        // G275 — locked, the titlebar keeps its height and shows none of its items.
+        XCTAssertEqual(ShellChrome(locked: true).itemOpacity, 0)
+        XCTAssertTrue(ShellChrome(locked: true).itemsDisabled)
+        XCTAssertTrue(ShellChrome(locked: true).itemsHidden)
     }
 
     func testTheRailIsGraphiteAndNeutral() throws {
@@ -98,9 +104,10 @@ final class NavRailTests: XCTestCase {
         XCTAssertNil(text.range(of: #"iconHover\([^)]*selected:"#, options: .regularExpression),
                      "DR-64: no bounce on selection — a keyboard switch never animates")
         XCTAssertFalse(text.contains("Text(\"Cicada\")"), "DR-22: no wordmark")
-        // ROR snappy (2026-11-06, DESIGN_RULES §9): a click fades the page by `pageFade`; the key (⌘ held) is `Instant`.
-        XCTAssertEqual(text.components(separatedBy: "withAnimation").count - 1, 1, "one animated path: the click's page fade")
-        XCTAssertTrue(text.contains("withAnimation(CicadaMotion.pageFade(reduceMotion: reduceMotion))"), "the fade is a CicadaMotion token")
+        // ROR snappy (2026-11-06), then DR-84 (2026-12-05): a click settles the page in by `pageIn`; the key (⌘ held)
+        // is `Instant`.
+        XCTAssertEqual(text.components(separatedBy: "withAnimation").count - 1, 1, "one animated path: the click's page arrival")
+        XCTAssertTrue(text.contains("withAnimation(CicadaMotion.pageIn(reduceMotion: reduceMotion))"), "the arrival is a CicadaMotion token")
         XCTAssertTrue(text.contains("Instant.run { selectedTab = tab }"), "DR-60: a keyboard page switch never animates")
         XCTAssertTrue(text.contains("router.openSettings()"), "the gear opens the panel through the one door (R-DS22)")
     }
@@ -136,13 +143,13 @@ final class NavRailTests: XCTestCase {
         let sources = try ThemeTokenTests.swiftSources().map { (try? String(contentsOf: $0, encoding: .utf8)) ?? "" }
         XCTAssertFalse(sources.contains { $0.contains("struct RailCornerFillet") }, "no fill reaches out of the rail")
         XCTAssertFalse(sources.contains { $0.contains("enum RailCorner") }, "one shape, no switch")
-        XCTAssertFalse(try source("Theme/CicadaTheme.swift").contains("windowCornerRadius"),
+        XCTAssertFalse(try source("CicadaUI/Theme/CicadaTheme.swift").contains("windowCornerRadius"),
                        "no claimed concentricity with the window's corner")
     }
 
     func testTheSplitViewIsGone() throws {
         XCTAssertFalse(try ThemeTokenTests.swiftSources().contains { $0.lastPathComponent == "SidebarView.swift" })
         XCTAssertFalse(try source("ContentView.swift").contains("NavigationSplitView"))
-        XCTAssertFalse(try source("Theme/LiquidGlass.swift").contains("SidebarChromeBackground"))
+        XCTAssertFalse(try source("CicadaUI/Theme/LiquidGlass.swift").contains("SidebarChromeBackground"))
     }
 }

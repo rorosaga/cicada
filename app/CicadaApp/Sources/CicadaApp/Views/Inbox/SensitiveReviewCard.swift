@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G235 — the one review of what may be sensitive: a row per conversation, never a question per hit. Its title opens the
 /// conversation in the Reader; the row says what kind and which engine read it, never the words. One group, ringed
@@ -20,8 +21,9 @@ struct SensitiveReviewCard: View {
         let rows = rows
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                Text(item.questionText)
+                PageLineText(item.questionText)
                     .font(CicadaTheme.metaMediumFont).foregroundStyle(CicadaTheme.textPrimary)
+                AskedByLine(item: item, wraps: true)
                 Text(Copy.Sensitive.effect)
                     .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -40,7 +42,7 @@ struct SensitiveReviewCard: View {
             .background(CicadaTheme.bgFocus, in: CicadaTheme.shape(CicadaTheme.cornerRadius))
             .ringed(in: CicadaTheme.shape(CicadaTheme.cornerRadius))
             .sheet(isPresented: $showAll) {
-                FullListSheet(title: item.questionText) {
+                FullListSheet(title: PageLine.plain(item.questionText, links: store.linkIndex)) {
                     ForEach(self.rows) { rowView($0) }
                 }
                 .environment(store)

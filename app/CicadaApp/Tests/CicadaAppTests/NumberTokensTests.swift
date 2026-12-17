@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Proposed ruling 55: how a token reads on screen. Synthetic numbers only.
 final class NumberTokensTests: XCTestCase {

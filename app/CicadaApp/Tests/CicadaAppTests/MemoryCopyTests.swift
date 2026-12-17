@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G132 phase 1 — the Devices page's *One memory on your computers*: the wire it reads (`/sync/publish`,
 /// `/sync/replica`) decodes as the backend sends it, the words stay provider-neutral and show no path, variable or seq.

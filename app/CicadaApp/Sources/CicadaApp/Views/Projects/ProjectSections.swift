@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// In motion (§6.3; Projects v3, decision 9): the ongoing threads — heard-from first, then quiet — each with its line
 /// of days; a quiet one whose follow-up waits in the Inbox links to that card (R-PP18). At most `limit` rows (the rest
@@ -97,15 +98,6 @@ extension ProjectStory.LatelyEntry {
         case .label(_, let first): first ? CicadaTheme.spacingSM : CicadaTheme.spacingMD
         case .item: CicadaTheme.spacingXS
         }
-    }
-}
-
-/// Lately's day label (Today · Yesterday · This week · Earlier) — a direct child of the column's lazy stack (R-FA3).
-struct ProjectLatelyLabel: View {
-    let group: RelativeDay.Group
-
-    var body: some View {
-        SectionLabel(RelativeDay.title(group)).padding(.horizontal, CicadaTheme.spacingMD)
     }
 }
 
@@ -375,14 +367,13 @@ struct ProjectPlanSection: View {
                 }
                 NeutralButton(title: Copy.Projects.add, size: .compact,
                               isDisabled: writesBlocked || newName.trimmingCharacters(in: .whitespaces).isEmpty,
-                              help: Copy.Projects.addMilestoneHelp,
                               disabledHelp: writesBlocked ? Copy.Projects.sleepRunningHelp : Copy.Projects.milestoneName) {
                     submitAdd()
                 }
             }
             .padding(.horizontal, CicadaTheme.spacingMD)
         } else if showsAddButton {
-            TextButton(title: Copy.Projects.addMilestone, keyHint: "M", help: Copy.Projects.addMilestoneHelp) {
+            TextButton(title: Copy.Projects.addMilestone) {
                 adding = true
                 DispatchQueue.main.async { addFocused = true }
             }

@@ -8,17 +8,22 @@ import json
 import sqlite3
 import subprocess
 from datetime import date, timedelta
+import re
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from api.tests import _clock
 from api import config, main
 from api.services import (bank_index, bank_registry, demo_guard, inbox_service, markdown_parser, mcp_tools, page_reads,
                           page_use, question_order, runtime_layout, telemetry)
 from api.services.claims import Claim, write_claims
+from api.tests._modes import has_mode
 
-TODAY = date.today()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY
 TOMORROW = TODAY + timedelta(days=1)
 OWNER = "owner-example"
 
@@ -243,7 +248,7 @@ def test_a_locked_file_costs_the_count_not_the_read(bank):
 def test_the_file_holds_ids_and_numbers_only_and_is_private(bank):
     page_reads.count(bank, "alpha-project", "app", today=TODAY - timedelta(days=2))
     path = page_reads.path_for(page_reads.bank_key(bank))
-    assert oct(path.stat().st_mode & 0o777) == "0o600" and oct(path.parent.stat().st_mode & 0o777) == "0o700"
+    assert has_mode(path, 0o600) and has_mode(path.parent, 0o700)
     with sqlite3.connect(str(path)) as conn:
         cols = [r[1] for r in conn.execute("PRAGMA table_info(reads)")]
         rows = conn.execute("SELECT * FROM reads").fetchall()
@@ -323,8 +328,8 @@ def test_recall_detail_and_the_app_open_count_opened_and_recall_counts_shown(ban
     mcp_tools.recall_detail(_ctx(bank), "alpha-project")
     monkeypatch.setattr(mcp_tools, "_relevant_inbox", lambda memory_path, query, **_: [])
     monkeypatch.setattr(mcp_tools, "_match_hub", lambda memory_path, query: (None, []))
-    monkeypatch.setattr(mcp_tools, "_leann_search_entities", lambda memory_path, query, top_k: [])
-    monkeypatch.setattr(mcp_tools, "_leann_search_episodes", lambda memory_path, query, top_k: [])
+    monkeypatch.setattr(mcp_tools, "_vector_search_entities", lambda memory_path, query, top_k: [])
+    monkeypatch.setattr(mcp_tools, "_vector_search_episodes", lambda memory_path, query, top_k: [])
     monkeypatch.setattr(mcp_tools, "_claim_subject_search", lambda memory_path, query, top_k: [])
     mcp_tools.recall(_ctx(bank), "beta notes")
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
@@ -376,7 +381,16 @@ ALLOWED = {
     "api/services/telemetry.py": "the one choke point: counts a read it was told the memory of",
     "api/services/question_order.py": "the order's reader",
     "api/services/ask_service.py": "counts the pages an answer read",
-    "api/routers/banks.py": "wipes a deleted bank's counter",
+    "api/services/bank_trash.py": "wipes a deleted bank's counter",
+    "api/services/hard_delete.py": "ruling 98: wipes the rows of pages a hard delete removed (`forget_pages`); never "
+                                   "reads, counts or serves a count",
+    "api/services/described_landing.py": "orders which held facts Sleep reads first (the pages read most), as the "
+                                         "question order does; a count is never stored, logged or served",
+    "api/services/lazy_articles.py": "the Writer shadow (measurement only): which pages a lazy-article rule would skip "
+                                     "and whether they were read within a week; ids and days in its own store, never "
+                                     "served, changes nothing Sleep writes",
+    "api/services/source_edits.py": "G244: names its held-record file by the bank's id (`page_reads.bank_key`, the id alone), "
+                                    "never reads, counts or serves a count",
 }
 
 
@@ -404,8 +418,8 @@ def test_no_route_tool_door_export_or_sync_module_can_serve_the_counter():
             except SyntaxError:
                 continue
     assert found <= set(ALLOWED), f"a new reader of the counter: {sorted(found - set(ALLOWED))}"
-    banks = (root / "api/routers/banks.py").read_text(encoding="utf-8")
-    assert "page_reads.forget_bank" in banks and "page_reads.table" not in banks
+    trash = (root / "api/services/bank_trash.py").read_text(encoding="utf-8")
+    assert set(re.findall(r"page_reads\.(\w+)", trash)) == {"forget_bank"}   # a trashed bank's counter is only forgotten
 
 
 def test_no_response_carries_a_counted_page_id(bank, monkeypatch):
@@ -506,3 +520,15 @@ def test_the_resolution_row_carries_the_impact_bucket_taken_before_the_resolver_
     fm = dict(markdown_parser.parse(bank / "inbox" / "inbox-001.md").frontmatter)
     assert inbox_service._impact_bucket(settings, fm) in ("high", "mid", "low")
     assert inbox_service._impact_bucket(settings, {"kind": "no-such-kind"}) in ("high", "mid", "low", None)
+
+
+def test_a_hard_delete_wipes_only_the_removed_pages_rows(bank, monkeypatch):
+    """Ruling 98 (2): `forget_pages` drops the named pages' rows and keeps the rest."""
+    for page_id in ("alpha-project", "beta-notes"):
+        assert page_reads.count(bank, page_id, "app", today=TODAY)
+    assert page_reads.forget_pages(bank, ["alpha-project"]) == 1
+    import sqlite3
+
+    db = page_reads.path_for(page_reads.bank_key(bank))
+    with sqlite3.connect(str(db)) as conn:
+        assert {r[0] for r in conn.execute("SELECT page FROM reads")} == {"beta-notes"}

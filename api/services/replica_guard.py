@@ -40,7 +40,9 @@ class ReplicaReadOnly(PermissionError):
         super().__init__(moving or TEXT)
         self.what = what
         if moving:
-            self.code = "home_moving"
+            from api.services import home_move
+
+            self.code = home_move.closed_code()   # home_moving, or home_merging for a home being brought in
 
 
 def _moving() -> str | None:

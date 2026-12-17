@@ -41,8 +41,9 @@ from api.models.schemas import (
     IntakeTitle,
 )
 from api.routers import conversations as conv
-from api.services import (bank_registry, demo_guard, episode_staging, import_choices, intake_jobs, media_ingestor,
+from api.services import (bank_registry, claude_artifacts, demo_guard, episode_staging, import_choices, intake_jobs, media_ingestor,
                           notion_export, saved_exports)
+from api.services import private_store
 
 router = APIRouter()
 
@@ -79,6 +80,11 @@ UNKNOWN_JSON_REASON = "This isn't a chat export Cicada knows. Drop conversations
 BAD_ZIP_REASON = ("This zip is damaged or didn't finish downloading. "
                   "Download the export again, then drop the whole .zip.")
 EMPTY_EXPORT_REASON = "Nothing in this file is a conversation."
+#: G190: ChatGPT's ``file-<id>.dat`` members. Measured on an export's structure (2026-12-06, real values redacted): every
+#: one is a picture (PNG or JPEG) a message points at (``image_asset_pointer``, ``metadata.attachments[].id``), and a
+#: document the person attached is not in the export at all. The chat keeps each one's name and size (`turn_extras`);
+#: the picture stays out of the bank ("Chat attachments show at view time; the bank keeps names only").
+CHATGPT_ASSET = re.compile(r"^file[-_][A-Za-z0-9]{6,}")
 #: Refusals the sniff never hands on to the saved-content parser (R-IA8). Both
 #: pages are full of ``<a href>`` links, which ``media_ingestor``'s Netscape
 #: parser would happily preview as bookmarks — a Search or YouTube activity
@@ -105,12 +111,13 @@ _JSON_PARSERS = {
 }
 #: The labels ``/conversations/upload`` always answered with (its ``source``).
 _SOURCE_LABELS = {
-    "claude": "Claude — Conversations",
-    "claude_memories": "Claude — Memories",
-    "claude_projects": "Claude — Projects",
-    "chatgpt": "ChatGPT — Conversations",
-    "gemini": "Gemini — Activity",
-    "notion": "Notion — Pages",
+    "claude": "Claude: Conversations",
+    "claude_memories": "Claude: Memories",
+    "claude_projects": "Claude: Projects",
+    "chatgpt": "ChatGPT: Conversations",
+    "gemini": "Gemini: Activity",
+    "notion": "Notion: Pages",
+    "claude_artifacts": "Claude: Artifacts",
 }
 
 
@@ -273,7 +280,8 @@ def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedEx
         return _parse_notion(zf, owner_names)
     out = ParsedExport()
     others = 0
-    artifacts: set[str] = set()
+    pictures = 0
+    artifacts: list[zipfile.ZipInfo] = []
     for info in sorted(zf.infolist(), key=lambda i: i.filename):
         if info.is_dir():
             continue
@@ -284,11 +292,13 @@ def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedEx
         if low in SKIPPED_MEMBERS:
             out.ignored.append({"name": base, "reason": SKIPPED_MEMBERS[low]})
             continue
-        if member.parts[0] == "artifacts" and len(member.parts) > 2:
-            # Claude's `frames` zip: `artifacts/<id>/artifact.json` and each
-            # version's page. Named once, never parsed — a version page is not
-            # a chat, and the saved-links parser would read its links.
-            artifacts.add(member.parts[1])
+        if claude_artifacts.is_artifact_member(member.parts):
+            # Claude's `frames` zip: `artifacts/<id>/artifact.json` and each version's files (G190), read as
+            # documents below — never through the chat or saved-links parsers, which would read a page's links.
+            artifacts.append(info)
+            continue
+        if len(member.parts) == 1 and CHATGPT_ASSET.match(base) and not low.endswith((".json", ".html", ".htm")):
+            pictures += 1
             continue
         if low == CHAT_HTML:
             out.ignored.append({"name": base, "reason": CHAT_HTML_SKIP})
@@ -324,10 +334,11 @@ def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedEx
             continue
         out.absorb(part)
     if artifacts:
-        n = len(artifacts)
-        out.ignored.append({"name": "artifacts",
-                            "reason": f"{n} Claude artifact{'' if n == 1 else 's'} — what Claude made in your chats, "
-                                      "not conversations"})
+        out.absorb(_parse_artifacts(zf, artifacts))
+    if pictures:
+        out.ignored.append({"name": "pictures",
+                            "reason": f"{pictures} picture{'' if pictures == 1 else 's'} from your chats: each chat "
+                                      "keeps its name and size, not the picture"})
     if not out.episodes and not out.members and not out.ignored:
         raise HTTPException(400, EMPTY_ZIP_REASON)
     if others == 1:
@@ -335,6 +346,17 @@ def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedEx
     elif others:
         out.warnings.append(f"{others} other files in the zip aren't conversations (images, attachments, settings).")
     return out
+
+
+def _parse_artifacts(zf: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> ParsedExport:
+    """G190: Claude's artifacts as documents (``claude_artifacts``), each one source, Claude's words."""
+    parsed = claude_artifacts.parse(zf, infos)
+    if not parsed.episodes:
+        n = parsed.artifacts
+        return ParsedExport(ignored=[{"name": "artifacts",
+                                      "reason": f"{n} Claude artifact{'' if n == 1 else 's'} with no words to read"}])
+    return ParsedExport(parsed.episodes, "claude_artifacts", {"claude"}, {"claude-export"}, ["artifacts"],
+                        warnings=parsed.warnings, counts={"artifacts": parsed.artifacts - parsed.empty})
 
 
 NOTION_EMPTY_REASON = "This Notion export has no page with words in it."
@@ -376,7 +398,7 @@ def plan(episodes: list[dict], memory_path: Path) -> StagePlan:
     The one thing layered on top is the Gemini ``legacy_hashes`` check (R-IA9):
     an episode the pre-Track-I parser staged is unchanged, and ``import_bytes``
     leaves it out of the write for the same reason."""
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     _, known = episode_staging.scan(episodes_dir)
     out = StagePlan()
     rest: list[dict] = []
@@ -493,9 +515,9 @@ def import_bytes(content: bytes, filename: str, settings: Settings, *, bank: str
             def after(staged, _projects=parsed.claude_projects, _target=target):
                 provider_projects.after_import(_target, _projects, staged)
         return ImportResult(name, active, parsed, 0, 0, len(staging.skip), date_from, date_to,
-                            pending=(pending, target / "episodes"), extras_only=extras_only, after=after)
+                            pending=(pending, private_store.folder(target)), extras_only=extras_only, after=after)
     # `episode_staging.stage` holds its own process-wide lock (G114 ids).
-    staged = conv._stage_export(todo, target / "episodes")
+    staged = conv._stage_export(todo, private_store.folder(target))
     created, updated, skipped = staged.as_tuple()
     if parsed.claude_projects:
         # Ruling 45 addendum: each project the person made in Claude makes or matches its page, after its knowledge

@@ -7,7 +7,6 @@ its answer times out); the whole `additionalContext` is measured as the final
 string; the ledger carries enums only. Synthetic banks only."""
 from __future__ import annotations
 
-import fcntl
 import os
 import time
 
@@ -15,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _continuity_fixtures import CWD, sid, write_session
+from api.services import oslock
 from api import config, main
 from api.services import (
     bank_registry, continuity, continuity_sessions, handshake, hook_recall, recall_text, telemetry,
@@ -118,7 +118,7 @@ def test_a_held_registry_lock_never_costs_the_answer(client, bank, monkeypatch):
                               events={"started_at": "2026-10-01T00:00:00+00:00"}, deadline=None)
     home = continuity_sessions.continuity_home((bank,))
     fd = os.open(home / f"{continuity_sessions.bank_file_id(bank)}.lock", os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    oslock.flock(fd, oslock.LOCK_EX)
     try:
         data = _start(client)
         # Server-side latency: TestClient's per-request loop also waits for the
@@ -152,7 +152,7 @@ def _eventually(check, within=3.0):
     return check()
 
 
-def test_a_slow_registry_answers_timeout_and_its_late_write_still_lands(client, bank, monkeypatch):  # noqa: F811
+def test_a_slow_registry_costs_the_pointer_never_the_primer_and_its_late_write_still_lands(client, bank, monkeypatch):  # noqa: F811
     """The behaviour the bench test above times, on a shortened budget so the default run stays fast (#353 note)."""
     real = continuity_sessions._write
 
@@ -163,32 +163,128 @@ def test_a_slow_registry_answers_timeout_and_its_late_write_still_lands(client, 
     monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.15)
     monkeypatch.setattr(continuity_sessions, "_write", slow)
     data = _start(client)
-    assert data["reason"] == "timeout" and data["additionalContext"] is None
+    assert data["reason"] == "primer" and data["additionalContext"].startswith(recall_text.PRIMER_HEADER)
     assert _eventually(lambda: (_row(bank) or {}).get("started_at")), "the late write lands, monotonically"
 
 
-def test_near_the_deadline_with_a_held_lock_there_is_no_partial_note(client, bank, monkeypatch):  # noqa: F811
+def test_near_the_deadline_with_a_held_lock_the_primer_goes_out_with_no_partial_pointer(client, bank, monkeypatch):  # noqa: F811
     """`test_continuity_route_latency.py` times this at the critic's scale; here, the answer itself: assembly that
-    runs past the deadline while the registry lock is held gives no note at all, never a partial one."""
+    runs past the deadline while the registry lock is held gives the primer alone (G274), never a partial pointer."""
     write_session(bank, 1, A_TURNS)
-    real = continuity.assemble
+    real = continuity.refresh_index
 
     def slow(*a, **k):
         time.sleep(0.25)
         return real(*a, **k)
 
     monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.2)
-    monkeypatch.setattr(continuity, "assemble", slow)
+    monkeypatch.setattr(continuity, "refresh_index", slow)
     continuity_sessions.apply(bank, bank_paths=(bank,), harness="claude-code", session_id=sid(5),
                               events={"started_at": "2026-10-01T00:00:00+00:00"}, deadline=None)
     home = continuity_sessions.continuity_home((bank,))
     fd = os.open(home / f"{continuity_sessions.bank_file_id(bank)}.lock", os.O_RDWR)
-    fcntl.flock(fd, fcntl.LOCK_EX)
+    oslock.flock(fd, oslock.LOCK_EX)
     try:
         data = _start(client, session=sid(90))
     finally:
         os.close(fd)
-    assert data["additionalContext"] is None and data["reason"] == "timeout"
+    from api.services import handshake
+
+    primer, _meta = handshake.load_or_build(bank, variant="claude-code")
+    assert data["reason"] == "primer"
+    assert data["additionalContext"] == f"{recall_text.PRIMER_HEADER}\n\n{primer}"
+
+
+def _late(monkeypatch, module, name, seconds=0.6):
+    real = getattr(module, name)
+
+    def slow(*a, **k):
+        time.sleep(seconds)
+        return real(*a, **k)
+
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 0.4)
+    monkeypatch.setattr(module, name, slow)
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_late_look_at_the_folder_sends_the_pointer_from_the_kept_list(client, bank, monkeypatch,  # noqa: F811
+                                                                         restarted):
+    """G274: 5 of 5 live starts lost the pointer to a walk. The list kept ready answers, and says it may not be the newest.
+    ``restarted``: the recall process after an update, warming up on an index already current on disk."""
+    write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    if restarted:
+        continuity.reset()
+        hook_recall.keep_start_ready(bank, bank)
+    _late(monkeypatch, continuity, "refresh_index")
+    note = _start(client, session=sid(90))["additionalContext"]
+    assert "ep_2026-09-03_001" in note and "Search incomplete" in note and "## Contract" in note
+
+
+def test_a_kept_pointer_never_names_a_conversation_that_is_gone(client, bank, monkeypatch):  # noqa: F811
+    path = write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    (bank / "episodes" / "ep_2026-09-03_001.md").unlink()
+    _late(monkeypatch, continuity, "refresh_index")
+    note = _start(client, session=sid(90))["additionalContext"]
+    assert "ep_2026-09-03_001" not in note and "## Contract" in note, path
+
+
+def _late_row(client, monkeypatch, cwd=CWD):
+    """A start whose look at what is new runs past the budget, and its ledger row."""
+    monkeypatch.setenv("CICADA_TELEMETRY", "on")
+    _late(monkeypatch, continuity, "refresh_index")
+    note = _start(client, session=sid(90), cwd=cwd)["additionalContext"]
+    return note, [e for e in telemetry.read_events() if e.kind == telemetry.HOOK_RECALL_KIND][-1].refs
+
+
+@pytest.mark.parametrize("held, expected", [(True, "kept_none"), (False, "kept_cold")])
+def test_a_late_start_says_whether_the_kept_list_answered(client, bank, monkeypatch, held, expected):  # noqa: F811
+    """G274: 3 of the first 5 live starts after #1430 were late and the ledger could not say why. A list that holds no
+    session for this folder (a new worktree: no pointer is the right note) is told apart from a process that holds no
+    list yet, and both from a start that never got as far as asking (``deadline``)."""
+    write_session(bank, 1, A_TURNS, cwd="/home/example/elsewhere")
+    if held:
+        hook_recall.keep_start_ready(bank, bank)
+    note, refs = _late_row(client, monkeypatch)
+    assert refs["reason"] == "primer" and refs["continuity"] == expected
+    assert "ep_2026-09-03_001" not in note and "## Contract" in note
+
+
+def test_a_late_start_keeps_its_registry_write_in_the_ledger(client, bank, monkeypatch):  # noqa: F811
+    """36 of 37 late live starts said ``registry: none``: the note sent late dropped what the registry write returned,
+    so a start held up there could not be told from one held up later."""
+    write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    _note, refs = _late_row(client, monkeypatch)
+    assert refs["continuity"] == "kept" and refs["registry"] == "ok"
+
+
+def test_a_start_held_up_before_the_list_is_asked_stays_deadline(client, bank, monkeypatch):  # noqa: F811
+    write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    _late(monkeypatch, continuity_sessions, "apply")
+    monkeypatch.setenv("CICADA_TELEMETRY", "on")
+    _start(client, session=sid(90))
+    refs = [e for e in telemetry.read_events() if e.kind == telemetry.HOOK_RECALL_KIND][-1].refs
+    assert refs["reason"] == "primer" and refs["continuity"] == "deadline" and refs["registry"] == "none"
+
+
+@pytest.mark.parametrize("name", ["reading_line_for", "refresh_line_for"])
+def test_a_late_count_never_costs_the_pointer(client, bank, monkeypatch, name):  # noqa: F811
+    write_session(bank, 1, A_TURNS)
+    hook_recall.keep_start_ready(bank, bank)
+    _late(monkeypatch, hook_recall, name)
+    note = _start(client, session=sid(90))["additionalContext"]
+    assert "ep_2026-09-03_001" in note and "Search incomplete" not in note
+
+
+def test_a_session_captured_since_the_list_was_kept_is_the_one_named(client, bank):  # noqa: F811
+    write_session(bank, 1, A_TURNS, start=0)
+    hook_recall.keep_start_ready(bank, bank)
+    write_session(bank, 2, A_TURNS, start=600)
+    note = _start(client, session=sid(90))["additionalContext"]
+    assert "ep_2026-09-03_002" in note and "ep_2026-09-03_001" not in note and "Search incomplete" not in note
 
 
 def test_the_capture_bank_is_resolved_once_per_request(client, bank, monkeypatch):  # noqa: F811
@@ -243,6 +339,45 @@ def test_the_whole_note_is_measured_and_degrades_in_order(room, reading, expecte
                                                      max_tokens=handshake.MAX_TOKENS)
     assert len(text) // 4 <= handshake.MAX_TOKENS
     assert rendering == expected and kept == reading_kept
+
+
+def _crowded(rows: int) -> dict:
+    """A state whose primer fills the rail whatever gives way first."""
+    long = "a long title that takes its share of the room "
+    return {"bank": "b", "owner": "ana", "owner_one_liner": long * 3, "projects_started": rows,
+            "preferences": [{"id": f"skill-{i}", "name": f"Skill {i}", "one_liner": long * 2} for i in range(5)],
+            "projects": [{"id": f"project-{i}", "name": f"Project {i} {long}", "one_liner": long, "backlog_open": 3,
+                          "next": {"name": long, "date": "2027-01-01"},
+                          "repos": [{"name": long, "path": "/x/y", "branch": "dev", "dirty": False}]}
+                         for i in range(rows)]}
+
+
+@pytest.mark.parametrize("variant", ["claude-code", "codex", "antigravity", "generic"])
+@pytest.mark.parametrize("rows", range(1, 12))
+def test_the_primer_leaves_room_for_the_header_and_the_pointer_it_goes_out_with(rows, variant):
+    """G274: about 190 of 470 notes on one machine held one line saying the primer did not fit."""
+    for reserve, pointer in ((hook_recall.HEADER_RESERVE, None),
+                             (hook_recall.CONTINUITY_RESERVE,
+                              lambda room: ("B" * continuity.POINTER_CHARS, "pointer")
+                              if room >= continuity.POINTER_CHARS else ("", "none"))):
+        primer = handshake.build(_crowded(rows), variant=variant, bank="b", tz="Europe/Madrid", reading=True,
+                                 max_tokens=handshake.MAX_TOKENS - reserve)
+        text, rendering, _kept = recall_text.compose_note(HEADER, primer, block_for=pointer,
+                                                          max_tokens=handshake.MAX_TOKENS)
+        assert recall_text.PRIMER_FALLBACK not in text and "`project-0`" in text
+        assert len(text) // 4 <= handshake.MAX_TOKENS and (pointer is None or rendering == "pointer")
+
+
+@pytest.mark.parametrize("rows", range(1, 12))
+def test_a_start_on_a_crowded_bank_gets_the_primer(client, bank, monkeypatch, rows):  # noqa: F811
+    from api.services import state_dictionary
+
+    monkeypatch.setattr(state_dictionary, "read_state", lambda *a, **k: _crowded(rows))
+    write_session(bank, 1, A_TURNS)
+    for source in ("startup", "resume"):
+        data = _start(client, source=source)
+        assert recall_text.PRIMER_FALLBACK not in data["additionalContext"], source
+        assert "`project-0`" in data["additionalContext"]
 
 
 def test_an_oversized_primer_falls_back_to_a_pointer_note():

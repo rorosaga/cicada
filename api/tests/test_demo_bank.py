@@ -3,6 +3,7 @@ fresh viewer's first click touches. No LLM, no network: pure file + git I/O.
 """
 from __future__ import annotations
 
+import pytest
 import re
 
 from _demo_scenario import T, build, d, day_one, demo
@@ -26,6 +27,7 @@ def _client(tmp_path, monkeypatch):
     return TestClient(main.app), root
 
 
+@pytest.mark.slow
 def test_populate_writes_the_expected_counts(tmp_path):
     bank_dir = demo(tmp_path, index=False, showcase=True, today=None)   # `populate` with every step, on the real day
     assert len(list((bank_dir / "entities").glob("*.md"))) >= 60
@@ -78,6 +80,7 @@ def test_expiry_closed_the_two_past_dues_in_its_own_commit(tmp_path):
     assert f"Expiry {T.isoformat()}" in log and "Cicada-Author: cicada" in log
 
 
+@pytest.mark.slow
 def test_a_pinned_today_is_deterministic(tmp_path):
     a, b = build(tmp_path / "a", index=False), build(tmp_path / "b", index=False)   # two generations, never a copy
     for sub in ("entities", "episodes"):
@@ -105,6 +108,7 @@ def test_populate_writes_real_git_history_with_trailers(tmp_path):
     assert log.count("---END---") >= 2  # more than one commit
 
 
+@pytest.mark.slow
 def test_endpoint_creates_and_activates(tmp_path, monkeypatch):
     client, root = _client(tmp_path, monkeypatch)
     resp = client.post("/banks/demo")
@@ -120,6 +124,7 @@ def test_endpoint_creates_and_activates(tmp_path, monkeypatch):
     assert client.get("/sources/overview").status_code == 200
 
 
+@pytest.mark.slow
 def test_endpoint_reopens_the_demo_it_made(tmp_path, monkeypatch):
     """Round 4 (T-Demo): a second *Try the demo* (or Settings → General's *Explore the demo*) opens the demo that is
     there — never a 409, never a re-populate over its edits. `test_demo_mode_routes.py` holds the name rule."""
@@ -188,3 +193,106 @@ def test_every_roster_page_reads_as_its_own_fictional_thing(tmp_path):
     assert len(set(lines)) == len(lines)
     for line in lines:
         assert "synthetic" not in line.lower() and "cicada" not in line.lower(), line
+
+
+@pytest.mark.slow
+def test_the_demos_runs_show_source_conversation_and_pages(tmp_path):
+    """G125: an opened run on the Sleep page lists each conversation with the pages it fed, so the demo's pages record
+    the conversations that fed them (`source_episodes`, the way a real page does) — consistent with the run that made
+    or changed them — and its history holds all four kinds of change: made, updated, archived, removed."""
+    import asyncio
+    import subprocess
+
+    from api.services import sleep_consolidated
+
+    bank = demo(tmp_path, index=False, showcase=True, retired=True, today=None)
+    log = subprocess.run(["git", "-C", str(bank), "log", "--reverse", "--format=%H\x1f%s"], check=True,
+                         capture_output=True, text=True).stdout.splitlines()
+    runs = [line.split("\x1f") for line in log
+            if line.split("\x1f")[1].startswith("Sleep cycle") and not line.endswith("(decay)")]
+    kinds: dict[str, int] = {"created": 0, "updated": 0, "archived": 0, "removed": 0}
+    attributed = 0
+    for sha, _subject in runs:
+        items = asyncio.run(sleep_consolidated.build(bank, [sha]))
+        run_ids = {c.id for c in items.conversations}
+        for page in [*items.created, *items.updated, *items.archived, *items.removed]:
+            kinds[page.change] += 1
+            assert set(page.episodes) <= run_ids, (page.id, "a page names only conversations this run read")
+        for c in items.conversations:
+            for pid in c.pages:   # every conversation's page resolves to a listed page that names it back
+                row = next(p for p in [*items.created, *items.updated, *items.archived, *items.removed] if p.id == pid)
+                assert c.id in row.episodes
+        attributed += sum(1 for c in items.conversations if c.pages)
+    assert all(kinds.values()), kinds
+    assert attributed >= 20, "most of the demo's conversations feed a page"
+    # The scenario's own run (a rover-arm night): its pages name the conversations the claims were read from.
+    scenario = next(sha for sha, _s in runs if "entities/rover-arm-project.md" in subprocess.run(
+        ["git", "-C", str(bank), "show", "--name-only", "--format=", sha], check=True, capture_output=True,
+        text=True).stdout and "entities/hana-example.md" in subprocess.run(
+        ["git", "-C", str(bank), "show", "--name-only", "--format=", sha], check=True, capture_output=True,
+        text=True).stdout)
+    items = asyncio.run(sleep_consolidated.build(bank, [scenario]))
+    by_id = {p.id: p for p in [*items.created, *items.updated]}
+    assert by_id["hana-example"].episodes, "a made page names the conversation that fed it"
+    assert by_id["bob-example"].change == "updated" and by_id["bob-example"].episodes
+
+
+def test_the_demos_last_run_shows_a_fed_page_a_faded_page_and_a_bookkeeping_only_page(tmp_path):
+    """Owner 2026-11-24 ("what influenced this change?"): the scratch app can look at all three kinds of page in one
+    run — a page the run's conversation fed (its change names that conversation beside its new fact), a page whose only
+    change is silence (a quiet entry, never "updated") and a page whose only change is a date stamp (in no list) — and the
+    two pages the run archived and removed say which step did it."""
+    import asyncio
+    import subprocess
+
+    from api.services import sleep_consolidated, sleep_page_change
+
+    bank = demo(tmp_path, index=False, showcase=True, retired=True, today=None)
+    log = subprocess.run(["git", "-C", str(bank), "log", "--format=%H\x1f%s"], check=True, capture_output=True,
+                         text=True).stdout.splitlines()
+    sha = next(line.split("\x1f")[0] for line in log if line.split("\x1f")[1].startswith("Sleep cycle")
+               and not line.endswith("(decay)"))
+    out = asyncio.run(sleep_consolidated.build(bank, [sha]))
+    updated = {p.id: p for p in out.updated}
+    assert list(updated) == ["open-source"], "the run's one conversation fed one page"
+    fed = updated["open-source"]
+    assert len(fed.episodes) == 1 and fed.steps == ["reading"]
+    assert [p.id for p in out.faded] == ["minimalism"] and out.faded[0].steps == ["decay"]
+    assert "note-taking" not in {p.id for rows in (out.created, out.updated, out.archived, out.removed, out.faded)
+                                 for p in rows}, "a date stamp is no change"
+    assert out.counts["bookkeeping"] == 1
+    assert [(p.id, p.steps) for p in out.archived] == [("morning-routine", ["decay"])]
+    assert [(p.id, p.steps) for p in out.removed] == [("knowledge-management", ["join"])]
+    change = asyncio.run(sleep_page_change.build(bank, [sha], [], [], "open-source"))
+    assert change.change == "updated" and [c.id for c in change.conversations] == fed.episodes
+    [fact] = change.facts.added
+    assert fact.conversation == fed.episodes[0] and fact.in_run is True
+    assert [b.op for b in change.prose.blocks if b.op != "context"] == ["edited"]
+    quiet = asyncio.run(sleep_page_change.build(bank, [sha], [], [], "note-taking"))
+    assert quiet.change == "bookkeeping" and quiet.empty is True
+
+
+def test_demo_saves_get_their_own_synthetic_tiles_outside_the_bank(tmp_path, monkeypatch):
+    """G260 (graph_peek 2026-12-05): a demo save with no picture of its own gets a tile drawn in code, kept in the
+    previews cache the way a list's tile is, so the grids show pictures and a save's Look-alikes have something to
+    find. Each tile is its own (three alike would read as a site's placeholder); nothing in the bank moves."""
+    import hashlib
+    import subprocess
+
+    from api.services import demo_bank, media_preview
+
+    bank_dir = demo(tmp_path, index=False, showcase=True, today=None)
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    head = subprocess.run(["git", "-C", str(bank_dir), "status", "--porcelain"], capture_output=True, text=True).stdout
+    demo_bank._write_save_tiles(bank_dir)
+    saves = sorted(p.stem for p in (bank_dir / "entities").glob("media-*.md"))
+    tiled = {e: media_preview.posted_file(bank_dir.name, e) for e in saves}
+    tiled = {e: f for e, f in tiled.items() if f is not None}
+    assert len(tiled) >= 3
+    digests = {hashlib.sha256(f.read_bytes()).hexdigest() for f in tiled.values()}
+    assert len(digests) == len(tiled), "every tile is its own picture"
+    for eid in tiled:
+        fm = markdown_parser.parse(bank_dir / "entities" / f"{eid}.md").frontmatter
+        assert media_preview.served_path(bank_dir, eid, fm), eid
+    assert subprocess.run(["git", "-C", str(bank_dir), "status", "--porcelain"], capture_output=True,
+                          text=True).stdout == head, "nothing written in the bank"

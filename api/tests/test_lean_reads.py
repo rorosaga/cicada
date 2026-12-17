@@ -152,7 +152,7 @@ def _episode(memory, eid, fm, body="user: hello\nassistant: hi there\n"):
     ({"harness": "codex", "session_id": "ses-b2", "source": "codex"}, "a Codex session (id ses-b2, resumable)"),
     ({"harness": "cursor", "session_id": "ses-c3", "source": "cursor"}, "a Cursor session (id ses-c3)"),
     ({"harness": "claude-code", "session_id": "ses-d4", "source": "mcp"},
-     "an agent's saved note from a Claude Code session (id ses-d4)"),
+     "Claude Code's saved note (id ses-d4)"),
     ({"harness": "claude-web", "session_id": "rc_x", "relay": {"app": "claude", "channel": "remote"}},
      "Claude, relayed through the remote connector"),
     ({"origin": "imessage", "service": "iMessage", "correspondent": {"name": "Agent-example", "kind": "agent"}},
@@ -177,11 +177,11 @@ def test_asks_speaker_label_names_the_agent_and_keeps_the_old_words_when_the_rec
         role, marker = "assistant", None
 
     assert ask_sources._who(Turn, {"harness": "claude-code", "session_id": "s", "source": "claude-code"}, "Owner") \
-        == "a Claude Code session — the assistant, not the person"
+        == "a Claude Code session, the assistant, not the person"
     texted = {"correspondent": {"name": "Agent-example", "kind": "agent"}, "service": "iMessage"}
     assert ask_sources._who(Turn, texted, None).startswith("Agent-example (an AI agent), over Messages")
     # An imported or benchmark conversation names nobody: the prompt's words are byte for byte what they were.
-    assert ask_sources._who(Turn, {"source": "import"}, None) == "the assistant (an AI agent, not the person)"
+    assert ask_sources._who(Turn, {"source": "import"}, None) == "the assistant (an unknown agent, not the person)"
 
 
 def test_asks_reply_names_who_spoke_in_listed_and_cited_conversations(tmp_path):
@@ -267,7 +267,8 @@ def test_the_remote_door_reads_an_episode_only_with_the_sources_scope_and_at_its
         assert "With: a Claude Code session (id ses-form, resumable)." in text
         assert "please fill the application form" in text
         assert "Left the submit button to you." not in text       # R-R28: 1,000 characters remotely
-        assert "cicada_continue" not in text                       # a stdio-only tool is never named remotely
+        # G110 slice 4: `cicada_continue` shares the `sources` scope, so the remote read names its paging call.
+        assert 'cicada_continue(session="ep_2026-10-21_004")' in text
     finally:
         config.get_settings.cache_clear()
 
@@ -289,7 +290,7 @@ def test_recall_excerpts_name_the_actor_and_how_to_read_the_conversation(bank, m
     _entity(bank, "alpha-project", type="project", body="## Summary\nAlpha project zephyr.\n")
     _episode(bank, "ep_2026-10-21_004", {"harness": "claude-code", "session_id": "ses-form", "source": "claude-code"})
     hit = {"text": "user: zephyr form\nassistant: done", "metadata": {"episode_id": "ep_2026-10-21_004"}}
-    monkeypatch.setattr(mcp_tools, "_leann_search_episodes", lambda *a, **k: [hit, hit, hit])
+    monkeypatch.setattr(mcp_tools, "_vector_search_episodes", lambda *a, **k: [hit, hit, hit])
     monkeypatch.setattr(mcp_tools, "_lexical_search_episodes", lambda *a, **k: [])
     search_index.ensure_fresh(bank, wait=True)
     reply = mcp.handle_recall("zephyr")
@@ -312,7 +313,7 @@ def test_collapse_compares_anchors_as_whole_tokens_never_inside_a_longer_one():
 
 @pytest.mark.parametrize("fm", [
     {"source": "watch-history", "source_id": "watch-history:2026-10-01"},
-    {"origin": "youtube-playlist", "title": "A saved video"},
+    {"origin": "youtube-playlist", "title": "A saved video", "processed": True, "processed_by": "index"},
 ])
 def test_an_index_only_episode_reads_as_a_one_line_pointer_never_its_text(tmp_path, fm):
     memory = _bank(tmp_path)
@@ -320,7 +321,10 @@ def test_an_index_only_episode_reads_as_a_one_line_pointer_never_its_text(tmp_pa
     stdio = mcp_tools.ToolContext(memory_path=lambda: memory, session_id="s", harness="claude-code")
     text = str(mcp_tools.sources(stdio, "ep_2026-10-01_007"))
     assert "SECRET-WORDS-OF-THE-ITEM" not in text and "A saved video" not in text
-    assert len(text.splitlines()) == 1 and "indexed for lookup, not read by an agent by id" in text
+    # Ruling 80: a day of watch history is kept and never read, and says why; a post of a saved list is a save, and says
+    # that Sleep has not read it yet and when it will.
+    assert len(text.splitlines()) == 1
+    assert ("kept, never read: the person did not save it" in text) if "source" in fm else ("not read yet" in text)
     assert "cicada_ask" in text
 
 
@@ -358,3 +362,24 @@ def test_a_page_the_query_names_exactly_survives_the_floor_and_the_cap(tmp_path)
         shown = [h["entity_id"] for h in mcp_tools._above_floor(merged, semantic, keyword, claims, named=named)]
         assert "zeta-tool" in shown and len(shown) == mcp_tools.RECALL_PAGES_SHOWN, query
     assert mcp_tools._named_hits(memory / "entities", "zetas", merged) == set()   # never inside a longer word
+
+
+def test_saved_link_shows_its_address_without_the_tracking_a_share_added():
+    # ROR-100: a click id alone is ~40 tokens a line; the page's own query (a video id) stays.
+    from api.services import saved_lookup
+
+    assert saved_lookup.shown_url("https://example.com/p/a-post?fbclid=AbC123&utm_source=x&ref=zz") == "https://example.com/p/a-post"
+    assert saved_lookup.shown_url("https://example.com/watch?v=abc123&si=track") == "https://example.com/watch?v=abc123"
+    assert saved_lookup.shown_url("https://example.com/plain") == "https://example.com/plain"
+
+
+def test_an_excerpt_conversation_gives_its_label_once():
+    from pathlib import Path
+
+    from api.services import mcp_tools
+
+    shown: set[str] = set()
+    first = mcp_tools._excerpt_head(Path("/nonexistent"), "ep_2026-01-01_001", "a Claude Code session", shown)
+    again = mcp_tools._excerpt_head(Path("/nonexistent"), "ep_2026-01-01_001", "a Claude Code session", shown)
+    assert first.startswith("- [ep_2026-01-01_001]") and first.endswith("with a Claude Code session:")
+    assert again == "- [ep_2026-01-01_001]"

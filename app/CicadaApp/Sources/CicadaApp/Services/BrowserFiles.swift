@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The four files this Mac's browsers keep under `~/Library` that Cicada
 /// imports from. **The app reads them, the backend parses the bytes (R1)**:
@@ -170,7 +171,7 @@ enum BrowserFileError: Error, Equatable, LocalizedError {
         case .missing(let file, _):
             switch file {
             case .safariTabsDb, .safariTabsWal:
-                return "Safari hasn't synced any iCloud tabs on this Mac yet — turn on Safari in iCloud settings on both devices and wait for a sync."
+                return "Safari hasn't synced any iCloud tabs on this Mac yet. Turn on Safari in iCloud settings on both devices and wait for a sync."
             case .safariBookmarks:
                 return "Safari has no Bookmarks.plist on this Mac."
             case .chromeBookmarks:

@@ -24,7 +24,7 @@ then every write answers ``unavailable`` and nothing is created. The derived
 index's lock (``continuity.py``) uses the same guard.
 
 **Bounded.** ``apply`` is one read-modify-write under a non-blocking
-``fcntl.flock`` tried until the caller's deadline (``busy`` past it,
+``oslock.flock`` tried until the caller's deadline (``busy`` past it,
 ``skipped`` when no time was left at all); the file is capped at
 ``MAX_BYTES`` and ``MAX_ROWS``; rows expire after ``EXPIRES_AFTER_DAYS``,
 applied in memory on every read. Errors are an enum; the exception's class is
@@ -33,7 +33,6 @@ logged, never its message (it can carry a path). It never raises.
 from __future__ import annotations
 
 import errno
-import fcntl
 import hashlib
 import json
 import os
@@ -46,6 +45,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import osfiles
+from api.services import oslock
 from api.services import episode_ids, workspace_identity, harness_integrations
 
 EXPIRES_AFTER_DAYS = 30
@@ -231,7 +232,7 @@ def open_regular(path: Path, flags: int, mode: int = 0o600) -> int:
     refuse anything but a regular file (G110 fix round 1, review finding 3): a
     planted ``<id>.lock`` or ``<id>.json`` symlink pointing into a bank is never
     read, written or chmodded through, and a FIFO never blocks the open."""
-    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, mode)
+    fd = osfiles.open_nofollow(path, flags, mode)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(errno.EINVAL, "not a regular file")
@@ -265,7 +266,7 @@ def open_lock(path: Path) -> int:
     """A lock file's descriptor: created 0600 if absent, never through a symlink."""
     fd = open_regular(path, os.O_RDWR | os.O_CREAT)
     try:
-        os.fchmod(fd, 0o600)
+        osfiles.make_private(fd)
     except BaseException:
         os.close(fd)
         raise
@@ -278,7 +279,7 @@ def _read(path: Path) -> bytes:
 
 def _write(path: Path, rows: dict[str, dict]) -> None:
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    fd = osfiles.open_nofollow(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump({"schema": 1, "rows": rows}, fh, sort_keys=True)
@@ -297,7 +298,7 @@ def _lock(lock_path: Path, deadline: float | None) -> int | None:
     until = deadline if deadline is not None else time.monotonic() + UNBOUNDED_WAIT_S
     while True:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
             return fd
         except BlockingIOError:
             if time.monotonic() >= until:

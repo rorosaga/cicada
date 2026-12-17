@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Projects v2's PR screenshots, rendered offscreen (an `NSHostingView` in a never-shown window — never the running
 /// app) from the demo scenario's wire (`projects-demo.json`) plus synthetic fading and past rows. Skipped unless

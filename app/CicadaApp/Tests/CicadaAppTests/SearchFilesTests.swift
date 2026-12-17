@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Search & files (owner, 2026-10-14) — *What Cicada can look through*: the section, the plain-words lint, the
 /// `vision`/`part`/byte progress decoding, both consent rows in every state, and where folders now live.
@@ -107,6 +108,7 @@ final class SearchFilesTests: XCTestCase {
         let folderPart = rows.components(separatedBy: "/// G134 — Wispr Flow").first ?? rows
         XCTAssertFalse(folderPart.contains(".buttonStyle(.bordered)"))
         XCTAssertFalse(folderPart.contains(".buttonStyle(.borderedProminent)"))
+        XCTAssertFalse(folderPart.contains(".prominentPillStyle()"))
         // DR-7: a failure is never drawn in danger.
         XCTAssertFalse(folderPart.contains("CicadaTheme.danger"))
     }
@@ -219,7 +221,7 @@ final class SearchFilesTests: XCTestCase {
     func testTheReReadAndThePendingSwitchSayThatSearchKeepsWorking() {
         let running = EmbeddingReindexState(state: "running", model: Self.sharper, done: 1, total: 3)
         let row = SearchUnderstanding.meaning(Self.status(next: Self.sharper, sharperAvailable: true, reindex: running), sleeping: false)
-        XCTAssertEqual(row?.detail, "Re-reading your memory for sharper matches — step 1 of 3. Search keeps working meanwhile.")
+        XCTAssertEqual(row?.detail, "Re-reading your memory for sharper matches, step 1 of 3. Search keeps working meanwhile.")
         let waiting = EmbeddingReindexState(state: "waiting", model: Self.sharper)
         XCTAssertEqual(SearchUnderstanding.meaning(Self.status(next: Self.sharper, sharperAvailable: true, reindex: waiting), sleeping: true)?.detail,
                        Copy.SearchFiles.waitsForSleep)
@@ -307,7 +309,7 @@ final class SearchFilesTests: XCTestCase {
         let row = SearchUnderstanding.images(Self.status(vision: vision))
         XCTAssertEqual(row?.detail, Copy.SearchFiles.imagesWaitsForMeaning)
         XCTAssertFalse(row?.enabled ?? true)
-        XCTAssertEqual(row?.help, Copy.SearchFiles.imagesWaitsHelp)
+        XCTAssertNil(row?.help, "the line above says why; the dimmed button does not say it again")
         XCTAssertEqual(row?.button, Copy.SearchFiles.turnOn, "dimmed at 45 %, label kept (DR-41)")
     }
 

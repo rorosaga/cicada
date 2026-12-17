@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G205 / G61 — an agent request and the grouped Where-to-check review decode, and sit above the questions.
 final class InboxTopCardsTests: XCTestCase {
@@ -52,7 +53,10 @@ final class InboxTopCardsTests: XCTestCase {
         XCTAssertTrue(Copy.WhereToCheck.fromListing(doubt: "homepage_unconfirmed").contains("homepage"))
         XCTAssertFalse(WhereToCheckWords.why(row(.init(lookup: "wikidata"))).contains("mentioned"))
         XCTAssertEqual(WhereToCheckWords.why(row(.init(kind: "save"))), Copy.WhereToCheck.fromSave)
-        XCTAssertEqual(WhereToCheckWords.why(row(.init(kind: "inferred"))), Copy.WhereToCheck.fromAgent)
+        XCTAssertEqual(WhereToCheckWords.why(row(.init(kind: "inferred"))), "An unknown agent found it in a conversation.")
+        var named = row(.init(kind: "inferred"))
+        named.addedBy = "codex"   // ruling 106: the agent by name
+        XCTAssertEqual(WhereToCheckWords.why(named), "Codex found it in a conversation.")
         XCTAssertEqual(WhereToCheckWords.why(row(.init(kind: "user"))), Copy.WhereToCheck.fromYou)
     }
 
@@ -68,24 +72,6 @@ final class InboxTopCardsTests: XCTestCase {
     func testLinkKindsWearAGlyphAndAnUnknownOneTheGlobe() {
         XCTAssertEqual(LinkKindGlyph.symbol("github"), "chevron.left.forwardslash.chevron.right")
         XCTAssertEqual(LinkKindGlyph.symbol("something-new"), "globe")
-    }
-}
-
-/// G61 — the entity card's chip row shows taken links only; a waiting proposal and a note do not make a chip.
-final class WhereToCheckChipsTests: XCTestCase {
-    func testOnlyLinksThatAreNotWaitingBecomeChips() throws {
-        let json = """
-        {"entityId": "bob-example", "sources": [
-          {"ref": "https://github.com/bob-example", "kind": "url", "addedBy": "user", "addedAt": "2026-10-22",
-           "linkKind": "github", "label": "github.com/bob-example", "proposed": false},
-          {"ref": "https://x.com/bob-example", "kind": "url", "addedBy": "cicada", "addedAt": "2026-10-22",
-           "linkKind": "x", "proposed": true},
-          {"ref": "Ask bob-example", "kind": "note", "addedBy": "user", "addedAt": "2026-10-22"}]}
-        """
-        let list = try JSONDecoder().decode(EntitySourceList.self, from: Data(json.utf8))
-        let chips = WhereToCheckChips.chips(list.sources)
-        XCTAssertEqual(chips.map(\.ref), ["https://github.com/bob-example"])
-        XCTAssertNil(chips.first?.iconSite, "a person's page never carries a site icon (G159)")
     }
 }
 
@@ -111,7 +97,7 @@ final class ReviewOf428Tests: XCTestCase {
         XCTAssertEqual(AgentRequestNotifier.route(optedIn: true, permission: .allowed), .post)
         XCTAssertEqual(AgentRequestNotifier.route(optedIn: true, permission: .notAsked), .hold)
         XCTAssertEqual(AgentRequestNotifier.route(optedIn: false, permission: .refused), .drop)
-        let defaults = UserDefaults(suiteName: "ReviewOf428Tests-\(UUID().uuidString)")!
+        let defaults = TestDefaults.suite("ReviewOf428Tests-\(UUID().uuidString)")!
         let notifier = AgentRequestNotifier(defaults: defaults)
         XCTAssertTrue(notifier.asksInWords, "the in-words line shows until the person opts in")
     }

@@ -52,8 +52,8 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
-from api.services import episode_staging
-from api.services.connectors import base
+from api.services import episode_staging, private_store
+from api.services.connectors import base, scope
 
 TIER = 2
 #: How often the scheduled sync runs (the backend's scheduler, ``api/main.py``).
@@ -170,7 +170,9 @@ def _retry_after(headers: dict) -> float:
 
 def _answer(adapter: ModuleType, resp: Response) -> Any:
     # A 403 that carries the rate-limit signals is a limit, not a refused account (GitHub answers its limit with one).
-    if resp.status in (401, 403) and not base.rate_limited(resp.status, resp.headers):
+    # An adapter whose service answers its quota with a plain 403 and a reason in the body (Google) says so itself.
+    quota = resp.status == 403 and bool(getattr(adapter, "is_rate_limit_body", lambda _b: False)(resp.body))
+    if resp.status in (401, 403) and not quota and not base.rate_limited(resp.status, resp.headers):
         raise Refused(adapter.REFUSED_WORDS, kind="sign-in")
     if resp.status in (403, 429):
         # An adapter whose next sync starts over (GitHub reads its lists whole) says so in its own words.
@@ -178,8 +180,10 @@ def _answer(adapter: ModuleType, resp: Response) -> Any:
                       or f"{adapter.LABEL} asked Cicada to slow down; the next sync carries on from here.", kind="rate")
     if resp.status >= 400:
         # Not a Refused: a page the service will not give is skipped, not the whole sync (`notion.walk`).
-        raise base.ConnectorError(f"{adapter.LABEL} had a problem answering (HTTP {resp.status}). Nothing is lost; the "
-                                  "next sync tries again.", kind="server" if resp.status >= 500 else "other")
+        failure = base.ConnectorError(f"{adapter.LABEL} had a problem answering (HTTP {resp.status}). Nothing is lost; "
+                                      "the next sync tries again.", kind="server" if resp.status >= 500 else "other")
+        failure.status = resp.status        # an adapter may act on a 404 (an expired history, a thread that is gone)
+        raise failure
     return resp.body
 
 
@@ -294,6 +298,7 @@ def forget(adapter: ModuleType) -> None:
     from api.services.auth import cicada_home
 
     base.forget(adapter.SECRET_NAMES)
+    scope.clear(adapter.CHANNEL_ID)     # the choice belongs to the sign-in, so it goes with it
     for path in (cicada_home() / "connectors").glob(f"{adapter.CHANNEL_ID}-*.json"):
         try:
             path.unlink()
@@ -335,7 +340,7 @@ def _keep_others_words(index: dict, batch: Batch) -> None:
 
 
 def _stage(adapter: ModuleType, memory_path: Path, batch: Batch, bank: str | None) -> dict:
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     episodes_dir.mkdir(parents=True, exist_ok=True)
     for draft in batch.drafts:
         draft.extra = {**(draft.extra or {}), "connector": adapter.CHANNEL_ID}
@@ -366,6 +371,10 @@ async def run(adapter: ModuleType, memory_path: Path, *, http_fn: Transport | No
         return _empty("skipped", "not connected")
     if demo_guard.is_demo(memory_path):
         return _empty("skipped", "the demo memory is open")
+    if scope.is_pending(channel):
+        # Just connected and not yet chosen: nothing is read until the person picks (`scope.py`).
+        sync_state.record_skip(memory_path, channel, scope.CHOOSE_WORDS)
+        return _empty("skipped", "waiting for you to choose what to read")
     if scheduled:
         if http_fn is None and not base.network_allowed(allow_fetch):
             sync_state.record_skip(memory_path, channel, GATE_CLOSED)
@@ -455,6 +464,9 @@ def adapters() -> list[ModuleType]:
 async def scheduled_sync(memory_path: Path | None = None) -> list[dict]:
     """The backend scheduler's job (every ``SCHEDULE_HOURS``): every connected tier-2 connector, one at a time, on the
     active bank. Gated, yields to Sleep, never raises."""
+    from api.services import bank_registry
+
+    bank_registry.unpin()   # G183(d): the bank active when this FIRES, not the context that registered the job
     if memory_path is None:
         from api.config import get_settings
 

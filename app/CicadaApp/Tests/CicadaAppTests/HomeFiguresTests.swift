@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I part b T9 (design §6.3, R-IB9) — every number on Home, as a pure
 /// function of what the Store already holds. Placeholders only.

@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The Sleep page's schedule words (G139, R-O10), pure so they are tested.
 /// "Next run" is the server's `nextSleepAt` — computed per request by
@@ -18,7 +19,7 @@ enum SleepScheduleText {
 
     static func detail(mode: String, nextSleepAt: String?, now: Date = Date(),
                        calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
-        if mode == "manual" { return "Only when you press Consolidate now." }
+        if mode == "manual" { return "Only when you press Read now." }
         if let next = StatusSnapshot.parseDate(nextSleepAt, naiveTimeZone: calendar.timeZone) {
             return "Next run: \(relative(next, now: now, calendar: calendar, locale: locale))"
         }

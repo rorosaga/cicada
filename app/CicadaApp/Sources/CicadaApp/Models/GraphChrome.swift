@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The Graph page's chrome, pure (Direction D, DS-3a; DESIGN_RULES §10 Graph). The views in
 /// `Views/Graph/` render these and decide nothing, so every rule is a row in `GraphChromeTests`.
@@ -24,9 +25,6 @@ enum GraphChrome {
     static func legendLabel(_ filter: GraphFilter) -> String {
         isFiltered(filter) ? Copy.Graph.legendFiltered : Copy.Graph.legend
     }
-
-    /// Up to three context hues on the Legend button — the hues the edges wear (DR-8).
-    static func legendDotContexts(_ roster: [String]) -> [String] { Array(roster.prefix(3)) }
 
     struct TypeRow: Equatable, Identifiable {
         let type: EntityType
@@ -116,7 +114,7 @@ extension EntityStatus {
 enum GraphChromeLayout {
     /// The approved mock's breakpoint for the whose-beliefs tabs.
     static let tabsInGroupMinWidth: CGFloat = 640
-    /// The widest group ("Legend · filtered" with three hues, a spacer, − + fit and pan, ≈ 308, measured) plus its 16-unit
+    /// The widest group ("Legend · filtered", a spacer, − + fit and pan, ≈ 308, measured) plus its 16-unit
     /// inset on each side; narrower than this, the group would clip. `testTheWidestGroupFitsItsFloor` renders it.
     static let groupMinWidth: CGFloat = 340
 
@@ -134,29 +132,37 @@ enum GraphChromeLayout {
 
 /// DR-28 / R-DG7 / R-DG8 — what Esc, a click on empty canvas and the column's × close.
 enum GraphDismiss {
-    enum Action: Equatable { case closeFind, closeLegend, closePanels, closeReader, closeEntity, closeEntityAndReader, none }
+    enum Action: Equatable {
+        case closeFind, closeLegend, closePanels, closeReader, closeEntity, closeEntityAndReader, closeBubble, none
+    }
 
     struct State: Equatable {
         var findOpen = false
         var legendOpen = false
         var readerOpen = false
         var entityOpen = false
+        /// Owner 2026-11-25: a list's bubble open on the canvas, beneath every panel and the column.
+        var bubbleOpen = false
     }
 
-    /// One thing per press, topmost first: find, the Legend, the Reader, the column. A keyboard path.
+    /// One thing per press, topmost first: find, the Legend, the Reader, the column, then an open list bubble (the
+    /// canvas itself, beneath them all). A keyboard path.
     static func escape(_ s: State) -> Action {
         if s.findOpen { return .closeFind }
         if s.legendOpen { return .closeLegend }
         if s.readerOpen { return .closeReader }
         if s.entityOpen { return .closeEntity }
+        if s.bubbleOpen { return .closeBubble }
         return .none
     }
 
     /// R-DG8 — an outside click dismisses a floating panel first, like a popover's; only then does it close
     /// the column, with its Reader (R-DG7). A Reader open with no column was opened elsewhere and stays (R-DI8).
-    static func backgroundClick(_ s: State) -> Action {
+    /// Owner 2026-11-25: outside an open list bubble, the bubble closes last, after the panels and the column.
+    static func backgroundClick(_ s: State, outsideBubble: Bool = false) -> Action {
         if s.findOpen || s.legendOpen { return .closePanels }
         if s.entityOpen { return s.readerOpen ? .closeEntityAndReader : .closeEntity }
+        if outsideBubble && s.bubbleOpen { return .closeBubble }
         return .none
     }
 
@@ -182,19 +188,30 @@ enum GraphColumns {
     static let entityMax: CGFloat = 560
     static let entityMaxBesideReader: CGFloat = 480
 
+    /// Owner 2026-11-30 — a dragged card may widen until the canvas keeps this much (units).
+    static let canvasMin: CGFloat = 320
+
     struct Plan: Equatable {
         var canvas: CGFloat
         var entity: CGFloat
+        /// What a drag of the line between the canvas and the card may reach, in points; nil when it cannot move.
+        var entityRange: ClosedRange<CGFloat>? = nil
     }
 
-    static func plan(pageWidth: CGFloat, scale: CGFloat, entityOpen: Bool, readerOpen: Bool) -> Plan {
+    /// `entityWidth` is the person's dragged width in units (`PanelWidths`, "graph.entity"), nil for the mock's.
+    static func plan(pageWidth: CGFloat, scale: CGFloat, entityOpen: Bool, readerOpen: Bool,
+                     entityWidth: CGFloat? = nil) -> Plan {
         let page = max(pageWidth, 0)
         guard entityOpen else { return Plan(canvas: page, entity: 0) }
         let s = max(scale, 0.1)
         let units = page / s
         let ceiling = readerOpen ? entityMaxBesideReader : entityMax
-        let entityUnits = min(min(max(units / 2, entityMin), ceiling), units)
+        let dragCeiling = units - canvasMin
+        let draggable = dragCeiling > entityMin
+        var entityUnits = min(min(max(units / 2, entityMin), ceiling), units)
+        if draggable, let dragged = entityWidth { entityUnits = min(max(dragged, entityMin), dragCeiling) }
         let entity = min((entityUnits * s).rounded(), page)
-        return Plan(canvas: page - entity, entity: entity)
+        let range = draggable ? (entityMin * s).rounded()...(dragCeiling * s).rounded() : nil
+        return Plan(canvas: page - entity, entity: entity, entityRange: range)
     }
 }

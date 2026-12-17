@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 // The evidence chip's decisions, pure and tested (design §4.2, §4.10
 // `EvidenceChipLabelTests`): which chips a claim gets, what each one says,
@@ -156,7 +157,7 @@ enum EvidenceLabel {
     static func speaker(kind: EvidenceKind, agent: String?, speakerName: String? = nil,
                         source: String? = nil, origin: String? = nil) -> String {
         if kind == .page, source == EvidenceSpeaker.pageReadSource {
-            return Copy.Provenance.fromThePageAsRead(by: agent)
+            return Copy.Provenance.fromThePageAsRead(by: agent ?? AgentName.unknown)
         }
         // DR-57 — a feed item or a calendar entry is what arrived, never "You said".
         if kind == .user, let arrived = EvidenceSpeaker.sourceSpeaker(origin) { return arrived }

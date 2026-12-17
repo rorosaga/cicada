@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 from loguru import logger
 
-from api.services import inbox_questions, markdown_parser, predicates, text_fold, web_settle
+from api.services import fading_close, inbox_questions, markdown_parser, predicates, text_fold, web_settle
 from api.services.conflict_resolver import apply_changes
 
 # Options with no claim behind them (the synthetic "both"/"neither" rows) always
@@ -214,18 +214,19 @@ def _refresh_decay_item(
 
 
 def _admit_decay(
-    nudges: list[dict], open_items: dict[str, Path], budget: DecayBudget
+    nudges: list[dict], open_items: dict[str, Path], budget: DecayBudget, held: set[str] = frozenset()
 ) -> set[int]:
     """Which decay nudges may open a NEW item this cycle: the ``id()`` of one
     nudge per entity that has no open item, lowest confidence first, at most
     the budget's remaining allowance. The rest are counted in
-    ``budget.deferred`` by the caller when it reaches them."""
+    ``budget.deferred`` by the caller when it reaches them. A page ``held``
+    (ruling 105 (1), :func:`fading_close.held`) opens none and is not deferred."""
     best: dict[str, dict] = {}
     for n in nudges:
         if n.get("action") != "decay_nudge":
             continue
         entity_id = str(n.get("id", "") or "")
-        if entity_id in open_items:
+        if entity_id in open_items or entity_id in held:
             continue
         cur = best.get(entity_id)
         if cur is None or float(n.get("new_confidence", 0) or 0) < float(cur.get("new_confidence", 0) or 0):
@@ -499,7 +500,9 @@ def _generate_sync(
     open_decay = _open_decay_items(inbox_dir) if any(
         c.get("action") == "decay_nudge" for c in changes
     ) else {}
-    admitted = _admit_decay(changes, open_decay, budget)
+    held = fading_close.held(memory_path, changes) if any(
+        c.get("action") == "decay_nudge" for c in changes) else set()
+    admitted = _admit_decay(changes, open_decay, budget, held)
     turned_away: set[str] = set()
     today = str(date.today())
 
@@ -514,6 +517,8 @@ def _generate_sync(
                 if _refresh_decay_item(existing, new_confidence, today):
                     budget.refreshed += 1
                 continue
+            if entity_id in held:
+                continue   # ruling 105 (1): its check closed unanswered and it has not faded further since
             if id(change) not in admitted:
                 turned_away.add(entity_id)
                 continue
@@ -634,7 +639,9 @@ def write_claim_nudges(
     open_decay = _open_decay_items(inbox_dir) if any(
         n.get("action") == "decay_nudge" for n in nudges
     ) else {}
-    admitted = _admit_decay(nudges, open_decay, budget)
+    held = fading_close.held(memory_path, nudges) if any(
+        n.get("action") == "decay_nudge" for n in nudges) else set()
+    admitted = _admit_decay(nudges, open_decay, budget, held)
     has_folds = any(n.get("action") == "normalization_audit" for n in nudges)
     open_folds = _open_fold_items(inbox_dir) if has_folds else {}
     confirmed = predicates.confirmed_folds(memory_path) if has_folds else {}
@@ -714,6 +721,8 @@ def write_claim_nudges(
                 ):
                     decay_refreshed += 1
                 continue
+            if entity_id in held:
+                continue   # ruling 105 (1): its check closed unanswered and it has not faded further since
             if id(nudge) not in admitted:
                 turned_away.add(entity_id)
                 continue
@@ -844,11 +853,42 @@ def _update_related_fields(entities_dir: Path, relationships: list[dict]) -> Non
         markdown_parser.write(filepath, parsed.frontmatter, parsed.body)
 
 
+def carry_in(memory_path: Path, questions: list[tuple[dict, str]]) -> list[str]:
+    """Another home's open questions (a reviewed bring-in, ruling 109), ``(frontmatter, body)`` with the ids they name
+    already re-pointed, each under the next number here. One already open about the same page is left out. The paths,
+    for their commit. Every file here is read once: this runs while the bank's doors are closed."""
+    inbox_dir = Path(memory_path) / "inbox"
+    inbox_dir.mkdir(parents=True, exist_ok=True)
+
+    def key(fm: dict) -> tuple:
+        return tuple(str(fm.get(k) or "") for k in ("kind", "entity_id", "predicate", "merge_target_hint", "claim_id",
+                                                    "question", "title"))
+
+    asked: set[tuple] = set()
+    for path in inbox_dir.glob("inbox-*.md"):
+        try:
+            asked.add(key(markdown_parser.parse(path, ledger=False).frontmatter or {}))
+        except Exception:  # noqa: BLE001 - an unreadable file is not this question
+            continue
+    n, paths = _next_inbox_num(inbox_dir), []
+    for frontmatter, body in questions:
+        if key(frontmatter) in asked:
+            continue
+        asked.add(key(frontmatter))
+        while (inbox_dir / f"inbox-{n:03d}.md").exists():
+            n += 1
+        markdown_parser.write_new(inbox_dir / f"inbox-{n:03d}.md", frontmatter, body)
+        paths.append(f"inbox/inbox-{n:03d}.md")
+    return paths
+
+
 def _next_inbox_num(inbox_dir: Path) -> int:
-    """Next inbox number = max existing number + 1 (never count-based), a settled question's included
-    (``inbox/settled/``, kept so its undo can return it under its number)."""
+    """Next inbox number = max existing number + 1 (never count-based); the ONE allocator (``inbox_service.next_inbox_num``
+    and ``inbox_migration`` are this function). A settled question (``inbox/settled/``, kept so its undo can return it
+    under its number) and a closed decision (``inbox/decided/``, whose answer is read back by its id) keep theirs."""
     max_num = 0
-    for filepath in [*inbox_dir.glob("inbox-*.md"), *(inbox_dir / "settled").glob("inbox-*.md")]:
+    for filepath in [*inbox_dir.glob("inbox-*.md"), *(inbox_dir / "settled").glob("inbox-*.md"),
+                     *(inbox_dir / "decided").glob("inbox-*.md")]:
         try:
             max_num = max(max_num, int(filepath.stem.split("-")[-1]))
         except ValueError:

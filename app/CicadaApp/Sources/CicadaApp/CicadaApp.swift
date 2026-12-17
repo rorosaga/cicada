@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Combine
+import CicadaUI
 
 /// A transparent AppKit passthrough container that accepts the first mouse
 /// click even when its window isn't key yet. `ClickableWebView`
@@ -31,7 +32,7 @@ struct CicadaApp: App {
     @State private var graphVM: GraphViewModel
     @State private var inboxVM: InboxViewModel
     @State private var sleepVM: SleepViewModel
-    /// G122: the engine-and-model picker (Settings → Intelligence since G139 A3). No `Store`
+    /// G122: the engine-and-model picker (Settings → Sleep since G139 A3). No `Store`
     /// dependency (ruling 6 — a plain `APIClient` round trip, nothing else
     /// observes this domain) — constructed bare, unlike every view model
     /// above it.
@@ -41,6 +42,10 @@ struct CicadaApp: App {
     /// `sleepEngineVM` above: nothing but the main window's views — the panel
     /// included — and the menu commands observe this.
     @State private var appRouter = AppRouter()
+    /// G275 — the app lock: the window's alone, read by no watcher, reader or panel.
+    @State private var appLock = AppLock.shared
+    @State private var appLockCovers = AppLockCovers(lock: .shared)
+    @State private var appLockStarted = false
     /// G152 — the guided tour, app-lifetime like the router: every door asks it, `TourLayer` runs it.
     @State private var tour = TourController()
     /// G118 slice 2 — the Reader's navigation and its in-memory payload
@@ -54,6 +59,11 @@ struct CicadaApp: App {
     @State private var backlogCache = BacklogCache()
     /// G161 — what each source brought in, by name; app-level for ProjectsCache's reason, never a Store domain.
     @State private var channelItemsCache = ChannelItemsCache()
+    /// G260 S2 — Sources › Saved: every save by source, its filter and what was read; app-level for ProjectsCache's
+    /// reason, never a Store domain.
+    @State private var savedItems = SavedItemsModel()
+    @State private var savedGroups = SavedGroupsModel()
+    @State private var groupSuggestion = GroupSuggestionModel()
     /// G162 — every saved video's state and the person's video queue; app-level for ProjectsCache's reason, never a
     /// Store domain.
     @State private var videoStateCache = VideoStateCache()
@@ -61,6 +71,13 @@ struct CicadaApp: App {
     @State private var exploreCache = ExploreCache()
     /// G166 — the sites Cicada's reader could not read, for Home's one line; app-level for ProjectsCache's reason.
     @State private var readingSitesCache = ReadingSitesCache()
+    /// G245 — the person's own agent reading (agent switch, acknowledgement, saved lists): one per app, so the Sources
+    /// page, a source's card and the notch's Yes reach the same switches and the same first-use hand-off. In memory,
+    /// never a Store domain (`ReadingAgentModel`).
+    @State private var readingAgent = ReadingAgentModel()
+    /// G245 — `GET /sources/streams`, in memory with its ETag; app-level for ProjectsCache's reason, emptied on a bank
+    /// switch, never a Store domain (`SourceStreamsModel` says why).
+    @State private var sourceStreams = SourceStreamsModel()
     @State private var banksVM: BanksViewModel
     @State private var feedVM: FeedViewModel
     @State private var contributorsVM: ContributorsViewModel
@@ -103,8 +120,18 @@ struct CicadaApp: App {
     /// memory, the notch may offer it (Settings → General's switch, on by default, at most once a day).
     @State private var connectSuggest = ConnectSuggestCenter()
     @State private var connectSuggestPanel = ConnectSuggestPanelController()
+    /// Owner 2026-12-02 — the connection a chat app's offer runs from the notch (claude.ai, ChatGPT, Gemini in the US).
+    @State private var connectorFlow = ConnectorFlowCenter()
+    @State private var connectorFlowPanel = ConnectorFlowPanelController()
+    @State private var connectorPresence = ConnectorPresence()
     /// G191 v3 — Chrome's bookmark bubble, seen from the window list (no permission), opens the question at once.
     @State private var bookmarkBubbles = BookmarkBubbleWatcher()
+    /// G221 — a save made inside a site the person connected (X, Instagram, GitHub, TikTok), noticed from the control
+    /// they clicked.
+    @State private var siteSaves = SiteSaveWatcher()
+    @State private var siteSavesNoticing = SiteSaveNoticingWatch()
+    /// Ruling 96 — the conversation in an AI chat app's window, read while the person has it on.
+    @State private var chatWindows = ChatWindowWatcher()
     /// G191 v3 — the menu bar's bookmark history.
     @State private var bookmarkHistory = BookmarkHistoryController()
     /// G133 / G134: watched folders and Wispr Flow, read by the app (the backend
@@ -125,6 +152,7 @@ struct CicadaApp: App {
     /// G71 (2026-10-16): the YouTube videos watched in Chrome, read by the app from Chrome's History (a copy, YouTube
     /// video pages only) only after the person turns on its own switch, and posted per memory as one entry per day.
     @State private var watchHistory: WatchHistoryWatcher
+    @State private var spotifyListening: SpotifyListeningWatcher
     /// Round 4 (G154): the Mac's address book, read by the app only after Connect on the Sources page and
     /// posted per memory, where it enriches the people Cicada already knows (R-SR8, R-SR10).
     @State private var contactsReader: ContactsReader
@@ -136,6 +164,13 @@ struct CicadaApp: App {
     @State private var whatsApp: WhatsAppWatcher
     /// Ruling 47a: Telegram's row — the backend holds the person's session; the app shows the steps and the ticks.
     @State private var telegram = TelegramChats()
+    /// G251 — the chats Cicada follows on the person's yes: the app finds each one in these three readers' lists, reads
+    /// back two weeks, and lists what is followed on their pages.
+    @State private var chatFollow: ChatFollowModel
+    /// G251 — a `chat_follow` question offered once in the notch (the Inbox card stays answerable); the controller is
+    /// held here because the center keeps its presenter weakly.
+    @State private var chatFollowOffer = ChatFollowOfferCenter()
+    @State private var chatFollowOfferPanel = ChatFollowOfferPanelController()
     /// G218 — activity traces: off until the person agrees to the consent sheet; then the app captures and This Mac's
     /// backend keeps them sealed outside every bank. Never on a server connection.
     @State private var traceRecorder = TraceRecorder.live()
@@ -171,6 +206,10 @@ struct CicadaApp: App {
     // doesn't pick up from SwiftUI state automatically — see
     // `syncWindowChrome` below.
     @AppStorage("cicada.colorScheme") private var colorSchemeRaw: String = AppearancePreference.defaultChoice.rawValue
+    /// G261 (DR-83) — the themes chosen for dark and light. `ThemeStore.choose` writes them; these exist so a choice
+    /// also reaches the AppKit chrome, which SwiftUI does not repaint (`syncWindowChrome`).
+    @AppStorage(ThemeStore.darkThemeKey) private var darkThemeRaw: String = ThemeCatalog.defaultDarkID
+    @AppStorage(ThemeStore.lightThemeKey) private var lightThemeRaw: String = ThemeCatalog.defaultLightID
     /// Round-4 decision 6 (R-HO16) — Settings → General → Show in menu bar, per viewer, on by default.
     @AppStorage(MenuBarPreference.defaultsKey) private var menuBarVisible = true
     @AppStorage(MascotPreference.defaultsKey) private var mascotRaw = MascotRegistry.bookworm.id
@@ -223,7 +262,10 @@ struct CicadaApp: App {
             probe: BackendWatch.liveProbe(),
             noteSilence: { answer in onServer ? false : BackendSilence.note(answer, home: runtime.cicadaHome) },
             publish: { [store] in store.reach = $0 },
-            isRetrying: { [backend] in backend.restartPending },
+            // A backend that ended itself (`BackendRestartMark`) is being started again by launchd: say so.
+            isRetrying: { [backend] in
+                backend.restartPending || (!onServer && BackendRestartMark.isRecent(home: runtime.cicadaHome))
+            },
             restart: { [backend, backendAgent] in
                 guard !onServer else { return }
                 if FileManager.default.fileExists(atPath: BackendAgentPolicy.plistURL().path), await backendAgent.kickstart() { return }
@@ -260,9 +302,11 @@ struct CicadaApp: App {
         _tabGroups = State(initialValue: TabGroupWatcher(lights: lights, activity: activity, bank: { [store] in store.bank }))
         _watchHistory = State(initialValue: WatchHistoryWatcher(lights: lights, activity: activity,
                                                                 bank: { [store] in store.bank }))
+        _spotifyListening = State(initialValue: SpotifyListeningWatcher(bank: { [store] in store.bank }))
         _contactsReader = State(initialValue: ContactsReader(activity: activity, bank: { [store] in store.bank }))
         _messages = State(initialValue: MessagesWatcher(lights: lights, activity: activity, bank: { [store] in store.bank }))
         _whatsApp = State(initialValue: WhatsAppWatcher(lights: lights, activity: activity, bank: { [store] in store.bank }))
+        _chatFollow = State(initialValue: ChatFollowModel(bank: { [store] in store.bank }))
         _inventory = State(initialValue: LocalInventory(probes: LocalInventory.live(watcher: lights)))
         _graphVM = State(initialValue: GraphViewModel(store: store))
         _inboxVM = State(initialValue: InboxViewModel(store: store))
@@ -343,6 +387,10 @@ struct CicadaApp: App {
         .handlesExternalEvents(preferring: Set(["*"]), allowing: Set(["*"]))
         .preferredColorScheme(appColorScheme == .light ? .light : .dark)
         .onChange(of: colorSchemeRaw) { _, _ in applyAppearance() }
+        .onChange(of: darkThemeRaw) { _, _ in applyAppearance() }
+        .onChange(of: lightThemeRaw) { _, _ in applyAppearance() }
+        // G261 — the graph's web view re-runs on an environment change, not on an observed read (GraphView).
+        .environment(\.cicadaThemeID, ThemeStore.shared.palette(for: appColorScheme).id)
         .onChange(of: menuBarVisible) { _, visible in menuBarManager.setVisible(visible) }
         .onChange(of: mascotRaw) { _, _ in menuBarManager.mascotChanged() }
         .onReceive(DistributedNotificationCenter.default()
@@ -397,6 +445,8 @@ struct CicadaApp: App {
             Task { await notesWatcher.bankChanged() }
             // G219 — the new memory gets the ticked lists too (a demo's 409 is said in words).
             Task { await remindersReader.bankChanged() }
+            // G155 — the new memory gets the ticked Mail accounts too (a demo's 409 is said in words).
+            Task { await MailReader.shared.bankChanged() }
             // G39 — the new memory gets the books it has not seen.
             Task { await appleBooksReader.bankChanged() }
             Task { await voiceMemosReader.bankChanged() }
@@ -410,8 +460,17 @@ struct CicadaApp: App {
             Task { await messages.bankChanged() }
             Task { await whatsApp.bankChanged() }
             Task { await telegram.bankChanged() }
+            // G251 — the new memory's requests, found again from nothing.
+            Task { await chatFollow.bankChanged() }
             // Owner decision 5 (2026-10-16) — the new memory's bookmarks, past its own "what was synced".
             Task { await browserWatcher.bankChanged() }
+        }
+        // G251 — the inbox's chat questions moved (the person answered one, SSE delivered a new one): look for the
+        // chat of any request they said yes to, and offer a new question once in the notch. The model keeps a few
+        // seconds between looks.
+        .onChange(of: store.visibleInbox.filter { $0.kind == .chatFollow }.map(\.id), initial: true) { _, _ in
+            Task { await chatFollow.refresh(gap: .seconds(10)) }
+            chatFollowOffer.observe(store.visibleInbox.compactMap(ChatFollowOfferItem.init), bank: store.bank)
         }
         .onAppear { launch() }
     }
@@ -419,6 +478,9 @@ struct CicadaApp: App {
     /// `ContentView` with every app-level model in its environment.
     private var environed: some View {
         ContentView()
+            // G275 — inside every app-level `.onChange` and `launch()`, so those run the same while it is locked.
+            .modifier(AppLockGate(lock: appLock))
+            .environment(appLock)
             .environment(graphVM)
             .environment(inboxVM)
             .environment(sleepVM)
@@ -430,9 +492,14 @@ struct CicadaApp: App {
             .environment(projectsCache)
             .environment(backlogCache)
             .environment(channelItemsCache)
+            .environment(savedItems)
+            .environment(savedGroups)
+            .environment(groupSuggestion)
             .environment(videoStateCache)
             .environment(exploreCache)
             .environment(readingSitesCache)
+            .environment(readingAgent)
+            .environment(sourceStreams)
             .environment(banksVM)
             .environment(feedVM)
             .environment(contributorsVM)
@@ -454,10 +521,12 @@ struct CicadaApp: App {
             .environment(voiceMemosReader)
             .environment(tabGroups)
             .environment(watchHistory)
+            .environment(spotifyListening)
             .environment(contactsReader)
             .environment(messages)
             .environment(whatsApp)
             .environment(telegram)
+            .environment(chatFollow)
             .environment(traceRecorder)
             .environment(loginItems)
             .environment(backendAgent)
@@ -484,37 +553,205 @@ struct CicadaApp: App {
         connectSuggest.isDemo = { [store] in DemoMode.isActive(store.banks.value) }
         // The ask-why question always wins the notch, window or no window (app-level, through its own center).
         connectSuggest.yields(to: saveWhy)
-        connectSuggest.status = { [store, calendarReader, contactsReader, tabGroups, watchHistory, browserWatcher,
-                                   notesWatcher, traceRecorder, remindersReader, localSources] entryId in
+        connectSuggest.status = { [store, readingAgent, calendarReader, contactsReader, tabGroups, watchHistory,
+                                   browserWatcher, notesWatcher, traceRecorder, remindersReader, appleBooksReader,
+                                   voiceMemosReader, localSources] entryId in
             guard let channels = store.channels.value, let overview = store.sourcesOverview.value else { return nil }
-            let readers = LocalReaders.on(calendar: calendarReader, contacts: contactsReader, tabGroups: tabGroups,
-                                          watchHistory: watchHistory, browsers: browserWatcher, notes: notesWatcher,
-                                          traces: traceRecorder, reminders: remindersReader)
-            return ConnectSuggestApps.status(of: entryId, channels: channels, overview: overview, localReaders: readers,
-                                             meetingFolders: localSources.folders)
+            // A list the person turned on, or a site their agent may open, is the source's own state (the page's word):
+            // until the reading model has loaded they are unknown, and a source is not offered on a guess.
+            if readingAgent.settings == nil,
+               ConnectSuggestApps.entry(of: entryId, overview: overview)?.browserKey != nil {
+                Task { await readingAgent.loadSettings() }
+                return nil
+            }
+            return ConnectSuggestApps.status(
+                of: entryId, channels: channels, overview: overview,
+                localReaders: Self.localReaders(calendar: calendarReader, contacts: contactsReader,
+                                                tabGroups: tabGroups, watchHistory: watchHistory,
+                                                browsers: browserWatcher, notes: notesWatcher,
+                                                traces: traceRecorder, reminders: remindersReader,
+                                                books: appleBooksReader, voiceMemos: voiceMemosReader),
+                reading: ConnectSuggestApps.Reading(readableSites: readingAgent.readableSites,
+                                                    savedListsOn: readingAgent.savedListsOn,
+                                                    savedListsRead: readingAgent.savedListsRead),
+                meetingFolders: localSources.folders)
         }
-        // Yes: the source's page — or, while the Full Disk Access it needs is missing, that permission's row with its
-        // drag helper (Settings → Privacy & data → Permissions, the onboarding step's own rows). A preflight only.
-        connectSuggest.onYes = { [appRouter] entryId in
-            Task { @MainActor in
-                var granted: [MacPermission: Bool] = [:]
-                if let permission = ConnectSuggestApps.dragPermission(entryId: entryId) {
-                    granted[permission] = await LiveMacPermissionProbe().state(permission) == .granted
+        // Yes: the one connect plan (`SourceConnect`), the same the page's switch and the root card run. A site's Yes
+        // turns on its existing saved list (with the first-use acknowledgement) and noticing saves on this Mac; a Mac
+        // app's starts its reader when one click can; a choice or a permission opens the page (or Settings' drag list).
+        let connector = NotchConnector(
+            entry: { [store, localSources] id in
+                ConnectSuggestApps.entry(of: id, overview: store.sourcesOverview.value ?? [],
+                                         meetingFolders: localSources.folders)
+            },
+            state: { [connectSuggest, readingAgent, calendarReader, contactsReader, tabGroups, watchHistory,
+                      browserWatcher, notesWatcher, traceRecorder, remindersReader, appleBooksReader,
+                      voiceMemosReader] entry in
+                await readingAgent.loadSettings()
+                var permissions: [MacPermission: Bool] = [:]
+                if let permission = ConnectSuggestApps.dragPermission(entryId: entry.id) {
+                    permissions[permission] = await LiveMacPermissionProbe().state(permission) == .granted
                 }
-                switch ConnectSuggestApps.landing(entryId: entryId, permissionGranted: { granted[$0] ?? true }) {
-                case .permission:
-                    appRouter.showMainWindow()
-                    appRouter.openSettings(.privacy, row: .permissions)
-                case .source(let id):
-                    appRouter.routeToCatalogEntry(id)
+                return SourceConnect.State(
+                    status: connectSuggest.status(entry.id) ?? .off, agentEnabled: readingAgent.enabled,
+                    ackCurrent: !readingAgent.needsFirstUseSheet, savedListsOn: readingAgent.savedListsOn,
+                    siteSavesOn: Set(SiteSavePrefs().noticed(status: connectSuggest.status).map(\.key)),
+                    readersOn: Self.localReaders(calendar: calendarReader, contacts: contactsReader,
+                                                 tabGroups: tabGroups, watchHistory: watchHistory,
+                                                 browsers: browserWatcher, notes: notesWatcher,
+                                                 traces: traceRecorder, reminders: remindersReader,
+                                                 books: appleBooksReader, voiceMemos: voiceMemosReader),
+                    permissions: permissions)
+            },
+            deps: SourceConnect.Deps.live(
+                reading: readingAgent, router: appRouter,
+                noticeSaves: { [siteSaves] site in
+                    SiteSavePrefs().setConnected(site, true)
+                    siteSaves.refresh()
+                    NotificationCenter.default.post(name: SiteSaveSwitches.changed, object: nil)
+                },
+                startReader: { [calendarReader, contactsReader, notesWatcher, voiceMemosReader, appleBooksReader,
+                                browserWatcher] entry in
+                    await ReaderStarter(calendar: calendarReader, contacts: contactsReader, notes: notesWatcher,
+                                        voiceMemos: voiceMemosReader, books: appleBooksReader,
+                                        browsers: browserWatcher).start(entry)
+                }),
+            accessibilityGranted: { AXIsProcessTrusted() },
+            noticing: { [connectSuggest] in SiteSavePrefs().noticing($0, status: connectSuggest.status($0)) },
+            openPermission: { [appRouter] _ in
+                appRouter.showMainWindow()
+                appRouter.openSettings(.privacy, row: .permissions)
+            })
+        connectSuggest.connect = { [store, readingAgent, sourceStreams, connectorFlow] target in
+            // A chat app's Yes runs its connection from the notch, once the offer has shrunk back into it.
+            if let provider = ConnectSuggestApps.connectorProvider(entryId: target) {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(CicadaMotion.notchShrinkLength(
+                        reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)))
+                    connectorFlow.start(provider)
+                }
+                return .openedPage
+            }
+            let result = await connector.connect(target)
+            // What the Yes turned on shows on the page and the card now (the same truth, read again).
+            await readingAgent.load()
+            await store.refresh([.channels, .sources, .sourcesOverview, .status])
+            await sourceStreams.refresh()
+            return result
+        }
+        connectSuggest.openSetting = { permission in NSWorkspace.shared.open(permission.settingsURL()) }
+        // Ruling 77b — the saves the offer held when the person said Yes: what each click taught is kept, and a
+        // save (never an unsave or an unsettled change) is stored and asked about like any save on a connected site.
+        connectSuggest.onHeld = { [saveWhy] saves in
+            let prefs = SiteSavePrefs()
+            for save in saves { prefs.keep(save.lesson, site: save.item.site) }
+            Task {
+                for save in saves {
+                    if save.item.byWords {
+                        // A post its page names by no link (ruling 77e): named by its words; the record says which way.
+                        if save.outcome != .none { await saveWhy.siteWords(save.item, words: save.text) }
+                        continue
+                    }
+                    // A held click whose direction the page did not say is settled by the record, as any other is.
+                    switch save.outcome {
+                    case .saved: await saveWhy.siteSaved(save.item, text: save.text, folder: save.folder)
+                    case .changed: await saveWhy.siteChanged(save.item, text: save.text, folder: save.folder)
+                    case .unsaved, .none: break
+                    }
                 }
             }
         }
         connectSuggest.start()
+        startConnectorFlow()
+        startChatFollowOffer()
+    }
+
+    /// Owner 2026-12-02 — the chat app's connection, run from the notch: the connector's own state, read as the Settings
+    /// card reads it, and the provider's row in Settings when the public address is not set up yet.
+    private func startConnectorFlow() {
+        connectorFlow.attach(presenter: connectorFlowPanel)
+        connectorFlow.load = {
+            let api = APIClient.shared
+            guard let status = try? await api.fetchRemoteStatus(probe: false) else { return nil }
+            let funnel = status.publicBaseUrl == nil ? try? await api.fetchRemoteFunnel(check: false) : nil
+            let waiting = (try? await api.fetchRemoteSignIns())?.count ?? 0
+            return ConnectorFlow.Snapshot(status: status, funnel: funnel, signInsWaiting: waiting)
+        }
+        connectorFlow.openSettings = { [appRouter] provider in
+            appRouter.showMainWindow()
+            // The provider's own row in Connected apps; landing there opens its Connect sheet.
+            appRouter.openSettings(.devices, row: .connectApp(provider))
+        }
+        connectorFlow.onConnected = { [connectorPresence] _ in Task { await connectorPresence.refresh() } }
+        // The chat app's own site in the front tab (read only while an offer may show, ruling 77: never asked for).
+        siteSaves.onPage = { [connectSuggest, connectorPresence, connectorFlow] address, pid, bundle in
+            guard !connectorFlow.isShowing,
+                  let provider = ConnectSuggestApps.connectorProvider(address: address,
+                                                                      region: Locale.current.region?.identifier)
+            else { return !connectorFlow.isShowing }
+            return connectSuggest.offer(connector: provider, connected: connectorPresence.connected(provider),
+                                        pid: pid, bundleId: bundle)
+        }
+        // One voice at a time: no offer drops while the person is connecting.
+        let before = connectSuggest.saveWhyOpen
+        connectSuggest.saveWhyOpen = { [connectorFlow] in before() || connectorFlow.isShowing }
+    }
+
+    /// G251 — the notch's follow offer: the active memory's chat questions, the same readiness as the connect offer,
+    /// the person's answer posted as theirs. After `connectSuggest.yields(to:)`, so the ask-why question's one hook
+    /// reaches both voices; it waits while either has the notch, and the connect offer waits while it shows.
+    private func startChatFollowOffer() {
+        chatFollowOffer.attach(presenter: chatFollowOfferPanel)
+        chatFollowOffer.isReady = { [connectSuggest] in
+            NotchSwitch.isOn(.standard) && connectSuggest.memoryKnown() && connectSuggest.setUp()
+                && !connectSuggest.isDemo()
+        }
+        chatFollowOffer.notchBusy = { [saveWhy, connectSuggest, connectorFlow] in
+            saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing
+        }
+        chatFollowOffer.answer = { [chatFollow] id, key, until in
+            await chatFollow.answerQuestion(id: id, optionKey: key, until: until)
+        }
+        chatFollowOffer.answered = { [store] _, _ in await store.refresh([.inbox]) }
+        // The title says the first name when no other person's page begins with it (the notch has little room).
+        chatFollowOffer.firstName = { [store] item in
+            let others = (store.graph.value?.nodes ?? []).filter { $0.type == .person && !$0.isFacet && $0.id != item.entityId }
+            return ChatFollowOfferItem.uniqueFirstName(item.name, others: others.map(\.name))
+        }
+        // The picture: the chat's own when the chat list names one chat for them, else their page's (a Contacts photo,
+        // an upload), else initials. Local pictures only: the chat list's, or the backend's own copy.
+        chatFollowOffer.picture = { [store, chatFollow] item in
+            if let data = await chatFollow.chatPicture(forKey: item.followKey), let image = NSImage(data: data) { return image }
+            guard let ref = store.picture(for: item.entityId), let raw = ref.url, ref.source != .initials, ref.source != .logo,
+                  let url = PictureURL.parse(raw) else { return nil }
+            return await PictureStore.shared.image(url, bank: store.bank)
+        }
+        chatFollowOffer.yields(to: saveWhy)
+        let before = connectSuggest.saveWhyOpen
+        connectSuggest.saveWhyOpen = { [chatFollowOffer] in before() || chatFollowOffer.isShowing }
+    }
+
+    /// Which of this Mac's readers are on, by channel — the Sources page's own reading (`SourcesPageView.localReaders`),
+    /// so the notch and the page read one state.
+    private static func localReaders(calendar: CalendarReader, contacts: ContactsReader, tabGroups: TabGroupWatcher,
+                                     watchHistory: WatchHistoryWatcher, browsers: BrowserWatcher,
+                                     notes: AppleNotesWatcher, traces: TraceRecorder, reminders: RemindersReader,
+                                     books: AppleBooksReader, voiceMemos: VoiceMemosReader) -> [String: Bool] {
+        LocalReaders.on(calendar: calendar, contacts: contacts, tabGroups: tabGroups, watchHistory: watchHistory,
+                        browsers: browsers, notes: notes, traces: traces, reminders: reminders)
+            .merging([AppleBooksReader.channel: books.enabled, VoiceMemosReader.channel: voiceMemos.enabled,
+                      GoogleBooksKeyModel.id: GoogleBooksKeyModel.shared.connected]) { _, new in new }
+            .merging(ChatWindowSlot.on()) { _, new in new }
     }
 
     /// What the window's `.onAppear` runs (unchanged; moved out of `body` for the type checker).
     private func launch() {
+        appLock.windowOpened()
+        if !appLockStarted {
+            appLockStarted = true
+            appLock.observeMac()
+            appLockCovers.start()
+        }
         // G130 R5: the View menu's CommandGroup below already
         // owns bare ⌘=/⌘−/⌘0; this monitor exists only to catch
         // ⌘⇧= (what a US keyboard sends for "⌘+"), which no
@@ -541,6 +778,9 @@ struct CicadaApp: App {
         if !ServerConnection.current.isServer { backend.start() }
         // The event stream is not open yet at launch: look until it is (it stops looking the moment it opens).
         if !store.isConnected { backendWatch.connectionChanged(false) }
+        // sync_watch (9 Dec): every file watcher also catches up every 5 min and on wake, for the events FSEvents
+        // loses (fseventsd backlogged for hours on 9 Dec). Idempotent; each check is a stat until something moved.
+        CatchUpPulse.shared.start()
         // Arms the per-browser watches and catches up on anything
         // saved while the app was closed.
         browserWatcher.start(store: store)
@@ -551,6 +791,9 @@ struct CicadaApp: App {
             saveWhy.prefs.enabled && browserWatcher.isEnabled(channel)
         }
         bookmarkBubbles.onBubble = { [saveWhy, bookmarkBubbles] channel in
+            // A bookmark made in a Chrome profile other than Default is in no file Cicada reads: nothing could confirm the
+            // question, so it is not opened (the browser's page says why).
+            if channel == "chrome-bookmarks", !ChromeProfile.isRead(ChromeProfile.inUse()) { return }
             saveWhy.bubbleSeen(channel: channel, frame: bookmarkBubbles.lastBubble?.bounds)
         }
         // 2026-10-19 — a click inside Chrome's own bubble is not leaving, unless it closed it (Done).
@@ -566,7 +809,69 @@ struct CicadaApp: App {
         // G191 v7 — the person's earlier answers in the active memory rank the suggested reasons (nothing new stored).
         saveWhy.pastPicks = { [store] in SaveWhySuggest.picks(from: store.sources.value ?? []) }
         bookmarkBubbles.start()
+        // G221 — only the sites the person connected are watched (Sources, or the notch's own offer).
+        // "Connected" is the source's own word (`SiteSavePrefs.noticing`): a site whose list is on is noticed unless the
+        // person turned "Saves you make" off for it.
+        siteSaves.sites = { [connectSuggest] in SiteSavePrefs().noticed(status: connectSuggest.status) }
+        // Watched while a site is connected, or while one may still be offered (the notch's own switch).
+        siteSaves.offers = { [connectSuggest] in connectSuggest.store.enabled }
+        siteSaves.isWanted = { [connectSuggest] in
+            !SiteSavePrefs().noticed(status: connectSuggest.status).isEmpty || connectSuggest.store.enabled
+        }
+        siteSaves.onSite = { [connectSuggest] site, pid, bundle in
+            let connected = SiteSavePrefs().noticing(site.key, status: connectSuggest.status(site.key))
+            return connectSuggest.offer(site: site, connected: connected, pid: pid, bundleId: bundle)
+        }
+        // Ruling 77b — a site that is not connected is read only while a save click there could still bring its
+        // offer: the switch on, and the site neither declined nor inside a wait such a click cannot pass.
+        siteSaves.candidates = { [connectSuggest] in
+            let prefs = SiteSavePrefs()
+            return SiteSaveSite.all.filter {
+                !prefs.noticing($0.key, status: connectSuggest.status($0.key)) && connectSuggest.listens(site: $0.key)
+            }
+        }
+        siteSaves.onCandidate = { [connectSuggest] save, site, pid, bundle in
+            connectSuggest.offer(saved: save, site: site, pid: pid, bundleId: bundle)
+        }
+        siteSaves.onOutcome = { [saveWhy] item, outcome, text, folder in
+            Task {
+                if item.byWords {
+                    // A post its page names by no link (LinkedIn's feed, ruling 77e): the backend names it by the
+                    // words its block showed, and says which way the click went.
+                    if outcome != .none { await saveWhy.siteWords(item, words: text) }
+                    return
+                }
+                // An unsave is never asked about: the save stays, marked as off the list. A change whose direction
+                // nothing on the page settled is settled by the record (owner 2026-11-25; it used to be dropped).
+                switch outcome {
+                case .saved: await saveWhy.siteSaved(item, text: text, folder: folder)
+                case .unsaved: await saveWhy.siteUnsaved(item)
+                case .changed: await saveWhy.siteChanged(item, text: text, folder: folder)
+                case .none: break
+                }
+            }
+        }
+        siteSaves.start()
+        // Ruling 96 — off until the backend says the person turned it on; refreshed whenever the switch moves.
+        chatWindows.isOn = { ChatWindowSwitchState.shared.isOn($0) }
+        ChatWindowSwitchState.shared.changed = { [chatWindows] in
+            // Off forgets what was seen: turned on again, the window's turns so far are history, never sent late.
+            if !ChatWindowApps.reading.contains(where: ChatWindowSwitchState.shared.isOn) { chatWindows.forget() }
+            chatWindows.refresh()
+        }
+        chatWindows.start()
+        Task { await ChatWindowSwitchState.shared.load() }
+        NotificationCenter.default.addObserver(forName: SiteSaveSwitches.changed, object: nil, queue: .main) {
+            [siteSaves] _ in MainActor.assumeIsolated { siteSaves.refresh() }
+        }
         startConnectSuggest()
+        // After `startConnectSuggest`, which wires the catalogue's word the set is read from. A list turned on (or off)
+        // anywhere changes what is noticed: the watcher looks again when the source's word does.
+        siteSavesNoticing.read = { [connectSuggest] in
+            Set(SiteSavePrefs().noticed(status: connectSuggest.status).map(\.key))
+        }
+        siteSavesNoticing.changed = { [siteSaves] in siteSaves.refresh() }
+        siteSavesNoticing.start()
         // G191 v3 — the app's own diff needs a "before" for each watched browser: read once now, so the
         // first bookmark after launch is named from the file without waiting for the backend.
         if saveWhy.prefs.enabled {
@@ -595,6 +900,10 @@ struct CicadaApp: App {
         notesWatcher.start()
         // G219 — reads only if the person connected Reminders and ticked a list, and macOS still says yes.
         remindersReader.start()
+        // G155 — reads only if the person connected Mail and ticked an account, and only while Mail is open.
+        MailReader.shared.start()
+        // G92 — runs only while the person turned *Let agents use your computer* on and the harness is installed.
+        AgentHarnessHost.shared.start()
         // G39 — reads only if the person turned Apple Books on.
         appleBooksReader.start()
         // G43 — reads only if the person turned Voice Memos on.
@@ -603,6 +912,8 @@ struct CicadaApp: App {
         tabGroups.start()
         // G71 — reads only if the person turned the YouTube history switch on.
         watchHistory.start()
+        // G32 — listens to Spotify's Mac app only if the person turned its switch on.
+        spotifyListening.start()
         // G154 (R-SR10) — reads only after Connect, and on launch only when the book moved or a day passed.
         contactsReader.onForget = { [channelItemsCache] in channelItemsCache.forgetContactsBook() }
         contactsReader.onBookPosted = { [channelItemsCache] in await channelItemsCache.refreshContactsBookIfAsked() }
@@ -611,6 +922,9 @@ struct CicadaApp: App {
         messages.start()
         // G179 (2026-10-28) — reads only the WhatsApp chats this memory has ticked.
         whatsApp.start()
+        // G251 — looks for the chat of every request the person said yes to, and again every few minutes.
+        chatFollow.attach(["whatsapp": whatsApp, "imessage": messages, "telegram": telegram])
+        chatFollow.start()
         // G218 — records only if the person turned traces on (the backend holds that choice; no answer, no recording).
         Task { await traceRecorder.start() }
         // G229 — after every reader above is armed: what they catch up on since the app was last open, said to the
@@ -641,6 +955,9 @@ struct CicadaApp: App {
             await graphVM.loadGraph()
             await inboxVM.loadInbox()
         }
+        // Owner 2026-12-14: a skill is a page like any other type. When Cicada's code has written pages for skills,
+        // the graph reloads so they show in Clusters and on the graph.
+        SkillsPageModel.shared.onPagesWritten = { [graphVM] in Task { await graphVM.loadGraph() } }
         // Resolving an inbox item drops the menu-bar badge instantly
         // instead of waiting for the next 30s status poll.
         inboxVM.onResolved = { [menuBarManager] in
@@ -658,7 +975,7 @@ struct CicadaApp: App {
             enableFirstMouseAcceptance(for: window)
             switch LaunchState.shared.firstWindowAction() {
             case .show:
-                window.makeKeyAndOrderFront(nil)
+                AppScreen.makeKeyAndOrderFront(window)
             case .close:
                 // R-OB18 — a login start: everything above ran (backend, watchers, menu bar, sync engine
                 // — all app-level), so the window can go the way a closed last window goes.
@@ -719,11 +1036,33 @@ struct CicadaApp: App {
         )
         // G191 v2 — the developer-only preview (hidden unless its defaults key is set; never in a release).
         menuBarManager.onPreviewSaveWhy = { [saveWhy] channel in Task { await saveWhy.preview(channel: channel) } }
+        // G243 — the person's own keep-awake (owner 2026-11-30): its items in the menu's Caffeinate slot; a change
+        // re-reads the status so the mug and the time left follow at once.
+        menuBarManager.keepAwakeItems = { KeepAwakeMenu.shared.items() }
+        KeepAwakeMenu.shared.onChange = { [menuBarManager] in Task { await menuBarManager.refreshCaffeinate() } }
         // G191 v3 — Bookmarks…: the history under the status item; a row opens its page in the Feed.
         menuBarManager.onShowBookmarks = { [bookmarkHistory, store, appRouter] anchor in
             bookmarkHistory.toggle(store: store, anchor: anchor) { row in
                 appRouter.routeToBookmark(row.mediaEntityId)
             }
+        }
+        // The menu redesign (owner 2026-11-30): the mood line opens the Sleep page, Find in Memory… the palette,
+        // Questions waiting… Home — each bringing the window forward, opening it when it was closed.
+        menuBarManager.onOpenSleepPage = { [appRouter] in appRouter.showPage(.sleep) }
+        menuBarManager.onSearch = { [appRouter] in
+            appRouter.showMainWindow()
+            appRouter.requestPalette()
+        }
+        menuBarManager.onOpenQuestions = { [appRouter] in appRouter.showPage(.home) }
+        // Owner 2026-12-04 (Rex's menu): Settings… ⌘, and, in a release build, Check for Updates…, which looks as the
+        // app menu's item does (the person's own click) and opens Settings → General so the answer shows beside Version.
+        menuBarManager.onOpenSettings = { [appRouter] in appRouter.showSettings() }
+        menuBarManager.updates = { [updates, appRouter] in
+            guard updates.isActive else { return nil }
+            return (checking: updates.state == .checking, check: {
+                appRouter.showSettings(.general, row: .appVersion)
+                Task { @MainActor in await updates.check(userInitiated: true) }
+            })
         }
         // R-HO16 — the switch, applied at launch too.
         menuBarManager.setVisible(menuBarVisible)

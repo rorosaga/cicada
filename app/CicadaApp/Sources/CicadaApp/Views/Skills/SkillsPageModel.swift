@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// The Skills page's state (owner 2026-10-15). Not a Store domain: `GET /skills` is a read of a few folders the page
 /// loads when shown and after each action, cached here in memory. Every decision is the backend's
@@ -17,6 +18,14 @@ final class SkillsPageModel {
     /// The last refusal or failure, in the backend's words.
     var message: String?
     private(set) var jobs: [SkillJob] = []
+    /// Each opened skill's whole instructions, read once per page visit (a few KB of local text).
+    private(set) var texts: [String: String] = [:]
+
+    /// The one model the Clusters Skills tab and a skill's page share (owner 2026-12-14: skills are pages like any
+    /// other type, managed from their page). Tests build their own.
+    static let shared = SkillsPageModel()
+    /// Called when pages were written for skills, so the graph reloads and the new pages show.
+    var onPagesWritten: (@MainActor () -> Void)?
 
     private let api: SkillsAPI
     private let pollInterval: Duration
@@ -24,6 +33,13 @@ final class SkillsPageModel {
     init(api: SkillsAPI = APIClient.shared, pollInterval: Duration = .seconds(1)) {
         self.api = api
         self.pollInterval = pollInterval
+    }
+
+    /// Whether the Skills tab has anything to show above its list (a request, a message, a job, a draft or plugins).
+    var hasStripContent: Bool {
+        guard let data else { return message != nil || !jobs.isEmpty }
+        return !data.requests.isEmpty || message != nil || jobs.contains { $0.kind != "update" } || !data.drafts.isEmpty
+            || !data.plugins.isEmpty
     }
 
     var updatesAvailable: [InstalledSkill] { data?.installed.filter { $0.update.state == "available" } ?? [] }
@@ -46,6 +62,14 @@ final class SkillsPageModel {
         await load()
         try? await api.checkSkillUpdates(auto: true)
         await load()
+        await syncPages()
+    }
+
+    /// The backend writes a page for each skill that has none (one commit; Sleep writing answers later). A failure
+    /// is silent: the pages come on the next visit, and nothing on the person's skills depends on them.
+    func syncPages() async {
+        guard let wrote = try? await api.syncSkillPages(), wrote > 0 else { return }
+        onPagesWritten?()
     }
 
     func checkNow() async {
@@ -65,6 +89,7 @@ final class SkillsPageModel {
             message = SkillsError.words(error)
         }
         await load()
+        await syncPages()
     }
 
     /// Poll a background job until it ends; a failure's sentence becomes the page's message.
@@ -89,8 +114,15 @@ final class SkillsPageModel {
         }
     }
 
+    /// Skills updated during this visit: the row says "Updated" instead of falling silent (owner 2026-12-01: "it
+    /// loaded for a while and then nothing happened").
+    private(set) var updated: Set<String> = []
+
     func update(_ name: String, requestId: String? = nil) async {
+        message = nil
         await perform(name) { try await api.updateSkill(name, requestId: requestId) }
+        texts[name] = nil   // the instructions may have changed with it
+        if message == nil { updated.insert(name) }
     }
 
     func updateAll() async {
@@ -103,6 +135,27 @@ final class SkillsPageModel {
 
     func remove(_ name: String) async {
         await perform(name) { try await api.removeSkill(name); return nil }
+    }
+
+    /// Archive: out of every agent, every copy kept; Restore on the Archived tab puts it back.
+    func archive(_ name: String) async {
+        await perform(name) { try await api.archiveSkill(name); return nil }
+        texts[name] = nil
+    }
+
+    func restore(_ item: ArchivedSkill) async {
+        await perform(item.id) { try await api.restoreSkill(id: item.id); return nil }
+    }
+
+    /// The opened skill's instructions; a failed read leaves the excerpt the list already carries.
+    func loadText(_ name: String) async {
+        guard texts[name] == nil else { return }
+        if let text = try? await api.skillText(name) { texts[name] = text }
+    }
+
+    /// Whether `name` has an update running.
+    func updating(_ name: String) -> Bool {
+        jobs.contains { $0.kind == "update" && $0.label == name }
     }
 
     func installSuggested(_ id: String, agents: [String]) async {
@@ -198,7 +251,7 @@ enum SkillPluginWords {
 enum SkillRequestWords {
     static func line(_ request: SkillRequest, agents: [SkillAgentInfo]) -> String {
         let who = request.authorLabel ?? agents.first { $0.id == request.author }?.label
-            ?? (request.author.isEmpty ? "An agent" : request.author)
+            ?? AgentName.cap(AgentName.name(harness: request.author))   // ruling 106: by name, or "An unknown agent"
         let name = request.name ?? ""
         let agent = request.agents.first.map { id in agents.first { $0.id == id }?.label ?? id } ?? ""
         let what: String

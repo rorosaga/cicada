@@ -43,6 +43,26 @@ def test_each_cited_line_ends_with_its_markers_and_sources_are_numbered_in_readi
     assert block["beliefs"] == [], "a page whose prose cites draws no belief sentences"
 
 
+def test_every_reference_carries_the_mark_it_wears_where_it_is_cited(tmp_path):
+    """The owner, 2026-11-23: a passage ends in its sources' own marks, never numbers. Marks ride for every reference,
+    not only the six References lines: a passage may cite a source that has no line below the page."""
+    parsed = _page(tmp_path)
+    block = _block(tmp_path, parsed)
+    keys, per_ref = block["markKeys"], block["refMarks"]
+    assert [keys[i] for i in per_ref] == ["claude-code", "messages", "web"], "by reference number, one key each"
+    assert len(keys) == len(set(keys)), "the keys are distinct; a reference holds an index into them"
+
+    refs = [page_citations._Ref(n=1, key="a", kind="conversation", harness="claude-code", origin="mcp"),
+            page_citations._Ref(n=2, key="b", kind="conversation", harness="mcp", origin="chatgpt-export"),
+            page_citations._Ref(n=3, key="c", kind="conversation", harness=None, origin=None),
+            page_citations._Ref(n=4, key="d", kind="page", harness="claude-code", origin="claude-code"),
+            page_citations._Ref(n=5, key="e", kind="conversation", harness="claude-code", origin="claude-code")]
+    assert [page_citations.mark_key(r) for r in refs] == ["claude-code", "chatgpt-export", "unknown", "page",
+                                                          "claude-code"], "the agent's product, else the channel"
+    table_keys, table_refs = page_citations._mark_table(refs)
+    assert table_keys == ["claude-code", "chatgpt-export", "unknown", "page"] and table_refs == [0, 1, 2, 3, 0]
+
+
 def test_an_edited_line_loses_its_marker_rather_than_being_recertified(tmp_path):
     parsed = _page(tmp_path, body=cites.BODY.replace("It opens in December.", "It opened in May."))
     block = _block(tmp_path, parsed)
@@ -110,6 +130,41 @@ def test_a_page_whose_prose_cites_nothing_shows_its_beliefs_as_sentences(tmp_pat
     assert "(until 2025-03-01)" in page_citations.belief_words(rows["c-was"])
 
 
+def test_a_faded_fact_is_flagged_and_closes_a_page_whose_prose_cites(tmp_path):
+    """ROR-129: a fact below 0.2 is drawn dimmed in the page's older part, never closed; an agent's block never carries
+    the older part. A kept (evergreen) fact is not faded however low it was."""
+    claims = [
+        Claim(id="c-now", text="Alpha Place is in Beta City.", subject="alpha-place", predicate="located-in",
+              object="beta-city", source_episodes=[cites.EP_OTHER], confidence=0.8),
+        Claim(id="c-old", text="Alpha Place hosted a fair.", subject="alpha-place", predicate="hosted",
+              source_episodes=[cites.EP_SAID], confidence=0.1),
+        Claim(id="c-kept", text="Alpha Place is a market.", subject="alpha-place", predicate="is",
+              source_episodes=[cites.EP_OTHER], confidence=0.1, decay_class="evergreen", class_by="user"),
+    ]
+    # a page whose prose cites nothing: one list, the faded one flagged in place
+    (tmp_path / "entities").mkdir(parents=True)
+    cites.write_episodes(tmp_path)
+    markdown_parser.write(tmp_path / "entities" / "alpha-place.md", dict(FM), write_claims("## Summary\n\nA place.\n",
+                                                                                           claims))
+    parsed = markdown_parser.parse(tmp_path / "entities" / "alpha-place.md", ledger=False)
+    block = _block(tmp_path, parsed, claims)
+    assert {b["claimId"]: b["faded"] for b in block["beliefs"]} == {"c-now": False, "c-old": True, "c-kept": False}
+    assert block["older"] == []
+
+    # a page whose prose cites: the faded facts close it, their sources reachable through the popover
+    parsed = _page(tmp_path / "other", claims=claims)
+    block = _block(tmp_path / "other", parsed, claims)
+    assert block["beliefs"] == [] and [b["claimId"] for b in block["older"]] == ["c-old"]
+    assert block["older"][0]["faded"] is True and block["olderTotal"] == 1
+    n = block["older"][0]["refs"][0]
+    detail = page_citations.detail(tmp_path / "other", "alpha-place", n, claim_id="c-old", fm=parsed.frontmatter,
+                                   body=parsed.body, claims=claims)
+    assert detail["title"] == "Studio plan"
+    seen = page_citations.for_caller(block, verbatim=True)
+    assert "older" not in seen and "olderTotal" not in seen and "older" not in page_citations.for_caller(
+        block, verbatim=False)
+
+
 def test_the_numbering_is_cached_per_page_and_renumbered_when_it_changes(tmp_path, monkeypatch):
     parsed = _page(tmp_path)
     _block(tmp_path, parsed)
@@ -162,7 +217,7 @@ def test_an_agent_reads_the_same_citations(tmp_path, monkeypatch):
     ctx = mcp_tools.ToolContext(memory_path=lambda: memory, session_id="s", harness="unknown")
     reply = mcp_tools.recall_detail(ctx, "alpha-place", include=["citations"])
     tail = reply.split("## Page blocks")[1]
-    assert "- citations: 3 sources (2 conversations, 1 looked up, 0 pages), 4 cited lines" in tail
+    assert "- citations: 3 sources (2 conversations, 1 from the web, 0 pages), 4 cited lines" in tail
     assert '[1] conversation "Studio plan" (claude-code, 2026-10-01 – 2026-10-05)' in tail
     assert reply.data["blocks"]["citations"]["markers"][0][1:] == [1]
     remote = mcp_tools.recall_detail(mcp_tools.ToolContext(memory_path=lambda: memory, session_id="s",
@@ -198,4 +253,4 @@ def test_the_card_etag_moves_with_what_the_citations_read(tmp_path, monkeypatch)
     markdown_parser.write(page, parsed.frontmatter, parsed.body.replace("It opens in December.", "It opened in May."))
     edited = client.get("/entities/alpha-place", headers={"If-None-Match": etag})
     assert edited.status_code == 200 and len(edited.json()["blocks"]["citations"]["markers"]) == 3
-    assert page_blocks.SHAPE == "blocks-5"
+    assert page_blocks.SHAPE == "blocks-8"

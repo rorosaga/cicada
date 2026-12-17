@@ -442,9 +442,15 @@ def _tokens(text: str) -> list[str]:
     return [t for t in _WORD.findall((text or "").lower()) if len(t) >= 2]
 
 
+#: Words a query carries that say nothing about a look (G196, 2026-12-05: "looks that stand out through contrast of
+#: meaning" matched every look by "of" and "that").
+_QUERY_FILLER = frozenset("""an the and or of to in on for with by from at as is are was be it its this that these those
+my me you your our we they their what which who how why when where about any some look looks saved like liked""".split())
+
+
 def word_scores(refs, query: str) -> dict[str, float]:
-    """Whole word 2, prefix 1, per query word; the exact phrase in the title or note adds 3."""
-    terms = _tokens(query)
+    """Whole word 2, prefix 1, per query word (filler words left out); the exact phrase in the title or note adds 3."""
+    terms = [t for t in _tokens(query) if t not in _QUERY_FILLER] or _tokens(query)
     phrase = " ".join((query or "").lower().split())
     scores: dict[str, float] = {}
     for ref in refs:

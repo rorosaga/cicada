@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Looks polish (2026-10-15) — type specimens on the wire and in words, the colour share shown only where area means
 /// something, and the enlarged screenshot: its state, opening and closing, its fitted frame, and the keyboard path

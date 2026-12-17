@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Settings defaults, pass 2 (owner 2026-10-22: "Let's just work towards the good defaults"). Engines opens on Auto —
 /// what it uses now and why, in words — with the other engines under one fold; Plans & keys says each card's state
@@ -40,15 +41,15 @@ final class SettingsDefaultsPassTwoTests: XCTestCase {
     func testAutoSaysWhatItUsesNowAndWhy() {
         let plan = EngineHeadline.of(response(selected: "auto", engine: "claude-cli"))
         XCTAssertEqual(plan.title, "Auto")
-        XCTAssertEqual(plan.line, "Using your Claude plan — you're signed in.")
+        XCTAssertEqual(plan.line, "Using your Claude plan. You're signed in.")
         XCTAssertEqual(plan.mark, "agent")
         XCTAssertTrue(plan.isAuto)
         XCTAssertFalse(plan.needsSignIn)
 
         XCTAssertEqual(EngineHeadline.of(response(selected: "auto", engine: "codex-cli")).line,
-                       "Using your ChatGPT plan — you're signed in.")
+                       "Using your ChatGPT plan. You're signed in.")
         XCTAssertEqual(EngineHeadline.of(response(selected: "auto", engine: "ollama")).line,
-                       "Using Ollama on this Mac — no plan is signed in.")
+                       "Using Ollama on this Mac. No plan is signed in.")
         let none = EngineHeadline.of(response(selected: "auto", engine: "none"))
         XCTAssertTrue(none.needsSignIn, "nothing to read with: the line points at signing in")
         XCTAssertEqual(none.line, Copy.EngineHeadline.nothingYet)
@@ -159,7 +160,7 @@ final class SettingsDefaultsPassTwoTests: XCTestCase {
     func testTheClaudeSignedOutSentenceStillOpensTheWayTheAppReadsIt() throws {
         let adapter = try String(contentsOf: repoRoot.appendingPathComponent("api/services/connections/claude_cli.py"),
                                  encoding: .utf8)
-        XCTAssertTrue(adapter.contains("detail=\"Not signed in — Connect opens Terminal"))
+        XCTAssertTrue(adapter.contains("detail=\"Not signed in. Connect opens Terminal"))
     }
 
     /// An install hint or an API-key-instead-of-a-plan sentence names its own fix; those keep the backend's words.

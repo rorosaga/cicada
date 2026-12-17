@@ -45,18 +45,21 @@ in-page blocks this module just wrote).
 
 from __future__ import annotations
 
+import copy
 from datetime import date
 from pathlib import Path
 from typing import Callable
 
 from loguru import logger
 
-from api.services import episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers, telemetry
+from api.services import (claim_reads, claim_watermarks, decay_held, episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers,
+                          revision_pairs, saves_bounded, telemetry, value_alignment, value_ended)
 from api.services.claim_reconciler import reconcile_stage3
-from api.services.claims import Claim, is_event, parse_claims, write_claims
+from api.services.claims import Claim, is_event, parse_claims, route_values_to_their_thing, write_claims
 from api.services.entity_extractor import entities_to_claims
 from api.services.entity_resolver import HELD_ENDPOINT, endpoint_id
 from api.services.id_utils import bank_file, sanitize_id
+from api.services import revision_support as revision_support_mod
 from api.services.pending_store import HoldOutcome, Release
 
 #: What Stage 1 writes for an endpoint that IS the person (G169: one closed,
@@ -178,6 +181,16 @@ def _releases(
     try:
         releases = pending_store.ready(memory_path, _release_target(name_to_id), decided or ())
     except Exception as e:  # noqa: BLE001 - a hold is never worth the cycle's claims
+        logger.warning(f"pending-store release skipped: {type(e).__name__}: {e}")
+        return [], [], {}
+    # Ruling 83: a line the person answered "someone else" about for one of its conversations (for the page the name now means), or
+    # one holding words of a conversation filed to another page, is not released onto it whole: the line stays as it is.
+    from api.services import which_one_file
+
+    try:
+        lines = {line.name.lower(): line for line in pending_store.load(memory_path)}
+        releases = [rel for rel in releases if not which_one_file.blocked(lines.get(rel.name.lower()), rel.target)]
+    except Exception as e:  # noqa: BLE001 - a store that cannot be read releases nothing this cycle
         logger.warning(f"pending-store release skipped: {type(e).__name__}: {e}")
         return [], [], {}
     offered: list[Claim] = []
@@ -326,7 +339,8 @@ def _settle_store(
     line is handed new claims in the pass that retires it. Each store call is
     guarded (R-HP10): a failure is logged and costs only the hold — what could
     not be held is counted page-less by the caller. Returns R-HP12's counts."""
-    counts = {"claims_held": 0, "claims_hold_capped": 0, "claims_released": 0, "claims_waiting": 0}
+    counts = {"claims_held": 0, "claims_hold_capped": 0, "claims_released": 0, "claims_waiting": 0,
+              "saves_held_capped": 0}
     done = [rel for rel in releases if all(c.subject in written for c in rel.claims)]
     try:
         pending_store.release(memory_path, [rel.name for rel in done])
@@ -345,6 +359,9 @@ def _settle_store(
             **({"reserved": reserved} if reserved else {}))
         counts["claims_held"] = sum(o.held for o in outcomes.values())
         counts["claims_hold_capped"] = sum(o.capped for o in outcomes.values())
+        # G245: of those, the claims a line only saves named was refused past its three (`saves_bounded.MAX_HELD_CLAIMS`).
+        counts["saves_held_capped"] = pending_store.saves_refused(
+            memory_path, {s: o.capped for s, o in outcomes.items() if o.capped})
     except Exception as e:  # noqa: BLE001 - unheld claims are counted page-less, never lost silently
         logger.warning(f"page-less claims not held: {type(e).__name__}: {e}")
     try:
@@ -386,26 +403,89 @@ def _ask_shared_numbers(memory_path: Path, reconciled: dict[str, list[Claim]], i
         logger.warning(f"Shared-number question skipped: {type(e).__name__}")
 
 
-def _load_existing_claims_by_subject(memory_path: Path) -> dict[str, list[Claim]]:
+_HELD_FIELDS = ("decayed_through", "confidence")
+
+
+def _only_held(a: dict, b: dict, lines: tuple[float, ...] | None = None, shared: frozenset = frozenset()) -> bool:
+    """``a`` differs from the line ``b`` (both ``Claim.to_dict`` rows) in nothing but ``decayed_through`` and a confidence
+    the line may keep (``claim_watermarks.holdable``). A claim id on more than one line (``shared``) is never held:
+    `claim_watermarks` keeps one entry per id, which cannot carry two lines' values."""
+    if a == b:
+        return True
+    if a.get("id") in shared:
+        return False
+    if a.get("confidence") != b.get("confidence") and not claim_watermarks.holdable(b.get("confidence"),
+                                                                                    a.get("confidence"), lines):
+        return False
+    return {k: v for k, v in a.items() if k not in _HELD_FIELDS} == {k: v for k, v in b.items() if k not in _HELD_FIELDS}
+
+
+def _only_watermarks(now: list[dict], on_page: list[dict] | None, lines: tuple[float, ...] | None = None,
+                     shared: frozenset = frozenset()) -> bool:
+    """True when ``now`` differs from the page's claims (``on_page``, both as ``Claim.to_dict`` rows) in nothing but
+    what ``claim_watermarks`` holds (:func:`_only_held`): the same claims, in the same order, every other field equal."""
+    if on_page is None or len(now) != len(on_page):
+        return False
+    return all(_only_held(a, b, lines, shared) for a, b in zip(now, on_page))
+
+
+def _shared_ids(*by_subject: dict) -> frozenset:
+    """Claim ids on more than one line, in any of the ``{subject: [Claim]}`` maps."""
+    shared: set = set()
+    for claims_by in by_subject:
+        seen: set = set()
+        for claims in (claims_by or {}).values():
+            for c in claims or ():
+                (shared if c.id in seen else seen).add(c.id)
+    return frozenset(shared)
+
+
+def _hold_watermarks(claims: list[Claim], on_page: list[Claim], watermarks: "claim_watermarks.Pending",
+                     crossing: tuple[float, ...] | None = None, shared: frozenset = frozenset()) -> list[Claim]:
+    """The claims to write onto a page that is written anyway: a claim that differs from its line on the page
+    (``on_page``, as parsed now) in nothing but ``decayed_through`` (and a confidence the line may keep,
+    ``claim_watermarks.holdable``) is written as the page holds it, a copy with the page's date and confidence,
+    and the newer ones go to ``claim_watermarks`` (G171, 2026-12-07/08). A real change to one fact on the owner's page
+    rewrote all ~8,900 of its ledger lines the night's decay had moved only the date of."""
+    lines = {c.id: c for c in on_page}
+    out: list[Claim] = []
+    for c in claims:
+        line = lines.get(c.id)
+        if line is not None and c.id not in shared and (c.decayed_through != line.decayed_through
+                                                        or c.confidence != line.confidence):
+            held = copy.copy(c)
+            held.decayed_through = line.decayed_through
+            if claim_watermarks.holdable(line.confidence, c.confidence, crossing):
+                held.confidence = line.confidence
+            row = line.to_dict()
+            if held.to_dict() == row:
+                watermarks.moved([c], {c.id: row})
+                out.append(held)
+                continue
+        out.append(c)
+    return out
+
+
+def _load_existing_claims_by_subject(memory_path: Path, *, versions: dict | None = None,
+                                     loaded: dict | None = None) -> dict[str, list[Claim]]:
     """Parse every entity page's ```claims block into ``{subject_id: [Claim]}``.
 
     Keyed by the page stem (the subject id), which is what Stage 1 emission and
     the reconciler use as ``claim.subject``. Pages with no block contribute an
-    empty list so the reconciler still keys correctly.
+    empty list so the reconciler still keys correctly. Each page is parsed once
+    per version of it, across batches (`claim_reads`); every caller gets its own
+    claims, as a fresh parse gave them; ``versions`` gets each page's version as
+    read (`claim_reads.unchanged`).
+
+    Each claim carries its watermark as `claim_watermarks` keeps it (a date a decay pass moved without writing the
+    page); ``loaded`` gets the version of each page that changed by it, as handed out.
     """
-    entities_dir = memory_path / "entities"
-    by_subject: dict[str, list[Claim]] = {}
-    if not entities_dir.exists():
-        return by_subject
-    for filepath in sorted(entities_dir.glob("*.md")):
-        try:
-            parsed = markdown_parser.parse(filepath)
-        except Exception:
-            continue
-        existing = parse_claims(parsed.body)
-        # The page stem is the canonical subject id; existing claims may name a
-        # different subject string, but for write-back we route by stem.
-        by_subject[filepath.stem] = existing
+    by_subject = claim_reads.bank_claims(memory_path, versions=versions)
+    entries = claim_watermarks.load(memory_path)
+    if entries:
+        for subject, claims in by_subject.items():
+            if claim_watermarks.apply(memory_path, claims, entries=entries) and loaded is not None:
+                loaded[subject] = claim_reads.version_of(claims)
     return by_subject
 
 
@@ -424,10 +504,10 @@ class _ClaimsOnDemand:
             path = self._dir / f"{subject}.md"
             if not subject or "/" in subject or "\\" in subject or subject.startswith(".") or not path.is_file():
                 return default
-            try:
-                self._read[subject] = parse_claims(markdown_parser.parse(path).body)
-            except Exception:
+            claims = claim_reads.page_claims(path)
+            if claims is None:
                 return default
+            self._read[subject] = claims
         return self._read[subject]
 
 
@@ -465,6 +545,10 @@ def run_claim_pipeline(
     decay: bool = True,
     decided_names: list[str] | None = None,
     revisions: dict | None = None,
+    value_judge: Callable[[str], dict] | None = None,
+    value_reread: Callable[[str], dict] | None = None,
+    revision_verdicts: list | None = None,
+    revision_support: dict | None = None,
 ) -> dict:
     """Emit → release → reconcile → write → hold claims over the live entity pages (additive).
 
@@ -489,11 +573,23 @@ def run_claim_pipeline(
             held against a page that bears its name is released there only on these (G209).
         revisions: ``{episode id: episode_revision.Revision}`` — conversations read before and edited since (G104):
             their spans move onto the new body, and what only the removed text said is closed (`episode_revision`).
+        value_judge: Sleep's small judge as ``prompt -> dict`` (`value_alignment.judge_for`); ``None`` makes no call.
+            A new value whose attribute no value on its page is worded like is shown to it once per page, so a value
+            said again in other words (another language included) replaces the old one (G148, 2026-11-23).
+        value_reread: the cycle's main model as ``prompt -> dict`` (`value_alignment.judge_for(main=True)`): a page whose
+            new value the small judge left alone is read once more by it (2026-11-24); ``None`` makes no second call.
+        revision_verdicts: ``revision_pairs.Verdict`` list — pairs of an edited conversation's old claim and its re-read's
+            claim of the same two things under another predicate that both readings called the same relationship (read
+            before the write window, `revision_pairs.read`); applied after Stage 3 (`revision_pairs.apply`, G104).
+        revision_support: ``{claim id: revision_support.Found}`` — where a reading located the words of a claim an edited
+            conversation would withdraw or could not place (another conversation, or the version read; read before the
+            write window, `revision_support.read`); given to the claims before the re-anchor (G104, 2026-12-06).
 
     Returns a dict: ``{"nudges": [...], "audit": [...], "claims_written": int,
     "subjects_written": int, "subjects_skipped": int, "claims_page_less": int,
     "page_less_subjects": [ids], "relabelled_events": int, "claims_held": int,
     "claims_hold_capped": int, "claims_released": int, "claims_waiting": int,
+    "saves_folded": int, "saves_closed": int, "saves_held_capped": int,
     "revision_closed": {page id: [the revised episodes that closed a claim on it]}}`` (G104).
     ``claims_page_less`` counts claims neither written nor held (G141 PJ-0b);
     ``page_less_subjects`` stays in memory only (R-CS3: a subject id is a slug
@@ -507,10 +603,15 @@ def run_claim_pipeline(
 
     # ---- Stage 1: emit claims from extraction ----
     # G169: Stage 2's qualified self-reference decision, rebuilt from its own inputs.
+    # G104 shape 1: a re-read relationship from unchanged words is a candidate only, written only where both readings
+    # agreed it replaces the first read's claim of those words (`revision_pairs.keep_paired`; idempotent).
+    revision_pairs.keep_paired(extracted)
     refs = owner_identity.self_references(existing_entities, extracted, memory_path, settings)
     owner_id = refs.owner_id
     incoming: list[Claim] = entities_to_claims(
         extracted, memory_path, resolve_id=subject_resolver(name_to_id, owner_id, refs))
+    # Ruling 80 (G246): what Sleep wrote from saves that hold none of his words is the author's, however it was drawn.
+    saves_bounded.attribute_to_authors(incoming, saves_bounded.for_bank(memory_path))
     incoming, relabelled = _relabel_event_labels(incoming)
     # Stage-1 only — never the person's extra_claims, never a released claim:
     # the only claims a hold ever takes (R-HP2).
@@ -524,21 +625,52 @@ def run_claim_pipeline(
     # Released claims go FIRST, so they meet Stage 3 as the page's own claims
     # would have had it existed when they were heard (R-HP6): a newer
     # single-valued claim supersedes them, where the other order would ask.
+    held_withdrawn: list[str] = []
     if revisions:
         # G104: what a name without a page holds from an edited conversation follows its words onto the new body
         # before any of it is released onto a page (spans only; `pending_store.reanchor_held`).
         try:
-            held_moved = pending_store.reanchor_held(
-                memory_path, lambda held: episode_revision.reanchor({"": held}, revisions).reanchored)
+            held_gone: list[str] = []
+            offered = [c for offers in held_offers.values() for c in offers] + list(incoming)
+
+            def _move_held(held: list[Claim]) -> int:
+                # G104 (2026-12-06): the words a reading located for a claim first (`revision_support.apply`).
+                supported = revision_support_mod.apply(held, revision_support or {})
+                # 2026-12-08: a span minted on a version Sleep never marked read is placed from that version.
+                episode_revision.place_older(memory_path, held, revisions)
+                held_plan = episode_revision.reanchor({"": held}, revisions)
+                # G104 slice 3 (T3): a held claim only the removed text said is withdrawn BEFORE its release — it never
+                # reaches a page carrying a value the conversation no longer states, and the revision's own value
+                # (read this batch) is the one that lands. Held claims are never human, an event or another
+                # conversation's (`episode_revision._closable`, `reanchor`), so nothing independent is dropped.
+                held_gone.extend(held_plan.revised_out)
+                # A held claim the revision dates differently (the date is on another line than its span) is replaced
+                # by the revision's own, held or on a page: it must not be released carrying the old date.
+                held_gone.extend(episode_revision.redated(held, offered, revisions))
+                return held_plan.reanchored + supported
+
+            held_moved = pending_store.reanchor_held(memory_path, _move_held)
+            if held_gone:
+                held_withdrawn = sorted(set(held_gone))
+                pending_store.drop_held(memory_path, held_withdrawn)
             if held_moved:
                 logger.info(f"Claim pipeline: {held_moved} held span(s) re-anchored onto revised conversations")
+            if held_withdrawn:
+                logger.info(f"Claim pipeline: {len(held_withdrawn)} held claim(s) the removed text alone said dropped")
         except Exception as e:  # noqa: BLE001 - a store failure costs the move, never the cycle (R-HP10)
             logger.warning(f"Held spans not re-anchored: {type(e).__name__}")
-    existing_by_subject = _load_existing_claims_by_subject(memory_path)
-    # What each page holds now, by value: the reconciler edits claims in place (decay, supersede), so the write-back
-    # compares against this to render only the pages that changed (F6, benchmarks/scale).
-    as_read = {subject: [c.to_dict() for c in claims] for subject, claims in existing_by_subject.items()}
+    # What each page holds now, as read: the reconciler edits claims in place (decay, supersede), so the write-back
+    # compares against this to render only the pages that changed (F6, benchmarks/scale). A page whose claims still
+    # pickle to the bytes they were read from is skipped without a compare (`claim_reads.unchanged`, 2026-12-07).
+    read_versions: dict[str, bytes | None] = {}
+    loaded_versions: dict[str, bytes | None] = {}   # a page as handed out, when `claim_watermarks` moved a date on it
+    existing_by_subject = _load_existing_claims_by_subject(memory_path, versions=read_versions, loaded=loaded_versions)
     releases, released, credit = _releases(memory_path, name_to_id, existing_by_subject, decided_names)
+    # G104 (2026-11-25): which line each claim released now left and the page it went to, by the claim object Stage 3 is
+    # handed — a verdict made on a held claim is applied to that claim alone (`revision_pairs.apply`).
+    offered_now = {id(c) for c in released}
+    moved = {c.id: revision_pairs.Moved(c, rel.name, sanitize_id(rel.name), rel.target)
+             for rel in releases for c in rel.claims if id(c) in offered_now}
     incoming = released + incoming
     # G61 S1 reads this as "newly written by this pass" — true of a released claim too (R-HP8).
     emitted_ids = stage1_ids | {c.id for c in released}
@@ -547,8 +679,39 @@ def run_claim_pipeline(
     # Ruling 55: what the person's line says of each number, and whether its page may take it (held ones too).
     incoming, number_audit = phone_numbers.annotate(incoming, memory_path, owner_id)
 
+    # G148 (2026-11-23): a value that names another page's thing, and matches a value open there, is that page's.
+    routed = [{"action": "value_routed", "claim": claim_id, "from": was, "to": now}
+              for claim_id, was, now in route_values_to_their_thing(incoming, existing_by_subject)]
+
+    # G148 (2026-11-23): a value worded unlike every value on its page is shown to the judge, one call a page, and takes
+    # the predicate of the one it restates; Stage 3 then closes the older as it does for any same-attribute value.
+    routed.extend(value_alignment.align(incoming, existing_by_subject, value_judge, memory_path,
+                                         reread=value_reread))
+
+    # G148 (2026-11-23): a value that names what a conversation dropped ("Python with Pillow", after "dropped Python"),
+    # asked once beside that ending's own words; Stage 3 closes the ones the judge says it made out of date.
+    ended_values, ended_audit = value_ended.plan(incoming, existing_by_subject, value_judge, memory_path)
+    routed.extend(ended_audit)
+
     # ---- G104: an edited conversation's spans re-anchored, what only its removed text said marked ----
+    # G104 (2026-12-06): a claim the edit would withdraw, or could not place, first gets the words a reading located for it
+    # in another conversation (it then rests on more than the edited one) or on the version read (`revision_support`).
+    supported = revision_support_mod.apply(
+        [c for claims in existing_by_subject.values() for c in claims] + released, revision_support or {})
+    if supported:
+        logger.info(f"Claim pipeline: {supported} claim(s) of edited conversations given located words")
+    # 2026-12-08: spans minted on a version other than the one Sleep read (a session that grew while it was read is
+    # committed unread) are placed from the version git holds under their hash, by the same rule.
+    episode_revision.place_older(
+        memory_path, [c for claims in existing_by_subject.values() for c in claims] + released, revisions or {})
     revision_plan = episode_revision.reanchor(existing_by_subject, revisions or {})
+    # A date the revision's changed lines moved, on a claim whose span they did not touch (page claims and the ones just
+    # released from the hold, against the revision's own new claims; `episode_revision.redated`).
+    redated = episode_revision.redated(
+        [c for claims in existing_by_subject.values() for c in claims] + released,
+        [c for c in incoming if c.id in stage1_ids], revisions or {})
+
+    revising = {ep: rev for ep, rev in (revisions or {}).items() if rev.closes and rev.changed and not rev.book}
 
     # ---- Stage 3: reconcile against existing in-page claims (trust-gated) ----
     reconciled, nudges, audit = reconcile_stage3(
@@ -557,13 +720,30 @@ def run_claim_pipeline(
         settings,
         now_date=today,
         **({} if decay else {"decay": False}),
+        **({"ended_values": ended_values} if ended_values else {}),
         **({"revised": revision_plan.revised_out} if revision_plan.revised_out else {}),
+        **({"redated": redated} if redated else {}),
+        # G104 (2026-11-25): the revisions read now that may close — a claim closed only by this conversation's own
+        # correction, which its re-read states again, is current again (`claim_reconciler._edited_back`).
+        **({"revising": revising} if revising else {}),
     )
+    # A restatement born under an id of its own is as new to this pass as the id Stage 1 gave it.
+    emitted_ids |= {c.id for c in incoming if getattr(c, "_edited_back", None)}
     audit.extend(number_audit)
+    audit.extend(routed)
+    # G245 (ruling 80, Track 2c): what a save's words were kept to, counted so it is never silent (`saves_bounded`).
+    saves_folded = sum(1 for a in audit if a.get("action") == "save_folded")
+    saves_closed = sum(1 for a in audit if a.get("action") == "save_capped")
+    if saves_folded or saves_closed:
+        logger.info(f"Claim pipeline: {saves_folded} save-derived claim(s) folded into one another author already said, "
+                    f"{saves_closed} older one(s) closed past the {saves_bounded.MAX_OPEN_CLAIMS} a page keeps")
     withdrawn = episode_revision.settle(reconciled, revision_plan, revisions or {}, today, audit)
+    # G104 (2026-11-25): the revision's re-read claim of the same relationship, worded under another predicate, takes the
+    # old claim's place — only on two readings' "the same", checked again here, after Stage 3 merged the batch.
+    paired = revision_pairs.apply(reconciled, list(revision_verdicts or []), revisions or {}, audit, released=moved)
     if revisions:
         superseded = sum(1 for a in audit if a.get("action") == "revised")
-        logger.info(f"Claim pipeline: {len(revisions)} revised conversation(s) — {revision_plan.reanchored} span(s) "
+        logger.info(f"Claim pipeline: {len(revisions)} revised conversation(s): {revision_plan.reanchored} span(s) "
                     f"re-anchored, {revision_plan.stale} no longer in the text, {superseded} claim(s) replaced by "
                     f"the revision, {withdrawn} withdrawn")
     # G113 — every supersede/reject the reconciler decided lands in the ledger.
@@ -581,7 +761,7 @@ def run_claim_pipeline(
     for entry in audit:
         if entry.get("action") in ("revised", "revision_withdrew"):
             closed_id = entry.get("closed")
-            ep = revision_plan.revised_out.get(closed_id)
+            ep = revision_plan.revised_out.get(closed_id) or redated.get(closed_id) or paired.get(closed_id)
             subject = subject_by_id.get(closed_id)
             if ep and subject and ep not in revision_closed.setdefault(subject, []):
                 revision_closed[subject].append(ep)
@@ -590,12 +770,19 @@ def run_claim_pipeline(
     entities_dir = memory_path / "entities"
     claims_written = 0
     subjects_written = 0
+    pages_changed = 0   # files this pass actually wrote; `subjects_written` also counts pages left as they were
     subjects_skipped = 0
     written_subjects: list[str] = []
     page_less_subjects: list[str] = []
     page_less_claim_ids: list[str] = []
     page_less_offers: dict[str, list[Claim]] = {}
     edges_by_entity: dict | None = None
+    watermarks = claim_watermarks.Pending(memory_path)
+    held_lines = decay_held.lines(settings)   # the lines a held confidence never crosses (`decay_held.LINES`)
+    # A claim id on two lines (a page and its twin both carry it; measured: 21 of the owner's ~27,000) is written, never
+    # held: one `claim_watermarks` entry per id cannot carry two lines' values (2026-12-08).
+    shared = _shared_ids(existing_by_subject, reconciled)
+    related_reads: dict = {}   # each linked page read once per version of it, this pass (`refresh_related`'s memo)
 
     def _fresh_related(subject: str, frontmatter: dict, body: str, claims: list[Claim]) -> str:
         nonlocal edges_by_entity
@@ -604,7 +791,8 @@ def run_claim_pipeline(
         try:
             if edges_by_entity is None:   # one read of graph_edges.yaml per pass, only when a page changed
                 edges_by_entity = conflict_resolver._edges_by_entity(memory_path)
-            return conflict_resolver.refresh_related(subject, frontmatter, body, memory_path, edges_by_entity, claims)
+            return conflict_resolver.refresh_related(subject, frontmatter, body, memory_path, edges_by_entity, claims,
+                                                     reads=related_reads)
         except Exception as e:  # noqa: BLE001 - a derived view never costs the claims
             logger.warning(f"Related refresh skipped for a page: {type(e).__name__}")
             return body
@@ -623,18 +811,34 @@ def run_claim_pipeline(
             page_less_claim_ids.extend(c.id for c in claims)
             page_less_offers[subject] = claims
             continue
-        if not credit.get(subject) and [c.to_dict() for c in claims] == as_read.get(subject):
-            # Nothing to write: the fence would re-render to the bytes already on disk. Counted as before.
+        version = read_versions.get(subject)
+        loaded = loaded_versions.get(subject, version)
+        rows = None
+        if not credit.get(subject) and (claim_reads.unchanged(claims, loaded)
+                                        or (rows := [c.to_dict() for c in claims]) == claim_reads.as_read(loaded)):
+            # Nothing to write: the claims are as this pass was handed them. Counted as before.
+            watermarks.keep(claims, lambda: claim_reads.as_read(version))
             subjects_written += 1
             written_subjects.append(subject)
             claims_written += len(claims)
             continue
+        if not credit.get(subject) and version is not None:
+            on_page = claim_reads.as_read(version)
+            if _only_watermarks(rows if rows is not None else [c.to_dict() for c in claims], on_page, held_lines,
+                                shared):
+                # Only decay watermarks moved (a fact already at 0 charged another day): nothing a reader sees changed,
+                # so the page is not written or re-related; the dates go to `claim_watermarks`. Counted as before.
+                watermarks.moved(claims, {row.get("id"): row for row in on_page})
+                subjects_written += 1
+                written_subjects.append(subject)
+                claims_written += len(claims)
+                continue
         try:
             parsed = markdown_parser.parse(filepath)
             # strict guard: if the existing block is unparseable, raise (caught
             # below) instead of overwriting claims we could not read.
             before = parse_claims(parsed.body, strict=True)
-            new_body = write_claims(parsed.body, claims)
+            new_body = write_claims(parsed.body, _hold_watermarks(claims, before, watermarks, held_lines, shared))
             if new_body != parsed.body:
                 new_body = _retire_replaced(parsed.frontmatter, new_body, before, claims)
                 # Related names each link by the claims as now written, not as Stage 5 read them before this pass.
@@ -643,6 +847,7 @@ def run_claim_pipeline(
             credited = _credit_episodes(parsed.frontmatter, credit.get(subject))
             if new_body != parsed.body or credited:
                 markdown_parser.write(filepath, parsed.frontmatter, new_body)
+                pages_changed += 1
             subjects_written += 1
             written_subjects.append(subject)
             claims_written += len(claims)
@@ -650,6 +855,11 @@ def run_claim_pipeline(
             logger.warning(
                 f"claim write-back skipped for {subject}: {type(e).__name__}: {e}"
             )
+
+    try:
+        watermarks.save()
+    except OSError as e:  # the dates fall back to the pages' own, older ones: charged again from there, never lost
+        logger.warning(f"Claim watermarks not saved: {type(e).__name__}")
 
     # Ruling 55: two people holding one current number is a duplicate-people signal (G209): a question.
     _ask_shared_numbers(memory_path, reconciled, incoming, owner_id)
@@ -661,6 +871,21 @@ def run_claim_pipeline(
     # ---- G141 PJ-0b: settle the pending store — release, then hold (R-HP4, R-HP10) ----
     hold = _settle_store(memory_path, releases, set(written_subjects), page_less_offers, stage1_ids,
                          refs.reserved_slugs())
+    # G104 (2026-11-25): a claim judged while held, whose line still holds it, gives way to the re-read's claim of the
+    # same relationship only once that claim is held in the same line (`revision_pairs.apply_held`, after the hold).
+    if revision_verdicts and revisions:
+        try:
+            held_audit: list[dict] = []
+            held_paired = revision_pairs.apply_held(memory_path, list(revision_verdicts), revisions, held_audit,
+                                                    done=paired)
+            for entry in held_audit:
+                telemetry.record_audit([entry], subject_hint=next(
+                    (v.old_subject for v in revision_verdicts if v.old_id == (entry.get("closed") or entry.get("kept"))),
+                    None), bank=memory_path.name, stage="reconcile")
+            audit.extend(held_audit)
+            paired = {**paired, **held_paired}
+        except Exception as e:  # noqa: BLE001 - a store failure costs the replacement, never the cycle (R-HP10)
+            logger.warning(f"Held revision pairs not applied: {type(e).__name__}")
     claims_page_less = sum(len(claims) for claims in page_less_offers.values()) - hold["claims_held"]
 
     # ---- G61 phase 2 S1 (spec §5.2, plan R-AC33): a link the cited words contain ----
@@ -684,9 +909,10 @@ def run_claim_pipeline(
 
     logger.info(
         f"Claim pipeline: {len(incoming)} emitted, "
-        f"{subjects_written} pages written ({claims_written} claims), "
+        f"{pages_changed} pages written, {subjects_written} reconciled ({claims_written} claims), "
         f"{claims_page_less} claim(s) on {subjects_skipped} subject(s) without a page not written, "
-        f"{hold['claims_held']} held for a pending name ({hold['claims_hold_capped']} over the cap), "
+        f"{hold['claims_held']} held for a pending name ({hold['claims_hold_capped']} over the cap, "
+        f"{hold['saves_held_capped']} of them a name only saves named), "
         f"{hold['claims_released']} released onto their page, {hold['claims_waiting']} waiting, "
         f"{sources_attached} cited links attached as sources, "
         f"{len(nudges)} claim nudges"
@@ -700,10 +926,19 @@ def run_claim_pipeline(
         "audit": audit,
         "claims_written": claims_written,
         "subjects_written": subjects_written,
+        "pages_changed": pages_changed,
         "subjects_skipped": subjects_skipped,
         "claims_page_less": claims_page_less,
         "page_less_subjects": sorted(page_less_subjects),
         "relabelled_events": relabelled,
+        # G245: save-derived claims folded into the same fact another author said, and older ones closed past a page's twelve.
+        "saves_folded": saves_folded,
+        "saves_closed": saves_closed,
         "revision_closed": revision_closed,
+        # G104 slice 3 (T3): which claim each revision closed (`revision_cascade`) and the held claims withdrawn.
+        "revised_out": dict(revision_plan.revised_out),
+        "held_withdrawn": held_withdrawn,
+        # G104 (2026-11-25): which claim each revision's re-read replaced under another wording (`revision_pairs`).
+        "revision_paired": paired,
         **hold,
     }

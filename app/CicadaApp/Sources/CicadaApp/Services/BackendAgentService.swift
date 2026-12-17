@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// What Settings → General says about the background service (R-FA9).
 enum BackendAgentState: Equatable {

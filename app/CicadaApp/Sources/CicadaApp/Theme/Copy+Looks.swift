@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Design taste (owner, 2026-10-14) — the looks' words, on the pages of the things they show since 2026-10-20 (DR-59: sentence case, plain verbs, no "!"). Provider-
 /// neutral (owner 2026-09-30) and plain (Search & files, owner 2026-10-14): "understand images", the same words as
@@ -23,6 +24,10 @@ extension Copy {
         static let liked = "What you liked"
         static let noNote = "No note yet."
         static let palette = "Colours"
+        /// G196 (owner 2026-12-05): what the look does, the moves that do it, why, what it says.
+        static let whyItWorks = "Why it works"
+        static func why(_ text: String) -> String { "Why: \(text)" }
+        static func says(_ text: String) -> String { "It says: \(text)" }
         static let type = "Type"
         static let snippets = "Snippets"
         static let savedFrom = "Saved"
@@ -49,8 +54,9 @@ extension Copy {
             case "app_capture": "captured in Cicada"
             case "paste": "pasted"
             case "drop": "dropped in"
-            case "agent": "sent by an agent"
+            case "agent": "sent through Cicada's tools"   // ruling 106: `by` names the agent
             case "explore": "kept while exploring"
+            case "save": "saved for its design"
             case "demo": "example"
             default: ""
             }
@@ -82,7 +88,6 @@ extension Copy {
         // MARK: Looks v2 (2026-10-15) — whose words, the page's type and colour roles, and "Save its look"
         /// An agent's note, under its own name — never "What you liked", which is only ever the person's words.
         static func notedBy(_ agent: String) -> String { "Noted by \(agent)" }
-        static let anAgent = "an agent"
         static let colourRoles = "Colour roles"
         static func typeRole(_ role: String) -> String {
             switch role {
@@ -135,7 +140,7 @@ extension Copy {
         static let closeEnlarged = "Close (Esc)"
 
         static let saveLook = "Save its look"
-        static let saveLookHelp = "Asks your agent to capture this page's look — a screenshot, its type and colours — "
+        static let saveLookHelp = "Asks your agent to capture this page's look (a screenshot, its type and colours) "
             + "and keep it with the page"
         static let saveLookQueued = "Queued for your agent. The prompt to hand it is copied."
         static let saveLookFailed = "Couldn't queue that look."

@@ -1,10 +1,60 @@
 {
+  "services/bring_in_apply.py": [
+    {
+      "function": "_step_episodes",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_step_pages",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
   "services/age_recompute.py": [
     {
       "function": "apply",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/described_landing.py": [
+    {
+      "function": "land_page",
+      "method": "write",
+      "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "land_page",
+      "method": "write",
+      "frontmatter": "{'kind': 'landing', 'question': f'What was said about {page_name}?', 'entity_id': page_id, 'entity_name': page_name, 'settled': record}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "undo",
+      "method": "write",
+      "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/fact_class_pass.py": [
+    {
+      "function": "_write_answers",
+      "method": "write",
+      "frontmatter": "dict(parsed.frontmatter or {})",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/fact_keep.py": [
+    {
+      "function": "set_keep",
+      "method": "write",
+      "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
     }
   ],
   "services/org_sites.py": [
@@ -62,6 +112,36 @@
       "function": "append_check",
       "method": "write",
       "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/chat_follow.py": [
+    {
+      "function": "_write_question",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/chat_marks.py": [
+    {
+      "function": "backfill",
+      "method": "write",
+      "frontmatter": "fm2",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/decisions.py": [
+    {
+      "function": "ask",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "_record",
+      "method": "write",
+      "frontmatter": "{**fm, 'status': 'closed', 'outcome': outcome, **extra}",
       "disposition": "uninstrumented_guarded"
     }
   ],
@@ -163,6 +243,12 @@
     {
       "function": "apply_changes",
       "method": "write",
+      "frontmatter": "fm",
+      "disposition": "refresh_or_preserve"
+    },
+    {
+      "function": "apply_changes",
+      "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "refresh_or_preserve"
     }
@@ -217,6 +303,14 @@
       "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/delete_tombstone.py": [
+    {
+      "function": "sweep",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
     }
   ],
   "services/demo_bank.py": [
@@ -281,6 +375,24 @@
       "disposition": "fresh_frontmatter_untracked"
     },
     {
+      "function": "_set_sources",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_edit_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_write_late_episode",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
       "function": "_write_scenario",
       "method": "write",
       "frontmatter": "fm",
@@ -327,13 +439,13 @@
     {
       "function": "_write_sleep_findings",
       "method": "write",
-      "frontmatter": "{'kind': 'divergence', 'required_input': 'choice', 'status': 'pending', 'priority': 0.5, 'entity_id': 'grace-example', 'entity_name': 'Grace Example', 'title': \"I'm reading something different about Grace Example\", 'created_date': day, 'options': ['Keep my statement (Acme Example)', 'Update to Initech Example', 'Both true — different context'], 'predicate': None, 'question': None, 'allow_other': False, 'allow_defer': False, 'claim_id': agent['claim_id'], 'existing_claim_id': owner.id, 'source_episode': capture, 'trigger': 'sleep/conflict_resolution', 'raw_predicate': None, 'canonical_predicate': None}",
+      "frontmatter": "{'kind': 'divergence', 'required_input': 'choice', 'status': 'pending', 'priority': 0.5, 'entity_id': 'grace-example', 'entity_name': 'Grace Example', 'title': \"I'm reading something different about Grace Example\", 'created_date': day, 'options': ['Keep my statement (Acme Example)', 'Update to Initech Example', 'Both true: different context'], 'predicate': None, 'question': None, 'allow_other': False, 'allow_defer': False, 'claim_id': agent['claim_id'], 'existing_claim_id': owner.id, 'source_episode': capture, 'trigger': 'sleep/conflict_resolution', 'raw_predicate': None, 'canonical_predicate': None}",
       "disposition": "fresh_frontmatter_untracked"
     },
     {
       "function": "_write_sleep_findings",
       "method": "write",
-      "frontmatter": "{'kind': 'normalization', 'required_input': 'choice', 'status': 'pending', 'priority': 0.3, 'entity_id': 'nina-example', 'entity_name': 'Nina Example', 'title': 'Confirm a predicate fold for Nina Example', 'created_date': day, 'options': ['Correct fold', 'Wrong fold — keep separate'], 'predicate': None, 'question': None, 'allow_other': False, 'allow_defer': False, 'claim_id': nina['claim_id'], 'existing_claim_id': None, 'source_episode': capture, 'trigger': 'sleep/conflict_resolution', 'raw_predicate': 'is employed by', 'canonical_predicate': 'works-at'}",
+      "frontmatter": "{'kind': 'normalization', 'required_input': 'choice', 'status': 'pending', 'priority': 0.3, 'entity_id': 'nina-example', 'entity_name': 'Nina Example', 'title': 'Confirm a predicate fold for Nina Example', 'created_date': day, 'options': ['Correct fold', 'Wrong fold: keep separate'], 'predicate': None, 'question': None, 'allow_other': False, 'allow_defer': False, 'claim_id': nina['claim_id'], 'existing_claim_id': None, 'source_episode': capture, 'trigger': 'sleep/conflict_resolution', 'raw_predicate': 'is employed by', 'canonical_predicate': 'works-at'}",
       "disposition": "fresh_frontmatter_untracked"
     },
     {
@@ -355,9 +467,21 @@
       "method": "write",
       "frontmatter": "merged",
       "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "carry_in",
+      "method": "write",
+      "frontmatter": "merged",
+      "disposition": "uninstrumented_guarded"
     }
   ],
   "services/site_captures.py": [
+    {
+      "function": "carry_in",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
     {
       "function": "record",
       "method": "write_new",
@@ -389,6 +513,30 @@
       "method": "write",
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "carry_in",
+      "method": "write_new",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "carry_in",
+      "method": "write",
+      "frontmatter": "{**fm, 'looks': [out.get(r, r) for r in fm.get('looks') or []]}",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_rewrite",
+      "method": "write",
+      "frontmatter": "_frontmatter(ref)",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "sync_techniques",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
     }
   ],
   "services/entity_merge.py": [
@@ -431,6 +579,28 @@
       "disposition": "preserve_frontmatter_guarded"
     }
   ],
+  "services/episode_delete.py": [
+    {
+      "function": "delete",
+      "method": "write",
+      "frontmatter": "emptied(fm, at=at, by=by)",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/episode_forget.py": [
+    {
+      "function": "apply",
+      "method": "write_document",
+      "frontmatter": "new",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "apply",
+      "method": "write_document",
+      "frontmatter": "_render(fm, body)",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
   "services/episode_ids.py": [
     {
       "function": "create_episode",
@@ -447,7 +617,19 @@
       "disposition": "uninstrumented_guarded"
     },
     {
+      "function": "relabel_in_place",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
       "function": "upgrade_relay",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "upgrade_window",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "uninstrumented_guarded"
@@ -483,6 +665,12 @@
       "disposition": "uninstrumented_guarded"
     },
     {
+      "function": "amend_frontmatter",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
       "function": "revise_section",
       "method": "write",
       "frontmatter": "fm",
@@ -501,7 +689,25 @@
       "disposition": "uninstrumented_guarded"
     },
     {
+      "function": "set_file_record",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
       "function": "set_pinned",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "add_contribution",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "adopt_source",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "uninstrumented_guarded"
@@ -671,6 +877,12 @@
       "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "carry_in",
+      "method": "write_new",
+      "frontmatter": "frontmatter",
+      "disposition": "uninstrumented_guarded"
     }
   ],
   "services/inbox_migration.py": [
@@ -875,6 +1087,12 @@
       "method": "write",
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "give_channel",
+      "method": "write",
+      "frontmatter": "{**parsed.frontmatter, 'media': {**media, 'channel': name}}",
+      "disposition": "preserve_frontmatter_guarded"
     }
   ],
   "services/media_pages.py": [
@@ -895,6 +1113,26 @@
       "method": "write_new",
       "frontmatter": "_frontmatter(meta, _title(meta), today)",
       "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/list_pages.py": [
+    {
+      "function": "_write_chunk",
+      "method": "write_new",
+      "frontmatter": "_frontmatter(w, today)",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "_write_chunk",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "_archive",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
     }
   ],
   "services/owner_identity.py": [
@@ -940,6 +1178,14 @@
     },
     {
       "function": "apply",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "refresh_or_preserve"
+    }
+  ],
+  "services/fact_fold_heal.py": [
+    {
+      "function": "_apply_page",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "refresh_or_preserve"
@@ -1063,7 +1309,7 @@
     {
       "function": "_ask",
       "method": "write",
-      "frontmatter": "{'kind': 'divergence', 'required_input': 'choice', 'status': 'pending', 'priority': 0.6, 'entity_id': entity_id, 'entity_name': name, 'title': f'{host} says something different about {name}', 'created_date': date.today().isoformat(), 'options': [f'Keep {existing.object} ({when})', f'It ended ({host}, {captured})' if ending else f'Update to {new.object} ({host}, {captured})', 'Both true — different context'], 'predicate': predicate, 'question': f\"Which is current for {name}'s {_words(predicate)}?\", 'allow_other': False, 'allow_defer': True, 'claim_id': new.id, 'existing_claim_id': existing.id, 'source_episode': episode_id, 'trigger': TRIGGER}",
+      "frontmatter": "{'kind': 'divergence', 'required_input': 'choice', 'status': 'pending', 'priority': 0.6, 'entity_id': entity_id, 'entity_name': name, 'title': f'{host} says something different about {name}', 'created_date': date.today().isoformat(), 'options': [f'Keep {existing.object} ({when})', f'It ended ({host}, {captured})' if ending else f'Update to {new.object} ({host}, {captured})', 'Both true: different context'], 'predicate': predicate, 'question': f\"Which is current for {name}'s {_words(predicate)}?\", 'allow_other': False, 'allow_defer': True, 'claim_id': new.id, 'existing_claim_id': existing.id, 'source_episode': episode_id, 'trigger': TRIGGER}",
       "disposition": "fresh_frontmatter_untracked"
     },
     {
@@ -1103,13 +1349,13 @@
   ],
   "services/skill_pages.py": [
     {
-      "function": "_ensure_admitted",
+      "function": "_stage",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "uninstrumented_guarded"
     },
     {
-      "function": "_ensure_admitted",
+      "function": "_stage",
       "method": "write",
       "frontmatter": "_frontmatter(entry, name, day)",
       "disposition": "uninstrumented_guarded"
@@ -1137,6 +1383,14 @@
       "method": "write",
       "frontmatter": "fm",
       "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/span_repair.py": [
+    {
+      "function": "_apply_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
     }
   ],
   "services/telegram_capture.py": [
@@ -1291,6 +1545,26 @@
       "disposition": "refresh_or_preserve"
     }
   ],
+  "services/revision_cascade.py": [
+    {
+      "function": "_page",
+      "method": "write",
+      "frontmatter": "pfm",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "_page",
+      "method": "write",
+      "frontmatter": "pfm",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "restore",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
   "services/bookmark_forget.py": [
     {
       "function": "forget",
@@ -1367,7 +1641,21 @@
       "disposition": "uninstrumented_guarded"
     }
   ],
+  "services/follows_people.py": [
+    {
+      "function": "_apply_page",
+      "method": "write",
+      "frontmatter": "new_fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
   "services/history_index.py": [
+    {
+      "function": "withdraw_unsaved",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
     {
       "function": "wake",
       "method": "write",
@@ -1388,6 +1676,32 @@
     },
     {
       "function": "retire",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "take_turns",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "take_turns",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "return_to_pile",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/keep_as_page.py": [
+    {
+      "function": "_stamp_episode",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
@@ -1424,6 +1738,12 @@
     }
   ],
   "services/source_proposals.py": [
+    {
+      "function": "adopt_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
     {
       "function": "_write_item",
       "method": "write",
@@ -1785,7 +2105,7 @@
   ],
   "services/book_why.py": [
     {
-      "function": "run",
+      "function": "_record",
       "method": "write",
       "frontmatter": "{**fresh.frontmatter, 'book': book}",
       "disposition": "preserve_frontmatter_guarded"
@@ -1805,6 +2125,224 @@
       "method": "write",
       "frontmatter": "{'kind': 'merge_suggestion', 'required_input': 'merge', 'status': 'pending', 'priority': guess, 'entity_id': asked, 'entity_name': name_a, 'title': f'Is {name_a} the same as {name_b}?', 'uncertainty_type': f'Possible duplicate of {name_b}', 'suggested_classification': 'person', 'suggested_confidence': guess, 'created_date': today.isoformat(), 'merge_target_hint': target, 'detected': 'person_duplicate', 'signals': pair.signals, **({'source_episode': verdict.episode} if verdict.episode else {})}",
       "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/corrections_record.py": [
+    {
+      "function": "write_history",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/meeting_speakers.py": [
+    {
+      "function": "ensure_question",
+      "method": "write",
+      "frontmatter": "item",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/same_name_tend.py": [
+    {
+      "function": "ask_pair",
+      "method": "write",
+      "frontmatter": "{'kind': 'merge_suggestion', 'required_input': 'merge', 'status': 'pending', 'priority': 0.5, 'entity_id': asked, 'entity_name': name, 'title': f'Are these two {name} the same person?', 'uncertainty_type': f'Possible duplicate of {name}', 'suggested_classification': 'person', 'suggested_confidence': 0.5, 'created_date': today.isoformat(), 'merge_target_hint': target, 'fold_page': True, 'detected': 'same_name_doubt', 'known_for': {asked: one, target: two}, **({'link': [str(link[0])[:200], str(link[1])[:200]]} if link and all(link) else {})}",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/typo_join.py": [
+    {
+      "function": "_materialize",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/connector_text.py": [
+    {
+      "function": "repair",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/value_sweep.py": [
+    {
+      "function": "apply_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/arrival_join_write.py": [
+    {
+      "function": "apply_join",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "finish",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "undo",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/arrival_birth.py": [
+    {
+      "function": "apply_birth",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "undo",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/alias_collisions.py": [
+    {
+      "function": "_write_settle",
+      "method": "write",
+      "frontmatter": "{**qfm, 'settled': rec}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "ask_sync",
+      "method": "write",
+      "frontmatter": "{**parsed.frontmatter, **fields}",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "ask_sync",
+      "method": "write",
+      "frontmatter": "{**fields, 'created_date': today}",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/harness_questions.py": [
+    {
+      "function": "_write_note",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/which_one.py": [
+    {
+      "function": "raise_question",
+      "method": "write",
+      "frontmatter": "frontmatter",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "_retire",
+      "method": "write",
+      "frontmatter": "{**fm, 'settled': inbox_tend._record(fm, decision, 'cicada', None)}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "tend",
+      "method": "write",
+      "frontmatter": "rewritten",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/which_one_file.py": [
+    {
+      "function": "rewrite_question",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "follow",
+      "method": "write",
+      "frontmatter": "{**parsed.frontmatter, 'settled': {**rec, 'item_id': new_id}}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "continue_question",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "land",
+      "method": "write",
+      "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "land",
+      "method": "write",
+      "frontmatter": "{**parsed.frontmatter, 'settled': settled}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "_retire",
+      "method": "write",
+      "frontmatter": "{**fm, 'settled': inbox_tend._record(fm, d, by or 'cicada', None)}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "undo",
+      "method": "write",
+      "frontmatter": "reopen[0]",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "undo",
+      "method": "write",
+      "frontmatter": "fm_after",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/later_saves.py": [
+    {
+      "function": "_relink_episode",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_relink_page",
+      "method": "write",
+      "frontmatter": "{**parsed.frontmatter, 'media': {**media, 'url': new, 'url_hash': media_ingestor.url_hash(new)}}",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/turn_capture.py": [
+    {
+      "function": "_tie",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/window_join.py": [
+    {
+      "function": "retire",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/agent_label_sweep.py": [
+    {
+      "function": "archive_planned",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
     }
   ]
 }

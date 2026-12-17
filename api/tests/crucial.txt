@@ -7,6 +7,14 @@
 ## The tier itself: every line here and in the Swift list names a real test
 test_crucial_tier.py
 
+## Tests: the wall clock is pinned where a test says "today" (2026-12-06 midnight failures: import-time date reads)
+test_clock_pin.py
+
+## A folder's listing is whole and exact, and never waits for the interpreter lock once a file (2026-12-11)
+test_folder_list.py::test_the_listing_is_the_walks_names_times_sizes_and_order
+test_folder_list.py::test_a_bulk_answer_in_doubt_is_dropped_whole_and_the_folder_walked
+test_folder_list.py::test_beside_a_busy_thread_a_listing_does_not_wait_once_a_file
+
 ## Capture: no LLM at capture time
 test_capture_needs_no_model.py
 test_capture_hook.py::test_cicada_cli_spawns_carry_capture_off
@@ -73,6 +81,16 @@ test_lean_pass.py::test_a_drain_commits_a_long_session_on_its_own_before_a_stop_
 test_lean_pass.py::test_ask_shows_a_tab_group_only_to_a_caller_with_the_source_scope
 test_lean_pass.py::test_a_woken_group_that_changes_before_its_read_stays_queued_and_found
 
+## G245: a save's text is its author's, never the person's — a connector post is a description, nothing of a post lands on the owner's page
+test_saved_words.py::test_an_x_bookmark_through_the_real_writer_is_a_description_with_no_note_and_its_posts_day
+test_saved_words.py::test_a_claim_from_a_posts_own_words_is_its_authors_never_cicadas_or_the_persons
+test_saved_words.py::test_i_my_and_the_user_in_a_post_write_nothing_on_the_owners_page
+test_saved_words.py::test_a_save_raises_no_question
+test_saved_words.py::test_a_healed_episode_is_never_read_again_as_a_revision
+
+## Ruling 87: a save stays saved however its link is spelled (found 2026-12-08)
+test_save_link_identity.py::test_a_save_seen_in_another_spelling_stays_saved_and_is_not_saved_twice
+
 ## G49/G50: the person's own Cursor, OpenCode and Grok — no tools, no capture, no key, never on Auto's ladder
 test_cli_engines.py::test_success_reads_the_answer_without_tools_capture_or_keys
 test_cli_engines.py::test_opencode_never_calls_a_key_backed_model
@@ -87,7 +105,15 @@ test_cli_engines.py::test_cicadas_own_mcp_server_offers_nothing_inside_an_engine
 test_cli_engines.py::test_a_grok_model_that_is_not_xais_own_is_never_offered_or_called
 test_cli_engines.py::test_a_chosen_cli_engine_resolves_with_its_models_and_ruling_4_on_schedules
 
-## Ruling 31: the default is Auto — a plan, else a local model — never a metered key nobody chose
+## G277: no text sent to an agent CLI can make it attach a local file or run one of its commands
+test_local_file_mentions.py::test_every_child_environment_turns_file_mentions_off
+test_local_file_mentions.py::test_a_real_claude_call_carries_the_switches_and_the_words_as_written
+test_local_file_mentions.py::test_every_tool_gets_the_guarded_prompt_and_its_reply_comes_back_as_written
+test_slash_commands_off.py::test_every_claude_print_child_gets_the_flag_once_and_a_plain_stdin
+test_slash_commands_off.py::test_a_real_claude_call_leaves_with_the_flag_and_the_words_after_a_newline
+test_slash_commands_off.py::test_the_real_claude_sends_a_text_that_starts_with_a_command_as_words
+
+## Ruling 31 (amended by 36 D1): the default is Auto — a plan, else no engine — never a metered key nobody chose
 test_engine_select.py::test_the_default_install_never_falls_to_a_metered_key
 test_engine_select.py::test_a_resolved_no_engine_copy_refuses_every_call_before_it_is_made
 test_plan_first_inbox.py::test_a_run_with_no_engine_stops_before_stage_one_and_spends_nothing
@@ -96,6 +122,11 @@ test_plan_first_inbox.py::test_a_run_with_no_engine_stops_before_stage_one_and_s
 test_plan_first_inbox.py::test_each_measured_shape_is_classified_as_pinned
 test_plan_first_inbox.py::test_the_sweeps_dry_run_counts_and_writes_nothing
 test_plan_first_inbox.py::test_the_sweep_settles_each_with_a_citation_one_commit_each_and_each_is_undoable
+
+## Ruling 105: silence settles only by rule, undoably; a closed fading check stays closed until the page fades further
+test_fading_close.py::test_a_persons_check_closes_after_30_days_with_the_page_as_it_is_and_undo_brings_it_back
+test_fading_close.py::test_a_closed_check_is_asked_again_only_when_the_page_fades_further_or_after_a_new_mention
+test_fading_close.py::test_a_name_said_lately_asked_lately_a_relations_name_or_an_unsaid_label_is_never_dropped
 
 ## Temporal decay: evergreen never decays or is proposed; a mention never lowers; age counts from when it was said
 test_decay_policy.py::test_agent_producible_set_excludes_evergreen
@@ -106,12 +137,17 @@ test_decay_age_counts.py::test_an_old_re_mention_never_lowers_a_decaying_page
 test_decay_age_counts.py::test_a_live_page_is_still_charged_at_most_a_week_per_cycle
 test_decay_age_counts.py::test_a_page_from_two_old_conversations_fades_dimmed_and_archives_only_by_live_silence
 test_decay_read_on_time.py::test_late_conversations_land_the_same_whatever_the_batches_and_as_if_read_on_time
+# 2026-12-07: a watermark kept off its page (`claim_watermarks`) charges exactly as one written on it
+test_claim_watermarks.py::test_the_same_result_as_writing_every_page
 
 ## Entity types are a closed set of 10; promotion needs 2+ conversations or the person's own words
 test_entity_types.py::test_known_accepts_exactly_the_ten
 test_entity_types.py::test_the_create_branch_holds_the_set_even_when_a_payload_slipped_through
 test_page_quality.py::test_a_second_conversation_promotes_crediting_both_with_what_each_said
 test_owner_self_reference.py::test_every_self_reference_lands_on_the_owner_page_and_no_user_page_is_written
+
+## An agent's own label (a session's name, a worker's window, a team role) is never a page (G264)
+test_agent_label_pages.py::test_stage_one_never_makes_a_page_from_an_agents_label
 
 ## A project is born from a repository the hook observed or the person's own words, never consolidation alone (ruling 36 D4)
 test_project_birth.py::test_consolidation_alone_never_mints_a_project_even_over_two_conversations
@@ -149,9 +185,14 @@ test_handshake_r12.py::test_every_argument_the_recall_note_names_is_in_the_schem
 test_mcp_error_contract.py::test_both_doors_refuse_the_same_bad_value
 test_mcp_error_contract.py::test_a_refusal_is_flagged_with_its_code
 test_mcp_error_contract.py::test_an_exception_never_carries_its_message
+test_tool_door_arguments.py::test_every_stdio_argument_reaches_the_door_body
+test_tool_door_arguments.py::test_a_client_checks_a_call_before_it_reaches_the_door
 test_mcp_error_contract.py::test_stdio_refuses_a_spelled_number_or_boolean_and_runs_nothing
 test_mcp_error_contract.py::test_remote_refuses_a_spelled_number_or_boolean_over_http
 test_mcp_error_contract.py::test_an_empty_graph_recall_with_stored_words_is_an_answer_fenced_on_remote
+
+## Ruling 106: a past agent is named from its record ("Claude Code (Opus)"), or "an unknown agent"; never "an agent"
+test_agent_name.py
 
 ## Privacy: the person's words need the `sources` scope; the query and the prompt are never logged
 test_ask_source_words.py::test_without_the_sources_scope_no_conversation_words_are_shown
@@ -164,6 +205,13 @@ test_hook_recall_privacy.py::test_the_prompt_never_reaches_a_log_the_ledger_or_t
 test_session_trailer.py::test_sessions_emit_one_trailer_line_each_after_the_authors
 test_git_write_lock.py::test_no_module_spawns_a_git_write_outside_git_service
 test_git_write_lock.py::test_an_external_index_lock_is_waited_out_and_never_deleted
+test_bring_in_plan.py::test_plan_writes_nothing_to_either_bank
+test_bring_in_apply.py::test_one_writer_b_untouched_and_every_commit_is_the_persons
+test_bring_in_apply.py::test_whole_undo_restores_the_tree_and_refuses_when_changed
+test_bring_in_apply.py::test_the_window_closes_the_doors_but_not_to_the_merge
+test_bring_in_source.py::test_from_seal_on_every_writer_of_b_refuses_and_its_git_never_moves
+test_bring_in_source.py::test_numbers_are_retokened_and_no_digits_enter_the_bank
+test_bring_in_source.py::test_a_thing_deleted_on_b_stays_masked_on_a_and_undo_takes_the_key_set_back
 
 ## The network: net_guard on every server-side fetch; the ToS rail (4 s / 512 KB / no auth / a block never retried)
 test_net_guard.py::test_private_and_odd_urls_are_refused
@@ -179,11 +227,20 @@ test_sync_relay_crypto.py::test_neither_the_relay_nor_another_device_can_forge_a
 test_sync_relay_crypto.py::test_revoke_rotates_the_epoch_and_the_revoked_device_opens_nothing_after
 test_sync_relay_e2e.py::test_offline_delivery_both_ways_and_the_relay_stores_no_plaintext
 test_sync_relay_isolation.py
+# G187: the web UI's page reaches this origin only and its files hold no memory; a browser pairs by a typed code
+# (ruling 32) and shares nothing through the home-network door
+test_web_ui.py::test_the_page_may_reach_this_origin_only
+test_web_ui.py::test_nothing_outside_the_folder_or_off_the_list_is_served
+test_web_ui.py::test_a_browser_shares_nothing_through_the_door
 
 ## Search model download: every file sha256-checked; credentials live in secrets.env at 0600
 test_fetch_embedding_model.py::test_a_checksum_mismatch_installs_nothing
 test_embeddinggemma2.py::test_a_checksum_mismatch_installs_nothing
 test_connection_secrets.py::test_set_secret_writes_0600_and_exports
+
+## Ruling 51g g2: a copy's routes go tailnet (its own node) → door → configured → relay → queue
+test_sync_routes.py::test_ruling_51g_the_node_comes_first_then_the_door_configured_relay_and_the_queue
+test_sync_routes.py::test_a_node_name_is_a_dotted_name_never_an_address_or_a_url
 
 ## The backend never reads ~/Library or a declared folder
 test_backend_never_reads_folders.py::test_repos_location_resume_and_state_never_touch_a_declared_folder
@@ -197,6 +254,9 @@ test_auth.py::test_cors_allows_loopback_origins_only
 test_cold_recall.py::test_a_cold_recall_reads_a_handful_of_pages_not_the_bank
 test_cold_recall.py::test_a_cold_recall_never_scans_for_an_owner_who_gave_no_name
 test_cold_recall.py::test_importing_the_recall_path_never_imports_litellm
+
+## Derived outputs: the Sleep tail reads only the pages that changed and writes what a full read writes (G171)
+test_tail_reads.py::test_the_tail_after_one_page_changed_writes_what_a_full_read_writes
 
 ## Portability: no owner name primes a prompt
 test_owner_name_portability.py::test_no_llm_prompt_is_primed_with_a_person
@@ -215,12 +275,17 @@ test_release_build.py::test_signing_is_inside_out_and_never_deep
 test_release_version_check.py::test_an_untagged_version_not_greater_than_the_latest_tag_fails_loudly
 test_fetch_embedding_model.py::test_the_release_build_and_the_checkout_share_one_copy_of_the_pins
 
-## CLAUDE.md stays under its size limit and every architecture doc exists
+## CLAUDE.md stays a short map under its limit, every architecture doc exists, and every pointer it and rails.md hold resolves
 test_claude_md_size.py
+test_claude_md_pointers.py
 
-## Where to check (ruling 36 D5): a proposal is never trusted, drawn or re-checked; Sleep settles it only on the person's own located words
-test_where_to_check.py::test_a_profile_in_the_pages_own_text_is_proposed_untrusted_with_one_question_and_no_face
-test_where_to_check.py::test_without_the_persons_own_words_naming_it_nothing_is_settled
+## Events (G141): only progress.py builds a happened or milestone claim
+test_event_claims_one_writer.py
+
+## Where to check (ruling 90): Cicada adopts only what the record backs, holds the rest unseen, never adopts on co-occurrence, and asks nothing
+test_where_to_check.py::test_an_account_that_is_not_the_pages_name_is_held_quietly_never_drawn_never_asked
+test_where_to_check.py::test_co_occurrence_is_never_proof
+test_where_to_check.py::test_a_remove_is_remembered_and_raises_the_bar_for_that_kind_on_that_page
 
 ## Activity traces (G218): sealed outside every bank, never read by an agent door, never sent from another device
 test_trace_store.py::test_nothing_on_disk_holds_a_title_an_address_or_recognized_text_in_the_clear
@@ -238,9 +303,119 @@ test_engine_parity.py::test_a_leg_leaves_the_process_environment_as_it_found_it
 test_anthropic_engine.py::test_a_call_that_failed_after_the_provider_answered_reaches_the_ledger_with_its_cost
 test_spend_limit.py::test_a_run_past_the_limit_is_a_pause_in_words_and_keeps_what_it_read
 test_spend_limit.py::test_an_unpriced_model_stops_before_any_call_is_made
+# 2026-11-27: a part of the limit is the question steps', held to the whole figure; the bound does not move
+test_question_steps_under_limit.py::test_a_night_that_would_use_the_whole_figure_reads_to_the_reading_part_and_the_questions_spend_the_rest
+test_question_steps_under_limit.py::test_a_question_step_call_past_the_line_is_never_sent
+test_which_one_reader.py::test_sleeps_own_entry_point_reads_and_files_and_never_stops_on_an_error
+test_no_await_in_generator_gate.py
 
 ## Inventories a new route or writer must join, and no owner name in shipped code (each went red unnoticed, 2026-11-06)
 test_write_admission_sites.py::test_every_writing_route_is_classified
 test_replica_routes_inventory.py::test_every_non_get_route_is_classified_and_none_is_stale
 test_section_provenance_writer_inventory.py::test_writer_calls_have_an_explicit_preserve_refresh_or_uninstrumented_disposition
 test_owner_name_portability.py::test_no_capitalised_owner_name_survives_in_shipped_code
+
+## Saves alone make no page and no mention (G245, ruling 80)
+test_saves_no_pages.py::test_two_saves_naming_one_thing_make_no_page
+test_saves_no_pages.py::test_one_save_and_one_conversation_make_the_page_and_it_keeps_both_sources
+test_saves_no_pages.py::test_a_save_with_his_own_reason_counts_as_a_conversation
+test_saves_no_pages.py::test_a_save_neither_starts_nor_refreshes_a_pages_clock
+test_saves_no_pages.py::test_a_page_only_saves_or_a_tab_group_made_is_quiet_until_a_conversation_names_it
+test_saves_no_pages.py::test_a_saves_page_links_only_to_pages_the_save_names_in_full
+
+## Every save is read (G246, ruling 80)
+test_saves_read_g246.py::test_a_save_made_singly_waits_for_sleep_tonight_and_is_in_no_pile
+test_saves_read_g246.py::test_a_bulk_save_waits_its_turn_in_the_pile_whatever_its_date
+test_saves_read_g246.py::test_every_save_a_bank_already_kept_joins_the_pile_with_nothing_else_done
+test_saves_read_g246.py::test_take_turns_releases_the_days_number_newest_first_and_only_once_a_day
+test_saves_read_g246.py::test_conversations_come_first_then_the_saves_he_talked_about_then_the_rest_grouped_by_origin
+test_saves_read_g246.py::test_a_line_reached_with_only_background_saves_left_finishes_the_night_and_blocks_no_other
+test_saves_read_g246.py::test_a_line_reached_with_a_conversation_left_pauses_as_it_always_did
+test_saves_read_g246.py::test_a_save_that_holds_a_title_and_a_link_is_sent_to_no_model_and_filed_with_nothing
+test_saves_read_g246.py::test_talking_about_a_save_wakes_the_pile_moves_a_waiting_one_and_leaves_only_the_ask_for_the_rest
+
+## Old bulk saves read on the engine's lightest model (G246, ruling 80)
+test_light_reads_g246.py::test_a_batch_never_holds_two_models_and_a_retry_does_not_mix_them
+test_light_reads_g246.py::test_old_saves_are_read_on_the_lighter_model_in_batches_of_their_own_after_every_other_save
+test_light_reads_g246.py::test_the_option_off_reads_everything_on_the_model_he_chose_in_todays_order
+test_light_reads_g246.py::test_everything_else_released_from_the_pile_reads_on_the_model_he_chose
+test_light_reads_g246.py::test_another_key_reads_old_saves_on_its_own_providers_lightest_priced_model
+test_light_reads_g246.py::test_a_provider_with_no_lighter_priced_model_known_reads_on_the_chosen_one
+test_light_reads_g246.py::test_the_same_name_second_look_still_reads_with_the_model_he_chose
+## A saved post is a row under its list, a work keeps its page (G246, ruling 81; ships dark): one answer across doors, no dead link
+test_saved_posts.py::test_the_door_never_matters_for_a_post_link
+test_saved_posts.py::test_the_graph_is_what_it_was_while_the_constant_is_off
+test_saved_posts.py::test_a_row_is_no_node_no_line_and_no_degree_once_the_flip_is_on
+test_saved_posts.py::test_an_entity_page_filters_its_related_lines_and_every_wikilink_opens
+test_saved_posts.py::test_a_row_is_still_stored_found_by_recall_and_opens_from_its_card
+
+## A list of saved posts has one small page, born with its first item, read from the saves never stored, no saved item (G246, ruling 81; ships dark)
+test_list_pages.py::test_dark_nothing_is_written_and_nothing_is_drawn
+test_list_pages.py::test_a_list_is_born_when_its_first_item_arrives_and_not_before
+test_list_pages.py::test_the_page_holds_what_the_list_is_and_nothing_that_goes_stale
+test_list_pages.py::test_a_list_page_is_not_a_saved_item_a_member_a_hub_a_file_or_a_link
+test_list_pages.py::test_every_earned_post_is_joined_to_its_list_and_every_folder_page_to_its_lists_page
+# Track K: "Keep as a page" is the person's click on one save, committed as them; the way back only while nothing else holds the page; dark until the flip
+test_keep_as_page.py::test_keeping_a_post_stamps_its_save_commits_as_the_person_and_changes_nothing_else
+test_keep_as_page.py::test_back_to_a_row_is_refused_once_something_else_earned_the_page
+test_keep_as_page.py::test_nothing_is_offered_while_the_constant_is_off_but_the_click_still_works
+test_keep_as_page.py::test_the_click_waits_sleeps_window_out_and_writes_nothing_through_it
+
+## A list's page is reachable from its source, guarded against agent writes and kept current; dark until the flip (G246, ruling 81, Track 2b)
+test_list_pages_sources.py::test_dark_a_stream_row_has_no_page_and_its_body_is_what_it_was
+test_list_pages_sources.py::test_a_list_streams_row_names_the_page_that_stands_for_it
+test_list_pages_sources.py::test_dark_a_list_row_carries_no_keep_word
+test_list_pages_sources.py::test_the_stdio_door_refuses_every_agent_write_to_a_list_page_with_one_sentence
+test_list_pages_sources.py::test_the_remote_door_refuses_it_in_the_same_words
+test_list_pages_sources.py::test_a_list_read_that_lands_makes_the_list_its_page_in_the_writers_own_commit
+test_list_pages_sources.py::test_dark_a_list_read_makes_no_page
+test_mcp_error_contract.py::test_a_write_to_a_lists_own_page_is_a_refusal_with_its_code_on_both_doors
+
+## feature-status.md: no row waits on a PR that has no number (5 Dec 2026)
+test_feature_status_rows.py
+
+## His groups of saves (G260 S5): files in the bank, one writer, never an entity page; his placement always wins; undo appends
+test_saved_groups.py::test_create_rename_and_the_files_are_his
+test_saved_groups.py::test_move_pins_and_a_sleep_line_never_moves_his_save
+test_saved_groups.py::test_undo_walks_back_one_action_at_a_time_and_drops_no_line
+test_saved_groups.py::test_no_group_takes_an_ingredients_name_by_rename_or_split
+
+## Sleep suggests groups (G260 S6): a suggestion, never a write to his groups; no group about bodies, looks, health, sexuality or ethnicity; a save that may be sensitive never enters the sample
+test_group_suggest.py::test_sleep_stores_a_suggestion_and_writes_nothing_to_his_groups
+test_group_suggest.py::test_a_group_the_filter_or_the_resolver_refuses_is_dropped_and_its_saves_wait_for_other
+test_group_suggest.py::test_a_save_whose_words_may_be_sensitive_never_enters_the_sample
+test_group_suggest.py::test_accepting_makes_his_groups_in_one_action_and_one_undo_takes_them_back
+
+## Sleep sorts his saves (G260 S7): only into groups he accepted; his move, keep or rename always wins; a sensitive save is never sent; the placement rule; one new-group question at most
+test_group_sort.py::test_nothing_is_sorted_into_a_group_he_has_not_accepted
+test_group_sort.py::test_a_save_he_moved_is_never_moved_by_sleep
+test_group_sort.py::test_a_move_that_lands_while_sleep_decides_still_wins
+test_group_sort.py::test_a_sensitive_save_never_reaches_the_engine
+test_group_sort.py::test_engine_other_and_unsure_without_a_local_vote_land_in_other
+test_group_sort.py::test_a_save_nobody_read_waits_unplaced_never_guessed_into_other
+test_group_sort.py::test_undo_takes_a_nights_sorting_back_but_never_his_moves
+test_group_sort.py::test_a_question_never_waits_beside_a_suggestion
+
+## Windows (G187): every lock goes through `oslock` and means the same on each system; nothing else imports fcntl; the pending list only shrinks
+test_oslock.py
+
+## Windows (G187): a file written there holds the bytes macOS and Linux write (UTF-8, LF); a bank's repo never converts line ends; a pipe to a child names its encoding
+test_winmode.py
+test_osfiles.py
+
+## Windows (G187): a child's group, its tree's kill and a pid's check go through `osproc`; no bank path is stored with a backslash
+test_osproc.py
+
+## Reminders (G272, ruling 108): his own typed words start one, an agent's never do; a held one never alerts here
+test_reminders.py::test_the_rule_finds_every_synthetic_ask_and_no_look_alike
+test_reminders.py::test_the_hook_files_nothing_for_a_message_nobody_typed_or_a_look_alike
+test_reminders.py::test_an_item_filed_from_another_agents_message_is_held_back
+test_reminders.py::test_held_by_an_assistant_is_never_alerted_by_cicada
+test_reminders.py::test_the_reminders_scope_alone_reaches_todays_list_and_nothing_else
+test_reminders.py::test_a_due_reminder_gets_one_line_in_its_own_harness_once_per_occurrence
+
+## Backups: only the backup computer changes a version; a hard delete reaches every one (G282)
+test_backup.py::test_the_home_has_no_route_that_changes_or_removes_a_version
+test_backup.py::test_a_rewritten_or_emptied_home_arrives_as_one_more_version_and_old_ones_stay_whole
+test_backup.py::test_an_emptying_reaches_every_version_through_its_commit_map
+test_backup.py::test_a_device_token_may_not_choose_the_backup_or_restore_but_the_backup_computer_may_report

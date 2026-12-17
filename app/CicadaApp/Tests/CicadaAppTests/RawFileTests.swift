@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Review r1 — a page whose claims fence `/entities` withholds (`rawOmitted`, F4).
 final class RawFileTests: XCTestCase {

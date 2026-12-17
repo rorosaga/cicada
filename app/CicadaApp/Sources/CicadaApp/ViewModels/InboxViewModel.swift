@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Single ViewModel backing the unified Inbox tab. Thin projection over
 /// `Store.inbox` (§5.5): `items` reads straight from the snapshot so a tab
@@ -43,6 +44,10 @@ final class InboxViewModel {
     /// Sidebar / menu-bar badge — number of pending items.
     var pendingCount: Int { items.count }
 
+    /// The Home icon's badge (owner 2026-12-05, G253): Sleep's questions only, the ones Home draws. An agent's decision,
+    /// request or other top card is listed in the Inbox and on Chats and keeps its own count there, never here.
+    var badgeCount: Int { questions.count }
+
     /// R-DI19 — the page's selection, kept across page switches, reset by a bank switch.
     var columns = InboxColumns()
 
@@ -66,6 +71,9 @@ final class InboxViewModel {
     var questions: [InboxItem] { derived.questions }
     var agentRequests: [InboxItem] { derived.agentRequests }
     var sensitiveReviews: [InboxItem] { derived.sensitiveReviews }
+    var chatFollowQuestions: [InboxItem] { derived.chatFollow }
+    var groupSuggestions: [InboxItem] { derived.groupSuggestions }
+    var decisions: [InboxItem] { derived.decisions }
     var whereToCheckReviews: [InboxItem] { derived.whereToCheckReviews }
 
     /// The questions in the order the list draws them (owner 2026-10-26): grouped by kind under All, by page inside
@@ -83,6 +91,9 @@ final class InboxViewModel {
         let agentRequests: [InboxItem]
         let whereToCheckReviews: [InboxItem]
         let sensitiveReviews: [InboxItem]
+        let chatFollow: [InboxItem]
+        let groupSuggestions: [InboxItem]
+        let decisions: [InboxItem]
         let visible: [InboxItem]
         let sections: [InboxGroups.Section]
         let tabs: [TextTab<InboxKind>]
@@ -120,6 +131,9 @@ final class InboxViewModel {
             agentRequests: items.filter { $0.kind == .agentRequest },
             whereToCheckReviews: items.filter(\.isWhereToCheckReview),
             sensitiveReviews: items.filter { $0.kind == .sensitive },
+            chatFollow: items.filter { $0.kind == .chatFollow },
+            groupSuggestions: items.filter { $0.kind == .groupSuggestion },
+            decisions: items.filter { $0.kind == .decision },
             visible: sections.flatMap(\.items),
             sections: sections,
             tabs: InboxTabs.tabs(questions),

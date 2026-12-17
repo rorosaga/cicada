@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Onboarding v2 (G217, G92, ruling 36; 2026-10-22; built on round 4 phase B, G145) — one full-window layer over the
 /// shell (R-IB11's placement kept), seven steps of one verb each: Welcome and Done are the study room over a card, and
@@ -59,10 +60,12 @@ struct OnboardingView: View {
     @State private var allowRequested: Set<FoundItemID> = []
     @State private var pageShownAt = Date()
     /// *Saved lists* (owner 2026-10-26): pre-ticked from the person's reading settings (an off they chose stays off).
-    @State private var savedTicks: Set<SavedListItem> = Set(SavedListItem.allCases)
+    @State private var savedTicks: Set<SavedListItem> = []   // owner 2026-12-03: the lists start unticked
     /// Agent reading is already allowed (a rerun): only then do the ticks describe lists that are on.
     @State private var readingConsented = false
     @State private var savedFailure: String?
+    /// *Bring your memory* (owner 2026-12-01): held here so Back and Continue keep where the person was.
+    @State private var memoryModel = MemoryImportModel()
     @FocusState private var rootFocused: Bool
 
     private var apps: [String: AppSourceDriver] {
@@ -180,9 +183,6 @@ struct OnboardingView: View {
         .onChange(of: page) { _, next in
             furthest = max(furthest, next)
             pageShownAt = Date()
-            // v3 — staged against the real app: while the step talks about the worm, the real one (already up there on
-            // a rerun) says hello. A first run's worm says it on landing instead (`MenuBarManager.introduce`).
-            if next == .menuBar { menuBar?.greet() }
             if next == .done { Task { await refreshReveal() } }
             // Resume where the person was if they quit mid-way — only once the name is saved (R-OB2).
             if ownerSaved, next != .welcome { OnboardingState.saveStep(next, bank: store.bank) }
@@ -215,7 +215,7 @@ struct OnboardingView: View {
         let s = snapshots
         return VStack(spacing: 0) {
             OnboardingTopbar(page: page, furthest: furthest, ownerSaved: ownerSaved,
-                             comingIn: SetupProgress.stillComingIn(s), onJump: { go($0, .pointer) })
+                             comingIn: SetupProgress.stillComingIn(s), agentConnected: agentConnected, onJump: { go($0, .pointer) })
             ScrollView {
                 VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
                     // The newest arrival, with its source's own mark (DR-52) — the design's "2,104 bookmarks in".
@@ -250,21 +250,25 @@ struct OnboardingView: View {
     private func pageContent(width: CGFloat, snapshots s: [SetupRowSnapshot]) -> some View {
         switch page {
         case .intelligence: IntelligenceStep()
-        case .agents: AgentsStep(live: live)
-        case .permissions:
-            PermissionsStep(place: .onboardingPermissions(rerun: mode == .rerun)) { _ in
-                playSound(.permissionGranted)
-                Task { await inventory.refresh() }
-            }
+        case .agents: AgentsStep(live: live, rerun: mode == .rerun)
         case .sources:
-            SourcesStep(imports: entries, snapshots: Dictionary(uniqueKeysWithValues: s.map { ($0.id, $0) }),
-                        dropTargeted: dropTargeted,
-                        needsAccess: Set(inventory.items.filter { $0.readiness == .needsPermission }.map(\.id)),
-                        denied: deniedByMacOS, localAgent: live.connectedLocally,
-                        onTick: tick, onSeeHow: { seeHow = $0 })
+            // D2 (owner 2026-12-03): Your Mac — what Cicada may read, then what macOS asks for, on one page.
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingXL) {
+                SourcesStep(imports: entries, snapshots: Dictionary(uniqueKeysWithValues: s.map { ($0.id, $0) }),
+                            needsAccess: Set(inventory.items.filter { $0.readiness == .needsPermission }.map(\.id)),
+                            denied: deniedByMacOS, localAgent: live.connectedLocally,
+                            onTick: tick)
+                PermissionsSection(place: .onboardingPermissions(rerun: mode == .rerun)) { _ in
+                    playSound(.permissionGranted)
+                    Task { await inventory.refresh() }
+                }
+            }
+        case .memory:
+            MemoryStep(model: memoryModel, droppedPhases: droppedPhases(s), dropTargeted: dropTargeted,
+                       onSeeHow: { seeHow = $0 })
         case .savedLists: SavedListsStep(ticked: $savedTicks, failure: savedFailure,
                                          agentConnected: live.connectedLocally)
-        case .welcome, .menuBar, .done: EmptyView()
+        case .welcome, .done: EmptyView()
         }
     }
 
@@ -276,15 +280,29 @@ struct OnboardingView: View {
     private var foot: some View {
         HStack(spacing: CicadaTheme.spacingXS) {
             OnboardingLink(title: Copy.onboardingBack, leadingChevron: true) {
-                if let previous = page.previous { go(previous, .pointer) }
+                if let previous = page.previous(agentConnected: agentConnected) { go(previous, .pointer) }
             }
             Spacer(minLength: CicadaTheme.spacingSM)
             if page.skippable {
                 OnboardingLink(title: SavedListsStepModel.skipTitle(onSavedLists: page == .savedLists,
                                                                     consented: readingConsented)) { skip() }
             }
-            PrimaryActionButton(title: page == .savedLists ? SavedListsStepModel.primaryTitle(savedTicks)
-                                                           : Copy.onboardingContinue, large: true) { advance(.pointer) }
+            if page == .memory, memoryModel.holdsPrimary {
+                // Owner 2026-12-01: one primary per screen — the memory flow's own step button holds it meanwhile. Still a
+                // button, never words that look like Skip (D5, owner 2026-12-03).
+                OnboardingOutlinedButton(title: Copy.onboardingContinue) { advance(.pointer) }
+            } else {
+                PrimaryActionButton(title: page == .savedLists ? SavedListsStepModel.primaryTitle(savedTicks)
+                                                               : Copy.onboardingContinue, large: true) { advance(.pointer) }
+            }
+        }
+    }
+
+    /// Every dropped export's phase, for *Bring your memory*'s Advanced fold.
+    private func droppedPhases(_ snapshots: [SetupRowSnapshot]) -> [SetupRowPhase] {
+        snapshots.compactMap { snapshot in
+            if case .dropped = snapshot.id { return snapshot.phase }
+            return nil
         }
     }
 
@@ -311,12 +329,17 @@ struct OnboardingView: View {
         await sleepVM.load()
     }
 
+    /// Something came in during setup: a ticked source, a dropped export, or a memory pasted from another AI app.
+    private func brought(_ snapshots: [SetupRowSnapshot]) -> Bool {
+        DoneLine.brought(snapshots) || !memoryModel.addedEpisodes.isEmpty
+    }
+
     /// Done's one line (`DoneLine`) from the real schedule, both previews and what is still coming in — a rerun after
     /// a schedule was chosen reads that schedule, and a first run is never told "tonight" on a manual schedule.
     private func doneLine(_ snapshots: [SetupRowSnapshot]) -> String {
         let honesty = HonestyInputs.from(schedule: sleepVM.schedule, response: engineVM.response,
                                          connections: store.connections.value ?? [])
-        return DoneLine.line(brought: DoneLine.brought(snapshots), canReadNow: DoneLine.canReadNow(engineVM.response),
+        return DoneLine.line(brought: brought(snapshots), canReadNow: DoneLine.canReadNow(engineVM.response),
                              scheduleLoaded: sleepVM.scheduleLoaded, honesty: honesty,
                              nowKey: DoneLine.nowKey(engineVM.response))
     }
@@ -338,15 +361,9 @@ struct OnboardingView: View {
                             onChooseDrops: intake.welcomeDrops.contains { $0.preview.offersChoice }
                                 ? { choosingDrops = true } : nil,
                             onGetStarted: { advance(.pointer) }, onTryDemo: tryDemo)
-            } else if page == .menuBar {
-                MenuBarStep(waiting: store.status.value?.waitingForSleep,
-                            shownInMenuBar: menuBar?.introPhase == .done && menuBar?.isVisible == true, busy: busy,
-                            onBack: { go(.savedLists, .pointer) },
-                            onSkip: { go(.done, .pointer) },
-                            onContinue: { go(.done, .pointer) })
             } else {
                 DonePage(line: doneLine(snapshots), reveal: reveal, waiting: store.status.value?.waitingForSleep,
-                         busy: busy, onBack: { go(.menuBar, .pointer) },
+                         busy: busy, onBack: { if let back = page.previous(agentConnected: agentConnected) { go(back, .pointer) } },
                          onOpen: { frame in openCicada(.openCicadaByPointer, from: frame) })
             }
         }
@@ -362,9 +379,9 @@ struct OnboardingView: View {
             Spacer(minLength: CicadaTheme.spacingLG)
             // A short window first drops the room (art only, DR-13), then scrolls the card with its actions inside it —
             // never clipped (G130).
-            if page == .menuBar || page == .done {
-                // The big menu-bar worm stands where the room stands (`MenuBarStep` and, since v3, `DonePage` draw it
-                // over their own card): no room on these steps, so the worm is never one picture among two.
+            if page == .done {
+                // The menu-bar worm stands where the room stands (`DonePage` draws it over its own card): no room on
+                // Done, so the worm is never one picture among two.
                 ViewThatFits(in: .vertical) {
                     content
                     ScrollView { content }.scrollBounceBehavior(.basedOnSize)
@@ -384,6 +401,9 @@ struct OnboardingView: View {
 
     // MARK: What the buttons do
 
+    /// D2: Saved lists is a step only with an agent connected on this Mac, the one thing that reads them.
+    private var agentConnected: Bool { live.connectedLocally }
+
     private func advance(_ input: OnboardingInput) {
         guard !busy, seeHow == nil else { return }
         switch page {
@@ -391,7 +411,7 @@ struct OnboardingView: View {
         // ⏎ on Done: the worm is simply there, never flown (DR-60).
         case .done: openCicada(input == .keyboard ? .openCicadaByKey : .openCicadaByPointer, from: nil)
         case .savedLists where SavedListsStepModel.writes(on: .primary): saveLists(input)
-        default: if let next = page.next { go(next, input) }
+        default: if let next = page.next(agentConnected: agentConnected) { go(next, input) }
         }
     }
 
@@ -402,7 +422,7 @@ struct OnboardingView: View {
         // The ticks are an offer until the primary answers it: leaving without it leaves nothing on, so Back must not
         // show them ticked.
         if page == .savedLists { savedTicks = SavedListsStepModel.ticksAfterSkip(savedTicks, consented: readingConsented) }
-        if let next = page.next { go(next, .pointer) }
+        if let next = page.next(agentConnected: agentConnected) { go(next, .pointer) }
     }
 
     private func go(_ target: OnboardingPage, _ input: OnboardingInput) {
@@ -487,7 +507,7 @@ struct OnboardingView: View {
                     agentEnabled: write.consent ? true : nil, acknowledge: write.consent,
                     youtubeLists: write.youtubeLists, savedLists: write.savedLists)
                 busy = false
-                go(.menuBar, input)
+                go(.done, input)
             } catch {
                 busy = false
                 savedFailure = Copy.savedListsSaveFailed
@@ -516,7 +536,7 @@ struct OnboardingView: View {
         guard !busy else { return }
         menuBar?.introduce(exit.reveal(from: frame, reduceMotion: reduceMotion))
         // Owner 2026-10-22: once right after onboarding when the person brought something in — a run they started.
-        if DoneLine.readsNow(brought: DoneLine.brought(snapshots), canReadNow: DoneLine.canReadNow(engineVM.response)) {
+        if DoneLine.readsNow(brought: brought(snapshots), canReadNow: DoneLine.canReadNow(engineVM.response)) {
             let vm = sleepVM
             Task { await vm.triggerManually() }
         }
@@ -595,25 +615,29 @@ struct OnboardingView: View {
     /// The Permissions step's own relaunch lands back on it, and the helper looks again by preflight: it closes at once
     /// when the grant took (the sound with it), or asks again.
     private func resumePermissionsStep(_ marker: PermissionResume) {
-        furthest = max(furthest, .permissions)
-        go(.permissions, .keyboard)
+        furthest = max(furthest, .sources)
+        go(.sources, .keyboard)
         PermissionDragHelper.present(kind: marker.kind, place: marker.place) { playSound(.permissionGranted) }
     }
 }
 
-/// "Step n of 5 · k still coming in" and Set up later (R-OB1). The segments link to any page already reached, never
+/// "k still coming in" and Set up later (R-OB1). D3 (owner 2026-12-03): the segments say where the person is, so "Step n of
+/// N" is no longer drawn; it stays the segments' accessibility label. The segments link to any page already reached, never
 /// past Get started (`OnboardingNav.canJump`). Below the titlebar band, never in it (R-OB23).
 private struct OnboardingTopbar: View {
     let page: OnboardingPage
     let furthest: OnboardingPage
     let ownerSaved: Bool
     let comingIn: Int
+    let agentConnected: Bool
     let onJump: (OnboardingPage) -> Void
+
+    private var total: Int { OnboardingPage.stepCount(agentConnected: agentConnected) }
 
     var body: some View {
         HStack(spacing: CicadaTheme.spacingSM) {
             HStack(spacing: CicadaTheme.scaled(5)) {
-                ForEach(OnboardingPage.allCases, id: \.self) { p in
+                ForEach(OnboardingPage.shown(agentConnected: agentConnected), id: \.self) { p in
                     Button { onJump(p) } label: {
                         // ROR-118 round 5: 22 × 5 pt (round 4: 18 × 4, round 3: 36 × 6); every step reached reads in the secondary
                         // ink and the steps still to come in the tertiary one (the text ladder, §3.2), no longer a ring-strength
@@ -627,14 +651,15 @@ private struct OnboardingTopbar: View {
                     }
                     .buttonStyle(.cicadaPlain)
                     .disabled(!OnboardingNav.canJump(to: p, furthest: furthest, ownerSaved: ownerSaved))
-                    .accessibilityLabel(Copy.onboardingStepOf(p.step))
+                    .accessibilityLabel(Copy.onboardingStepOf(p.step(agentConnected: agentConnected), of: total))
+                    .accessibilityAddTraits(p == page ? .isSelected : [])
                 }
             }
-            Text(Copy.onboardingStepOf(page.step)).font(CicadaTheme.font(size: 15, weight: .medium))
-                .foregroundStyle(CicadaTheme.textSecondary)
+            // D3: the group reads "Step n of N" to VoiceOver, the one place the words remain.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Copy.onboardingStepOf(page.step(agentConnected: agentConnected), of: total))
             if comingIn > 0 {
                 // DR-43 (round 3, 2026-10-20): what is still arriving is said in words alone, never a spinner beside them.
-                Text("·").font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                 Text(Copy.onboardingComingIn(comingIn)).font(CicadaTheme.bodyFont)
                     .foregroundStyle(CicadaTheme.textSecondary).monospacedDigit()
             }

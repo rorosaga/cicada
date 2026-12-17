@@ -12,6 +12,9 @@ Invariants:
 1. **The key is read only here and only when chosen**, from ``ANTHROPIC_API_KEY`` (``secrets`` projects it), passed
    explicitly. It never falls through to the SDK's own chain (a profile, an auth token) and ``base_url`` is fixed, so an
    inherited ``ANTHROPIC_BASE_URL`` can never send the key elsewhere. No prompt, answer or provider message is logged.
+   **Or the person's own sign-in** (2026-12-05, ``anthropic_credential``), when they chose it: the client is built on
+   their active ``ant`` profile, named explicitly (``credentials=``), so a stored key can never shadow it and the SDK
+   reads and renews the token itself; Cicada never sees it. The same fixed ``base_url``, and the profile's headers.
 2. **One cache breakpoint: the end of the system prompt.** Cicada's system prompts are the same bytes every call and
    the user message is different every call, so that is the shared prefix; a marker after the conversation would write
    text nothing ever reads. TTL 1 hour: a drain's next batch reaches the same prompt after more than 5 minutes (the
@@ -22,6 +25,8 @@ Invariants:
 4. **Every call streams**: a long answer cannot hit an HTTP timeout, and ``timeout`` stays a real wall clock.
 5. **A refusal is said in words, and a 429 is a pause.** Every SDK error becomes an ``engine_errors`` class carrying a
    provider-neutral sentence; the provider's text classifies it (``engine_cause``) and goes no further.
+6. **Sleep may go through a batch** (``anthropic_batch``, off by default): half the price, minutes to answer, the same
+   ``Message``; what a batch does not answer goes live once.
 """
 from __future__ import annotations
 
@@ -75,22 +80,57 @@ def _build_client(key: str):
     return anthropic.Anthropic(api_key=key, base_url=BASE_URL, max_retries=MAX_RETRIES)
 
 
+def _build_signin_client(http_client=None):
+    """A client on the person's active ``ant`` profile (a test hands in its own HTTP transport here, which the token's
+    renewal uses too). ``credentials=`` names it, so the SDK consults no environment variable for a credential; the
+    profile's own headers (a workspace) ride along, and its renewal goes to the same fixed host."""
+    import anthropic
+    from anthropic.lib.credentials import CredentialsFile
+
+    profile = CredentialsFile(http_client=http_client)
+    headers = profile.extra_headers()   # reads the profile's config (never its credentials); raises when there is none
+    return anthropic.Anthropic(credentials=profile, base_url=BASE_URL, max_retries=MAX_RETRIES,
+                               default_headers=headers or None, **({"http_client": http_client} if http_client else {}))
+
+
+#: Said when the person chose to sign in and this machine holds no sign-in, or holds one that can no longer renew.
+SIGNED_OUT = ("You chose to sign in for the API, and this Mac isn't signed in. Sign in again in Settings → "
+              "Sleep.")
+SIGNIN_EXPIRED = "Your API sign-in has expired. Sign in again in Settings → Sleep."
+
+
 def make_client(*, timeout: float | None = None, max_retries: int | None = None):
-    """The SDK client for the key in the environment, one per key, reused for its connection pool. Raises
-    ``EngineUnavailable`` with no key or no SDK, in words. The cache is keyed by the key's hash, never the key."""
-    key = (os.environ.get(anthropic_models.KEY_ENV) or "").strip()
-    if not key:
-        raise engine_errors.EngineUnavailable(engine_cause.sentence("auth"))
-    slot = hashlib.sha256(key.encode()).hexdigest()
+    """The SDK client for the credential the person chose (``anthropic_credential``): the key in the environment, one
+    client per key, or their sign-in. Reused for its connection pool. Raises ``EngineUnavailable`` (a subclass that says
+    which) with no credential or no SDK, in words. The cache is keyed by the key's hash, never the key."""
+    from api.services import anthropic_credential
+
+    signin = anthropic_credential.uses_signin()
+    if signin:
+        key = ""
+        slot = "signin"
+    else:
+        key = (os.environ.get(anthropic_models.KEY_ENV) or "").strip()
+        if not key:
+            from api.services import engine_select
+            from api.services.connections import secrets
+
+            if secrets.sealed_away(anthropic_models.KEY_ENV):
+                raise engine_errors.EngineUnavailable(engine_select.KEY_LOCKED)
+            raise engine_errors.EngineKeyRefused(engine_cause.sentence("auth"))
+        slot = hashlib.sha256(key.encode()).hexdigest()
     with _client_lock:
         client = _clients.get(slot)
         if client is None:
             try:
-                built = _build_client(key)
+                built = _build_signin_client() if signin else _build_client(key)
             except ImportError as exc:
                 raise engine_errors.EngineUnavailable(
                     "This install is missing a part the API key engine needs. Update Cicada (from a checkout: `uv sync` "
                     "in api/), then start the read again.") from exc
+            except Exception as exc:  # noqa: BLE001 — the SDK's CredentialsError: no profile, or one it cannot read
+                logger.warning(f"Claude API: the sign-in profile could not be used ({type(exc).__name__})")
+                raise engine_errors.EngineSignedOut(SIGNED_OUT) from None
             _clients.clear()   # a changed key never keeps the old one's client
             client = built
             _clients[slot] = client
@@ -232,21 +272,38 @@ def _translate(exc: Exception) -> engine_errors.EngineError:
     status = getattr(exc, "status_code", None)
     # An error inside an open stream arrives with the stream's own 200: its body says what it really was.
     body = getattr(exc, "body", None)
-    kind = (body.get("error") or {}).get("type") if isinstance(body, dict) else None
+    error = body.get("error") if isinstance(body, dict) else None
+    kind = error.get("type") if isinstance(error, dict) else None   # a token endpoint's `error` is a bare string
     status = _STREAM_ERRORS.get(kind, status) if status == 200 or status is None else status
     logger.warning(f"Claude API call failed: {type(exc).__name__} status={status} "
                    f"request={getattr(exc, 'request_id', None)}")
+    from anthropic.lib.credentials import WorkloadIdentityError
+
+    from api.services import anthropic_credential
+
+    signin = anthropic_credential.uses_signin()
     if isinstance(exc, (anthropic.APITimeoutError, httpx2.TimeoutException)):
         return engine_errors.EngineTimeout(TIMED_OUT)
     if isinstance(exc, (anthropic.APIConnectionError, httpx2.TransportError)):
         return engine_errors.EngineConnectionLost(LOST)
+    if isinstance(exc, WorkloadIdentityError):
+        # The sign-in's renewal (`POST /v1/oauth/token`): an answer that refused it is an expired sign-in; no answer at
+        # all is the network's doing, never the person's to fix by signing in.
+        if isinstance(status, int) and 400 <= status < 500:
+            return engine_errors.EngineSignInExpired(SIGNIN_EXPIRED)
+        return engine_errors.EngineConnectionLost(LOST)
+    if isinstance(exc, anthropic.CredentialsError):
+        return engine_errors.EngineSignedOut(SIGNED_OUT)   # the profile went away or became unreadable mid-run
     if not isinstance(exc, anthropic.APIStatusError):
         return engine_errors.EngineConnectionLost(SERVICE_FAILED)
     cause = engine_cause.classify(exc)
     if cause == "spending_limit" or status == 402:
         return _key_limit(engine_errors.EngineExhausted(engine_cause.sentence("spending_limit")))
     if status in (401, 403) or cause == "auth":
-        return engine_errors.EngineUnavailable(engine_cause.sentence("auth"))
+        # 2026-12-05: a refused key read "isn't signed in" in Ask. Each credential says its own fix.
+        if signin:
+            return engine_errors.EngineSignInExpired(SIGNIN_EXPIRED)
+        return engine_errors.EngineKeyRefused(engine_cause.sentence("auth"))
     if status == 404 or cause == "model_not_found":
         return engine_errors.EngineModelNotFound(engine_cause.sentence("model_not_found"))
     if status == 429:
@@ -275,7 +332,7 @@ def _search_tool(served: str) -> dict:
 
 
 def request_params(*, messages: list[dict] | None, served: str, want_json: bool, effort: str | None,
-                   max_tokens: int, web_search: bool) -> dict:
+                   max_tokens: int, web_search: bool, schema: dict | None = None) -> dict:
     """The request body, a pure function of the call. Nothing in it changes between calls of one stage except the user
     message: the prefix is byte-identical (invariant 2)."""
     system_text, body = agent_engine.marshal_prompt(messages)
@@ -288,8 +345,17 @@ def request_params(*, messages: list[dict] | None, served: str, want_json: bool,
         "system": _system_blocks(system_text),
         "messages": [{"role": "user", "content": body or " "}],
     }
+    pictures = agent_engine.picture_blocks(messages)
+    if pictures:   # a saved look's screenshot (`design_reading`): the pictures, then the words
+        params["messages"] = [{"role": "user", "content": [*pictures, {"type": "text", "text": body or " "}]}]
+    output: dict[str, Any] = {}
     if effort and anthropic_models.takes_effort(served, effort):
-        params["output_config"] = {"effort": effort}
+        output["effort"] = effort
+    if want_json and schema is not None and anthropic_models.takes_format(served):
+        # A structured output: the reply always parses, so nothing is asked twice for a reply that could not be read.
+        output["format"] = {"type": "json_schema", "schema": schema}
+    if output:
+        params["output_config"] = output
     if web_search:
         params["tools"] = [_search_tool(served)]
     return params
@@ -317,6 +383,8 @@ class _Usage:
     cache_write: int = 0
     cache_write_1h: int = 0
     searches: int = 0
+    #: The price against a live call's: ``anthropic_batch.PRICE_SHARE`` for an answer a batch gave.
+    price_share: float = 1.0
 
     def add(self, usage) -> None:
         self.input_tokens += int(getattr(usage, "input_tokens", 0) or 0)
@@ -339,9 +407,10 @@ def cost_usd(model: str, usage: _Usage) -> float | None:
     rate). ``None`` when the model has no price: unknown, never zero."""
     from api.services import price_supplement
 
-    return price_supplement.claude_cost(
+    cost = price_supplement.claude_cost(
         model, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens, cache_read=usage.cache_read,
         cache_write=usage.cache_write, cache_write_1h=usage.cache_write_1h, searches=usage.searches)
+    return cost if cost is None or usage.price_share == 1.0 else round(cost * usage.price_share, 6)
 
 
 def _paid(err: engine_errors.EngineError, served: str, usage: _Usage) -> engine_errors.EngineError:
@@ -410,9 +479,13 @@ def complete(
     effort: str | None = None,
     max_tokens: int | None = None,
     web_search: bool = False,
+    schema: dict | None = None,
+    batch: bool = False,
 ) -> Any:
     """One call. Returns the response shim; raises only ``engine_errors`` (``direct_engines``' contract). A tripped
-    breaker fails before anything is sent, tagged ``spawned = False`` so the seam records no phantom call."""
+    breaker fails before anything is sent, tagged ``spawned = False`` so the seam records no phantom call. ``batch``
+    (Sleep's, on the person's choice, ``providers`` decides): through a Message Batch first, live only if it gave no
+    answer."""
     scope = scope or agent_engine.current_scope()
     tripped = agent_engine.breaker_reason(scope=scope)
     if tripped:
@@ -439,31 +512,43 @@ def complete(
     model_id = served.model
     while True:
         params = request_params(messages=messages, served=model_id, want_json=want_json, effort=effort,
-                                max_tokens=ask, web_search=web_search)
+                                max_tokens=ask, web_search=web_search, schema=schema)
         system_text = params["system"][0]["text"]
         prefix_key = None
         first = None
-        if len(system_text) >= GATE_MIN_CHARS:
-            prefix_key = hashlib.sha256(f"{model_id}\0{effort}\0{web_search}\0{system_text}".encode()).hexdigest()
-            first = _enter_prefix(prefix_key)
-        try:
-            message = _stream_once(client, params, timeout=timeout, deadline=deadline, first=first, usage=usage)
-        except engine_errors.EngineError as exc:
-            _fail_prefix(prefix_key or "", first)
-            raise _paid(exc, model_id, usage)
-        except Exception as exc:  # noqa: BLE001 — every SDK failure leaves here as an engine error, in words
-            _fail_prefix(prefix_key or "", first)
-            translated = _translate(exc)
-            if isinstance(translated, engine_errors.EngineModelNotFound) and moved is None:
-                forward = anthropic_models.forward_after_refusal(model_id)
-                if forward is not None:
-                    logger.warning(f"Claude API: the model id was refused, moved forward to {forward.model}")
-                    model_id, moved = forward.model, forward.note
-                    continue
-            raise _paid(translated, model_id, usage) from None
-        _open_prefix(first)
-        if prefix_key:
-            _touch_prefix(prefix_key)
+        batched = None
+        if batch:
+            # Asked once, with nothing streaming, so the first-call gate has nothing to wait for. A move forward, or a
+            # call the batch gave no answer, goes live.
+            from api.services import anthropic_batch
+
+            batch = False
+            batched = anthropic_batch.send(client, params)
+        if batched is not None:
+            message = batched
+            usage.price_share = anthropic_batch.PRICE_SHARE
+        else:
+            if len(system_text) >= GATE_MIN_CHARS:
+                prefix_key = hashlib.sha256(f"{model_id}\0{effort}\0{web_search}\0{system_text}".encode()).hexdigest()
+                first = _enter_prefix(prefix_key)
+            try:
+                message = _stream_once(client, params, timeout=timeout, deadline=deadline, first=first, usage=usage)
+            except engine_errors.EngineError as exc:
+                _fail_prefix(prefix_key or "", first)
+                raise _paid(exc, model_id, usage)
+            except Exception as exc:  # noqa: BLE001 — every SDK failure leaves here as an engine error, in words
+                _fail_prefix(prefix_key or "", first)
+                translated = _translate(exc)
+                if isinstance(translated, engine_errors.EngineModelNotFound) and moved is None:
+                    forward = anthropic_models.forward_after_refusal(model_id)
+                    if forward is not None:
+                        logger.warning(f"Claude API: the model id was refused, moved forward to {forward.model}")
+                        model_id, moved = forward.model, forward.note
+                        continue
+                raise _paid(translated, model_id, usage) from None
+            _open_prefix(first)
+            if prefix_key:
+                _touch_prefix(prefix_key)
         usage.add(message.usage)
         stop = getattr(message, "stop_reason", None)
         if stop is None:   # the stream closed before the model finished: partial text is never an answer

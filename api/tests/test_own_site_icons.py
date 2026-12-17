@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import struct
+import sys
 from urllib.parse import urlparse
 
 import pytest
@@ -19,6 +20,9 @@ from api import config, main
 from api.services import bank_index, channel_items, logo_service
 
 SERVICE_HOST = urlparse(logo_service.SERVICE_URL.format(domain="x.example")).hostname
+
+#: Windows draws no SVG (G187): `svg_raster`'s lock-down is POSIX resource limits, and it answers None there.
+draws = pytest.mark.skipif(sys.platform == "win32", reason="no SVG is drawn on Windows: the renderer's lock-down is POSIX-only")
 
 
 def png(w=64, h=64) -> bytes:
@@ -145,8 +149,11 @@ def test_the_gate_off_asks_nothing_and_records_nothing(tmp_path, monkeypatch):
     assert logo_service.read_meta(logo_service.own_site_bank("bank")) == {}, "an un-asked site is never a cached miss"
 
 
-def test_the_domain_is_the_links_own_registrable_domain():
-    assert logo_service.own_site_domain("https://www.blog.paperfold.io/post/1?x=y") == "paperfold.io"
+def test_the_name_asked_is_the_links_own_host():
+    """Owner 2026-11-23: a page on a subdomain is asked for THAT host's icon (a browser tab's), never its parent's."""
+    assert logo_service.own_site_domain("https://www.blog.paperfold.io/post/1?x=y") == "blog.paperfold.io"
+    assert logo_service.own_site_domain("https://www.paperfold.io/post/1") == "paperfold.io"
+    assert logo_service.own_site_domain("https://blog.paperfold.io:8443/x") == "blog.paperfold.io"
     assert logo_service.own_site_domain("https://www.linkedin.com/posts/someone") is None, "walled: the bundled mark"
     assert logo_service.own_site_domain("http://192.168.1.4/x") is None
     assert logo_service.own_site_domain("http://printer.local/") is None
@@ -401,25 +408,28 @@ def test_a_hostile_page_finishes_in_budget_and_never_holds_the_event_loop(name):
             return logo_service.FetchResult(status=200, body=body, content_type="text/html")
         return logo_service.FetchResult(status=404, body=b"", content_type="text/plain")
 
+    # CPU time of the whole process, not the wall clock: a hostile page that held the loop (or a worker holding the
+    # GIL) burns CPU between two ticks, while a Mac that is busy with other work only starves this process for a
+    # while, and a wall-clock gap of 0.5 s then failed a scan that takes 3 ms.
     async def main():
-        ticks = [time.perf_counter()]
+        ticks = [time.process_time()]
         stop = asyncio.Event()
 
         async def ticker():
             while not stop.is_set():
                 await asyncio.sleep(0.1)
-                ticks.append(time.perf_counter())
+                ticks.append(time.process_time())
         task = asyncio.create_task(ticker())
         await asyncio.sleep(0.15)
-        started = time.perf_counter()
+        started = time.process_time()
         await logo_service.fetch_own_site_icon("hostile.example", fetcher=fetcher)
-        wall = time.perf_counter() - started
+        spent = time.process_time() - started
         await asyncio.sleep(0.15)
         stop.set()
         await task
-        return wall, max(b - a for a, b in zip(ticks, ticks[1:]))
-    wall, stall = run(main())
-    assert wall < logo_service.OWN_SITE_BUDGET_SECONDS
+        return spent, max(b - a for a, b in zip(ticks, ticks[1:]))
+    spent, stall = run(main())
+    assert spent < logo_service.OWN_SITE_BUDGET_SECONDS
     assert stall < 0.5, f"the event loop stalled {stall:.2f}s"
 
 
@@ -433,15 +443,20 @@ def test_the_budget_stops_slow_answers_and_cpu_work_alike(tmp_path, monkeypatch)
         return logo_service.FetchResult(status=200, body=png(), content_type="image/png")
     started = time.monotonic()
     assert run(logo_service.fetch_own_site_icon("site-k.example", fetcher=slow)) is None
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < 1.9   # the answer sleeps 2 s: it was cut off, not waited for
     assert run(logo_service.ensure_own_site_icon(tmp_path / "bank", "site-k.example", fetcher=slow)) is None
     assert logo_service.read_meta(logo_service.own_site_bank("bank"))["site-k.example"]["miss"] is True
     # CPU work counts against the same clock: the page's scan runs off the loop, so the budget still fires on time
-    # even when the scan itself is slow.
+    # even when the scan itself is slow. The scan here waits on a flag the test sets once the answer is back, so the
+    # proof is "the answer came while the scan was still running", not a wall-clock margin a busy Mac can eat.
+    import threading
+
     real = logo_service._declared
+    release, scanned = threading.Event(), threading.Event()
 
     def slow_scan(html, url):
-        time.sleep(0.5)
+        release.wait(30)
+        scanned.set()
         return real(html, url)
     monkeypatch.setattr(logo_service, "_declared", slow_scan)
 
@@ -450,11 +465,12 @@ def test_the_budget_stops_slow_answers_and_cpu_work_alike(tmp_path, monkeypatch)
             return logo_service.FetchResult(status=200, body=page('<link rel=icon href="/i.png">'), content_type="text/html")
         return logo_service.FetchResult(status=200, body=png(), content_type="image/png")
     async def timed():
-        started = time.monotonic()
         got = await logo_service.fetch_own_site_icon("site-k.example", fetcher=page_then_icon)
-        return got, time.monotonic() - started
-    got, wall = run(timed())
-    assert got is None and wall < 0.3, "the budget fired while the scan was still running"
+        still_running = not scanned.is_set()
+        release.set()
+        return got, still_running
+    got, still_running = run(timed())
+    assert got is None and still_running, "the budget fired while the scan was still running"
 
 
 def test_every_hop_is_plain_https_and_a_declared_url_has_no_port_or_userinfo():
@@ -496,7 +512,7 @@ def test_a_hit_and_a_miss_are_cached_outside_the_bank(tmp_path):
     hit = Recorder({"https://a.example/apple-touch-icon.png": (200, png(), "image/png")})
     path = run(logo_service.ensure_own_site_icon(bank, "a.example", fetcher=hit))
     assert path is not None and path.exists() and bank not in path.parents
-    assert "/logos/" in str(path) and "/sites/own/" in str(path)
+    assert "/logos/" in path.as_posix() and "/sites/own/" in path.as_posix()
     again = Recorder()
     assert run(logo_service.ensure_own_site_icon(bank, "a.example", fetcher=again)) == path
     assert again.urls == [], "a fresh hit is served from the cache"
@@ -698,9 +714,32 @@ def test_rows_carry_the_site_key_their_mark_is_drawn_under(episodes, monkeypatch
         config.get_settings.cache_clear()
 
 
-def test_mark_key_is_site_of_when_valid():
+def test_a_subdomain_asks_its_own_icon_then_its_parents():
+    """The subdomain's homepage and fixed paths first; only when it has no icon, the registrable domain's."""
+    own = Recorder({"https://hub.paperfold.example/favicon.ico": (200, ico(), "image/x-icon"),
+                    "https://paperfold.example/favicon.ico": (200, png(), "image/png")})
+    got = run(logo_service.fetch_own_site_icon("hub.paperfold.example", fetcher=own))
+    assert got is not None and got[1] == "ico", "the subdomain's own icon"
+    assert own.hosts == {"hub.paperfold.example"}, "its parent is never asked when it answers"
+
+    bare = Recorder({"https://paperfold.example/favicon.ico": (200, png(), "image/png")})
+    got = run(logo_service.fetch_own_site_icon("hub.paperfold.example", fetcher=bare))
+    assert got is not None and got[1] == "png", "no icon of its own: its registrable domain's"
+    assert bare.urls[:3] == ["https://hub.paperfold.example/", "https://hub.paperfold.example/apple-touch-icon.png",
+                             "https://hub.paperfold.example/favicon.ico"], "the subdomain first"
+
+    blocked = Recorder({"https://hub.paperfold.example/": (403, b"", "text/html"),
+                        "https://paperfold.example/favicon.ico": (200, png(), "image/png")})
+    assert run(logo_service.fetch_own_site_icon("hub.paperfold.example", fetcher=blocked)) is None
+    assert blocked.hosts == {"hub.paperfold.example"}, "a block stops everything; the parent is not asked"
+
+
+def test_mark_key_is_the_links_own_host():
     from api.services import reading_hosts
-    assert reading_hosts.mark_key("https://blog.paperfold.io/x") == "paperfold.io"
+    assert reading_hosts.mark_key("https://blog.paperfold.io/x") == "blog.paperfold.io"
+    assert reading_hosts.mark_key("https://www.paperfold.io/x") == "paperfold.io"
+    assert reading_hosts.mark_key("blog.paperfold.io") == "blog.paperfold.io"
+    assert reading_hosts.mark_key("https://m.linkedin.com/in/x") == "linkedin", "a family folds whatever the host"
     assert reading_hosts.mark_key("https://user.github.io/p") == "user.github.io"
     assert reading_hosts.mark_key("https://lnkd.in/abc") == "linkedin"
     assert reading_hosts.mark_key("") is None and reading_hosts.mark_key("not a url") is None
@@ -786,6 +825,7 @@ ICON_SVG = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><scrip
             b'<circle cx="12" cy="12" r="10" fill="#c33" onload="x()"/></svg>')
 
 
+@draws
 def test_an_svg_only_site_gets_a_png_drawn_from_its_svg_and_never_stores_svg(tmp_path):
     bank = tmp_path / "memory"
     bank.mkdir()
@@ -801,6 +841,7 @@ def test_an_svg_only_site_gets_a_png_drawn_from_its_svg_and_never_stores_svg(tmp
     assert "evil.example" not in fetcher.hosts
 
 
+@draws
 def test_a_data_svg_icon_is_drawn_and_a_raster_still_wins():
     import base64
     from urllib.parse import quote
@@ -817,6 +858,7 @@ def test_a_data_svg_icon_is_drawn_and_a_raster_still_wins():
         "a site with any raster keeps it; its SVG is never asked"
 
 
+@draws
 def test_a_declared_svg_is_held_to_the_declared_icon_rules():
     links = page('<link rel="icon" href="https://cdn.example/i.svg">')
     for answer in ((200, ICON_SVG, "text/html"), (200, ICON_SVG, "application/octet-stream"),

@@ -48,7 +48,10 @@ def _fold(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
 
 
-def _names(entity: dict) -> list[str]:
+def name_variants(entity: dict) -> list[str]:
+    """Every way the rung counts a name: as written, with a trailing "(...)" removed, each alias, and a person's first name.
+    As written (not folded), de-duplicated by folding, two letters or more. The one list `measure`, `label_only` and
+    `coined_names.coined` all read, so "is it said" and "is it counted" cannot disagree on what the name is."""
     name = str(entity.get("name") or "").strip()
     out = [name, re.sub(r"\s*\([^)]*\)\s*$", "", name)]
     out += [str(a) for a in entity.get("aliases") or [] if a]
@@ -61,8 +64,12 @@ def _names(entity: dict) -> list[str]:
         folded = _fold(n).strip()
         if len(folded) >= 2 and folded not in seen:
             seen.add(folded)
-            names.append(folded)
+            names.append(n.strip())
     return names
+
+
+def _names(entity: dict) -> list[str]:
+    return [_fold(n).strip() for n in name_variants(entity)]
 
 
 def _pattern(names: list[str]) -> re.Pattern | None:
@@ -174,7 +181,26 @@ def claim_cites_person(claim, *, located: bool = True) -> bool:
 AGENT_MEMORY_SOURCE = "agent-memory"
 
 
-def conversation_keys(episode_ids, memory_path=None) -> set[str]:
+#: Ruling 80 (G245): every save the person said nothing about is ONE source for the 2+ rung, however many there are —
+#: ten posts about a topic are what the saved list held, not ten conversations. A save with a reason, a why-answer, a
+#: note or a folder reason of theirs (``saved_reading.no_words_of_his``) keeps its own key and counts as a conversation.
+SAVES_KEY = "saves"
+
+
+def labels(*things) -> list[str]:
+    """The names a thing answers to: each entity dict's (or pending line's) ``name`` and ``aliases``, in order, no repeats.
+    What :func:`conversation_keys` tests a save's reason against."""
+    out: list[str] = []
+    for t in things:
+        get = t.get if isinstance(t, dict) else (lambda k, d=None, _t=t: getattr(_t, k, d))
+        for label in (get("name"), *(get("aliases") or ())):
+            text = " ".join(str(label or "").split())
+            if text and text not in out:
+                out.append(text)
+    return out
+
+
+def conversation_keys(episode_ids, memory_path=None, names=None) -> set[str]:
     """The distinct conversations among ``episode_ids``, for the "2+ conversations" rung.
 
     A captured harness session counts as ``session:<id>``; an agent's memory note counts as the session that wrote it
@@ -182,10 +208,15 @@ def conversation_keys(episode_ids, memory_path=None) -> set[str]:
     session, or a note and its project's index never make two — and a note with no session counts as nothing. An
     agent's saved note (ruling 50, ``authorship.agent_saved``) is the same: its session's key, else nothing — three
     notes one agent saved in one session are one conversation, never three. Every other id is its own conversation,
-    as before; an id with no readable episode (an older pending line's) too."""
+    as before; an id with no readable episode (an older pending line's) too. **Saves with no words of the person's are
+    one conversation together** (:data:`SAVES_KEY`): a name only saves carry never reaches the bar by their number, and
+    one save plus one conversation do. **A save with his own reason is his own source only for what his words name**
+    (``names``: the page's name and aliases, ruling 80, G246): for any other name in it, it counts with the other saves —
+    his reason on a post is about that post, so a name only the post's text carries is still known only from posts.
+    Without ``names`` (a caller with no name to test) a save with his words keeps its own key."""
     from pathlib import Path
 
-    from api.services import bank_index
+    from api.services import bank_index, episode_time, saved_reading, saves_bounded
 
     def header(eid: str) -> dict | None:
         if memory_path is None or not eid.startswith("ep_"):
@@ -211,6 +242,11 @@ def conversation_keys(episode_ids, memory_path=None) -> set[str]:
             return f"session:{sid}"
         if authorship.agent_saved(fm):
             return f"session:{sid}" if sid else None
+        if saved_reading.no_words_of_his(fm):
+            return SAVES_KEY
+        if names and saved_reading.applies(fm) and not episode_time.is_feed_item(fm) \
+                and saves_bounded.for_bank(memory_path).of(eid, names):
+            return SAVES_KEY   # his reason on this save does not name this thing: the post's text is all that does
         return eid
 
     out: set[str] = set()

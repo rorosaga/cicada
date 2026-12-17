@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// A calendar day as the Projects wire sends it — `YYYY-MM-DD` (G141 R-PJ6: absolute only). Arithmetic is whole days
 /// in the proleptic Gregorian calendar with no time zone in it (Hinnant's days-from-civil), so "24 days" is 24 across
@@ -118,6 +119,11 @@ enum RelativeDay {
         format(day, template: "yMMM", locale: locale)
     }
 
+    /// "November" — a month's own name, a group's title where the year is the current one.
+    static func fullMonth(_ day: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
+        format(day, template: "LLLL", locale: locale)
+    }
+
     /// "Sep" — the band's month labels.
     static func month(_ day: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
         format(day, template: "MMM", locale: locale)
@@ -136,9 +142,9 @@ enum RelativeDay {
         }
     }
 
-    /// DR-58 — a row's compact age: "today" · "9d" · "4w" · "4mo"; "—" with no day (its reason is the row's `.help`).
+    /// DR-58 — a row's compact age: "today" · "9d" · "4w" · "4mo"; empty with no day (its reason is the row's `.help`).
     static func compactAge(_ day: ISODay?, today: ISODay) -> String {
-        guard let day else { return "—" }
+        guard let day else { return "" }
         let n = today - day
         if n <= 0 { return "today" }
         if n < 14 { return "\(UsageFormat.count(n))d" }

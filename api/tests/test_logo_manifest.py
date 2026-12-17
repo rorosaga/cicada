@@ -13,9 +13,10 @@ attribution row whose licence no longer matches the manifest all fail here.
 import hashlib
 import json
 from pathlib import Path
+from api.tests._app_source import app_source
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_LOGOS = _REPO_ROOT / "app/CicadaApp/Sources/CicadaApp/Resources/logos"
+_LOGOS = app_source("Resources/logos")
 _MANIFEST = _LOGOS / "logos.manifest.json"
 _ATTRIBUTION = _LOGOS / "LOGOS.md"
 
@@ -87,7 +88,7 @@ def test_a_repo_mark_is_pinned_to_a_commit_on_the_vendor_s_own_repository():
 
 
 def test_the_two_identical_claude_rasters_are_retired():
-    """R-AG8 — Claude Code is the Claude mark plus an app-drawn badge; the two
+    """R-AG8 (amended 2026-12-02: no `>_` badge) — Claude Code draws the plain Claude mark; the two
     byte-identical legacy rasters are unlicensed dead bytes once nothing draws them."""
     ids = {a["id"] for a in _manifest()["assets"]}
     assert not ids & {"claude-code", "claude-desktop"}

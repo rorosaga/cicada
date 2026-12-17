@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// Track Z Z10 (spec decision 16, Z-B16) — the optional wash across the top of
 /// the Sleep page that follows the window's weather. State, never quantity

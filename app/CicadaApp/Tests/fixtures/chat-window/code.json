@@ -1,0 +1,22 @@
+{"role": "AXWindow", "children": [
+ {"role": "AXWebArea", "url": "https://claude.ai/epitaxy/session_SYNTHETIC0000000000000002", "children": [
+  {"role": "AXGroup", "children": [
+   {"role": "AXGroup", "classes": ["group/bubble"], "children": [
+    {"role": "AXGroup", "classes": ["whitespace-pre-wrap"], "children": [
+     {"role": "AXStaticText", "value": "How do I print a synthetic greeting in Python?"}]}]},
+   {"role": "AXGroup", "classes": ["group/message-row"], "children": [
+    {"role": "AXGroup", "children": [
+     {"role": "AXStaticText", "value": "Use "},
+     {"role": "AXGroup", "subrole": "AXCodeStyleGroup", "children": [{"role": "AXStaticText", "value": "print"}]},
+     {"role": "AXStaticText", "value": " like this:"}]},
+    {"role": "AXGroup", "children": [
+     {"role": "AXGroup", "children": [{"role": "AXStaticText", "value": "python"}, {"role": "AXButton"}]},
+     {"role": "AXGroup", "subrole": "AXCodeStyleGroup", "children": [
+      {"role": "AXStaticText", "value": "greeting = \"hello, synthetic garden\"\n"},
+      {"role": "AXStaticText", "value": "print(greeting)"}]}]},
+    {"role": "AXGroup", "children": [{"role": "AXStaticText", "value": "That prints one line."}]},
+    {"role": "AXToolbar", "children": [{"role": "AXButton"}]}
+   ]}
+  ]}
+ ]}
+]}

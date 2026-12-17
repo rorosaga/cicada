@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from api.config import Settings
 from api.models.schemas import InboxCause, InboxCheck, InboxCheckFinding, InboxItem, InboxOption, InboxResolveRequest
@@ -30,19 +31,25 @@ from api.services import (
     inbox_context,
     inbox_questions,
     inbox_review,
+    inbox_shape,
     markdown_parser,
     pair_evidence,
     phone_numbers,
     predicates,
+    question_origin,
     quiet_pages,
     same_name_pick,
     search_index,
     source_check,
     telemetry,
+    which_one_file,
 )
+from api.services.fresh_flight import FreshFlight
 from api.services.id_utils import resolve_entity_file, sanitize_id
+from api.services.inbox_generator import _next_inbox_num as fold_next_inbox_num
 from api.services.inbox_generator import fold_claims
 from api.services.sleep_refusal import SleepWriting
+from api.services import sensitive_titles
 
 logger = logging.getLogger(__name__)
 
@@ -62,19 +69,23 @@ def _inbox_dir(memory_path: Path) -> Path:
 
 
 def next_inbox_num(inbox_dir: Path) -> int:
-    """Next inbox number = max existing number + 1 (never count-based). A question a web lookup settled
-    (``inbox/settled/``, owner ruling 2026-10-16) keeps its number, so its undo can put it back under it."""
-    max_num = 0
-    for filepath in [*inbox_dir.glob("inbox-*.md"), *(inbox_dir / "settled").glob("inbox-*.md")]:
-        try:
-            max_num = max(max_num, int(filepath.stem.split("-")[-1]))
-        except ValueError:
-            continue
-    return max_num + 1
+    """Next inbox number: the one allocator, `inbox_generator._next_inbox_num` (a settled or decided question keeps its number)."""
+    return fold_next_inbox_num(inbox_dir)
+
+
+def _decision_wire(item_id: str, fm: dict) -> dict | None:
+    from api.services import decisions
+
+    try:
+        return decisions.wire(item_id, fm)
+    except Exception as exc:  # noqa: BLE001 — a derived field never costs the card
+        logger.warning(f"decision wire skipped for {item_id}: {type(exc).__name__}")
+        return None
 
 
 def _required_input_for(kind: str) -> str:
-    if kind in ("decay", "conflict", "divergence", "normalization", "removal", "followup", "page_edit", "sensitive"):
+    if kind in ("decay", "conflict", "divergence", "normalization", "removal", "followup", "page_edit", "sensitive",
+                "chat_follow"):
         return "choice"
     if kind == "merge_suggestion":
         return "merge"
@@ -116,7 +127,7 @@ def _item_from_file(
             claim = next((c for e, c in fold_claims(fm) if e == anchor), None)
             fm = {**fm, "entity_id": anchor, "entity_name": name, "claim_id": claim,
                   "title": f"Confirm a predicate fold for {name}"}
-    required_input = str(fm.get("required_input", "") or _required_input_for(kind))
+    required_input = inbox_shape.required_input(fm, _required_input_for(kind))
     now = today or str(date.today())
     entity_id = str(fm.get("entity_id", "") or "")
     raw_options = inbox_questions.normalize_options(fm.get("options"))
@@ -154,7 +165,7 @@ def _item_from_file(
             picks = same_name_pick.options(context.memory_path, fm, _lookup)
             if picks:
                 raw_options = picks
-                question = question or same_name_pick.question(fm, len(picks) - 1)
+                question = question or same_name_pick.question(fm, len(picks) - 1, picks)
         if kind == "decay" and not raw_options:
             # G115 R5: decay is SERVED as a question object and never written as
             # one — the age phrase is computed from the subject page's live
@@ -196,6 +207,8 @@ def _item_from_file(
                 extra["subject"] = inbox_review.subject_for(entity_id, context)
                 if kind == "normalization":
                     extra["fold"] = inbox_review.fold_for({**fm, "entity_id": entity_id}, context)
+                if kind == "merge_suggestion" and fm.get("merge_target_hint"):
+                    extra["other_subject"] = inbox_review.subject_for(str(fm["merge_target_hint"]), context)
             except Exception as exc:  # noqa: BLE001
                 logger.warning(f"review context skipped for {filepath.name}: {type(exc).__name__}")
         # G61 phase 2 S2: which rung could answer this, derived at read and
@@ -267,8 +280,34 @@ def _item_from_file(
 
             families[filepath.stem] = question_order.family(fm, informational=bool(extra.get("informational")))
     findings = _check_findings(fm)
+    title = str(fm.get("title", "") or fm.get("entity_name", "") or "")
+    if kind == "conflict":
+        # One wording on every door: no predicate slug in a conflict's title, question or body (the app reads the
+        # spoken question; the CLI and agents read these).
+        from api.services import inbox_wording
+
+        spoken_q = extra.get("spoken_question")
+        title = inbox_wording.without_slug(title, spoken_q)
+        # A question the file never stored stays None (``without_slug`` answers "" for nothing): the wire says "no question".
+        question = inbox_wording.without_slug(question, spoken_q) if question is not None else None
+        item_body = inbox_wording.without_slug(item_body)
+    elif kind == "clarification" and not (item_body or "").strip():
+        item_body = _came_up_in(extra.get("cause"), now)
+    chat_follow_words = None
+    if kind == "chat_follow":
+        from api.services import chat_follow
+
+        # G251: the short words, served whatever an older file stored; the chat's service says which logo to draw.
+        chat_follow_words = chat_follow.served_words(fm)
+        if chat_follow_words is not None:
+            title, question, _details, words = chat_follow_words
+            item_body = f"{question}\n\n{_details}"
+            options = [InboxOption(key=o["key"], label=o["label"]) for o in words]
     return InboxItem(
         checks=findings, last_checked_at=findings[0].at if findings else None,
+        chat_source=_opt_str(fm.get("source")) if kind == "chat_follow" else None,
+        details=chat_follow_words[2] if chat_follow_words else None,
+        yes_label=chat_follow.yes_label(str(fm.get("source"))) if chat_follow_words else None,
         id=filepath.stem,
         kind=kind,
         required_input=required_input,
@@ -276,7 +315,7 @@ def _item_from_file(
         priority=float(fm.get("priority", 0.0) or 0.0),
         entity_id=entity_id,
         entity_name=str(fm.get("entity_name", "") or ""),
-        title=str(fm.get("title", "") or fm.get("entity_name", "") or ""),
+        title=title,
         body=item_body,
         options=options,
         created_date=str(fm.get("created_date", "") or ""),
@@ -302,13 +341,31 @@ def _item_from_file(
         source_episode=_opt_str(fm.get("source_episode")),
         source_episode_timestamp=_opt_str(fm.get("source_episode_timestamp")),
         claim_id=_opt_str(fm.get("claim_id")),
+        asked_by=question_origin.wire(fm, kind),
+        decision=_decision_wire(filepath.stem, fm) if kind == "decision" else None,
+        scope_episodes=(which_one_file.scope_of(fm) or None) if kind == "merge_suggestion" else None,
         **extra,
     )
 
 
+def _came_up_in(cause, today: str) -> str:
+    """Where a name came up, for a clarification that stored no body: the conversation's title and age, and the line
+    when the name was found in it (``inbox_context.cause_line`` — the one phrasing every door uses). Derived at
+    read from the record; nothing is stored."""
+    from api.services import inbox_context
+
+    wire = cause.model_dump() if hasattr(cause, "model_dump") else dict(cause or {})
+    if wire.get("tier", "none") == "none":
+        return ""
+    if not wire.get("mention_offsets"):
+        wire["excerpt"] = ""   # the name was not found in the text: a quote of something else would mislead
+    return "Came up in: " + inbox_context.cause_line(wire, today)
+
+
 #: Kinds Cicada asks in plain words (`inbox_wording`); the rest (a removal, a page edit, an agent's request…) are the
 #: person's own housekeeping and keep their stored words.
-_SPOKEN_KINDS = frozenset({"conflict", "decay", "clarification", "merge_suggestion", "followup", "page_edit"})
+_SPOKEN_KINDS = frozenset({"conflict", "decay", "clarification", "merge_suggestion", "followup", "page_edit", "divergence",
+                           "normalization"})
 
 
 def _page_namer(context: "inbox_context.InboxContext"):
@@ -344,8 +401,20 @@ def _spoken(fm: dict, kind: str, question: str | None, entity_id: str,
                                 claims=context.claims(entity_id) if conflict else None,
                                 page_name=_page_namer(context) if conflict else None,
                                 owner_name=(page(owner_id) or {}).get("name") if owner_id else None,
-                                untimed=context.untimed() if conflict else frozenset())
+                                untimed=context.untimed() if conflict else frozenset(),
+                                where=_where_it_came_up(fm, context))
     return {"spoken_question": said.question or None, "spoken_reason": said.reason or None}
+
+
+def _where_it_came_up(fm: dict, context: "inbox_context.InboxContext") -> str | None:
+    """The title of the conversation a question was raised from (ruling 83), read from the record at read; None when it has
+    none. A name's question says where the name came up."""
+    if str(fm.get("kind") or "") != "clarification":
+        return None
+    episode = context.episode(str(fm.get("source_episode") or "") or None)
+    efm = (episode.frontmatter if episode is not None else {}) or {}
+    title = sensitive_titles.title_shown(str(efm.get("title") or "").strip(), efm)
+    return title or None
 
 
 def _same_name_fields(fm: dict, entity_id: str, context: "inbox_context.InboxContext") -> dict:
@@ -356,6 +425,11 @@ def _same_name_fields(fm: dict, entity_id: str, context: "inbox_context.InboxCon
     same = same_name.qualifiers(context.memory_path)
     out: dict = {}
     if not same:
+        # Ruling 83: a question about a mention that could be several pages (a nickname, a short name) names them whether
+        # or not any two share a title.
+        titled = [pid for pid in fm.get("same_title") or [] if isinstance(pid, str) and context.entity(pid) is not None]
+        if titled and str(fm.get("kind") or "") == "merge_suggestion":
+            out["same_title"] = titled
         return out
 
     def named(pid) -> str | None:
@@ -389,7 +463,7 @@ def _titled_pages(fm: dict, context: "inbox_context.InboxContext") -> list[dict]
             continue
         fmp = page.frontmatter or {}
         out.append({"id": pid, "name": str(fmp.get("name") or pid), "type": str(fmp.get("type") or ""),
-                    "qualifier": same_name.qualifier(context.memory_path, pid)})
+                    "qualifier": same_name.qualifier(context.memory_path, pid), "roles": fmp.get("owner_roles")})
     return out
 
 
@@ -527,7 +601,18 @@ def _subject_quiet(memory_path: Path, entity_id: str) -> bool:
     if not entity_id:
         return False
     filepath = resolve_entity_file(memory_path, entity_id)
-    return filepath is not None and quiet_pages.page_is_quiet(memory_path, filepath.stem)
+    if filepath is None:
+        return False
+    # G246: a list of saved posts has a page of its own and is never asked about (it is never quiet, so this is its own
+    # exclusion: a question is held, unserved, for any page that is one).
+    from api.services import list_pages
+
+    entry = bank_index.file(Path(memory_path), "entities", filepath.name)
+    if entry is not None and list_pages.is_list(entry.frontmatter):
+        return True
+    # G246: a saved post the person gave a reason to is an ordinary page (`page_is_dimmed`): it may be asked about; a post
+    # drawn as a row never is.
+    return quiet_pages.page_is_dimmed(memory_path, filepath.stem)
 
 
 def _fold_anchor(memory_path: Path, fm: dict) -> str:
@@ -558,13 +643,14 @@ def served_counts(memory_path: Path) -> tuple[int, dict[str, int]]:
     # Speed 2026-10-29: when the built list is current (Home and the Inbox read it), the count IS that list's — no
     # second walk of every item's subject. Otherwise the header walk below, remembered on the same inputs as the
     # built list's (what it reads is what `load_inbox` reads) plus the agent requests'.
-    from api.services import agent_requests
+    from api.services import agent_requests, group_sort, group_suggest
 
     with bank_index.shared_scans():
         built = _built_if_current(memory_path, today)
-        key = None if built is not None else (_built_inputs(memory_path, today), agent_requests.mtime(memory_path))
+        key = None if built is not None else (_built_inputs(memory_path, today), agent_requests.mtime(memory_path),
+                                              group_suggest.stamp(memory_path), group_sort.stamp(memory_path))
     if built is not None:
-        items = agent_request_items(memory_path) + built
+        items = top_items(memory_path) + built
         return len(items), dict(Counter(i.kind.value for i in items))
     with _BUILT_LOCK:
         hit = _COUNTS.get(str(memory_path))
@@ -582,16 +668,24 @@ _COUNTS: dict[str, tuple[tuple, tuple[int, dict[str, int]]]] = {}
 
 def _served_counts_walk(memory_path: Path, today: str) -> tuple[int, dict[str, int]]:
     requests = len(agent_request_items(memory_path))
-    total = requests
+    suggested = len(group_suggestion_items(memory_path))
+    asked = len(group_question_items(memory_path))
+    total = requests + suggested + asked
     by_kind: Counter = Counter({"agent_request": requests} if requests else {})
+    if suggested:
+        by_kind["group_suggestion"] = suggested
+    if asked:
+        by_kind["group_question"] = asked
     for f in bank_index.files(memory_path, "inbox"):
         if not f.stem.startswith("inbox-"):
             continue
         fm = f.frontmatter
         if "kind" not in fm:
-            items = agent_request_items(memory_path) + load_inbox(memory_path)
+            items = top_items(memory_path) + load_inbox(memory_path)
             return len(items), dict(Counter(i.kind.value for i in items))
         kind = str(fm["kind"])
+        if kind not in inbox_shape.kinds():
+            continue    # `load_inbox` cannot show it: counted apart (`unreadable`)
         if _hidden(
             memory_path, kind=_hiding_kind(kind, fm.get("asks")), entity_id=_fold_anchor(memory_path, fm),
             remind_after=_opt_str(fm.get("remind_after")), today=today,
@@ -613,6 +707,32 @@ def agent_request_items(memory_path: Path) -> list[InboxItem]:
     return [InboxItem(**agent_requests.as_inbox_item(r)) for r in rows]
 
 
+def group_suggestion_items(memory_path: Path) -> list[InboxItem]:
+    """G260 S6: the one card while Sleep's suggested groups wait (`group_suggest`, outside the bank). Never in a demo bank."""
+    from api.services import demo_guard, group_suggest
+
+    if demo_guard.is_demo(memory_path):
+        return []
+    item = group_suggest.as_inbox_item(memory_path)
+    return [InboxItem(**item)] if item else []
+
+
+def group_question_items(memory_path: Path) -> list[InboxItem]:
+    """G260 S7: Sleep's one question about a new group while it waits (`group_sort`, outside the bank). Never in a demo bank."""
+    from api.services import demo_guard, group_sort
+
+    if demo_guard.is_demo(memory_path):
+        return []
+    item = group_sort.as_inbox_item(memory_path)
+    return [InboxItem(**item)] if item else []
+
+
+def top_items(memory_path: Path) -> list[InboxItem]:
+    """The cards served above the questions that are not files of the bank: an agent's requests, then Sleep's groups,
+    then its one question about a new group (at most one of each of the last two, never both)."""
+    return agent_request_items(memory_path) + group_suggestion_items(memory_path) + group_question_items(memory_path)
+
+
 def load_inbox(memory_path: Path, *, include_deferred: bool = False) -> list[InboxItem]:
     """Load inbox items, sorted: pending first, then the expected change in what gets read (``question_order``), date desc.
 
@@ -622,9 +742,10 @@ def load_inbox(memory_path: Path, *, include_deferred: bool = False) -> list[Inb
 
     Two defensive filters (G98) apply regardless of ``include_deferred``, and
     filter at read only — nothing is deleted on disk:
-    - an item that fails to parse is skipped with a logged warning naming the
-      file (previously a bare ``except: continue`` made it invisible forever,
-      e.g. ``inbox-3747.md``'s unquoted colon in ``uncertainty_type``);
+    - an item that cannot be read is left out, counted (:func:`unreadable`, which the
+      Inbox shows) and logged once per version of the file, naming it (previously a bare
+      ``except: continue`` made it invisible forever, e.g. ``inbox-3747.md``'s unquoted
+      colon in ``uncertainty_type``);
     - an item whose subject is ``archived``/``dropped`` is skipped for every
       kind; an item whose ``entity_id`` resolves to no file at all is skipped
       for ``conflict``/``merge_suggestion``/``decay`` (only ever generated
@@ -638,21 +759,31 @@ def load_inbox(memory_path: Path, *, include_deferred: bool = False) -> list[Inb
     (G98). All three are derived at read from one shared
     :class:`inbox_context.InboxContext`, never stored.
     """
-    today = str(date.today())
-    # One listing per directory for the whole read (and for the route's ETag around it): the inputs key, the context's
-    # indices and `page_use` see the same scan.
-    with bank_index.shared_scans():
-        key = _built_inputs(memory_path, today)
-        slot = (str(memory_path), include_deferred)
+    slot = (str(memory_path), include_deferred)
+
+    def read() -> list[InboxItem]:
+        today = str(date.today())
+        # One listing per directory for the whole read (and for the route's ETag around it): the inputs key, the
+        # context's indices and `page_use` see the same scan.
+        with bank_index.shared_scans():
+            key = _built_inputs(memory_path, today)
+            with _BUILT_LOCK:
+                hit = _BUILT.get(slot)
+            if hit is not None and hit[0] == key:
+                return hit[1]
+            with search_index.one_reader(memory_path):
+                items = _build_inbox(memory_path, today=today, include_deferred=include_deferred)
         with _BUILT_LOCK:
-            hit = _BUILT.get(slot)
-        if hit is not None and hit[0] == key:
-            return list(hit[1])
-        with search_index.one_reader(memory_path):
-            items = _build_inbox(memory_path, today=today, include_deferred=include_deferred)
-    with _BUILT_LOCK:
-        _BUILT[slot] = (key, items)
-    return list(items)
+            _BUILT[slot] = (key, items)
+        return items
+
+    # Speed 2026-12-04: readers that arrive together share one read (`fresh_flight`): four state refreshes and the
+    # app's `GET /inbox` used to rebuild the same 800 cards side by side after every captured turn.
+    return list(_READS.run(slot, read)[0])
+
+
+#: One inbox read per (bank, include_deferred) at a time, shared by every caller that arrived before it started.
+_READS: FreshFlight = FreshFlight()
 
 
 #: Speed 2026-10-29: the built list per (bank, include_deferred), with the inputs it was built from. ``GET /inbox`` at
@@ -697,6 +828,7 @@ def reset_built() -> None:
     with _BUILT_LOCK:
         _BUILT.clear()
         _COUNTS.clear()
+    _READS.forget()
 
 
 def _build_inbox(memory_path: Path, *, today: str, include_deferred: bool) -> list[InboxItem]:
@@ -710,35 +842,79 @@ def _build_inbox(memory_path: Path, *, today: str, include_deferred: bool) -> li
     scores: dict[str, float] = {}
     families: dict[str, str | None] = {}
     items: list[InboxItem] = []
+    unread: list[dict] = []
     for filepath in sorted(inbox_dir.glob("inbox-*.md")):
         try:
             item = _item_from_file(filepath, today=today, context=context, order=order, scores=scores, families=families)
+        except FileNotFoundError:
+            continue    # answered or closed since the listing
         except Exception as exc:
-            logger.warning(f"skipping unparseable inbox item {filepath.name}: {exc}")
+            unread.append({"id": filepath.stem, "reason": _cannot_read(filepath, exc)})
             continue
+        if item.kind.value == "decision" and item.decision and item.decision.get("state") != "open":
+            continue    # past its expiry: the hourly `decisions.tend` moves it out
         if _hidden(
             memory_path, kind=_hiding_kind(item.kind.value, item.asks), entity_id=item.entity_id,
             remind_after=item.remind_after, today=today, include_deferred=include_deferred,
         ):
             continue
         items.append(item)
+    with _BUILT_LOCK:
+        _UNREAD[str(memory_path)] = unread
     # Pending first, then the expected change in what gets read (`question_order`, ruling 70), then newest; a tie
     # keeps the file order (ids ascend), as the stable sort does.
+    # Owner 2026-12-01: an agent's open decision sits above every other question (an agent waits on it, and it ends),
+    # the soonest to end first.
     items.sort(
         key=lambda i: (
             0 if i.status == "pending" else 1,
+            (0, (i.decision or {}).get("expiresAt") or "") if i.kind.value == "decision" else (1, ""),
             -scores.get(i.id, i.priority),
             _neg_date_key(i.created_date),
         )
     )
     # Never a wall of one type (`question_order.spaced`); a resolved item keeps its place behind the open ones.
     open_count = sum(1 for i in items if i.status == "pending")
-    items[:open_count] = question_order.spaced(items[:open_count], lambda i: families.get(i.id, i.kind.value))
+    first = sum(1 for i in items[:open_count] if i.kind.value == "decision")
+    items[first:open_count] = question_order.spaced(items[first:open_count],
+                                                    lambda i: families.get(i.id, i.kind.value))
     try:
         _mark_chains(memory_path, items, context)
     except Exception as exc:  # noqa: BLE001 — a derived field never costs the inbox
         logger.warning(f"same-person chains skipped: {type(exc).__name__}")
     return items
+
+
+#: bank -> the open questions its last build could not read: ``{id, reason}``, never a word of them.
+_UNREAD: dict[str, list[dict]] = {}
+#: (file, its stamp) already said in the log: a broken file is one line, not one per read (4,000 in a morning, 2026-12-11).
+_UNREAD_SAID: set[tuple] = set()
+
+
+def _cannot_read(filepath: Path, exc: Exception) -> str:
+    """Why a question cannot be shown: ``value:<field>`` for a value the inbox does not know, else ``format``. Logged once
+    per version of the file, by its name and the field: what it says stays out of the log."""
+    reason = "format"
+    if isinstance(exc, ValidationError):
+        fields = sorted({str(e["loc"][0]) for e in exc.errors() if e.get("loc")})
+        reason = "value:" + ",".join(fields)
+    try:
+        st = filepath.stat()
+        said = (str(filepath), st.st_mtime_ns, st.st_size)
+    except OSError:
+        said = (str(filepath),)
+    if said not in _UNREAD_SAID:
+        _UNREAD_SAID.add(said)
+        logger.warning(f"inbox question {filepath.name} can't be shown ({reason}, {type(exc).__name__})")
+    return reason
+
+
+def unreadable(memory_path: Path) -> list[dict]:
+    """The open questions the inbox holds and cannot show, ``[{id, reason}]``: what :func:`load_inbox` left out, counted
+    where the person sees it (``GET /inbox/unreadable``) instead of only in a log."""
+    load_inbox(memory_path)
+    with _BUILT_LOCK:
+        return [dict(row) for row in _UNREAD.get(str(memory_path), [])]
 
 
 def _mark_chains(memory_path: Path, items: list[InboxItem], context) -> None:
@@ -822,8 +998,10 @@ async def _git_move(memory_path: Path, src: Path, dst: Path) -> None:
     untracked). The trailing ``commit_resolution`` runs ``git add -A`` either
     way, so the move is captured in the commit regardless of path taken.
     """
-    from api.services import git_service
+    from api.services import git_service, settle_guard
 
+    settle_guard.writing(src)   # inside a Sleep settle: both paths as they are now are their pictures (`settle_guard`)
+    settle_guard.writing(dst)
     try:
         await git_service._run_git(
             memory_path, "mv", "-f", str(src), str(dst)
@@ -831,6 +1009,7 @@ async def _git_move(memory_path: Path, src: Path, dst: Path) -> None:
     except Exception:
         if src.exists():
             src.replace(dst)
+    settle_guard.renamed(src, dst)   # and what it left: ``src`` gone, ``dst`` holding the moved bytes
     from api.services import claims_ledger
 
     if claims_ledger.is_page(src) and claims_ledger.path_for(src).exists():
@@ -840,13 +1019,15 @@ async def _git_move(memory_path: Path, src: Path, dst: Path) -> None:
 
 async def _git_remove(memory_path: Path, target: Path) -> None:
     """Remove ``target`` via ``git rm`` (filesystem fallback when untracked)."""
-    from api.services import git_service
+    from api.services import git_service, settle_guard
 
+    settle_guard.writing(target)
     try:
         await git_service._run_git(memory_path, "rm", "-f", str(target))
     except Exception:
         if target.exists():
             target.unlink()
+    settle_guard.wrote(target, None)   # what it left: the path gone
 
 
 def _merge_manifest(paths: list[str], *, removed: str) -> list[str]:
@@ -897,6 +1078,10 @@ def _action_label(kind: str, request: InboxResolveRequest, options: list[dict]) 
         if key in ("keep", "remove"):
             return key
         return action or "answer"
+    if kind == "chat_follow":
+        return "skip" if action == "skip" else (key or action or "answer")
+    if kind == "decision":
+        return "skip" if action == "skip" else (f"pick:{key}" if key else "answer")
     if kind == "page_edit":
         # G198: the person applies an agent's proposed edit or leaves the page as it is.
         if action in ("skip", "dismiss"):
@@ -949,7 +1134,7 @@ def _verdict(
 
     A conflict ``pick`` is graded against the item's ``claim_id`` (the NEW claim
     Sleep proposed): picking it is agreement, picking anything else is an
-    overrule. An entity-path conflict (``conflict_resolver.build_entity_question``)
+    overrule. An entity-path conflict (Stage 3's prose comparison, none raised since G98)
     proposes no claim at all — ``claim_id`` is absent and every option carries
     ``claim_id: None`` — so a pick there grades ``neutral``: there is no
     extractor belief to agree or disagree with, and calling it an overrule would
@@ -1068,7 +1253,7 @@ def _normalize_decay_request(kind: str, request: InboxResolveRequest) -> InboxRe
         if (request.answer or "").strip():
             raise HTTPException(
                 400,
-                "A decay item takes no free-text answer (allow_other is false) — "
+                "A decay item takes no free-text answer (allow_other is false): "
                 f"send optionKey one of {sorted(inbox_questions.DECAY_OPTION_KEYS)}, "
                 "or action 'defer'.",
             )
@@ -1076,7 +1261,7 @@ def _normalize_decay_request(kind: str, request: InboxResolveRequest) -> InboxRe
     if key not in _DECAY_KEY_TO_ACTION:
         raise HTTPException(
             400,
-            f"Unknown optionKey {key!r} for a decay item — expected one of "
+            f"Unknown optionKey {key!r} for a decay item. Expected one of "
             f"{sorted(inbox_questions.DECAY_OPTION_KEYS)}.",
         )
     return request.model_copy(update={"action": _DECAY_KEY_TO_ACTION[key]})
@@ -1143,6 +1328,10 @@ def recommended_key(kind: str, fm: dict, options: list[dict]) -> str | None:
     The name and date are irrelevant to the verdict table (only the KEYS are),
     so the cheap placeholder question is enough.
     """
+    if kind == "decision":
+        # Owner 2026-12-01: the asking agent's own recommendation, stored with the question (`decisions`).
+        rec = str(fm.get("recommended_key") or "")
+        return rec if any(str(o.get("key")) == rec for o in options) else None
     if kind in ("merge_suggestion", "clarification", "removal", "followup", "page_edit"):
         # G141 PJ-6: a follow-up proposes nothing — it asks how it went. G198: Cicada proposed no edit; an agent did.
         return None
@@ -1359,7 +1548,7 @@ def _emit_resolution(
 
 #: G177/G183(a) — the answer every resolve door (``/inbox``, and the deprecated
 #: ``/nudges`` and ``/clarifications``) gives while Sleep holds the pages.
-SLEEP_BUSY = "Sleep is updating your memory — try answering again in a moment."
+SLEEP_BUSY = "Sleep is updating your memory. Try answering again in a moment."
 
 #: An inbox id is a file's own name in ``inbox/`` (G198 review B1: "INBOX-003" opened ``inbox-003.md`` on a
 #: case-insensitive disk, and a percent-encoded id named it too, past every guard keyed on the canonical id). Every
@@ -1457,9 +1646,14 @@ async def resolve(
     if write_admission.probe():
         raise SleepWriting(SLEEP_BUSY)
     synthesis = await _conflict_synthesis(item_id, request, settings)   # the model call, outside admission
-    return await write_admission.run_admitted(
-        settings.memory_path, lambda: _resolve_admitted(item_id, request, settings, synthesis),
-        refuse=lambda: SleepWriting(SLEEP_BUSY))
+    # Phone parity slice 4: a phone's answer says so in the commit and the ledger row (the route stamped `via`).
+    phone = inbox_actor.set_phone(request.device_id if (request.via or "") == "phone" else None)
+    try:
+        return await write_admission.run_admitted(
+            settings.memory_path, lambda: _resolve_admitted(item_id, request, settings, synthesis),
+            refuse=lambda: SleepWriting(SLEEP_BUSY))
+    finally:
+        inbox_actor.reset_phone(phone)
 
 
 async def _resolve_admitted(item_id: str, request: InboxResolveRequest, settings: Settings,
@@ -1471,8 +1665,10 @@ async def _resolve_admitted(item_id: str, request: InboxResolveRequest, settings
 
     parsed = markdown_parser.parse(path)
     kind = str(parsed.frontmatter.get("kind", "decay"))
-    if kind == "sensitive" and ((request.via or "").strip().lower() == "agent" or request.relayed_by or request.quote):
-        # G235: taking words out of a conversation, or leaving them, is the person's act alone.
+    if kind in ("sensitive", "chat_follow") and ((request.via or "").strip().lower() == "agent" or request.relayed_by
+                                                  or request.quote):
+        # G235: taking words out of a conversation, or leaving them, is the person's act alone. G251: so is letting
+        # Cicada read someone else's messages.
         raise HTTPException(403, "This is the person's to answer, in the app.")
     if kind == "page_edit" and ((request.via or "").strip().lower() == "agent" or request.relayed_by or request.quote):
         # A relayed quote is an agent's account (G115): it never stands in for the person applying a proposal either.
@@ -1605,6 +1801,8 @@ async def _route_resolution(kind: str, path, parsed, request, settings, item_id:
         )
     elif kind == "clarification" and str(parsed.frontmatter.get("asks") or "") == "name":
         entity_id, skipped, extra_lines = await _resolve_name(path, parsed, request, settings)
+    elif kind == "clarification" and str(parsed.frontmatter.get("asks") or "") == "speaker":
+        entity_id, skipped, extra_lines = await _resolve_speaker(path, parsed, request, settings)
     elif kind == "clarification" and str(parsed.frontmatter.get("asks") or "") == "sources":
         entity_id, skipped, extra_lines = await _resolve_where_to_check(path, parsed, request, settings)
     elif kind in ("clarification", "merge_suggestion"):
@@ -1619,6 +1817,10 @@ async def _route_resolution(kind: str, path, parsed, request, settings, item_id:
         entity_id, skipped, committed = await _resolve_page_edit(path, parsed, settings, label, before)
     elif kind == "sensitive":
         entity_id, skipped, committed = await _resolve_sensitive(path, parsed, request, settings, label, before)
+    elif kind == "chat_follow":
+        entity_id, skipped, committed = await _resolve_chat_follow(path, parsed, settings, label, before, request.answer)
+    elif kind == "decision":
+        entity_id, skipped, committed = await _resolve_decision(path, parsed, request, settings, label, before)
     else:
         raise HTTPException(400, f"Unknown kind {kind}")
     return entity_id, skipped, extra_lines, emit_extra, committed
@@ -1705,6 +1907,7 @@ async def _defer(path, parsed, request, settings, item_id: str, *, label: str = 
         f"Inbox deferral {date.today().isoformat()}",
         [f"{rel}: deferred until {remind_after} (trigger: inbox/deferred)"],
         authors=["user"],
+        via=inbox_actor.via_trailer(),
     )
     try:
         await git_service.commit_paths(settings.memory_path, message, [rel])
@@ -1769,13 +1972,10 @@ async def _resolve_decay(path, parsed, request, settings) -> tuple[str, bool]:
             )
 
             try:
-                claims = parse_claims(body)
+                claims = parse_claims(body, strict=True)
             except MalformedClaimsBlockError:
-                # A corrupt claims block degrades this to a no-op claim
-                # refresh rather than blocking the "still relevant" answer
-                # from clearing the decay nudge (default strict=False below
-                # never actually raises this; kept defensive for a future
-                # switch to strict=True).
+                # A corrupt claims block (or one unreadable line) degrades this to a no-op claim refresh rather
+                # than blocking the "still relevant" answer from clearing the decay nudge; the page is left as is.
                 claims = None
             if claims:
                 for c in claims:
@@ -1792,6 +1992,7 @@ async def _resolve_decay(path, parsed, request, settings) -> tuple[str, bool]:
     elif request.action == "archive" and entity_path.exists():
         entity = markdown_parser.parse(entity_path)
         entity.frontmatter["status"] = "archived"
+        inbox_actor.stamp_page(entity.frontmatter, "archive")   # G118 slice 4: Sleep's judge says why
         markdown_parser.write(entity_path, entity.frontmatter, entity.body)
         path.unlink()
 
@@ -1840,12 +2041,13 @@ async def _resolve_removal(path, parsed, request: InboxResolveRequest, settings)
     if not verb:
         raise HTTPException(
             400,
-            f"A removal item takes optionKey 'keep' or 'remove' — got {key or action!r}.",
+            f"A removal item takes optionKey 'keep' or 'remove'; got {key or action!r}.",
         )
     if verb == "remove" and entity_path.exists():
         entity = markdown_parser.parse(entity_path)
         entity.frontmatter["status"] = "archived"
         entity.frontmatter["last_referenced"] = str(date.today())
+        inbox_actor.stamp_page(entity.frontmatter, "archive")
         markdown_parser.write(entity_path, entity.frontmatter, entity.body)
     path.unlink(missing_ok=True)
     return entity_id, False
@@ -1883,8 +2085,8 @@ _FOLLOWUP_ANSWER = re.compile(
     r"^\s*(?:(?P<done>done|finished|completed)|(?P<missed>missed)|(?P<dropped>dropped|stopped|cancell?ed)"
     r"|(?P<still>still)|(?P<move>moved?(?:\s+it)?\s+to))\b[\s,.:;!-]*(?P<rest>.*)$", re.I | re.S)
 FOLLOWUP_MILESTONE_GRAMMAR = "Say done, missed, dropped, or 'move it to <date>'"
-FOLLOWUP_THREAD_MOVE = "A thread has no date to move — say done, still going or stopped"
-FOLLOWUP_BAD_DATE = "That date can't be read — try '<date>' or 'last Friday'"
+FOLLOWUP_THREAD_MOVE = "A thread has no date to move. Say done, still going or stopped"
+FOLLOWUP_BAD_DATE = "That date can't be read; try '<date>' or 'last Friday'"
 FOLLOWUP_TWO_DAYS = "Say one day, or pick it with the date chip"
 FOLLOWUP_NOT_HAPPENED = "The person said this did not happen"
 
@@ -1980,7 +2182,7 @@ async def _resolve_followup(path, parsed, request, settings, item_id: str,
     if key:
         allowed = _FOLLOWUP_KEYS.get(predicate, ())
         if key not in allowed:
-            raise HTTPException(400, f"Unknown optionKey {key!r} for {path.stem} — expected one of "
+            raise HTTPException(400, f"Unknown optionKey {key!r} for {path.stem}. Expected one of "
                                      f"{sorted((*allowed, 'remind_later'))}.")
         verb, day, basis = key, today, "person"
         if sleep_words:
@@ -2103,6 +2305,7 @@ def _close_today(old, *, by, today: str) -> None:
 
     _close(old, by=by)
     old.valid_to = today
+    inbox_actor.stamp_close(old)   # G118 slice 4: Sleep's settle keeps why, and who decided, on what it closed
 
 
 def _page_claims_or_409(entity, path, entity_id: str, entity_path) -> list:
@@ -2114,7 +2317,7 @@ def _page_claims_or_409(entity, path, entity_id: str, entity_path) -> list:
     try:
         return parse_claims(entity.body, strict=True)
     except MalformedClaimsBlockError as exc:
-        logger.error(f"inbox resolve aborted — unparseable claims in {entity_path.name}: {exc}")
+        logger.error(f"inbox resolve aborted, unparseable claims in {entity_path.name}: {exc}")
         raise HTTPException(
             409,
             f"Cannot resolve {path.stem}: the ```claims block in "
@@ -2223,6 +2426,7 @@ def _write_lost_values(options: list[dict], chosen: dict, winner, claim_list: li
             _close_on(held, by=winner, day=end)
         else:
             held.valid_to = max(end, said)
+            inbox_actor.stamp_close(held)
         added = True
     return added
 
@@ -2272,6 +2476,7 @@ def keep_values_of_closed_question(settings, fm_item: dict) -> list[str]:
                     _close_on(held, by=winner, day=end)
                 else:
                     held.valid_to = max(end, said)
+                    inbox_actor.stamp_close(held)
                 added = True
             if not added:
                 return []
@@ -2383,7 +2588,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
     if option_key and option_key not in known_keys:
         raise HTTPException(
             400,
-            f"Unknown optionKey {option_key!r} for {path.stem} — expected one of "
+            f"Unknown optionKey {option_key!r} for {path.stem}. Expected one of "
             f"{sorted(known_keys)}, or free text in `answer`.",
         )
     if not option_key and not answer:
@@ -2418,7 +2623,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
 
     # Picking a real option is an AFFIRMATIVE choice whether or not that option
     # is claim-backed. Legacy (pre-G60) conflicts and every entity-path question
-    # built by `conflict_resolver.build_entity_question` carry `claim_id: None`
+    # Stage 3's prose comparison raised before G98 carry `claim_id: None`
     # on all options; requiring a claim id here used to drop those picks into
     # the neither/free-text branch below, which stamped "none of these are
     # current" onto the page — the exact opposite of what the user said.
@@ -2437,9 +2642,14 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
             return _ConflictPlan(entity_id, unlink=True, extra_lines=extra_lines)
         if winner is not None:
             winner.confidence = max(winner.confidence, 0.9)
-            # The person's words that picked it, when they came from a conversation (owner, 2026-10-14).
-            winner.evidence = [*winner.evidence, *(e for e in _quote_spans(settings.memory_path)
-                                                   if e not in winner.evidence)]
+            if not inbox_actor.is_sleep():
+                # G104 shape 3: the person's own pick, which no revision rule replaces (`Claim.picked`).
+                winner.picked = today
+            # The person's words that picked it, when they came from a conversation (owner, 2026-10-14). Under
+            # ``said_later`` the span is where the offered value was said, so a held value that wins takes none of it.
+            if not (winner_was_there and actor is not None and actor.rule == "said_later"):
+                winner.evidence = [*winner.evidence, *(e for e in _quote_spans(settings.memory_path)
+                                                       if e not in winner.evidence)]
         closed_on_page = False
         for loser in option_claims:
             if winner is not None and loser.id == winner.id:
@@ -2454,6 +2664,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
                     # no longer current, and leaving them open would just
                     # regenerate this question next cycle.
                     loser.valid_to = max(said_on(today), str(loser.valid_from or "")[:10] or today)
+                    inbox_actor.stamp_close(loser)
                 line = (
                     f"entities/{entity_id}.md: updated "
                     f"(source: {path.stem}, trigger: inbox/conflict/resolved)"
@@ -2476,6 +2687,8 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
         )
         if inbox_actor.is_sleep() and winner_was_there and not closed_on_page:
             sentence = ""   # no value on the page changed: Sleep adds no line saying so
+        if actor is not None and actor.rule == "said_later":
+            sentence = ""   # the reconciler's close, which writes claims only: nobody confirmed anything
 
     else:
         if option_key == "both":
@@ -2526,6 +2739,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
                 for loser in option_claims:
                     if loser.valid_to is None:
                         loser.valid_to = today
+                        inbox_actor.stamp_close(loser)
                 if str(fm_item.get("asks") or "") == "still":
                     # "Not anymore" on a "still?" question ends ONE value: the sentence the prose is rewritten from
                     # names only it, never "none of the values" (an interest or a job beside it stays).
@@ -2771,9 +2985,13 @@ async def _resolve_divergence(path, parsed, request, settings, item_id: str) -> 
         if key == "0":  # keep my statement: the new reading loses
             _close_today(new, by=existing, today=today)
             existing.confidence = max(float(existing.confidence or 0), 0.9)
+            if not inbox_actor.is_sleep():
+                existing.picked = today   # G104 shape 3 (`Claim.picked`)
         elif key == "1":  # update: my old statement loses
             _close_today(existing, by=new, today=today)
             new.confidence = max(float(new.confidence or 0), 0.9)
+            if not inbox_actor.is_sleep():
+                new.picked = today
         elif new.predicate == "milestone" or existing.predicate == "milestone":
             # A milestone slot holds ONE state (R-PJ4): "both true" cannot
             # leave two open heads on one slug — the read model and PATCH
@@ -2899,7 +3117,7 @@ def _answer_normalization(path: Path, request, settings, label: str) -> str:
                     continue
                 entity = markdown_parser.parse(entity_path)
                 try:
-                    claims = parse_claims(entity.body)
+                    claims = parse_claims(entity.body, strict=True)
                 except MalformedClaimsBlockError:
                     claims = []
                 hit = False
@@ -2967,6 +3185,42 @@ async def _resolve_name(path, parsed, request, settings) -> tuple[str, bool, lis
     return outcome.page_id, False, lines
 
 
+async def _resolve_speaker(path, parsed, request, settings) -> tuple[str, bool, list[str]]:
+    """ROR-142: "Who was Speaker 1 in <meeting>?" (``asks: speaker``, `meeting_speakers`). A typed name, or an option
+    naming one, is stored for the meeting's file and relabels the stored meeting in place (a revision Sleep reads where
+    it changed); "Someone I don't know" (or a dismiss) is remembered and never asked again. Returns
+    ``(episode id, skipped, manifest lines)``, every path the answer wrote committed as the person's."""
+    import asyncio
+
+    from api.services import meeting_speakers, owner_identity
+
+    fm = parsed.frontmatter
+    episode_id = str(fm.get("source_episode", "") or "")
+    action = (request.action or "").strip().lower()
+    key = (request.option_key or "").strip()
+    answer = (request.answer or "").strip()
+    if action == "skip":
+        return episode_id, True, []
+    if not answer and key.startswith("name:"):
+        answer = next((str(o.get("label") or "") for o in fm.get("options") or []
+                       if isinstance(o, dict) and o.get("key") == key), "")
+    if answer and action in ("answer", "resolve", ""):
+        owner = await asyncio.to_thread(owner_identity.owner_name, settings.memory_path, settings)
+        try:
+            lines = await asyncio.to_thread(meeting_speakers.answer, settings.memory_path, fm, answer, owner=owner)
+        except meeting_speakers.NotAName as exc:
+            raise HTTPException(400, f"{str(exc).capitalize()}: type their name, or choose "
+                                     f"\"{meeting_speakers.DECLINE_LABEL}\".")
+        trigger = "inbox/clarification/resolved:answer"
+    elif key == meeting_speakers.DECLINE_KEY or action == "dismiss":
+        lines = await asyncio.to_thread(meeting_speakers.decline, settings.memory_path, fm)
+        trigger = f"inbox/clarification/resolved:{meeting_speakers.DECLINE_KEY}"
+    else:
+        raise HTTPException(400, f"Type their name, or choose \"{meeting_speakers.DECLINE_LABEL}\".")
+    path.unlink()
+    return episode_id, False, [f"{line} (trigger: {trigger})" for line in lines]
+
+
 async def _resolve_where_to_check(path, parsed, request, settings) -> tuple[str, bool, list[str]]:
     """G61 "Where to check" (ruling 36 D5; owner 2026-10-22: one grouped review). The item lists waiting links as
     ``rows`` (each its page, link, kind and evidence). ``row`` names the one answered; without it, every row is.
@@ -3018,7 +3272,7 @@ async def _resolve_sensitive(path, parsed, request, settings, label: str, before
     if label == "skip":
         return "", True, False
     if label not in (sensitive_flags.REMOVE, sensitive_flags.KEEP):
-        raise HTTPException(400, f"This takes optionKey 'remove' or 'keep' — got {label!r}.")
+        raise HTTPException(400, f"This takes optionKey 'remove' or 'keep'; got {label!r}.")
     rows = [r for r in parsed.frontmatter.get("rows") or [] if isinstance(r, dict)]
     wanted = (request.row or "").strip()
     target = [r for r in rows if r.get("id") == wanted] if wanted else rows
@@ -3031,6 +3285,71 @@ async def _resolve_sensitive(path, parsed, request, settings, label: str, before
         raise HTTPException(409, str(exc)) from exc
     if done["failed"]:
         raise HTTPException(409, "Some of this could not be taken out. It is still there; try again.")
+    return "", False, True
+
+
+async def _resolve_chat_follow(path, parsed, settings, label: str, before, answer: str | None = None
+                               ) -> tuple[str, bool, bool]:
+    """G251: a length (``today``, ``week``, ``month``, ``always``, ``until``; the old ``yes`` is a week) lets Cicada
+    follow the chat for that long (the app then finds it and ticks it), ``not_now`` may be asked again after a week,
+    ``never`` is never asked again. ``answer`` is the end time the app sends for ``today`` and ``until`` (ISO 8601 with
+    an offset); ``until`` without a future one is a 400. Commits the retired question and the request together, as the
+    person's."""
+    import asyncio
+
+    from api.services import chat_follow, git_service
+
+    entity_id = str(parsed.frontmatter.get("entity_id", "") or "")
+    if label == "skip":
+        return entity_id, True, False
+    try:
+        paths = await asyncio.to_thread(chat_follow.answer, settings.memory_path, path, dict(parsed.frontmatter), label,
+                                        (answer or "").strip() or None)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    message = git_service.build_commit_message(
+        f"Inbox resolution (chat_follow) {date.today().isoformat()}",
+        [f"{p}: {'removed' if p.startswith('inbox/') else 'updated'} (trigger: {chat_follow.TRIGGER_ANSWER}:{label})"
+         for p in paths], authors=["user"])
+    await asyncio.to_thread(chat_follow.commit, settings.memory_path, message, paths, before=before)
+    bank_index.invalidate(settings.memory_path)
+    return entity_id, False, True
+
+
+async def _resolve_decision(path, parsed, request, settings, label: str, before) -> tuple[str, bool, bool]:
+    """Owner 2026-12-01: the person's answer to an agent's open decision (`decisions`), in the app or relayed by an
+    agent from their words. Kept in ``inbox/decided/`` for the asker, and as one episode Sleep reads (the person's turn
+    when they answered in the app, the relaying agent's when it carried it). Commits its own answer: the retired item,
+    the record, the answer's episode and the relay episode, as the person's (and the relaying agent's)."""
+    import asyncio
+
+    from api.services import decisions, git_service
+
+    if label == "skip":
+        return "", True, False
+    relayed = (request.via or "").strip().lower() == "agent" or bool(request.relayed_by)
+    by = (_relay_id(request.relayed_by) or "agent") if relayed else None
+    quote = (_ANSWER_QUOTE.get() or [{}])[0] if relayed else {}
+    # A relayed answer's words are the agent's account (review B1): the quote if it sent one, else its free text.
+    words = request.answer or (quote.get("quote") if relayed else None)
+    try:
+        paths, _episode = await asyncio.to_thread(
+            decisions.answer, settings.memory_path, path, dict(parsed.frontmatter), parsed.body,
+            option_key=request.option_key, words=words, relayed_by=by, relay_episode=quote.get("episode"),
+            session_id=_relay_id(request.session_id))
+    except decisions.DecisionError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if quote.get("episode"):
+        paths.append(f"episodes/{quote['episode']}.md")
+    message = git_service.build_commit_message(
+        f"Inbox resolution (decision) {date.today().isoformat()}",
+        [f"{p}: {'removed' if p.startswith('inbox/inbox-') else 'created'} (trigger: inbox/decision/resolved:{label})"
+         for p in paths], authors=["user", *([by] if by else [])],
+        sessions=[s for s in [_relay_id(request.session_id)] if s] or None)
+    from api.services.chat_follow import commit
+
+    await asyncio.to_thread(commit, settings.memory_path, message, paths, before=before)
+    bank_index.invalidate(settings.memory_path)
     return "", False, True
 
 
@@ -3051,7 +3370,7 @@ async def _resolve_page_edit(path, parsed, settings, label: str, before) -> tupl
     if label == "skip":
         return entity_id, True, False
     if label not in ("apply", "dismiss"):
-        raise HTTPException(400, f"A proposed edit takes optionKey 'apply' or 'dismiss' — got {label!r}.")
+        raise HTTPException(400, f"A proposed edit takes optionKey 'apply' or 'dismiss'; got {label!r}.")
     await asyncio.to_thread(_answer_page_edit, path, dict(parsed.frontmatter), settings.memory_path, label, before)
     return entity_id, False, True
 
@@ -3113,26 +3432,88 @@ def _answer_page_edit(path: Path, fm: dict, memory_path: Path, label: str, befor
 
 
 def _release_answered(memory_path: Path, mention: str, target_id: str, settings, *,
-                      subject_page: str = "") -> list[str]:
+                      subject_page: str = "", scope: list[str] | None = None) -> list[str]:
     """G209 (2026-10-27): the person answered that a held name IS ``target_id``. The claims Sleep held on that name's
     pending line — as its subject, or as another page's claim with it as the object — land now, on the page they named
     (`pending_store.answered`, `claim_pipeline.land_answered`), instead of waiting for the name to be mentioned again.
     The landed claims leave the line in the same write, so they are released once. Returns the manifest lines for
     every page written and for the store: they ride in the answer's own commit, so the answer's undo takes the claims
     back off and puts them back on the line. ``subject_page``: see `pending_store.answered` — an answer about a page
-    never releases a line Sleep held against that page."""
-    from api.services import claim_pipeline, pending_store
+    never releases a line Sleep held against that page.
+
+    ``scope`` (ruling 83, a which-one question about ONE conversation): only what that conversation said goes — the claims whose
+    conversations are all inside it and the summary and key facts its rows say (`which_one_file`); the line keeps the rest."""
+    from api.services import claim_pipeline, pending_store, which_one_file
 
     if not mention or not target_id:
         return []
     pending_store.clear_apart(memory_path, mention, target_id)   # G227: the person's join lifts their own "apart"
+    # 2026-11-24 (ruling 74b follow-up): the line's own words ("Teodor Brandt, my old teammate from university") reach the
+    # page too, not only its claims.
+    prose = _land_held_prose(memory_path, mention, target_id, subject_page=subject_page, scope=scope)
     release = pending_store.answered(memory_path, mention, target_id, subject_page=subject_page)
+    if release is not None and scope:
+        inside = set(scope)
+        bad = which_one_file.barred(pending_store.held_line(memory_path, mention), target_id, filings=False)
+        release.claims = [c for c in release.claims
+                          if (eps := which_one_file.claim_episodes(c.to_dict())) and eps <= inside and not eps & bad]
+        release = release if release.claims else None
+    else:
+        # Ruling 83: whatever the person said "someone else" about for this page, or filed to another, is not lifted by a whole-line
+        # answer to some other question: those claims stay held.
+        release = which_one_file.allowed(memory_path, release)
     if release is None:
-        return []
+        return [f"{rel}: updated (trigger: inbox/merge_suggestion/resolved:merge)" for rel in prose]
     written, landed = claim_pipeline.land_answered(memory_path, release, settings)
     if pending_store.drop_released(memory_path, release.name, landed):
         written.append(pending_store.PENDING_STORE_FILE)
+    written = [*prose, *[rel for rel in written if rel not in prose]]
     return [f"{rel}: updated (trigger: inbox/merge_suggestion/resolved:merge)" for rel in written]
+
+
+def _land_held_prose(memory_path: Path, mention: str, target_id: str, *, subject_page: str = "",
+                     scope: list[str] | None = None) -> list[str]:
+    """The person's answer (or Sleep's settle, `inbox_tend`) said the held name IS ``target_id``: the line's summary, key
+    facts, history, links and open questions go onto that page through the one page writer a promotion and every update
+    use (`conflict_resolver.apply_changes`, the deterministic section merge — no model): additive on a page a person
+    edited, never over a pinned passage, each item with the source rows the line kept (G118). ``untimed``: the page's last
+    mention and silence clock stay (an older conversation is no mention today). The summary goes in as a Key Fact — a
+    page that already has a Summary keeps it. Returns the paths written, ``[]`` when the line holds no prose."""
+    from api.services import conflict_resolver, pending_store, section_provenance, which_one_file
+
+    line = pending_store.held_line(memory_path, mention)
+    if line is None or (subject_page and line.held_against == subject_page):
+        return []
+    if scope:
+        # One conversation's answer (ruling 83): the summary, description and key facts every conversation of which is known (the
+        # ones this answer files and the ones filed before) go to the page each conversation named, with that conversation's own
+        # evidence; nothing that carries no conversation (a description, history, links, questions) moves, and the page is credited
+        # with the conversations whose words landed and no other (`which_one_file.land_prose`).
+        verdict = {**which_one_file.filed(line), **{e: target_id for e in scope}}
+        return which_one_file.land_prose(memory_path, mention, verdict)
+    if which_one_file.split(line, target_id):
+        # Not a which-one question, but the line is split (a conversation was filed to another page, or answered "someone else"): the
+        # words each known conversation said go where it was said and what carries no conversation stays held (`land_prose`).
+        no = which_one_file.barred(line, target_id)
+        return which_one_file.land_prose(memory_path, mention, {**which_one_file.filed(line),
+                                                                **{e: target_id for e in line.episodes() if e not in no}})
+    facts = [str(f) for f in [line.summary or line.description, *line.key_facts] if str(f or "").strip()]
+    history = [e for e in line.history_entries if isinstance(e, dict) and str(e.get("event") or "").strip()]
+    links = [d for d in line.links if isinstance(d, dict)]
+    questions = [str(q) for q in line.open_questions if str(q).strip()]
+    line_inputs, line_episodes = list(line.item_inputs), line.episodes()
+    if not (facts or history or links or questions):
+        return []
+    path = Path(memory_path) / "entities" / f"{target_id}.md"
+    if not path.is_file():
+        return []
+    entity = {"summary": "", "description": "", "key_facts": facts, "history_entries": history, "links": links,
+              "open_questions": questions, "aliases": [], "tags": [], section_provenance.INPUTS: line_inputs}
+    change = {"id": target_id, "action": "update", "entity": entity, "source_episodes": line_episodes,
+              "untimed": True, "trigger": "inbox/held-prose"}
+    before = path.read_bytes()
+    conflict_resolver.apply_changes([change], Path(memory_path))
+    return [f"entities/{target_id}.md"] if path.read_bytes() != before else []
 
 
 def _keep_apart(settings, fm: dict, pages: list[str]) -> list[str] | None:
@@ -3140,17 +3521,35 @@ def _keep_apart(settings, fm: dict, pages: list[str]) -> list[str] | None:
     THAT mention apart — on its pending line, with the conversations it holds (`pending_store.mark_apart`) — never as a
     name→page rejection. The mention's slug is often a page's own id (the page it was held against), so a name-keyed
     pair kept every later mention of that page from joining it. Returns the manifest lines, or ``None`` for a question
-    about a page (a page pair, a fold-page question, an older unflagged one), which keeps the page-pair rejection."""
-    from api.services import pending_store
+    about a page (a page pair, a fold-page question, an older unflagged one), which keeps the page-pair rejection. A
+    which-one question (`which_one`, ruling 83) is always about a mention, whoever raised it: Stage 2 marks only its own."""
+    from api.services import pending_store, which_one
     from api.services.entity_resolver import HELD_MENTION_KEY
 
-    if fm.get(HELD_MENTION_KEY) is not True or fm.get("fold_page") is True:
+    if fm.get("fold_page") is True or not (fm.get(HELD_MENTION_KEY) is True or which_one.about_mention(fm)):
         return None
     mention = str(fm.get("entity_name") or fm.get("entity_mention") or "").strip()
-    episode = str(fm.get("source_episode") or "").strip()
-    if pending_store.mark_apart(settings.memory_path, mention, pages, [episode] if episode else []):
+    # Every conversation the question came from (a folded one's too, `which_one.episodes_of`), never only the first.
+    episodes = which_one.episodes_of(fm)
+    if pending_store.mark_apart(settings.memory_path, mention, pages, episodes):
         return [f"{pending_store.PENDING_STORE_FILE}: updated (trigger: inbox/merge_suggestion/rejected)"]
     return []   # nothing held under the name any more: a later mention is a new question, never a name-wide verdict
+
+
+def reject_effects(settings, fm: dict, entity_id: str, other: str, pages: list[str], *, source: str = "") -> list[str]:
+    """What the person's "No, different" on a merge question writes (the one writer; ruling 74b's undo uses it too): the
+    held mention kept apart on its own pending line (`_keep_apart`), else the pair in `_merge_rejected.yaml` and any alias
+    that names the other taken off (`uncross_aliases`). Returns the manifest lines; the caller removes the question."""
+    from api.services import merge_rejections
+
+    if (kept := _keep_apart(settings, fm, pages)) is not None:
+        return kept
+    merge_rejections.add_rejected(settings.memory_path, entity_id, other)
+    # "Two people": an alias on either page that names the other is wrong, and leaves (`uncross_aliases`).
+    crossed = merge_rejections.uncross_aliases(settings.memory_path, entity_id, other)
+    trigger = f"source: {source}, " if source else ""
+    return [f"{merge_rejections.FILE}: updated ({trigger}trigger: inbox/merge_suggestion/rejected)",
+            *[f"{rel}: updated ({trigger}trigger: inbox/merge_suggestion/rejected)" for rel in crossed]]
 
 
 async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, bool, list[str]]:
@@ -3191,19 +3590,15 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
 
         none = same_name_pick.is_another(request.option_key) and same_name_pick.applies(parsed.frontmatter)
         pages = same_name_pick.rejected_ids(parsed.frontmatter) if none else [other]
-        if (kept := _keep_apart(settings, parsed.frontmatter, pages)) is not None:
-            path.unlink()
-            return entity_id, False, kept
-        merge_rejections.add_rejected(settings.memory_path, entity_id, other)
-        # "Two people": an alias on either page that names the other is wrong, and leaves (`uncross_aliases`).
-        crossed = merge_rejections.uncross_aliases(settings.memory_path, entity_id, other)
+        from api.services import which_one_file
+
+        # Ruling 83: "Someone else" on a question about ONE conversation is the answer for that conversation alone; the question
+        # moves on to the next one open (or goes when none is), and the candidates stay candidates for every other conversation.
+        if (moved := which_one_file.apart_scoped(settings.memory_path, path, parsed.frontmatter, pages)) is not None:
+            return entity_id, False, moved
+        lines = reject_effects(settings, parsed.frontmatter, entity_id, other, pages, source=path.stem)
         path.unlink()
-        return (
-            entity_id,
-            False,
-            [f"{merge_rejections.FILE}: updated (source: {path.stem}, trigger: inbox/merge_suggestion/rejected)",
-             *[f"{rel}: updated (source: {path.stem}, trigger: inbox/merge_suggestion/rejected)" for rel in crossed]],
-        )
+        return entity_id, False, lines
 
     source_episode = str(parsed.frontmatter.get("source_episode", "") or "").strip()
     source_timestamp = str(
@@ -3272,7 +3667,7 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
             )
 
             try:
-                claims = parse_claims(entity.body)
+                claims = parse_claims(entity.body, strict=True)
             except MalformedClaimsBlockError:
                 claims = None
             if claims is not None:
@@ -3329,8 +3724,10 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
         if str(parsed.frontmatter.get("kind") or "") == "merge_suggestion" and other:
             # Dismissing "Is A the same as B?" is "stop asking": the pair is remembered like a reject, or the next
             # Sleep raises the same question again (G209 W1, a held name re-read from the pending store).
-            from api.services import merge_rejections
+            from api.services import merge_rejections, which_one_file
 
+            if (moved := which_one_file.apart_scoped(settings.memory_path, path, parsed.frontmatter, [other])) is not None:
+                return entity_id, False, moved   # about one conversation: its answer alone (ruling 83), the question moves on
             if (kept := _keep_apart(settings, parsed.frontmatter, [other])) is not None:
                 path.unlink()
                 return entity_id, False, kept
@@ -3376,10 +3773,31 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
         survivor_file = resolve_entity_file(settings.memory_path, survivor)
         rename = survivor_file is None or survivor_file != target_path
 
+        # Ruling 83: a pick on a question about ONE conversation files that conversation's words only (the reader narrowed the
+        # question, `which_one_file`), and so does any answer once part of the line was filed to another page; Sleep's own settle
+        # files only what its evidence covers, else it is left for the person. The page is credited with exactly those
+        # conversations: never one the question merely listed.
+        from api.services import pending_store as _line_store, which_one as _w1, which_one_file
+
+        scope: list[str] = []
+        if str(parsed.frontmatter.get("detected") or "") == _w1.DETECTED:
+            asked = which_one_file.scope_for(
+                parsed.frontmatter, _line_store.held_line(settings.memory_path, mention), target_path.stem,
+                which_one_file.covered_by(inbox_actor.current()) if inbox_actor.is_sleep() else None)
+            if asked is None:
+                raise HTTPException(409, "Sleep does not settle this: it is about one conversation its reading does not cover.")
+            scope = asked
         if source_episode:
+            from api.services import which_one as _which_one
+
             episodes = list(target.frontmatter.get("source_episodes", []) or [])
-            if source_episode not in episodes:
-                episodes.append(source_episode)
+            # A folded question's conversations too. A scoped answer credits nothing here: the page is credited with exactly the
+            # conversations whose words landed on it, by the landing itself (a claim's own, a prose row's), never one that only
+            # the question listed (`which_one_file`).
+            credited = [] if scope else [source_episode, *_which_one.episodes_of(parsed.frontmatter)]
+            for ep in dict.fromkeys(credited):
+                if ep not in episodes:
+                    episodes.append(ep)
             target.frontmatter["source_episodes"] = episodes
 
         existing_last = str(
@@ -3409,9 +3827,22 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
         from api.services import pending_store as _store
         from api.services.entity_resolver import HELD_MENTION_KEY
 
-        fold_flag = parsed.frontmatter.get("fold_page") is True
+        # A "Is A the same as B?" between two PAGES (`person_duplicates`, `detected: person_duplicate`, 2026-11-24) is a
+        # page question like a flagged one: until now it carried no flag, so a recent one was read as about a held mention
+        # and neither Sleep's join of it (ruling 74, 74c: refused, "the fold is the person's call") nor the person's own
+        # yes folded the page.
+        fold_flag = (parsed.frontmatter.get("fold_page") is True
+                     or str(parsed.frontmatter.get("detected") or "") == "person_duplicate")
         subject_file = resolve_entity_file(settings.memory_path, entity_id) if entity_id else None
-        about_mention = parsed.frontmatter.get(HELD_MENTION_KEY) is True and not fold_flag
+        from api.services import which_one
+
+        about_mention = (parsed.frontmatter.get(HELD_MENTION_KEY) is True or which_one.about_mention(
+            parsed.frontmatter)) and not fold_flag
+        # Ruling 83: a pick of one page among several the name could be is an answer about THIS mention in THIS
+        # conversation. The name is not made the page's alias and the page keeps no "the person said" note for it (Stage 2
+        # reads both as the person's word that the name is that page, and would join every later mention there with no
+        # look at its own conversation).
+        a_pick = str(parsed.frontmatter.get("detected") or "") == which_one.DETECTED
         subject_page = subject_file.stem if subject_file is not None and not about_mention else ""
         unflagged_recent = (not fold_flag
                             and str(parsed.frontmatter.get("created_date") or "")[:10] >= UNFLAGGED_FOLD_CUTOFF)
@@ -3429,7 +3860,7 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
             from api.services import pending_store, person_leads
 
             note = "\n\n" + person_leads.answered_note(mention)
-            new_body = append_note(target.body, note)
+            new_body = target.body if a_pick else append_note(target.body, note)
             pageless = bool(mention) and (not entity_id or resolve_entity_file(settings.memory_path, entity_id) is None)
             if pageless:
                 # G209: a name still below the promotion bar has no page to fold. The answer makes it one of the target's
@@ -3437,18 +3868,25 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
                 # on instead of being asked about again.
                 names = [str(a) for a in target.frontmatter.get("aliases") or [] if str(a).strip()]
                 own = str(target.frontmatter.get("name") or "")
-                if (mention.lower() != own.lower() and all(a.lower() != mention.lower() for a in names)
+                if (not a_pick and mention.lower() != own.lower() and all(a.lower() != mention.lower() for a in names)
                         and alias_policy.admits(mention)):
                     target.frontmatter["aliases"] = [*names, mention]
+            inbox_actor.stamp_page(target.frontmatter, "merge", ref=mention)   # G118 slice 4: Sleep's "same", and why
             markdown_parser.write(target_path, target.frontmatter, new_body)
             # G209: what Sleep held on the name's pending line lands on the page the person named, in this same write.
             released = _release_answered(settings.memory_path, mention, target_path.stem, settings,
-                                         subject_page=subject_page)
+                                         subject_page=subject_page, scope=scope)
             # Its pending line leaves the store; a line still holding claims (one whose page is gone) stays until
             # Stage 2 resolves the name and Stage 5.56 writes them (`pending_store.take`).
-            taken = pageless and pending_store.take(settings.memory_path, mention)[1]
+            taken = pageless and not scope and pending_store.take(settings.memory_path, mention)[1]
             store_line = f"{pending_store.PENDING_STORE_FILE}: updated (trigger: inbox/merge_suggestion/resolved:merge)"
             store_lines = [*released, *([store_line] if taken and store_line not in released else [])]
+            if not inbox_actor.is_sleep() and not a_pick and not scope:
+                # G274: the person's "same" is kept where their "different" is, so no rewrite of the page forgets it.
+                from api.services import merge_rejections
+
+                if merge_rejections.add_same(settings.memory_path, mention, target_path.stem):
+                    store_lines.append(f"{merge_rejections.FILE}: updated (trigger: inbox/merge_suggestion/resolved:merge)")
             # A question asked about a PAGE (a placeholder person named in the inbox, `role_people.answer_name`,
             # flagged `fold_page`) folds that page into the target through the one merge primitive — its claims,
             # sources and references follow. Any other item was asked about a mention: a page promoted under that
@@ -3466,7 +3904,15 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
                 return target_path.stem, False, [*_merge_manifest(merged["paths"],
                                                                   removed=f"entities/{mention_path.stem}.md"),
                                                  *store_lines]
-            path.unlink()
+            if scope:
+                # What the line now holds is the answer's own to settle: a line left with nothing is released, and while other
+                # conversations are still open the question goes on, about the next one, under a NEW id (an older app keeps the
+                # answered id hidden): the new file and the old one's removal ride this commit (`which_one_file.after_tap`).
+                more = which_one_file.after_tap(settings.memory_path, path, mention, scope, target_path.stem)
+                store_lines = [*store_lines, *([store_line] if store_line not in store_lines else [])]
+                if more is not None:
+                    return target_path.stem, False, [*store_lines, *more]
+            path.unlink(missing_ok=True)
             return target_path.stem, False, store_lines
         else:
             # Survivor == the cleaner mention: keep the cleaner name/id.
@@ -3493,8 +3939,11 @@ async def _resolve_clarification(path, parsed, request, settings) -> tuple[str, 
                         409, f"'{survivor_path.stem}' has an unreadable claims block; repair it before merging ({exc})")
                 existing = markdown_parser.parse(survivor_path)
                 eps = list(existing.frontmatter.get("source_episodes", []) or [])
-                if source_episode and source_episode not in eps:
-                    eps.append(source_episode)
+                from api.services import which_one as _which_one
+
+                for ep in dict.fromkeys([source_episode, *_which_one.episodes_of(parsed.frontmatter)]):
+                    if ep and ep not in eps:
+                        eps.append(ep)
                 if eps:
                     existing.frontmatter["source_episodes"] = eps
                 ex_last = str(

@@ -1,7 +1,7 @@
 # Capture and Sleep
 
 Moved word for word from `CLAUDE.md` on 2026-10-01, when that file passed Claude Code's size limit (it is loaded into every
-session). **`CLAUDE.md` keeps the rails and the map; this file keeps the detail.** A rail stated there binds here too. When
+session). **`rails.md` keeps the rails, `CLAUDE.md` the map; this file keeps the detail.** A rail stated there binds here too. When
 a change makes this file wrong, update it in the same PR (repository paths below are relative to the repository root).
 
 ### Awake — capture
@@ -26,10 +26,30 @@ Seven rails hold across all of them:
   which 422s without one — run from the launchd backend, macOS asked whether "python3.12" may control Notes.
   **Notes keeps up and is dated when written (2026-10-23).** `AppleNotesWatcher` reads after the person's own first
   read (Connect, Refresh, onboarding's tick), then on launch, after a bank switch and every two hours — only while
-  Notes is already open, since `tell application "Notes"` would launch it; Disconnect stops it, deleting nothing. Each
+  Notes is already open, since `tell application "Notes"` would launch it; Disconnect stops it, deleting nothing.
+  **Also when Notes is opened or comes to the front (G245, track C1):** `NSWorkspace`'s launch and activation notices
+  (a notice, never a poll), after a 3 s settle and no sooner than 15 minutes after the last read of any kind, so
+  switching to Notes over and over reads once; the same read, so a locked note's body is still never asked for. Each
   record adds the modification date as AppleScript's locale-free `«class isot»` and the Mac's UTC offset, so
   `notes_sync` dates the episode when the note was last written (read on time); the human `modified` string stays the
   dedup key, and a 6-field record from an older app still parses and is dated now.
+  **An edited note is a revision of its one episode (G104, 2026-11-23).** `notes_sync` stages through `episode_staging`
+  like every other source-keyed writer: `source_id` `apple-notes:<note id>` (or the hash of name and creation date), so
+  an edit finds its episode and **edits it in place** — same id, same file, `processed: false`, a `revised` record — and
+  Sleep reads only the changed lines (`episode_revision`); the note is one conversation for the 2+ rule, in
+  `source_episodes` and in the References. Before, every edit minted a new episode and each re-read restated the whole
+  note (measured on a real bank: 227 Notes episodes for 201 notes, six notes holding 32 of them). **The body is the
+  title, the `**Folder:**` line and the text — never the modification date**, which changed on every edit and would have
+  been the "changed text" of every revision; it is the episode's `timestamp` (moved to the edit's date when the words
+  moved, `redate`, the id keeping its day, ruling 34) and `source_updated_at`. The index still decides what is staged:
+  a note whose `modified` is unchanged is never staged, so it is never written; one whose `modified` moved with the same
+  words (a touch) updates the index only and is not re-queued (the stager's hash match). **Upgrading** costs unchanged
+  notes nothing. The first edit of a note whose latest episode an earlier version wrote (it carries `note_id`, no
+  `source_id`; the index points at it) adopts it (`episode_staging.adopt_source`, one frontmatter key) and edits it in
+  place: its old `content_hash` hashed the key and the date, not the words, so it reads as changed once, and the version
+  Sleep read (git) still holds the old `**Modified:**` line, which the revision sees as one removed line and reads nothing
+  for. Older episodes of the same note stay as they are (not repaired). A retired locked stub drops `source_id` with the
+  rest of what named it, so a note unlocked later is new. A note deleted from Notes is not noticed (no tombstone), as before.
   **Locked notes (G234, 2026-11-04).** Every property the script reads is asked through `whose password protected is
   false`, evaluated inside Notes, so no event names a locked note's body (the view-time `body` of the note on screen too,
   ROR-15, held in memory and never posted, `app.md`); a locked note gives its id and its name, its
@@ -75,8 +95,7 @@ Seven rails hold across all of them:
   pin as a frontmatter `pinned: true` on the note's latest episode and in its index entry, written through
   `episode_staging.set_pinned` under the episode lock: **it is not in `content_hash`, never sets `processed` or `revised`,
   and changes no body**, so a pin moving re-queues nothing and a pin that changes on a note Sleep already read does nothing
-  to memory (`test_notes_pinned.py`). It is not routed through the stager's body path because a Notes episode is
-  append-only per edit and a pin is no edit. Stage 1 gets one line in that note's source note
+  to memory (`test_notes_pinned.py`). It is not routed through the stager's body path because a pin is no edit. Stage 1 gets one line in that note's source note
   (`entity_extractor.pinned_note`: the person pinned this note in their Notes app) and the model judges what it means —
   no score, no rule; a pin alone makes no page and no claim, and the note is read under its normal rules. The row carries
   `pinned` (`SHAPE` `g161-21`) and lists first. Checklist ticks are out of scope: they would mean reading `ZICNOTEDATA`.
@@ -117,6 +136,32 @@ Seven rails hold across all of them:
   `icloud`, `google`, `exchange`, `local`, `subscribed`, `other`; optional), and each sync keeps the calendars or ticked
   lists holding an item — `{id, title, account, provider}`, titles the bodies already hold — beside the channel's last
   sync (`sync_state.json`, `source_collections.after_sync`). An empty calendar's title stays out of the bank, and the
+  **Notes keeps its shape (A.4, G245, ruling 78, 2026-11-24; owner: "respect the folder structure, pins, recently modified").**
+  *Spike (macOS 27, one real library, depth histogram only):* Notes' scripting returns **nested folders** — `folders of acc`
+  is flat and lists every folder at any depth once, each with a `container` that is its parent folder (or the account);
+  the order is not alphabetical, and a child can be listed **before** its parent, so no reader may assume parent-first;
+  `Recently Deleted` is one of the folders (a localised name; its notes are read today as any folder's). The script adds,
+  beside the notes, `cicada-folder` rows (account, folder id, parent id, name), `cicada-folder-held` (a folder whose every
+  note is locked: its name stays out of the tree, because it would say locked notes live there) and, only after the
+  unlocked lists lined up, one `cicada-at` row per **unlocked** note (note id, folder id); a locked note is never named by
+  any of them and no property is asked outside the unlocked filter (G234 untouched). `AppleNotesReader.split` takes them
+  out of the dump (a 9-field record is unchanged) and builds each note's **path** (names outermost first, walked up the
+  parent ids, a loop or a missing parent names none) and the folder list in Notes' own order; they post as
+  `noteFolderPaths` (by note id) and `noteFolders` (`[{account, path}]`) beside the dump, so an older backend ignores
+  them. `notes_sync` keeps the path as `folder_path` in the index entry and the episode's frontmatter — **never in the body,
+  which names the leaf only, so no hash moves**: an existing note is *placed* (index + one frontmatter key through
+  `episode_staging.amend_frontmatter`, `processed` and the queue untouched, no second episode), a pin or a move never
+  re-queues Sleep. A path must end in the dump's own folder or it is ignored; a folder below `CICADA_NOTES_EXCLUDE_FOLDERS`
+  is excluded with it. The folder list and `pins_read` (whether the app could read pins at all, which needs the Full Disk
+  Access it already holds, never prompted for) sit beside the channel's last sync (`sync_state.json`). A folder is a
+  filing label: no page, claim or link, never evidence, never a conversation for the 2+ rule.
+  **The collection id** of a top-level folder is what it always was (`nf-` + hash of account and name); a nested one hashes
+  its whole path, so two folders of one name in different places are two collections and nothing already filed moves.
+  `collections` returns each account's folders as a tree walked top-down in Notes' own order (a folder the list does not
+  name — an older app's — follows by name), an empty folder included, each with `path`, `parent`, `children`, `depth`,
+  `count` (its own notes) and `total`; items list by the modified **instant** (pinned first), carry `modifiedAt` and a
+  one-line `snippet` (the first line of the text after the title, scrubbed, none for a one-line note, a locked stub or a line
+  the sensitive finder is sure of), and both answers carry `pinsRead` so the page can say pins could not be read.
   pickers read EventKit, not this. `GET /sources/channels/{id}/collections` answers accounts → collections
   (count, newest day) for `notes`, `calendar-local` and `reminders-local` (iCloud first, then this Mac, then the rest
   by name; a collection by name; one a later sync no longer names — a list unticked — keeps its name and lists while it
@@ -173,7 +218,9 @@ Seven rails hold across all of them:
   answer (G191 v3):** the newest is `saved_why`, the older ones `saved_why_earlier` (oldest first, at most 20 in all),
   the section lists them all, oldest first; an answer replaces another only when it is the same one again (the same
   `at`, the app's retry; or the same `addedAt`, the same save) or the person edits it (`PUT /sources/saved-why`,
-  `edited_at`), `processed: false` so Sleep reads it again, committed
+  `edited_at`; the words it replaced stay on the answer as `before`, oldest first, at most 10, dated when they were
+  set — for the app's history only, never in the section Sleep reads, 2026-11-23), `processed: false` so Sleep reads it
+  again — on any later cycle, however long after the first read — committed
   alone as `user` (trigger `user/saved_why`) inside the write admission (409 while Sleep holds the pages, 409 in a demo
   bank, 404 for a link not saved, 422 for an empty or unknown answer). Reason ids are a closed, stable set —
   offered (G191 v4, owner 2026-10-15: "keep options to a minimal"): `design` "The design", `product` "The product",
@@ -183,7 +230,8 @@ Seven rails hold across all of them:
   (≤ 500). `GET /sources/saved-why/options` serves the four reasons and an always-empty `projects` — deterministic, no
   model. `explore_plan` reads `someday` as the minimal capture, like `read_later` (the page as it looked when saved). The wire for a later
   reader is the source record: `GET /sources` → `items[].savedWhy` `{reasons, labels, project, text, at, addedAt,
-  editedAt}`, read from the episode (null when nobody was asked), with `savedWhyHistory` (every answer, oldest first,
+  editedAt, via, before}` (`via`: where the answer was given, an origin key the app draws — `chrome-bookmark`, `cicada`;
+  422 for anything else), read from the episode (null when nobody was asked), with `savedWhyHistory` (every answer, oldest first,
   when there are several) and `lastSavedAt` (the newest moment of saving the record knows). **Remove (G191 v3):**
   `POST /sources/bookmarks/remove` archives the media page and tombstones the episode (`bookmark_forget`), never an
   unlink; the person's answers stay. The browser's copy is the app's to remove (Chrome through Apple Events on the
@@ -205,8 +253,8 @@ wake of an unchanged file (the watch fires on each write Chrome makes) rewrote t
 `Bookmark sync` commit, and the file's mtime ticked the app's sources domain. A pending bookmark removal
   question is retired on the channel's next sync, its link marked from the day it was asked (`_retire_removal_questions`,
   trigger `sync/bookmark_left`); papers' `removal` questions are untouched.
-- **Capture must not depend on a model deciding to call a tool** (G105). Every Claude Code and
-  Codex session is captured by the harness's own `Stop` hook
+- **Capture must not depend on a model deciding to call a tool** (G105). Every Claude Code,
+  Codex and Antigravity session is captured by the harness's own `Stop` hook
   (`api/hooks/capture.py` → `POST /capture/transcript`; on a client of a server elsewhere, read there and posted as
   turns to `POST /capture/session`, below). Cursor and Gemini CLI are captured by their own
   per-turn hooks, whose payloads carry the words (see *Capture from every agent* below); no Cursor or Gemini
@@ -256,24 +304,42 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   the hook. **Retention (G110 A2, owner D1/D1-tail):** after the same fence removal and secret scrub, the first
   eligible person message keeps its head up to 16,000 characters (including a terminal ellipsis if clipped).
   Structurally excluded housekeeping/meta records and empty cleaned messages do not consume that allowance.
-  Later person turns keep their head up to 2,000. A final agent reply keeps approximately equal head and tail
-  within its existing 2,000-character budget, including the newline-delimited
+  **Ruling 100 (2026-12-04) raised every other turn to the same 16,000** (it was 2,000; see "Sessions are kept whole"
+  below). Later person turns keep their head up to 16,000. A final agent reply keeps approximately equal head and tail
+  within its 16,000-character budget, including the newline-delimited
   `[Cicada: part of this reply was not kept]` gap and a fixed `…` prefix on the resumed tail. The prefix prevents
   a mid-line cut from manufacturing a turn-marker line (`user:`, `assistant:`, `speaker:`, timed video, etc.).
   Both fragments remain nonempty; tiny explicit caps that cannot fit the gap, prefix and both sides use head clipping.
   The recorded gap offset and omitted count use the actual kept cleaned text; neither raw secrets
   nor code are retained elsewhere. Short replies stay whole. Tool calls/intermediate replies remain excluded.
-  The first message spends the same session budget as every other turn; the 100,000-character ceiling is unchanged.
+  The first message spends the same session budget as every other turn.
   A paired synthetic Stage-1 diagnostic (20 sessions, first person message 14k, six turns each) grew stored body
   text from 169,740 to 409,740 characters. Keeping only the longer first message grew actual extraction messages
   (system + user, including overlap) from 328,180 to 736,620 characters and calls from 20 to 40; A2's reply-gap
   notes brought messages to 740,480. This is input size through the real loader/chunker with fake completions,
   not measured model tokens, dollars, full-Sleep quality or real workload cost.
-  **The session cap keeps the head and the tail
-  (G110 gate B2, owner ruling 2026-10-07).** Under `SESSION_CAP_CHARS` (100,000 characters of kept turn text) every
-  turn is kept. Over it the body is the HEAD — the longest prefix within 60,000 (3/5 of the cap; its offsets never
+  **Sessions are kept whole (ruling 100, 2026-12-04, amends G110 A2/B2 and ruling 20 B).** Measured on 234 captured
+  Claude Code sessions (2026-09-17 to 12-04, counts only, the extractor run with and without its caps): the 2,000 turn
+  cap and the 100,000 session cap kept 62.5% of the extracted text, and 27.9% of the distinctive facts in it (numbers,
+  ids, names, paths) were only in what was dropped, 12.4% of the person's own; a session under 100k still lost about
+  12% (long replies), one over 250k 68%. With 16,000 a turn and 1,000,000 a session every measured session is kept
+  whole (the largest was 566k) and 0.0% of those facts are lost, for about 2.8M more characters over 11 weeks. Sleep
+  is the compaction: Stage 1 reads a body in 12,000-character chunks (500 of overlap, and none after the chunk that reaches the end) and a recaptured session's new turns as a
+  revision (G104), so nothing is digested before Sleep reads it and every span points at the words said. Over the
+  1M ceiling (none measured) the head and tail below stay, and the capture ledger row says so (`session_cap_hit`,
+  `refused_turns`); a model-written digest of a dropped middle is built only once a session does.
+  **The sessions cut before ruling 100 were recaptured once (2026-12-05, owner's yes).** `scripts/recapture_sessions.py`
+  (`session_recapture`) reads each Claude Code session whose transcript is still on disk **through the capture path**
+  (`capture_transcript`, the same extractor, scrub and writer a Stop hook uses; `revise_only` leaves a session already
+  whole byte for byte), so a cut session's missing middle lands as a revision of its one episode and Sleep reads only
+  what changed. It holds write admission and asks the backend that Sleep is idle (the CLI cannot see Sleep's flag),
+  and commits every episode it wrote in ONE commit with trailers, rebuilt on a new HEAD if the backend's own git writer
+  moved it first. Measured on a copy first (182 of 355 sessions revised, +2.8M characters, a revert byte for byte).
+  **Over the ceiling, the session cap keeps the head and the tail
+  (G110 gate B2, owner ruling 2026-10-07).** Under `SESSION_CAP_CHARS` (1,000,000 characters of kept turn text since
+  ruling 100; 100,000 before) every turn is kept. Over it the body is the HEAD — the longest prefix within 600,000 (3/5 of the cap; its offsets never
   move, so G118 spans into it stay exact) — then one marker line, `[Cicada: <k> turns from <t1> to <t2> were not
-  kept]` (`evidence.gap_line`, the one spelling), then the TAIL: the latest turns within 40,000, starting on a
+  kept]` (`evidence.gap_line`, the one spelling), then the TAIL: the latest turns within 400,000, starting on a
   multiple of `TAIL_BLOCK_TURNS` (10) so it advances in blocks of whole turns rather than on every Stop; the latest
   turn is always kept. **The marker is Cicada's own line, never a speaker's, for every consumer** (fix rounds 1–2).
   It is known ONLY from the episode's own record, never from its words: `evidence.gap_ranges(frontmatter, body)` takes
@@ -302,7 +368,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   changes the body and re-queues the episode — no `metadata` short-cut, unlike the head-only cap it replaced (since
   2026-11-03 Sleep reads it as a revision: only the changed tail with its context, `episode_revision`, and a
   transcript's slid-out turns close nothing); (2) when the tail slides, a claim quoting a turn that slid out is re-extracted as
-  `reasoning`, and an existing span into the old tail (or into the 60–100k region, once the cap is first crossed)
+  `reasoning`, and an existing span into the old tail (or into the 600k–1M region, once the cap is first crossed)
   reads `stale` — the claim is still written; (3) more `body_revision` mismatches between Sleep's read and its
   retirement while the session runs; (4) the person's words in the dropped middle leave the bank (they are disclosed
   in `capture_gap` and the requested continuity read, never kept). **One episode
@@ -334,6 +400,17 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   discloses the count. The textual `is_injection` deletion and the hook-tag span/first-tag rules were removed for
   person text; G105 R5's tool-output rules — the `<system-reminder>` span strip and the first-tag skip for harness tags —
   are a different rail and stay.
+- **Who is talking (G253, ruling 92, `chat_marks`).** A Claude Code capture also keeps `prompt_sources` (how many kept
+  person turns came `typed`, `headless` — `promptSource: sdk`, a `claude -p` run — or `peer`, another session messaging
+  this one), `prompt_marks` (one mark per kept typed turn) and `sent_marks` (a mark of each long text this session's
+  agent passed to a tool, the newest 1,500). A mark is a hash, salted per install (`~/.cicada/chat-mark-salt`), of a
+  text's first 100 folded characters (a paste's wrapper removed; under 30 characters, none). The tool call's words are
+  read to be hashed and never kept, logged or sent. They are `META_KEYS`, outside `content_hash`. A prompt a terminal
+  multiplexer types for an agent is recorded like the person typing; the sending agent's own transcript is the only
+  wordless signal, so `chat_list` calls a chat an agent's when at least 30 % of its typed turns' marks are another
+  session's sent marks, or when it has only headless or peer turns. Sessions captured earlier are marked once per bank
+  from their transcripts (`chat_marks.backfill`, on the first `GET /chats`, committed as `cicada`); a session another
+  computer posts carries no marks.
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the
@@ -367,7 +444,8 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   person's zone instead, and `ask` dates each line by the local day its turn was said. **One reading rule:**
   `episode_ids.local_day` reads any stored stamp (naive legacy = this machine's time, `Z`, `+00:00`, a YAML datetime, a
   bare day) as the day it was said in this machine's zone; `ask_sources.local_day` and `change_timeline` call it, and
-  Sleep dates every conversation through it (*Dates in the prompts*, below). Legacy files are not
+  Sleep dates every conversation through it (*Dates in the prompts*, below), as do the day `cicada_sources` and recall print
+  for a conversation and the day it was removed or deleted. Legacy files are not
   migrated: readers accept both shapes and the queue sorts by `timestamp_sort_key`. A processed
   episode carries `processed_by` (`sleep` vs `agent`) so a flipped flag is distinguishable from a
   consolidation. `processed_by` also takes `user` — a companion note the person wrote in the app
@@ -509,6 +587,49 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   await re-checks, so a read in flight when the person pressed it never posts and never turns the row back on. **Not
   built (slice):** a list the person names as a project's backlog mapping into G150 items with no model — the G219 row
   holds the design.
+  **Apple Mail (G155, owner 2026-12-01; the university's Outlook, iCloud and any IMAP account, as Mail syncs them).**
+  The app reads Mail through its own AppleScript (`osascript`, the Automation prompt, asked only at Connect) — never
+  Full Disk Access, never a file under `~/Library/Mail`; the backend never opens a path. Off until the person clicks
+  Connect (`MailReader`, `AppleMailReader`): one click, owner 2026-12-01 ("every connection is one click, for any
+  user"), asks the Automation prompt, ticks **every account Mail lists** (each is ticked once when first seen, so an
+  account the person unticks stays off and a newly added one is ticked; defaults `cicada.mail.accounts`, `.seen`) and
+  reads them. With no account in Mail the row says so in one line and a button opens System Settings → Internet Accounts
+  (the person adds Gmail, Outlook, iCloud or any IMAP account there; Mail syncs it). Two posts a read, both through
+  `mail_source.plan`:
+  - `POST /sources/apple-mail/screen` (computes only): headers of each ticked account's Inbox, Sent and Archive (Junk,
+    Trash, Drafts and every other folder are never read; a Gmail account's `[Gmail]/Sent Mail` is its Sent, and
+    `[Gmail]/All Mail` is never read, so nothing is read twice). Gmail's `[Gmail]/Important` is read for headers only:
+    its Message-IDs mark the same messages in the other folders `important` on the wire, which the backend reads as
+    `IMPORTANT`; its own messages are never posted — sender, To/Cc, the thread ids, `List-Id`/`List-Unsubscribe`/
+    `Precedence`/`Auto-Submitted`, Mail's junk and flag marks — go through `mail_importance.decide` (Mail's junk is
+    `SPAM`, flagged is `STARRED`; `mine` is the accounts' addresses plus whoever sent a message found in a Sent
+    mailbox; `correspondents` is every address the person has written to). The answer names the messages to read;
+    a rejected message's words are never fetched. `known` (people Cicada knows) is not passed yet;
+  - `POST /sources/apple-mail/sync`: the kept messages with their words. The backend decides again (a newer app cannot
+    widen what is stored), cuts quoted lines, the "On … wrote:" / "El … escribió:" tail, an Outlook `From:/Sent:`
+    block and the `-- ` signature, folds the rest to one line, caps it at 4,000 characters and stages it (the stager
+    scrubs; writer `apple-mail`). 413 above 600 messages a request, 422 for a message with no key or no offset time,
+    409 in a demo bank; one `user` commit per sync (`capture/apple-mail`), scoped to what it wrote.
+  One episode per thread, source id `apple-mail:<hash of the thread's root message id>`; a thread is every message
+  whose `Message-ID`/`In-Reply-To`/`References` meet, within the post and the ids a stored thread holds, so it keeps
+  its key when an older message arrives later. A new message in a stored thread rebuilds the episode from its own
+  body and re-stages it in place (a revision Sleep reads); a thread whose body no longer matches its keys is left as
+  it is. Dated by the first message; each line's time is its message's received time.
+  **Whose words:** a message from the person's own address is `user:`, unless it carries an agent's mark
+  (`connectors.linear._AGENT_MARK`), when it is `assistant:`; every other sender is `speaker:<display name>` (else the
+  address's local part; two senders sharing a name get `-2`). Nobody else is ever `user`. A forged `From:` of the
+  person's own address in the Inbox would read as theirs (no SPF/DMARC check yet).
+  **At rest:** message ids, thread ids and participants are salted hashes in the episode's frontmatter; the addresses
+  the person has written to are salted hashes in `sources/mail.json` (the importance rule only asks "is this one of
+  them"), so no address is stored raw. The window is 14 days on the first read, then since the last read began (an
+  hour's overlap, never past 30 days); a mailbox over 250 messages in the window is read again over half of it (down
+  to a day), so Mail's slow `whose` is never asked for thousands at once, and every script run is cut at 150 s.
+  A mailbox that fails does not move its account's cursor; a denied Automation says so and turns the row off. The row
+  (`apple-mail`, label Mail, `envelope`) is always listed; it reads Connected only with an account ticked and the
+  Automation grant (`LocalReaders.on`). Reads on launch, after a bank switch, every two hours while Mail is already
+  open (Cicada never launches Mail on a timer) and on Refresh. **Not measured:** the AppleScript was compiled against
+  Mail's dictionary but never run against a real account (the build runs on scratch state only), so the 150 s and
+  250-message bounds are untested on a large Exchange mailbox; VIP is not exposed by Mail's AppleScript.
   A Notion export (G219 slice 1; ruling 38): the Markdown & CSV zip on the one intake (`/intake/sniff`,
   `/intake/import`; `notion_export.looks_like` decides by names — most `.md`/`.csv` files carry Notion's 32-hex id, and
   no chat export's files are present; part zips are read one level down). `notion_export.parse_zip` makes documents
@@ -531,6 +652,16 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   and while reading), part zips one level down only (256 MB each, a zip inside a part never opened); everything left
   out is a preview warning. A second import of the same zip skips everything (the stager's hash); an edited page
   updates in place. A page missing from a later export is never tombstoned — an export can be one page's.
+  **Claude's artifacts (G190).** The export's `frames` zip (`artifacts/<id>/artifact.json` and each version's files)
+  is read by `claude_artifacts`: one document per artifact, its **active** version (not the last listed), source
+  `claude_artifact`, `source_id` `claude-artifact:<id>`, origin `claude-export`, `evidence_kind: assistant` (Claude's
+  words, never the person's). A version's own text files are read as written, else its pages' visible text (script,
+  style and markup dropped); a typed artifact's `artifact-type/` files (the type's runtime and reference guide) are
+  never read. Bounds: 4 MB a file, 400,000 characters an artifact, H2 split past `folder_source.SPLIT_CHARS` like a
+  watched file. `artifact.json` names no conversation, so an artifact is never evidence on a chat; its id rides the
+  frontmatter (`claude_artifact: {id, version, versions}`) for a later join. A later export whose active version
+  moved updates the same episode (the G20 delta rule). ChatGPT's `file-<id>.dat` members (pictures a message points
+  at) are named once in `ignored[]` and never read: the chat keeps each one's name and size (`turn_extras`).
   **Ruling 47 tier 2 — Notion live (`connectors/tier2.py`, 2026-10-29; Readwise, built beside it, was removed by owner direction 2026-11-03 — its origin still scrubs and draws its mark for a bank's earlier episodes).** A connected source's sync stages
   through `episode_staging` like every capture (no model, scrubbed, `connector: <id>` in the frontmatter) and commits
   only its paths as `user` (trigger `capture/<id>`), the staging and commit as one admitted transaction: while Sleep
@@ -543,6 +674,29 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   (`assistant` or an export's `*_by_other`) is never moved back to `user` by any later tier-2 read. The first sync
   walks the whole history (Notion's own cursor, 150 pages a sync, "Reading your shared pages: N so far"); the
   high-water mark moves only when nothing older is left.
+  **Notion keeps its place (A.4, G245).** A page keeps `notion_database` (its database's title), and `notion_path` +
+  `notion_path_ids` (the parents it sits under, outermost first, the database last), read from the page's own
+  `<ancestor-path>` block — nothing is fetched to name a parent, and on a **chosen** scope only parents inside what the
+  person picked are kept (a teamspace page above the chosen root is dropped). The REST path files a row by its database
+  alone. `FORMAT` 3 re-reads each page once to learn them: a page whose words did not move gets the three keys in frontmatter alone (`episode_staging.FILING_KEYS`, like `provider_project`), never re-queued. `notion-api` has a collections tree (`channel_items._notion_tree`:
+  one unnamed account, folders by parent chain, `unfiled` counting pages read before their parents were kept) and lists by
+  `notion_last_edited`, not the created day. Favourites and the Private/Shared split are not read. *The `<ancestor-path>`
+  tag shape is the one the stripper already names; it is covered by a fixture, not yet seen against live Notion.*
+  **Gmail (G155, `connectors/gmail.py` + `google_auth.py` + `mail_importance`, ruling 47 tier 2).** The mail worth remembering, read through the person's own Google sign-in (`network.md`, the Gmail row). One episode per thread, `gmail:<threadId>` (origin `gmail-api`, scrub writer `gmail`), holding only the messages `mail_importance.decide` keeps (his own, the threads he answered, and received mail addressed to him that is no list or robot and shows a sign it matters); the rest is counted by reason on the row and never stored, a thread with no kept message is never read in full. A message from one of his addresses (the account and its send-as aliases) is a `user:` turn, `assistant:` when it carries an agent's mark; every other sender is `speaker:<label>`; a quoted reply is cut so a line is stored once, under whoever wrote it. No model runs at capture; a scheduled sync is behind `CICADA_ALLOW_CONNECTOR_FETCH` and yields to Sleep like every tier-2 sync, and finishing the sign-in starts one read at once.
+  **Google Calendar (G155, `connectors/google_calendar.py` + `calendar_twins`, ruling 47 tier 2).** The events on the calendars the person
+  owns or edits, on the Google sign-in Gmail made (one more consent; `network.md`, the Google Calendar row). One episode per event,
+  `google-calendar:<calendarId>:<eventId>` (origin `google-calendar`), a recurring series as its instances, the event's `htmlLink` its
+  citable source. Body only, no turns: the title, times, place, organizer and attendees by name and the scrubbed, capped description
+  are the calendar's record, never the person's words (`entity_resolver.CARD_REFUSED_SOURCES`, `inbox_tend._CALENDAR_ORIGINS` list it
+  with `calendar-local`). A past event is dated its start (read on time), one ahead the day it was learned. A cancelled event or a
+  declined invitation is tombstoned. The same event in Apple Calendar is never a second episode (`calendar_twins`: iCalUID + start; Google
+  wins, the Mac's copy is not staged and an existing one is tombstoned). Scheduled and Sleep rules are Gmail's.
+  **Google Docs (G155, `connectors/google_drive.py`, ruling 47 tier 2).** The Google Docs the person owns or edited in the last 90
+  days, as text, on the same Google sign-in (`network.md`, the Google Docs row). One episode per document, `google-drive:<fileId>`
+  (origin `google-drive`), rewritten in place when it changes and read as a revision of itself; trashed or removed documents are
+  tombstoned. **Never the person's words:** the document is one `assistant:` turn when the signed-in account made the last change (the
+  person or an agent working under their account, which the export cannot tell apart), `speaker:<label>` when someone else did; the rule
+  Linear and ClickUp use, applied to the whole document. Docs only; a file's bytes are never downloaded.
   **GitHub (G230, `connectors/github.py` + `github_repos`).** Every sync reads both lists whole (no cursor; GitHub's
   numeric repository id is the key, so a rename or a transfer keeps its page). *A repository the person owns* is
   `github:owned:<id>` (origin `github-owned`): its name, description, language, topics and visibility, staged and
@@ -593,8 +747,9 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   (`_rematch_contacts_safely` → `contacts_local.rematch`, right after the LinkedIn rematch; its own `cicada` commit,
   `sleep/contacts`; dirty pages skipped; undone on a failed commit; never the owner's page, never a demo bank), and a
   matched card stops waiting. Right after it, the tail's **Where to check** step (`_where_to_check_safely` →
-  `source_proposals.propose`, ruling 36 D5, 2026-10-22) proposes the profile links and own repositories already on the
-  record as sources and keeps one question per page about them — engine-free, no fetch, its own `cicada` commit
+  `source_proposals.propose`, ruling 36 D5, ruling 90) finds the profile links, own repositories and saved links already
+  on the record, adopts the ones the record ties to the page beyond doubt and holds the rest quietly, asking nothing —
+  engine-free, no fetch, its own `cicada` commit
   (`sleep/where-to-check`), dirty pages skipped, undone on a failed commit (`storage.md`, "Where to check"). Then
   **In short** (`_in_short_safely` → `in_short.run_tail`, ruling 48 part 5, 2026-10-29): pages with ≥ 400 words of
   article and ≥ 5 conversations in the last 30 days (by each conversation id's own day; a feed item or a watched day
@@ -614,7 +769,22 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   question, link or episode. A failed read is noted in `read.json` in the store (3 tries, 12 h apart); the click is
   `POST /files/{id}/read` (409 while Sleep runs). One commit as the model (`Recording notes <day>`). At haiku list price
   ($1 / $5 per million tokens) a one-hour recording is ~7,500 tokens of words plus ~900 of directions in and ~250 out:
-  about $0.01. **Stopping Contacts forgets them (review of #391):** Disconnect, or the app finding
+  about $0.01. **Looks from saves** (`_save_looks_safely` → `save_looks.offer`, G191, owner 2026-12-05): before
+  the model steps (it needs none, and runs past a plan limit), a link saved for its design or with a taste chip becomes
+  a look from its stored preview (a phone picture: a 1,280 px copy, after the no-model `picture_check`), once (`storage.md`, "Looks from saves"); one commit as the person (`Looks from your
+  saves <day>`, trigger `sleep/save-looks`), every file put back on a failed commit. **Look readings** (`_look_read_safely` → `design_reading.run_tail`, G196, owner 2026-12-05): the same
+  slot, after the recording notes; each saved look read once for what it does to someone looking, the moves that do it,
+  why and what it says, on the engine's main model, with its pictures when the engine takes them (ruling 68 (e) amended
+  for Looks; `storage.md`, "Why a look works"); at most `look_read_per_run` (6); one commit as the model
+  (`Look readings <day>`). **Suggested groups** (`_group_suggest_safely` → `group_suggest.run_tail`, G260 S6): the same
+  slot, after the look readings, only with a model; when ≥ 150 saves have piled up with none of his groups (or he asked)
+  Sleep reads a cluster-stratified sample of ~240 saves in his words (Looks as contact sheets to an engine that takes
+  pictures) and keeps ONE suggestion outside the bank; it writes nothing to his groups and commits nothing (`storage.md`,
+  "Sleep suggests groups"). **Sorting** (`_group_sort_safely` → `group_sort.run_tail`, G260 S7): the next step, outside
+  the model block because its local vote (picture and words vectors, no model) runs on every exit; the engine's word vote
+  (small tier, the person's engine, plan first, a plan limit a pause) only when a model may run; one `sort` action a night
+  into the groups he has made, never one he has not accepted, his moves untouched; at most one new-group question
+  (`storage.md`, "Sleep sorts his saves"). **Stopping Contacts forgets them (review of #391):** Disconnect, or the app finding
   access refused or taken away in System Settings, calls `DELETE /sources/contacts-local/waiting`, which deletes every
   bank's `contacts.json` and thumbnails (Contacts is app-wide; token-gated like every route; counts only), so no first
   mention and no tail rematch uses a card again; what matched pages already gained stays. LinkedIn's kept export has
@@ -678,12 +848,120 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   bank at `$CICADA_HOME/people/<bank>/linkedin-connections.json` (`people_directory`, beside Contacts' waiting cards; 0600; an older export never replaces a newer one;
   the folder goes when its bank is moved to the trash and follows a rename, so a new bank of the same name inherits
   nothing;
-  `GET /sources/linkedin-connections` gives its day and size, never a name), and Sleep's engine-free tail matches it
+  `GET /sources/linkedin-connections` gives its day and size, never a name; **the one route that names them is
+  `GET /sources/linkedin-connections/list`**, below), and Sleep's engine-free tail matches it
   against the night's pages (`_rematch_linkedin_safely`, after source links, before any poll; its own `cicada` commit,
   `sleep/linkedin-connections`, dirty pages skipped, undone on a failed commit; never in a demo bank) — so a person who gets a page later
   gains their link and facts then, and nothing is ever said about anyone without one. Nothing is fetched: the link is
   where to look the person up; the profile-photo rung may use it only once the person takes the source (its own
   off-by-default gate, `person_photo`, unchanged).
+  **The way in without a file, and the date (G245, ruling 78 (c), owner 2026-11-24: "who i have connected with and in
+  chronological order which to me is super important").** The person's own agent opens LinkedIn's connections page
+  (sorted by recently added) in their own signed-in browser and records `{name, profile_url, headline, connected}` per row
+  (`cicada_record_saved_list`, platform `linkedin-connections`, base `linkedin`, off until turned on, the connections page only —
+  never a profile, never the contact-info overlay, no email field; `mcp.md`). `linkedin_people.record_read` **merges** the rows
+  into the directory above by profile link: it never deletes a row, never moves `exported_on` (an export's own day; a read keeps
+  `read_on` beside it, and the tail's day is `exported_on`, else `read_on`), keeps the finer day, and keeps a row only a read knows
+  through a later export (`src: read`). `connected` is an ISO day when the page shows one, else the page's own words
+  ("3 weeks ago"), from which `parse_connected` stores a **day and a precision** (`day` · `week` · `month`; a year is
+  counted to the month) computed from the day it was read — nothing relative is stored; words it does not read (another
+  language) leave the row undated, and the reply says how many. The `headline` is kept as the page showed it (never split into a
+  company and a position, so a read writes no `works-at` or `role`; only the export's columns do), and a `connected-on` claim for
+  a week or month precision says "around <day> (known to the week)". No model reads it. **The list the app draws:**
+  `GET /sources/linkedin-connections/list` (`query`, `since`, `until`, `offset`, `limit` ≤ 200) — newest first, each row's name,
+  headline, link, day, precision and **the matched page's id when there is exactly one** (one page index per request, the same
+  rules as the tail below), an ETag that is a digest of the body (not a Store domain: the app caches it in memory). **This
+  amends "the directory's API gives its day and size, never a name" for this one route:** local API only (absent from `/mcp`,
+  `/v1` and every remote door), 409 on a demo bank, nothing written, wiped by `DELETE /sources/linkedin-connections` and by
+  trashing the bank. On a copy it answers from that computer's own directory and is not in `GET_FROM_HOME`, as the Contacts
+  page's book (`contacts_book`); the home's reads reach it through the tool's `replica: home` row. The stream
+  `linkedin.connections` in `GET /sources/streams` counts the directory. **A row with no profile link is never keyed or
+  merged with another** (`Connection.dup` numbers same-name ones, so two stay two and the same-name refusal fires on a re-import);
+  such a row and a later read of one person with a link become one connection only when it can be told safely — the one
+  name in the directory, the same connected day to the day, the read the agent's — else they stay two. `imported_at` is the
+  day of the latest export's import (a read never moves it).
+  **The person gets the page, never the connection (owner 2026-11-24: "a linkedin connection doesnt need a page just for
+  the sake of having a page, the person is what gets a page"; ruling 78 (f) withdrawn).** A connection alone never makes a
+  page: the import, the list and the tail make none (the 2+ conversations, exchanges and link rungs are untouched). What
+  makes one is **the person's own full-name mention** — the next paragraph. What changed first was *when the match lands*: `linkedin_people.Attacher` attaches the kept connection that matches
+  the person **in the write that births their page** — Sleep's Stage 5 create (`conflict_resolver.apply_changes`, one
+  instance per batch, the directory and the page index read once, every page born since added so two pages of one name
+  born in one batch see each other) and a **local** agent's first claim about a new person (`agentic_write._ensure_subject_page`;
+  a remote caller's never does — its page's making would tell it whether a guessed name is one of the person's connections,
+  and the night's tail attaches it) —
+  not at the night's tail, which still catches a page made some other way (by hand, a split, a page dirty at the tail).
+  The link is a `sources:` entry exactly as the tail writes it, with `works-at` / `role` (an export's columns) and
+  `connected-on` as dated claims observed `external:linkedin`. So **one person across the two directories** needs no new
+  rule: a waiting Contacts card and a waiting connection with the same full name are the same lead — the card's existing
+  promotion (the person's own full-name words, exactly one card) makes the page under the card's name, and the page is
+  born with the card's sources and the connection's link; a held name in the pending store that equals exactly one
+  connection's full name carries nothing into the bank while it waits, and its page, when a second conversation or the
+  usual bar births it, is born with the link. **Never the wrong person (`_hits`):** a name-only match is refused — written
+  nowhere, counted (`Report.doubted` for a doubt, `ambiguous` for two) and never named — when the bank holds a same-name
+  doubt for that name (`same_name_doubts`: a doubted pair or a flagged one; a page's names and a held line's own name
+  count), when two connections or two pages share it (a page born the same name as one already there counts), or when the
+  page names a different profile; a link the person or an identified agent listed (`match: link`) is not a name-only match.
+  **One full-name mention is enough for a page (owner 2026-11-24, asked whether one mention of a connection with no
+  Contacts card suffices: "yes it should be enough").** A `person` mention the person made in their own words
+  (`named_by_person`, in a conversation) whose name or an alias is exactly one **waiting** connection's given + family
+  name, either order, with the full name standing in one of the person's own marked turns, makes the page that night
+  (`entity_resolver._connection_for`, beside `_card_for`; only when the usual rules and a card or number card did not
+  already promote it). Every refusal of the Contacts rule holds: never the owner's name or a self-reference, a relation-only
+  mention, a name two rows share (two links, or two rows with no link told apart only by `dup`), a name under a same-name
+  doubt, a name an existing person page holds (or a name a waiting Contacts card also carries: that card's rule decides and
+  the page is born with both, as above), an agent's reply, a relayed turn, a save, a tab group, a calendar entry or a feed
+  item. A link pasted in a turn is blanked first: a profile's slug is the name spelled, never said. "Waiting" is read by
+  `linkedin_people.waiting_connections` over `arrivals` (the bank's own pages, its doubts and the owner's names): a name is
+  offered only when every kept row of it waits. The page is born under the connection's name (the said form kept as an
+  alias; a second spelling in one batch joins it), and Stage 5 attaches the connection **in the same write, its link only
+  proposed** (`Attacher.attach(how=MATCH_ALIAS)`: `match: alias`, `proposed: true`, held quietly — ruling 90; never adopted on the alias alone): a
+  connection list is far larger than an address book, so the name alone makes no photo request (`person_photo.is_own_account`
+  is false for it), never reads as "from their connections", and the night's rematch keeps it a proposal until the person
+  takes it. The proposal is no acquaintance for ruling 44's public-figure test (`web_context.known_personally` reads
+  conversations from a personal channel and relations, not a page's `sources:`). The Stage 2 guards that read the pages'
+  names and each episode's kind now run when either a card **or a connection** waits (a bank with connections and no waiting
+  card once read an empty set). **The person's own notes (the coordinator's reading of the owner's example, 2026-11-24 —
+  "wrote some in Apple Notes" — not his ruling):** for a connection only, a full name standing as whole words in the person's
+  own Apple Notes or Notion note counts too (`CONNECTION_NAMED_IN_OWN_NOTES`, `_said_in_own_note`; one line to turn off): the
+  folder is a filing label and blanked, a locked note (`locked_note`, a stub, `Locked note`), an agent's saved note, a
+  shared Notion row (`notion_by_other`), a save or a clipped page (`authorship.is_saved`) never count, and a note cannot be
+  told from text pasted into it. The Contacts rule is untouched: a note never promotes a card. A connection nobody mentioned
+  makes nothing.
+  The tail, the export's import and the list's matched page apply the same rules. A link the person removed
+  (`sources_removed`) stays removed at birth too. Not built: pages for pages made by hand reach their connection only at
+  the night's tail; a split page (a doubt by definition) is refused.
+- **The accounts the person follows on X (G245, ruling 79 (b); owner 2026-11-24: "Should the accounts you follow be read?"
+  "2. yes"; `follows_people.py`).** Treated like a LinkedIn connection and held to the same line: *the person gets the page,
+  never the account* (a followed account's own words are never the person's, and following is not acquaintance, ruling 44).
+  The person's own agent reads their Following list (`mcp.md`, "The accounts the person follows on X") into
+  `$CICADA_HOME/people/<bank>/follows-x.json` — outside every bank and git, 0600, per site: display name, handle, profile
+  link, the day first seen, the day this stretch of following began (`since`), last seen and `gone_on`. **No bio, count,
+  picture or "follows back"; no episode, no media page, no commit; nothing logged but counts; no model reads it**, and
+  `GET /sources/follows/list` (local only) is the one door that names an account. A bank's trash or rename takes the folder
+  along (`people_directory`), and `DELETE /sources/follows/{site}` removes every account, handle and link it holds.
+  **Attaching to a page that exists** (`rematch`, Sleep's tail in its own `cicada` commit beside the connections' and
+  Contacts', `trigger: sleep/follows`, pages dirty before it ran skipped; and `Attacher`, in the write that births a person,
+  organisation or tool page — Stage 5's create and a local agent's first claim): *a match on a link the page already holds*
+  (a `sources:` entry that is the person's, an identified agent's or one the person took — never a proposal still waiting)
+  is the match beyond doubt and writes ONE dated claim `followed-on` (object the site, `observer external:x`, `origin
+  follows/x`, `valid_from` the day this stretch began, evidence `reasoning`); *a match on the display name alone* (the page's
+  folded name or alias, both orders for two words; a person page needs two parts, an organisation or tool a real word)
+  writes only a **proposed** profile link (`match: name`, `proposed: true`, held quietly — ruling 90) and no
+  fact — names on X are free text; once the person takes the link the page holds it, and the next night writes the fact.
+  The claim closes (`valid_to`) only when the account is marked gone (`mcp.md` for the rule), and a gone account followed
+  again gets a new dated claim. **Refusals** write nothing and are counted, never named: a same-name doubt (`same_name_doubts`),
+  two pages or two followed accounts of one name, two pages holding one handle, a page that already names another handle of
+  the site; a link the person removed (`sources_removed`) is never put back, and the owner's page, a project, a place, a
+  concept, a media page and a dropped page gain nothing. **It is never a mention:** nothing here touches promotion, a
+  conversation count, `last_referenced`, `learned_on`, `decayed_through` or the page's status, and a followed account never
+  makes a page (a test walks the entities folder before and after). A demo bank takes in nothing. The photo rung does not
+  draw a followed account's link (`person_photo.is_own_account` is false for Cicada's own link outside the connections'
+  exception). **Names never leave (`name_guard`):** a followed account's display name and handle are blocked from any web
+  query like a connection's, except one the bank already has a page for — then the page's own rule governs, so a company, a
+  tool or a public figure the person follows stays searchable (following is not acquaintance); a follow file that cannot
+  be read fails the guard closed; the settling agent's address-book read leaves follows out (`store_names(
+  include_follows=False)`): no model reads that directory. **Consequence to watch:** a private person's name that is
+  known only from the follow list (no page, nothing public) can no longer be a search's subject.
 - **Meeting transcripts — Hex, any recorder's folder (G95, owner ruling 2026-11-03: "Meetings ofc should also be
   consolidated in memory").** A meeting folder is a watched folder of `kind: meetings` (`folder_source.register(kind=,
   recorder=)`; set on the first add, never flipped — a folder added before G95 has no `kind` and is notes
@@ -693,8 +971,9 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   this machine's zone instead); the backend never opens it.
   It anchors no project, has no papers step and no authorship rules, and syncs as its own channel, `meetings:<id>`
   (`channel_for`, `folder_id_of`; a notes folder stays `folder:<id>`). `meeting_transcripts` is the one parser: **one
-  episode per file** through the stager (`source_id` `meetings:<folder>:<relpath>` — an edited transcript is rewritten
-  in place and re-queued, a rename keeps the episode by content hash, a deletion is tombstoned), `queue_for_sleep` like
+  episode per meeting** through the stager (`source_id` `meetings:<folder>:<relpath>` — an edited transcript is rewritten
+  in place and re-queued, a rename keeps the episode by content hash, a deletion is tombstoned; files whose names carry
+  the same `YYYY-MM-DD HHMM` are one meeting and the newest holds it, G104 slice 3 below), `queue_for_sleep` like
   any conversation — unlike a recording the person adds as a media file (`media_files`, read only for `media_read`'s prose). Dated by
   the meeting's own start (ruling 39): the file name's `YYYY-MM-DD HHMM` (Hex's), else a `Date:` line, read as wall time
   in the posted zone, else the file's time; a day with no time is the file's own time when that falls on the same day,
@@ -720,7 +999,43 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   `own_labels`, `duration_s`, `summary_writer`, `attendees` — a calendar's invitees as the file lists them, never G179's
   `participants` rows) reaches Stage 1 (`sleep_cycle` passes it), whose `meeting_note` says which lines are the
   person's, that `speaker:` lines are someone else's, and that the summary is the recorder's; `consent: unknown` (G95's
-  rail). An edited transcript carries the stager's `revised` record (above), so Sleep reads it as a revision. Wispr Flow's meetings stay
+  rail). **Unnamed speakers (ROR-142):** a label the recorder gave someone it could not name — Hex's `Them`, a
+  diarizer's `Speaker 1`/`SPEAKER_00`/`Speaker A`, Otter's `Unknown Speaker`, AssemblyAI's bare `A`, a numbered JSON
+  speaker, the Spanish `Hablante 1` (`meeting_transcripts.is_placeholder`: a role word alone or with one number or
+  separated letter, matched whole, so a name never is) — is named in Stage 1's slot by one engine call
+  (`meeting_speakers.identify`, over the same masked text the chunks send, at most 60k characters). Code keeps an answer
+  only when its quote is found in the transcript (exact → whitespace → case-insensitive, never fuzzy) and says the name
+  — someone addresses them by it, or they introduce themselves — never the person (52a), never another placeholder,
+  never two names for one voice; a calendar's attendees only help spell a name the transcript says. What is kept reaches
+  the meeting note with its quote; the rest stay placeholders Stage 1 never makes a page for, never takes for the
+  person, and credits only where the transcript's words say who speaks. `Them` and other track-wide labels
+  (`is_group_placeholder`) may name several people. The stored body, labels and offsets never change, so episodes
+  already staged get it too; a failed or refused call reads the meeting as labelled. **Asking the person (slice 2):** a one-voice
+  placeholder (never `Them`) still unnamed after that call, with 5+ lines, gets one `clarification` question
+  (`asks: speaker`, Stage 5.4c, `meeting_speakers.ensure_question`): the meeting, who else was named, two of the
+  voice's own lines, the calendar's other attendees as options, "Someone I don't know", or a typed name. The answer is
+  stored by source in `meetings/speaker-names.yaml` (one writer, `meeting_speakers`), applied by the parser on every
+  sync (`draft_for_file(speaker_names=)`, `meeting.named_by_person`), and the stored meeting is relabelled in place
+  (`episode_staging.relabel_in_place`: turn stamps move with the text, a `revised` revision Sleep reads where it
+  changed). The person themselves is refused (52a); no tending rule, judge or other conversation settles it, and a
+  question whose meeting is gone is retired. An edited transcript carries the stager's `revised` record (above), so Sleep reads it as a revision.
+  **A tool's note is no turn (2026-11-23):** an HTML comment line (`<!-- … -->`) is never a turn, and an italic line
+  before the first speaker is a note about the recording — `meeting.notes` (code spans, which carry commands and ids,
+  dropped), and when it says which tool split the remote voices, `meeting.voices_split_by` + `meeting.voices` (read from
+  the sentence "… split on this Mac with <tool> (N voices)", no tool name is matched). Never a turn, never anyone's words;
+  a file that has such a note is a revision of its one episode (its body lost the line). **The reader's names (derived on
+  read, `meeting_transcripts.speaker_display`, the one place):** `GET /episodes/{id}/text` serves each meeting speaker turn's
+  `speaker` as the label the record lists for it (`meeting.speakers`: the recorder's, or the name the person gave, which
+  always wins) and `speakerKind` — `named`, `numbered` (`Speaker 1` whatever the diarizer spelled, `SPEAKER_01` too),
+  `group` (`Them`) or `unknown`, the last two with no name — and a `meeting` object (`recorder`, `duration_s`, `app`,
+  `attendees` as a count, `voices_split_by`, `voices`, and `summary_turn`: the first turn when it is the recorder's
+  `Summary (written by …)` block, found on read by `is_summary_turn`, so no stored body changes). Sleep still reads the
+  summary as the recorder's words. **A source deleted before anything read it (ruling 75):** a tombstone of an episode no
+  model or agent ever consolidated (`processed` false, no `revised.consolidated_hash`) settles it as `processed: true`,
+  `processed_by: source-deleted` (`episode_staging.DELETED_UNREAD`, in `_NOT_CONSOLIDATED_BY`): it leaves every waiting
+  count and list, Sleep never reads it, the file stays, `source_deleted_at` stays; the source posted again re-queues it
+  (`_requeue_for_authorship`), a rule change never does while it is deleted, and one tombstoned before the rule is settled
+  by the folder's next sync (`settle_deleted_unread`). Every folder-staged source whose words are not the person's own authored note — a meeting, an agent's file — while the person's own note deleted before Sleep read it is still read (rulings 13/16); a read the person's own words owe (a woken save, a reason, ruling 62) is never taken back by a deletion. Wispr Flow's meetings stay
   on their own reader (above), now under the same Sources section; their summary and notes blocks are quoted through the
   same `summary_text` (#579 review, 2026-11-03), so a model line reading `User: …` opens no turn there either.
 - **Messages conversations the person ticks (G179, 2026-10-15).** The app lists `chat.db`'s 200 most recent chats for
@@ -815,7 +1130,7 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   never crowds its new rows out (#502 review B1); the cursor moves past every row seen, and a full batch that left it
   where it was stops with "its newest messages couldn't be reached" rather than spinning. An @mention in any chat
   (stored as the number) is posted as that person's name, else "@someone"; the backend neutralises any left, and every
-  chat writer's words (`episode_scrub.PHONE_WRITERS`: Messages, WhatsApp, Telegram) pass a phone rule — `+`-prefixed,
+  chat writer's words (`episode_scrub.PHONE_WRITERS`: Messages, WhatsApp, Telegram, a saved picture, and a memory pasted from another AI app, owner 2026-12-03) pass a phone rule — `+`-prefixed,
   `@`-mention, `tel:`/`wa.me/`, a bracketed area code and the North American dotted form. **False negatives over lost
   words** (#502 re-check): the scrub runs before storage, so an unbracketed grouped number ("555 010 1234") and a bare
   digit run are left alone — the same shapes are timestamps, year lists, ranges, prices, SKUs, room lists and ids (ruling 55, behind its switch: the person's own number kept as a token, `storage.md`). FSEvents on the container, 3 s debounce,
@@ -906,6 +1221,13 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   per-chat cursor (the newest message id, beside the session) catches up what arrived while the backend was down.
   Measured on a fake client (2026-10-28): update → staged and committed, p95 12 ms over 30 into a chat of 41 sittings
   (`test_telegram_chats`), the 1 s flush wait aside.
+- **A chat Cicada follows on the person's yes (G251, owner 2026-11-30; `chat_follow`).** After a captured conversation lands
+  (`awake_read.queue_follow`, a 30 s settle on the awake worker, never while Sleep runs; its own switch
+  `CICADA_CHAT_FOLLOW`, off in the test suite), the person's own turns are read with no model: a sentence that names one
+  chat source (WhatsApp, iMessage, Telegram) beside exactly one known person page — its full name, an alias, or a first
+  name no other page has; never the owner's page, never a name two pages share, never two people in one sentence — or a
+  pasted WhatsApp export (iOS `[d/m/y, time] Name:` or Android `d/m/y, time - Name:`) whose other sender is one. A
+  hit raises one `chat_follow` inbox question per (source, page) — "Follow your chat with <name>?", names only (owner 2026-11-30, short on purpose: the title, one line "Last 2 weeks, then live", the sentence behind a "?" in `details` — "Cicada reads the last two weeks and new messages, for as long as you choose", for Telegram also that the other person agreed; the service is the logo's to say, so `chatSource` rides the item and no service word is in the title; served at read from the page's name and source, so a question raised before this wording is shown the same way; the long sentence stays nowhere). **For how long (owner 2026-11-30; like live-location sharing):** the options are the lengths `today` "Today", `week` "1 week", `month` "1 month", `always` "Always", `until` "Until a date", then `not_now` and `never`; the Yes button's title is the question's `yes_label` ("Follow", Telegram's "Follow, they agreed" so its consent stays explicit). `POST /inbox/{id}/resolve` takes those keys as `optionKey`; for `today` and `until` the app sends `answer` = an ISO-8601 end with the person's offset (the app knows their local end of day); `until` without a future end with an offset is a 400, `today` without one is now + 24 h, `week` is +7 days and `month` +30, computed by the backend, `always` has no end; the old `yes` (questions already in a bank) counts as `week`. The request keeps `duration` and `until` (null for always), carried onto the tick's `follow` record and served by `GET /sources/chat-follow`; "allow all" approvals get `week` and say so; a request from before the choice counts as a week from when it was allowed. `POST /sources/chat-follow/{key}/extend {duration, until?}` gives a following, approved or waiting request a new end by the same keys and rules (409 for any other state). The 14-day read-back is about the past and stays; the duration is the future. Not now is asked again after 7 days, Never never; Telegram has no "allow all". Answered only by the person in the app (`APP_ONLY_INBOX_KINDS`, `inbox_tend.NEVER`, `inbox_catchup.NEVER`; a relayed answer is 403), ordered with the sensitive review. Any later mention of a followed person, with or without a source word, moves its `last_mentioned` (no longer a stop rule). On approval the app, which holds the chat lists, matches the page's names (`names` on `GET /sources/chat-follow`) against its own list and posts the one chat (`POST /sources/chat-follow/{key}/chat`, or `…/unmatched` for none or several, for the person to pick). The backend ticks it with `follow: {key, page, since, reads_from, ticked_before, duration, until}` and reads back 14 days: `reads_from` on a WhatsApp or Telegram tick (never narrowing a chat the person had opened to its history), and the Messages ingest drops what is older than `follow.reads_from`. A Telegram follow must be one-to-one and carries the consent record the Telegram tick keeps. The hourly `chat_follow.scheduled_tend` ends a follow once its `until` has passed (`stopped_why: "ended"`; the time promised is the time kept: the old stop after a quiet week is gone), or once the person unticked the chat on its own page (`unticked`); `…/stop` is the person's Stop (`person`). A stop unticks only a chat the follow ticked, and what was read stays (owner 2026-11-30). The state is `sources/chat-follow.json` in the bank: page ids, source keys, chat hashes, times and enum words. Each write is committed as the person's, the detector's and the time's end as Cicada's.
 - **Capture never writes into a demo bank** (G117's synthetic bank; G141 capture-side track). A bank
   is the demo when `<bank>/_bank.yaml` says `kind: demo` — written first by `demo_bank.populate` and
   committed as `cicada` — or, for a demo made before that file, when its `.git/config` carries the
@@ -955,6 +1277,12 @@ import needs no Mac app).
 - **Identity and dedup.** One saved thing is one `url_index` row keyed by its normalized URL — the identity bookmarks,
   connectors, uploads and single saves already share — so an export never forks a link saved another way, and the
   shared stager (`episode_staging`) is not used: its `source_id` would be a second identity for the same link.
+  The normalization (`media_ingestor.normalize_url`) is also one spelling of the link: an escape's hex in capitals, a
+  needless escape read back, raw non-ASCII escaped, an international host in punycode (the query was already decoded).
+  "Already saved" and "still on the list" both compare it, so a list showing a stored link in another spelling neither
+  saves it again nor reads it as gone, and a save is on a list when the pass showed its record or its link
+  (`unsaved_lists.look`). A row or a bookmark seen-set written before 2026-12-08 keeps its old hash and is found anyway:
+  the index adds the identity as an `alias_of` row on load, and the bookmark sync reads the old hash as the new one.
   `RawItem.aliases` names other URLs of the same thing, indexed as `alias_of` rows (the papers shape every reader
   skips): the Reddit connector records a link post's permalink, so the export (permalinks only) and the connector
   (outbound links) dedupe in either order; a duplicate found under a new URL adds that URL as an alias. Within one
@@ -1003,6 +1331,15 @@ API gives no one Watch later or watch history, so there are three doors, and the
   committed with the day, never in the episode's frontmatter, which every cold start caches (a decade of plays there
   cost a cold scan 9.5 s and +300 MB; 0.34 s against 0.29 s without, after). Plays are always read (the
   person asked Spotify for exactly this; no door ever saves a play) and never count against the saves' import cap.
+  **Spotify's Mac app, as it plays (2026-12-10, owner's ask of 2026-12-09).** The app listens to Spotify's own
+  `com.spotify.client.PlaybackStateChanged` notification behind its own switch (`SpotifyListeningWatcher`, off until
+  turned on; no permission, no network, no API) and `SpotifyPlayTracker` turns it into finished plays: from a track's
+  start to the next track, a stop or a repeat, pauses left out, never longer than the track, an ad never and a play
+  under 5 s not kept. Each is posted to `POST /sources/spotify/listening/sync` (≤ 500 a call;
+  `listening_history.sync_mac`), which checks each row on its own (a time with an offset, within 30 days back and 10
+  minutes ahead; a kind it keeps; a URI only for a track or an episode; at most 6 h) and records it through the same
+  `record`, so a play the download brings later meets it by the same key. A play the backend did not take waits on the
+  Mac, bound to the memory on screen when it ended (G183(d)), and is sent again.
   The library becomes saved items (origin `spotify-saved`, a saved list's index-only save, folders *Liked Songs*,
   *Saved albums*, *Saved podcasts*, *Saved episodes*) at `open.spotify.com/<type>/<id>` with `defer_enrich`: no
   Spotify page or API is ever asked. Every door that brings saved files (`/sources/upload`, `cicada import`) takes
@@ -1056,7 +1393,10 @@ API gives no one Watch later or watch history, so there are three doors, and the
   reads on turning on, launch, a bank switch, Sync now and every 10 minutes when the file's size or time moved (a stat).
 - **Door 3, the person's own agent (`mcp.md`, "YouTube lists").** It reads Watch later and the history page in the
   person's signed-in browser and records through `cicada_record_youtube_list`: Watch later rows as saves (a video
-  already saved is a duplicate), history rows as days (the page's day).
+  already saved is a duplicate), history rows as days (the page's day). Since G245 (ruling 78b) it may also read, once the
+  person turns each on, the playlists index and each playlist's page (a playlist's name is the save's folder; at most 12 a
+  read, least recently read first) and the Liked videos list (`list=LL`, folder `Liked videos`): saves under the same
+  `youtube-playlist` origin, index-only, one page on every list a video is on.
 - **Door 4, activity traces (G218, below).** A YouTube page an allowed Chromium browser showed in front for at least 20 s
   is a watch with `via: traces` and `dwell_s` (the day's seconds in front for that video, counted from the traces
   store; the larger figure wins, so any arrival order gives the same day; the body says "N min on screen"). It covers
@@ -1123,7 +1463,139 @@ this Mac, with times — off by default, on only after the consent sheet (Source
   a model, which the rail forbids; "what was that video at 15:20" is answered through the watched day Ask and recall
   already read. Remote doors and other devices never see traces.
 
-**The lean pass (ruling 62, owner 2026-11-04; G236).** Owner: "For chrome bookmarks, and the rest of things I told you we
+**A picture saved from the phone (owner 2026-12-01: "send the screenshot to cicada with a reason and that can get
+consolidated and searched too").** The iPhone's share sheet takes one or more screenshots or photos with the same reasons
+and words a link gets, and posts each to `POST /capture/file` (`why`, the text the phone read from it with Apple's own
+recogniser, and a small JPEG `preview`). A picture is a **save** (`saved_images`, `origin: saved-image`, queued for
+tonight like a single save): the reason sits in `## Why it was saved` (`saved_why`, `via: phone`), a caption an older
+phone sends in `## User note`, and the picture's words in `## Text in the picture`, which `saved_reading` tells Stage 1
+are the picture's: a chat's other people, a post's author, a page, never the person, whatever "I" they say. Their
+claims are `external:picture`; phone numbers in them are scrubbed like a chat's. The bytes and the preview stay outside
+every bank (`capture_files`' store, never converted); `GET /capture/pictures/{episode}` serves them to the app (never to
+a capture-only token); `image_index` embeds the preview as a `saved` picture, and the episode's words are in the text
+indexes. No page is made for a picture; the app draws its save as a post card (`post_card`, `platform: picture`).
+
+**Every save is read (ruling 80, owner 2026-11-24, G246: "if i save it already has a reason").** Ruling 62's lean pass below
+is what is left of it: the **pile**. `history_index` is the one place; `SAVES_READ = False` restores ruling 62 whole (capture
+writes every save index-only, `take_turns` releases nothing, `retire` retires a queued save again).
+- **Where capture puts a save** (`history_index.entry_stamp`, `media_ingestor.write_media_episode`; file I/O only). *Waiting*
+  (`processed: false`): a save he makes singly — a click, a paste, a notch or site save, a small connector poll or list read —
+  and any save carrying his own note or reason, even inside a bulk. *The pile* (`processed: true, processed_by: index`, the old
+  pair): a bulk (more than `BULK_ITEMS = 10` new links through one door: `ingest_batch`, an archive through `ingest_chunked`
+  however its slices fall, a connector poll, an agent's list pass, the stars of a first GitHub sync, a browser's first set of
+  tab groups), and a save received more than `LATE_DAYS = 30` after the day it was saved, whatever its door. *Nothing to read*
+  (`processed_by: no-words`): a title, a link and a site on a link no page is read from (`link_enrichment._excluded_media`:
+  a walled site, a video, a paper), alone or in a bulk. A *record* (his own repository, a joined community, an open tab) is
+  index-only as before, never released, never woken (`history_index.is_record`). A feed item is as the code read it. The bulk
+  decision rides a context variable (`media_ingestor.bulk_door`, `is_bulk`), so no door's signature moved.
+- **`kind` names a save only while it is index-only** (`pile` or a record). `save_state` says where a save stands (`waiting`,
+  `pile`, `no-words`, `read`, `record`) and `not_read` is the one place "not read yet" comes from. Every save already kept in a
+  bank is stored `processed: true, processed_by: index`, so it is in the pile with nothing migrated.
+- **The day's number** (`take_turns`, run by `_index_without_model_safely` at the start of every run that reads, never a tidy-up
+  run): `SAVES_PER_DAY = 100` less what was released today (`turn_released_on`), newest saved day first, ties by id, flipped to
+  `processed: false` in the same `cicada` commit as the rest of the index step (manifest line `queued`; a failed commit puts them
+  back). A pile save with nothing to read is stamped `no-words` instead and costs no turn. A save released today and put back is
+  not released again today. The scheduled catch-up counts a pile with turns left as something to read (`turns_due`). A feed item
+  is never a save (`save_shaped` asks `episode_time.is_feed_item` first): one kept index-only before ruling 80, which carries a
+  link and a media page like a bookmark, is never released or counted as not read (2026-11-26).
+  `return_to_pile` is the revert (and what a night that ended at its line does); `released_unread(day)` lists a day's.
+- **The order** (`saved_order`, one call at the freeze): every non-save first, oldest first; then saves he talked about
+  (`read_asked`) or wrote words on, newest first; then the other saves grouped by origin, the origin with the newest save first.
+  A conversation read in this run that names a save still waiting moves it up after the batch (`_promote_talked_saves`). With
+  the option below on, the old bulk material among the other saves comes after all of them, in the same grouping.
+- **Old bulk material is read on the engine's lightest model (ruling 80, owner 2026-11-24: his own answer to the cost, "ok go
+  ahead with your recommendations"; `light_reads`, `sleep_run_prefs.light_old_saves`).** A save released from the pile
+  (`turn_released_on` is set) that is old bulk material is read on the lightest model of the engine he chose; everything else is
+  read on the model he chose, exactly as before: conversations, a save made singly (never in the pile), a save he talked about or
+  gave a reason, and a pile save from a saved list he turned on and his agent read in his browser or a connector he connected.
+  - **The table** (`light_reads.why`, the one place). *Old bulk:* `browser` — a browser's bookmark taken in by a sync or an import:
+    origin `<browser>-bookmark` for each of `bookmark_sync.CHANNEL_BY_ORIGIN` (Chrome, Brave, Vivaldi, Comet, Dia, Safari), or
+    `source: bookmark` with no origin (a bookmarks file imported before the door was stamped); `file` — a save that arrived out of a
+    file he gave, any platform's export or archive (`arrived_by: file`, stamped by `media_ingestor.parse_upload` on every item of
+    the file; a feed is no save and is not stamped). *His model:* every list origin read by his agent in his browser (X
+    bookmarks, likes and reposts, Instagram, LinkedIn, Reddit, Pinterest, TikTok, YouTube lists, Substack, Spotify), a connector's
+    saves (the X, Reddit and GitHub polls, Pinterest), a tab group and a single save. **The same origin is on both sides**, told
+    apart by the door only: an Instagram save out of an export file is old bulk, the same Instagram save his agent read is not.
+    A save kept before the stamp existed carries none, so a list save already in a bank reads on his model: when in doubt, his.
+  - **The lightest model** (`light_reads.lighter`): the same engine, sign-in, key and billing, never another. The Claude plan:
+    `haiku`, its small model (a choice already of that line is left alone). A Claude key: the newest active Haiku of the key's own
+    list that has a price row (`anthropic_models.active`, `price_supplement`), if it costs less than his on a read of the measured
+    size. An OpenAI key: `gpt-5.4-nano`; a Gemini key: `gemini-flash-lite-latest` (`LIGHTEST_KEY`, each priced and structured-output
+    capable, held by a test), only for that provider's own model ids. **No lighter model is known** for the ChatGPT plan, the
+    Cursor, OpenCode and Grok plans, a local model, a router (OpenRouter), the open-model hosts, Groq, Mistral and xAI, so those
+    read on the chosen model and nothing fails; a model with no known price gets none, and a chosen model with no price still stops
+    a metered run (`sleep_spend`), as before. The lighter model must also be priced when the run starts (`guard_for(also=...)`).
+  - **A batch is read by one model.** `sleep_drain.next_batch_retrying` ends a batch where the model changes (a retry too), so the
+    lighter saves form their own batches, after every other save, on an engine copy (`BatchPlan.lighter`) that carries the lighter
+    model in its main fields (and a later-stage override follows it). The person's own main model is kept on that copy
+    (`Settings.kept_main_models`) for the one call that must not get cheaper: the same-name second look
+    (`same_name_tend.main_tier`), accuracy over price on a person. The spending line adds each call at its own model's price (the
+    ledger's figure); the first lighter batch is sized by what the dearer model cost each, so it never holds more than the allowance
+    buys. The reserve, and "a line reached with only background saves left ends the run" (`ds.background_ids`), are unchanged: a
+    lighter save is a background save. A save he talks about during the run leaves the lighter class (`_promote_talked_saves`).
+  - **The option** (`light_old_saves`, on unless he turned it off): `GET/PUT /sleep/run-options` (`lightOldSaves`) and
+    `cicada sleep options --light-old-saves on|off`, snapshotted when a run starts; no app control. Off: everything is read on his
+    model and the order is as it was.
+  - **The record.** A lighter batch's `sleep_run` ledger row carries `refs.lighter`, and the run detail (`GET /sleep/runs/{id}`,
+    `SHAPE = lighter-1`) says per batch the model that wrote it and whether it was lighter beside how many it filed, on top of
+    the per-model calls and stages it already had, so a night that read 80 old bookmarks on the lighter model and 20 posts on his
+    is legible. The commit's `Cicada-Author` names the models the engine reported (a plan engine records each reply's), else
+    those of the batch's own settings, so a lighter batch names the model that wrote it.
+- **A night never blocks the next.** Decay and the page reads run in the batch that leaves only background saves behind it
+  (not the last batch). A spending line, a reserve, a plan window or a key limit reached while only background saves are left is
+  a **finished** run: no paused record (so `schedule_may_replace` is moot), no page read, the unread released saves returned to
+  the pile (`_return_unread_saves_safely`, the tail's first step), the day's number stays spent. With a conversation or a
+  talked-about save left it pauses as ever. An `engine` stop stays a pause.
+- **Nothing to read, and what a public title-only save costs.** Stage 1 sends no model a saved link whose body holds no section
+  (`saved_reading.nothing_to_read`): it is filed with no entities and **no call** (a folder's reason or a tab group still read).
+  A title-only save of a *walled or excluded* link is stamped `no-words` at capture: no model ever reads it until he talks about it
+  or his agent opens it. A title-only save of a *public* link takes its turn like any save: Stage 1 costs 0 calls and the page
+  behind the link is read by the existing page read (Stage 5.57, the backfill; behind the connector fetch gate and its caps), so
+  what is "read" for it is that page. A save with words costs about two calls (`docs/plans/2026-11-24-saves-are-read.md` 3.6).
+- **Talking about a save** (`saved_mentions`): of one still waiting, it stamps `read_asked` (first among saves, no flip) and
+  leaves the ask for his own agent (`mention_asks`, ruling 78 (e)); of one in the pile, it wakes it as before; of one already read,
+  or with nothing to read, it leaves only the ask. The ask no longer depends on the save being unread. **The mark (G246 Track M,
+  ruling 81):** the same located words also stamp `named: {why, at}` on the save whatever state it is in (`history_index.mark_named`;
+  frontmatter only under the episode lock, so `processed`, the queue and the order are untouched and no model is called; the first
+  mark stays, and the five-a-conversation cap that bounds wakes and asks never bounds it; a record another service keeps, a removed source and an episode that is no save are never marked). A re-stage pops
+  `read_asked` once the read is done but never `named`, which is what lets a post he talked about after Sleep read it keep its page
+  (`saved_posts`, `features.md`). It is written inside the batch that read the conversation and commits with it; only his own turns
+  count, so an agent's words, a relayed app's and a note an agent saved never mark one, and no route, tool or read path calls it.
+- **Scripts** (counts and enums only): `api/scripts/history_index_dry_run.py` gains a `saves` block (saves by state, what would
+  leave the pile tonight by origin at the day's number, what holds nothing to read, nights for the pile);
+  `api/scripts/saves_night_report.py --bank --day` prints one row per save in a night (ids, origin, state, how it reached the queue,
+  whether he talked about it, the pages its claims landed on, claims by observer kind, questions open).
+- **Measured** (`benchmarks/consolidation/saves_battery.py run --leg single`, the real path, 288 synthetic saves and 8 conversations,
+  Claude plan at haiku, one run, 395 s): 168 calls, 1.13M input tokens (gross of cache), 115k output tokens for the 91 episodes a model
+  read, about 1.85 calls, 12.4k input and 1.3k output tokens each. The 103 title-only saves of a public link (3 singles and the 100
+  the day's number released from the bulk list of 200) cost 0 Stage 1 calls (the connector fetch gate was off, so no page was
+  read); the 100 left in the pile wait. Retrieval 12/12 by words and 11/12 by the hook's note, before and after Sleep. Gates still
+  failing, and why, are in the PR that built this (the old-shape connector rows, a quill-page cap that counts `external` claims only).
+- **Short saves of one origin read together (Track 3, `grouped_save_read`, built and OFF: `ON = False`, flipped by the coordinator
+  after the saves battery's grouped leg is read against the single one; numbers below).** Stage 1 is one call per item, and a 60 to 250
+  token post rides a fixed prompt of about 8k tokens. With the constant on, `extract` plans groups before its fan-out (`plan`): saves
+  with none of his words, not talked about (`read_asked` now rides the episode dict), no tab group, feed item, book or conversation,
+  none over 1,500 characters, none whose text holds the question's own marker, of one origin, up to 25 a group (a group of one reads
+  alone). Each save is still prepared and finished alone (its date note, its source note, the sensitive-text hold and `on_sensitive`
+  before the send, every per-item callback); only the model call is shared: one call at Stage 1's own stage label (`extraction`, so the
+  spending line, the ledger and the model tier are the same and no stage enum was added) with the Stage 1 prompt plus `GROUP_PROMPT`,
+  each save between `<<<SAVE n>>>` markers carrying its own date note and source note, no answer shape forced on a plan engine. The
+  answer is used only when it lines up exactly (`json_parse.numbered_rows` over `results`, one numbered block per save, each block's
+  lists lists); anything else, a refusal, or a timeout twice, reads each save alone with the same facts (a bad answer costs a call,
+  never a fact); a rate limit, a sign-out, the network or the line are the engine's and reach each save as they would a single read
+  (a spending line skips them, never fails them). A quote a block lifts from a neighbour is located only in its own save's text (so it
+  is `reasoning`, and the claim is still written; the log counts them). A batch of background saves alone may hold 50 (bytes bound
+  150,000) and skips Stage 4's skills call (`saves_only_batch`; a skill needs two conversations).
+  *Measured once each* (`saves_battery run --leg single` and `--leg grouped`, the real path, 288 synthetic saves and 8 conversations,
+  Claude plan at haiku, 80 saves sent to a model): Stage 1 calls 88 against 22 (1.10 against 0.28 a save), Stage 1 input tokens 940k
+  against 263k (11.8k against 3.3k a save), output tokens 67k against 63k; every stage 163 calls against 57 (2.04 against 0.71 a
+  save), 13.8k against 4.2k input and 1.4k against 1.0k output tokens a save; evidence not located 5 of 42 spans against 1 of 23; all
+  12 gates the same (nothing on his page, no page from saves alone, every fact `external:`, 12 claims on the 50-post page, the 2021
+  fact dated); the grouped leg kept fewer facts (42 claims from saves against 23, almost all of it on the 50 near-identical posts,
+  where the page's cap is 12 either way), which is part of why its later stages are cheaper: repeat both legs before turning it on.
+- **Not in this change:** the words the app and agents show about saves (Track R).
+
+**The lean pass (ruling 62, owner 2026-11-04; G236) — since ruling 80 the pile above, which only a bulk, a late arrival and a save already kept enter.** Owner: "For chrome bookmarks, and the rest of things I told you we
 can do a leaner initial pass for consolidation on those things who have no reason/user intent attached, but enough info so
 that it can come up in a relevant conversation and an agent can look further into it." What a full read of a bare bookmark
 buys, measured (25 synthetic bookmarks, Claude plan at haiku, connector gate off): 56 to 57 calls and 269k to 272k input
@@ -1133,24 +1605,48 @@ the folder, and `covers` claims from the title's own words. Recall found the sam
 - **What is lean: `history_index.kind` `saved`.** A bare save, by its own record, never by what its body says: the saving
   door's page link (`media_entity_id` and `url`: a browser bookmark, a single saved link, a feed item, a connector poll, an
   open Safari tab, any import through the media writer), an older `*-bookmark` episode, or a tab group (`source: tab-group`).
-  A list save stays `list` (ruling 30). **Not lean:** a save with a reason or note (`has_note`, `saved_why`,
+  A list save stays `list` (ruling 30; ruling 78 (e) wakes one the person names, below). **Not lean:** a save with a reason or note (`has_note`, `saved_why`,
   `saved_why_earlier`, a `## Saved because`, `## User note`, `## Why it was saved` or an agent's `## Note` section, the last
   because it says why the link matters though it is never the person's words); a book's record (`book`); an agent's report
   that carries the page's link (`video-watch`, `page-read`) and Cicada's own checks; a conversation; a save anyone already
   read. **A save read before the ruling stays exactly as it was:** `processed: true` under any writer but `index` is never
   `saved`, so its claims, pages and every reader's view of it are untouched.
+- **A connector's post is no note of the person's (G245, owner 2026-11-24).** The X and Pinterest connectors used to pass a
+  post's text as `RawItem.note`, so it landed under `## User note` with `has_note` and a Sleep read took it as the person's
+  own words (the one place a stranger's words could reach the owner's page). It now rides `RawItem.preview` — the page's
+  description, kept beside the linked page's own when there is one — so such a save is a bare save like every other
+  (index-only, `kind` `saved`), and the X request asks for `created_at`, the post's `posted` day. How a save is read when it
+  is read (author's observer, post day, owner guard, 8 entities, no question) is in `storage.md`, "A save a model reads is
+  read as its author's".
 - **What it costs: nothing.** Capture writes it read (`processed_by: index`, `media_ingestor.write_media_episode`; a tab group's
   stager draft); an edit to a group spends nothing. No model call, no claim, no page minted (the media page is the save's
   own, written at capture, link views and all), no question: Stage 5.57, the tail's link backfill and recon pass over its page
   (`link_enrichment.lean_page`: every episode the page rests on is `saved` or `list`), including the no-model reuse path,
   which writes a `describes` claim. This narrows G102's "what makes a saved link part of the graph" to saves someone said
   something about. No engine is needed, so it works with no plan: `_index_without_model_safely` runs before an engine is resolved.
+- **The page behind a save Sleep reads (ruling 80, G245; the coordinator's reading of "if i save it already has a reason",
+  pending the owner's confirmation).** `link_enrichment.lean_page` stays keyed on the read state — a page whose every
+  episode is still stored as `saved` or `list` gets no page read, exactly as above — so the moment a save is read by Sleep
+  (or owes its read) the public page behind its link is read by the existing path and no other: Stage 5.57's in-cycle pass
+  and the tail's backfill, behind `CICADA_ALLOW_CONNECTOR_FETCH`, the caps (`link_enrich_max_per_cycle`,
+  `link_enrich_backfill_per_cycle`, 20 each), `_excluded_media` (never a walled site, a video, arXiv, LinkedIn or Instagram)
+  and `default_fetch`'s rail. **Newest saves first:** the backfill sorts newest save first (it was oldest-imported first,
+  R2), and a page only saves made, which has no last mention, is ordered by its save's day in the in-cycle pass.
+  **One line turns it off:** `link_enrichment.READ_SAVED_PAGES = False` makes a page every save of which has no words of the
+  person's and no `read_asked` lean whatever its read state (never fetched, described or related) and puts the backfill back
+  to oldest-imported first. **What a site answered decides whether it is asked again (2026-12-11,
+  `link_enrichment.SiteRecord`, read from the pages' own `fetch_status`; both passes):** a page its site refused
+  (`blocked`) is never asked for again (it used to come back after 30 days), and neither is the rest of a site that refused
+  more pages than it let Cicada read; a site whose pages come without words (it draws them in the browser) gets three tries,
+  then waits `link_enrich_fetch_retry_days`; "too many requests" ends that site for the run. A page left out takes no slot
+  of the cap, so a night goes to the sites that answer. The person's own agent may still read a refused page
+  (`reading_walls`). The log line and `enrich-links` say how many were `held` and what the failed ones answered.
 - **What is kept: enough to come up, `saved_lookup`.** Title, link, site, date and the page's own description when one is
   already held (no fetch), found by the indexes every episode and page already has: the FTS `med` table, a tab group's
   passages (`meta.saved_no_page`), the entity vectors. Rarity decides, as in the hook's topic leg: a word held by more than 3%
   of saved items (floor 5) finds nothing, a hit must carry 40% of the message's rare weight, and an unasked note needs two rare
   words, 60% of that weight and half of the title's own subject words. Three doors: **recall** (a media page a leg ranks shows `Link:`, its
-  saved day and "nobody has read it"; the rest under *Saved links on this*, at most 3, one rare word enough; a save is no
+  saved day and, while Sleep has not read it, "(not read yet)" or "(nothing to read yet)" (ruling 80, `saved_words`); the rest under *Saved links on this*, at most 3, one rare word enough; a save is no
   *conversation excerpt*), **Ask** (`SAVED LINKS`, at most 4, words then meaning; a line only the vectors found never earns a
   model call by itself; a tab group, which holds no page, only for a caller with the `sources` scope, as recall (G135), and
   `saved_lookup.find` leaves it out unless the caller says it may see one), **the hook's note** (at most 2 lines under the note's own 400-token cap and a 40 ms reserve, reason
@@ -1170,16 +1666,53 @@ the folder, and `covers` claims from the title's own words. Recall found the sam
   or they give a reason, the existing `saved_why`, note and Telegram doors (`mark_person_words`). **A retrieval hit is none of
   these:** nothing on a read path writes. An agent's `cicada_record_read` is its own read, with its own episode and claim, so
   Sleep does not read the same thing again. A save's text stays `page` (`authorship.of`), never the person's words.
+- **Depth on mention (ruling 78 (e), owner 2026-11-24; G245; `saved_mentions`, `mention_asks`).** Owner: saves stay light,
+  "but those that i actually go ahead and talk about are way more important", with "a clear logic … to not bloat cicada
+  memory … but making it aware and powerful to go deeper". **Amends ruling 30 point 1 and ruling 62 point 3 for a mentioned
+  list save.** (1) *The wake reaches a save from a platform's list* (`history_index.kind` `list`): only the person's own
+  located words (`said-the-link`, `said-the-title`; never `page-mentioned`, which `history_index.wake` refuses for a list
+  save, never a retrieval hit) stamp `read_asked`, which takes it out of `list` too (`kind` reads `read_asked` before the
+  origin) and queues it for one normal Sleep read, at most 5 a conversation as before. It newly reaches 11 origins
+  (`youtube-playlist`, `instagram-saved`, `tiktok-saved`, `x-likes`, `x-bookmarks`, `linkedin-saved`, `spotify-saved`,
+  `github-starred`, `pinterest-saved`, `substack-saved`, `reddit-saved`; Reddit's Saved posts, Saved comments and Upvoted
+  folders), and leaves out two records that are no save (`github-owned`, Reddit's Joined communities,
+  `history_index.mentionable`). A list save nobody named is still indexed and read by no model (`test_more_lists_g245`
+  holds the gate unchanged). A reason the person gave already made a list save theirs to read (`PERSON_KEYS`), unchanged.
+  (2) *The same mention leaves an ask for the person's own agent* — a row in a queue, nothing more (`mention_asks.offer`,
+  after the batch, in the same step): a provider video (`video_state.saved_videos`) goes on the video queue as a
+  transcript job, a post on a walled site on the reading queue; each marked `origin: mention` with the settings key of the
+  list it came from. **Which saves are on a list is `mention_asks.list_key`'s answer, not the index's `kind`**
+  (`saved_mentions._saves`): an X bookmark filed in no folder and a Reddit connector save (`r/<sub>`) read as bare saves to
+  `history_index.kind`, yet are on a list, and are owed the same ask; a browser bookmark or a saved link is on none. Honoured (listed, leased, counted, recordable, `reading_queue.authorizes`) only while agent reading
+  and that list are on (`mention_asks.gate`); turning either off hides it at once and the settings route's `sweep` removes
+  it — a leased row too, as the person's own Remove takes one (`video_queue.drop_mentions`) — and the route sweeps again
+  before any switch is turned ON, under the settings of the moment, so a hidden ask is never honoured again by a switch
+  coming on; no count (`reading_asks.counts`, `/reading/asks`, the queues' own) includes a hidden one; the person removes it where their own asks are listed. **At
+  most 5 a day a bank across both queues and 50 waiting**, kept in `$CICADA_HOME/mention_asks/<bank>.json` (a day, a
+  count and the hashes of links already offered, so a removal holds against every later mention; no url, never in a bank).
+  A waiting mention ask **never expires** (an expiry would turn `asked` back into `kept` unannounced; the two bounds keep
+  it small); once an agent answers, the row ages out like any outcome. Not asked: a link already read or watched by an
+  agent, a link with a row already, a public page that is not a provider video, a save whose list is off, a demo bank.
+  Cicada starts no agent and downloads nothing; the agent that answers records what those doors record today (a summary
+  and short quotes; frames stay its own work).
 - **Existing items.** The first run after this lands retires what waits, in the existing `Indexed without a model <date>` `cicada`
   commits of at most 500 files, before ids freeze, with no engine and nothing else touched; the tail embeds what it indexed.
   Between the upgrade and that run they are already out of every waiting count (`waits_for_model`, `/sleep/queue`,
   `/sleep/episodes?processed=false`). Measure with `history_index_dry_run --bank <path>`: `index_only_by_kind.saved` is that
   number, counts only.
-- **What the pages say.** Sources (`source.kept`, `overview-v17`) and the Sleep page's Waiting (`/sleep/queue`'s `kept`): one
-  line, "371 saved, kept for lookup. One is read when you talk about it." `Copy.keptForLookup`.
+- **What the pages say (ruling 80, Track R; the words live in `saved_words` and the app's `Copy`, never twice).** Sources
+  (`source.kept` and `keptPerNight`) and the Sleep page's Waiting (`/sleep/queue`'s `kept` and `keptPerNight`): one line, "371
+  saves not read yet. Sleep reads about 100 a night, newest first. Talk about one and it is read first." (`Copy.savesNotReadYet`;
+  the number is `SAVES_PER_DAY`, sent by the backend). A saved-list row says `read`, `not read yet`, `nothing to read yet`,
+  `waiting for your AI app` (his words named it and an ask is open) or `watched`; a stream says `read by Sleep`; watch history,
+  follows, connections, owned repositories and tabs open on another device say "kept, never read: you did not save it". Recall,
+  Ask and the hook's note mark an unread save "not read yet" and say when Sleep reads it; a record tool's reply says Sleep reads
+  the posts it saved; none of Cicada's own words ("lookup", "indexed", "index-only", "lean", "its turn") reach a person or an
+  agent (`test_words_on_screen.py`, `SaveWordsTests`).
 - **Reads everything, still (rulings 13, 16 as amended by 62).** A lean read is a read: everything waiting when a run starts is
   consolidated by the end of it, the lean part with no model.
 - **Measured.** All on scratch banks, Claude plan at haiku, the connector gate off, input tokens gross of cache. **25 bookmarks:** before 56 and 57 calls, 269k and 272k input tokens, about 2.5 minutes; after 0 calls, 0 tokens, 2 seconds. **The owner's 22-item shape** (7 coding sessions of which 2 long, 5 short chats, 6 bookmarks, 4 tab groups), fresh bank: before 62 calls, 421k tokens, 1 batch, its first commit after 54 calls; after 59 calls, 383k tokens, 4 batches, its first commit after 11 calls, its largest batch 19. The same again on a bank that already has those pages: before 92 calls, 522k tokens, 1 batch, first commit after 66 calls; after 75 calls, 461k tokens, 3 batches, largest 34. Conversations are most of a mixed run, so the lean pass saves little there, and more batches mean more merges (5 to 16 on the fresh bank) and a `skills` call each: the bound buys what a stop can cost, not fewer calls. **Retrieval** (15 messages about 25 bookmarks, 12 sharing words with the title and 3 only meaning; 4 unrelated; real doors, with vectors): recall 12/12 and 3/3 both when Sleep had read them and with the lean pass; the hook's note 3/12 before, 12/12 after, 0/3 by meaning both; Ask 3/4 before, 4/4 after; unrelated messages: the note 0/4 both, Ask 0/1 both, recall 4/4 both (its top-one rule shows the nearest page in a bank that holds nothing else). Words only, read by Sleep: recall 11/12 and 1/3. Nothing woke a save in all of it. **At scale:** 3,000 titles drawn from the same 70 technical words, a worst case: the leg's p95 is 3.9 ms, and 6 of 15 unrelated coding messages drew a line. Real titles have far more words; count `reason: saved` in the ledger on a real bank. **The read back:** a conversation naming one link and one whole title woke those two and not the link only the agent said; the next Sleep read them in 9 calls, and they are read for good. **Lost, disclosed:** the `covers` claims and the page's edges to concepts that a read made from the title's words, so a lean page draws unconnected until it is read. `test_lean_pass.py` pins each case.
+- **What reading a save costs, measured (G245, 2026-11-24).** `benchmarks/consolidation/saves_battery.py` (fixture `saves_fixture.py`, invented saves, scratch bank, the verify skill's isolation; its README paragraph has the method and what it does not prove) woke 87 saves of one bank and read each alone, once, with today's reading, on the Claude plan at haiku, twice: on top of the baseline a save costs **2.0 to 2.2 calls, 13.1k to 13.6k input tokens gross (10.7k to 11.2k from the prompt cache) and 1.8k output tokens** (Stage 1 one call, 10.5k in, about 1.0k out; merge, fact fold and disambiguation most of the rest), about 5.7 to 5.8 s of a run's wall time (573 s and 582 s against the 113 s baseline, over 81 extra saves), the ledger's model seconds adding up to about two calls at once. Today's reading also puts a stranger's words on the owner's page (10 to 11 claims, "saved X" acts apart), makes a quiet page for each post author (8), and writes 31 to 36 claims on the one page 50 posts name, none `external:`; those are the content tracks' gates, not a verdict on reading saves. Output tokens had never been measured before this.
 
 **Indexed, not consolidated (owner ruling 2026-10-18; G71, G94).** The owner's Takeout with history brought 45,879
 watches as 2,532 day episodes and 3,156 playlist saves, and every one was queued for a full Stage-1 read — hours of
@@ -1189,9 +1722,12 @@ So watch history and list saves are a record to look up, never a conversation to
 - **What is index-only — one predicate, `history_index.kind`.** A watched day (`source: watch-history`), a month's
   summary (`source: watch-history-month`), and a save from a platform's saved list: origin `youtube-playlist` (a
   Takeout playlist, Watch later included, or the agent's read of Watch later), `instagram-saved`, `tiktok-saved`,
-  `x-likes`, `linkedin-saved`, and `reddit-saved` / `x-bookmarks` only under the folder the export reader names
-  (`Saved posts`/`Saved comments`, `Bookmarks`) — the Reddit and X connectors share those origins under other
-  folders. A save carrying the person's own note is read (no list door carries a note; one that did is stamped
+  `x-likes`, `x-reposts` (the browser read of the person's own reposts, `mcp.md`), `linkedin-saved`, and `reddit-saved` / `x-bookmarks` only under the folder the export reader names
+  (`Saved posts`/`Saved comments`/`Upvoted`, `Bookmarks`) — the Reddit and X connectors share those origins under other
+  folders. G245's browser lists write under the same labels (`x-likes`/`Likes`, `instagram-saved`/`Liked posts`,
+  `reddit-saved`/`Upvoted`, `youtube-playlist`/`Liked videos` or the playlist's name), so an export's row and the browser's
+  are one row, and a gate test walks every list through this predicate; a post on two lists is one page whose
+  `collections:` names both (`mcp.md`, "More lists, folders, catching up and a post's own day"). A save carrying the person's own note is read (no list door carries a note; one that did is stamped
   `has_note` and queued). Every other bare save is lean, the same way (*The lean pass*, ruling 62, below). **The
   person's words always win:** a list save whose frontmatter carries `saved_why`, `saved_why_earlier` or `has_note`
   is never index-only, so when they later say why they saved it (`saved_why.attach`/`edit` — e.g. a bookmark of a
@@ -1315,11 +1851,26 @@ curated summaries, often a cleaner record than the raw turns. The transcripts be
   note with neither counts as none — so a session and its notes, two notes of one session, or a note and its index
   never make two. `heard_in` keeps the raw episode ids: they are the page's source credits.
 - **The note's `type` (2026-10-29).** Claude Code types each note `user`, `feedback`, `project` or `reference`;
-  `feedback` (guidance on how to work) and `user` (who the person is) notes are candidates for the handshake's *How to
-  work with me* — at most two rows, `feedback` first, newest first, never a tombstoned note — each shown as the
-  agent's ("… (an agent's note, `ep_…`)"), never the person's words; the row is the note's episode id and its own
-  description (`state_dictionary._agent_note_rows`, `storage.md`). `project` and `reference` notes are read by Sleep as
-  before and never ride the handshake.
+  a `feedback` note (guidance on how to work) or an untyped one may hold a standing rule; `user` (who the person is),
+  `project` and `reference` notes are read by Sleep as before and never ride the handshake.
+- **The standing rules (G274 goal 2, 2026-12-11; `working_rules.run_tail`, Sleep's tail after the Look readings).**
+  Counted on recorded conversations, a quarter of what the person told an assistant twice was a rule some note already
+  held, most often written in another project's folder; the handshake took the two newest notes of any project, so a
+  rule about one game reached every session and the rule they were about to repeat reached 2 of 16. Sleep now asks the
+  person's engine two things, only about notes that changed: whether a note holds in any folder or only for that work
+  (in doubt, only that work), and which of those answer the same question, the later day winning. Beside them it shows
+  what the person said in their own words since (claims resting on their turns that name the same tool or model) and the
+  rules they wrote or removed, which win. The answer is checked by code: a rule the answer lost stays as it was, one
+  used twice counts once, and one is dropped only when the person's words were there to say so. Batches of 12 notes, at
+  most 12 a night; a plan limit keeps what was read. Nothing changed, nothing is asked: on one real bank a note changed
+  on 15 of the last 30 nights, and such a night costs about $0.04 at the API's price, the first one about $0.09. No page and no claim is written.
+  A note is read to its end (2026-12-15, `working_rules.excerpt`): whole up to 2,400 characters, past that its first 800
+  and its last 1,600. Agents add to a note at its end ("Update …", "Superseded …"), and the question says to read it as
+  it stands after its last addition. The first live night (13 Dec, 10 calls on the person's small model, $0.02) read
+  each note's first 700 characters: 90 of 100 notes were cut, 20 lost a dated addition, and 4 of the 26 rules said what
+  an addition had replaced. The changed question reads every note once more (about 31k tokens in).
+  Until Sleep has read a note it is shown only if it was written in the person's home folder, where it can belong to no
+  project. The store and the person's own word: `storage.md`, "The standing rules".
 - **The index.** `MEMORY.md` is mostly one link per note, each captured on its own; a line that links to a note file
   is dropped (its note says it, or the note was deleted and the pointer is stale), and an index with nothing else is no
   episode.
@@ -1345,8 +1896,9 @@ fixtures, not yet run against the installed app.
 | Codex | `Stop` in `~/.codex/hooks.json` | `session_id`, `transcript_path` (JSONL) | Every session (G105); payload R9-unverified |
 | Cursor | `beforeSubmitPrompt`, `afterAgentResponse` in `~/.cursor/hooks.json` | `prompt`; `text` (final reply); `conversation_id`, `generation_id`, `model`; `transcript_path` nullable, format undocumented | Every local chat, per turn (`turn_capture`); unverified |
 | Gemini CLI | `AfterAgent` in `~/.gemini/settings.json` | `prompt`, `prompt_response`, `stop_hook_active`, `session_id`; `transcript_path` format undocumented | Every session, per exchange (`turn_capture`); unverified |
+| Antigravity (G248) | `Stop` in the Cicada plugin's `hooks.json` (`~/.gemini/config/plugins/cicada`, installed by `agy plugin install`) | camelCase: `conversationId`, `transcriptPath` (JSONL, one step a line), `hookEventName`, `cwd`, `lastUserInput`; no reply field | Every conversation (G105's path: the backend reads the log under `~/.gemini`), verified on agy 1.5.18 |
 | T3 Code (G228) | none of its own: the harness it drives fires Cicada's hooks (Claude Code through the Agent SDK with the person's user settings; Codex's `app-server` with `~/.codex/hooks.json` in its "existing login" setup; Cursor's SDK with user settings) | the driving harness's payload; the host is read by the hook from its own launch chain (exec paths only) | Every thread, as its harness's one episode labelled `host: t3code` (below); Claude Code verified only as far as T3 Code's recorded SDK fixtures (SessionStart hooks fire), the rest unverified |
-| Claude app (desktop) | none; MCP only | — | Every turn its model relays through `cicada_capture_turns` on its local connection (ruling 57, below), stored as relayed; an export upgrades it |
+| Claude app (desktop) | none; MCP only | — | Connected (ruling 96, below): every turn read from its window, the person's bubble their own words. Else every turn its model relays through `cicada_capture_turns` on its local connection (ruling 57, below), stored as relayed; an export upgrades either |
 | Claude on the web and phone, ChatGPT, Grok | none; remote connector (G135) | — | Every turn its model relays through `cicada_capture_turns` (ruling 32, below), stored as relayed; an export upgrades it |
 | Windsurf (Cascade) | `pre_user_prompt`, `post_cascade_response` in `~/.codeium/windsurf/hooks.json` | `user_prompt`; `response`; `trajectory_id`, `execution_id` | Not yet: the same shape as Cursor, so it is a registry and an adapter on `/capture/turn` (G197) |
 | GitHub Copilot CLI | `userPromptSubmitted`, `agentStop` in `~/.copilot/hooks/` | `prompt`; the reply only inside `transcriptPath`, format undocumented | Not yet: the reply needs a transcript reader (G197) |
@@ -1414,6 +1966,74 @@ that episode in place — same file and id, re-queued, `evidence_kind` and `hook
 `upgraded_by` stamped — instead of adding a second copy. Two candidates, a short first message, another app or a date
 too far apart upgrade nothing (a second episode, as before). A later relay into an upgraded conversation stays in that
 one episode, marked as relayed (ruling 58, below).
+**A date the person must act by is a value on them (2026-12-11).** A permit's filing window or a lease's deadline used to
+land on the office or firm named beside it, often a name with no page, so nothing showed it. Stage 1 now writes one value
+per date (opens, deadline, ends) on the person's own page, whoever read it out; a project's dates stay on the project.
+**Who speaks in a relay (2026-12-11).** The whole episode is declared `assistant`, so Stage 1 is told which lines are the
+person's and which the app's (`relay_note`: advice, plans and options are the app's own), and a claim resting only on
+the app's lines is `external:<harness>` (`relay_observer`, by the line's own marker). Ruling 32 stands: the person's
+relayed lines are still never counted as their own words.
+**A chat Cicada joins midway (2026-12-11).** A model first calls when Cicada comes up, so such a chat used to start at
+its middle, and its export, matched on the first message alone, became a second copy. The first call now carries
+`earlier` (`[{speaker, text}]`, what was said before its two turns, kept only when that call starts the episode), and an
+export matches a relay on **any** of its person turns said within two days of the relay's start (`relay_for`, as
+`window_for` does), so a model that sends no `earlier` is still upgraded in place. **What a relay never holds: the last
+reply.** It travels with the next message, and a chat has no end event; the window reader (ruling 96) and the export do.
+
+**The Claude app's window, read by the Mac app (ruling 96, owner 2026-12-03: "i would favor the window reader if
+possible, and first i would support the website reader, if the desktop apps are not possible. exports should be a one
+time thing if the person chooses to do this."; widens G221; G255).** In the app's unified Chat and Cowork experience a
+plain chat runs as a cloud session, so no plugin hook fires on the Mac (spike, 2026-12-03), and the relay below depends
+on a model choosing to call a tool (G105). Once the person connects the *Claude app* source, the Mac app reads the
+conversation from the window by Accessibility (`app.md`, "Chat text from the window") and posts each turn to
+`/capture/turn` as harness `claude-desktop` (the relay's own, ruling 57): one episode per conversation (keyed by the session id the window names), cleaned
+like a transcript, keyed turn ids so nothing repeats and a regenerated reply replaces its predecessor. **Whose words:**
+the person's bubble is their own (`capture: window`, read verbatim); a reply is the assistant's. **What it does not
+see:** turns never rendered while the window was visible (a long thread is windowed; a minimised or hidden window is
+frozen), turns said before a conversation was first seen (they are history, not live; the export's), attachments
+beyond their names. While the window reader is on, the local relay below is not offered to the Claude app, so one
+conversation is never kept twice. An export the person imports later upgrades the episode in place (ruling 58).
+**The backend's half (`window_capture`).** The switch is one file, `$CICADA_HOME/chat_window_switch.json`, written only by
+`PUT /sources/chat-window` (`{app, on}`, this Mac only; a device token is refused) and read by every process: while it
+is off `turn_capture` refuses this Mac's `claude-desktop` turns (`window_off`); while it is on
+`relay_capture.local_relay_allowed` answers no to the local server. A window episode records `capture: window` and
+`window: {app, first}` (the match key of the first person turn it holds). `episode_staging.window_for` matches a Claude
+export conversation to it when one of the export's person turns has that key, never one that began after the window
+episode; `upgrade_window` writes the export's body and keeps the window's turns the export lacks after it
+(`window.tail_at`), and later window turns append there as `user:`/`assistant:` (`turn_capture._after_import` with
+`key="window"`). The ruling-58 helpers (`has_relayed_tail`, `append_relayed`, `merge_relayed_tail`) take the record's
+key. Tests: `api/tests/test_window_capture.py`.
+**claude.ai and chatgpt.com in Chrome (G255, 2026-12-06).** The same reader on Chrome's front window (`app.md`, "Chat
+text from the window": front window only, never a private one, the measurements). Each site has its own switch
+(`claude-web`, `chatgpt-web` in `window_capture.APPS`) and its turns go under the harness its remote connector already
+stamps (`claude-web`, `chatgpt`), so one app keeps one name; the episode records `window: {app}` as above. A Claude
+export upgrades a Claude app or claude.ai window episode, a ChatGPT export a chatgpt.com one (`WINDOW_UPGRADES`). Not
+read: the ChatGPT app (its window exposes no page). **gemini.google.com (2026-12-09)** has its own switch
+(`gemini-web`) and harness (`gemini-web`, the Gemini connector's, so a Gemini relay ties to the window's episode,
+`window_join.RELAY_WINDOWS`). Its page leaves turns off screen out of its tree, so a read is only what is on screen and
+is never passed off as the whole chat: the Mac app sends a turn there only when the chat was started in the window, or
+it follows a turn already sent, or the reader watched its answer change (`app.md`); each post adds turns under the one
+episode id and never replaces what is there. Gemini's export (My Activity, one prompt per record) never upgrades a
+window episode.
+
+**One chat heard and relayed is one episode (G255, 2026-12-06, `window_join`).** A chat the window reads (the Claude app,
+claude.ai, chatgpt.com, gemini.google.com) can also be relayed by the app's model, through the remote connector or the local connection
+(rulings 32, 57). The relay is not withheld, because the same connector is the only door on the person's phone. The two
+doors share no conversation id (the window names the conversation it shows, the relay a handle its handshake minted), so
+they are tied on the person's words: a message long enough to tell two chats apart (the match key's 24 characters) in the
+other door's episode within two days, a shorter one only as its last person turn in the last ten minutes, and only when
+exactly one episode fits; once tied, by the handle (`window.relays`). **The window wins**, because its words are the
+person's own with no model between. A relayed turn the window holds writes nothing (the model is told "Captured." and keeps
+calling, so the phone is still heard). A relayed turn it does not hold (said on the phone, or relayed a moment before the
+window read it) is kept in the window's episode, the person's line as `relayed [App]:` (never their own words), the reply
+as `assistant:` (`hook_turns` take that marker as a speaker). A window turn whose relayed copy is already there takes that
+line's place, verbatim. A relay episode started before the window saw the chat, and that nothing has read yet, is folded
+in: its turns the window lacks keep their order before the window's, and the relay episode is **marked, never replaced
+or deleted** (same file, id, words and hash; `relay.kept_in`, `processed_by: kept_in_window`), so nothing reads it a
+second time; Chats, conversation search, both indexes and the export matcher skip it. The person's Delete of the window
+episode takes its kept copies too, counted unread (ruling 97: they were never read). One already read by Sleep stays as
+it is (what it taught stands); only its later turns go to the window's episode. An export then upgrades the window's episode as above, and the relayed lines it holds
+become the person's own.
 
 **The Claude desktop app, on its local connection (ruling 57, owner 2026-11-04; amends ruling 32 and G105 for hookless apps
 only).** The app has no hook and keeps no chat history on disk for a claude.ai account (measured by counts on 2026-11-04,
@@ -1500,7 +2120,7 @@ CLI), each text trimmed by the hook to 256k characters, never `transcript_path`,
 The writer is the Stop hook's (`transcript_capture.write_session`): one episode per session (G104), the same body,
 `content_hash`, `turns` sidecar, G110 metadata and `capture_kind: transcript`, so continuity, titles and the Reader
 read it unchanged. A posted turn is cleaned like a transcript turn (`transcript_extract.clean_turn`: code fences
-stripped, `episode_scrub`, 16k for the first person message, 2k head or head+gap+tail for the rest). **The episode
+stripped, `episode_scrub`, 16k a turn: a person turn's head, a reply's head or head+gap+tail; ruling 100). **The episode
 is the state:** `hook_turns` (outside the hash, before `turns`) records each kept turn's offset, speaker, hook turn
 id, time, model and reply gap, so the next firing splits the body back into turns; a body that does not re-render
 byte for byte from it — or whose index was hand-poisoned (a missing key, a non-integer or infinite offset) — is
@@ -1521,8 +2141,17 @@ a payload over 1 MiB post nothing. `cursor_registry --hook startup|capture` make
 `~/.cursor/hooks.json`, every other tool's entries kept; `/agents/wiring` reports capture as Cursor's `autosave`,
 with its install in `connect` and its removal in `autosave_off`. **Gemini CLI** runs the capture script as
 `capture.py --harness gemini-cli` under `AfterAgent` (registered by the setup prompt the person's own agent runs;
-`registry.py` writes its timeout in milliseconds), prints `{}` and posts the exchange. Both log one line per
-firing to `capture.log` in the Stop hook's shape (`<harness> <sid8> <event> <outcome>`), never content: a
+`registry.py` writes its timeout in milliseconds), prints `{}` and posts the exchange. **Antigravity** (G248) runs
+`capture.py --harness antigravity` under `Stop`: the script reads `conversationId`, `transcriptPath`, `hookEventName`
+and `cwd` as Claude Code's four fields (never `lastUserInput`), prints `{}` (Antigravity parses a hook's stdout) and
+posts to `/capture/transcript`. The backend reads only `~/.gemini/<surface>/brain/<conversation id>/.system_generated/
+logs/transcript[_full].jsonl` for a surface of `antigravity-cli`, `antigravity` or `antigravity-ide` — that exact
+depth, the id the conversation's own folder (`transcript_capture._antigravity_log`), the compact log read as its full
+sibling. `extract_antigravity` keeps a `USER_INPUT` step from `USER_EXPLICIT` (its `<USER_REQUEST>` only, never the
+harness's metadata blocks) and the last `PLANNER_RESPONSE` before the next one; a response carrying `tool_calls`, and
+every other step type (`GENERIC` tool results, commands, browser steps), make what came before narration; the
+harness's own steps (`SYSTEM_MESSAGE`, where Cicada's injected note lands) are counted and never kept. All three
+log one line per firing to `capture.log` in the Stop hook's shape (`<harness> <sid8> <event> <outcome>`), never content: a
 validation error's echoed `detail` is logged as `invalid request`.
 
 **A session from another machine (G181 phase 2, owner ruling 2, 2026-10-16 — the transcript rail amended).** When
@@ -1533,7 +2162,7 @@ extractor keeps crosses the wire:
 - **The client's half** (`api/hooks/capture.py` → `hook_client.py` → `session_post.read_local`): the same path rules
   as the backend's own read (`transcript_capture.validate_transcript_path`: under the harness root, `.jsonl`, a regular
   file, `<session_id>.jsonl` for Claude Code, within the size cap — a stray path is refused unread, `refused:
-  outside_root` in the log), the same `transcript_extract.extract` (scrub, fences, 16k/2k caps, the session cap's head,
+  outside_root` in the log), the same `transcript_extract.extract` (scrub, fences, 16k turn caps, the 1M session cap's head,
   tail and marker; the agent's replies always kept here), then `POST /capture/session` with `{conversation,
   transcript_bytes, transcript_size, cwd, hook_event, effort, workspace, utc_offset_minutes}` and the device's token —
   never the path. `utc_offset_minutes` (ruling 34, additive: an older server ignores it, an older hook omits it and the
@@ -1565,6 +2194,29 @@ extractor keeps crosses the wire:
   the turns after it), so the episode keeps their order; Cursor's prompt hook
   never flushes (it holds the person's message). Bounded at 2,000 entries / 128 MiB, oldest dropped and counted in
   the log. The recall hooks read the same base and token; they do not spool (a read).
+  **What a second machine's captures need to reach the home (B3, 2026-11-24).** (1) *A 202 is not a write*: a
+  session post the server answered `202 accepted` (`routers/capture.py::answer_within`) stays in the spool marked
+  `accepted_at` and is sent again after `hook_spool.ACCEPT_CONFIRM_S` (30 s); only an answer with the finished write
+  (200/201) drops it, so a write that failed after the 202, or a home that restarted between the two, loses nothing (a
+  resend is `unchanged` when it had landed). The same on the home's own loopback path (`_flush_local`). (2) *Nothing
+  waits for the next firing*: a plain client (`CICADA_API_BASE`, no process of its own) starts one detached retrier
+  when a post did not land (`capture.retry_spool`, one at a time by a lock in the spool folder, backing off 20 s to
+  5 min, gone when nothing waits for the server or after 2 h; the child that reads a session over 16 MB starts one too —
+  the retrier's own marker is `CICADA_HOOK_RETRIER`, never the long-read child's `CICADA_HOOK_DETACHED`); a machine that keeps a copy has its backend's follower
+  send the spool through the same transport as every other request to the home (`replica._flush_hook_spool`, session
+  and turn routes only; an entry whose target names the bank the copy follows goes whatever address it was captured for,
+  and a computer that becomes the home drains its own bank's entries into itself, `home_move.drain_own_spool`).
+  Marking an entry (accepted, held) or removing it re-checks, under one short spool-wide `flock` that `put` also takes
+  around its rename (`.mark.lock`, never held across a post, a hook never waits past 1 s), that the file is still the
+  one that was sent (`hook_spool.signature`: mtime + inode), so a newer snapshot of the session is never overwritten
+  and a dropped entry never comes back — in `_flush_local` too. (3) *Said, not silent*: the spool counts what was refused for good or dropped by its bounds
+  (`.counters`), and every session post carries `unsent` (`{waiting, held, rejected}`, counts only). (4) A hook that
+  posts a path to a copy's own backend is answered by `replica_gateway` instead of `409 replica_read_only` (`headless.md`).
+  (5) *A local entry never waits for a hook (2026-11-25)*: the entries `_flush_local` resends (`/capture/transcript`, the
+  loopback port) are also sent by the backend itself once it is up (`local_spool`, a thread from the lifespan: first pass
+  5 s after the start, each minute while one waits, three a pass), through the route's own writer on the home or a single
+  computer and `replica_gateway` on a copy; an entry for another address or port is not taken, and one whose transcript is
+  gone, refused or empty is removed and counted in `rejected` (`_flush_local` counts a refusal too). `headless.md`.
 
 **After capture: the awake read (G207, ruling 36 D2, 2026-10-22).** A captured conversation is usable before Sleep
 reads it, through a separate job that never runs inside the capture write. `/capture/transcript`, `/capture/session`
@@ -1632,7 +2284,8 @@ the app's and the agent door's rename). A removed alias (`aliases_removed`) is n
 | RSS, Substack feeds (`feed_registry.note_feed_title`) | the title filled once and never moved | the channel's newest title replaces it; the old one stays in `aka` |
 | Notes, Calendar, Reminders, Linear, Notion, chats, transcript folders (episodes) | the title followed only when the body changed | `episode_staging` also shows a changed title when no word moved: frontmatter only, not re-queued, nothing a revision |
 
-Not built: a project's name from its repository (the person's, ruling 56); Apple Books entries whose title is a file name.
+Not built: a project's name from its repository (the person's, ruling 56).
+**Apple Books file entries (app-fixes-1109):** a file the person added to Apple Books has no store metadata — its title is the file name (dashes or underscores, no spaces, cut at 32 characters by Apple, observed on one title) and its author the literal `UnknownAuthor`. `apple_books.clean_title` makes the name words, drops the extension and a final word cut at the limit (a title with spaces is left alone); `clean_author` makes Apple's placeholders no author. Both run where the record is built, so a re-sync rewrites the record and the page's title follows by ruling 69. With no author, ruling 71's exact lookup cannot match and is not guessed; the page says so in words (`bookNoAuthor`).
 
 #### Books: a scanned ISBN, Apple Books, a Goodreads export (G39, G233, 2026-11-04)
 
@@ -1754,7 +2407,7 @@ its `content_hash`, so the queue is derived from the bank — a move or a restor
   queued for Sleep. Nothing is read from the Goodreads site.
 - **An agent's add (2026-11-06, `cicada_add_book`; `mcp.md`).** The fourth way in: an agent the person asked adds a book by the
   ISBN it found, through the scan's episode and writer with `book.by` = the harness, no status and no model. The page's
-  way in reads "Added by an agent" (`books.AGENT_WORDS`) unless the person also scanned it; a book already on a page is
+  way in reads "Added by <agent>" by the scan's harness, else "Added by an unknown agent" (`books.agent_words`, ruling 106) unless the person also scanned it; a book already on a page is
   joined by identifier like any scan.
 - **A door's list** (`channel_items`): `GET /sources/channels/{apple-books|goodreads|book-scan}/items` is that door's
   books, one row each, a `page` row once it has its book page (a book has no saved link, so a click opens the page).
@@ -1895,11 +2548,47 @@ naming that title applied it, dated as said, under the door's own commit. *Not r
   (`goodreads:<Book Id>`) whichever door, so the file imported later edits it in place. Not built: reading a shelf's
   pages past what one read shows (the agent reads a few screens), and a book unshelved on Goodreads stays here.
 
+#### Memory from another AI app (G254, ruling 93, owner 2026-12-01)
+
+The person brings what another AI app remembers about them in three steps, one button each: **copy** a prompt tuned to
+that app (`memory_import.PROVIDERS`), **open** the app (its new-chat page in their own browser), **paste** its answer.
+`POST /memory-import/preview` reads the answer with no model (`memory_import.parse`) and shows what is new ("6 facts ·
+1 person · 1 project", guesses marked, facts an earlier import brought skipped, a person or project whose exact name a
+page holds marked "Has a page"); `POST /memory-import` stages the new facts as **one episode** (`source: memory_import`,
+`origin: ai-memory`, `memory_provider`, the facts' keys in `memory_items`) through `episode_staging`; `DELETE
+/memory-import/{episode_id}` takes it back (tombstoned: unread, never read; read, ruling 75 keeps what it taught,
+marked). The app runs one flow, `MemoryImportFlow`, on onboarding's *Bring your memory* step and the Sources page's
+*AI apps* entry; a full chat export is the fold under it, *Advanced: import full chat history* (ruling 58: one-time).
+
+- **The prompts** all ask for one parseable answer (`memory_import.FORMAT`): one code block, `## <kind>: <title>`
+  sections (profile, preferences, instructions, person, project, topic), one fact per `- [stated|inferred] text
+  (date)` line, nothing invented, and `## more: not finished` when the app had to stop. Claude's asks for every memory
+  file as its own section, word for word, plus the project's memory; ChatGPT's for every saved memory word for word, then
+  what its summary and past chats add, then the custom instructions; Gemini's for saved info and its instructions; every
+  other app gets the generic one. The parser is lenient: only the code blocks are read when there are any, a bullet with
+  no mark is `unmarked`, a plain line is a fact, a kind it does not know is a topic.
+- **Whose words (ruling 93):** the provider's, never the person's (`evidence_kind: assistant`); Stage 1 is told so
+  (`entity_extractor.memory_import_note`: `[stated]` reports what the person told the app, `[inferred]` is its guess,
+  confidence below 0.5) and a claim resting on it is `external:<provider>` (`_agent_name`). No model is recorded for the
+  provider. Untimed like a memory export entry (`episode_time.UNTIMED_SOURCES`): no mention, no decay-clock move.
+- **What each app keeps, and how it gets out** (researched 2026-12-01; entries marked *unverified* were not confirmed
+  on an official page):
+
+| App | What it keeps | The person sees | In its data export | By asking in chat |
+|---|---|---|---|---|
+| Claude | Memory topics built from chats, per-project memory, a profile; a legacy daily summary for some accounts ([memory](https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context)) | Settings → memory: topics to read, edit, delete | "Saved memory is included" ([import/export](https://support.claude.com/en/articles/12123587-importing-and-exporting-your-memory)); Cicada already reads its `memories.json` | Yes; Anthropic's own help suggests asking for memories verbatim |
+| ChatGPT | Saved memories, chat-history reference, a memory summary ("not … every detail"), custom instructions ([FAQ](https://help.openai.com/en/articles/8590148-memory-faq)) | Settings → Personalization → Memory | Not stated for memories ([export](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data)) | Yes ("ask ChatGPT what it remembers") |
+| Gemini | Saved info / personal context, past-chat reference ([saved info](https://support.google.com/gemini/answer/16413516)) | gemini.google.com/saved-info, item by item | Takeout names chats and Gems, not saved info ([download](https://support.google.com/gemini/answer/16920332)) | Not stated; Gemini's own *Import memory* asks other apps this way ([import](https://support.google.com/gemini/answer/16868299)) |
+| Perplexity | Memories from questions and preferences ([memory](https://intercom.help/perplexity-ai/en/articles/10968016-memory)) | Settings, item by item | Not found | *Unverified* |
+| Grok | Memories from conversations (press only, [TechCrunch](https://techcrunch.com/2025/04/16/xai-adds-a-memory-feature-to-grok)) | A Data Controls switch; per-memory delete reported | Not found | *Unverified* |
+| Copilot | Saved memories: role, tasks, preferences ([manage](https://support.microsoft.com/topic/b3231eae-9e60-4b3c-ac58-81fddbe56279)) | Settings → Personalization → Manage saved memories | Not mentioned | *Unverified* |
+| Meta AI | Remembered details, shared across one Accounts Center ([help](https://www.meta.com/help/artificial-intelligence/1152856459900216/)) | Profile → Memory in the app | An export exists ([export](https://www.meta.com/help/artificial-intelligence/1314808549771571/)); contents unverified | *Unverified* |
+
 ### Sleep — 5-stage nightly batch
 1. **Entity & relationship extraction** — LLM over episode chunks, structured output.
 2. **Entity resolution & dedup** — exact name, fuzzy match, embedding similarity, LLM disambiguation
    (bounded concurrency, decisions in order; a recorded alias brings its page to the judge; see below).
-3. **Conflict resolution & pruning** — contradictions detected, recency wins, old state archived;
+3. **Conflict resolution & pruning** — each updated page's write call (no prose contradiction check since G98),
    temporal decay applied (pages' calls overlap, results applied in order; see below).
 4. **Pattern detection & skill extraction** — recurring patterns distilled into skill entities, each written only
    with the conversations it came from (see *A skill page carries its conversations*).
@@ -1935,13 +2624,23 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
   on an episode that was never edited. With no record (a transcript, a writer that does not stage) the prior is the
   version committed `processed: true, processed_by: sleep`. Each loaded batch's waiting episodes are read at the bank's
   `HEAD` in one `git cat-file --batch` (no capture writer commits by default, so `HEAD` holds it until Sleep's next
-  commit); with the capture log published (G132 51e) the file's own history is walked, at most 20 commits. A parser's
-  version (`processed_by: parser`) is never a prior. No git, or no such version: read whole, as before. Reads only.
+  commit). With the capture log published (G132 51e) capture commits are newer, and a live session is committed far
+  more often than Sleep reads it (2026-12-07: the read 25 to 140 commits back, missed by a 20-commit walk and read
+  whole again, unlogged). An episode marked read before (Sleep's `read_at`, kept through every re-queue, or a `revised`
+  record) is looked up at any depth (`_read_version` / `versions_around`): the commit after the read version drops one
+  of the header lines that make it the read one (`processed: true` with `processed_by: sleep`, or with the record's
+  `content_hash`), so `git log -G` over those lines names that commit, a page of 8 at a time, and its parent holds
+  the version. One with neither mark (never read, or read before `read_at` existed) is walked 20 commits back, as
+  before. A parser's version (`processed_by: parser`) is never a prior. No git, or no such version: read whole, as
+  before; a marked episode whose version git does not hold is counted in an INFO line. Reads only.
+  `source_edits._prior_body` finds the body an agent's edit replaced the same way (the commit that brought its
+  `content_sha` in).
 - **The diff is by line, on the words** (`difflib`, whitespace ignored): `changed` ranges in the new body, `removed`
   ranges in the read one. Only whitespace moved is a **no-op**: no engine call, the spans re-anchored, the episode
   retired. A pure removal also reads nothing.
 - **Stage 1 reads what changed** (`windows`): each changed range with 2 unchanged lines after it and at least 2 lines and 4,000 characters before it, merged; past 60%
-  of the body the whole body. Each window carries `REVISION_NOTE` ("this conversation was edited after it was read…").
+  of the body the whole body, except a transcript's (`capture_kind: transcript`): a session only grows, so it reads
+  its new turns however much it grew (2026-12-07). Each window carries `REVISION_NOTE` ("this conversation was edited after it was read…").
   Evidence is still located against the whole stored body. Of the answer, a relationship or value located only in
   unchanged text, and a name said only there, are the first read's and dropped (`keep_changed`): a re-read is never a
   second chance at promotion. One with no locatable span is kept — provenance never blocks memory.
@@ -1952,6 +2651,9 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
   agent's write (`recorded_ts`), an event, a record, one with a `reasoning` entry or a span on an older body for that
   episode, nor anything in a transcript (`capture_kind: transcript` drops old turns by its session cap, not by
   revision).
+  Before it, a claim the edit would withdraw or cannot place (a `reasoning` entry: its quote never located) has its
+  words looked for, on two readings, in the version read and in the other conversations its pages cite
+  (`revision_support`, "Where a withdrawn fact is still said" below).
 - **The same source revising itself is not a conflict** (`claim_reconciler._place_claim`, `revised`): a new value read
   from that same episode closes a marked claim on its slot (`superseded_by`, the owner's-words rail `may_close` still
   holding) — no question. A value from any OTHER conversation meets the trust table as before: a later conversation
@@ -1967,6 +2669,13 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
 - **The same conversation.** The episode keeps its id, so the 2+ conversations rule, promotion and decay credit count
   it once; `processed_by` stays `sleep`. A revision Stage 1 failed to read stays queued with its claims untouched.
   The claim pipeline logs the counts (spans re-anchored, no longer in the text, replaced, withdrawn).
+- **A span minted on another version** (2026-12-08, `episode_revision.place_older`): a session that grew while Sleep
+  read it is committed unread, and an agent's claim can cite a session mid-way, so a span may name a version that is
+  neither the one Sleep read nor a prefix of it. Before re-anchoring, the version git holds under the span's hash is
+  found in the episode's own history (`minted_versions`, newest first, at most 200 commits) and the words are placed
+  from it by the same rule; not found, the span stays and closes nothing. A version git holds is read with the
+  newlines a file read gives (`_split`: CRLF to LF, as `Path.read_text` does), so a conversation with CRLF lines hashes
+  as its live body did; before, none of its spans was ever on the version read.
 - **Measured after** (the same four notes, Claude plan at haiku): the second Sleep made 5 calls, 22,927 input tokens
   (extraction ran for the two edits with new words only), 0 questions, 0 pages, 5 spans re-anchored, 1 claim withdrawn
   (the removed line), 0 duplicated spans. `test_episode_revision_sleep.py` pins the four cases on the engine seam
@@ -1974,6 +2683,301 @@ page now existing); the page prose kept the old fact beside the new. `episode_re
 - **Left (G104):** a transcript's replaced reply (Cursor's final reply for a generation) closes nothing; a held claim
   only the removed text said keeps its span `stale` in the pending store rather than being closed there. The prose,
   the section rows and the held spans are slice 2, below.
+- **A stale date beside the corrected one: measured, three fixes tried and dropped, a fourth built for the date shape (2026-11-24, 2026-11-25;
+  `benchmarks/consolidation/revision_e2e.py`).** A claim the first read wrote from one line but dated (or named) from
+  another keeps its span on the unchanged line, so the span test never marks it; and the re-read words the
+  relationship under another predicate (`is-moving-to`, then `moves-to`), which is another slot, so `redated` never
+  meets it. The old date stays current beside the new one. Of 62 stored failures of the consolidation benchmark's own
+  edited conversation, 55 have this shape. On 17 invented two-night stories through real Sleeps (plan, Sonnet main,
+  Haiku judge; 10 runs): wrong in 49 of 170: a corrected date 29 of 70, a corrected name 18 of 20, a removed sentence 2
+  of 20; a corrected number, an added sentence and a fact a second conversation also says, 0 of 60.
+  Three designs were built and measured, each was broken by an independent review with scripted readings, and none
+  is merged:
+  1. *A rule on the words:* close a claim whose day, number or name the removed text says and the new body does not.
+     0 of 170 wrong on the stories, and it withdrew claims that are still true: a `Date:` header removed withdrew every
+     claim of the conversation; "3 may attend" read as the 3rd of May; a date rewritten in words or another language, a
+     corrected spelling and a reformatted number all counted as gone.
+  2. *A rule picks candidates; the re-read (same subject and object, another day) or one main-model reading with
+     code-checked quotes closes them.* 4 of 119 wrong, and it closed relationships still stated: a correct "the day
+     changed" reading closed the relationship when the re-read wrote nothing in its place, and a re-read claim about a
+     visit superseded a move to the same place.
+  3. *Never close what is still said: a verified reading only takes the stale day off the claim; a name closes only
+     beside the re-read's replacement.* Dates 0 of 28 wrong, names unchanged (6 of 8 wrong). The day came off for good:
+     a claim's id embeds its day, so the same relationship stated again (the edit undone, or another conversation)
+     merges into the dayless claim by id and nothing restores the day; a conversation read the same night that states
+     the day lost it too; a held claim released after losing its day was stamped with the run's day; and the record of
+     the day taken off lived only in the run's return value. The name path closed a claim beside any same-subject claim
+     from the changed lines, and "the name is gone" compared whole tokens, so an inflected form, a translation and a
+     script written without spaces all read as gone.
+  What the three teach, for whoever takes it next: (a) words in the text cannot decide what a conversation still says:
+  a day number, a month's first letters and a name's spelling collide with ordinary text in every language; (b) the old
+  claim must never end with nothing in its place; (c) clearing a field in place is unsafe while a claim's id carries its
+  day and a merge never restores one; (d) a rule about a name must read the page's aliases and substrings, never whole
+  tokens.
+  **The fourth, for the date shape only (2026-11-25, `revision_pairs`): act where the re-read's claim meets the old one,
+  on two readings.** A *pair* is an open page claim this one edited conversation alone says (`episode_revision._closable`;
+  never a value, a number, an event, a record, the person's own or an agent's, nor a capped transcript) and a claim of the
+  same revision's re-read with the same subject, object, context and speaker, ANOTHER predicate, and a start or end the
+  old one does not carry that the changed lines say (`says_day`, the test `redated` already makes of the new claim),
+  while no start or end of the old one that the new one lacks is still said by the conversation as it now stands
+  (2026-11-26, `revision_pairs.moved`: "8 December (she first planned 5 December)" says both days, so neither moved and
+  no pair is read; a text that keeps the old day as a former plan therefore leaves both claims open, as before this
+  rule, even where the readers would have been right). A claim that has since taken another claim's place by anything
+  but this conversation's own revision (the person's pick in the inbox, an ordinary update) is never a pair
+  (`revision_pairs.won_elsewhere`, the fifth review, below). The cheap tests run first and each day is read once per
+  revision (`revision_pairs.Said`; nothing is computed past either cap, and a stop is asked for before each re-read
+  claim is compared): on a page of 3,000 claims and a revision of 20 dated re-read claims the step took 39 s, now
+  0.1 s. Before Stage 2 opens the write window (pages read only), Sleep's small judge is shown each revision's pairs (at most 8
+  a revision, 12 revisions a batch) with the words each fact was recorded from, the edit and the conversation as it now
+  stands, and asked whether the two word the SAME relationship or two that can both hold; the cycle's main model is asked
+  the same of the pairs the first called the same. One call per reader per revision with pairs, none without; metered as
+  `revision_pair` (`sleep_spend.LINE_STAGES`), through `providers.resolve_llm_fn`. Only the answer `"same"` from both
+  counts; a "different", anything unreadable or a failed call leaves both claims as they were. After Stage 3 and
+  `settle`, `revision_pairs.apply` replaces the old claim the way the same-slot replacement does (`_close`: closed,
+  `superseded_by` the re-read's claim, which `supersedes` it; audit `revised` with `why: edited_same_relationship`,
+  kept by `telemetry.record_audit` and counted in the batch's Corrections record), every condition checked again then:
+  the old claim still open and still this conversation's alone (a conversation read the same night that says it keeps
+  it), the re-read's claim open on the same page, not merged into a closed claim, superseding nothing else, citing this
+  conversation and carrying the judged day; one re-read claim replaces at most one old claim. Nothing is cleared,
+  re-dated or written that the re-read did not write. Held claims are paired too since 2026-11-26 (below).
+  **The worst a wrong reading costs** (both readers always "same"): one claim of this conversation superseded by another
+  claim of this conversation about the same two things, carrying a day it now states — a move closed beside a visit to
+  the same city the edit put in (`test_revision_pairs`).
+  **Edited back (2026-11-25, `claim_reconciler._edited_back`): a claim closed only because this conversation corrected
+  itself, which a revision of the same conversation now states again, is current again.** Before, an edit undone ended
+  on the corrected day alone: the re-read restates the first claim exactly, its id carries its day, and it folded into
+  the closed claim (`_reread_twin`, "a re-read never undoes a close") — on the pair rule's path and on the same-slot
+  path (`redated`) alike. Now, when the restated claim's closed twin was closed as `superseded_by` a chain of claims that
+  rest on this one conversation alone (never the person's, an agent's, a record, an ending, an event, recovered
+  history), the chain ends in an open claim, the restatement is heard in that conversation only, and that conversation
+  is a revision read in this run that may close, the restatement is born under an id of its own (the closed claim's id
+  is taken; `_fresh_id`, the same on every run) and meets the open claim in the ordinary table. **The conditions as they
+  stand after the fourth review (2026-11-26)** — the restatement is born only when all hold, otherwise it folds into its
+  closed twin as before: (1) the chain above, this conversation's alone, ending in an open claim, **every closed link of
+  it, both ways, marked as closed by this conversation's own revision** (`closed_by_revision`, 2026-11-26, below); (2) the text says it
+  was edited back: the restatement is not a copy of that open claim (the same slot, object, start and end — a claim is
+  never superseded by a restatement of itself, on any route), and where the two carry other days, the restored day is
+  said by the changed lines and none of the open claim's days is still said by any line of the conversation
+  (`revision_pairs.moved`, the pair rule's own condition) — this strict test where the open claim sits in the
+  restatement's own slot and would give way at once; under another wording the restatement is only born beside it
+  (the fifth and sixth reviews, 2026-11-26, below); where the days are the same (a value), the open claim's own words
+  are gone (`revised`); (3) the re-read states it; (4) the open claim may give way by a rule that already exists —
+  the same-slot replacement (`redated`), the removed text's (`revised`) or the pair rule (`revision_pairs.meets`). On
+  the pair rule's path the reading comes after Stage 3, so the restatement is born before it: if both readers call the
+  two the same the open claim gives way; a "different", a failed call or a split reading leaves both days open, which
+  is exactly the end `origin/dev` reaches on the same text (a failed reading settles nothing). Accepted limits: a day
+  the date reader cannot find counts as not said, so a day still stated in words it does not read leaves the rule as it
+  was. **The fifth and sixth reviews (2026-11-26): the text test is chosen by what a refusal costs.** (a) *A true
+  undo was refused* (fifth): the undo test asked the whole conversation whether the edited day was still said; with
+  another line saying that day of something else ("My exam is on 8 December"), or the agent's reply to the edit kept,
+  the restored claim folded into its closed twin and, where the pair rule had made the correction, the edited day
+  stayed current alone — worse than before the pair rule, which left both open. A test of "this edit" instead (the
+  changed lines say the restored day and not the edited one, and the text taken out said the edited one) was broken by
+  the sixth review: an unrelated line about the 8th replaced by "She first planned 5 December" closed the current
+  claim in its own slot with no reading, and "5 December, not 8 December" was still refused. A day's words cannot be
+  tied to one relationship, so no test of the words tells a mention from an undo. What stands: **in the open claim's
+  own slot** (it would give way at once, with no reading) the strict test, whose refusal leaves what happened before
+  this rule; **under another wording, where the pair rule itself closed the twin**, the restatement is born whenever
+  the changed lines say its day and the same re-read does not state the open claim too (then the conversation says
+  both and nothing was undone), and nothing is closed except by the pair rule's own test and two readings — both open
+  is what there was before the pair rule, never the edited day alone. So a true undo beside another mention of the
+  edited day ends with both days open under another wording, and on the edited day in the same slot (as before this
+  rule); "8 December (she first planned 5 December)" read as both days changes nothing. (b) *A claim that has since won against another is not this
+  conversation's to replace.* The person picks the claim that took the correction's place over another conversation's
+  claim in the inbox; the pick leaves no word of theirs on the winner (only its confidence), so the edited-back rule
+  and the pair rule read it as this conversation's alone and replaced it on a later edit. Every close writes
+  `supersedes` on the claim that won, and only a revision's close carries the mark, so
+  `revision_pairs.won_elsewhere(claim, conversation, page)` is: its `supersedes` names a claim of the page whose close
+  this conversation's revision did not make. Such a claim is never offered as a pair (no reading is spent), never
+  replaced by `apply`, and never gives way to an edit back (in its own slot the restatement folds as before; reworded,
+  it is born beside it and both stay open). The same-slot rule (`redated`) was unchanged and could still replace such a
+  claim, as before this change, until the pick got its own mark (2026-12-06, `Claim.picked`, below). **F3 closed (2026-11-26): only a close the revision rules made is ever undone.** The fourth review found that
+  the person's pick in the inbox (`inbox_service`'s conflict answer closes the loser as `superseded_by` the winner),
+  Sleep's own settle through the same resolvers, or an agent's, between two claims resting on this one conversation,
+  read exactly like the conversation's own correction (the fields coincide), so a later edit restoring the other day
+  undid it. Now the revision rules mark their own closes (`closed_by_revision: <the conversation>`, written last by
+  `_close_by_revision` for the same-slot, removed-text and pair rules, and by `settle`'s withdrawal; dropped by any
+  later write to the close, `storage.md`), and `_edited_back` requires that mark naming this conversation on the closed
+  twin, on every closed link up to the open claim, and on every earlier link that names it back; one unmarked close
+  anywhere and the restatement folds into its twin, as before the rule. A bank written before the mark has none, so it
+  is never edited back (`origin/dev`'s end). `inbox_service` is unchanged; its close goes through `_close`, which
+  drops a mark. `test_a_pick_the_person_made_in_the_inbox_is_never_undone_by_an_edit_back` drives the real resolver.
+  Recorded then, closed 2026-12-06 (`Claim.picked`, below): the same-slot rule (`redated`) replaced a claim the
+  person picked as the *winner* when the same conversation was edited to a third day under the same wording; the
+  pair rule and the edited-back rule did not (`won_elsewhere`, above). Nothing is reopened in place: history reads A, then B, then A again, a chain with no loop
+  (`supersedes` points back at each step), the closed claims untouched. The departure rule (`_departed_on`) does not
+  read this conversation's own chain as a departure. The close is recorded where the correction's was (audit
+  `revised`, `why: edited_back`, in the ledger and the Corrections record). A close by another conversation, the
+  person, an agent, an ending or decay is never undone, and a re-read that is not such a revision undoes nothing.
+  **Measured (2026-11-25, plan, Sonnet main, Haiku judge, `--clock 2026-11-25`).** The 17 stories, 4 runs: a corrected
+  date wrong in 9 of 28 (before, 10 runs on the code without either rule: 29 of 70); a corrected name 8 of 8 (18 of 20);
+  a removed sentence 0 of 8 (2 of 20); the other three shapes 0 of 24 (0 of 60). The date gain is inside the spread:
+  of the 29 before, 1 had its stale claim on a page other than the owner's, the shape the pair rule reads; 24 were
+  claims held under a name with no page yet, which neither rule touches, and the rest were the owner's own claims about
+  helping with the move, which the re-read does not restate. The pair reading fired 3 times in 4 runs (one pair, two
+  calls, "same" twice, replaced each time). The ten review stories, 2 runs: 14 of 14 right on the seven shapes the run's
+  day does not touch; `date_words` and `date_language` read "never made" because their text writes an absolute date the
+  expectation dates from the run's day (rescored at the day they were written for, no model: 4 of 4 right); `undone`: both days current in both runs — its person had no page, the claims were held. Four
+  invented edited-back stories whose person has a page (A, B, A twice; A, B, A, B; A, B, C), 1 run: 4 of 4 right; the
+  rule fired 6 times (3 relationships, 3 dated values), the pair reading 4 times. The benchmark's edited conversation
+  (`U4`, 3 legs each, the same day): right in 1 of 3 before and 1 of 3 after; its person's page is made the night the
+  edit is read, so the old claim is a held claim released onto the page in the same pass and neither rule meets it;
+  every other measure within the spread (span rate 1.0). Left then: the held claim (and one released in the same pass)
+  whose relationship the re-read words under another predicate — the shape of the benchmark's `U4`, of 7 of 9 story
+  failures and of `undone`.
+  **The pair rule reaches a claim wherever it waits (2026-11-26).** `candidates` also reads the claims held under a name
+  with no page yet (`revision_pairs._held_pool`: as the store holds them before the pass; a held claim whose id its page
+  already holds is offered once, as the page's), under the same conditions and the same two readings; the verdict
+  remembers the line it waited on and the old claim as it was judged (subject, object, start, end). Where the old claim
+  is when the replacement is applied decides how: (1) *on a page* — `apply`, as above; (2) *released onto its page in
+  this same pass* (the name got its page tonight, the benchmark's `U4` shape) — `apply` closes the very claim object the
+  pass released from that line (`revision_pairs.Moved`, built in `claim_pipeline` from the claims `_releases` offered;
+  matched by identity, never a look-alike the page already held), its subject and object re-keyed as the release
+  re-keyed them (`pending_store.repointed`), exactly as a page claim is closed; (3) *still held* once the store has
+  settled (release, then hold) — `apply_held` takes it off that ONE line (`pending_store.replace_held`, under the
+  store's lock) only when the re-read's claim is held in the same line in its place: open, superseding nothing, the same
+  subject, predicate wording, object, context and speaker, the judged day, citing this conversation, one new claim for
+  one old; and only when the old claim is still what was judged and still this conversation's alone, read after this
+  pass's hold merged any other conversation that also says it. Nothing in a held claim is cleared or re-dated; the line
+  keeps no closed claims, so the old one leaves whole, as the same-slot rule's held claims do (`_move_held`); its record
+  is the ledger's `revised` row with `held` (and `why: edited_same_relationship`) and the batch's Corrections record,
+  neither of which a promotion deletes. A second run over the same state changes nothing, held, released or promoted
+  in between. An edit undone while the name has no page needs no rule of its own: the old claim left the line whole,
+  so the restored wording is a new claim that meets the correction by this rule or the same-slot one.
+  **Measured (2026-11-26, plan, Sonnet main, Haiku judge, `--clock 2026-11-26`).** The 17 stories, 4 runs: a corrected
+  date wrong in 5 of 28 (9 of 28 on the branch before this step, 29 of 70 on the code without either rule); a
+  corrected name 7 of 8; a removed sentence 2 of 8 (the same story, a value on another page, in two runs in which the
+  pair rule read nothing or something else; 2 of 20 before); the other three shapes 0 of 24. All 5 remaining date
+  failures are held claims the rule's own conditions leave alone: a value dated from the old day (values are never
+  paired), the re-read naming the object another way (a factory's name translated: another object), a re-read that
+  wrote the day only as a value, and a relationship to another person dated from the move line. The pair reading fired
+  in 3 of 4 runs, 6 pairs, 12 calls, "same" at both readings each time, 6 replaced (1 on a page or released, 5 held), no
+  story made wrong. The ten review stories, 2 runs: 20 of 20 right, `undone` included (both runs; no pair reading fired,
+  the re-read kept its wording and the same-slot rule acted). The benchmark's edited conversation (`U4`, 3 legs each,
+  the same day): before (`origin/dev`) both days current / right / right; after right / right / old day only (that
+  leg's re-read wrote no claim of the new day at all, so nothing could take the old one's place); no pair reading in
+  any leg (the re-read kept the first wording twice, the same-slot rule replaced it); every other measure within the
+  spread (span rate 0.99 to 1.0, others' words 7 of 7, pages right 9 of 9 after).
+  **Measured with the mark (2026-11-26, F3 closed; plan, Sonnet main, Haiku judge, `--clock 2026-11-26`).** The mark
+  only narrows the edited-back rule, which no two-night story reaches, so the stories should not move, and did not past
+  the spread. The 17 stories, 3 runs: a corrected date wrong in 3 of 21 (5 of 28 before this step, 29 of 70 on the code
+  without either rule), all three held claims out of the rule's reach as written above: the object named another way (a
+  factory's name translated), the new day written only on another name (the move as a page of its own), and the new day
+  written only as a value; a corrected name 4 of 6 (7 of 8); a removed sentence 2 of 6 (the same value story); the
+  other three shapes 0 of 18. The pair reading fired in 3 of 3 runs, 8 pairs, 14 calls, "same" at both readings each
+  time, 8 replaced (1 on a page, 7 held), no story made wrong. The ten review stories, 1 run: 10 of 10 right, `undone`
+  included. The four edited-back stories, 1 run: 3 of 4 right (4 of 4 before); the fourth's last re-read wrote the
+  restored day only as a value under a new name and no relationship at all, so there was nothing to bring back. Every
+  close in the other three chains carries the mark, and the rule fired 5 times (2 relationships, 3 dated values; 6
+  before, the difference being one chain the pair rule settled instead because the re-read reworded it).
+  **After the fifth review's fixes (2026-11-26, plan, 1 run each; the sixth review's change touches only the
+  edited-back rule's text test, covered by its engine-free tests and the three reviews' scripts).** The 17 stories: a
+  corrected date wrong in 2 of 7 (the new day written only as a value; the object named another way), 3 pairs read,
+  3 replaced; the four edited-back stories: 4 of 4. Over every run since the rule reached held claims: a corrected
+  date wrong in 10 of 56, against 29 of 70 without either rule. **On the key (the same day, 3 runs of the whole
+  benchmark, Sonnet main, Haiku judge, $2.34):** nothing worse — updates 13 / 14 / 13 of 14 (one value restated in
+  another language left both current, as in 31 of 175 stored runs before this change; one old value stale, also seen
+  before), the edited conversation `U4` right in 3 of 3, every other measure at its ceiling or inside the stored
+  spread, 0 integrity breaks, $0.78 a run. The pair reading ran 0 times in those three runs (the re-read kept the
+  first wording, where the same-slot rule acts), so **the benchmark shows no gain from this change, only no loss**:
+  the gain is what the two-night stories measure.
+  The stories and their runner are in the repo: `revision_e2e_stories.json` (17 shapes) and
+  `revision_e2e_review_stories.json` (the ten shapes the reviews attacked). Also found and left: a held claim dropped
+  because its span went leaves no record of why (`pending_store.drop_held`), and a held name whose spelling is corrected
+  loses a claim from an unchanged line.
+  **Three shapes closed further (2026-12-06, G104: a corrected name, a day written only as a value, a pick).**
+  Re-run first on `origin/dev` with Haiku as the main model and judge (8 runs, `--clock 2026-11-24`): a corrected date
+  wrong in 18 of 56, a corrected name in 16 of 16. Sorted by shape, the date failures were (a) the new day written
+  only as a value ("move date: …") while the relationship kept the old day, (b) a second relationship the same line
+  dates (the person helping with the move, driving the kiln over) that the re-read did not write again, and (c) the
+  thing named another way (the move as a page of its own, a subject with a surname added). Every name failure was one
+  shape: a claim read off an unchanged line ("she was recommended by Perrin", "the cabin belongs to Oskarsen") whose
+  other thing the changed line named, so its span never moved and nothing met it.
+  1. **A corrected name: the same words now naming another thing, on two readings (`revision_pairs`, `NAME`).** The
+     re-read already wrote the corrected fact from the unchanged line (a debug dump of its answers showed "Perrin
+     recommended Dr. Imrie" in each run) and `keep_changed` dropped it as the first read's. Now such a relationship
+     (span only in unchanged lines, not dated there, one of its two things named by the changed lines, case folded,
+     as a substring) is kept **as a candidate only** (`episode_revision.NAME_KEY`): its names never count as named
+     here, and it is dropped before Stage 2 (`revision_pairs.keep_paired`, again at the claim pipeline's door) unless
+     both readings agreed. A *name pair* is that candidate, whose object's name the changed lines say, and an open
+     claim this one conversation alone says (`_pairable_old`: never a value, a number, an event, a record, the
+     person's own or an agent's, nor a picked claim) about the same subject, context and voice, naming another object,
+     read off the same words (`same_words`: the old span carried onto the body across unchanged lines by
+     `_relocate`, never fuzzy, overlaps the new one), and whose object no line of the conversation names any more
+     (the page's or held line's name and aliases as substrings, never whole tokens: a name still said anywhere is no
+     pair and costs no call). The predicate may be worded otherwise. The two readers are asked in their own prompt
+     whether the edit changed which thing those words are about (`NAME_PROMPT`); only "same" twice counts, and then
+     the candidate is written and takes the old claim's place by `apply` / `apply_held`, exactly as a day pair
+     (audit `revised`, `why: edited_same_words_other_thing`). **The worst a wrong reading costs:** one claim of this
+     conversation, read off words the conversation still holds, superseded by another reading of those same words
+     naming a thing the edit put in, while the old thing is named nowhere in it. **Not covered:** a renamed
+     *subject* ("the Skarholm cabin is owned by Oskarsen" kept as the cabin's claim) and a value about the renamed
+     thing; held claims of two different names cannot be swapped on one line.
+  2. **A day written only as a value: the re-read is asked for the relationship (`episode_revision.REVISION_NOTE`).**
+     The note shown before each revision window now also says: where a changed line corrects the day something
+     happens, write again every relationship that day dates, with the corrected day as its STARTS or ENDS, including
+     one on an unchanged line and one about helping with it; a value holding the day is not enough. The rules that
+     already exist then meet it (`keep_changed`'s `dated`, `redated`, the day pair). No code decides from the value.
+  3. **A pick is never replaced by an edit (`Claim.picked`, `storage.md`).** Reproduced on the live path first
+     (`test_revision_picked`: the real inbox resolver, then real Sleep passes): the person picks 8 December over
+     5 December; the conversation is then edited to say 10 December under the same wording; `origin/dev`'s same-slot
+     rule (`redated`) closed the pick and made the 10th current. The resolver now marks the winner of the person's own
+     answer (`picked: <day>`; never Sleep's settle) and no revision rule replaces or withdraws it: the same-slot day
+     (`redated`) meets it as a restatement (the pick stands, the edit's span joins it, as before that rule existed); a
+     value the edit took out (`revised`) is asked about instead (a conflict question; the table would otherwise close
+     a pick as an ordinary update); a removed line keeps it (`settle`, as another conversation's support does); the
+     day pair and the edited-back rule read it as a win (`won_elsewhere`). Accepted: an edit of a picked claim's day
+     under the same wording leaves the pick current with no question, because a question about two days of one
+     relationship would offer two options of the same label.
+  **Measured (2026-12-06, plan, Haiku main and judge, `--clock 2026-11-24`).** The 17 stories: `origin/dev` (8 runs)
+  against this change (6 runs): a corrected date wrong in 18 of 56 against 7 of 42 (with the first, narrower name
+  candidate, the same date code: 1 of 28 in 4 more runs; pooled 8 of 70); a corrected name 16 of 16 against 2 of 12;
+  a removed sentence 8 of 16 against 6 of 12, a corrected number 7 of 16 against 4 of 12, an added sentence 2 of 16
+  against 2 of 12 (the three unchanged by this change, below); a fact a second conversation says 0 of 16 and 0 of 12.
+  The date failures left: the thing named another way at the same time as the day moved (the exam re-read as
+  "examen de piano", the factory translated, a subject with a surname added: 4), the day written only as a value
+  still (2), and a value about the help dated from the move line (1). Two runs with every pair logged: 16 pairs, of
+  which 4 name pairs, every one a true correction (the cabin's owner, the recommendation), "same" at both readings;
+  no name pair replaced anything else. The ten review stories, 2 runs: 19 of 20 right against 17 of 20 (`undone` once
+  each; `time_format` twice before, a value on another page), the spelling fix and the name taken out right. The
+  benchmark (2 legs each, Haiku): updates 11 / 11 against 9 / 11 of 14, the edited conversation `U4` right in 1 of 2
+  against 2 of 2, the name pair never read and the day pair once; every other difference falls on a conversation no
+  revision touches, where no code of this change runs (`V1`, the value restated in French that leaves both current
+  in about one stored run in six, both after legs). Calls: 12 to 18 pair-reading calls a story run, 8 before.
+  **Found and left (not in this row's three shapes):** a value whose quote was never located (`reasoning` evidence)
+  is never withdrawn when its sentence is removed (`removed`, 6 of 12: nothing tells it came from the removed text);
+  a count corrected in the same line ("9 hives" to "14") is mostly never made on the first night; an added sentence
+  the re-read reads nothing from. A fact a second conversation also says is withdrawn with the first when that second
+  conversation's own read did not credit it (twice, both branches).
+  **Where a withdrawn fact is still said (2026-12-06, G104, `revision_support`).** Two of the three left above were
+  one miss: where a claim's words are. (a) A value whose quote never located carries a `reasoning` entry, alone or
+  beside a span, and the re-anchor never closes a claim it cannot place, so it stayed current after its sentence was
+  deleted (`r13`, every run). (b) A fact a second conversation also says ("Ottilie, who lives in Bergen, is
+  visiting") was withdrawn with the first when the second's read had not credited it: the bank held the words, the
+  claim did not cite them. Now, before Stage 2 opens the write window, each open claim Cicada may close
+  (`_closable`) that rests on one edited conversation alone and that the re-anchor would withdraw (`gone`) or cannot
+  place (`unplaced`) is looked for: Sleep's small judge copies, word for word, every place that states it, in the
+  version read (an `unplaced` fact) and in the other conversations its things are cited in (pages' and held lines'
+  `source_episodes`; those citing both things first; the person's own `owner: true` page never a reason to look); the
+  cycle's main model is asked the same of every fact the first placed. Each quote is located exactly
+  (`evidence.verify`) and **only what both readers agree on counts**: another conversation's words both placed
+  (overlapping spans) join the claim with that conversation in `source_episodes`, so nothing withdraws it and a new
+  value from the edit meets a claim two conversations hold (an update or a conflict, as ever); the version read's
+  words replace the `reasoning` entry, and the ordinary re-anchor then moves or withdraws the claim. One call per
+  edited conversation with candidates, a second only for facts the first placed; none without a candidate. **The
+  worst a wrong reading costs:** both readers placing a fact on words that do not state it: a claim kept open with a
+  span the person can open, or withdrawn only when both put it in removed text alone. The third (a count corrected
+  in the same line, "9 hives" to "14", read as never made) was the benchmark's: the bank held "beehives owned: 14"
+  and the story matched "hive" at a word start only (the story now takes "beehive" too).
+  **Measured (2026-12-06, plan, Haiku main and judge, `--clock 2026-11-24`, the 18 stories, 4 runs each):**
+  `origin/dev` against this change: a removed sentence wrong in 4 of 8 against 0 of 8 (`r13` wrong in all 13 `dev`
+  runs of this session, right in all 8 of the final code, 4 more on a subset); a fact a second conversation says lost
+  in 1 run against 0 (a new story, `r18`, says it only in passing; across those 8 runs the reading found a claim
+  resting on the edited conversation alone said in another one 5 times and kept it); a corrected count 0 of 8 both
+  (the story's match fixed). Untouched shapes moved within their noise (dates 9 of 28 against 4 of 28, names 2 of 8
+  both, an added sentence 0 of 8 against 2 of 8: no claim those stories hold is ever a candidate). Calls: 425
+  against 436 over the 4 runs (+2.6%). Of the first reader's wrong quotes (a dog for a job, a supper for a cousin),
+  the second agreed with none.
 
 **A page's prose follows the revision (G104 slice 2, owner 2026-11-03: "Sleep regenerates a page's prose from its
 corrected claims when a revision closes one, limited to the pages a revision touched").** Measured before (the same
@@ -2018,13 +3022,10 @@ Sleep, Key Facts said Friday twice beside Thursday twice, "targets Linux only" t
   was edited (the stager's `revised.at`, local), merged by date. A change History already records — a line with the
   old and new words that does not call them a conflict, or for a removal one that says the words went — gets no line.
   A failed call or a refused answer leaves the page as it was.
-- **No conflict question when the source corrected itself** (`conflict_resolver._answered_by_revision`, review of
-  #589): the contradiction check is still asked; a contradiction it finds is not filed only when its old side is words
-  a revision of one of the update's own conversations took away, and nothing else the page rests on says them — no
-  other conversation in its `source_episodes` (their text), no open claim in the person's own words or citing another
-  conversation, no pinned fix, no hand-written lead or article. Anything unreadable counts as saying them. (Two
-  2026-11-04 runs asked "Lisbon or Porto?" and "Friday or Thursday?" of a note that had answered it; a page saying
-  "lives in Berlin" from another conversation is still asked about.)
+- **No conflict question when the source corrected itself.** Stage 3 used to drop a prose contradiction it found when
+  the old side was only words the revision itself took away (`_answered_by_revision`, review of #589); since G98
+  (2026-12-06) Stage 3 raises no prose question at all, and the claim layer still closes a corrected value without a
+  question (#581).
 - **Provenance moves** (`section_provenance.remap`, `episode_revision.provenance_row`): on every page citing a revised
   episode, a span row is located again on the new body (never fuzzily) and a whole-conversation row takes the new hash,
   except on a passage still saying a gone word (it rests on the old version). A rewritten passage keeps its rows into
@@ -2049,6 +3050,90 @@ Sleep, Key Facts said Friday twice beside Thursday twice, "targets Linux only" t
 - **Left:** two passages the same batch's merge wrote that say the current value in different words are not always
   folded into one.
 
+**A correction reaches everything it touched (G104 slice 3, owner 2026-11-23: "if it consolidated a mangled
+transcription, and then we update it, the info that that file affected, can be detected and patched in a way so as not
+to cascade, but being aware tho. This is smth that should extend to all sources"; TODO ruling 75; plan
+`docs/plans/2026-11-23-g104-corrections-propagate.md`).**
+- **One meeting, one episode** (`meeting_transcripts.file_key` / `winner`, `folder_source._meeting`): in a `meetings`
+  folder, files whose names carry the same date **and** time are one meeting (a date alone never joins). The episode
+  holds the greatest `(mtime, relpath)`; a newer file takes it over in place (`EpisodeDraft.replaces`, same id, a
+  `revised` record, `previous_source_ids` kept) and the file it held is recorded in `replaced_files` (capped at 20), never
+  read as its own conversation; a replaced `(relpath, sha)` never wins again while the held file stands, so a rescan
+  after a lost manifest cannot flip it back. Deleting the held file stamps `held_gone_at` and the sync answer asks the app
+  for the next newest (`FolderSyncResponse.resend`; the app drops it from its manifest and posts it, or reports it
+  deleted); until it arrives the episode keeps its words. Every file gone: tombstoned as before. Two live episodes that
+  already share a stamp are never guessed between.
+- **An edit to a file that still exists is a revision**, a split note's sections too: a renamed H2 is matched to its
+  episode by `section.index` (exactly one vanished and one appeared at that position), a removed section or a file that
+  crossed `SPLIT_CHARS` revises the lost section to an empty body (`episode_revision.attach` builds a revision for an
+  emptied episode), never a tombstone.
+- **A source deleted outright keeps what it taught, marked** (ruling 75 b): its claims stay open and counted; every door
+  that draws their evidence carries `sourceRemoved: true` beside the span's `status` (`source_spans.Source.removed`,
+  provenance, page citations, recall detail, `cicada_sources`), derived on read, nothing written.
+- **The cascade** (`revision_cascade`, Stage 5.575, once per batch after the revision claims settle and before 5.58):
+  a page whose name was in the version Sleep read and is gone from the revision, and that nothing else supports
+  (`support_of`: another conversation — waiting ones included, found by the lexical index — an open claim the revision
+  did not close, a person's or agent's commit by `Cicada-Author`, a pinned edit or alias, a project, a Contacts card, a
+  source the person added, an import), is archived (`archived_by: revision`, the episode recorded), its open questions
+  settled by `inbox_tend`'s engine-free `source_corrected` rule; `POST /entities/{id}/restore-correction` puts it back,
+  committed as the person, so it is never archived again by this rule; a later real mention revives it too. A kept page
+  is listed with the support that kept it. An alias said only in the removed text, on no owner, project or media page,
+  is dropped (never added to the person's removed aliases). A held name (`pending_store`) loses the revised conversation
+  from `heard_in` and every held claim only the removed text said (`drop_held`) before release, so a page born in the
+  revising drain never carries the old value; the same goes for the held line's first-read prose (summary, key facts,
+  history) that says a removed word (`pending_store.drop_prose`). A page that lost a claim but whose name the revised
+  conversation still says is kept (`still_named`). **A claim whose date came from a corrected line** (its span on an
+  unchanged line, its start or end said by the changed lines — `episode_revision.says_day`, ISO or a day near its month,
+  six languages, no model): the revision's re-read item is kept by `keep_changed` and supersedes the old-dated claim in
+  Stage 3 (`redated`, no question); a held old-dated claim is dropped before release. A relative date moves nothing.
+  **A revision is the same conversation's people and things:** before `keep_changed`, a re-read name whose bare form
+  (`entity_resolver._bare` — a trailing note in brackets stripped — then case, accents and spacing folded) equals
+  exactly one name or alias of an entity the first read of that conversation made (a page citing it in
+  `source_episodes`, a held line heard in it) is rewritten to that entity's name (`episode_revision.canonical_names`);
+  none or several, nothing is rewritten.
+  **Removed words** (`revision_prose.tokens`) count any word with a digit, but a numeral counts as removed only when a
+  number replaced it ("5 December" → "12 December"), never a timestamp or list number on a removed line.
+  **Nothing cascades past independent support.**
+- **Told, not asked** (ruling 75 f): each run's detail carries a `corrections` object (null when nothing was revised):
+  conversations revised, claims withdrawn / superseded, passages rewritten, pages archived (openable, with Restore),
+  aliases dropped, held claims dropped, questions withdrawn, pages kept and why — ids, enums and counts only; every
+  touched page gains one dated History line naming the corrected conversation; the Sleep commit body lists the revised
+  and archived ids.
+- **Left:** a later conversation resolved to an archived page is independent support, so it is never second-guessed;
+  events (`happened`/`milestone`) stay `progress.py`'s; the live bank's one pre-existing duplicate meeting is not
+  repaired.
+
+**An agent's edit of a source is a contribution (G244, owner 2026-11-23: "if you come and change something in the
+transcript for example … that 'contribution' should be documented, with your model, harness, etc. even if it is the raw
+file directly"; TODO ruling 76; plan `docs/plans/2026-11-23-agent-source-edits.md`).** An agent that edits a raw file in a
+watched folder was invisible: the app posts the new bytes, the folder stager records a revision, and the corrected words
+read as the recorder's. Now the edit is recorded by a hook, never by the agent's memory (G105's rule):
+- **The door.** Claude Code's `PostToolUse` on `Edit|Write|MultiEdit|NotebookEdit` runs `cicada-hook source-edit`
+  (`api/hooks/source_edit.py`, stdlib, run by path). It matches the edited file against `GET /sources/folders` (cached in
+  `$CICADA_HOME/state/source-edit-folders.json` for 60 s, so an edit outside every folder costs no request and no log
+  line), requires a regular file under a folder's resolved root (a symlink is never followed; the longest root wins; a
+  file the folder's globs exclude or past the app's 2 MB sync cap posts nothing), hashes its bytes (sha256, the app's
+  `FolderScanner.sha256`) and posts `{folder_id, relpath, sha256, harness, session_id, transcript_path?, tool, at}` to
+  `POST /capture/source-edit`. The backend never opens the path and the post carries no word of the file. The log line is
+  an outcome and a count (`attached: 1 episode`), never a path. A shell command's edit is not seen by a hook: the agent
+  declares it with `cicada source-edit <file>` (the CLI names the calling session). Never a heuristic over mtimes: a wrong
+  attribution is worse than none.
+- **Matched by content, either order** (`source_edits`): the record waits outside every bank and git keyed by
+  `(folder_id, relpath, sha256)` for 7 days; the stager attaches it to the episode(s) it writes for that file's bytes, or,
+  when the sync landed first, it attaches at once to the episodes whose `content_sha` and folder match and whose version
+  was staged around the edit's time (2 minutes before to 15 after; a no-op write or a declared edit of bytes staged long
+  ago attaches nothing) — one commit, the agent as `Cicada-Author`, its session as `Cicada-Session`. A split note's
+  contribution lands on each section whose body changed. A body with no earlier version is wholly the agent's only when
+  its tool wrote the whole file (`Write`); an `Edit` of a file Cicada had not seen yet names the editor and claims no
+  span. A run names an editor only for the body it read (the contribution's `content_hash` is the episode's). The episode keeps `contributions: [{harness, model, effort, session, at, content_hash, ranges}]` (`storage.md`).
+- **Said where the words are drawn.** A span that overlaps a contribution's `ranges` while the body is still the one it
+  edited is `correctedBy {harness, model?, at}`; the app notes it beside the citation, "Corrected by <harness> · <model>",
+  and the Corrections section of a run says "Edited by <harness>". The line stays its speaker's words: trust, evidence
+  kind and speaker are unchanged, and the agent is named, never trusted more or less.
+- **Left:** Cursor (`afterFileEdit`), Codex and Gemini hooks post the same record (G244 follow-ups); an agent's direct
+  edit of the bank itself is already forbidden by the contract and is not detected here; a folder added in the last
+  minute is seen after the hook's cache expires.
+
 **A title is never joined on the name alone when it could be two things (G227, 2026-10-29).** Stage 2's exact-title
 join used to take whichever page held the name (one per title in `existing_by_name`, last writer wins), whatever its
 kind: a program said where only an IDE had the name landed on the IDE's page. Now an exact title joins only the one page
@@ -2059,8 +3144,353 @@ descriptions decide"). `same` joins; `unsure` holds the name and asks — the it
 (`merge_target_hint`), keeps every page sharing the title (`same_title`), and asks about that ONE page, the one its
 same/different answers act on ("Is this the <name-a> IDE?", the others counted in the reason, `inbox_wording`; the
 stored title says the same); `different` on all goes on by the usual rule, and a new page whose id the title already
-holds is held and asked, as before. A person mention keeps its own rules (G209). See the G227 row
+holds is held and asked, as before. A person mention keeps its own rules (G209; two people sharing a bare first name: `same_name_people`, below). See the G227 row
 for the haiku replay.
+
+**Two people with one first name: told apart when the record can, held in doubt when it cannot, split by a later fact
+(2026-11-23, `same_name_people`, `same_name_review`, `same_name_tend`, `same_name_doubts`).** Most people in a memory are named by
+a first name alone, and first names repeat (a brother-in-law and a colleague, both "Marc"). Stage 2 keyed every mention by its
+lowercased name, so inside one batch a name could only be one thing, and across batches a mention joined the page titled so
+on the name alone: one page said the brother-in-law was moving to the Berlin office. The owner's words: Cicada's appeal rests
+on "detecting when we are talking about different or same people, and to surface when its not sure, but really surface it when
+it saw everything it could and there is no context that can correctly clarify … these splits can happen as a new fact comes in
+and clarifies." Four rules follow, each in code: a missed split is not a fallback; **doubt is a state the record holds**, never
+resolved by choosing "same"; **a question is the last resort**, asked only after everything on record was read; a decision is
+**not final**, a later fact can split what was joined and settle what was in doubt.
+
+*The states a mention can be in.* **Joined** (the plain person, or a known page) → **apart** (a located contrast: a person
+of its own, `<slug>-2`, the same clean title, G227's `_another_id`, the pair in `_merge_rejected.yaml`'s `split:` list, for
+good) or **in doubt** (a person of its own too, but the pair is in `_same_name_doubts.yaml` and never in `split:`). A doubt
+becomes **apart** on a located contrast, **joined** by Sleep on a located link two reads agree on (ruling 74a), and otherwise
+**waits**; it is **asked** about once only when it reads like one person or like nothing either way. Which facts are
+whose while a mention is in doubt: its conversation's beliefs, edges and values are pinned to its own person (a held line, or
+a page once it meets the promotion bar), exactly as a split's are; the plain page never receives them, so an agent reading
+`marc` is told nothing about the other Marc, and recall, Ask and the page list the two as same-titled pages told apart by
+their derived qualifiers ("Marc (cousin)", "Marc (neighbour)", `same_name`).
+
+*Per batch, in Stage 2 (`_plan_same_name_people`, one call a bare name, as before).* The judge (Stage 2's disambiguation
+model, at most 20 names a batch, 10 new conversations and 20 lettered descriptions a call) is shown **every conversation on
+its own**: this batch's, and what each person already on record says **conversation by conversation** (a page's beliefs and
+Key Facts each carry the conversation they came from; `same_name_tend.page_conversations`), newest first, in turn between the
+people. A page is no longer one blended summary, which after a wrong join is a mixture of two people. It groups the
+descriptions and says how any two groups stand: *different* (two facts that cannot both be true of one person at the same
+time, **dates decide**, a life that moves on is one person: the 2026-11-23 false-split rules, unchanged), *cannot_tell* (two
+different kinds of person, a relative and a colleague, a child and an adult, with nothing that connects them: it copies the
+two facts that make them look like two), or no entry (the same person; a thin description, a different setting, topic or time).
+**Every verdict is located in code** (`same_name_people.read`, `quotes_located`): each quoted fact must occur word for word in
+its own group's descriptions **and in none of the other's** (a page read conversation by conversation lists a belief two
+conversations share under both, so a quote found on both sides is routine and sets nothing against anything), the two must
+not be the same words, and each must say more than the name; else the groups are one person (the old behaviour, never a
+guess). A verdict joining two groups through a third is incoherent and splits nothing. A new conversation goes where its group's filed conversations are; a group nobody
+on record is in is a new person, apart on a contrast and in doubt on a tension; each side of a new person needs 15 words of
+description (a thin one is the plain person's, as before). **A second reading** (`plan(..., strong)`, the engine's main model,
+`same_name_tend.main_tier`): when the small judge calls two or more of this batch's conversations one person (where a silent
+join hides: it reads the speaker being named in both descriptions, or "a later move", as a link), or divides them against a
+person on record with three or more filed conversations, the same prompt is put to the main model once and its grouping replaces
+the small judge's when it divides them; its answer failing, unreadable or calling it one person leaves the small judge's
+reading, so a located split is never lost to it. A single new conversation against a person on record is not read again.
+**On a plan the judge is told no answer shape (2026-11-24).** A call's `stage` label picks three things: the model tier
+(`model_for_stage`: "disambiguation" is the small one on every engine), the plan guard and the metering. It no longer picks the
+answer shape an engine forces. Until now the Claude plan (`agent_engine`) and the ChatGPT plan (`codex_engine`) forced the pair
+judge's schema (`decision` / `decisions`) on every call labelled "disambiguation", and the same-name judge, which shares that
+label for its small model, was forced into it: its answer (`people` / `pairs`, a verdict, a list of lines) came back as
+`{"decision": "same", "reason": "<the real answer as a string>"}`, which `same_name_people.read`, `settle_pair` and `holds_two`
+could not read, so on a plan, the default, two people of one first name were placed as one person (measured: a story's aunt and
+climbing partner on one page in the one real Sleep run before the fix) and no doubt was held, joined or asked. The benchmark had
+only run on a key, where no schema is forced. Now a schema is forced only on a call that **states** a shape
+(`resolve_llm_fn(..., shape=)`, `engine_schemas.SHAPES`: `pair` by the two pair-judge calls in `entity_resolver`, `extraction`
+and `quick_read` by Stage 1's call, which keep their behaviour: Claude's behind its flag, Codex's strict one for `extraction`
+only); every other call, the same-name judge included, is told only to answer JSON, as on a key, and a misspelt shape raises where
+it is written. **Ask states `ask` (mcp_speed, 2026-12-02)**, told only to a provider's own API: on a Claude key the call carries
+`output_config.format` with `engine_schemas.ASK_SCHEMA` (`API_SCHEMA_BY_SHAPE`; `anthropic_models.takes_format`: the 4.5 models
+and later, Opus 4.1), so its reply always parses; the plans keep asking for JSON in words. Ask also runs with reasoning off (`ask_service.ASK_EXTRA_BODY`, R-E11: low effort on the plan and a Claude key; correct held on LoCoMo, `mcp.md` "Remote speed"). The Cursor, OpenCode and Grok engines never forced a shape (their stage label only picks the model). **An
+answer that does not have the shape asked for is never a verdict** and is counted: `Plan.unreadable` (the Stage 2 log line
+"N same-name answer(s) were not in the shape asked for and were skipped", a count, no name), the tail's `unreadable` skip
+(`Report.skipped`, apart from `not_read` which is a real answer that stood on nothing), and a log line for a split's leftover prose.
+The name is placed as if no judge had answered, as it is for a failed call. `api/tests/test_answer_shape.py` has the table: every
+`resolve_llm_fn` call in the services forces no schema unless it is one of the listed callers that state their shape. **A doubt the small judge could not quote a contrast for is read once by the main model (2026-11-24, `same_name_people.lone_doubt`).** With the plan call made as a key's is (same prompt, JSON only, no forced shape), the small judge still divided one real person in 12 of 92 battery replays (13%; a partner who took a job in another city): every pair of its people stood on `cannot_tell` with quotes located and no contrast. No difference in the call was found to account for it: varying one thing at a time on the failing cases (no `--effort`, `--effort high`, no context guard, no JSON-only suffix, the main model as the judge) gave 0 of 8 each against 1 of 8 for the unchanged call, and the unchanged call itself measured 8, 3 and 0 of 36 in three runs within the hour, so the rate is the small model's sampling on borderline descriptions, not the plan's call (a key's call draws it too; whether it does at that rate is for a key run to say). The fix is a read, not a call shape: when the small judge's whole answer is located doubts and nothing else (`lone_doubt`: no `different`, no unlocated verdict, no two descriptions of one conversation), the main model reads the same prompt once, and **only a reading that finds one person lifts the doubt**; one that divides, fails or is unreadable leaves the small judge's doubt as it was, never deeper. It costs nothing when the small judge says one person or quotes a contrast, and one main-model call when it doubts (17 of 29 two-person replays and 16 of 92 one-person replays made a main-model call, for any of the rules that ask for one). Measured on the plan: one person cut in two 0 of 128 replays (0 of 92 on the 46 one-person cases, 0 of 36 on the nine that had failed; the doubt rule fired 5 times in those 36), two people kept apart 29 of 29, and the three-name Sleep story right in 2 of 2 real Sleeps. `plan`
+**never changes a page that exists**. When its re-read shows
+that a page's own conversations fall in two groups (`page-holds-two-people`), or that two people held in doubt fall in one
+(`doubt-may-be-one`; **also when the whole name reads as one person**, which is the usual way a doubt ends, 2026-11-24:
+before that a reading with one group returned before anything was flagged, so the pair was never looked at again), or
+that a doubt still stands, it only **flags** the name (`same_name_doubts.flag`, a deferred Stage 2
+write like the split pairs, committed with the batch).
+
+*After the drain, in the engine-independent tail (`sleep_cycle._same_name_review_safely`, before the catch-up proposers and
+any poll's `git add -A`).* Only what Stage 2 flagged, never a sweep of the pages, and nothing flagged means no engine and no
+commit. The engine's **main** model (`same_name_tend.main_tier`: the same engine, its main model, never another bill; a
+scheduled run on a plan only through ruling 4b's switch; a plan limit is a pause and the flags stay) reads the whole record
+of the people involved (`same_name_review`): `holds_two` reads one page's conversations together and splits it only on a
+located contrast; `settle_pair` reads two people held in doubt and answers *different* only on a located contrast, *same*
+only with a located link (a fact each side states that is the same fact, or one continues the other), else *cannot tell*. **A split** moves the leaving conversations to a new page
+through `page_join.split` (the page's beliefs whose every source is a leaving conversation, the Key Facts whose provenance
+(`section_provenance`) names only them, the conversations; what a staying conversation also supports stays; a belief with no provenance is never moved; a sourced line shorter than
+`same_name_split.MIN_CHARS` ("Dani is retired", which a sentence number cannot carry) moves as an exact cut, `same_name_tend.short_leaving`;
+**what the old page says with no source of its own** (its Summary, History, Related and Open Questions lines, its tags: written
+when the page was a blend of two people) is read once by the same main model before the split (`same_name_leftovers.plan`,
+outside the write window, an engine failure leaves the flag) and the stretches that state the leaving person move with it
+(2026-11-24): a line moves only when the words the judge copies from a leaving conversation's description are there word for word
+and in none of the staying ones **and the line's own words share a stretch of a leaving description** (at least 12 letters beyond the name, whole
+words, exact; no stretch that size with a staying description, so a name both carry is no tie; a tag is tied by the record alone) — a wrong or
+off-by-one number never moves the staying person's sentence, and the judge's proof is the gate, never the tie (`_tied`; a paraphrase shares no stretch, so it stays, the safe side).
+A mixed sentence gives up only the clause it names (copied exactly, once in the sentence, between clause edges: `;` `,` `:` `.`
+with a space after, or a dash with a space on both sides, never the hyphen of a word, a comma in a number, nor inside a `[...]`,
+`(...)` or link: `page_join.cut_edges_clean`). A cut carries the sentence the judge saw and its offset in it and is applied at
+exactly that place, re-validated inside the lock against the page as it is then (`same_name_leftovers.still_placeable`: still an
+unsourced line, nobody wrote or pinned it since, the sentence once in its section; a short sourced cut is a whole line once in its
+section), else not applied. A History bullet moves whole or stays, never cut inside (History is never rewritten). A
+line a page edit wrote (git blame, `revision_prose._hand_lines`), a pinned fix, a Summary the person wrote, or anything the
+judge cannot locate stays. The cuts are `page_join.split(cuts=...)`, so they ride in the split's own commit and the person's undo
+takes them back byte for byte; `related` entries that only what moved points at go with it (`related_follows`); the new page
+reads in the writer's own order with its lists as bullets): **one commit** authored `cicada`,
+trigger `sleep/same-name`, undone with `page_join.undo`, the pair recorded as split for good. **The person's word stands
+over a split.** That commit holds the split and nothing else; what Sleep remembers about having made it
+(`same_name_doubts.splits`) is written after it, so an undo reverses the split alone, the next look finds the commit taken
+back, and the page is marked as one Sleep never splits (`same_name_doubts.one`). A person page another was folded into on
+the person's word (their merge, an agent's on their ask, an answered question: `entity_merge.merge_entities`, every caller
+but the dedup sweep, which passes `by_sleep`) carries the same mark, written in the merge's own commit and named in
+`merge_footprint`, so a pair they joined is never cut again. **Sleep joins two people it held in doubt when a later
+conversation links them (ruling 74a, owner 2026-11-23: "manual joins shouldnt be the priority. cicada itself should do it
+automatically").** `settle_pair` must find a located link (one fact each side states, each quote in its own side's
+descriptions and more than the name), and because a wrong join is the costly mistake the whole record is **read a second
+time**: only two reads that both find a link join the pair, through `page_join.merge` (`by_sleep`: Sleep's own join does
+not mark the page as one Sleep never splits, so a later located contrast can still part it), one commit authored `cicada`,
+trigger `sleep/same-name`, undone with `page_join.undo`. The doubt leaves the store in the store's own commit first and
+what Sleep remembers of the join (`same_name_doubts.joined`) is written after, so the join's commit holds the join alone.
+**An undo is the person saying they are two:** `same_name_tend.reconcile` (no engine; it runs in the tail whenever Sleep
+has a join or split of its own on record, flagged or not, one `git log` for all of them) finds the commit taken back and
+records the pair in `split:` for good, never joined or asked about again; meanwhile `kept_apart` already covers it
+(`same_name_doubts.kept`). A page in two doubt pairs is never joined by Sleep, and when only one read finds the link it
+is said in the question ("Both seem to be said of one person: …"). **An undo is never refused because of the store:**
+`page_join.undo` takes `_same_name_doubts.yaml` back by meaning (`same_name_doubts.reverse`: what the undone commit added
+leaves, what it removed returns, everything written since stays). Before this the file's few adjacent lines made the
+line-based reverse refuse the person's undo of their own merge of two people once Sleep had rewritten it (a fault of the
+first version of this section, on `dev` for a few hours). **Fewer questions (owner 2026-11-23: "the fewer the asks the
+better").** A plain *cannot tell* also says how the two read (`leaning`): like **two** different people (different worlds
+with nothing in common, a relative and a colleague), like **one**, or neither. Two who read like two **wait apart and
+nobody is asked**: each keeps their own facts, the pair stays a doubt (never a split, so a later link still joins them),
+and the next conversation that names the name has them read again. **The question** is only for a pair that reads like
+one person or like nothing either way, and only when the read gave an answer that can be stood on: a failed call,
+an unreadable answer, quotes that are not there, or a side with no conversation of its own on record is not "the record
+does not say", asks nothing and does not spend the pair's one question (the doubt stays, and the next conversation that
+names the name flags it again). It is only for a doubt both sides of which are pages (a person held on a line has nothing resting on
+it, ruling 65), not yet asked (`same_name_doubts.mark_asked`, never again, even if skipped), not answered (`kept_apart`),
+with no question about the two already open from any proposer (`question_open`), at most
+3 a drain and 10 open (`MAX_OPEN`): an ordinary `merge_suggestion` between the two pages marked `detected: same_name_doubt`,
+`fold_page` (yes folds the less-used page into the other, no records the pair as different for good), worded by what each is
+known for ("Are Marc (cousin) and Marc (neighbour) the same person?", the first sentence of each page's Summary in the reason,
+`inbox_wording._same_name_doubt`). No rule and no judge of `inbox_tend` settles it (`_merge_rule` answers `needs_person`);
+only the person's own words do (move 1). `merge_rejections.kept_apart` includes the doubt pairs, so the dedup sweep, the
+catch-up proposers and `person_duplicates` never ask about one; a merge of either page (`entity_merge.merge_entities`) folds the
+pair away.
+
+*Cost.* Stage 2: one small-judge call per bare name with something to compare, as before (the prompt is longer by the filed
+conversations, at most 20 descriptions in all), plus one main-model call (about 13 times the small one's price, $0.004) for a name
+with two or more new conversations the small judge calls one person, or a split against a person with three conversations on
+record; nothing is added on a batch with no such name. The tail: one main-model call per flagged page
+and per flagged doubt pair, at most 8 a drain (`MAX_LOOKS`), and none when nothing was flagged. On a bank with 200 people pages and a
+100-conversation batch the Stage 2 bound is 20 names; the tail's is 8.
+
+**Measured (2026-11-23).** *The replay battery* (`same_name_battery.py`, 71 labelled single judge inputs, the small judge on a key
+at about $0.0003 a call, the second reading on): the code before (`origin/dev`, 10 replays a case) kept 216 of 240 two-person
+replays apart (90%) and cut no one of 460 one-person replays; an established page against a different person's mention was kept
+**The judge is told who the speaker is (2026-11-24).** Stage 1's descriptions name the bank's owner ("<owner>'s
+brother-in-law", "took part in a meeting with <owner>"), and the prompt's rule that the speaker appearing in two
+descriptions connects nothing spoke of "the speaker" without saying which name that is. Both models then joined two
+colleagues of one first name "through <owner>": 2 of 17 benchmark runs, and **11 of 80** replays of four such inputs taken
+from those runs. The three prompts (`same_name_people.PROMPT`, the pair and the page review of `same_name_review`) now say
+which name is the speaker's when the bank has an owner page, that a tie to the speaker (a partner, a relative, the one
+they live or move with) is a fact about that person like any other, and that every description is about someone of
+that name whether or not it repeats it. The last two matter: told only the name, the judge cut one real person in two in
+8 of 30 replays of a thin description whose one link is having moved with the owner, giving "it names no <name>" as
+its reason. As landed: those four inputs **80 of 80** apart, the whole battery (75 cases, 10 replays) **0 of 460** one
+person cut and **290 of 290** two kept apart (`same_name_cases.json` carries a `speaker` on the 23 cases whose
+descriptions name the owner; `--no-speaker` replays the prompt before).
+
+apart in 69 of 90 (77%; an established family page against a colleague's mention in 0 of 10). As landed: **248 of 250** two-person
+replays kept apart (99%) and **0 false splits of one person in 460 replays** (one earlier wording of the prompt cut one person
+once in 920; that input was not reproduced in 60 more). *The stories* (`same_name_stories.py`, 30 stories in English, Spanish and
+French; the code before 20 replays each, as landed 8 each; ok = the expected end state and number of questions): two people new
+in one batch 59 of 60 → 24 of 24; two people already joined on one page, then a clarifying conversation **0 of 100 → 39 of 40**
+(the page split by conversation, one commit); two people the record never tells apart **0 of 60 → 24 of 24**, one question each
+(the code before blended them in 41 of 60 and asked nothing); a doubt a later conversation links: the code before cut one person
+in two in 27 of 60 and said nothing; #814 ended all 24 as the one question with the link in it, and with ruling 74a **24 of 24
+are joined by Sleep, no question** (both reads found the link each time). **That 24 of 24 was the simulation's, not the
+product's (2026-11-24):** the simulated bank reviewed every doubt once any flag was up, where the product reviews only
+what Stage 2 flagged, and Stage 2 flagged nothing when the judge read the whole name as one person. The first two real
+Sleeps of a three-night story (a cousin, then a new colleague of the same first name, then a conversation that says the
+cousin is the colleague; `same_name_e2e.py`) left the two in doubt both times. With the simulation made to review only
+flagged pairs, after every batch as a night does, the code as merged joins **2 of 24**; with the flag fixed **24 of
+24**, and the same story on the real path joins **3 of 3** (one commit each, no question; the never-linked pair in the
+same story stayed two with no question in all five runs; undoing one of the joins restored both pages and
+`reconcile` then kept the pair apart for good). All 30 stories on the faithful simulation, 8 replays each: 240 of 240
+ok, no wrong join, no wrong split, no question; one person in many settings, one whose life moves on, a thin first mention, an established page re-read: all ok
+before and after (240 of 240; 96 of 96), **no question and no split**. The stories replay a simulated bank; **the real path**
+(the stager, `sleep_cycle.run`, the tail, a real engine) was run on a scratch bank with a three-phase, twelve-conversation story
+of three first names, six times: no real person was cut in two in any run and no bank was left with an uncommitted file; a page
+that had taken a second person's conversations was split by the tail into the right two as one commit in 2 runs, and in the
+others that person waited on a held line in doubt. Those runs found two defects the simulation could not: the store left
+modified and uncommitted when a flag was taken with nothing to read, and **a second person's page answering to the bare name**
+while the first person was still a held line (the only page so titled took the name's key in Stage 2's index, so the first
+person's held claims were released onto the other person's page). A page recorded apart from the name's own slug no longer
+holds the name's key (`_second_person_titles`); the two runs made to hit that path then kept each person's facts their own.
+**A person written with a word in front of their name (G148, 2026-12-06, `titled_names`).** Stage 1 writes a relative, a
+title or a role as "Aunt Sara", "Tía Rosa", "Dr. Kim", not as the "<Name> (what tells them apart)" it is asked for, and a two-word
+name is never a mention of the bare name, so the relative was cut from every later "Sara". Before the same-name step reads the
+batch (`entity_resolver._read_titled_names`), **the code finds the shape**: a person written as exactly two words, the second a
+bare name, the two found together (case and accents folded, a full stop or one comma between) in one of the person's own turns
+(`full_name_join._user_turns`, `kind: user` only); not a name on record (any page's name or alias, any held line's), not one
+whose first word is a name on record or in the batch (a full name: ruling 74b's), and passing `same_name_skip` as rewritten.
+**The model reads it**, at most 24 names a batch: the small model says per name whether the first word is part of the name or
+a word in front of it (a relation, a title, a role) and copies the words that show it; what it called a title goes to the main
+model, told to answer "name" whenever the word could be part of one. Both must say "title" and copy words the code finds in that
+turn holding both words; anything else, a failed or unreadable call included, leaves the name as written. No word list decides.
+The rewrite is "Sara (Aunt)", the name as said kept as an alias (never the rewritten form: nobody wrote it), its edges and values
+following; the same-name step then places it like any qualified mention. **Never placed without a verdict:** a rewritten mention
+the step does not place by a reading or by the record (`Plan.defaulted`, a name over the cap, a cancelled run, a skipped name, a
+thin description) is put back as Stage 1 wrote it (`titled_names.revert`), never sent to the bare name's person. Measured on
+the plan: `titled_names_battery.py` (titled 79/80, real two-word names damaged 0/80), `both_named_stories.py --title-read`.
+
+**One conversation that names both people ("X from work met my cousin X"; 2026-11-24, `same_name_people`, `entity_resolver`,
+Stage 1's name rule).** The commonest way a person tells two namesakes apart is also the one the step above handled worst: it
+worked on one mention per bare first name per conversation, and Stage 1 writes the two with what tells them apart in the
+name ("Nico (finance lead)", "Nico (cousin)"), which is not a bare name and was never judged: each waited as a held line
+under its qualified name, never matched to the Nico who already had a page, and an agent asking about Nico got half of him.
+*What Stage 1 writes* (`both_named_battery.py`, 11 invented conversations in English, Spanish, French and German: two relatives
+and a colleague, two colleagues, a friend and a public figure, a boss and a brother, two controls where the two names are one
+person said twice; the product's own call, Sonnet): two entities each carrying a parenthesised qualifier in 58 of 90 runs, one
+qualified and one written otherwise ("Aunt Sara", "Marie Curie") in 19, both written otherwise ("Luis de ventas") in 13, never one
+entity and never a bare name beside a qualified one; each person's facts on their own entity in 87 of 90 (the other 3 carry a
+sentence about the other person). The controls stayed one entity in 20 of 20. **Stage 1 now has one exception to "write a name as
+it was said"**: two different people of one conversation who share a name are each written `<name> (what tells them apart)`, in
+the conversation's own words, never with the qualifier before or after the name (a rule that holds in any language, no
+word list): both qualified in 49 of 56 runs, 6 "Marie Curie" (a real two-word name, rightly left alone), 1 "Luis de ventas";
+facts on the right entity 56 of 56; controls 12 of 12 one entity. *Stage 2 reads the structure only*: a person entity written
+`<one word> (<qualifier>)` (not a handle the record paired, not the owner's first name; a parenthesis on a concept or a two-word
+name is untouched) is a mention of the bare name (`same_name_people.stem_of`); its qualifier leads its description in brackets
+(`describe`), so the judge reads it and the thin-description count includes it. Two mentions of one conversation are two
+people, the conversation said so: they need no located quote and are never one group, and with nobody on record there is no
+judge call (`apart_reading`). **How they stand (2026-11-24, second pass, `sibling_relation`):** *apart for good* only when both
+were written with a qualifier, which is Stage 1 following its rule (all of 66 replayed two-person conversations; the controls
+stayed one entity in 12 of 12 here and 32 of 32 elsewhere); a bare name beside a qualified one is a shape Stage 1 produced in
+neither kind of replay, so it is *a doubt*, a person of its own waiting, never decided (the tail joins it on a located link, ruling
+74a). **An answer that puts the two of one conversation in one group, leaves one out, or cannot be used (a judge that fails)
+says nothing about which of them a person on record is: neither is** (it used to be the one Stage 1 listed first, so the cousin's
+facts could land on the colleague's page by mention order and the pair be written as split for good). Each waits as a person of its
+own, in doubt against the person on record and against what else was in that group, and the two stay as `sibling_relation`
+says (`read`, `sibling_reading`; `Destination.siblings` carries the pair to the resolver, which records it as a split or a doubt,
+`_resolve_same_name_people`). A group the judge itself placed with a known person's filed conversations, with the other of the
+conversation elsewhere, still goes to that person. Each is otherwise matched to who is on record by what is said of it, like
+any mention; a qualified mention is always placed by name: the plain person's page or line (`Destination(kind, ref)`),
+another person's, or a person of its own (`<slug>-2`); with nobody to compare it is the bare name's person
+(`Destination("plain")`: the entity takes the bare name in place, its edges and values follow), unless its own conversation
+also names the bare name (`no_rename`), which keeps the bare name. **A qualified mention is never left under its written name, on
+any exit** (`plan` closes with `fallback`, the resolver again for what the plan never saw: over the batch's cap, a cancelled
+run): a thin description after the judge said "different" (under `MIN_WORDS`, the qualifier counted) is *cannot tell*, a person of its own
+in doubt, never put back under the bare name nor left a held line (a thin bare mention still goes back to the plain name, as it
+always did); anything else nothing placed is the bare name's person, as a bare mention always was, or, when its conversation also
+names the bare name, a person of its own in doubt. A name the owner's page, a nickname or a relation bears is not for this rule
+and is left as it was. The written name stays as an alias, so a `[[Nico (finance lead)]]` link still resolves and no page is
+titled with a qualifier. **A conversation a person already lists, read again** (an edited one), goes back to that person with no
+judge: one mention and one person who lists it, or, when several do, the person whose aliases carry the name the mention was
+written with (the first read wrote it there; a bare name takes the one person left) (`known_for`); a third person is never
+minted for the same two. When the judge puts two groups the conversation told apart on the same known page (the page holds
+both people: flagged for the tail as before), the group with fewer of the page's conversations leaves it for a person of its own.
+The main model's second look replaces the small judge's grouping only when it accounts for every description of a person on record
+(`_covers`): one that grouped only the batch's conversations put the person on record nowhere, and a real run made the cousin a third
+person that way.
+*Measured* (the real
+Stage 1 answers above replayed through the real judge calls into a simulated bank in five states: nobody on record, the first
+person on record, the second, both as pages kept apart, one a page and one a held line in doubt; then a later bare
+conversation of each; `both_named_stories.py`; ok = two people, no blend, no cut): the code before **0 of 120** (every
+qualified name a person of its own, never matched), as landed **55 of 60** (92%; the 5 are the one "Luis de ventas" shape),
+**0 wrong joins, 0 questions**, 55 of 55 on the shape Stage 1 now writes; six stories of the shape are in
+`same_name_stories.json` (engine-free tests; eight since 2026-11-24, two of them the order reversed). *The second pass (2026-11-24, the four defects above):* the eight stories 64 of 64 (8 replays each, 0 wrong joins, 0 questions; 48 of 48 before); the same 38 Stage 1 conversations through the five bank states 183 of 190, the 7 being the 5 "Luis de ventas" shape (not a qualified name, left alone) and 2 of one Spanish case in the state where the second person is on record (the same 6 conversations replayed on the code before: 2 of 6; after: 5 of 6, 5 of 5, and 1 blend in 11); four real Sleeps of the three-phase story (`e2e_run.py`): the cousin and the finance lead each on their own page in 3 of 4, the fourth made the cousin of the two-Nico conversation a third Nico because the main model's second look grouped only that batch's conversations (fixed above, `_covers`, then 2 of 2). *The real path* (`e2e_run.py`, a three-phase twelve-conversation story with
+the two-Nico conversation, real Sleeps on a scratch bank): before, the finance Nico of that conversation waited as a held line
+"Nico (finance lead)" in 6 of 6 runs; as landed, three runs: two pages, the cousin's and the finance lead's, every fact of
+each on its own, the qualifiers as aliases, no held line, no question, 3 of 3 (a first version, 3 runs, joined the two on one
+page in 2 of 3: the judge had put a page's conversation with each, and the placement sent both people to the page; fixed above).
+*Not done:* a person the conversation names with a title and no parenthesis when Stage 1 ignores the rule is still a name of its own.
+
+*Known limits.* A split no longer leaves the Summary, History, Related or tags of the old page stating the person who left
+(2026-11-24; measured below), but what the judge cannot locate stays, and a line with no source that is a fact of both
+people stays on both. **A thin conversation** (nothing in it to contrast) goes where the second look's grouping puts it, and
+the record may say elsewhere which person it was ("the slides were from the finance lead" in a later conversation that is not
+on this page): the tail does not read other pages' conversations for it, so it can stay with the wrong person (1 split of 7
+in the replays below); and where the second look finds no contrast at all it stays on the page it was joined to, never a
+guess presented as the other person's. A conversation that names both people is handled above; what stays open there is an old
+bank's held lines written with a qualifier before 2026-11-24 (`nico (finance lead)`), which are not people on record under
+the bare name and are not migrated. *What the old page says after a split (2026-11-24, `benchmarks/consolidation/same_name_residue.py`).* The stories simulator has
+no page prose, so this builds a real git bank: the real Sleep, with the same-name judge answering "one person", leaves one page
+holding two people with a Summary written from both (three invented stories, English and Spanish; `same_name_residue.json`);
+the real tail (`run_tail`, the main model on a key) then runs on copies of it, and each page's whole text is searched for words
+only the other person's facts carry. Pages stating the other person's fact, of the pages a split made: before (`origin/dev`)
+**9 of 18** (English, 9 splits in 10 replays; each page carried the jam, the age, the street of the other person: Summary,
+History, tags) and 2 of 4 (Spanish, 2 splits in 10); with the Summary, History, Open Questions and tags moved: 10 of 20 and
+7 of 14, one word each (a short Key Fact the sentence numbering skips; a Related line and `related` entry); with short sourced
+lines and the linked pages moving too: **0 of 22** and **0 of 10** (11 and 5 splits). The undo of the split, run on every one
+of those 16 replayed banks, put every page and the graph's edges back **byte for byte**. With the stricter gates of the review (a line tied by its own words, a cut placed exactly once, no edge inside a word or a link; 2026-11-24): **0 of 20** (10 splits in 10 replays) and **0 of 12** (6 of 10), undo byte for byte in 16 of 16; the tie measured three ways, honestly: against the judge's own proof it refused 18 of 36 lines in English and left **9 of 18** pages dirty (a proof copied for one fact of a line that states several; a name both people carry read as a conflict); against the leaving descriptions it left English at 0 of 20 and Spanish at 4 of 8 (a Related bullet states nothing but a link); with a page only the leaving conversations name as a tie too it refused none of 67 lines, and the clause-edge gate refused 3 of 3 clauses it was asked about (a clause starting after "and"). A third story (nothing says which of
+two people a thin call-back was about) never splits: 0 of 10 before and after, the thin conversation stays on the page it was
+joined to. **Not fixed:** a thin conversation the judge groups with the wrong person (the Spanish story: 3 of 5 splits, 6 of 7
+before the last change, 2 of 2 earlier: the spread is the judge's) and the case where the second person is held on a line, so
+the page is not split and the thin conversation stays on the first person's page (2 of 3 real runs of the three-phase story);
+in both a later conversation says which it was, and the tail does not read it. Three real end-to-end runs (`e2e_run.py`): one split
+the page, the old page held none of the finance lead's facts and the thin slides conversation went with him; two held him on a
+line and split nothing. The 3-run benchmark does not exercise a split (no `Split a page` commit in any of its six banks), so it
+shows nothing here but that the rest did not move.
+
+**Sleep joins a name held in full to its short-name page itself (ruling 74b, owner 2026-11-24: "yes the idea is that sleep can join, split, and whatever", `full_name_join`).** The question the person was asked most, "Is Teodor Brandt the same as Teo?" (pending in 131 of 281 stored benchmark memories), is raised by Stage 2 (`entity_resolver._held_alias_questions`) when the full name was said once, so it waits on a line of its own in `pending_entities.jsonl`, and a later conversation made "Teo" a page. Nothing settled it: ruling 29 keeps who someone is the person's, ruling 74's two signals need two kinds of evidence and a pair no conversation names together, and `inbox_tend` move 1 never lets the raising conversation answer its own question. Now, in the engine-independent tail after the same-name review (`sleep_cycle._full_name_join_safely`, inside Sleep's window, skipped on an engine-free night and on a scheduled run the plan switch does not allow), every open "Is <A> the same as <B>?" of that shape is looked at. **The code finds, the model reads, the code checks.** The code finds the person's own turns (`kind: user`, never an agent's or another speaker's) in the conversations the held line was heard in that carry both names as whole words, the short name outside the full one ("Ola" inside "Ola Petrov" is no second mention) and written as the record writes it (case kept, so "will" the verb is not the page "Will"), and the guards below; every such turn is shown, and more than six (or one over 2,500 characters) is no join, never a cut that could hide a denial; the main model (`same_name_tend.main_engine`, the engine's main model, never another bill) reads those turns with what the record holds about each side and, only for "one", copies the words that present the two names as one person; the code locates them itself inside ONE of those turns (`evidence.locate`; a quote that runs on into the assistant's or another speaker's line, is longer than 240 characters, or touches a `>` quoted line is refused), reads the located words back from the turn and checks **those** carry both names, never what the model returned. No list of words decides: "my old", a comma and a parenthesis are the model's to read. A **second read**, framed to look for the reason they are two, must agree on its own located words. **It joins only when** (1) the question is the held-name kind (not a same-name doubt, not a page question, not put off, and `inbox_tend.policy` still says only the person settles it); (2) A is a person on a pending line named in full (two words or more), with no `title`, not held against a page, never marked apart from this page, and no page answers to its name or aliases; (3) B is a person page titled by one word, not the owner's, not archived, not titled by a relation, not in a same-name doubt, not a pair the person called two or Sleep split (`merge_rejections`), and carrying no name of two words or more but A's own; (4) exactly one page, of any type, answers to the short name and no other person or held person has a word that is, or begins with, it; (5) one of the person's own turns names both; (6) the read says one on located words; (7) the second read says one on located words; (8) nothing changed since the reads began (the question's bytes and the hashes of B's page and the store are taken before the first read; `inbox_tend.apply` re-checks them and conditions 1 to 4); a settle that cannot apply is tried twice, not every drain. Anything less leaves today's question untouched. The join is `inbox_tend.apply` with rule `full_name_one`, the one writer the person's own answer uses: the held line's claims land on B's page with their evidence spans and an older value is closed by the newer, **and the line's own words land with them** (its summary as a Key Fact, key facts, history, links, open questions: `inbox_service._land_held_prose` through the one page writer `conflict_resolver.apply_changes`, deterministic, no model, additive on a page a person edited, never over a pinned passage, each item with the source rows the line kept; the person's own tap does the same), A becomes an alias of B, the line leaves the store, one commit by Sleep (`Cicada-Author`: the model the engine's replies say answered, both reads the same, else `cicada`; trigger `sleep/inbox-tend:full_name_one`) listed under "Settled by Sleep" with a reason that quotes the person's words. **An undo is the person saying they are two** (74a's rule): `inbox_tend.undo` restores the pages and the store byte for byte and does not bring the question back; the pair is kept apart, in the same one commit, by the writer the person's own "No, different" uses (`inbox_service.reject_effects`: the held mention's line marked apart, else the pair in `_merge_rejected.yaml`), so Stage 2's held-name and given-name routes (`entity_resolver._said_different`) and Sleep never ask or join them again; the undo route answers `kept_apart`. Other rules' undo is unchanged. A question read and not joined is not read again until what it read changes (`$CICADA_HOME/full_name_reads/`, ids and a hash, outside every bank); a read that could not be made is tried twice. **Not covered:** two existing pages, a held short name against a full-name page ("Is Sam the same as Sam Okafor?"), a full name with no turn naming both: they stay questions. **What this changed for the person's own tap too (2026-11-24):** before, a held line's prose (its summary, key facts, history) was dropped with the line and only its claims reached the page: on 25 replayed banks 101 of 125 lines (25 of 25 summaries, 25 of 25 history entries, 51 of 75 key facts) had no line on the page carrying their words; after, 0. **A plan defect found on the way (2026-11-24):** `entity_resolver._same_name_ask` labels its call "disambiguation", and on a Claude plan `agent_engine.SCHEMA_BY_STAGE` then forces that stage's own answer shape (`decision`/`reason`), so the same-name judge (Stage 2's and the tail review's) cannot answer on a plan: one call returned `{"decision": "same", "reason": "{\"ok\": true}"}` to a prompt asking for something else. The full-name join asks through `full_name_join.ask_main`, a plain call on a plan, and leaves `_same_name_ask` as it is. **Measured on the Claude plan, Sonnet main (2026-11-24):** replayed on copies of stored benchmark banks that held the question pending, the step joined **26 of 26** (52 model calls) before the review's fixes and **10 of 10** after them (20 calls); every join on located words, every held claim on the page with its span, the older job title closed by the newer, and the held line's own words on the page (0 of 101 missing lines after, 101 of 125 before). 24 invented cases, 5 repeats each (`benchmarks/consolidation/full_name_battery.py`, `full_name_cases.json`: 7 true variants including Spanish and French, and 17 two-people cases: a father and a son, two colleagues, a namesake, a list, cousins, one present and one absent, Spanish, French, a line quoted from someone else, a quote that could straddle two sentences, a forwarded block inside the person's turn, a possessive, a short name whose page already carries another surname, and 5 the guards stop before any call, among them a short name that is also a common word): **0 wrong joins of 85**, 35 of 35 true joins, 135 calls; the quoted line, the straddle and the forwarded block are read as "cannot tell" 5 of 5. Real path (`same_name_e2e.py --engine plan`, `full_name_e2e_*.json`, one real Sleep each): the true story joined, the father and the colleagues stories raised no question and joined nothing. The benchmark's own scorer had no check that the full name and the nickname are one person (`people` passes with the nickname's page alone); `name_joined` (`run.py`) now scores it, 0 of 1 on the stored `dev-final-1124` legs.
+
+**A plain misspelling is assumed, not asked (ruling 74c, owner 2026-11-24: "I think it can clearly be seen it was a typo, at least it can be assumed", `typo_join`).** Two person names that are one name written two ways (`typo_join.variant`: the same number of words, each differing word a sound or one-edit spelling of the other; never a short name in a full one, a nickname, a bare ending, a name that differs only in how it ends in any script (Maria / Mario, Анна / Анн), a word under five letters, or one vowel for another (Elena / Elina) — those stay a question as before; a doubled or dropped letter, a c/k/s/z or i/y swap and a transposition are candidates, Sara / Sarah the one short pair) — a held name against a page (the common case), two pages nobody asked about, or an open same-as question of that shape — are read in the tail after 74b's step. Spelling is never the proof: the main model is shown what the memory holds about each side and the person's own messages that name the held form, and answers "one" only by copying one line about each side that state the same fact; the code finds both lines word for word (`same_name_people._located`) in the text shown for their side, each saying more than the name, and sharing something specific (`typo_join.anchored`: a word that is neither a name of either side nor the speaker's and is either written with a capital or a digit in both lines or on at most three pages of a bank of twenty or more, never one on more than six pages: two lines that both say "is a colleague" are not a fact); a second, sceptical read must agree. Never when a third page or held person has a near spelling (the loose reading, endings and short names included: held quietly, never asked), when a spelling of one side is an alias the person removed from the other, when a conversation names both (ruling 65c), for the owner's page, a relation-titled page, a pair the person called two, Sleep split, or a same-name doubt holds. The join is the writer the person's own yes uses, Sleep's commit (`typo_one`), the held line landing on the page with its words and the misspelling becoming one of its names; a pair with no question gets one written only inside the settle (never shown), so the settled list and the undo are the usual ones, and **an undo keeps them apart for good**. When the model cannot tell, nothing is asked: `person_duplicates.propose` skips such a pair unless a conversation names both, and the digest of what was read (`typo_reads`, outside the bank) re-reads it only when the record under either side changes. Measured on the Claude plan with haiku, `benchmarks/consolidation/typo_battery.py`: 0 wrong joins in 77 replays of cases that are two people (four runs), 35 of 53 true joins.
+
+**After the cycle: Cicada's own agent (ruling 84).** Outside Sleep's write window and on its own thread, up to three open questions a run are worked by a harness session on the Claude plan (ruling 4's switch for a scheduled run; one switch, `harness_agent`; a demo bank, a replica and a plan limit skip), each session (a question has a private one and, for a public thing or a clarification, a web one) bounded to 14 calls, 240 seconds, 12 files, 300,000 bytes and 4 folders (`plan_run` picks only the questions a session can really start on), a missing tool or a session that holds more than it was given skipped in words. A clarification or a pair may also get a third session, in the person's signed-in browser (slice 2, 2026-11-26), last, only when the person connected a site for reading and their own browser-harness daemon is already running (otherwise skipped in words, and the question is worked again once it answers); at most two such sessions a run and six opens a question; a pair is only ever left a note. A settle takes the bank's write admission for its own commit only and is refused while Sleep holds the pages. See `mcp.md`, "Cicada's own agent".
+
+**Open questions are read again (ruling 82, owner 2026-11-24: "sleep could make sure to see open questions and close them with new information or with a better agent", `question_revisit`).** Every lane above reads a question once; this is the second look, at the end of Sleep after them, with the engine's main model against the whole record. *Selection:* open questions of a kind it reads (a "same as?" between two person pages, a conflict, a clarification, a follow-up), never a question the person undid, put off or owns (`inbox_tend._blocked`), in a round: never looked at first, then the one looked at longest ago, each tier in `question_order`, every look dated; at most 8 read and 120 looked at per run, a read being one to four calls (measured about 1.4 per question read), and **the read cap bounds reads only**: the walk goes on to its look bound, so what closes with no model (a label nobody said, a page since archived) never waits behind questions that need a read (G113, 2026-12-06: on the owner's bank the read cap ended every run 17 to 60 looks in, the first such retirement sat 87 looks down and the last 402, and questions left at the cap, never dated, took the head of every run). **Sleep's own judge (move 2) remembers what it found unclear**: `inbox_judged/<bank>.json` outside every bank (ids, a digest of the question and the pages it read, a day), so a capped drain's six judgements move on through the inbox; a question is judged again when the question or a page it read changes, or after 30 days. The same day the first six questions in file order (all October conflicts) took the whole cap of every drain, and 376 others needing the judge (140 fading pages, 133 same-as, 103 conflicts) were never judged. The person's tidy (no cap) judges every one. *A pair of people* (`pair_case`, `assess`): the guards of 74b/74c (neither the owner's, archived, a relation's, in a doubt, called two or split; the short-name reading of `full_name_join.short_name_is_alone`, shared: no other page of any type answers to a short name, no other person page or person held with no page could be whom it means; a short-name page that carries another full name is someone in full, two full names sharing no spelling are two people; two pages with one title are 74a's, but a title the other page lists as an alias, or a short name inside a full name, is read here, the shared name naming only the short page), then the reader sees both pages' lines and every turn that names both, whole, plus the newest turns naming one side, each turn marked by who said it. The conversations that name both come first (`_conversations`: the question's own, then every one the index finds that holds both whole-word, then each page's own): more than twelve of them, or an index not ready, leaves the question with a counted reason, never a cut that could hide a later denial. It answers with a located line (`said`, one turn, both names, `evidence.verify` for the span and its kind) or two lines of the same specific fact (`belief`, `typo_join.anchored` with `rare_only`: a word on at most three pages of the bank; a shared employer or role never anchors); **only the person's own turn or a named speaker's counts** for either (an assistant's turn, an agent's saved note and relayed text are shown as context, never the line); with the code's own kinds (`person_duplicates`: name, contact) the bar is ruling 74's. A second read framed to look for a reason they are two must agree, and any "two" wins. *The settle* is `inbox_tend.apply` with rule `revisit_one`: the person's own merge resolver, Sleep's commit, the spans in the settled record (`evidence_spans`), an undo keeps the pair apart. *Conflicts, clarifications, follow-ups* reuse move 3 (`read_record_answer`, now taking the lines and a memory) with the main model in place of the small one, plus `confirm_option`'s second read. *Memory* (`question_revisits/<bank>.json` under `CICADA_HOME`, ids, a digest, the reader's model, a day, a count): an answered question is read again only when a page or conversation it read changed, a conversation about it arrived (the digest covers the newest turns naming either side), or `stronger(now, before)` (a higher model family, else a changed model); a read that produced nothing usable (outcome `unread`: an unusable reply, an error) is read again on later runs, `MAX_UNREAD_TRIES` = 2 reads in all on the same material (`due`). *Never:* a demo bank, a scheduled run without ruling 4's switch, past the spending limit (calls go out under the `inbox_tend` stage), a fetch. A decay question a later mention answers is `not_fading`'s, engine-free; a proposed edit is the person's. `scripts/question_revisit_dry_run.py` lists one line per question looked at (id, kind, what, rule, evidence ids; `--read` makes the reads, writing nothing). Measured on the Claude plan with haiku (`benchmarks/consolidation/revisit_battery.py`, `revisit_cases.json`): see ruling 82; the product's stronger main model makes those numbers a floor.
+
+**A name with no page, read again (ruling 82, `name_revisit`).** The largest stale group in the inbox is "Is <name> the same as <page>?" where the name did not earn a page and what was said about it waits on a held line (`pending_store`): by hand a quarter of them are another wording of the page's thing and the rest a part, a sibling or something that shares a word, and a wrong landing puts one thing's facts on another's page (G148: "a wrong whole misleads more than a stray page"). So the tail step reads them too, and what stops a wrong landing is code, not the model's care (a judge rigged to answer "same" to everything joins only what is the same). *Same thing:* only a sentence of the person's own or a named speaker's (a located line, read twice) that **is their statement of identity, decided by the code** (`linked`, on the one sentence that holds the pair): one whole span of each name; no question, negation, doubt, condition, contrast or plural subject anywhere in it (not, n't, no, never, if, whether, think, maybe, "are both", and the Spanish, French and German words); before the first name nothing or an opener ("I call it"); between the names one phrase of identity from a closed list ("also called", "known as", "aka", "short for", "is the same as", "is just", "llamado", "también conocido como", never a single function word such as "the", "a", "for", "like"), or a bracket or an equals sign, or a bare "<A> is <B>" only as the whole sentence; after the second name no possessive, no "of/de/for/to/and", no noun running on from it. Every other sentence of the person's own turns that holds both names must be one as well (a turn that also says "<A> is not <B>" leaves the question). Never when one name's words are inside the other's (the part shape) and a shared word, of any length, a number or a plural, needs a second kind (a shared specific fact); never past a record that relates them as two (a claim open or closed), a removed alias, a no, a title or alias another page holds; a name of the page that another live page also answers to is no name of it here, nor is a one-word alias the conversation itself uses straight after a determiner ("the scheduler"), said by how it is used, with no word list; a person only under the pair guards (74 to 74c, one function). It is the person's own yes (alias filed, held lines land), rule `revisit_same`, undone as a join. *Not the same thing:* closed as the person's "No, different" (`revisit_apart`): the held lines stay held under their own name, nothing lands, no alias, **no relation is written** (placing a part is G148's, not this ruling's), never a person, and only on two agreeing reads with a line **located in a turn of the person's own or a named speaker's** that says the name (never the held line's own text, the page's text or an assistant's turn: Sleep wrote the first two and an agent repeats them), and never when a sentence of such a turn could be presenting the two as one thing: the two names next to each other ("<A>, <B>", "<A> (<B>)", "<A> / <B>", "<A> = <B>") or joined only by a marker of equivalence ("I mean", "or", "aka", "i.e.", "that is", "also called", "known as", "short for", "o sea", "es decir", "o", "también llamado", "alias"; a bare "is" only as the end of the sentence), read on every sentence of the whole turn (a name the page shares counts as the page's for this check); a sentence that names both with anything else between them (a preposition, a verb, a possessive, other nouns: "the <A> for <B>", "<A> in <B>", "<B>'s <A>", "<A> is part of <B>") says they are two and holds nothing back, so a part of a project named with its project is closed: otherwise the person has related them and the question is theirs. *A page that has faded:* of the 185, 95 asked about a page since archived (none the owner's; 56 at confidence 0.0, 32 at 0.2). When nothing said about the name is dated after the page's last mention (the held lines' and the question's conversations by their own `timestamp`, never `received_at`, against `last_referenced`), the question is retired with no read (`target_faded`, "The page it asked about has faded"): nothing is written to any page, the held lines stay held under their own name, undoable, listed under what Sleep settled. When the name WAS said after, it is read like any other and a part, a sibling or an unrelated name may be closed, but **a "same" is never landed**: the person's own yes bumps the page's `last_referenced` and leaves its status and confidence, so the lines would sit on an archived page nobody sees (a real mention revives a page to active at 0.6; reviving is not this step's call, left to the owner). A dropped page, a missing page and the owner's page keep their own reasons (`target_dropped`, `target_missing`, `owner_page`); a page or a name that cannot be dated is left (`target_faded_undated`). *A label nobody said (measured 2026-11-24 on the same bank, real values redacted):* looking for each asked name in the conversation its question was raised from, verbatim and case-insensitive, it appears nowhere in that conversation in 107 of the 185 (a label Stage 1 coined for something: "<Feature> redesign", "<Project> extraction worker", "Daily <thing> PDF"; nobody said it), only outside the person's own turns in 64 (an assistant's turn, an agent's saved note, a note's body; a rough speaker heuristic), in the person's own turn in 15. 83 of the 115 questions the dry run of the second look left "read, unsure" (after a model read each) were of the first kind: no line can ever be located for a name nobody said, so each was read again every time a page changed and could never close, and the person was asked whether Sleep's own label is the same as one of their projects. Such a question is retired with no read (`name_not_said`, "It asked about a label Cicada made up, not something that was said"): the name (and the held line's aliases) located by `evidence.locate` (exact, then whitespace, then case-insensitive; never fuzzy; the folded-words check of `question_revisit._hits` only ever adds "said", so a hyphen, an accent or a case never makes a name unsaid) in no text, whoever's turn and the conversation's frontmatter included, of the question's own conversation or any conversation its held line cites (`heard_in`, the held claims' evidence); a rewording is not said, a name differing only by case or spacing is said. Nothing is written to any page, the held lines stay held exactly as they are (ruling 73), undoable, listed under what Sleep settled; a cited conversation that is missing or unreadable leaves the question (`conversation_missing`, counted); never a person (a name may come from a field the text lacks, and a coined role for a person is `role_people`'s lane); a question the person undid or put off never reaches it; the dry run prints the rule beside `would_retire`. The same check at Stage 2's raise site (`_create_duplicate_clarification`, `name_revisit.coined_label`) does not raise the question at all: the held line is written exactly as before. *Measured again with the new cases* (Claude plan, haiku, one run, 57 questions in 25 cases): 8 joins of 8 wanted, 24 closed apart (22 wanted, 2 where either was right), 2 retired (faded page), 3 retired as a label nobody said (3 wanted), **0 wrong in every row**, 20 left, 44 model calls for 50 questions read; the new cases leave a label whose cited conversation is missing, a name only an assistant said, and a name differing only by case, spacing or a hyphen (none retired); rigged "same": 8 joins (all right), 3 retired, 0 wrong; rigged "different": 28 closed apart, 0 wrong, 3 retired. Names of one page are read together (`GROUP_MAX` 5, one prompt holds the page once, each answer located in that name's own turns only); the bound is the step's (8 questions read a run, plan through ruling 4's switch, a key inside the spending limit, a demo bank never); a retirement makes no read. *Measured* (Claude plan, haiku, a floor: the product runs a stronger main model; `revisit_battery.py --names`, invented names; 41 questions in 19 cases, per run): 8 the same thing (an abbreviation, a description, Spanish, a name the person used for the page only in a later conversation, a person), 12 a part, a sibling or unrelated the person's own turns never relate to the page in one sentence, 12 lines that are no statement of identity (the review's own: a part, a denial, a question, a doubt, a kind, "I mean"), 2 questions about an archived page the name was last said before, a name said after, a generic alias two pages carry, and a pile of ten on one page. Over 2 runs: 16 joins of 16 wanted, **0 wrong**; 18 closed apart of 24 wanted, **0 wrong**; 4 retired (the faded page), 0 wrong; 44 left; 77 model calls. A judge rigged to answer "same" to every name and quote the best line it can find: 8 joins (the 8 that are the same thing), **0 wrong** (every other stays by code); rigged to answer "different" and quote the person's own turn: 10 closed apart, **0 wrong** (a name whose turn holds the page's name in the same sentence is never closed).
+
+**Two pages that go by one name (G21, owner 2026-11-24 "fewer asks, hold a doubt rather than ask", `alias_collisions`).** A title outranks an alias: a page never lists another live page's title among its names. *Birth:* `wrong_aliases.title_of_other_page` (one lookup on a derived title index, never for a person, the owner's page or a saved link's `media` page) is asked by the three writers that add names to a page Sleep makes — the create and update branches of `conflict_resolver` (the update branch's older id check missed a title whose id is not the alias's slug) and `entity_merge` (the loser's aliases no longer travel whole); Stage 2 has already weighed every extraction alias that names an existing page as a judge candidate before Stage 5 writes. *In the bank:* a tail step after the typo join, engine-free first (a saved link on either side is quiet; a pair the record holds as two things loses the alias), then the engine's main model reads both pages and the alias twice, the second read looking for the opposite reason, at most `MAX_READS` pairs a run, on a plan only through ruling 4's switch; no engine means no read and the engine-free half still runs. Both reads two things → the alias leaves the page that lists it (`aliases_removed`, one undoable "Settled by Sleep" commit, rule `alias_apart`), never from a page whose conversations carry the alias in the person's own words (every conversation the page lists, newest first, stopping at the first hit, only the person's own turns by authorship; a page with more than `MAX_EPISODES` = 200 is not scanned and keeps the alias); both one thing → one question for the pair (`fold_page`, `detected: alias_collision`), asked once; anything else (unsure, the reads disagree, the person's own words use the name) is held quietly: the read is remembered and **nothing is closed or rewritten**, an open question stays as it is (ruling 29: a model that could not tell is no answer). A question the person took back (`sleep_settle: undone`) or put off is theirs: the step skips its pair entirely (`person_holds`) — no read, no close, no second question — until they answer or the day passes. The record saying two things only through a relation claim (which a model may have written) while the alias is the person's own word is the same hold: that branch does not know the person said so, so it leaves the question open. What a read stood on is kept outside every bank (ids and a hash, `alias_reads/`); Stage 2 raises no lead question for a pair held or asked. `scripts/answered_questions_dry_run.py` prints one `ALIAS` line per pair (ids and rule), `--read` to read the pairs a model decides. Measured on the Claude plan with haiku (`benchmarks/consolidation/alias_collision_battery.py`, 13 invented pairs, 50 calls): 0 wrong removals, 0 needless questions.
+
+**A question the record already answers is closed (ruling 74c, `answered_questions`).** `merge_closes` closes a "same as?" question when a merge answers it, and now matches either page under every id that became it (`page_redirects.former_ids`), except an id that has a page of its own again (a stale redirect never closes that page's own question): "A or P?" had outlived A into W and W into P. What no merge closes — a name filed under a page by any of the writers that add an alias, a redirect made before this — is settled by Sleep's own tending, engine-free, before every other rule on a "same as?" question: `already_one_page` (both ends one page through redirects) and `already_a_name` (the asked name has no page and is a name or non-removed alias of exactly one page, the one asked about; what a line still holds lands through the question's own resolver), never over a pair the person called two or split — wherever that "No" is kept, the held line's own `apart` included, and never for a line held against that page (Stage 2's undecided) — never for the owner's page; and, for a conflict, `names_one_page` (every value a name of one page: the option written as the page's own name stays). Listed under "Settled by Sleep", undoable. `scripts/answered_questions_dry_run.py --memory <bank>` prints, per question, what would settle and by which rule (ids and rules only) and writes nothing.
+
+*The benchmark* (3 runs, both people, as landed): the fixture's two Marcs apart in 3 of 3 runs (the code before joined them in 1 run of 3 on a one-person answer, and so did a fresh control of `dev` the same day), one person kept as one 5 of 5 each run, others' words kept off the person 13 of 13, pages made or not made 14 of 14, updates 12, 12, 13 of 13 (control 12, 12, 12), every fact a claim or held under a waiting name (52 of 52 each run; claims 48, 46, 51). Questions 6, 7, 3 a run against 3, 2, 5 for the control and 5, 3, 3 before: one of them is the pair of Marcs, asked once in 1 run of 3 when the second look could not tell them apart; the rest are other proposers' run-to-run spread. $0.68 a run against $0.64: the second reading, about three main-model calls a person. *With ruling 74a (2026-11-23, the stories again):* two people the record never tells apart stay apart in **60 of 60** replays with **no question** (one each before) and no wrong join; an established page then a different person 32 of 32 with no question (7 of 32 asked before). On the benchmark (3 runs): the two Marcs apart in 3 of 3 and **no question about them in any run** (asked in 1 run of 3 before; in 2 runs the pair waits as a doubt), Sleep joined no one (there is no one to join), one person kept as one 5 of 5, others' words 13 of 13, questions 4, 4, 3 a run against 6, 7, 3, the same $0.68 a run.
+
+**Which way a relationship points (2026-11-23).** A role the other side holds toward the person ("my <role> X") was
+sometimes written backwards at Stage 1: `<user> | <role> of | X`, the person as the holder. Nothing downstream can catch it
+(`entities_to_claims` writes the triple as given; the claim's text is `<source> <label> <target>`), and a reversed
+relation reads right. Cause: the prompt asked for "who someone is to the user" as a relationship ("partner of",
+"cousin of": labels with no wrong side) and said nothing of which side holds the role, so the model put the speaker first
+because the words were the speaker's. Measured on stored benchmark banks, per extraction of the two conversations that state
+the in-law: 3 of 24 on the dev code, 6 of 74 on the recent branches, 67 of 104 before the "relationship of its own" line; no
+reversal among about 340 relations of landlord, tenant, manager, referral, hand-over and a service the person used. The
+prompt now carries one rule, not a list: **a role in a label belongs to the source** ("<source> <label> <target>" must read
+as a true sentence, in any language; two examples of other roles). There is no code backstop: telling a role noun from any
+other label in any language would be a word list, and a symmetric or owner-held relation must never be flipped.
+**The replay** (`benchmarks/consolidation/direction_battery.py`, `direction_cases.json`; engine-free tests in
+`test_direction_battery.py`) runs Stage 1 alone through the real `entity_extractor.extract` (its prompt, owner block and
+date note, on a scratch bank) over 20 cases of kinship, work, housing, clients and mentoring in English, Spanish and French,
+plus symmetric relations and ones the owner holds, and counts a role written the wrong way round, a symmetric relation
+said in both directions, and a relation not stated. About $0.012 an extraction on Sonnet; `rescore` judges saved answers
+again with no model. A case names the holder, the other side, the role in its language and the role the other side holds
+back (the gold of the case, not a product rule). The benchmark's `gold.roles` check now also guards the hierarchy (R3).
+
+**What the person says in passing is a relationship, not only a key fact (2026-11-24).** The benchmark's one gold fact that
+is sometimes not a claim, "has read <a book>" (P18), was never dropped: stored banks show Stage 1 wrote it on the book's
+page and the person's own as a key fact ("<user> read <title> and loved it"), and wrote only "<author> author of <title>"
+as a relationship, so Sleep had no claim to keep (the book rails' `book_said` still carried the status, on the episode, which
+the scorer does not read). Cause: nothing in the prompt said the person's own act on a named thing is a relationship; "who
+someone is to the user" is, and "capture every meaningful connection" left the act to the model. Measured by replaying the
+product's own Stage 1 (`benchmarks/consolidation/dropped_battery.py`, `dropped_cases.json`; engine-free tests in
+`test_dropped_battery.py`) over invented conversations where the person mentions a book, film, trip, course, purchase, race,
+doctor's visit or decision inside a conversation about something else (English, Spanish, French), and over counter-cases that
+must not become the person's act (the assistant's suggestion, a thing only asked about, a plan, someone else's act): on the
+benchmark's own conversation 15 of 40 runs had no claim (the dev code), on the other 21 conversations (104 runs) 1 of 104
+(one French book), none in the other kinds. The fix is one sentence in the relationships paragraph of the prompt: what the
+user's own line says they did with a named thing, said in passing, is a relationship from the user to it, never only a key
+fact. After: 164 of 164 passing facts a claim (40 of 40 on the benchmark's conversation), every one that states a day on that day (16 of 16), 0 of 67 counter-cases written as the person's act; a plan or a doubt is still written as a plan or a doubt ("considering
+watching", "plans to visit"). The harness counts a fact as `claim` (a relationship between the owner and the thing, or a value
+on either), `status` (only the book rails' mark), `prose` or `dropped`; `rescore` judges saved answers with no model. A call is
+under a cent on Sonnet.
 
 **Pick the page (G227, owner ruling 2026-10-29).** A mention that could be any of two or more same-titled pages is ONE
 question for the mention — never one per pair: `ClarificationManager.create` finds an open question about the same
@@ -2089,6 +3519,17 @@ through their agent in conversation (owner 2026-10-29, `mcp.md`): the agent prop
 their yes. `GET /entities/{id}/split-plan?suggest=true` still serves the judge's picks for this one page to any client
 that asks (the person's chosen engine); nothing moves until a split is called.
 
+**The person's "same" is kept as their "different" is (G274, 2026-12-10).** `_merge_rejected.yaml`'s `same:` list holds
+`[name slug, page id]` for each join the person made or answered yes to (the app, an agent on their yes), never one Sleep
+made and never a relation's title ("Partner"). Until then a yes lived only as a line of the page's prose, which the next
+article rewrite dropped: on one real bank 5 of the 44 names joined on a yes had a page of their own again within a week. Stage 2
+(`entity_resolver._answered_match`) sends the name to that page with no judge, whatever type Stage 1 gave it, though never a
+person to a thing or a thing to a person; `ClarificationManager.create` does not ask the pair again while the name has no
+page of its own, and `answered_questions.pair_answer` closes one left open. A later "No", a split or an undo takes the row
+out; bringing in a second home carries it. A relation a nameless page stood for travels with it (`entity_merge`,
+`owner_roles`), and Stage 2 reads a one-at-a-time relation in any of its words: "my girlfriend" reaches the person who
+holds "partner", unless it was said before they first came up.
+
 **Sleep never re-joins a split pair (G227 follow-up).** A split writes the pair to `_merge_rejected.yaml`'s `split:` list;
 the dedup sweep reads `kept_apart` (rejected ∪ split) and skips the pair without a judge call, and Sleep's inbox tending
 never settles or judges a duplicate question between them (`inbox_tend._merge_rule` / `judge_merge` →
@@ -2113,8 +3554,130 @@ batch's only — its task and the worker threads `asyncio.to_thread` starts — 
 banks. Synthetic owner-scale drain (3 × 25, fake engine): 113.1 → 99.8 s, YAML loads 212k → 57k, the pages written
 byte-identical.
 
+**The tail reads only the pages that changed (2026-12-06, G171).** Stages 5.5 (wikilink `mentions` edges), 5.6 (hubs and
+`_index.md`) and 5.7 (claim edges) are functions of every page, and each parsed every page again in every batch: ~40 s
+of a one-conversation batch on the owner's 10,700 pages (live log, 4 to 6 Dec), the batch's page cache being cold or
+emptied by an admitted writer by then. Each page's part of them is now kept per version of the page across batches
+(`tail_reads`: the display names of its links, its one-line summary, its claims' edge fields with `claims.current_window`,
+keyed on the page's `(mtime_ns, size)` and its claims ledger's stamp; kept across a restart in `header_snapshot` under
+a mark of the code that computes it), and its header comes from `bank_index`. The stages still combine every page, so
+the output is a full read's; whether a claim is current is asked again on every run. `build_name_index` reads
+`bank_index`'s headers too (a page it cannot parse still answers to its own id), the hubs count edges from
+`load_yaml_file`'s cached parse and fold tags once, and 5.7 rewrites `graph_edges.yaml` only when its bytes would change
+(`markdown_parser.write_yaml_if_changed`). **The full rebuild** (`tail_reads.full_read`: every page and header read
+afresh) runs for a plain cycle and for the first batch of every drain, so a page whose content changed without its stamp
+moving is read at most a night late. On a copy of the owner's bank (old code against new, same states, `graph_edges.yaml`,
+hubs and `_index.md` byte-identical): a 1-conversation batch's tail 10.7 s (7.3 s with a warm page cache) → 5.3 s, a
+20-conversation batch's 11.5 s (7.4 s) → 4.3 s; with no page changed 8 to 10 s → 1.1 s; a full read as before (12 to 13 s). What is left is mostly the two `graph_edges.yaml`
+dumps when edges did change (~2 s each).
+
+**The same-person scan compares only pages that share a lead (2026-12-10, G171).** `person_duplicates.candidates` compared every pair of people pages, each pair through every name of both: a scan that grows with the square of the bank (4,000 synthetic people 201 s, 8,500 620 s), and the bench test of one Sleep batch timed out past 300 s inside it. `_possible_pairs` now lists the pairs that share a lead a pair test needs in order to find anything: the last word of two equal-length names matching (the same word, one edit, the same sound skeleton, a shared start), a one-word name inside a fuller one or the start of its first word (`inbox_catchup.nickname_pair`), one page listing the other's name, a source held by at most two pages, a belief held by at most `COMMON_FACT`. The pair test itself is the old body untouched, and `fold` and `sound_key` keep their results. `test_the_lead_scan_finds_exactly_what_the_scan_of_every_pair_finds` compares it against the scan of every pair on four synthetic crowds, and breaking any one lead fails it. On synthetic banks (output byte-identical, same ordered pair list): 2,000 people 43 s → 0.9 s, 4,000 201 s → 2.4 s, 8,500 620 s → 8.6 s (a third of that is reading the pages); about 1.3% of all pairs reach the pair test.
+
+**A page write looks up the facts it can fold, not every pair (2026-12-11, G238).** A Key Fact that now says another word
+for word and more takes over its source rows (`section_provenance.merge_selected`), and finding those asked
+`fact_policy.extends` of every two facts on the page: 157 million calls for a page of 12,500, about 80 s of pure Python per
+mention with the interpreter lock held, so the backend answered little else. `fact_policy.Extended` looks each possible
+beginning up instead (the rule itself still decides): 82 s → 6.5 s for that page's whole write, the file byte-identical.
+
+**Inbox tending and the book read work off the event loop (2026-12-11, G238).** `inbox_tend`'s rules, its searches over
+the whole record and the reading around each judge call, and `book_why`'s look through every page, ran on the backend's own
+loop: with 400 open questions every request waited behind them for most of three minutes. Each now runs in a worker thread,
+awaited one at a time, so questions are decided in the same order as before. `alias_collisions.pairs` lists the pages once
+a read, not once an alias.
+
+**Stage 3 does too, and `/healthz` keeps its counts (2026-12-11, G238).** The fact fold's questions (`fact_fold.asks`, each
+new fact against every Key Fact its page has), the links rewritten to each page's own name and the decay pass run in worker
+threads, with the same changes in the same order; the model client is imported on one before Stage 1
+(`sleep_cycle._load_model_client`), never on a plan's engine. `/healthz` counts pages and conversations again
+only after their folder changed: listing every name on every ask was 92% of its time beside Sleep's threads. `benchmarks/scale/loop_stall.py` shows what the loop and `/healthz` were doing, step by step.
+
+**Stage 5.56 reads only the claims that changed (2026-12-07, G171).** The claim pipeline reconciles a batch against every page's claims, and parsed every page again for it in every batch, then turned every claim into a dict twice to find the pages it changed: ~21 s of each batch of the owner's 6 Dec night (33 batches, 10,700 pages, 27k claims). Each page's parsed claims are now kept per version of the page (`claim_reads`, keyed on the page's `(st_ino, st_mtime_ns, st_size)` and its claims ledger's stamp), and each caller gets its own copy (a pickle round trip), since Stage 3 edits what it is handed. The question refresh (`claims_on_demand`) and the revision readers go through the same store. The write-back skips a page whose claims still pickle to the bytes they were read from, and compares the rest as before. The reconciler still sees every page, decay included, so its output is a full read's. As for the tail, the first batch of every drain and a plain cycle read every page afresh (`claim_reads.full_read`). Process-local only: a restart costs one full read. On a copy of the owner's bank (old code against new, five batches, the last with decay) every count, nudge and audit entry, and every page and inbox file, came out identical; a warm batch's 5.56 went 6.7 s → 3.4 s, its claim load 5.1 s → 0.45 s.
+
+**Stage 5.56's decay batch writes only the pages a reader would see change (2026-12-07, G171).** The drain's decay batch
+stamps every open claim's `decayed_through`, and on the owner's memory most of those claims already stand at 0: on a copy
+of the live bank the batch wrote 3,037 pages, 1,710 of them only because such watermarks moved (11,925 claims), each
+re-related and committed every night. A page whose claims differ from the file in nothing but `decayed_through` is now
+neither written nor re-related; the dates go to `<bank>/_claim_watermarks.json` (`claim_watermarks`, see storage.md: valid
+only while the page holds the date it was made from, read by every door that reconciles or recomputes claims), committed in
+the decay commit. `refresh_related` also reads each linked page once per version of it within a pass (`reads=`, keyed on
+the file's stamp): ~10,000 neighbour fences were parsed again for ~1,400 refreshes. The pending-name store keeps its last
+read per file stamp (`pending_store.load`: one unpickle, each caller its own lines). Measured on the copy, under the batch
+page cache as Sleep runs it, two decay nights and four ordinary batches, old vs new: every reconcile output identical
+(counts, nudge and audit ids), 9,057 pages identical, 1,687 differing only by dates the file holds, and 2 whose Related
+block the old rewrite refreshed in passing (a neighbour's change; it refreshes on the page's next real write). Decay
+batch 44.7 s → 23.0 s and 35.6 s → 16.0 s; pages it writes 3,037 → 1,381 (+ the file, ~130 KB).
+
+**A batch writes only what changed (2026-12-07, G171).** The log's "N pages written" counted every page the claim
+pipeline reconciled (~4,100 a batch on the owner's bank), not the files it wrote: the claim layer's line now says
+`P pages written, S reconciled` (`pages_changed` beside `subjects_written`, which keeps its meaning). Measured on a copy of
+the live bank (three waiting conversations, one per batch, plan engine, the drain's decay on the last batch), an ordinary
+batch wrote 49-50 files, and four kinds of churn changed bytes nobody reads differently:
+- **Hubs** (`hub_builder._write_hub`): all 39 were rewritten every batch to bump `version`. A hub whose members and words
+  are as they stand is no longer written, its `version` and `generated` day with it.
+- **Section provenance** (`section_provenance.encode(records, previous)`): source keys were numbered by first use, so one
+  fact added near the top renumbered every row after it (72% of the entity diff lines of the owner's 6 Dec night). A
+  source now keeps its key (storage.md).
+- **Date-only claim lines on a page written anyway** (`claim_pipeline._hold_watermarks`): a page written for one claim
+  wrote every claim the decay pass had moved only `decayed_through` on; such a line now stays as the page holds it and
+  its date goes to `_claim_watermarks.json`, as for a page left alone. The owner's ledger after a decay night: 17,760 →
+  8,362 changed lines (what is left are confidence moves).
+- **Claim-edge order** (`graph_builder._in_claim_order`): Stage 5.7 wrote a page's edges in the order its claims sit,
+  and a changed ledger line spills back at the ledger's end (`claims_ledger.split`), so a decay night reshuffled ~3,800
+  of the owner's claims and with them the edges file: 75,978 changed lines for 13 new edges, now 26. A page's edges are
+  in claim-id order; of two rows with one key, the lower claim id's is kept.
+
+Old vs new on the same copy: an ordinary batch 50 → 12 and 49 → 10 files written, its commit 53 → 15 files (386 → 141
+lines) and 45 → 5 (113 → 31); Stage 5 to 5.7 wall time unchanged within noise (29 → 20 s, 10.7 → 10.5 s): writes were
+never its cost. The decay batch still writes ~2,200 pages: their stored confidence moved, ~46% of them by less than the
+shown percent (the 5 Dec night). Deferring a charge until the shown value moves would perturb the read-on-time and
+revival arithmetic by up to a point, so it is left for its own measured change. The slow part of a drain's last batch
+(~8 of its ~10 minutes) is the inbox policy pass (`inbox_tend.policy`): its model calls, a commit per settled item and a
+bank rescan per item, not page writes.
+
+**The decay night writes only the pages whose shown percent moved (2026-12-08, G171).** A decay pass lowers every quiet
+page's `confidence` and its facts' a little each night. On the owner's 5 Dec night 761 of the 1,680 pages it wrote
+changed nothing a person is shown: their confidence moved by less than the percent the app rounds it to, and nothing else
+on them changed. Deferring the charge until the percent moves would have changed the arithmetic (revival, read on time,
+the per-pass cap). The exact value now lives beside the page instead:
+- **A page** (`decay_held`, see storage.md): a decay change (never a `decay_nudge` or `archive`) whose page would differ
+  from the file only in `confidence` and `decayed_through`, with the same percent shown and no line crossed
+  (`decay_held.holdable`), is not written, re-related or committed. Its exact state goes to `<bank>/_decay_held.json`.
+  `markdown_parser.parse` folds it back into every parse of the page, so every reader (the next decay pass, a revival,
+  a merge, the person's keep, the page the app is served) gets what the old code would have written.
+- **A fact** (`claim_watermarks`): a claim line that would change only its date and such a confidence keeps its line;
+  `_claim_watermarks.json` carries both confidences, read by the same readers as the dates.
+- **Unchanged:** the arithmetic. Every charge is computed from the exact value, as before; only where it is stored
+  moved. Equivalence: `test_decay_held.py::test_the_same_pages_as_writing_every_page` (seven nights, a revival, a gap
+  past the cap), and a replay on a copy of the live bank (below).
+- **Not held:** a claim id on two lines (a page and its twin both carry it: 21 on the owner's bank). One
+  `_claim_watermarks.json` entry per id cannot carry two lines' values, so those lines are written as before.
+- **Measured (2026-12-08, `cp -c` copy of the owner's bank, five nights 9-13 Dec replayed with the same model answers,
+  old code and new):** every page's and claim's decay state as a reader gets it (10,904 pages, ~27,200 claims) and
+  every decay pick the same, night by night. Nights 10-13 (one day of silence each): decay pages written 1,487-1,520
+  → 661-730 a night (52% fewer; ~800 held); entity files written ~2,100 → ~1,130-1,230; the decay commit's new blobs
+  17-20 MB → 8-11 MB; Stage 5 to 5.7 30-122 s → 21-102 s; Stage 5.56 12-15 s → 9-11 s; the decay commit and its
+  finalize 95-125 s → 26-39 s. The one behaviour that moves is not arithmetic: the inbox judge's "read already,
+  nothing it reads changed" mark (`inbox_tend._judge_mark`, G113) hashes the page files, and an invisible decay
+  write used to change them, so a capped drain spent judge calls re-reading questions with byte-identical prompts.
+  Held pages keep their bytes, the cap reaches other questions, and 1-2 inbox items a night settle differently.
+  With the mark also hashing the held state (a harness patch, to prove the point), nights 9-12 match item for item,
+  inbox included. 13 Dec still differs by one claim's end and two inbox items, from a reader that was already
+  partial: `conflict_resolver._linked_page` reads a neighbour's claims fence without its ledger
+  (`claims_ledger`), and a ledger line rewritten with new bytes moves back into the fence, which then spills
+  its oldest lines again. Old's nightly writes churned that split; held pages leave it alone. So one Related label
+  on one page changed, that page's In short was rewritten and the cap of 10 moved two pages a night later, and the
+  judge prompts that read those pages were answered live (sampled), not replayed. Fixed 2026-12-09: every claim
+  reader reads the fence and its ledger together (`claim_reads.page_claims`; `storage.md`, the claims ledger).
+  Replayed on a copy of the owner's bank over five nights (10-14 Dec, the same recorded answers): 937 of 14,785
+  pages' Related read differently once a neighbour's ledger counts (20 pages have one), and the first night rewrote
+  478 blocks against old code's 72. After that, a block whose own answer moved with no fact changed: old code 2
+  (one flip-flopping between two labels as its neighbour's fence moved), new code 0. A slower effect remains in
+  both: Stage 5 builds Related before Stage 5.56 writes the night's claims, and 5.56 refreshes Related only on
+  pages whose own claims changed, so a label read from a neighbour's new claim lands when the page is next written
+  (old 10 pages, new 6 after the first night).
+
 **Stage 3's and Stage 4's fixed rules are a system message (2026-10-16).** The merge (`_SYNTHESIS_RULES`), the
-contradiction check (`_CONTRADICTION_RULES`) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
+contradiction check (`_CONTRADICTION_RULES`, removed by G98) and skill detection (`SKILL_DETECTION_RULES`) send their instructions as
 the system message — the same bytes on every call, so an engine's prompt cache serves them — and the page, the new
 information and the dates as the user message (`*_INPUT`). Every line of the one prompt each replaces is sent once, in
 its order within its message (`test_stage_prompt_split.py`); the one wording change is the merge rule's "the LATER
@@ -2169,13 +3732,34 @@ replaced and the incoming orientation (`orientation_sentences`, sent with the ca
 item the model listed AND that shares two words, beyond the thing's own name, with one sentence of the new or old
 Summary or one Key Fact while adding no number, tense or status word or negation that item lacks
 (`entity_orientation._confirmed`, `fact_policy.compatible`); nothing already on the page is ever removed this way. This is the one
-place a restatement in other words is folded, at no extra call. Facts-only updates need one merge call; Summary/description
-updates also run the existing contradiction check. A measured quantity that naturally changes over time (a metric, a count, a score, a
-balance) is an update, never a contradiction, even on the same date; a value that should hold still, such as an agreed price two people dispute, can still ask (ROR-41, G98). `entity_orientation` passes dated inputs and
+place a restatement in other words is folded, at no extra call. Every update needs one merge call and
+no other: the contradiction check that compared a page's prose with an update's summary is gone (G98, below). A disagreement
+about a fact is raised by the claim layer, on its claims (`claim_reconciler`). `entity_orientation` passes dated inputs and
 only structurally current claims (`claims.is_current`, excluding withdrawal records). Prose is
 labeled unverified background; old statements and intentions must name their own date, never a
 page-wide last-reference date. Input over 24,000 characters and invalid output take the deterministic
 fallback without a retry. Engine failures/cancellation retain the existing propagation contract.
+
+**Two descriptions of one page are not a conflict (G98, 2026-12-06).** Stage 3 used to ask the engine, five pages a
+call, whether a page's prose and an update's summary contradicted, and filed a `conflict` with the literal predicate
+`description` whose options were labels the model coined, each with `claim_id: None` and both dated the night it
+asked. On the owner's bank (6 Dec, counts only) those were 293 of 360 open conflicts and the inbox grew from about 740
+to 906 in five days; still open from each night: 5, 12, 6 on 1 to 3 Dec, then 18, 26, 25, as Sleep read more agent working sessions (claude-code
+episodes taken in: 35, 54, 303, 110 on 3 to 6 Dec, after the session recapture of #1140/#1191). Read by hand, a sample
+of the newest 30 fell into three kinds, none a question only the person can answer: a state that moved on (a commit,
+a credit balance, a run's status; the newer date settles it, and the writer keeps the older in History), two facets
+both true (a service's plan and its credits), and a description of a different thing joined to the page (an agent's
+role name on a project page; a join error, not a choice between two descriptions). Nothing could ever close one: Sleep's
+newest-date rule needs two dates and both were the same; the record judge needs a label tied to a claim and the coined
+labels tie to none (`labels_not_on_record`). So Stage 3 makes no contradiction call and files no question; a
+disagreement about a fact is the claim layer's (`claim_reconciler`, a value conflict on its claims, settled by the
+newest dated statement or the person's words, undoably). The ones already open are tended by Sleep: the person's own newest words
+on one side still settle it (`newest_words`, engine-free, never on a person's or the owner's page); anything else is
+retired (`inbox_tend.prose_compare`, rule `prose_compare`: a `conflict` with predicate `description`, no option carrying
+a claim, not a "still?" question), with nothing written, undoable from "Settled by Sleep". No judge picks between coined
+labels. The night it runs, the backend log's `Inbox tending:` line names the rules that settled (`by rule
+{'prose_compare': N, ...}`), and each retire is one bank commit with `trigger: sleep/inbox-tend:prose_compare`. Not done: the "different
+thing joined to the page" kind is a real signal of a wrong join, now seen nowhere; it belongs to the split work.
 Composition changes only Summary and deterministically unions the complete non-Summary sections,
 even ones the model did not rewrite. A replaced orientation's sentences become Key Facts unless `covered`. Exact carried
 facts retain or acquire exact G118 guards; a rephrased orientation remains unrecorded. The inbox
@@ -2191,7 +3775,7 @@ questions are merged deterministically. Before, its body replaced the page's: th
 the page on that path (the prompt is given only the description and history — 12 of 50 extracted facts lost in the
 offline eval) and a fact the rewrite left out or rephrased was dropped or doubled. Every exact item now keeps its
 source row on this path too. The cost: the rewrite can no longer delete a Key Fact it judged superseded; the dated
-History line it adds and the contradiction check's question to the person are how a superseded fact is resolved.
+History line it adds and the claim layer's own supersede and conflict question are how a superseded fact is resolved.
 
 **The legacy merge asks only for what is kept (perf report 2026-10-24, item 2).** Since only the Summary and the new
 History lines were ever kept, the call now asks for exactly those: `{"summary": …, "history": ["YYYY-MM-DD: …"]}`.
@@ -2200,7 +3784,7 @@ builds the page body every caller already takes: the page as it is, every sectio
 included), with the answer's Summary and its new History lines (`adopt_rewrite`). Stage 5 and the inbox's conflict
 answer read it unchanged. An answer that is not that JSON is read as a whole body, as before.
 
-**A re-read is not a new mention (page quality, 2026-10-09).** Stage 3 makes no synthesis or contradiction call for
+**A re-read is not a new mention (page quality, 2026-10-09).** Stage 3 makes no synthesis call for
 an update whose conversations the page already credits (a resumed conversation read again, G104) when every sentence
 of its summary and every one of its facts is equal to a Summary sentence or Key Fact already on the page
 (`entity_body.adds_anything`, the same normalization as the fold): its items merge deterministically. A re-read that
@@ -2307,7 +3891,6 @@ said and what day it is now (`api/services/source_dates.py`).
   Those days are the ones Stage 1 resolved (a conversation's timestamp, else its id's date: `source_episode_day` on the
   extracted entity, `source_episode_days` on Stage 2's change). They are prompt-only: `last_referenced` and `created`
   still come from the stored timestamps, and no timestamp is invented from an id.
-  The contradiction prompt dates both descriptions.
 - **What this changes, and what it does not.** The note is in the model's message only, never in a stored body, so G118
   offsets and hashes do not move. A quote of the note itself degrades to `reasoning`. **This is prompt guidance:** no code
   path checks or rewrites what the model returns, and pages written before it keep their present-tense prose. The
@@ -2321,8 +3904,18 @@ follow-ups, their own `cicada` commits), the exact-match source links (G61 S3-a,
 its own `cicada` commit, dirty pages skipped), the site check (G61 S3-b, behind `CICADA_ALLOW_CONNECTOR_FETCH`, its own
 `cicada` commit), the tracked-source re-check (ruling 26), **the web check** (below), the connector poll, RSS/ICS
 polling (opt-in via `CICADA_ALLOW_FEED_FETCH=1`), and the link enrichment backfill (which reads for the person's reason, below) — all in a clean-tree-guarded slot,
-after `_finalize`'s own commit so the poll's `git add -A` sweeps only its own files. After them, unguarded (no git),
+after `_finalize`'s own commit so the poll's `git add -A` sweeps only its own files. **What triggers each source's poll
+(G245, track C1).** The connector poll and the RSS/ICS poll are no longer Sleep's alone: `source_polls.scheduled_poll`
+is the backend's own job, every 3 hours beside the tier-2 job (`network.md`), so a Sleep on `manual`, or a night with
+nothing readable, no longer leaves a feed, a calendar feed or Reddit, Pinterest or X stale; a kind that job polled in the
+last hour is left alone by the tail (`source_polls.polled_lately`). **A scheduled time with nothing readable still runs the
+tail** (`sleep_catch_up.probe` → `run(tail_only=True, engine_free=True)`): the polls, claim expiry and the state refresh run;
+every step that would ask a model (the same-name review, In short, a recording's read, the web check and light context,
+the link backfill, the books' model read) is skipped like a run stopped at its limit, so no engine starts and no plan is
+spent, and no run is recorded (it reads nothing, so there is no drain, no `runs.json` row and no "ran" on Past nights). After them, unguarded (no git),
 the episode vectors are synced when an index-only episode is newer than the vector index (owner ruling 2026-10-18).
+
+**Which one was meant (ruling 83, `sleep_cycle._which_one_read_safely`, 2026-11-26).** Right after the catch-up proposers, with a model, Sleep reads the open "were you talking about A or B?" questions about a held mention (`which_one_reader`, `features.md`): two reads by the main model over each conversation the held line holds, code checks on the copied sentence and on what the record ties the mention to inside it alone (`which_one_tie`: the tell attached to the mention by form, no question, negation or contrast, no other candidate's tell), and a filing through the resolver's own merge as Sleep's undoable commit. No such question, no engine and no commit. When the conversations do not all name one page, each conversation's words go to the page its own reading named (`which_one_file`: one landing, one `land-NNN` record and one commit per page, undoable per record; a conversation nobody could tell keeps its words held and the question is about it alone; a page is credited only with the conversations that landed on it, and the question closes in the commit of the filing that leaves nothing to ask; before any read the tail also files, with no engine, a held claim whose conversations were all filed to one page already on that earlier verdict (`which_one_file.refile`, undoable, never refiled after an undo); a person's "someone else" for one conversation holds on every path that takes a claim off the line; `features.md`, *Each conversation to its own person*).
 
 **The catch-up questions (vision item 10, owner 2026-10-28; `sleep_cycle._catchup_questions_safely`).** Two
 engine-free proposers feed the person's catch-up chat (`mcp.md`, "Catching up"), under ONE budget of new questions per
@@ -2482,8 +4075,8 @@ batch's conversations are about (the ask gate's rule over the person's own turns
 each, stage `inbox_tend`) and settles one only when the engine copies the person's words and they are found exactly in
 the person's own turn (`evidence.verify`, kind `user`) — the conversation that raised a question never answers it; and
 **(2)**, once per drain (the batch that runs decay), assumes the small stuff by engine-free rules plus the duplicate
-judges on at most 6 questions — duplicates, conflicts (label-only ones too, first by the person's newest words on them,
-`newest_words`), label folds, fading pages — and a name said once in passing (`in_passing`, part 3) — and then, on at
+judges on at most 30 questions (`JUDGE_CAP`, 6 until 2026-12-06) — duplicates, conflicts (label-only ones too, first by the person's newest words on them,
+`newest_words`), label folds (fading pages left the judge with ruling 105, below) — and a name said once in passing (`in_passing`, part 3) — and then, on at
 most 4 questions still open (a clarification, follow-up or conflict), **(3)** looks across the whole record for the
 person's own words already answering it (the page's evidence pointers plus the lexical index; located exactly in
 their own turn, `said_on_record`; `features.md` has the table). Each settle goes through the person's own resolver and
@@ -2492,6 +4085,31 @@ Sleep"; the state projection is refreshed once after. The engine is the batch's 
 stage; a plan limit stops the tending and trips the batch's breaker, so the drain pauses as for a Stage-1 limit. A
 cancel requested before the tending skips it. `inbox_settled` counts the run's settles on the wire. The one-time tidy
 of an existing backlog (`POST /inbox/tidy`) is the same policy outside Sleep, each settle under write admission.
+
+**Fading checks and quiet names settle by rule (ruling 105, owner 2026-12-07, `fading_close`).** In move (2), every
+fading check (`decay`) is settled by an engine-free rule or left for the person; the judge reads none (`JUDGED_KINDS`
+no longer holds `decay`: on the owner's bank 24 of a night's 30 reads had gone to fading checks and closed none).
+*A concept, tool, company or media page* (`fading_close.ARCHIVE_TYPES`) is never asked: Sleep archives it the night the
+check is raised, through the person's own archive resolver (`one_off` when only one conversation and nothing of the
+person's rests on it, else `fading_archived`; `unanswered` when ruling 86 (e) parked it first), undoable. A later mention
+brings it back: Stage 2 still resolves a name to an archived page (only `dropped` is left out), and the mention's recovery
+(`conflict_resolver`, G66 §1.6) sets it `active` at 0.6 at least. *Any other page* (a person, project, skill, place,
+directory) waits for the person; after `QUIET_DAYS` (30) from the check's `created_date`, or at once when ruling 86 (e)
+counts it unanswered, the check closes with nothing written (`fading_closed`, the page as it is). The closed check's
+settled record keeps the confidence it stood at (`priority`), and both decay writers (`inbox_generator`) raise no new
+check for that page (`fading_close.held`) until a night's nudge takes it `FADES_FURTHER` (0.1) below that, or a
+conversation has named it since the close (`last_referenced` after the record's day); an undone close is no record and
+holds nothing. A page the person kept (`kept_on`), an evergreen page and the owner's own are never archived by a rule:
+they close as above. *A "what is X?"* (a clarification with no `asks`, no relation, not asked on purpose) about a name no
+page holds, raised 30 days ago or more in a dated conversation, that no conversation the lexical index finds has named
+for 30 days (fewer than `PASSING_SEARCH` found, else it stays), is dropped as the person's own dismiss would (`name_quiet`):
+nothing is written about who or what it is, the name stays in its conversations and the pending store, so recall's
+lexical and vector legs still find the conversation; Stage 2 raises a new question when a conversation names it again
+(`ClarificationManager.create` dedups against open questions only). Each is Sleep's commit under "Settled by Sleep" and
+undoable; an undone settle is `sleep_settle: undone` and never settled by a rule again. Measured on a copy of the owner's
+bank, 7 Dec: of 220 open fading checks, 140 archived and 19 closed on the first night, 61 waiting out their 30 days; of 71
+clarifications, 43 dropped. A name its own conversation never says (a label made for it) is not dropped: nothing would
+find it.
 
 **Consolidate reads everything (owner, 2026-09-29; TODO ruling 13; scheduled runs too since 2026-09-30, ruling 16).** "I don't want to cap the max episodes per sleep —
 it's just progress Cicada has to go through." A **person-started** run (`POST /sleep/trigger`, so every Consolidate door:
@@ -2512,7 +4130,7 @@ of them may read (and no API key was chosen) the resolved copy carries `no_engin
 Stage 1 with that sentence and its fix (reason `engine`, nothing read, nothing spent, the queue intact), and every call
 built from such a copy anywhere (Ask, the link backfill, a rebuild) refuses before it is sent
 (`providers.resolve_llm_fn`) — as does a call from an Auto no caller resolved (its label reads `auto`, never
-`litellm`; the dedup sweep now resolves first). The sentence names only what the app does (*Connect a plan or choose a key in Settings → Intelligence*; the scheduled form, *Scheduled runs may use my plan* in Settings → Sleep) and no shell command: a Mac app person has no server. `cicada sleep status` adds the server's command to that error (`engine_readiness.cli_fix_for_error`, matched by `NO_ENGINE_LEAD` / `SCHEDULE_DEGRADED_LEAD`), the way the schedule warning already takes `CLI_FIX`. A plan limit (`EngineThrottled`/`Exhausted`/`Overage`, the breaker tripped by a swallowed per-episode throttle, or the
+`litellm`; the dedup sweep now resolves first). The sentence names only what the app does (*Connect a plan or choose a key in Settings → Sleep*; the scheduled form, *Scheduled runs may use my plan* in Settings → Sleep) and no shell command: a Mac app person has no server. `cicada sleep status` adds the server's command to that error (`engine_readiness.cli_fix_for_error`, matched by `NO_ENGINE_LEAD` / `SCHEDULE_DEGRADED_LEAD`), the way the schedule warning already takes `CLI_FIX`. A plan limit (`EngineThrottled`/`Exhausted`/`Overage`, the breaker tripped by a swallowed per-episode throttle, or the
 ChatGPT pre-flight's used-up sentence, whose snapshot `resets_at` rides along via `codex_engine.last_limit_resets_at`) is a **pause, not a failure**: the vendor's own sentence and reset time
 (`agent_engine.breaker_resets_at`) ride `drain.stop`, `error` stays null, and the run does **not** continue itself after the
 reset unless the person switched on *Continue after a plan reset* (off by default, ruling 15, below) — otherwise the person presses Continue. A cancel is the
@@ -2548,7 +4166,7 @@ an unclassified extraction rejection retains its legacy call retry. Calls outsid
 is sorted (`engine_cause`, text first, then litellm's class names) into a spending or credit limit reached, a refused
 key, an unknown model, or a rate limit, and the stop's sentence — the drain's, the paused record's and `error` — says
 that cause and its fix in provider-neutral words: raise the key's limit or add credit with the provider; check the key
-in Settings → Intelligence → Plans & keys; choose another engine in Settings → Intelligence, or change the model where it was set (Settings no longer edits a model id, 2026-10-22); continue later. A scheduled run that ruling 4
+in Settings → Sleep; choose another engine in Settings → Sleep, or change the model where it was set (Settings no longer edits a model id, 2026-10-22); continue later. A scheduled run that ruling 4
 kept off the plan (`engine_select.SCHEDULE_DEGRADED`) also names *Scheduled runs may use my plan* in Settings → Sleep
 as a fix — named, never flipped (ruling 4b). The provider's raw text never reaches the wire. A cause outranks G117's
 "no engine chosen" guess (a refused key on such an install names both doors); no recognised cause keeps the generic
@@ -2560,10 +4178,24 @@ test's fake stays the answer. It sits where a plan's CLI sits: the shared semaph
 breaker, the drain's seam retry, one ledger row a call (`engine: anthropic-api`, `billing: usage`, `cost_source: table`). The
 prompts are the plan's own (`marshal_prompt`, `JSON_ONLY_SUFFIX`) without `CONTEXT_GUARD`: the API attaches no context. A
 caller's "reasoning off" is `output_config.effort` at `agent_low_effort`, sent only to a model that takes it; `temperature`,
-`response_format` and `extra_body` go nowhere. Every call streams, so `max_tokens` is 64,000 (the model's own limit when the list
+`response_format` and `extra_body` go nowhere. The fold judge and the value judge ask for it too (2026-12-10, `fact_fold`,
+`value_alignment`): naming no effort, they ran at the model's default and spent their output thinking (fold: 1,048 output
+tokens a call against 620 on the facts bench, the same facts held). Every call streams, so `max_tokens` is 64,000 (the model's own limit when the list
 gives one; output limits count tokens as they are produced, never `max_tokens`), a caller's cap gains 2,048 for thinking, and
 `timeout` is checked as a wall clock while the answer arrives. A refusal (`stop_reason: refusal`) is `EngineRefused`: the
 conversation's own `refused`, never retried; a cut-off or empty answer is `EngineProtocolError`, one retry.
+**Or the person's own sign-in (2026-12-05).** The same engine may run on the person's sign-in through Anthropic's `ant`
+CLI instead of a stored key, when they choose it: the Anthropic sign-in row's *Use* in Settings → Sleep stores
+`credential: signin` on the key's entry in `connections.json` (`anthropic_credential`; `key` is the default and stored as
+absent). The client is then built on their active `ant` profile, named explicitly (`credentials=CredentialsFile()`), so a
+stored key (which outranks a profile in the SDK's own chain) never shadows it; the SDK reads and renews the token itself
+and Cicada never reads the profile's credentials file. Same fixed host, same seam. Readiness (`engine_readiness
+.key_missing`, `anthropic_models.has_key`) follows the choice: a profile on disk is never used unchosen, and a chosen
+sign-in with none is no engine. Each credential says its own failure: a 401 or 403 on a key is `EngineKeyRefused` (Ask's
+`key_refused`, "the API key was refused"; until this date it read as `engine_unavailable`, "isn't signed in"); a refused
+sign-in, or one whose renewal the token endpoint refuses, is `EngineSignInExpired` (Ask's `signin_expired`, "Your API
+sign-in has expired"); a renewal that never reached the endpoint is the network's. Measured on the pinned SDK 2.1.0: a
+key also goes out as `Authorization: Bearer` (the open check below).
 **Caching.** One breakpoint at the end of the system prompt, TTL 1 hour: the same bytes every call of a stage, and a user
 message that differs every call, so anything marked later would be written and never read. A drain's next batch reaches the
 same prompt past 5 minutes, so the 2× write pays by its second batch. The first call on a prefix goes first and the rest wait
@@ -2573,6 +4205,16 @@ retries). Past that a 429 trips the scope's breaker with `limit: key_limit` and 
 spending limit is `EngineExhausted`, and a 401/403 `EngineUnavailable`, each in `engine_cause`'s words. It stops as `plan_limit`
 for the drain's mechanics, with a pause reason of `key_limit` that never says the person's plan, and arms nothing automatic.
 A limit lifting within 2 minutes is waited out by the batch's later stages, so what was read is filed.
+**Effort and batches (the token run, 2026-12-07).** Every Sleep stage on a key runs with reasoning off, the page writes
+included (`conflict_resolver.MERGE_EXTRA_BODY`, #1237): before it a page write thought at the model's default and page
+writes were half of a key night's spend. `CICADA_SLEEP_BATCH_API=true` (off; an operator's switch, never a setting on
+screen, experimental) sends Sleep's calls through the Message Batches API at half the price (`anthropic_batch`): calls
+made together wait `GATHER_S` and go as one batch, polled until it ends, each caller handed the same `Message` the live
+stream gives; a call a batch did not answer (errored, expired, canceled, not sent, or a batch open past `WAIT_S`, then
+canceled) goes live once. Only `sleep:` scopes on a direct engine; Ask and links stay live. A batched call takes no
+`agent_max_concurrency` permit (that bounds `claude` processes); each stage's own gate bounds it. The cost: minutes a
+call, so a night may take hours; the ledger records the halved price.
+
 **What fails, and what it costs.** A raw transport error out of an open stream, or a stream that closes before the model
 finished, is `EngineConnectionLost` or `EngineTimeout`, a pause, never the conversation's; only a status is ever called a
 refused request. A call that failed after the provider started answering carries what it reported (`exc.paid`, `_paid`) to
@@ -2588,7 +4230,31 @@ what is spent and what is out leave room, and past the line it raises `SpendLimi
 to wait, nobody's failure; one caught part way through its chunks is read again next time. Every other stage files what was
 read and is never refused. `batch_size` sizes each batch to the allowance left, at the last batch's cost per conversation, or
 at first at the most one read may write. A run past the line skips the tail's paid steps even with nothing left to read;
-link backfill runs in `sleep:<cycle>-links` on a drain, so its spend counts. A charged call whose cost cannot be read stops the
+link backfill runs in `sleep:<cycle>-links` on a drain, so its spend counts.
+**A part of the figure is the question steps' (2026-11-27, `QUESTIONS_SHARE` = 15%; the coordinator's reading under the owner's
+standing word of 2026-11-26).** Before it, a run that stopped on the line skipped the tail's question steps (the same-name
+review, the full-name and typo joins, the second look at open questions, the described landing, the which-one reader) with the
+rest of the paid tail, so on an install whose arrivals outrun the allowance they never ran; and on every run on a key those
+steps' calls ran **outside** the guard (they opened no drain scope, and their `disambiguation` label is the batches' own
+filing, never refused). Now: while the drain reads, the line is the figure less that part and less the dearest call so far
+(`SpendGuard._line`; batches are sized to it), so the last read stays out of it. The part is kept only while the steps have
+something to read: the first time reading reaches its line, `question_steps.has_work` (each step's own engine-free filter;
+questions raised during the run count) is asked once, on a thread of its own (`_start_ask`: the filters read the whole bank and the guard is reached from the event loop; a call at the
+line waits for the answer, the drain waits off the loop in `settle_reserve`, and no answer within `ASK_CAP_S` counts as nothing to read); with nothing, reading goes on to the whole figure
+(a night with no open question of their kinds reads exactly as before). When reading stops on the reading line,
+`_drain` calls `end_reading` (the line is the whole figure again) and returns `_StageOutcome.questions`; the tail then runs
+the question steps, **in today's order** (so before the catch-up proposer, as on a full night; the which-one reader after it, as
+before), inside `_question_line`: a scope `sleep:<cycle>-questions` registered to the drain, so their calls are counted into
+the run and, by scope (`sleep_spend.QUESTIONS_SCOPE`, read by `providers._spend_line`), admitted or refused against the whole
+figure whatever stage label they carry. The same scope holds them on a run that read everything under the line. Every other
+step that asks a model (In short, the web check and light context, link backfill, a recording's read, the books' read) stays
+skipped as at any limit; a stop on a plan's limit, a Pause and a Cancel are unchanged. A refused call is an `EngineExhausted`
+(`SpendLimitReached`), which each step already handles as a plan limit is: what it read stands and what it did not read
+stays for the next allowance (a Continue is a new allowance; the steps' own marks stop them reading again what they read).
+The run's record says it in counts (`questions_room`, `question_steps: {calls, settled}`, `sleep_runs.note_question_steps`)
+and the log says "reading stopped to leave room for the question steps" and what they used; the pause sentence is unchanged.
+**The bound is unchanged:** the figure plus the one call a line may be passed by (a question call is a few cents), because
+the steps' calls are admitted only below the whole figure. A charged call whose cost cannot be read stops the
 run like a model with no price (fail closed), before any read when the models are known at the start (`guard_for`), else at the
 first unpriced call. A Continue is a new allowance; a scheduled run waits for that click, while one paused on `restart`,
 `engine` or `busy` is replaced with a fresh allowance. **Only runs are covered:** Ask, the inbox's tidy and catch-up, a click's
@@ -2727,9 +4393,13 @@ offered — a model the tool no longer lists stops the run in words, never swapp
 first plan model it lists (Grok's too). Usage and rate-limit words are `EngineThrottled` (the breaker, a pause); signed-out words name
 the exact sign-in command. The model a tool reports (Grok's `modelUsage`, OpenCode's `step_finish`) is what the
 `Cicada-Author` trailer and the ledger carry; none reported and none chosen is omitted, never guessed. The reserve line
-reads only engines that report windows (`RESERVE_ENGINES`: Claude, ChatGPT). Antigravity is not an engine: Google's FAQ
-says wrapping `agy` inside another application "is not supported under consumer plans", and Gemini CLI stopped serving
-personal Google sign-ins on 2026-06-18.
+reads only engines that report windows (`RESERVE_ENGINES`: Claude, ChatGPT). **Antigravity (ruling 92, 2026-12-01)** is
+the fourth tool engine, chosen only (never Auto's rung yet), on schedules through ruling 4's switch: `agy --output-format
+json --settings <ANTIGRAVITY_SETTINGS> --disable-slash-commands [--model m] -p <request>` in an empty scratch folder, the
+settings denying every tool action, turning AI credits off and leaving `modelProvider` empty; `agy models` is its status
+read (signed out: run `agy` and sign in with Google; the app's *Sign in* opens a terminal on it); its JSON envelope names
+no model, so the one chosen is what the trailer says, else none. Gemini CLI still serves no personal Google sign-in
+(2026-06-18).
 **Before the freeze:** every run that holds the bank first marks what is only ever looked up as read — watch
 history, month summaries, list saves and bare saves (*Indexed, not consolidated* and *The lean pass*, above) — so they
 are never frozen, batched or counted as read by the model. **A batch is bounded by what it holds too (ruling 62):** at
@@ -2770,7 +4440,7 @@ note is logged, the link backfill still runs).
 **Sleep page v5, backend (2026-09-30; TODO rulings 15 and 16; the boards are applied on top of the drain).**
 - **Reading options** — `GET/PUT /sleep/run-options` (`sleep_run_prefs`, machine-wide in `~/.cicada/connections.json` under `sleep-run`, snapshotted when a run starts, never 409s): batch size 10/25/50, *Continue after a plan reset* (off), *Leave room in my plan* (off, set in the engine menu). "Read faster" is **not** built (owner, 2026-09-30): no parallel reading and no small-model map.
 - **Machine-local state, never in a bank** (`sleep_local`: `$CICADA_HOME/sleep/<bank>-<hash>/`, 0700 dir, 0600 files, ids and counts and enums only, never a title): `run.json` (the run's sidecar), `parked.json`, `runs.json` (one summary per run, the newest 100).
-- **Paused is a fact about a run, not a state of Sleep.** A run that stops with conversations still waiting (Pause = the cancel path, a plan limit, the engine going away, the reserve line, or a restart) leaves a `paused` record in its sidecar (`sleep_paused`); `status` stays `idle`, `is_writing()` is false, nothing is held. `POST /sleep/trigger {"continue": true}` rebuilds the drain from it (same run id, the frozen list minus what is filed, the counters carried, batch numbering from what was committed); **a no-body trigger stays a fresh run and clears it** (the documented curl); `POST /sleep/run/end` forgets it (409 while reading); `POST /sleep/parked/retry` unparks and reads exactly those ids (409 while running or paused). **The scheduler reads nothing while a paused run waits** — except a *scheduled* run's pause no person chose: a `restart`, an `engine` pause at least 6 hours old, or (ruling 4b) a plan-limit pause whose limit has reset, is ended (Past nights says `ended`) and replaced by a fresh unattended drain (`sleep_paused.schedule_may_replace`) — it still runs the engine-free tail (`run(tail_only=True)`: expiry, follow-ups, the state refresh, the polls, the link backfill; the after-import probe at most once a day), and the paused record stays on the wire meanwhile — and counts *readable* conversations (`sleep_debt`'s `readableCount` = waiting minus `parkedCount`). `sync_service`'s `sleep` component and the SSE event carry the pause, so the app hears it. Only the Sleep page continues a paused run (the app's doors route to it; the server stays permissive). **A paused run is not in flight**: the record, its sentence, an armed continue-after-reset and the queue all outlive a backend restart (`recover_after_restart` touches only a `running` sidecar; `test_a_paused_record_outlives_a_restart`), so the dev `scripts/dev/auto-update.sh` and the release updater install under it, deferring only for a cycle `running` (a paused run's upkeep tail included), `writing: true` or a drain still reading (2026-10-17: deferring on any `paused` block held every update from a failed 03:00 run until 15:09).
+- **Paused is a fact about a run, not a state of Sleep.** A run that stops with conversations still waiting (Pause = the cancel path, a plan limit, the engine going away, the reserve line, or a restart) leaves a `paused` record in its sidecar (`sleep_paused`); `status` stays `idle`, `is_writing()` is false, nothing is held. `POST /sleep/trigger {"continue": true}` rebuilds the drain from it (same run id, the frozen list minus what is filed, the counters carried, batch numbering from what was committed); **a no-body trigger stays a fresh run and clears it** (the documented curl); `POST /sleep/run/end` forgets it (409 while reading); `POST /sleep/parked/retry` unparks and reads exactly those ids (409 while running or paused). **The scheduler reads nothing while a paused run waits** — except a *scheduled* run's pause no person chose: a `restart`, an `engine` pause at least 6 hours old, or (ruling 4b) a plan-limit pause whose limit has reset, is ended (Past nights says `ended`) and replaced by a fresh unattended drain (`sleep_paused.schedule_may_replace`) — it still runs the engine-free tail (`run(tail_only=True)`: expiry, follow-ups, the state refresh, the polls, the link backfill; the after-import probe at most once a day), and the paused record stays on the wire meanwhile — and counts *readable* conversations (`sleep_debt`'s `readableCount` = waiting minus `parkedCount`). `sync_service`'s `sleep` component and the SSE event carry the pause, so the app hears it. Only the Sleep page continues a paused run (the app's doors route to it; the server stays permissive). **A paused run is not in flight**: the record, its sentence, an armed continue-after-reset and the queue all outlive a backend restart (`recover_after_restart` touches only a `running` sidecar; `test_a_paused_record_outlives_a_restart`), so the dev `scripts/dev/auto-update.sh` and the release updater install under it, deferring only for a cycle `running` (a paused run's upkeep tail included), `writing: true` or a drain still reading (2026-10-17: deferring on any `paused` block held every update from a failed 03:00 run until 15:09). **A backend that answers nothing at all is not busy** (2026-11-26: one spun on the event loop for about 100 minutes until it was restarted by hand and every tick deferred): the dev script counts an ask that got no HTTP response (refused, timed out, empty, reset) only while the service's own pid is alive and holds the port asked, across ticks that really asked; past 30 minutes (`CICADA_AUTOUPDATE_SILENT_MINUTES`, floor 10) it asks that pid for its stacks (`SIGUSR1`, `stack_dump`) and restarts it through its service even with no code moved, after the checkout guards, unless a bank's `run.json` says `running` and was written inside those 30 minutes (a drain making progress); a `running` answer is never interrupted, and the run such a restart cuts comes back paused with reason `restart` (`scripts/dev/README.md`).
 - **Honest live progress** on `drain` and the SSE event (every key optional): `startedBy`, `firstRun`, `calls` (each spawned engine call; only grows, a discarded batch's included), `elapsedMs`/`pausedMs` (measured, never a remaining time), `batchState`, `stages` (Read/Sort/Decide fill only from finished work; Notice and File carry no number), `byOrigin` (frozen = filed + read + waiting + couldNotBeRead + parked + skipped), a live `arrivedSince`, `ownerPage` beliefs, `reserve`. `GET /sleep/queue` serves the per-conversation rows from frontmatter only (≤ 200). Neither it nor `GET /sleep/run-options` / `GET /sleep/runs/{id}` is a Store domain (no `VersionVector` mapping; in-memory caches in the app, emptied on a bank switch).
 - **The reserve is a soft stop** (`sleep_reserve`): Stage 1 stops *starting* reads once a plan window is past the line, what was read is filed, the rest is not an attempt; the run pauses with "Paused to leave room in your plan." A line, not a guarantee: overshoot is unmeasured, a window the engine never reports is served `enforced: false`, and the ChatGPT plan is read from the pre-flight snapshot each batch already takes. Off leaves the Claude rung's own R-E12 90% stop; a reserve lifts it for that run.
 - **Continue after a plan reset** (`sleep_autocontinue`, ruling 15): a one-shot job per bank (`job_id`; a trigger or End in one bank never drops another's, and a bank's activation re-arms its own), for a run the person started, only after a 5-hour window (or the reserve on one, or extra usage) that gave a reset time, at most twice, within 36 hours, same engine, never weekly, never scheduled; `run(continue_from=…)` is called from the Continue route and this module only.
@@ -2785,7 +4455,11 @@ Home's "Last read" shows the last batch's pages. Details' last-cycle figures —
 
 `episode_scrub` replaces secret shapes before anything is stored and is permanent, so it stays narrow. `sensitive_text`
 finds what ordinary wording gets past it and changes nothing: `Hit(kind, start, end, sure)`, never the words and never a
-hash of them. Pure and engine-free. Kinds, the reading per speaker, and the measured figures are on G235.
+hash of them. Pure and engine-free. Kinds, the reading per speaker, and the measured figures are on G235. Kind `seed`
+(2026-12-08, `DETECTOR_VERSION` 2): twelve to thirty words in a row from one BIP-39 list (`api/data/bip39`, English and
+Spanish, sha256 checked by a test, matched without accents), across lines when numbered or bulleted, mostly different
+words, never the specification's one-byte test vectors; sure on an aligned window's checksum or a recovery word on its
+lines or the two before; an agent's reply or a code fence only on the checksum.
 
 - **One door to every engine (`sensitive_hold`, inside `providers.resolve_llm_fn`).** Every callable the resolver returns
   masks the messages first, on every engine and for every job: Stage 1, a reply note, a question's evidence, a web lookup,
@@ -2809,6 +4483,20 @@ hash of them. Pure and engine-free. Kinds, the reading per speaker, and the meas
   pages before `_finalize`, by structure. After a removal the door no longer knows the value, so a revision's removed text
   is masked against the passage it became (`masked_for_engine`, `masked_against`), and a conversation's title on its way
   to an agent's primer or continuation goes through `title_for_others` (a capture's title is its first line).
+- **A title shows no value, wherever it is drawn** (`sensitive_titles.title_shown`, 2026-12-08). A capture's title is its
+  first line, so it can hold the value. Every list, Find, the notch, the Sleep page, a page's sources and citations, the
+  inbox's "where it came up", Recently Deleted, the phone (`/capture/mine`), `cicada_pending` and the header of
+  `cicada_sources`, the timeline and Ask's conversations read it through this one helper: the value dotted out
+  (`•••`), and what a title cut by its length kept of one too (the detector asked of the place the cut stands, completed;
+  a long number or an IBAN's opening; in the person's own title that speaks of a secret, a token with a digit or what
+  follows `=`/`:`; a cut word that begins a word describing passwords shows). Read from the title alone, as the record
+  says whose words it is, so a list reads no body: a save's title is a page's words, never read; a kind the person left
+  shows. The word index (schema 14) and the vector passages' metadata store the dotted title, so a value is not found
+  by its title and the conversation still is by its other words; opened, the record is whole (ruling 60). A list's
+  preview line (the Sleep queue's first characters, a chat's last line) goes through it too. Guarded by
+  `test_sensitive_titles`, which plants values in titles alone on the demo bank and sweeps every GET route, Find and
+  every MCP read for them. Not changed: an entity page's name (Sleep's names are cleaned at Stage 1; a media page's is a
+  save's) and Find's body snippets, the record read on request.
 - **The record** is the episode's `sensitive` frontmatter: `read: [{engine, at, kinds, held?}]` written before the send,
   under `episode_lock`, frontmatter only; `engine` omitted rather than guessed; `kept: {kind: n}`; `removed: {kinds, at,
   pending?}`. Kinds, counts, labels and dates only. A kind the person left (`kept`) is neither held back nor stripped on a
@@ -2825,7 +4513,9 @@ hash of them. Pure and engine-free. Kinds, the reading per speaker, and the meas
   conversation and the lines or claims that speak of a secret in a file naming that conversation by its whole id.
   **Then every file a value may leave**, one atomic replace each (`sensitive_purge`, by what the file is: frontmatter, YAML
   and JSON loaded, walked and dumped; a claim fence written by its one encoder; a wikilink that held it becomes the mark
-  alone; a key or id field left; a file that does not parse left and counted). Every text store in the bank is walked:
+  alone; a key or id field left; a file that does not parse left and counted; a field whose name says it is a secret,
+  `password: <word>`, `wifiPassword`, `contraseña`, speaks of one as its line would, so a common word leaves it in a tied
+  file: `sensitive_text.key_names_a_secret`, also on the conversation's own strings). Every text store in the bank is walked:
   pages, ledgers, hubs, backlog, inbox, nudges, clarifications, `pending_entities.jsonl`, `_index.md`. Then **every other
   conversation holding a value that travels**, in its words or beside them, through the same revision path (only beside them:
   the strings are cleaned and Sleep has nothing new to read). **The body last**: `[removed: <kind>]`
@@ -2883,6 +4573,53 @@ else stays a mention in the index (`pending_store`), never lost, and comes back 
 Entities are NOT extracted from every mention — that pollutes the graph. First mention stays in the
 vector index only; promotion needs **2+ separate conversations**, OR substantive discussion (>3
 exchanges) in one, OR an explicit link to an existing high-confidence entity.
+
+**A memory pasted from another AI app makes pages, quietly (owner 2026-12-03, the onboarding rehearsal's D1).** One
+import is one episode, so under the 2+ rule the people and projects it names were all held. Now a name that heads a
+`## person:` or `## project:` section of an AI-memory import gets its page (`memory_import.heads_section`, a rung of
+Stage 2's promotion rule; a person section only for a person, a project section for anything else, so ruling 56
+still makes no project), and an AI-memory import is import evidence (`quiet_pages`), so the page stays quiet until
+the person mentions it, as an imported book does (ruling 64). A name only inside a fact line still waits.
+
+**A name nobody said is a label (G148, 2026-11-25; `coined_names`).** Stage 1 returns each thing with a name it wrote; on a real bank 107 of 185 "same as?" questions named a thing no text of the conversation says (`name_revisit.unsaid` retires such a question). `coined_names.said_in` is the one reading of where a name is (`person`, `others`, `nowhere`, by the turn's author, `evidence.locate` then the folded whole-word check, never fuzzy) and `coined` applies it to a Stage 1 entity: a concept or project whose name and every alias no text says, the owner's name and the source note counting as said, the names being exactly the set the promotion rung counts by (`promotion.name_variants`: the name, the name with a trailing "(...)" removed, each alias; so a name the rung counts as said is never a label), never an entity that carries an `application_birth` (ruling 42) or a book the person said a status of (ruling 61, the caller's `book_said` mark). One `Reading` per episode folds and tokenises the conversation once for every entity and alias (`question_revisit.Words`). Stage 1 stamps `coined` from the text (never the model's to say) and drops the entity's `ask_person`; Stage 2 pops the stamp and, when every conversation of the batch that gave the name only described it, leaves the one-conversation rungs (a link to a page, substantive talk) closed: the name is held below the bar with what was said and its claims' evidence, and a conversation that says it, or a second one that gives it, promotes it by the ordinary rule. Nothing is renamed, dropped or moved, so recall and Ask find the description in the conversation as before. `benchmarks/consolidation/coined_labels.py` measures the birth (Stage 1 alone) and the fate (one real Sleep) on invented stories; `coined_bank.py --bank <path>` prints counts only for a real bank's held lines, pages and open questions and writes nothing.
+
+**What was said about a thing nobody named lands on the page the conversation says it is about (G148, 2026-11-25; `described_landing`).** A held line whose name no conversation says (a label) keeps its claims forever, since 1,350 of 1,351 on a real bank cite one conversation. **A rule in code alone landed nothing on a real memory** (dry run on that bank: 953 claims looked at, 0 would land; of the 341 that cleared the turn, span and located-words gates only 22 sat in a sentence naming exactly one eligible page, and the last gate, the label's words beside the page's name, turned every one of those away, as it must: a label is words nobody said that way), so the placement is a read: **code before, the engine's main model, code after.** *Before the read (code):* the line is a label (a concept or project whose name and aliases no text of any conversation it cites says, `coined_names.said_in` is `nowhere` in every one); the label was the claim's subject, the claim is open and not an event; its located span is current (`source_spans.Source.status`) and inside a turn the person's own (`promotion.person_kinds`: a meeting's named speaker, never an assistant, an agent note or a saved page); and the SAME conversation names at least one candidate page in a turn of the person's: a live **project**, never the owner's, a tool's, a concept's, a person's, a company's or one the person said the mention is not (`apart`), by title or alias, located by `evidence.locate` (whole word, never fuzzy), a name only one page bears. **Only a project is a page a fact lands on** (dry run on the owner's bank, 310 claims reached the reader, 33 would land on 17 pages, each judged against its sentence: on a project page 17 of 17 right, on a tool page 2 right and 4 doubtful (a thing built with the tool, an account of theirs in it), on a concept page 3 right and 7 wrong (a specific thing of the person's on the page of a general notion that shares a word with it)); a conversation that names only tools and concepts leaves the claim held, counted `named_pages_not_projects`, before any read. No candidate: the claim stays held. *The read:* one call per line and conversation (at most 6 claims) shows the claims, each one's turn, the 3 turns before and 2 after each (bounded to 9,000 characters) and the candidates (at most 6, nearest the claim first) each with its name and a one-line summary; the model answers which ONE candidate each fact is about (the thing or a part of it) or none, with the sentence it copied from a person's turn. It reads twice: the second time in the reverse candidate order, only the claims the first named, told to look for the reason the fact is about something else or nothing on the list. Both must name the same candidate; each copied sentence (at most 240 characters) must locate exactly, never fuzzy, in a person's turn inside the shown window; the claim's own other end is never the page. A disagreement, "none", an unusable reply or an unlocated sentence leaves the claim held; a "no" is remembered per claim (a hash of the claim, window and candidates, under a hashed key, outside every bank) until one changes, while a failed call, an unusable reply and an unlocated sentence say nothing and are read again. A relation ("the landlord of <Page>", "<Page>'s accountant"), the person's own life and a tool used with the page are the reader's to refuse. *After the read (code):* `land_page` writes the claim on the page with its id, predicate, object, own evidence span, source conversation, observer, trust and dates unchanged and the subject re-keyed to the page, plus the copied sentence as one more evidence span; its text keeps the label's own words and says `(a part of <Page>)` when both readings said a part, `(about <Page> itself)` when both said the label is the page in other words, and nothing when they did not say the same (the weaker wording, never a refusal), so a located span backs every word and no model wrote one; a page that already says it (same predicate and object, or any open value of a single-valued predicate) is left alone and the fact stays held. The page's `source_episodes` and `last_referenced` are NOT moved (the conversation is no new mention); the line loses only the landed claims (`pending_store.drop_released`) and is closed only when it holds no claim, fact, link, question, summary or description. One page, one run, one record `inbox/settled/land-NNN.md` (group `sleep`, rule `land_described`, the copied sentences as spans with their claim ids, the held claims and the landed ones) and one `cicada` commit of exactly its paths; `undo` (`POST /inbox/settled/land-NNN/undo`) removes the claims only while each is as written (its identity, words, evidence spans and still open; the confidence, decay stamps and sessions Sleep keeps moving every night are not a change, so the undo is not refused after the next Sleep), puts them back on their line and marks the page `apart` for the mention. Before anything is written it checks that every claim has a held line with room (a line promotion or a take released refuses it, 409, never a fact written nowhere) and afterwards that the held count is whole, else every path goes back. A page's one landing never takes two values of one single-valued predicate (checked against the claims accepted earlier in the same call), and a failed commit puts back the page, its claims ledger (a file the write created is removed), the held lines and the record; the commit is authored `cicada` with the engine as its trailer. Where it runs: Sleep's tail after the question revisit, once per drain, at most 25 groups of conversations had in the last three days and 25 older ones, the groups whose candidates are read most first (`page_reads`). Out of scope: renaming labels, key facts, persons. Cost: two calls a group when a reading names a candidate, one when it says none; on the battery 1.1 calls a claim (49-50 calls for 44 claims, every claim alone in its group), and one call a reading for several claims gave the same answers as one claim a call at half the calls. **Measured** (`benchmarks/consolidation/described_landing.py`, invented names, 50 claims in 46 cases: 17 must land, 33 must stay held, 16 of them refused by the code (a tool or a concept page included) and 17 by the reader): a reader rigged to always name the same candidate (first or last by name) lands 0 of the 16 and all 17 of the reader-only traps, the honest size of what rests on the reader; always none lands none; haiku on the plan 14 right, 1 wrong, 3 missed, 32 rightly left. The dry run `benchmarks/consolidation/described_landing_bank.py --read --eyes FILE` writes nothing to the bank, prints one line of ids per claim that would land, is resumable (`--max-reads`, `--cache`), and writes the words (the claim, the copied sentence, the label, the page; a sample of 40 held claims with the reason) only to a file the owner names outside the repository.
+
+**Saves alone make no page and no mention (G245, owner 2026-11-24, ruling 80; `promotion`, `episode_time`, `quiet_pages`,
+`media_ingestor.inject_media_edges`).** "If I save it, it already has a reason" means a save is read (Track 1); this is what
+keeps a pile of them from becoming a pile of pages. A save **with no words of the person's** is one with none of
+`history_index.PERSON_KEYS` (`has_note`, `saved_why`, `saved_why_earlier`, `readable_by_folder`: a reason, a why-answer, a
+note, a folder reason; `saved_reading.no_words_of_his`, read from the record alone so the card, Sleep and the 2+ rule agree
+and a feed item keeps ruling 39's own rule). Talking about a save (`read_asked`) is a conversation of its own, never words
+in the save.
+- **One source for the 2+ rung.** `promotion.conversation_keys` gives every such save the one key `promotion.SAVES_KEY`:
+  two saves naming one thing, or fifty, make no page; one save plus one conversation do, and the page keeps both sources. A
+  save carrying the person's own reason, note, why-answer or folder reason keeps its own key and counts as a conversation
+  **for what his words name**: his reason on a post is about that post, so for a name only the post's text carries it still
+  counts with the other saves (`promotion.conversation_keys(..., names)`: the page's name and aliases, tested against his own
+  sections folded and with punctuation collapsed; the four promotion sites in `entity_resolver` pass them; `Saves.of` / `all_of`
+  and the held-name checks take them the same way, `promotion.labels`). A caller with no name keeps the old key.
+  No other rung can fire from a save alone: `substantive` needs the person's own exchanges (a save yields none outside
+  their sections) and a link only counts from a relationship located in their words (`person_said`).
+- **No mention.** `episode_time.counts_as_activity` is false for such a save (the bank-wide `untimed_ids`, the card's
+  `untimed_among`, whose one awk pass and line reader now read `episode_time._KEYS`, and Stage 1's `untimed` agree). A page it
+  creates starts its silence clock the day Cicada learned it (`decayed_through`, no `last_referenced`), a page it names keeps
+  its last mention, status and confidence, and it is no week, no said-day and no conversation for decay. Its claims are still
+  dated by the post's own day (`valid_from`). **Chosen, not built (plan 1.2):** "touch a page that has other sources at the
+  post's day, at most once a day" is not implemented: the update path ties a mention to the decay watermark (`learned_on`,
+  `decayed_through`, the read-late mark), so a half-touch would desynchronise them, and a stream of strangers' posts would
+  keep a page alive. The rail line "a save is no mention" is the simpler and safer reading; revisit on a measured loss.
+- **Quiet.** A page whose only evidence is saves is quiet (`quiet_pages`, derived); a tab group holds no page link, so
+  `episode_kind` now calls `source: tab-group` an import too, which makes its page quiet and keeps a group out of the
+  conversation rungs (Contacts card, connection) that asked for one. **A saved post that earned its page (G246,
+  `saved_posts`, behind `HIDE_POSTS`, off) is not dimmed and the inbox may ask about it** (`quiet_pages.page_is_dimmed`: the
+  node's `quiet`, the card's and the inbox's); the mention readers keep `page_is_quiet`, so a note he gave a post still never
+  counts as a conversation that lit its page. A list's own page (`media.kind: list`) is never quiet.
+- **A link from a save's page** (`inject_media_edges`, amends ruling 56 for this edge only): the media page's `about` edge to a
+  page Sleep resolved from the save is made only where the save's own text states that page in full, its exact title or an
+  alias as whole words (`saved_reading.named_in_full`; never a first name, the link's address, or a name under three
+  characters), at most five per save, in the order the text names them. Any other episode a media page rests on (a
+  conversation about the link) keeps the rule it had.
 
 **A skill takes two conversations by either door (G239, ruling 65).** A note's lines are all the person's own, so a
 phrase Stage 1 typed `skill` and linked to any page got one from a single note. A Stage-1 skill now waits in the index until
@@ -2954,6 +4691,23 @@ payloads merge), never only the chosen mention's (W4). A project mention with no
 exactly one project page — on disk, else born this batch — brings that page to the judge (W2): "same" makes it the
 page's update, "unsure" asks the person, "different" or a pair the person rejected leaves it a held mention. An alias
 brings its page to the judge, never a decision (owner 2026-10-08).
+**The duplicate judge on questions already asked speaks the same vocabulary (G21, 2026-12-06; `inbox_tend.judge_merge`).**
+Sleep's tend (move 2) reads an open "same as?" with both pages, entry A the page asked about, entry B the name: `same`,
+`different`, `related` with a relation (`entity_relations.PROMPT_LINES`, the one list), or `unsure`. Before, told only that
+a part is "different", the small judge read a feature beside its product, a version beside its line or a stage beside its
+project as `unsure` and named the relation in its own reason; on a copy of the owner's bank (real values redacted) 111 of
+133 judged same-as questions stayed open that way, two parts came back `same` and were joined, and the 42 that paired two
+types (a project name beside a concept page) were never read at all (`judgement`). Now: `same` ≥ 0.9 joins
+(`judged_same`), never across two types and never a held name onto an archived or dropped page; `different` ≥ 0.9 keeps
+them apart (`judged_different`); two PAGES `related` ≥ 0.9 are kept apart the same way (`judged_related`); a name with NO
+page read as two things (related or different, ≥ 0.6), and read so again by a second, sceptical read that looks for why
+they are one thing, is **retired with nothing written** (`judged_two`): no join, no "different" stored, the held lines as
+they were, so its next mention still meets Stage 2's judge and, for a part, its confirmed landing (`_settle_unborn`,
+`part_landing`). Two reads are the alias tending's standard. A relation the names contradict (`plausible`) is unsure; the
+settled answer names no direction ("Not the same as <A>"), because the small judge reads "part of" backwards often enough
+to state it wrongly; its reason line stays on the record. An undo brings the question back and Sleep never settles it
+again. What it found unclear, or where the two reads disagreed, is remembered (G113) until a page changes or 30 days pass.
+
 **Related is not the same (owner 2026-10-29, G21; `entity_relations`).** The judge answers `same`, `different`,
 `unsure` — or `related` with a `relation` of B (the name) to A (the page): `part_of`, `has_part`, `made_by`, `makes`,
 `alternative_to`, `version_of`, `has_version` (both prompts, both structured-output schemas). A part, a product, an
@@ -2970,7 +4724,16 @@ a relation saying so is dropped (no claim, no question), here, in a landing and 
 feature, stage, task or pull request of a page is that page's mention, as the owner's canoe rule says ("a canoe, its
 hull, the hull build — is one thing"), its own other names never the page's aliases — never "Is <feature> the same as
 <project>?", never a page competing with it (measured 2026-10-29 on a copy of the owner's bank: 74 of 160 open
-duplicate questions were a project name with no birth asked against a page). **An organisation/tool alias lead** (G209,
+duplicate questions were a project name with no birth asked against a page). **A part lands only after a second reading (2026-11-24, G148; `part_landing`):** one `part_of` answer from the small pair judge is no longer enough. Measured by replaying that judge's own call on stored inputs: a kitchen renovation said to be "a separate job with its own budget" was called a part of the person's flat renovation in another city in 7 of 8 replays when it was weighed beside another page, and in 8 of 8 once Stage 1's one-line summary of it had lost the words "separate job" — the small model reads what such a part usually belongs to, not what the words tie it to, and its summary of the part drops whose house, which town, its own budget; the engine's main model read the same inputs and called none of them a part (0 of 12). So before a name lands on the page it was called a part of, the engine's main model (the same engine's main tier, as the same-name review's second look) reads the part's own conversations beside the page and answers `part` or `no`. Only `part` lands it. Any other answer, an unreadable one or a model that fails leaves the name its own — held or born by the usual promotion rule — and the judge's cached verdict reads `different`, so no `includes` claim is written on that page for a pair the second reading refused. It runs only for a name the judge already called a part of a page (`_part_confirmed`), never on every name; a part verdict beside a `same` or `unsure` match is scrubbed the same way (never landed, but no `includes` claim for a part nobody confirmed). Measured on the plan: the reading accepted 0 of 30 asks about a wrong whole and 24 of 30 about a right one (the six it refused included a hull judged a part of a canoe whose conversations the bench had dated a year apart); in real Sleeps of the eight reference stories it agreed to all 28 landings; it fired 0 to 2 times in a Sleep of 24 conversations that had few parts and 6 to 10 times in one of 22 conversations made of parts, about 5% of the Sleep's calls. What it does not fix: two names the small judge calls the `same` thing (a second kitchen joined to the first, a manuscript to a thesis) are still one answer from that judge. **The judge may read the pair backwards (2026-11-24, `_wholes_called_parts`):** on the consolidation benchmark on a key, a trip's flights (a name with no page) beside the trip's page were answered `has_part` — "the page is a part of the name" — in the 2 of 3 runs where Stage 1 named them apart, in 0 of 6 earlier runs; the second reading never ran (no main-model call in that batch's ledger), the flights stayed a held line of their own, and the trip's page was written "part-of" them. So when nothing matched, a `has_part` answer about a page is put to the same second reading, once; its `part` lands the name and the judge's relation is not written, its `no` leaves the judge's relation as it was (the reading is asked about one direction, it does not overrule the other). It fires only on a `has_part` answer about a name with no page. **A part and its whole named in one batch are one page (2026-11-24, G148;
+`_related_unborn`):** when the pair judge calls a name with no page a part of another such name this batch (or of a line an
+earlier batch parked), or the whole of it, the two are one group. Before this a relation between two names with neither on
+disk had nowhere to be written (`_judged_relations` skips such a pair), so they became two pages with nothing between them
+and the part's later progress ("the hull is fully stripped") never reached the canoe's page. The page is named for the whole:
+a part never names it, and a part's own names are never its aliases (`_Unborn.part`). A part the pair judge reads as
+`different` for lack of evidence (an "onboarding flow" that names no app) is still its own name: a placement over the whole
+list of the person's things was measured and dropped, because it also joined a restoration with another restoration and one
+kitchen with another's (a wrong join is worse than a missed one). `benchmarks/consolidation/reference_by_part.py` is the measure: its two
+fixtures (stories and counter-stories) and the one-story `reference_by_part_canoe.json` this case was measured on (later progress on the whole's page in 1 of 6 real Sleeps before, 6 of 6 after). **An organisation/tool alias lead** (G209,
 2026-10-27: a page that lists another page's name as an alias) now meets the judge once before it is asked; only `same`
 or `unsure` asks, a relation is written as above. Any other verdict (a relation, `different`, a rejected or related pair)
 also proposes removing the alias behind the lead (`wrong_aliases`, a `page_edit` the person applies or leaves —
@@ -3089,6 +4852,12 @@ the rest counted) and releases them onto the page, first and through Stage 3, in
 gives the name one — a holding line leaves the store only then, or when the person's "same as" answer on the name
 lands its claims on the page they named (G209, *held names* below). A Stage-4 skill seen in one conversation waits in a
 store of its own (see *A new skill page needs two conversations*).
+**A held name meets the pages its own batch creates (G148, 2026-11-23; `entity_resolver._join_held_to_creates`).** Stage 2
+decides the most specific name first, so "Halvard Analytics" said once was held before "Halvard" said twice became a
+page, and a held name was never a candidate for a later one: the claim about the long name kept an id with no page and
+a job change closed only the other (`benchmarks/consolidation` U1, every model). After the loop, each thing this batch
+held — never a person, whose joins keep ruling 74 — is judged once against the creates it shares a word or an alias
+with, by the same judge and cache; only `same` folds its mentions and line into that page.
 
 **Every mention in a batch is credited (2026-10-08).** Several conversations in one batch can name an entity by the
 same lower-cased name. Stage 2 judges and promotes the name once, on its strongest extraction (first on a confidence
@@ -3178,8 +4947,8 @@ decides in order, with no call, which pages are asked and with what (`_page_job`
 under synthesis, an update with nothing to merge and a re-read are settled there), then runs those pages' calls with at
 most `agent_max_concurrency` pages in flight (`CICADA_AGENT_MAX_CONCURRENCY`, default 3; 1 is the serial loop; a plan
 engine is held to the same number process-wide by the provider permit; no Stage 3 knob of its own), pages started in
-order (`_overlap_pages`). Since 2026-10-20 the write calls (article or synthesis) run first and the contradiction checks after them, several pages a call (see *Fewer calls per conversation*). Once every answer is in, the results — the synthesized
-body, the contradiction's `conflict_nudge` — are applied in the pages' order, so `changes`, every page Stage 5 writes
+order (`_overlap_pages`). Since G98 (2026-12-06) the write calls (article or synthesis) are Stage 3's only calls; the contradiction checks that
+followed them are gone. Once every answer is in, the results (the synthesized body or article) are applied in the pages' order, so `changes`, every page Stage 5 writes
 and every inbox item (a second conflict on a page merging into the first's item included) are byte-for-byte the serial
 run's (`test_conflict_resolver_concurrency`: randomized per-call latency, concurrency 1 vs 2/3/5/10, both synthesis
 settings). Stage 3 still writes nothing and holds no write admission; Stage 5 writes, as before. A cancel is polled
@@ -3214,7 +4983,7 @@ What triggered each:
   obviously line up" → `different`, a bare first name → `unsure`) made every first-name mention a "Possible duplicate
   of …" question. Stage 2 now reads `summary`, falling back to `description` (`_effective_summary`), for the name, for
   an in-cycle create as a candidate, and for the context of the questions it files.
-- **Conflict** — one contradiction call per updated page with a summary. Now **one call checks up to
+- **Conflict** (removed by G98, 2026-12-06: Stage 3 makes no contradiction call) — one contradiction call per updated page with a summary. Then **one call checked up to
   `CONTRADICTION_BATCH` (5) pages** (`conflict_resolver._check_pages` → `_detect_contradictions`,
   `_CONTRADICTIONS_RULES`): every line of the one-page definition, then each page in its own numbered block with the
   same cuts (4,000 / 2,000 characters) and dates, answered in its own result. A page's check reads only its page as it
@@ -3311,6 +5080,20 @@ listed as an alias. Four gaps caused it, each closed:
   no page are open at once (`MAX_HELD_ALIAS_QUESTIONS`), so a first Sleep over a long pending store never floods the
   inbox; dismissing a "Possible duplicate" card records the pair in `_merge_rejected.yaml`, like "not the same", so
   the line re-read from the store is not asked again.
+- **A person met only in saves joins a page on an exact name or alias alone, and asks nothing (G245, ruling 80's plan, Track 2c;
+  `saves_bounded`, `entity_resolver._from_saves_alone`).** A person's name every conversation of which — this batch's and
+  any an earlier run parked it from (`PendingEntity.episodes()`) — is a saved item with no words of the person's about it (no
+  `## Why it was saved`, `## Saved because`, `## User note`, or a person's `## Note` that names it: a reason that does not
+  name the person is about the post) skips the judge, the first-name-across
+  rule, the same-name planning (`_plan_same_name_people` leaves a save's mention out) and the G209 "account" lead. It joins
+  only the page TITLED exactly so, or the one person page that lists it among its aliases (`_exact_person_match`; the guards
+  of the direct match stand: a recording's page, a name two pages answer to, a page the person said it is not): a post's
+  "Sam" beside the page "Sam Example" matches neither, writes no alias, fact or source there, and is held. A bare name that is
+  a page's whole title still joins it: that page IS named so. The held name raises no "who is this?", no "same person?"
+  (`_held_alias_questions` skips a line only saves named) and no lead question, and keeps at most 3 held claims
+  (`storage.md`, "What a save may add"). A single conversation of the person's own — now, or in the line an earlier run
+  parked — makes the name theirs and every rule as it was. Counted as `saves_names_held` (names only saves carried that no
+  page took) in the run's report.
 - **A held full name meets the page its given name titles (benchmarks/newuser 2026-10-23).** A held name with no alias
   that names a page asks the same question when it is a full name as written (two to four capitalised name words, no
   handle, digit or parenthesis), it has no page of its own, and its given name (folded) is the whole title of exactly
@@ -3335,6 +5118,10 @@ listed as an alias. Four gaps caused it, each closed:
   such page, a waiting card is used **only once the usual rules promote the mention** — the page is then born under
   the card's name with its photo and sources (`WaitingIndex.by_id`); below the bar nothing is made (owner
   2026-10-20). Never the owner's card or page, never a relation-only mention.
+  **LinkedIn rides the same birth (G245, owner 2026-11-24).** The kept LinkedIn connection that matches a person being
+  born attaches in that write, and a waiting card and a waiting connection of one full name are one lead — the page
+  born from the card has both. A connection alone never promotes; one full-name mention of one does (its link proposed);
+  see *LinkedIn connections* above.
   **A first name heard elsewhere is asked, never joined.** A one-word person name heard outside a chat (a harness
   session, an export, a note, a calendar entry) that begins exactly one full-name person page heard in a chat —
   on disk or born this batch — is never joined on the first name: a judge's `same` or `unsure` becomes the question,
@@ -3346,6 +5133,116 @@ listed as an alias. Four gaps caused it, each closed:
   "Is the <name> in your group chat the same <name> you talked to Claude about?" (`inbox_wording`). A model's trailing
   note on the name ("<name> (unnamed surname)") is ignored for this. Seen on haiku through the real doors
   (`/sources/messages/sync`, `/capture/turn`, Sleep, `GET /inbox`), synthetic chat and session, 2026-10-29.
+
+**A first name joined to the person who newly appeared the same week (G245, owner 2026-11-24: "yes ofc join. and this should
+happen accross sources (even chats, conversations, etc)"). Sleep decides and reports; it writes nothing yet.** He met people at
+an event, connected with some that week and wrote a few first names in a note. A page titled by one first name
+("<given-a>") and the one person who newly appeared the same week ("<given-a> <family-a>", a LinkedIn connection or a
+waiting Contacts card) are tied together by Sleep itself, undoably, on two independent kinds of evidence: the NAME (the first
+name is the given name of the full name) and the TIME (both first seen within seven days of each other). Name alone never
+joins (ruling 74); time alone never does. The code is `arrival_join` (the decision, pure, and the nightly step) and
+`arrival_join_write` (what it would write, its record and "Not them"); the step runs in the engine-independent tail after
+74a's review and 74b's join and before the catch-up proposers, the write (when it is live) is its own `cicada` commit before
+the rematches attach, and a last step records which commits it caused after both rematches.
+**It ships `arrival_join.LIVE = False`: every rule runs every night, nothing is written to the bank, and the reading is left
+outside every bank for the coordinator** (`$CICADA_HOME/people/<bank>/arrival-join-report.json`; the command
+`python -m api.scripts.arrival_join_report --bank <memory> [--run] [--names]` prints it per item: page id, both days, the gap,
+each directory's freshness stamp, every namesake row counted by hash, the conflict and veto answers, the decision and its
+reason). A one-line change flips the constant, only on the coordinator's reading of the real bank: the rules are checked on
+a synthetic battery (`benchmarks/consolidation/arrival_join_battery.py`, a regression net, not a measure) and on the real tail
+(`arrival_join_e2e.py`, `LIVE` forced on in the test only), but a rule written with its own test scenes measures only the
+author's picture of the world.
+
+*When it joins* (`arrival_join.decide`, in order; the first failure is the counted reason, never a name):
+1. not a demo bank, the tree readable, the page not dirty (the step's);
+2. the holder is a person page titled by ONE word of three letters or more, not archived, not the owner's, not titled by a
+   relation (`role_people`), not a second person of one name (`sam-2`);
+3. the given name matches by token equality, never a nickname, a sound, a spelling or an alias; a compound given name is a miss;
+4. exactly one holder: no other person page or held line carries the word as its name, an alias or the start of one;
+5. exactly one arrival, counting namesakes. Rows of both directories collapse by folded full name (a card and a connection of
+   one name are ONE lead); exactly one lead has a day within seven days of the holder's (inclusive: day 7 joins, day 8 does
+   not), and no OTHER lead carries a day within 30 days of the holder's, a `week` or `month` precision whose range reaches that
+   band, or no day at all with a profile link or a same-name ambiguity (`Connection.dup`). A dormant old namesake with no overlap
+   does not block; any plausible same-season one does;
+6. the arrival is waiting: no page holds its full name (in practice rule 4 refuses first);
+7. no same-name doubt (`same_name_doubts`) and no history: a pair the person called two, an alias or a source they removed that
+   names this arrival, their own "Not them" on this pair;
+8. nothing already points elsewhere: no full-name alias on the page, no other profile, not in a candidate pair of
+   `person_duplicates`;
+9. the directory is fresh: looked at on or after the holder's day plus seven (the connections' freshness is the later of the
+   export day and the last successful read of the list; the Contacts' is the last sync), else the join waits;
+10. the conflict screen (no model): the page's current employer against the row's company, no significant word in common
+    refuses (`fact_conflict`). A role that contradicts needs a reader of words and is the veto's, never a word list's;
+11. the two-read veto, through the engine door 74a and 74b read through (`same_name_tend.main_engine`,
+    `full_name_join.ask_main`, so a scheduled run reaches a plan only through the person's switch, a plan limit is a pause and
+    the sensitive hold applies): two differently phrased reads each given the page's facts, the person's own words naming the
+    first name and the row's company, position and headline (never its name, link or e-mail) must each find nothing that fails
+    to fit one person; one doubt, one "unsure" or an unreadable answer is no join. An answer is cached outside the bank by the
+    digest of what it read, so a bank costs one read pair per candidate, not one a night; at most six candidates a night.
+
+*What "newly appeared" means, per source.* A LinkedIn connection: its `connected_on` day at `day` precision only (a `week` or
+`month` row is never THE arrival, and blocks when its range reaches the band). A Contacts card: the day the app first saw it
+WAITING (`contacts_local.first_seen`, kept outside every bank beside the waiting cards): the first sync marks everything seen
+with no day; a later sync stamps a new card only when the previous sync was at most three days earlier and at most five cards were
+new in it (a phone restore, an iCloud merge or a vCard import adds hundreds: none of them is stamped); a card that ever matched a
+page is never stamped, so one that returns to waiting after a split, an archive or an undo is not new. An unstamped card is
+dormant, never an arrival and never a blocker. The first-name side's day is the earliest day of the page's own conversations that
+count as time (`episode_time`, never a save, a feed, a tab group or a calendar entry), by the conversation's own `timestamp`
+day, never the day it was received or read. **A note** is dated by its CREATED day (`created_at` on its episode, sent by the app
+beside the dump as `noteCreated`, Notes' locale-free local ISO time; an older app sends none, so a note it kept has no day) and
+only when it was not kept alive past a week: a note's `timestamp` is its last edit, so a line added today to an old note never
+makes the note look new. **A file of a watched folder** that is not a meeting gets no day either (its `timestamp` is the file's
+modified time when first read and no revision moves it); a meeting is dated by its own day and the report says `meeting`. A page
+with no day never joins.
+
+*What it writes when it is live.* The join IS the alias: the arrival's full name is added to the page's `aliases` (one `cicada`
+commit, trigger `sleep/arrival-join`, its own path only, restored if it fails; the title stays, no claim moves, no page is
+made). The existing rematches then attach: an alias-only LinkedIn match writes the link with `match: alias`, never confident,
+so no photo request leaves the Mac until the person takes it (`person_photo.is_own_account`); a card's sources and photo attach
+through the Contacts rematch. The commit message and the record carry page ids, both days and the gap, never a directory row's
+name, company, headline, link or e-mail. The page's frontmatter keeps `arrival_joins: [{id, alias_key (a hash of the folded
+name), refs (the rows' hashes), days, delta, state, commits, claims, sources (a hash of each link)}]`, so a handed-over or moved
+bank keeps its undo.
+
+*"Not them"* (`POST /entities/{id}/arrival-join/undo`, on the connection's row and on the page's History row): in one commit
+set the name leaves through the removed-alias record (`aliases_removed`, so no automatic writer adds it back), the LinkedIn
+link through its tombstone (`sources_removed`) and the claims it wrote are closed by id, the Contacts entries leave through the
+refusal rows (`_contacts_rejected.yaml`) with the face, and the pair is refused: against the page of that name when one exists,
+else by the holder and a hash of the name in `_merge_rejected.yaml` (`merge_rejections.arrival_refusals`, `refused_by_name`).
+The commit carries `Undoes: <sha>` for every commit the record lists. If the person changed the name or took a link since, it
+writes nothing and says which name, link and claims remain, each by id. The nightly refusals step (before the same-name
+review) turns each refusal whose name now belongs to a page into a refused pair of pages, which every other joiner already
+honours. The count of `undone` records is the live false-join measure.
+
+*A first name still held below the promotion bar (Route H, `arrival_birth`, G245, ruling 79 (c)).* The owner's own example: a first
+name written once in one note normally has no page, only a line in the pending store (`pending_entities.jsonl`), so the page route
+above never sees it. Each night the same step reads every held one-word person line with a namesake in a directory as a case of
+the same list, and `arrival_join.decide` applies every rule to it unchanged (two namesakes, a stale directory, a conflict, the
+two-read veto, a doubt, a split, a relation title, the owner's own name, a full name already on a page); the veto draws on the
+same night's bound (`MAX_VETOES`) and the same cache. What differs for a line: its words must be the person's OWN in a
+conversation of its own day (a marked turn of his, or his own unlocked note by its created day; never an agent's reply, a relayed
+turn, a save, a tab group, a calendar entry or a feed item), several own conversations more than a week apart are a name that has
+been around (no day), and a second person of one name (`title`), a name held against a page, one the person said is none of those
+pages, a message correspondent, a self-reference and the owner's given name are never holders. It runs in the tail rather than in
+the resolver where a name would be held because the directory must be looked at a week after the name's day: at the moment a name is
+first held it is never yet fresh, and the join would wait for a second mention, which promotes the name anyway.
+**It ships `arrival_birth.LIVE = False`, a switch apart from the page route's:** nothing is written and the name stays held exactly as
+before; the report (`arrival-join-report.json`, version 2) carries the decision as an item marked `"route": "birth"`, `would_birth`,
+a held name keyed by a hash (`held-<hash>`; the command prints it with its words only under `--names`, to the terminal). Live, the
+page is born in ONE `cicada` commit (subject "Arrival join", trigger `sleep/arrival-join`) under the arrival's full name through the
+promotion's own page writer, the said form kept as an alias, a LinkedIn connection of the lead attached in the same write and only
+proposed (`match: alias`, never confident, no photo request), the line's words and credits on the page, its held claims landed on
+it by the path a person's own "this held name IS that page" takes, and the line out of the store; a Contacts card attaches through
+its rematch. The frontmatter record is the page route's with `birth: true`, a hash of the said form and the conversation ids.
+*"Not them"* (the same route and record) ARCHIVES the born page (`status: archived`, `archived_by: {reason: arrival_birth, prior_status,
+prior_confidence}`, `removed_at`; the commit is in git), takes the said form off through `aliases_removed`, the proposed link and
+the claims it wrote as the page route does, puts the held line back as it stood in the commit before the birth (read from the
+bank's own history; without it nothing is written), and refuses the pair (`merge_rejections.add_rejected` of the held name and the
+page, which the resolver's `_said_different` and every other joiner honour). It writes nothing and says what is left when the
+person changed the name or took the link, or when the page has heard another conversation since.
+
+*Out of scope here* (later tracks): two pages (ruling 74's machinery gaining time as a third kind), nicknames, and chats and meetings
+as the full-name side.
 
 **What a question between two people rests on (owner 2026-11-04, `pair_evidence`).** "Is <handle> the same as <owner>?"
 reached the inbox at "Cicada's guess 0.90" with a chat with someone else, naming neither, as its evidence ("why tf would
@@ -3594,6 +5491,31 @@ extraction prompt, or the merge's own input. An address or a full name the perso
 rail places its span as before. The account's profile name is not filtered on its own, because it is often the
 owner's own page.
 
+**An agent's own label is never a page (G264, 2026-12-08, `agent_labels`).** A captured agent session names its
+agents: the session's own name, a team worker's window name, an orchestrator's or main session's role. Stage 1 read
+them as entities, and on the owner's bank worker labels had become `tool`, `concept` and even `person` pages (the
+windowed read of #1255 happened to drop them; a whole-session read made them three times in three). Capture now keeps
+the name Claude Code records for a session (its `custom-title` line, from `claude -n` or `/rename`; the last one holds)
+as the episode's `session_name`, with the other capture metadata. Stage 1 then gathers, with no model, the labels an
+agent session gives (`agent_labels.of_text`: `-n <label>`, `rex window new`, `tmux new-window -n`, `team-tell <project>
+<role> <label>`, `tell-<role> <label>`, `briefs/<label>-0215.md`, "You are worker <label>", a team role used in that
+syntax), the batch's (a worker named in its orchestrator's session, read the same night) and every captured session's
+`session_name` in the bank (`bank_index.derived_over`, cached until the folders change). Beside `engine_identity`'s
+scrub it drops an entity named for a label (also "<label> worker", "the <label> session"), a label alias, and a
+relationship or value about one, logging only a count. Only an episode with a `harness` is scrubbed: a label means
+nothing in a chat or a meeting, so a thing the person names there still reaches its page under the 2+ rule. The name of a
+live page the bank already holds (and a project's or organisation's aliases) and the owner's name are never labels: a
+worker named after Unity never takes Unity away, while a label the model once added as an alias, or a label's own page
+once archived, shields nothing. `scripts/agent_label_pages.py` lists a bank's pages made from labels (ids, types,
+source counts; never titles; `agent_label_sweep.plan`) and, with `--apply`, asks the running backend to archive them
+(`POST /agent-label-pages/archive`, one admitted transaction, 409 while Sleep holds the pages or when the plan moved
+since the dry run), so the commit goes through the bank's one git writer. Each page is archived the way
+`list_pages.retire_source` retires a source's pages: `status: archived`, `retired_by: agent-label`, one Cicada commit,
+undone by reverting it; a page any of the person's own conversations names is kept. (The owner's bank was swept on
+2026-12-08 by an earlier form of the script that committed from its own process under the admission and page flocks
+but beside the backend's git lock, which is per process; the bank's git state was clean after it, and the backend
+committed on top of it.)
+
 **Every child run is held at the one door (ROR-139, 2026-11-07).** The same account leaked outside Sleep: a scratch
 memory's Ask reply and a web search's query named the signed-in account's owner (reproduced; the CLI's `userEmail`
 block reaches a child run under every pinned flag, and `ANTHROPIC_UNIX_SOCKET` is the only switch that drops it, so
@@ -3612,6 +5534,28 @@ shell. No variable (`CLAUDE_CODE_USER_EMAIL` included) and no scratch `HOME` rem
 signed in, and `--bare` would move the call to an API key. `claude -p` is spawned in one place
 (`agent_engine.complete` through `run_cli`), and `test_child_run_identity` fails if a spawn loses any of those flags
 or `CICADA_CAPTURE=off` / `CICADA_RECALL=off`, or gains a key.
+
+**No text attaches a local file (G277, 2026-12-11).** An agent CLI can treat `@<path>` in a prompt as "add this file", tools
+off or not, and much of what Cicada sends is someone else's words (a saved page, a message). Two guards, each at the one
+place its calls pass: `base.scrubbed_env` sets Claude Code's documented switches (`NO_FILE_MENTIONS_ENV`:
+`CLAUDE_CODE_DISABLE_ATTACHMENTS`, `CLAUDE_CODE_DISABLE_FILE_MENTIONS`) on every child, so Sleep, Ask, a picture's call and
+the research sessions (`harness_agent.session_env`, a paired computer's read included) are covered and the words go as
+written; `cli_engines.full_prompt` puts a word joiner after each `@` for Cursor, OpenCode, Grok and Antigravity, which have
+no switch, and `complete` takes it out of the reply, so a quote still matches its source word for word. Checked 2026-12-11
+on the requests themselves: Claude Code 2.1.345 attaches without the switch and not with it; Codex 0.166, OpenCode 2.3 and
+Antigravity 1.5 send a mention as plain text; Grok's published source attaches; Cursor's bundled tool adds only `--image`
+files. An API engine has no such step. `test_local_file_mentions.py` runs the real Claude, Codex and Antigravity tools
+where installed, against a server on this computer, so an update that changes this fails a test.
+
+**No text runs a command either (G277, 2026-12-11).** Claude Code reads a prompt that starts with `/` (`/context`, `/init`)
+as one of its own commands and runs it with no model call; there is no environment switch for that (checked 2.1.345). So
+`--disable-slash-commands` rides every `claude -p` child (`agent_engine.PINNED_FLAGS`, `harness_agent.build_argv`, and
+`base.guard_claude_print`, which `run_cli` and `run_cli_sync` apply to any other caller), and a text that starts with a
+slash gets a newline first (`base.plain_slash`: the picture call's words, a research session's question, a plain stdin):
+the flag alone makes the CLI answer "isn't available" and read nothing, which would be a lost question. Codex sends a
+leading slash as words (0.166); Cursor, OpenCode, Grok and Antigravity lead with Cicada's own instructions, and
+Antigravity has the same flag already. `test_slash_commands_off.py` runs the real Claude Code against a server on this
+computer, so an update that changes this fails a test.
 
 **The engine's own runtime is never a page.** The `claude -p` CLI still tells the model its cwd, platform and shell despite `--system-prompt` (probed 2.1.x; `--exclude-dynamic-system-prompt-sections` is ignored with it), so the extraction prompt says that is not conversation content and Stage 2 drops, with a text-free debug line, any entity named for `$CICADA_HOME` or a path under it (`agent_engine.is_runtime_path`; the scratch dir is one).
 
@@ -3681,7 +5625,20 @@ and ids (a portability bug). `api/services/role_people.py` is the one place that
   (no mark, no question), because a bare word cannot be told from a name.
 - **Stage 5.4 asks** (`ask_after_write`): after the pages are written, each unnamed person page the batch touched
   gets one inbox question, "What's the name of your partner?" (`features.md`), unless one is open or the person
-  declined. It rides the cycle's commit like every question the cycle opens.
+  declined. It rides the cycle's commit like every question the cycle opens. **Only on the second conversation
+  (owner 2026-11-24: "someone known only by a description is not asked about on a first mention, only once they come
+  up again").** `ensure_question` is the one place a name question is written (Stage 5.4 and the repair script both go
+  through it), and it writes nothing until the page rests on two distinct conversations (`role_people.heard_again`:
+  the page's `source_episodes` counted by `promotion.conversation_keys`, as the 2+ rung counts them: a session and its
+  notes are one, saves the person said nothing about are one together). What was said is kept exactly as before (the
+  page or the held line, its title, its claims, the nickname rule); only the asking moved. A question already asked from
+  one mention is retired by Sleep with nothing written (`inbox_tend` rule `name_once`, "Settled by Sleep", undoable; an
+  undone one is the person's and Sleep never retires it again) and comes back, new, when they come up again. A person
+  who declined, a question the person put off, one answered: unchanged. The same holds for every producer: a relation
+  ("your partner") and a nickname ("What's <nickname>'s name?") alike; a meeting's unnamed voice (`meeting_speakers`,
+  "Who was Speaker 1?") is another question and is not touched. Whether a thing said once is still found by its words
+  (an agent asking about "the Portuguese guitar teacher" with no page, no question) is measured in
+  `benchmarks/consolidation/findability.py` (2026-11-24); see `mcp.md`.
 - **A nickname is the title only until a name is found** (ruling 41, owner 2026-10-27): Stage 1's "<nickname>
   (unnamed)" (no relation word) becomes a page titled by the nickname, `unnamed: true` + `nickname_title: true`, the
   nickname also an alias (`canonicalize`, `nickname_of`), asked "What's <nickname>'s name?" when it holds no relation.
@@ -3742,8 +5699,8 @@ where it stands, the facts worth remembering once each. What changed, besides pr
   to an earlier incoming one, after trivial normalization — case, accents, whitespace, wikilink brackets, trailing
   punctuation. Never containment, never stopword or preposition removal: "works at Acme" inside "works at Acme's
   competitor", "uses Postgres" inside "uses Postgres or SQLite", "launched" against "will launch" are all kept.
-  Paraphrases and more specific restatements fold only through opt-in synthesis, behind its guard; with synthesis off
-  near-duplicates stay — a duplicate is cheaper than a lost fact. Used by Stage 2's same-name fold, every section
+  Paraphrases and more specific restatements fold only through the judged, code-checked step (`fact_fold`, *Facts keep
+  their context* below) — never a word rule; with no engine they stay, a duplicate being cheaper than a lost fact. Used by Stage 2's same-name fold, every section
   merge, the re-read gate and the pending store. An existing bullet is never removed or reworded.
 - **Offline eval:** `python -m benchmarks.system.page_quality --scratch <new-dir>` runs the production Stage 1
   post-processing, Stage 2, Stage 3 and the page writer over synthetic conversations with recorded Stage-1 answers
@@ -3788,7 +5745,234 @@ is about, who did it, and never say one thing twice. Four mechanisms, each engin
   machine page, never on a page a person edited (`extend_existing=False`). Measured on the owner bank: 109 facts on 79
   pages fold, every one of 25 sampled loss-free. Paraphrase is not touched: ~2,700 facts on 477 pages pair up at
   content-word Jaccard ≥ 0.6, and 2,741 Key Facts on 772 pages re-introduce their page ("X is a …", a displaced
-  orientation) — only the opt-in synthesis call folds those (ruling 23).
+  orientation) — since 2026-11-23 the judged fold below takes the paraphrases (ruling 23's amendment).
+- **A link in new text is written under the page's own name (`link_names`, G148, owner report 2026-11-23).** Stage 1
+  reads each conversation alone, so it wrote `[[Girlfriend]]`, `[[<nickname>]]` and `[[<owner>'s girlfriend]]` for one
+  person; Stage 2 resolved all three to her page, but the text kept the spelling — one page read as three people, equal
+  facts stopped being equal, a link naming an alias drew no `mentions` edge (`wikilink_resolver` indexes names and ids)
+  and the article writer narrated each spelling as a separate person. At the top of Stage 3 (`conflict_resolver
+  .resolve_and_prune`, before any call reads the text) each `[[link]]` in a create's or update's Summary, Key Facts,
+  History lines and Open Questions whose target is another spelling of ONE page is **rewritten to the page's name**
+  (not piped: every reader unwraps a piped link to its display text, so a piped form keeps the spellings the equality
+  check and the writer read; a link the writer piped on purpose keeps its display text, only the target moves). The
+  source rows (`section_provenance.INPUTS`) carrying the same text move with it, so no row is lost; the person's words
+  are the conversation's and the evidence spans point there. Only a resolution that is certain: exactly one non-dropped
+  page answers to the spelling (name, alias, id) and the page's own name resolves back to that page alone (G227: a
+  shared title is neither's), **and the spelling is scoped to that page** (`link_names.Scope`): a page holds generic
+  aliases ("girlfriend", "partner", "she") that mean someone else in another conversation, and Stage 2 may have
+  declined to resolve the very word (`role_people`: a relation-only person is merged only on the person's answer or
+  evidence on the record), so a bank-wide match alone never rewrites. It does when (a) Stage 2 resolved that spelling
+  to the page in this same batch (an extraction on the page's create/update was named so or listed it as an alias —
+  a merged input's name is kept off the page in the transient `_said_as` key of `entity_resolver._merge_entity_payload`,
+  never written), (b) the spelling is the page's own name or id in another case or spacing (never an alias), or
+  (c) the page being written already relates to the target (its `related`, a link in its body under the target's own
+  name — `## Related` included — or a claim naming it). Otherwise the link stays exactly as written. An unknown or
+  ambiguous spelling stays as written, nothing is guessed from similarity, no page is renamed or merged. A plain mention with no brackets ("<owner>'s partner's favourite artist") is **not**
+  touched and Stage 1 is not told the bank's names: that would send it names per prompt for a model's guess to use,
+  and `role_people` already titles a relation-only person. Text already on a page is never rewritten (a bullet's
+  rows are keyed by its words), so old bullets keep their spelling and heal only as the fold below takes them. The
+  article writer (`entity_article`) is offered one name a page in LINKABLE and, when its inputs spell a page more
+  than one way (the record on a page written before this), a `SAME_PAGE` list — only for spellings read inside the
+  page's own neighbourhood (its own name or id in another form, a page it already relates to; never a bank-wide alias) — "`as` is another name of `is`" — with a
+  rule to write it once under the one name and never as different people.
+- **A fact a page already says in full is not added again (`fact_fold`, G148, owner report 2026-11-23; amends ruling 23).**
+  The page-merge call was cut to the Summary and the new History lines (2026-10-24), so nothing folded a fact said again
+  in other words: one artist's page held 16 bullets stating about 3 facts, and 3,073 Key Facts on 708 pages of the owner
+  bank (53,680 on 4,302 pages) restate an earlier bullet (content-word Jaccard ≥ 0.6, a rough detector). A word rule that
+  guesses is out (ruling 23: rule folds lost information); a judgement guarded by code is in, built as `value_alignment`
+  is (#783). In Stage 3 (`conflict_resolver._fold_facts`, after the link rewrite and before any article or summary call,
+  so a page that gains nothing new falls to the "re-read" gate) a page whose update brings a fact **no bullet equals or
+  extends** gets ONE call to Sleep's small judge: the new facts and the existing bullets most like them (shared words,
+  names, numbers — a bound on the prompt, never a decision; a fact that shares none, another language, is shown beside
+  the newest bullets), asked per line which other line already says it **in full**, with the other names of every page
+  linked in the lines listed ("Alice Example is also called Girlfriend"). Then **the guard (`fact_fold.covers`) no answer
+  can talk past**: the dropped fact's numbers and dates, months and weekdays (six languages), negation and tense words,
+  and every name it carries (a capitalised word, a link's target) must be in the line that holds it — the page's own
+  names, the owner's and the other names of a linked page excepted; a proposal the guard refuses is never put to the
+  second reader. **Who a line means is read in the page's own neighbourhood** (`fact_fold.People`, review 2026-11-23):
+  a name — linked or plain, and the form "<owner>'s <alias>" — that is the name or an alias of exactly ONE page this
+  page relates to (`link_names.Names.relations`, plus any page its own lines link under that page's own name; the
+  owner's page and the written page itself left out) is read as that page, in the guard (both lines are compared with
+  each such mention written as the page's name, and a neighbour the dropped line means must be one the holder means too)
+  and in what the judge and the checker are told ("Mira Lund is also called: girlfriend, partner, Pip, Alex's
+  girlfriend ...; on this page each one means that same person"). It is never bank-wide: "girlfriend" is read among the
+  handful of pages this page relates to, two of them sharing an alias make it no one's (no equivalence), a page that
+  relates to no one gets none, and a line that means another related page, or any number, date or negation the holder
+  lacks, is still refused whatever the judge says. **A fold never loses a link**: when the dropped line links a page the
+  holder does not (the link draws the graph edge and the page chip), `orient` turns the pair round if the linked line
+  can hold the other (droppable, the guard passing that way, the second reader asked about THAT direction) and
+  otherwise drops the pair — no fold. Links are compared by the page they name (a neighbour's id, whatever name the link uses), else by spelling. **The check**: one more call per page lists, per pair, everything the dropped fact says that the other
+  does not; a fold needs the list empty and `same` true, and the guard again. What a fold does: the incoming fact is not
+  added; an existing bullet a new one says in full is replaced by it (a machine page only — `extend_existing`, never a
+  page a person edited, never a pinned correction); the dropped fact's G118 rows move onto the holder
+  (`section_provenance.FOLDS`, in `merge_selected` and `refresh`), so the page still shows every conversation that said
+  it. A pair that says the same both ways keeps the older bullet; a chain (a held by b, b held by c) is followed to the
+  bullet that is kept and the guard and the link rule run on that pair too, so one line ends up holding every
+  conversation's rows. Across writes it works the same way: a bullet an earlier write folded into another has moved its
+  rows onto the holder, and when a later write folds that holder into a fuller one (an existing bullet replaced) those
+  rows move on with it (`merge_selected`/`refresh` read `FOLDS` against the page as it stands). **Cost**: nothing for a page that gains no such fact; otherwise one ask and at most one
+  check, at most `MAX_ASKS` (24) pages a batch (the pages gaining most first), `MAX_NEW` 12 new facts and `MAX_LINES` 40
+  lines each, at most 24 pairs checked — so at most 48 small-tier calls a batch, and typically one pair of calls per page
+  that was updated with a new fact. Small tier on the engine the cycle resolved (`judge_for`, the same bill as Stage 2's
+  judge, never a metered key the person did not choose); refused past a metered key's spending line
+  (`sleep_spend.LINE_STAGES`); never on the capture path. A cap, a cancel or any failed or unreadable call keeps what
+  the writer did before. **Known limits, stated**: the guard's negation and tense words are English and Spanish, and a
+  pair that differs only in a relation or a verb with no number, name or date ("favourite artist" / "favourite album",
+  "has a sister" / "has a brother") is the model's to tell apart alone — measured below; a fact in another language folds
+  only when its names are spelled as the holder's (Europa / Europe does not: a miss, never a loss). **Not covered:**
+  History lines (dated, one event each: a repeat there is rarer and an event on another day is another event) and Open
+  Questions (a question is closed by an answer, not a repeat); the same module could take them. **Dry run**:
+  `api/scripts/fact_fold_dry_run.py` (read-only; per-item rows; `--judge` runs Sleep's judge on a bank copy, `--pairs`
+  the invented pair set). **Measured** (`benchmarks/system/fact_fold_eval.py`, invented person, 7 conversations, haiku on
+  the plan): 13 Key Facts / 7 favourite-artist bullets / 1 near-duplicate pair before, with links rewritten 13 / 7 / 3
+  (the pairs are what the rewrite makes alike), with the fold 9 / 3 / 0, 12 judge calls for 6 updates, every date and
+  name kept, all 7 conversations still shown as sources of the favourite-artist facts. **The reported page** (`--scenario
+  page`: an artist page that relates to the owner's partner, sixteen conversations each bringing one line, the partner
+  named every way — a link under her name, under an alias, an unresolved `[[<owner>'s girlfriend]]`, a nickname,
+  "<owner>'s girlfriend's", "<owner>'s partner's"; invented names): 16 Key Facts before (15 stating the favourite-artist
+  fact, 18 near-duplicate pairs); with the fold 5 (4 favourite-artist bullets, 0 near-duplicate pairs) when links are
+  written under the page's name (#791) and 6 when they are left as written (the page as it was), the favourite-artist
+  fact, both vinyl options, the planned gift and "he is a musician" kept, all 16 conversations still shown as sources of
+  a kept line, 26-29 small-tier calls for 15 writes. Before the neighbourhood the same page went 16 to 13: every refused
+  pair differed only in the name it used for her. A small judge varies run to run (three runs: 5, 8 and 6 Key Facts for the
+  as-written page, 5, 6 and 5 for the rewritten one; the last run is the one with the prompt line below), so the count
+  is a measurement, not a bound.
+  The 18 invented pairs (`tests/fixtures/fact_fold_pairs.json`: reworded, shorter, another language, an alias; an added
+  date or month, another month or number, a negation, another person, an added name, a plan for a done thing, artist for
+  album, sister for brother; and, in a page's neighbourhood, a nickname, the owner's possessive and another related page)
+  with haiku, 2 runs: 0 false folds of 12 a person would keep, 0 missed of 6 that should fold; the code guard alone,
+  answered "yes" to everything, folds none of the 9 that a number, date, name, negation or another person tells apart.
+  The ask also tells the judge to answer every NEW line first (older lines may only name a new one that says them in full):
+  without it a small judge often answered about an older line and skipped the new one.
+- **Two tightenings read off real pages (2026-11-24).** The second reader's prompt named no thing, so it listed the page's
+  own name as missing when one line said it and the other left it out; it is now told what the page is about and that the
+  two read the same. And the code guard gained a floor (`MIN_SHARED` 0.6, lines of `MIN_WORDS` 4+ own words): the keeper
+  must use most of the dropped line's own words. Reading 36 folds proposed on a copy of real pages found one that lost a
+  fact (a line saying all of a set was of one kind, folded into a count of that kind; shared 0.38) and one that lost a
+  qualifier (0.50); every sound fold shared 0.67 or more. The invented pairs never showed it. A translated repeat is
+  therefore kept by the guard: a miss, never a loss.
+- **Pages written before the fold are healed once, by the person (`fact_fold_heal`, `api/scripts/fact_fold_heal.py`, G148;
+  owner 2026-11-23: one-time, per-page result read before anything is written).** The live fold acts only when a write brings
+  a fact, and one big ask under-proposes: the reported page replayed as ONE write of twelve new lines had the judge propose 7
+  pairs, the second reader turn down 4, 16 → 13. So the heal **replays the page**: its Key Facts arrive oldest first,
+  `CHUNK` (3) new lines an ask against the bullets that survived so far — the shape the incremental path asks in — through
+  the live module's own ask, guard (`covers`), second reader and link rule (`orient`); a second sweep (`PASSES` 2) asks again
+  about what the first left, only when the first folded something. A bullet that resembles no survivor (`MIN_OVERLAP` 3: a
+  shared name or number, or three words, names read as the page's neighbours' — `fact_fold.People`) costs no call, so a
+  page with none costs none; a translated line sharing no name or number is left (a miss, never a loss; the live path
+  finds it only by showing the judge the newest bullets). Equal and word-for-word-extending bullets fold by the rule every
+  write applies (`rule-equal`, `rule-extends`), never by a paraphrase rule. A page over `MAX_BULLETS` (300) Key Facts is
+  left alone and counted (the resemblance test is quadratic; a page of thousands is a separate decision). **Two steps.** `plan` writes nothing to the
+  bank: before the first model call it prints counts only — pages by why they are left alone, pages a rule alone folds,
+  pages it would ask about, **the most calls that could be** — then (`--judge`, the Claude plan, `--model haiku`) appends one
+  row a page to `<out>/pages.jsonl` and writes `review.txt`, most-repeated pages first, `--limit` pages, `--max-calls` a run,
+  `--max-calls-page` (40) a page, resumable (a page already in the file is not asked again; a stop for a plan limit is
+  exit 5). `--out` must be outside the repo and the bank: a row carries the line kept, the line dropped, the path
+  (`rule-equal` / `rule-extends` / `judged` with the guard path, "turned round", "second reader agreed"), the conversations
+  whose rows move, what the judge named and a later stage refused, and the page's bullets before and after; stdout never
+  carries a word of the bank. The person strikes a fold or a page (delete it, `"strike": true`, `--skip-fold <page>#<n>`,
+  `--skip-page`). `apply` makes **no model call** and writes exactly the folds the file holds, after `--check` (the same
+  counts, nothing written): a page whose Key Facts changed since the plan (hash) is skipped and counted, never re-judged,
+  as is a page a person edited or one dirty in git, and a fold the guard would no longer pass. **Loss-free by
+  construction**: a bullet is kept as a holder only when G118's rows prove Sleep wrote it (as a holder a line with no rows
+  could not receive the sources). **A line with no rows may be dropped into a sourced line that says it in full, and
+  never holds one (owner 2026-11-24, amending 2026-11-23's "never dropped"):** the judge's pair is turned round when the
+  sourced line can hold the other by the same guard, left alone when it cannot; the plan marks such a fold `unsourced`
+  and apply refuses any fold whose kept line has no rows. The sample that asked for it: on the reported page 5 of the 9
+  lines left after the first heal were such lines; a pinned correction is never dropped; a person's page
+  is left alone; every fold passes the live guard and link rule again on the page's whole neighbourhood, and a line already
+  holding others moves them on only when the new holder covers every one; the dropped bullets' source rows move to the
+  kept line (`section_provenance.refresh`); only those bullets' lines leave the Key Facts section — the claims fence,
+  History, Open Questions, the article and every frontmatter field but the provenance rows are as they were (a page write
+  through the parser normalises trailing whitespace, as every write does). **Writing**: in process under write admission,
+  `page_lock` and the git lock, like `repair_page_quality` (ruling 21a: it asks the backend whether Sleep is idle and refuses
+  when it cannot say — exit 3 —, a demo bank is refused — exit 4); one `cicada` commit of only its paths, no `Cicada-Engine`
+  (nothing ran an engine at apply), undone by a plain `git revert`. **Measured** (`benchmarks/system/fact_fold_eval.py
+  --variants heal`, invented names, haiku on the plan): the reported page rebuilt as it is written today (16 Key Facts):
+  16 → 5, 6, 6, 6, 7, 7 in six runs of the shipped settings (13-16 calls a run; 5 with one new line an ask, 30 calls;
+  15 with twelve at once, 3 calls), every date, number, name and link of every dropped line in its kept line (a
+  reader sharing no code with the guard), all 16 conversations still sources of a kept line; a 64-bullet page (eight facts
+  said three to five ways, the rest one-off): 64 → 53 and 49 (21 and 19 calls, at most 40 lines shown an ask, no marker lost) —
+  its second reader refused pairs that differ only by the subject's own name (5 of 15 refusals; telling it so, in a trial
+  run, gave 64 → 48 with 3 refused: a live-path prompt question, not changed here); the invented pairs as two-bullet pages:
+  0 false folds of 12 pairs a person would keep (four runs), 4 or 5 of the 6 they would let go folded (the translated one
+  is the limit above; the judge's variance misses one more in two runs). **The article** above Key Facts repeats the same facts in prose: the heal never touches it (a healed
+  page keeps its stamp — Key Facts is outside the stamped halves). Sleep rewrites it from the healed record when the
+  page next gets an update that brings a source or a fact (one article-writer call, in place of the synthesis call), or
+  on demand with `rebuild_page_articles --rewrite --entity <id>` — one call a page at the engine the person chose; on the
+  16-bullet page its prompt goes 4,951 → 3,780 characters after the heal.
+- **A memory written before two 2026-11-24 fixes is swept once, by the person (`value_sweep`, `name_sweep`,
+  `api/scripts/value_name_sweep.py`, G148; owner 2026-11-24, a tentative yes to both).** Two fixes work only from now on:
+  a value pair the small judge refused is read once more by the main model when the NEWER value arrives (#840,
+  `value_alignment.align(reread=)`; a pair refused earlier is never looked at again), and a person written
+  `Name (qualifier)` is a mention of the bare name (#846; a line already held under the qualified title stays so). One tool,
+  two passes (`--pass values|names|both`), the heal's two steps: **plan** writes nothing to the bank, **apply** makes no
+  model call. Never run by Sleep, never by an agent on the person's memory. **Neither pass joins two people, and the names
+  pass never calls a model.** Reviewed 2026-11-24 by an independent run with a judge rigged to always join; every case it
+  found is a test (`api/tests/test_value_name_sweep.py`).
+  - **Values** (`--judge`, the main model, at most `--max-calls` calls). For each page with two or more open values, every
+    value that has an OLDER one of its slot, worded differently and saying a different thing, is shown as NEW to the main model
+    through the live module's own second-reading prompt, proposals and check (`value_alignment.REREAD`, `proposals`,
+    `confirmed`): a join needs both answers, as live. Before the check, code refuses what the live path's rails refuse and the
+    row says which: a value's date less precise than a day (a month sorts before a day in it, so which is newer cannot be
+    told); the newer not dated later; **the dates and the days the values were said disagree** (the day is the conversation's
+    own, from its `ep_YYYY-MM-DD_NNN` id; a value dated 2025-06-01 but said on 2026-11-28 is never closed in favour of one
+    dated and said 2026-11-01); one conversation stated both; a person's own edit; an open inbox question names one (read as
+    the inbox reads it: `claim_id`, `claim_ids`, `covered_claims`, either side of a conflict, an option's claim; a deferred
+    question is open); both say the same thing; the person's own words would be closed in favour of a machine claim
+    (`inbox_tend.may_close`); the trust table would not let the newer close the older (`trust_decision`). **A page whose claims
+    do not all parse (`parse_claims(strict=True)`, as every read-modify-write path) is left alone whole**, in the plan and again in
+    apply. **A page whose call failed is not finished**: it is listed in `review.txt` as not read and the same command reads it
+    again (a page over its own call limit is final). Apply gives the newer the older's predicate and CLOSES the older
+    (`claim_reconciler._close`: `valid_to`, `superseded_by`) — kept, never deleted. It changes those two claims' lines **and
+    may re-serialise the page's frontmatter** as every page writer does (a YAML comment, an unquoted date), so the commit
+    can show more than the two lines; the claims' meaning and the prose are untouched. Two real values of one attribute
+    stay two because only the judge's two yeses join them. **The review opens with what to strike**, in plain words: a later
+    line that only restates the earlier one more vaguely (the earlier, more specific value would stop being current), and two
+    values that are both true at once. Each value shows its `valid_from`, the day it was said and the conversation.
+  - **Names** (no model, so `plan` writes every row without `--judge`). A held person line written `Name (qualifier)` is
+    turned into the shape #846 writes today and **Sleep decides later** (`same_name_people`, `same_name_tend`, ruling 74a:
+    located evidence, two reads, undoable): it becomes **a second person held in doubt** under the bare name — a free
+    `<name>-2` key (`same_name_people.free_id`), the bare name its `title`, the written name kept as an alias, its held claims
+    kept on its own key (`pending_store._repoint`) — with a doubt recorded against every page and every other held line that
+    answers to the bare name **by name or alias**, the bare name's own key included, through the live writer
+    (`entity_resolver._record_doubt_pairs`, which also flags the pair for Sleep's tail). **Only when nothing else in the bank
+    answers to the bare name** is the line renamed to the bare name, as Stage 2 sends a lone qualified mention. Two qualified
+    lines of one name become two second people, held against each other. It never renames a line onto a page's id, never
+    merges two lines, never moves a page. Every exclusion Stage 2 applies before it reads a qualified name as a mention of the
+    bare name is Stage 2's own function (`entity_resolver.same_name_skip`, extracted from `_plan_same_name_people` and called by
+    both): a handle the record paired, a self-reference, the owner's first name (the sweep also folds accents, which Stage 2
+    does not), a name that is not one bare word, a non-person, a correspondent. A line the person said is not a page, and one an
+    open question names, are left as they are. A page whose id the bare name holds but that is not a person, and the owner's, a
+    nickname's or a relation's page, leave the line alone. **A page titled with a qualifier is counted and listed, never
+    changed** (moving a page is the page join's, which has its own undo). The review shows, for a line, its own words, what it
+    will be titled, and each page or line it will be held against with that page's first summary sentence and status.
+    Apply derives the plan again from the bank as it is now and writes a row only when it comes out the same — a hash over the
+    line AND everything it is held against (a page's name, aliases, type, status and first sentence; a line's name, title,
+    aliases and conversations): anything that changed since the plan is skipped and counted. It refuses (exit 3, nothing written)
+    a bank where `pending_entities.jsonl` or `_same_name_doubts.yaml` has uncommitted changes, and a bank with no git.
+    - **What the next Sleep does** (`test_the_next_sleep_keeps_the_lines_claims_on_its_own_id…`): the release
+      (`claim_pipeline.run_claim_pipeline`, Stage 5.56) finds no page of the line's own key, so its claims stay held on it, and
+      a page of the bare name — or one that answers to it by an alias — receives none of them. A following mention of the bare
+      name meets the line as one of the people compared (`_same_name_identities`), and a judge that reads it as that person
+      puts it on that line by key. Measured on copies of six scratch banks that held qualified lines: after apply and the
+      release, every swept line kept its claims (0 released, all waiting), and a second plan found nothing.
+    - **When `git revert` of the sweep's commit stops being a clean undo.** Straight after apply, one `git revert` restores the
+      bank byte for byte (tested, and run on copies of scratch banks). Once a Sleep has committed a change to the same lines of
+      `pending_entities.jsonl` (it released or added a held claim on the swept line, or folded a mention into it) the revert
+      conflicts on that file (`test_a_revert_stops_being_clean…`; the reviewer reproduced it), and `git revert --abort` leaves the
+      bank as it was. The person then has two ways: leave the line as it is (it is the shape Sleep itself writes, and the doubt
+      is Sleep's to settle, undoably, with the person's word standing), or edit the line back by hand — set its `name` to the
+      alias the sweep kept (the written name), clear its `title`, point its held claims' `subject` back at that name's key, and remove its pairs from
+      `_same_name_doubts.yaml`. Nothing the
+      sweep wrote loses a claim either way: they stay on the line's own key. Apply's own output says this too.
+  - **Commands, in order.** `plan --bank <copy or bank> --out <dir outside both>` (counts only, and every name row; no model)
+    → `plan ... --judge --max-calls N` (`--model sonnet` reads the values; writes `values.jsonl`, `names.jsonl`,
+    `review.txt`; resumable; exit 5 on an engine stop) → read `review.txt`, strike a row (delete it, `"strike": true`,
+    `--skip-page`, `--skip-group <page>#<n>`, `--skip-line <name>`) → `apply --bank <bank> --plan <dir> --check` → `apply ...`
+    (one `cicada` commit of only its paths; refused while Sleep runs, exit 3, in a bank with no git, exit 3, and on a demo
+    bank, exit 4; a row whose claims or line changed since the plan, a page dirty in git, a rail that no longer passes —
+    skipped and counted; a failure after the first write puts every written file back).
 - **Who said it, who did it.** A claim resting only on the other side's words is theirs (`entity_extractor
   .assistant_observer`): a texted agent's (G179), and now a harness session's agent (`external:<harness>`) and a chat
   export's assistant (`external:chatgpt|claude|gemini`); a relayed episode (`evidence_kind`) keeps its own rail. Such
@@ -3820,8 +6004,7 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   The `article` frontmatter stamp marks the prose as the writer's; an edit makes the page the person's.
 - **The writer** (`entity_article`, `CICADA_PAGE_ARTICLES_ENABLED`, off until the owner reviews the numbers below,
   like the synthesis switch): in Stage 3, a machine page that gains anything (the re-read gate still applies) and
-  that the writer takes (`entity_article.worth_writing`) gets ONE JSON call in place of the synthesis call; the
-  contradiction call is unchanged. The writer takes a page resting on 2+ conversations once the update lands, or —
+  that the writer takes (`entity_article.worth_writing`) gets ONE JSON call in place of the synthesis call (and, since G98, no contradiction call). The writer takes a page resting on 2+ conversations once the update lands, or —
   since 2026-10-17 — one on a single conversation whose record already holds `CICADA_PAGE_ARTICLE_MIN_MATERIAL` (4)
   inputs: facts, dated lines, current claims, open questions and what this update said, never the page's own earlier
   prose or its links. **A new page is born an article** on the same test (`conflict_resolver._create_job`: one call,
@@ -3856,12 +6039,76 @@ constraining the prose; git is the safety net, the claims and the dated timeline
     costs none. Offline (`page_quality --articles`, mechanical fake writer): article calls 5 → 9 over 3 batches, pages
     with an article 3 → 4 of 4, median words 219 → 238.5 (p90 258 → 293), no extracted fact lost; `page_articles`:
     18 → 19 calls (the 15-conversation page's create now written), the stub stays a stub.
+- **The Writer's light tier, on since ruling 85a (owner 2026-12-01; measured first under ruling 85, 2026-11-30; `writer_tier`).** Rewriting pages is
+  the largest part of a run's bill (53% of a week's key spend), and most pages a night of saves touches are pages
+  nobody talked about. *The rule, by code* (`writer_tier.tier`): the person's model writes the owner's page, people,
+  projects, a page holding words the person wrote or pinned (`has_human_prose`, a G198 correction), and any page whose
+  new material came from anything but a save or that a conversation touched earlier in the same run; only a page every
+  new source of which is a save by its own shape (`history_index.shape`: `saved`, `list`; a save carrying the person's
+  note is theirs) may go to the light model. Every doubt (no source, an unreadable one) is the person's model. *The
+  check* (`writer_tier.check`): every `[[link]]`, address and listed record line the page held is still there, and a
+  page of 400 characters or more is not cut under 60% of its length. *On* (`writer_tier.Live`, ruling 85a): a page the
+  rule makes light is written on the engine's light model (`in_short.small_tier`, stage `merge_light`) in the run's own
+  scope, so its calls count on the run's spending line and its throttles stop the run like any other; its answer is
+  composed as Stage 5 would and checked, and an answer that is not a page, fails the check or meets an error is written
+  again by the main model, whose write is the page's. No light model the engine may use (none lighter, one billed to
+  another key, one with no known price) means every page is the main model's, as before. Each batch adds its counts to
+  the run's record (`sleep_runs.note_writer`: `light`, `main`, `redone`, `redone_why`), shown on the run's detail
+  (`GET /sleep/runs/{id}` `writer`, one line in the app). `CICADA_SLEEP_WRITER_LIGHT_TIER=false` is an operator's off
+  switch, never a setting on screen. *The measurement that preceded it* (shadow; only while the tier is off):
+  `api/scripts/writer_shadow.py arm --bank` arms the next run (up to 7): every page is still written by the person's model exactly as before, and a page the rule
+  makes light is also written on the engine's light model (`in_short.small_tier`; stage `merge_light`, a Writer stage
+  no role choice routes), composed the way Stage 5 composes it (`_composed`), checked, and thrown away. The light call
+  runs in a workload scope of its own (`writer-shadow:<run>`), so a throttle it meets trips no breaker of the run's, its
+  plan signals reach no guard of the run's and its cost reaches no run's spending line; it is bounded by itself instead:
+  100 light calls a night at most, 240 s each, none on a key whose light model has no known price or bills another key
+  (the row says `light_skipped`). Its cost is in the ledger under `merge_light`. One row per page goes to `$CICADA_HOME/sleep/<bank>/writer-shadow.jsonl`, outside every bank: page
+  id, type, tier and reason, both models, both checks, the article writer's own drops, and how much of the person's
+  model's prose the light one shares (a number to read by, never a verdict); never a word of a page or an answer. A
+  light write that fails or raises is a row naming the class, never the run's problem. `writer_shadow.py report`
+  prints the rows of the latest run and totals. *The night of 2026-11-30* (268 pages): 118 save-only; the light model never failed the check where the main model passed; two answers invalid; prose agreement 0.86; about $0.002 a page against about $0.034 on the main model.
+- **A private log of the small judges' verdicts (ruling 107, owner 2026-12-09, G237; `judge_log`).** No verdict used to
+  be kept, so no cheaper screen could be given a threshold from the real nightly mix. One row per answered call of the
+  Stage 2 pair judge (`disambiguation`; one row for a call over several pages) and of value close
+  (`value_alignment.align`: `first`, `first_check`, `second`, `second_check`; the ended-value and revision judges are not
+  logged), in `$CICADA_HOME/sleep/<bank>/judge-shadow.jsonl`, 0600, outside the bank and its git, never synced or sent.
+  A row is the run id, the sides as page ids (a name with no page: `x:` and a hash), per pair a verdict (`same`,
+  `different`, `unsure`, `related`, `failed`) and the screen's score as a band of 0.02: the cosine of the two texts the
+  judge weighed on the bank's search model, only when it is already loaded in the process (else `null`), with `screen`
+  naming the model. Never a word of a page, a conversation or an answer. **Off until the machine's switch**
+  (`api/scripts/judge_log.py on|off|status`). It adds no model call, changes no prompt or verdict, swallows its own
+  failures, stops at 20 MB, and a hard delete drops its pages' rows. What is trained from it stays on that Mac.
+- **A page's prose once per run, not once per batch (cost lever 1, G237, 2026-12-08; `prose_owed`).** A drain's batch on
+  the person's model (`BatchPlan.prose = "defer"`) gives a page the article writer would be called for the deterministic
+  merge a stub already gets (its facts, dated lines and questions into the record, the update's summary sentences into
+  Key Facts) and stamps it `prose_owed` in its frontmatter: the days its deferred updates were said on and a 12-character
+  hash of each summary sentence the merge put in Key Facts, never a word. The drain's last batch (`"all"`) writes every
+  page still owed, with its own update when it has one, else as an `action: prose` change that moves no mention, source
+  or clock; a last batch on the lighter model (`"own"`) writes only its own pages, and the **finishing pass** (the
+  episode-less `Finishing ·` pass that already runs decay when the planned last batch read nothing) writes the rest on
+  the person's model, unless the person's spending line is reached. The writer is given the hashed Key Facts as what
+  the updates said (`entity_article.build(owed_said=…)`, kind `said`, on the stamp's days); those its article carries
+  leave Key Facts (`payload["carried"]`, `compose`), the rest stay, so the page reads as if it had been written in the
+  batch. The stamp is the queue: a run that pauses, meets a limit or is cut leaves its pages complete and stamped, and
+  the next run's last batch writes them; any write of the page (a light-tier write in its own batch, a plain cycle)
+  clears it, whatever the answer, so a failed write is never retried in a loop. A page edited by hand since, or one
+  with articles switched off, is owed no more with no call. The Writer's light tier still writes its pages in their own
+  batch (cheaper there than owed to the person's model). A plain cycle writes as before. *Measured:* see the G237 row.
+- **An article waits for a read (G256 step 3, ruling 70 amended 2026-12-09; `lazy_articles.LIVE_RULE`).** On top of lever 1,
+  in every mode: a page the writer would be called for whose reads (`page_reads.last_read`, up to and including the
+  night, so a page opened today is written tonight) are under `lazy_articles.FAINT` (the shadow's `faint` rule: not
+  opened in about a month, shown by recall or Ask at most once) gets the merge and the `prose_owed` stamp, marked
+  `waits` on its change so the run's finishing pass does not count it; the `"all"` sweep passes over an owed page still
+  unread, stamp kept. A read brings it back: the next `"all"` batch or finishing pass writes it once, as lever 1 writes
+  any owed page. Nothing on the record side waits (facts, History, claims, questions, decay, links). The Writer shadow
+  logs before the rule drops a page, so its seven nights keep measuring the miss rate. With the read counter off for the
+  bank, nothing waits; `page_articles_lazy` (`CICADA_PAGE_ARTICLES_LAZY`, default on) off writes every page as before.
 - **A hub's Related rolls up** (`entity_body.RELATED_MAX`, 60 linked pages; owner page 2026-10-14): `## Related` is a
   view of `graph_edges.yaml` rebuilt on every write, so on a page linking more pages than that, the block is **never
   more than 60 lines, family lines included**; lines go, in order of right, to its **strong facts**, then its weaker
   facts (the latest) — facts take at most 40, and strong facts past that go on one `facts` line, never dropped —
   then its latest people in the room left; every other link is one line per **family of meaning** (`- asked or
-  learned about: 1,203 pages — latest [[A]], [[B]] … and 1,195 more`), the people who did not fit on a `people`
+  learned about: 1,203 pages, latest [[A]], [[B]] … and 1,195 more`), the people who did not fit on a `people`
   line. Labels are free-form — the real owner page had hundreds of verbs, the commonest three times each, so
   grouping by exact verb left 1,676 of 2,024 lines (2026-10-14). `entity_body.relation_family` reads a label in this
   order: activity when it **starts** with an activity or intent verb ("considered studying at", "planned to move
@@ -3947,7 +6194,28 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   committed so far with the stopped batch's finished pages), with `stopped` and `not_attempted` in the counts and exit
   5. Running it again continues: finished pages are already articles.
 
+### "Remind me" in the prompt hook (G272, ruling 108)
+
+The UserPromptSubmit hook runs a no-model rule (`reminder_rule`) over the message the person typed, after the
+recall note is built: "remind me / ping me / nudge me / set a reminder ..." in the future sense, never the recall
+sense ("remind me how ...", "remind me of X" with no time), the noun, someone else ("remind us"), a refusal, or text
+they did not type in this message (a harness-written prompt, fenced code, a quoted line, a tagged paste). The time
+is resolved with no model: exact for clock times, "in N units", weekdays and dates; documented defaults for the
+loose ones (a day with no hour is 15:00; "later" three hours on; "this weekend" Saturday 09:00; "end of <month>"
+three days before its last). The item is filed through `reminders` under `Cicada-Author: cicada`, trigger
+`hook/<harness>`, committed after the answer; the note gets one line so the agent says the time back. A message
+another session's agent typed carries that session's sent mark: the item is held back from every list once the
+sender is captured (`chat_marks`). Measured: on synthetic phrasings every ask found and no look-alike; replayed
+privately over the person's real asks to a texted assistant, 42 of 45 caught (0.93), none outside them.
+
 ### Temporal decay
+**A fact fades by its own class (ruling 94, ROR-129):** the page's class is not the fact's (`storage.md`, "Decay classes").
+An evergreen page never fades, asks or archives, but `_decay_claims` charges each of its facts at the fact's multiplier
+(its own class, else `active`; a media page's never; a fact nobody has read for a class yet, never). It raises no page-level question; a fact the model judged long-term
+asks about itself after a year unsaid through `still_questions` (`long_term`). Stage 1 proposes the class per fact in any
+language (`fact_class`), on every fact. A fact no model has read for one is read in Sleep's tail on a plan and charged its
+real age in the same commit (`fact_class_pass.run_tail`, trigger `sleep/fact-classes`; `storage.md`). A fact that never
+fades keeps its clock at when it was said; the read day is never stamped.
 Absence of mention IS a signal, and **how often something came up sets how fast its absence
 counts** (G147). **Age counts from when it was said** (owner ruling 2026-10-09, amending G170's "an import is not
 silence"). Silence is measured from `max(last_referenced, decayed_through)` in two parts (`decay_policy.silence`):
@@ -3969,7 +6237,7 @@ their own. One function, `decay_policy.effective`, serves the pass and the entit
 episodes and cited `ep_*` documents plus the subject's keeps; session ids carry no date and never
 count). **One-offs archive, repeats fade** (owner 2026-10-09, after the first dry run on a real bank would have
 archived 79% of it): proven silence alone never takes a page or claim resting on 2+ distinct dated conversations
-(`decay_policy.conversations`; a memory export entry is not one) below 0.39, just under the question line
+(`decay_policy.conversations`; a memory export entry and a save with no words of the person's are not one) below 0.39, just under the question line
 (`decay_policy.proven_floor` = decay-question threshold − 0.01, applied by `decay_policy.charge`) — it stays
 `decaying`, dimmed and on the graph, and only live silence after Cicada read it carries it on to the archive line, at
 the normal pace (at the default `active` pace, about 38 days for two conversations in different weeks, 52 for five,
@@ -3987,7 +6255,9 @@ the page stood before the mention (`confidence_before_mention`, kept only until 
 moved — no rate, floor, cap or watermark rule changed. A claim id hashes its `valid_from`, so re-reading a conversation
 said between local and UTC midnight mints a new id for the same belief; Stage 3 recognises a re-read by what the claim
 says, not only its id (`claim_reconciler._reread_twin`: closed, not withdrawn, same slot and object, and every
-conversation it was heard in already cited), so a closed claim stays closed and an ending is never recorded twice. A claim's *said* day (`decay_policy.latest_said`, `mention_weeks`,
+conversation it was heard in already cited), so a closed claim stays closed and an ending is never recorded twice —
+except one closed only by its own conversation's correction, which a revision of that conversation states again
+(2026-11-25, `_edited_back`, "A stale date beside the corrected one"). A claim's *said* day (`decay_policy.latest_said`, `mention_weeks`,
 `inbox_tend._said`) still reads its episode ids' day: local for every id minted since 2026-10-22, at most one day early
 for a hook capture minted before it in the window between local and UTC midnight (left: it needs a header read per
 episode inside the decay pass; the trigger is a page seen fading a day early).
@@ -4049,6 +6319,17 @@ later than its `recorded_at`; the dry run counts, overall and by type, `read_lat
 0.6, its late restatement's confidence not being stored); `--apply` is one `cicada` commit (`trigger:
 maintenance/read-on-time`), refused while Sleep runs, only raises, a second run a no-op. A mention said the very day
 its page was last read is indistinguishable from an ordinary one and is left alone.
+**Which class a page gets (2026-11-23).** The rate above is `base x f(w) x pace`, and the base is the page's decay class, which
+Stage 1 proposes per entity. The class is about the *thing*, not about a fact in it: `volatile` is a short-lived thing (an
+event, a trip, an application, an errand, a decision still being made), `active` the default for the people, companies,
+projects and tools the person has a relation with. A fact in motion about a lasting thing — a sister moving flats, a friend
+promoted, the job the person just started — is a claim with its own dates and closing and never makes the page volatile;
+`decay_policy.agent_class` refuses `volatile` for `person`, `company` and `project` (`storage.md`, "Decay classes").
+Nothing about the rates, the thresholds, the repeat floor or the one-week cap moved, and pages already in a bank keep their
+stored class. The benchmark scores it with no model (`benchmarks/consolidation/fading.py`): the people and things the
+person keeps coming back to are not under the question line at the clock, the job held stands above the job left, and the
+finished bank is aged forward (a copy, Sleep's decay step alone, a pass a week) to list what a fortnight and six weeks of
+silence would raise a question about or archive.
 **A memory export entry is facts, not activity** (owner, 2026-10-08). A `source: claude_memory` episode is a summary
 of the person dated by the export entry's `updated_at`, not by when anything in it came up. `episode_time` is the one
 predicate: such an episode is no week in `w` (page, claim and card alike), and Stage 1 hands Stage 2 its entities
@@ -4081,3 +6362,107 @@ same link makes its page (`existing_hash` treats a page-less row as no page); a 
 items: a bookmark, tab group or saved link keeps its media page.
 
 ---
+
+**The person's Delete (ruling 97, `episode_delete`).** One confirm on a Chats row or a Sleep waiting card (the phone's
+capture detail too). `sensitive_flags.keep_older` commits the files as they are and checks `HEAD`; then each episode
+keeps only `KEPT` (who and when) plus `deleted: {at, by, read}`, with an empty body and the empty body's hash. An unread
+one gets `processed: true`, `processed_by: deleted` and is never read; a read one keeps `processed` and gets no
+`revised` record, so Sleep never treats it as a revision and what it taught stays (`source_spans.removed_at` returns the
+day, `deleted()` says it was the person's, and every door words it "deleted by the person"). `.awake/<id>.json` goes;
+`sensitive_flags.forget_in_indexes` rebuilds the word index and deletes the vector passages. Nothing brings it back:
+`episode_staging.stage` skips a draft for a deleted episode, and `transcript_capture.write_session` / `turn_capture`
+answer status `deleted` (no write, no awake read) for a session that goes on. Tests: `api/tests/test_episode_delete.py`.
+
+**Delete, and forget what only it taught (ruling 98, `episode_forget`).** Delete's second choice. `plan(bank, ids)`
+reads only: a page citing the conversation is removed when `revision_cascade.support_of` finds no support once the
+conversation is set aside (its claims citing only it ignored; the conversation never counted as an import) and no
+other page names it in a line the forget keeps (`named_elsewhere`). The plan holds ids, names and days only
+(`Plan.to_dict`). `transform(rel, text, plan)` is pure and is the one rule, for the working tree now and for every older
+version in a hard delete: a removed page and its ledger go; a kept page loses the conversation from `source_episodes`,
+`related` entries naming a removed page, claims every citation of which is a forgotten conversation or that point at a
+removed page, the conversation's citations on every other claim and in `section_provenance`, prose items every source
+row of which was forgotten, History lines dated on the conversation's day that name a removed page, and Links/Related
+lines naming one (whole-word, case-insensitive, never fuzzy); `graph_edges.yaml` loses rows touching a removed page,
+carrying a removed claim's id, or (claim-less) equal to a removed claim's triple, edited row by row so every other byte
+stays; hubs and `_index.md` lose their entries; `pending_entities.jsonl` follows `pending_store.withdraw_episode`'s rule;
+`_redirects.yaml` loses entries to or from a removed page; an inbox item about a removed page, or raised only from the
+conversation, goes. A file no rule touches comes back byte for byte (a cheap text check first, `may_touch`). `apply`
+commits the files as they are (`keep_older`), writes, re-stamps a changed ledger, commits as the person
+(`chats/forgotten`), rebuilds the word index and deletes the vector passages naming a removed page. Counts only, in
+every answer. Tests: `api/tests/test_episode_forget.py`.
+
+**Recently Deleted (ruling 98 (2), `recently_deleted`).** Every Delete — the routes above, `POST /recently-deleted` from
+anywhere the app shows a conversation, and the phone's — goes through `recently_deleted.delete`, which leaves one entry
+in `$CICADA_HOME/recently_deleted/<bank key>.json` (0600, outside every bank): ids, the deletion's own commits (the
+`chats/deleted` commit per conversation and the `chats/forgotten` commit), the forget's plan, counts, and the first
+conversation's title and day for the list. It expires 30 days after. **Restore** undoes exactly those commits, file by
+file, by a three-way merge of each file's current text with the change undone (`git merge-file`, as `git revert` would),
+so what was written since stays; a file that cannot merge cleanly refuses the whole restore with nothing written. It
+commits as the person (`recently-deleted/restored`) and withdraws the entry's tombstone. An agent's `cicada_forget`
+files a `requested` entry instead; the person's Delete runs it under the same id, Dismiss drops it and its tombstone.
+
+**The tombstone and its mask (ruling 98 (4), (A)-(C), `delete_tombstone`).** A delete tombstones its conversations'
+ids, a forget also its removed pages' ids and distinctive names (four characters or more, held by at most three read
+conversations), as BLAKE2b keyed hashes of the folded words in `$CICADA_HOME/tombstones/<bank key>.json`, the key beside
+them (0600); never a name in the clear. A turn that names one (whole words, one to six) is replaced by `[a turn about
+something the person deleted]` under its speaker marker — a paragraph where a capture has no turns — on every path
+that builds a body: `transcript_capture` (every recapture again), `turn_capture`, `episode_staging.stage` before the
+render and hash (so a source re-sending the same words hashes as unchanged), and `mcp_tools.save_episode`; Sleep runs
+`mask_loaded` on each batch before it reads, after G235's re-apply. When a delete is filed, `sweep` masks the
+conversations still waiting to be read, moves their turn offsets and content hash, and commits
+(`recently-deleted/masked`); a forget then plans again, so a waiting request to forget — or an agent's session about it
+— never keeps the page alive. The tombstone outlives the emptying (A); Restore and Dismiss withdraw an entry's hashes,
+and a turn already masked stays masked. Tests: `api/tests/test_recently_deleted.py`.
+
+**Emptying is a hard delete (ruling 98 (2), `hard_delete`, `history_purge`).** An entry leaves Recently Deleted on the
+person's Delete Now or Delete All, or by itself 30 days after the deletion (a pass a few minutes after the backend
+starts and every six hours, never while Sleep writes; an agent's waiting request is never emptied). Emptying removes
+the deletion from everywhere Cicada itself keeps a copy:
+
+- **History.** Every commit is replayed (`git fast-export --all --no-data` into `fast-import --force`, same
+  repository). Older versions of a deleted conversation become the stub the tip holds. A page the forget removed
+  leaves every commit. Every other older version that holds one of the deletion's ids or names goes through the
+  forget's own rules (`episode_forget.transform`), the tombstone's mask for every conversation
+  (`delete_tombstone.mask_document`), and a line scrub of the removed pages' names the memory no longer holds anywhere;
+  commit messages lose those names too. A blob equal to the tip's is never touched, so the memory as it is now is the
+  same tree byte for byte. That is checked, and on any difference every ref goes back. Then `reflog expire` and
+  `gc --prune=now`, and every replaced blob is checked gone (`objectsLeft`). A file in the bank naming a commit by id
+  is brought to the new id in one commit of its own. **Every older version of every conversation** is also checked
+  against the tombstone's hashes of what the person confirmed (`settled_index`; an agent's request still waiting never
+  counts): a work session recaptured since, whose turns about the deletion have left the capture window, keeps no
+  version naming it (fixed 2026-12-04: an emptying first passed conversations it had not masked at the tip; about three
+  minutes on a 35,000-version memory). **Delete All with nothing listed** masks any such version an earlier emptying let
+  through, the same run with no entries; with none, it changes nothing.
+- **Outside the bank.** The word index is rebuilt; the meaning index forgets the passages and is vacuumed. Log and
+  telemetry lines naming a removed id or name are dropped in place. The page-read counter loses the removed pages'
+  rows and is vacuumed. Sleep's per-commit change cache goes (its commit ids are gone). The derived stores, the
+  continuity index, the site lookup cache, the capture-sync record, and the logos, previews and pictures of removed
+  pages go too. So does the page-header snapshot a restart reads (`header_snapshot`); every cache kept in it
+  writes out only files the bank still holds, at the version read, so a removed page never comes back on its next save. Every other store naming commits by id (Sleep's runs, Recently Deleted, sync) follows the new ids.
+- **Copies.** The home republishes its log from the rewritten history (`sync_log.publish_from_here`) and raises a purge
+  counter, `/sync/status`'s `purged`. A replica that falls behind it throws its copy away whole (objects, set-aside
+  refs, indexes) and copies the home again (`replica._copy_again_if_purged`), never a reconcile, which would set the old
+  history aside and keep it. The phone keeps no copy (only its pairing).
+
+The tombstone stays, keyed hashes only (98 (A)); the entry and its plan go. **Resumable**: a journal
+(`$CICADA_HOME/recently_deleted/<bank key>.purge.json`) holds the entries and the step reached (`rewrite`, `prune`,
+`outside`, `publish`). A stop is taken up by the next emptying or the next pass, and the rewrite itself is all or
+nothing. **What Cicada cannot reach**, and the app says so: the original source (an export file, the chat app, the
+service a conversation came from), Time Machine or any backup the person made of their Mac, and anything already sent
+to a model provider (what an engine read while Sleep ran). Tests: `api/tests/test_hard_delete.py` (a synthetic bank
+with a long history; every object of the repository checked).
+
+**A deleted bank is one more entry (ruling 98 (2), G139; `bank_trash`).** `DELETE /banks/<name>` moves a bank to
+`<root>/.trash/<name>-<UTC stamp>` and drops it from the registry; the stamp is the day it moved and the 30 days count
+from it, the same date arithmetic as a conversation's (30 left on the day it moved, emptied from day 30). Before this
+nothing emptied `.trash/`. It is the same sweeper: `hard_delete.schedule`'s pass (a few minutes after start, then every six
+hours) and the person's Delete All and Delete Now go through `hard_delete.start(root=…)`, which first calls
+`bank_trash.purge`. A purge is a plain recursive delete of the bank's folder, its own `.git` included, and the number
+vault parked beside it (`<dir>.numbers.json`, ruling 55); it needs no history rewrite because the whole bank leaves.
+`GET /recently-deleted` lists each as `kind: "bank"` (title = the bank's name, `counts.bytes`, `day`, `days_left`; never a
+page) and the app draws "Deleted bank · 12 MB · Dec 1" with Delete Now and no Restore: no restore route exists (a bank
+returns when its folder is moved back by hand, `phone_numbers._restore_parked`), so none is invented. Only a direct,
+non-symlink child of `.trash/` named `<slug>-<YYYYMMDDTHHMMSSZ>` is ever touched, and never one a registered bank
+resolves to; an unreadable registry empties nothing; a computer that keeps a copy (`replica_guard`) empties nothing. The
+purge needs no write admission (no bank is open), but the daily pass, like the rest, waits while Sleep writes. Tests:
+`api/tests/test_bank_trash_purge.py` (moved → kept on day 29 → gone on day 30; Delete All at once; the guards).

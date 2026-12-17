@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// Owner ruling 2026-10-16 — the Inbox's "Settled by a check" list: questions a web lookup (or the person's own agent)
 /// answered with a cited belief. In memory only (not a Store domain, `api.md`): loaded when the Inbox appears and

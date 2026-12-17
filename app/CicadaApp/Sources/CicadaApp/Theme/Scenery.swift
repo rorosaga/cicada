@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 typealias SkyPhase = CicadaTheme.SkyPhase
 

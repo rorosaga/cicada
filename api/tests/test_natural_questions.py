@@ -125,7 +125,7 @@ def test_an_identity_question_needs_the_name_said_and_decay_never_comes_up():
 def test_ask_mode_returns_only_the_question_on_the_subject(bank):
     ctx = _ctx(bank)
     off = mcp_tools.check_nudges(ctx, "Who helps on the Alpha Project?", ["alpha-project"], "ask")
-    assert "inbox-" not in off and "ask nothing" in off
+    assert "inbox-" not in off and "Ask nothing" in off
     on = mcp_tools.check_nudges(ctx, "Which policy is alpha on now?", ["alpha-project"], "ask")
     assert "`inbox-001`" in on and "inbox-002" not in on and "inbox-003" not in on
     assert "Question: Which policy is Alpha Project actually targeting" in on
@@ -180,7 +180,8 @@ def test_the_tool_schema_carries_mode_and_quote():
     server = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(server)
     tools = {t["name"]: t for t in server.TOOLS}
-    assert tools["cicada_check_nudges"]["inputSchema"]["properties"]["mode"]["enum"] == ["ask", "catchup", "list"]
+    assert tools["cicada_check_nudges"]["inputSchema"]["properties"]["mode"]["enum"] == ["ask", "catchup", "decisions",
+                                                                                        "list"]   # G253
     assert "quote" in tools["cicada_resolve_inbox"]["inputSchema"]["properties"]
 
 

@@ -27,6 +27,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import media_ingestor, reading_asks, reading_hosts, reading_prompt, reading_settings, write_admission
 
 
@@ -94,7 +95,7 @@ def read_state(url: str, fm_read, ask_row, *, enabled: bool, wall: str | None = 
 
 
 #: The ask's save while Sleep holds the pages (G183 round 2).
-SAVE_BUSY = "Sleep is updating your memory — ask again in a moment."
+SAVE_BUSY = "Sleep is updating your memory. Ask again in a moment."
 
 
 async def ask(memory_path: Path, url: str) -> dict:
@@ -121,7 +122,7 @@ async def ask(memory_path: Path, url: str) -> dict:
             media_ingestor.save_url_index(memory_path, index)
             if result.status == "created":
                 paths = ["sources/url_index.json", f"entities/{result.media_entity_id}.md",
-                         f"episodes/{result.episode_id}.md"]
+                         private_store.rel(result.episode_id)]
                 try:
                     await media_ingestor._commit_media(
                         memory_path, 1, paths, author="user", trigger="user/media_save")

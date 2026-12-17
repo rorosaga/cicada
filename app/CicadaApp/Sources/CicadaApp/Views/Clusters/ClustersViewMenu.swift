@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// R-DL9 — the page's ONE filter (§10: "11/11" and "Labels" fold into one View menu). Types are the Graph's own filter
 /// (`graphVM.filter.types`: one filter, two surfaces, as before); labels narrow to pages carrying any chosen label (the

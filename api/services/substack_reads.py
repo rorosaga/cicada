@@ -28,6 +28,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 from typing import Iterable
 
+from api.services import private_store
 from api.services import episode_ids, episode_scrub, episode_staging, history_index, media_ingestor, substack
 
 PLATFORM = "substack"
@@ -153,15 +154,15 @@ def render(day: date, rows: list[dict]) -> str:
     undated = sum(1 for r in rows if not r.get("dated"))
     lines = [f"# Read on {PLATFORM_NAME} · {day.strftime('%A')} {day.isoformat()}", "",
              f"{n} post{'s' if n != 1 else ''} from the person's {PLATFORM_NAME} history, recorded by their own agent "
-             "with no model — what was read, not something said or saved."]
+             "with no model: what was read, not something said or saved."]
     if undated:
         lines.append(f"{undated} of them first appeared in the history this day: {PLATFORM_NAME} shows no time for a "
                      "read, so each was read on or before it.")
     lines.append("")
     for r in rows:
         title = r.get("title") or r["url"]
-        by = " — ".join(x for x in (r.get("author"), r.get("publication")) if x)
-        lines.append(f"- {title}{f' — {by}' if by else ''} · {r['url']}")
+        by = ", ".join(x for x in (r.get("author"), r.get("publication")) if x)
+        lines.append(f"- {title}{f': {by}' if by else ''} · {r['url']}")
     return "\n".join(lines)
 
 
@@ -169,7 +170,7 @@ def record(memory_path: Path, reads: Iterable[Read], *, bank: str | None = None)
     """Fold reads into their days' episodes. Writes files only; the caller commits ``result.paths``."""
     result = RecordResult()
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     with episode_staging.STAGE_LOCK, episode_ids.episode_lock(episodes_dir):
         held = held_keys(memory_path)
@@ -200,7 +201,7 @@ def record(memory_path: Path, reads: Iterable[Read], *, bank: str | None = None)
         staged = episode_staging.stage(drafts, episodes_dir, bank=bank)
         for day, rows in rows_by_day.items():
             if _write_rows(memory_path, day, rows):
-                result.paths.append(str(rows_path(memory_path, day).relative_to(memory_path)))
+                result.paths.append(rows_path(memory_path, day).relative_to(memory_path).as_posix())
     for verdict in staged.verdicts:
         if verdict == "created":
             result.days_created += 1

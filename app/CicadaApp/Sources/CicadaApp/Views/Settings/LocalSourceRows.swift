@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Every sentence the local-source rows say, as pure functions (`LocalSourcesSurfaceTests`).
 /// Plain and friendly (the owner's rule for app copy): no jargon, no prices,
@@ -11,7 +12,7 @@ enum LocalSourceRowText {
 
     static func wisprLine(_ channel: SourceChannel?, settings: WisprFlowSettings) -> String {
         guard settings.enabled else { return "Your meetings and notes from Wispr Flow on this Mac." }
-        guard let channel else { return "On — the first sync is on its way" }
+        guard let channel else { return "On. The first sync is on its way" }
         return IntegrationRowState.line(channel)
     }
 
@@ -80,7 +81,9 @@ struct FolderChannelRow: View {
         let reading = localSources.syncing.contains(channel.id)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: CicadaTheme.spacingMD) {
-                LogoImage.platformTile(name: "", size: CicadaTheme.scaled(28), systemFallback: OriginIconography.symbol(for: "folder"))
+                // A meeting folder set up for a recorder wears that app's own icon from this Mac (R-L1), else the folder's.
+                LogoImage.platformTile(name: "", bundleId: folder?.recorder.flatMap { OriginIconography.appBundleId(for: $0) },
+                                       size: CicadaTheme.scaled(28), systemFallback: OriginIconography.symbol(for: "folder"))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: CicadaTheme.spacingSM) {
                         Text(channel.label)
@@ -185,7 +188,7 @@ struct AddFolderRow: View {
 
     static var obsidian: AddFolderRow {
         AddFolderRow(title: "Obsidian vault",
-                     blurb: "A vault is a folder of notes — pick it and Cicada keeps up with your edits.",
+                     blurb: "A vault is a folder of notes. Pick it and Cicada keeps up with your edits.",
                      bundleId: obsidianBundleId, symbol: OriginIconography.symbol(for: "obsidian"),
                      panelMessage: "Choose your Obsidian vault")
     }
@@ -216,6 +219,7 @@ struct AddFolderRow: View {
                               disabledHelp: disabledReason) { pick() }
             }
         }
+        .pillButtons()   // DR-85: a primary's action row
         .padding(.horizontal, CicadaTheme.spacingMD)
         .padding(.vertical, CicadaTheme.spacingSM)
         .sheet(item: $picked) { picked in
@@ -590,7 +594,7 @@ struct WisprFlowPanel: View {
 
     var body: some View {
         SettingsSheet(title: "Wispr Flow", onClose: onDone) {
-            Text("Your meetings — with who said what — and your Scratchpad notes come in on their own.")
+            Text("Your meetings (with who said what) and your Scratchpad notes come in on their own.")
                 .font(CicadaTheme.bodyFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -601,7 +605,7 @@ struct WisprFlowPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Your name in meetings", text: $names)
                 .textFieldStyle(.roundedBorder)
-            Text("So your own words are credited to you — everyone else's stay theirs.")
+            Text("So your own words are credited to you, and everyone else's stay theirs.")
                 .font(CicadaTheme.captionFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -611,10 +615,11 @@ struct WisprFlowPanel: View {
             HStack {
                 if localSources.wisprSettings.enabled {
                     Button("Turn off", role: .destructive) { save(enabled: false) }
+                        .borderedButton(standalone: true)
                 }
                 Spacer()
                 Button(localSources.wisprSettings.enabled ? "Save" : "Turn on") { save(enabled: true) }
-                    .buttonStyle(.borderedProminent)
+                    .prominentPillStyle()
             }
         }
         .disabled(busy)

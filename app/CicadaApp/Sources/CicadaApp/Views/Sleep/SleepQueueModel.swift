@@ -131,7 +131,7 @@ func agePhrase(hours: Double) -> String {
 /// How long the oldest queued episode has waited, in hours — `nil` for an
 /// empty queue or one whose timestamps all fail to parse (never a guess).
 func oldestQueuedHours(_ queued: [EpisodeQueueItem], now: Date = .now) -> Double? {
-    queued.compactMap { parseEpisodeTimestamp($0.timestamp) }.min().map { now.timeIntervalSince($0) / 3600 }
+    queued.compactMap { parseEpisodeTimestamp($0.waitedFrom) }.min().map { now.timeIntervalSince($0) / 3600 }
 }
 
 /// The study list's rows: `groupEpisodesByOrigin`'s buckets (largest pile
@@ -151,7 +151,7 @@ func studyRows(
     let buckets = groupEpisodesByOrigin(queued)
     var oldestByOrigin: [String: Date] = [:]
     for ep in queued {
-        guard let date = parseEpisodeTimestamp(ep.timestamp) else { continue }
+        guard let date = parseEpisodeTimestamp(ep.waitedFrom) else { continue }
         if let existing = oldestByOrigin[ep.origin] {
             if date < existing { oldestByOrigin[ep.origin] = date }
         } else {

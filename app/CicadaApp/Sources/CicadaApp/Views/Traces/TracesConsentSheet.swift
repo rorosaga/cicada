@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G218 — the one consent sheet: what is recorded, where it stays, how long, what joins memory, how to wipe, and the
 // honest limit, in the person's words. Turn on is the only thing that turns traces on (`recorder.turnOn()`, which

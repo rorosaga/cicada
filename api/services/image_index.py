@@ -13,6 +13,8 @@ cosine.
 * ``capture`` — the newest in-bank thumbnail of a saved site's captures (``site_captures``; a capture that showed the
   person's own account keeps its thumbnail outside the bank and is not indexed);
 * ``preview`` — a saved link's, video's or paper's stored preview (``media_preview``, outside every bank);
+* ``saved`` — a screenshot or photo the person saved from their phone (``saved_images``): the preview the phone made,
+  else the picture as sent, both outside every bank;
 * ``still`` — a YouTube video's stored still, for a saved video page or a watched day (``media_preview``'s
   ``watched/`` store, outside every bank). A still is YouTube's own picture for the id, never a frame: Cicada never
   downloads a video or derives a stream (G162). A watched day's still is indexed, never read by a model that writes
@@ -42,6 +44,7 @@ pass never touch it (the prefix pass never reaches this module at all).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -54,6 +57,8 @@ from typing import Callable
 
 import numpy as np
 from loguru import logger
+
+from api.services import oslock
 
 KIND = "images"
 #: A picture is a hit only when its cosine to the query is at least this far above the query's mean cosine over every
@@ -91,7 +96,7 @@ def recipe() -> str | None:
 class Picture:
     """One picture Cicada holds, and where it came from (all ids, never a path, on the wire)."""
     key: str                       # "<source>:<id>", the row's stable key
-    source: str                    # look | capture | preview | still | frame | photo
+    source: str                    # look | capture | preview | still | frame | photo | saved
     path: Path
     title: str = ""
     entity_id: str | None = None
@@ -170,6 +175,16 @@ def _media(memory_path: Path) -> tuple[list[Picture], dict[str, str]]:
             out.append(Picture(f"preview:{f.stem}", "preview", stored, title=title, entity_id=f.stem,
                                thumb=media_preview.preview_path(f.stem, fm) or f"/entities/{f.stem}/preview"))
             continue
+        source = media_preview.source_for(fm)
+        if source is not None and source.kind == "local":
+            # A book's cover from the person's own Apple Books copy: on this Mac already, served by the same route.
+            from api.services import book_covers
+
+            cover = book_covers.stored(bank, source.url)
+            if cover is not None:
+                out.append(Picture(f"preview:{f.stem}", "preview", cover, title=title, entity_id=f.stem,
+                                   thumb=media_preview.preview_path(f.stem, fm) or f"/entities/{f.stem}/preview"))
+            continue
         media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
         url = str(fm.get("url") or media.get("url") or "")
         vid = media_preview.youtube_video_id(url) if url else None
@@ -216,12 +231,31 @@ def _watched(memory_path: Path, have: set[str]) -> list[Picture]:
     return list(best.values())
 
 
+def _saved(memory_path: Path) -> list[Picture]:
+    """Pictures the person saved from their phone, by their save's episode (``saved_images``)."""
+    from api.services import bank_index, saved_images
+
+    out = []
+    for f in bank_index.files(Path(memory_path), "episodes"):
+        fm = f.frontmatter or {}
+        if not saved_images.is_saved_image(fm) or fm.get("source_deleted_at"):
+            continue
+        path = saved_images.stored_preview(memory_path, fm) or saved_images.stored_original(memory_path, fm)
+        if path is None:
+            continue
+        out.append(Picture(f"saved:{f.stem}", "saved", path, title=str(fm.get("title") or "A saved picture"),
+                           episode_id=f.stem, day=str(fm.get("saved_at") or fm.get("timestamp") or "")[:10] or None,
+                           thumb=saved_images.picture_path(f.stem)))
+    return out
+
+
 def sources(memory_path) -> list[Picture]:
     """Every picture this bank's records point at that is on this Mac now, one per key."""
     memory_path = Path(memory_path)
     media, names = _media(memory_path)
     pictures = [*_looks(memory_path), *_captures(memory_path, names), *media]
     pictures += _watched(memory_path, {p.key for p in pictures})
+    pictures += _saved(memory_path)
     from api.services import media_files
 
     pictures += media_files.pictures(memory_path)   # frames kept from videos the person added (meaning index 2)
@@ -268,6 +302,48 @@ def _rows(conn: sqlite3.Connection, gen: str = KIND) -> dict[str, tuple[int, str
     if not _has_table(conn, gen):
         return {}
     return {key: (rowid, h) for rowid, key, h in conn.execute(f"SELECT rowid, key, hash FROM meta_{gen}")}
+
+
+def _key_index(gen: str) -> str:
+    # Not ``meta_<gen>…``: callers list a generation's tables by that prefix.
+    return f"key_of_meta_{gen}"
+
+
+def _one_row_per_key(conn: sqlite3.Connection, gen: str) -> int:
+    """Heal a table that holds a key twice, keeping its newest row, then hold it to one row per key (a unique index).
+    Two refreshes from two processes (the backend and an MCP server, say) once diffed against the same old snapshot
+    and both wrote the same pictures: 585 keys twice on one bank (5 Dec, counts only), so search, the moments and
+    look-alikes saw one save as two. The caller holds the write lock and commits. Returns the rows removed."""
+    if not _has_table(conn, gen):
+        return 0
+    extra = [r for (r,) in conn.execute(
+        f"SELECT rowid FROM meta_{gen} WHERE rowid NOT IN (SELECT max(rowid) FROM meta_{gen} GROUP BY key)")]
+    for rowid in extra:
+        conn.execute(f"DELETE FROM vec_{gen} WHERE rowid = ?", (rowid,))
+        conn.execute(f"DELETE FROM meta_{gen} WHERE rowid = ?", (rowid,))
+    conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {_key_index(gen)} ON meta_{gen}(key)")
+    return len(extra)
+
+
+@contextlib.contextmanager
+def _refreshing(memory_path: Path):
+    """One refresh per bank across PROCESSES, not only threads (``start_refresh``'s guard is per process): yields
+    False, holding nothing, when another process is refreshing this bank's pictures now."""
+    lock = _db(memory_path).with_name(_db(memory_path).name + ".images-refresh.lock")
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        yield True   # a bank folder that cannot hold a lock file still refreshes; the unique key holds the line
+        return
+    try:
+        try:
+            oslock.flock(fd, oslock.LOCK_EX | oslock.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(fd)   # closing releases the lock
 
 
 def _drop(conn: sqlite3.Connection, gen: str) -> None:
@@ -332,27 +408,45 @@ def refresh(memory_path, embedder: tuple[Callable[[list[bytes]], np.ndarray], st
     **A new model or preprocessing never empties search.** The serving generation is diffed in place only while its
     stamps match; otherwise the other generation is built (resumed across stops when its stamps match) and, once it
     holds every picture, the ``serving:images`` pointer moves to it and the old one is dropped in one transaction.
-    Until then search answers from the old generation (``rebuilding: 1`` says a build is under way)."""
+    Until then search answers from the old generation (``rebuilding: 1`` says a build is under way).
+
+    One run per bank across processes: while another process refreshes this bank, this call writes nothing and
+    returns ``busy: 1``. A table that holds a key twice is healed first (``deduplicated``)."""
+    memory_path = Path(memory_path)
+    counts = {"embedded": 0, "reused": 0, "removed": 0, "failed": 0, "total": 0, "rebuilding": 0}
+    with _refreshing(memory_path) as mine:
+        if not mine:
+            counts["busy"] = 1   # another process is at it now; its run covers these pictures
+            return counts
+        if embedder == "default":
+            embedder = default_embedder()
+        tag = recipe()
+        if tag is None:
+            embedder = None   # no decoder here: nothing can be embedded; keep what is stored
+        pics = sources(memory_path) if pictures is None else pictures
+        wanted: dict[str, tuple[Picture, str]] = {}
+        for p in pics:
+            sha = p.sha or _sha(p.path)
+            if sha:
+                wanted[p.key] = (p, sha[:32])
+        return _refresh_locked(memory_path, embedder, tag, counts, wanted, should_stop, limit)
+
+
+def _refresh_locked(memory_path: Path, embedder, tag, counts: dict, wanted, should_stop, limit) -> dict:
     from api.services.vector_index import _write_lock
 
-    memory_path = Path(memory_path)
-    if embedder == "default":
-        embedder = default_embedder()
-    tag = recipe()
-    if tag is None:
-        embedder = None   # no decoder here: nothing can be embedded; keep what is stored
-    counts = {"embedded": 0, "reused": 0, "removed": 0, "failed": 0, "total": 0, "rebuilding": 0}
-    pics = sources(memory_path) if pictures is None else pictures
-    wanted: dict[str, tuple[Picture, str]] = {}
-    for p in pics:
-        sha = p.sha or _sha(p.path)
-        if sha:
-            wanted[p.key] = (p, sha[:32])
     conn = _connect(memory_path)
     try:
         stamps = _stamps(conn)
         serving = _serving(conn, stamps)
         model = embedder[1] if embedder else None
+        with _write_lock(_db(memory_path)):
+            healed = sum(_one_row_per_key(conn, g) for g in GENERATIONS)
+            conn.commit()
+        if healed:
+            counts["deduplicated"] = healed
+            if _has_table(conn, serving):
+                _write_moments(conn, memory_path, serving)
 
         def matches(gen: str) -> bool:
             return stamps.get(f"model:{gen}") == model and stamps.get(f"recipe:{gen}") == tag
@@ -495,12 +589,15 @@ def _write(conn, memory_path: Path, gen: str, rows, wanted, have, model: str, ta
             conn.execute(f"CREATE TABLE meta_{gen} (rowid INTEGER PRIMARY KEY, text TEXT, metadata TEXT, key TEXT, "
                          f"hash TEXT)")
             conn.execute("CREATE TABLE IF NOT EXISTS index_meta (key TEXT PRIMARY KEY, value TEXT)")
+            conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {_key_index(gen)} ON meta_{gen}(key)")
         for key, vec in rows:
             pic, h = wanted[key]
-            old = have.pop(key, None)
-            if old is not None:
-                conn.execute(f"DELETE FROM vec_{gen} WHERE rowid = ?", (old[0],))
-                conn.execute(f"DELETE FROM meta_{gen} WHERE rowid = ?", (old[0],))
+            have.pop(key, None)
+            # Every row the table holds for this key NOW, not the run's snapshot of it: another writer may have
+            # stored this picture since (the 585 doubled rows of 5 Dec).
+            for (old,) in conn.execute(f"SELECT rowid FROM meta_{gen} WHERE key = ?", (key,)).fetchall():
+                conn.execute(f"DELETE FROM vec_{gen} WHERE rowid = ?", (old,))
+                conn.execute(f"DELETE FROM meta_{gen} WHERE rowid = ?", (old,))
             cur = conn.execute(f"INSERT INTO meta_{gen}(text, metadata, key, hash) VALUES (?, ?, ?, ?)",
                                (pic.title, json.dumps(pic.meta()), key, h))
             conn.execute(f"INSERT INTO vec_{gen}(rowid, embedding) VALUES (?, ?)", (cur.lastrowid, blob(vec)))
@@ -689,6 +786,439 @@ def search(memory_path, query: str, *, top_k: int = 8, embed_fn=None) -> list[di
     return out
 
 
+# --------------------------------------------------------------------------- look-alikes (G260 S3)
+
+
+#: A neighbour is shown only at this lift over the query save's mean cosine to every other save in the same space.
+#: Measured on a copy of a real bank (5 Dec, counts only): over 4,391 saves' pictures and 5,676 saves' words, a random
+#: other save lifts ≈ 0.00, the fifth-nearest 0.11–0.19 (p10–p90), the twentieth 0.09–0.16; at 0.08 a save with
+#: nothing like it shows nothing.
+NEIGHBOUR_LIFT_MIN = 0.08
+#: One picture held by this many saves with different links is a site's placeholder (a default card, a "no image"
+#: tile), not a look: it is never a neighbour, and a save showing it is matched by its words instead. The same for
+#: words: saves that hold nothing but a site's stock title ("Instagram post") share one text and are never neighbours
+#: by it (measured: 5 of 5 neighbours of such a save were others like it, all at one score).
+PLACEHOLDER_SAVES = 3
+NEIGHBOURS_MAX = 24
+#: Two pictures this close are one picture (the same video's still under another link, a re-encoded copy): the save is
+#: the same thing again, not a look-alike. Measured: a book series' covers sit at 0.85–0.90 to each other.
+SAME_PICTURE_COSINE = 0.98
+
+
+@dataclass
+class _Space:
+    """Every save's vector in one space (``images``: its picture; ``entities``: its page's words), unit length."""
+    ids: list[str]
+    hashes: list[str]
+    thumbs: list[str]
+    x: np.ndarray
+    mean: np.ndarray
+    row: dict[str, int]
+    placeholder: frozenset[str] = frozenset()
+
+
+#: ``{(db path, space): (signature, _Space)}``: the vectors are read again only when a row of the space changed (the
+#: file's own stamp moves on every connection, so it cannot say).
+_SPACES: dict[tuple[str, str], tuple[str, _Space]] = {}
+
+
+def save_page(memory_path: Path, entity_id: str) -> dict | None:
+    """A save's frontmatter as its markdown says now, or None when it is gone, dropped or not a save (the index may lag
+    a delete)."""
+    from api.services import markdown_parser
+
+    try:
+        fm = markdown_parser.parse(Path(memory_path) / "entities" / f"{entity_id}.md").frontmatter or {}
+    except Exception:  # noqa: BLE001 — a page that does not parse is not shown
+        return None
+    return fm if fm.get("type") == "media" and fm.get("status") != "dropped" else None
+
+
+def url_of(fm: dict | None) -> str:
+    fm = fm or {}
+    media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
+    return str(fm.get("url") or media.get("url") or "").strip()
+
+
+def _placeholders(memory_path: Path, ids: list[str], hashes: list[str]) -> frozenset[str]:
+    holders: dict[str, list[str]] = {}
+    for eid, h in zip(ids, hashes):
+        holders.setdefault(h, []).append(eid)
+    out = set()
+    for h, eids in holders.items():
+        if len(eids) >= PLACEHOLDER_SAVES:
+            # Two pages of one link (the same save twice) share a picture rightly; different links sharing one do not.
+            if len({url_of(save_page(memory_path, e)) or e for e in eids}) >= PLACEHOLDER_SAVES:
+                out.add(h)
+    return frozenset(out)
+
+
+def _space(conn: sqlite3.Connection, memory_path: Path, name: str) -> _Space | None:
+    """The saves' vectors in one space: ``images`` (the serving generation, one picture per save) or ``entities``
+    (media pages' words). One small read of the rows' ids and hashes per call; the vectors only when those moved."""
+    table = _serving(conn) if name == KIND else name
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (f"meta_{table}",)).fetchone() is None:
+        return None
+    picked: list[tuple[int, str, str, str]] = []
+    seen: set[str] = set()
+    for rowid, h, eid, kind, thumb in conn.execute(
+            f"SELECT rowid, hash, json_extract(metadata, '$.entity_id'), json_extract(metadata, '$.type'), "
+            f"json_extract(metadata, '$.thumb') FROM meta_{table} ORDER BY rowid"):
+        if not eid or eid in seen or (name != KIND and kind != "media"):
+            continue
+        seen.add(eid)
+        picked.append((int(rowid), str(eid), str(h or ""), str(thumb or "") if name == KIND else ""))
+    if not picked:
+        return None
+    sig = hashlib.sha256("\n".join([table, *(f"{r}:{e}:{h}:{t}" for r, e, h, t in picked)]).encode()).hexdigest()
+    key = (str(_db(memory_path)), name)
+    hit = _SPACES.get(key)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    wanted = {r for r, *_ in picked}
+    blobs = {int(r): b for r, b in conn.execute(f"SELECT rowid, embedding FROM vec_{table}") if int(r) in wanted}
+    picked = [p for p in picked if p[0] in blobs]
+    if not picked:
+        return None
+    ids = [e for _, e, _, _ in picked]
+    hashes = [h for _, _, h, _ in picked]
+    x = np.stack([np.frombuffer(blobs[r], dtype=np.float32) for r, *_ in picked]).astype(np.float32)
+    x /= np.maximum(np.linalg.norm(x, axis=1, keepdims=True), 1e-12)
+    space = _Space(ids, hashes, [t for *_, t in picked], x, x.mean(axis=0), {e: i for i, e in enumerate(ids)},
+                   _placeholders(memory_path, ids, hashes))
+    _SPACES[key] = (sig, space)
+    return space
+
+
+def save_vectors(memory_path) -> dict[str, tuple[list[str], "np.ndarray"]]:
+    """G260 S6 — the saves' unit vectors by space, for Sleep's sample: ``{"pictures": (ids, x), "words": (ids, x)}``, a
+    space only when the index holds one. A site's placeholder picture is left out of ``pictures``. Reads only the
+    derived index: nothing embedded, fetched or logged but an exception's class."""
+    memory_path = Path(memory_path)
+    out: dict[str, tuple[list[str], np.ndarray]] = {}
+    if not _db(memory_path).exists():
+        return out
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return out
+    try:
+        for label, name in (("pictures", KIND), ("words", "entities")):
+            space = _space(conn, memory_path, name)
+            if space is None:
+                continue
+            keep = [i for i, h in enumerate(space.hashes) if h not in space.placeholder]
+            if keep:
+                out[label] = ([space.ids[i] for i in keep], space.x[keep])
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: save vectors failed ({type(exc).__name__})")
+    finally:
+        conn.close()
+    return out
+
+
+#: ``{db path: (signature, (stamp, positions))}``: the look order is computed again only when the picture space moved.
+_LOOK_ORDERS: dict[str, tuple[str, tuple[str, dict[str, int]]]] = {}
+
+
+def look_order(memory_path) -> tuple[str, dict[str, int]]:
+    """G260 S4 — "by look": a 1-D order of the saves by their pictures, so like sits next to like in
+    any grid ordered that way (Sources › Saved, Graph › Grid). Each save with a picture in the index (a site's placeholder does not count) gets a
+    position: its angle on the plane of the pictures' two main directions (the top two principal components of the
+    unit vectors), the way a colour wheel orders hues. Returns ``(stamp, {entity_id: position})``; the stamp moves only
+    when the picture space does (for an ETag), and is ``""`` with no index. Reads only the derived index: nothing
+    embedded, fetched or logged but an exception's class."""
+    memory_path = Path(memory_path)
+    if not _db(memory_path).exists():
+        return "", {}
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return "", {}
+    try:
+        space = _space(conn, memory_path, KIND)
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: look order failed ({type(exc).__name__})")
+        return "", {}
+    finally:
+        conn.close()
+    if space is None:
+        return "", {}
+    sig = (_SPACES.get((str(_db(memory_path)), KIND)) or ("",))[0]
+    held = _LOOK_ORDERS.get(str(_db(memory_path)))
+    if held is not None and held[0] == sig:
+        return held[1]
+    keep = [i for i, h in enumerate(space.hashes) if h not in space.placeholder]
+    if len(keep) < 3:
+        out = (sig[:16], {space.ids[i]: n for n, i in enumerate(keep)})
+    else:
+        x = space.x[keep].astype(np.float64)
+        x -= x.mean(axis=0)
+        _, vecs = np.linalg.eigh(x.T @ x)
+        p = x @ vecs[:, -2:]
+        angle = np.arctan2(p[:, 0], p[:, 1])
+        ranked = sorted(range(len(keep)), key=lambda j: (float(angle[j]), space.ids[keep[j]]))
+        out = (sig[:16], {space.ids[keep[j]]: n for n, j in enumerate(ranked)})
+    _LOOK_ORDERS[str(_db(memory_path))] = (sig, out)
+    return out
+
+
+def neighbours(memory_path, entity_id: str, k: int = 8) -> dict:
+    """Saves that look like the save ``entity_id``, best first, from every source: ``{"basis", "items": [{"entity_id",
+    "score", "thumb"?}]}``.
+
+    By its **picture** when it has one in the index (a site's placeholder does not count), against the other saves'
+    pictures; else by its page's **words**, against the other saves' words (``basis`` says which; ``None`` when it has
+    neither). Scored like :func:`search`: a neighbour's lift is its cosine minus the save's mean cosine to every
+    other save in that space, shown only at ``NEIGHBOUR_LIFT_MIN``, so "nothing alike" is an answer. Never itself,
+    never another page of its own link, never the same picture twice. Reads only the derived index and the pages it
+    names: nothing embedded, nothing fetched, nothing logged but an exception's class."""
+    memory_path = Path(memory_path)
+    k = max(1, min(int(k or 8), NEIGHBOURS_MAX))
+    if not _db(memory_path).exists():
+        return {"basis": None, "items": []}
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return {"basis": None, "items": []}
+    try:
+        pictures = _space(conn, memory_path, KIND)
+        words = None
+        basis, space = None, None
+        i = pictures.row.get(entity_id) if pictures else None
+        if i is not None and pictures.hashes[i] not in pictures.placeholder:
+            basis, space = "picture", pictures
+        else:
+            words = _space(conn, memory_path, "entities")
+            i = words.row.get(entity_id) if words else None
+            if i is not None and words.hashes[i] not in words.placeholder:
+                basis, space = "words", words
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: neighbours failed ({type(exc).__name__})")
+        return {"basis": None, "items": []}
+    finally:
+        conn.close()
+    if space is None or len(space.ids) < 2:
+        return {"basis": basis, "items": []}
+    q = space.x[i]
+    cos = space.x @ q
+    n = len(space.ids)
+    mean_others = (n * float(q @ space.mean) - float(cos[i])) / (n - 1)
+    lift = cos - mean_others
+    own_url = url_of(save_page(memory_path, entity_id))
+    urls_seen = {own_url} if own_url else set()
+    hashes_seen = {space.hashes[i]}
+    items = []
+    for j in np.argsort(-lift, kind="stable"):
+        j = int(j)
+        if lift[j] < NEIGHBOUR_LIFT_MIN:
+            break
+        if j == i:
+            continue
+        h = space.hashes[j]
+        if h in hashes_seen or h in space.placeholder or cos[j] >= SAME_PICTURE_COSINE:
+            continue
+        eid = space.ids[j]
+        fm = save_page(memory_path, eid)
+        if fm is None:
+            continue
+        url = url_of(fm)
+        if url and url in urls_seen:
+            continue
+        urls_seen.add(url)
+        hashes_seen.add(h)
+        item = {"entity_id": eid, "score": round(float(lift[j]), 4)}
+        if space.thumbs[j]:
+            item["thumb"] = space.thumbs[j]
+        items.append(item)
+        if len(items) >= k:
+            break
+    return {"basis": basis, "items": items}
+
+
+# --------------------------------------------------------------------------- search the saves (G260 S8)
+
+
+#: A hit's leave-one-out lift over the saves' own mean cosine, by what the query is matched to. Measured on a copy of a
+#: real bank (5 Dec, counts only; 3,851 saves' pictures, 5,484 saves' words, EmbeddingGemma 2): for a topic that
+#: is saved the best picture lifts 0.13–0.25 and the twelfth 0.09–0.13; for a query nothing was saved about (a
+#: sentence, a number, gibberish) the best lifts 0.06–0.10, so 0.10 shows nothing for them. Words run higher (a page's
+#: title is closer to a query than its picture): 0.14 keeps the few real hits and not the title-shaped noise gibberish matches.
+QUERY_PICTURE_LIFT_MIN = 0.10
+WORDS_LIFT_MIN = 0.14
+
+
+def _query_vector(model: str | None, dim, query: str, embed_fn=None) -> np.ndarray | None:
+    """The unit vector of ``query`` in ``model``'s text space, or None when this Mac has no such text model. Never
+    fetches a model, never the network, never the query in a log (the class of an error only)."""
+    try:
+        from api.services.vector_index import _cached_query_vector, _named
+
+        if embed_fn is not None:
+            qvec = np.asarray(embed_fn([query], is_query=True), dtype=np.float32)[0]
+        elif _named(model):
+            from api.services.providers import resolve_embed_fn_for_model
+
+            fn, _m = resolve_embed_fn_for_model(model)
+            qvec = _cached_query_vector(model, dim, query,
+                                        lambda: np.asarray(fn([query], is_query=True), dtype=np.float32)[0])
+        else:
+            return None
+        qvec = np.asarray(qvec, dtype=np.float32).reshape(-1)
+    except Exception as exc:  # noqa: BLE001 — the class only (K9)
+        logger.debug(f"image_index: the query didn't embed ({type(exc).__name__})")
+        return None
+    if not np.all(np.isfinite(qvec)):
+        return None
+    return qvec / max(float(np.linalg.norm(qvec)), 1e-12)
+
+
+def _save_rows(space: _Space | None, saves: set[str] | None) -> np.ndarray:
+    """The rows of ``space`` that are saves with a real look (or real words): not a site's placeholder, and (when the
+    saves' ids are known) a media page."""
+    if space is None:
+        return np.zeros(0, dtype=int)
+    return np.array([i for i, (e, h) in enumerate(zip(space.ids, space.hashes))
+                     if h not in space.placeholder and (saves is None or e in saves)], dtype=int)
+
+
+def _lifted(space: _Space, rows: np.ndarray, q: np.ndarray, lift_min: float, *, lone_min: float | None) -> list[tuple[int, float]]:
+    """``[(row, lift)]`` best first for the rows whose cosine to ``q`` lifts over the mean of the others."""
+    if rows.size == 0 or q.size != space.x.shape[1]:
+        return []
+    x = space.x[rows]
+    cos = x @ q
+    mean = float(q @ x.mean(axis=0))
+    out = []
+    for j in np.argsort(-cos, kind="stable"):
+        score = clears(float(cos[j]), mean, int(rows.size), lift_min=lift_min, lone_min=lone_min)
+        if score is None:
+            break
+        out.append((int(rows[int(j)]), float(score)))
+    return out
+
+
+def _collect(memory_path: Path, hits: dict[str, dict], k: int) -> list[dict]:
+    """Best first, at most ``k``: each a live save, one per link and one per picture."""
+    items, urls_seen = [], set()
+    for eid, hit in sorted(hits.items(), key=lambda kv: (-kv[1]["score"], kv[0])):
+        fm = save_page(memory_path, eid)
+        if fm is None:
+            continue
+        url = url_of(fm)
+        if url and url in urls_seen:
+            continue
+        urls_seen.add(url)
+        item = {"entity_id": eid, "score": round(hit["score"], 4), "via": sorted(hit["via"])}
+        if hit.get("thumb"):
+            item["thumb"] = hit["thumb"]
+        items.append(item)
+        if len(items) >= k:
+            break
+    return items
+
+
+def search_saves(memory_path, query: str, k: int = 8, *, embed_fn=None) -> dict:
+    """The saves a text ``query`` finds by what they look like and by what they say, best first: ``{"items":
+    [{"entity_id", "score", "via": ["picture" | "words"], "thumb"?}]}``.
+
+    By **picture**: the query's text vector against every save's picture vector (EmbeddingGemma 2's shared text and
+    image space, the vectors look-alikes use), leave-one-out lift over the saves' own mean, shown at :data:`LIFT_MIN`.
+    By **words**: the query against every save's page words, at :data:`WORDS_LIFT_MIN`. A save found both ways keeps its
+    better score and says both. A site's placeholder is never a hit. Local and read-only: the text model is the one
+    already on this Mac (nothing is fetched or embedded into the index), the query is never kept or logged."""
+    memory_path = Path(memory_path)
+    k = max(1, min(int(k or 8), NEIGHBOURS_MAX))
+    query = (query or "").strip()
+    if not query or not _db(memory_path).exists():
+        return {"items": []}
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return {"items": []}
+    hits: dict[str, dict] = {}
+    try:
+        stamps = _stamps(conn)
+        pictures = _space(conn, memory_path, KIND)
+        words = _space(conn, memory_path, "entities")
+        saves = set(words.ids) if words is not None else None
+        pic_model = stamps.get(f"model:{_serving(conn, stamps)}")
+        qpic = _query_vector(pic_model, stamps.get(f"dim:{_serving(conn, stamps)}"), query, embed_fn) if pictures else None
+        if qpic is not None and pictures is not None:
+            lone = LONE_PICTURE_COSINE_MIN if calibrated(pic_model) else None
+            for row, score in _lifted(pictures, _save_rows(pictures, saves), qpic, QUERY_PICTURE_LIFT_MIN, lone_min=lone):
+                hits.setdefault(pictures.ids[row], {"score": score, "via": set(), "thumb": pictures.thumbs[row]})["via"].add("picture")
+        if words is not None:
+            w_model = stamps.get("model:entities")
+            qw = qpic if (qpic is not None and w_model == pic_model) else _query_vector(
+                w_model, stamps.get("dim:entities"), query, embed_fn)
+            if qw is not None:
+                for row, score in _lifted(words, _save_rows(words, saves), qw, WORDS_LIFT_MIN, lone_min=None):
+                    hit = hits.setdefault(words.ids[row], {"score": score, "via": set(), "thumb": ""})
+                    hit["score"] = max(hit["score"], score)
+                    hit["via"].add("words")
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: saves search failed ({type(exc).__name__})")
+        return {"items": []}
+    finally:
+        conn.close()
+    return {"items": _collect(memory_path, hits, k)}
+
+
+def search_saves_by_picture(memory_path, data: bytes, k: int = 8, *, embedder="default") -> dict:
+    """The saves that look like a picture the person handed over (dropped, pasted, or sent by an agent), best first:
+    ``{"basis": "picture" | None, "items": [...], "unavailable"?: "picture_model" | "unreadable"}``. The picture is embedded in the
+    picture child with the encoder already on this Mac and scored like a look-alike (lift at
+    :data:`NEIGHBOUR_LIFT_MIN`); a site's placeholder is never a hit. The bytes and their vector live for this call only:
+    nothing is written, fetched or logged but an exception's class. No encoder installed answers
+    ``unavailable: "picture_model"``: the model is fetched only on the person's own click, never here."""
+    memory_path = Path(memory_path)
+    k = max(1, min(int(k or 8), NEIGHBOURS_MAX))
+    if embedder == "default":
+        embedder = default_embedder()
+    if embedder is None:
+        return {"basis": None, "items": [], "unavailable": "picture_model"}
+    if not _db(memory_path).exists():
+        return {"basis": None, "items": []}
+    try:
+        fn, _model = embedder
+        row = np.asarray(fn([bytes(data)]), dtype=np.float32).reshape(-1)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: the picture didn't embed ({type(exc).__name__})")
+        return {"basis": None, "items": [], "unavailable": "unreadable"}
+    if row.size < 2 or not np.all(np.isfinite(row)):
+        return {"basis": None, "items": [], "unavailable": "unreadable"}
+    q = row / max(float(np.linalg.norm(row)), 1e-12)
+    try:
+        conn = _connect(memory_path)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"image_index: no index ({type(exc).__name__})")
+        return {"basis": None, "items": []}
+    hits: dict[str, dict] = {}
+    try:
+        pictures = _space(conn, memory_path, KIND)
+        words = _space(conn, memory_path, "entities")
+        saves = set(words.ids) if words is not None else None
+        if pictures is None:
+            return {"basis": None, "items": []}
+        seen: set[str] = set()
+        for r, score in _lifted(pictures, _save_rows(pictures, saves), q, NEIGHBOUR_LIFT_MIN, lone_min=None):
+            if pictures.hashes[r] in seen:
+                continue
+            seen.add(pictures.hashes[r])
+            hits[pictures.ids[r]] = {"score": score, "via": {"picture"}, "thumb": pictures.thumbs[r]}
+    except sqlite3.DatabaseError as exc:
+        logger.debug(f"image_index: picture search failed ({type(exc).__name__})")
+        return {"basis": None, "items": []}
+    finally:
+        conn.close()
+    return {"basis": "picture", "items": _collect(memory_path, hits, k)}
+
+
 def calibrated(model: str | None) -> bool:
     """Whether the lone-item cosine floors were measured on ``model``: EmbeddingGemma 2 at its full 768 width only — a
     cut-down width (``:256``) puts cosines on another scale (review of #529)."""
@@ -782,6 +1312,13 @@ def _run(memory_path: Path, runner: _Runner) -> None:
             from api.services.vector_index import IndexSyncStopped
 
             runner.last = refresh(memory_path, should_stop=_sleep_running)
+            if runner.last.get("busy"):
+                # Another process holds this bank's refresh: look again once it has had time to finish.
+                with _RUNNERS_GUARD:
+                    runner.timer = threading.Timer(SETTLE_S, start_refresh, args=(memory_path,))
+                    runner.timer.daemon = True
+                    runner.timer.start()
+                return
             if runner.last.get("embedded") or runner.last.get("removed"):
                 logger.info(f"image_index: {runner.last['embedded']} picture(s) embedded, "
                             f"{runner.last['removed']} removed, {runner.last['total']} in all "

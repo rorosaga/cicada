@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The New connector sheet (G135, R-R7): pick the app by its mark, name it,
 /// choose what it may do in plain verbs, choose when it expires. Then, in the
@@ -44,7 +45,8 @@ struct NewConnectorSheet: View {
                     section("Which app?") {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: CicadaTheme.scaled(104)), spacing: CicadaTheme.spacingSM)],
                                   spacing: CicadaTheme.spacingSM) {
-                            ForEach(RemoteApp.allCases) { candidate in tile(candidate) }
+                            // Gemini signs in with a code (Settings → Connected apps), never with a link.
+                            ForEach(RemoteApp.allCases.filter { $0 != .gemini }) { candidate in tile(candidate) }
                         }
                         Text(Copy.remoteGeminiApp)
                             .font(CicadaTheme.captionFont)
@@ -134,6 +136,7 @@ struct NewConnectorSheet: View {
         busy = true
         problem = nil
         defer { busy = false }
+        guard await AppLock.shared.confirm(Copy.AppLock.linkReason) else { return }
         do {
             created = try await APIClient.shared.createRemoteConnector(
                 app: app.rawValue,

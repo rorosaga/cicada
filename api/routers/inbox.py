@@ -6,11 +6,21 @@ from loguru import logger
 
 from api.config import Settings, get_settings
 from api.models.schemas import (CatchupRecordRequest, CatchupTurnRequest, CheckCensus, InboxItem,
-                                InboxResolveRequest, SettledCheck)
-from api.services import (inbox_service, inbox_wording, question_order, same_name, same_name_pick, source_check,
-                          sync_service, sync_ticker)
+                                InboxResolveRequest, SettledCheck, UnreadableQuestions)
+from api.services import (chat_follow, evidence_window, group_sort, group_suggest, inbox_service, inbox_shape, inbox_wording, question_order,
+                          question_origin, same_name,
+                          same_name_pick, source_check, sync_service, sync_ticker, which_one_file)
 
 router = APIRouter()
+
+
+def phone_device_id(request: Request) -> str | None:
+    """The id of the paired phone whose capture-only token signed this request, else None (the Mac's own token, an
+    agent's, a full device: not a phone). Taken from the token (`auth.request_device`), never from the body."""
+    from api.services import auth
+
+    device = auth.request_device(request)
+    return device.id if device is not None and device.kind == "capture" else None
 
 
 def _served_day() -> str:
@@ -39,22 +49,41 @@ async def list_inbox(
     # Speed 2026-10-29: the ETag and the read share one listing per directory (`shared_scans`; the worker thread
     # copies this context), so the bank is stat-walked once per request, not once for the ETag and again for the read.
     with sync_ticker.request_scans(settings.memory_path):
+        # The three stamps outside the bank read files: in a worker thread, as the app polls this (event_loop).
+        order_stamp, suggest_stamp, sort_stamp = await asyncio.to_thread(
+            lambda: (question_order.stamp(settings.memory_path), group_suggest.stamp(settings.memory_path),
+                     group_sort.stamp(settings.memory_path)))
         # `inbox_wording.SHAPE`: the options' dates and words, and the questions' voice, are worded at read.
         # G227: `same_name.SHAPE` — items gained `entityDisplayName`, `mergeTargetDisplayName` and `sameTitle`,
         # derived from the entity files this ETag already covers; the bump makes every client take one 200.
         # `same_name_pick.SHAPE`: a same-title question is served with one option per page plus "none" (2026-10-29).
-        etag = sync_service.etag_for(settings.memory_path, "inbox", "entities", "episodes",
-                                     extra=f"{kind or ''}|{_served_day()}|{same_name.SHAPE}|{same_name_pick.SHAPE}|{inbox_wording.SHAPE}"
-                                           # Ruling 70: the order's one non-bank input, the day-cut read counts (today's
-                                           # reads count from tomorrow, so it moves at most with the day), and the wire shape.
-                                           f"|{question_order.SHAPE}|{question_order.stamp(settings.memory_path)}")
+        etag = await sync_service.etag_for_async(settings.memory_path, "inbox", "entities", "episodes",
+                                                 extra=f"{kind or ''}|{_served_day()}|{same_name.SHAPE}|{same_name_pick.SHAPE}|{inbox_wording.SHAPE}"
+                                                       # Ruling 70: the order's one non-bank input, the day-cut read counts (today's
+                                                       # reads count from tomorrow, so it moves at most with the day), and the wire shape.
+                                                       f"|{question_order.SHAPE}|{order_stamp}"
+                                                       # 2026-11-24: the cause carries a conversation's turns and a quote's cuts.
+                                                       f"|{evidence_window.SHAPE}"
+                                                       # 2026-11-24: who asked each question (`question_origin`), derived from the
+                                                       # question's own file, which `inbox` already covers — the wire shape alone.
+                                                       f"|{question_origin.SHAPE}"
+                                                       # 2026-12-11: a question whose `required_input` was saved as an unknown word is served.
+                                                       f"|{inbox_shape.SHAPE}"
+                                                       # Ruling 83: `scopeEpisodes`, read from the question's own file.
+                                                       f"|{which_one_file.SHAPE}"
+                                                       # G251: a chat question's short words, its service and its details.
+                                                       f"|{chat_follow.SHAPE}"
+                                                       # G260 S6: the card for Sleep's suggested groups, outside the bank.
+                                                       f"|{suggest_stamp}"
+                                                       # G260 S7: Sleep's one question about a new group, outside the bank.
+                                                       f"|{sort_stamp}")
         if (early := sync_service.conditional(request, response, etag)) is not None:
             return early
         # Off the event loop (inbox lag, 2026-10-17): the read parses every inbox file and the pages they name, and a
         # synchronous call here held every other request — the SSE stream, the other panes — behind it.
         items = await asyncio.to_thread(inbox_service.load_inbox, settings.memory_path)
     # G205: requests sit above the questions.
-    items = await asyncio.to_thread(inbox_service.agent_request_items, settings.memory_path) + items
+    items = await asyncio.to_thread(inbox_service.top_items, settings.memory_path) + items
     # Ruling 70: each item's place in the served list, so a client never re-derives the order from `priority`. A copy
     # per item: `load_inbox` hands out its cached objects, which no caller edits.
     items = [i.model_copy(update={"order_index": n}) for n, i in enumerate(items)]
@@ -77,6 +106,14 @@ async def check_census(settings: Settings = Depends(get_settings)):
     return CheckCensus(**await asyncio.to_thread(source_check.census, settings.memory_path))
 
 
+@router.get("/inbox/unreadable", response_model=UnreadableQuestions)
+async def list_unreadable(settings: Settings = Depends(get_settings)):
+    """How many open questions the inbox holds and cannot show, with each one's id and why (a field's name, or
+    ``format``), never a word of it. On demand, like ``/inbox/settled``: the Inbox says the number under its questions."""
+    rows = await asyncio.to_thread(inbox_service.unreadable, settings.memory_path)
+    return UnreadableQuestions(count=len(rows), items=rows)
+
+
 @router.get("/inbox/settled", response_model=list[SettledCheck])
 async def list_settled(settings: Settings = Depends(get_settings)):
     """"Settled by a check" (owner ruling 2026-10-16): the questions a web lookup or the person's own agent settled,
@@ -96,9 +133,12 @@ async def undo_settled(item_id: str, settings: Settings = Depends(get_settings))
     from api.services.sleep_refusal import SleepWriting
 
     memory_path = settings.memory_path
+    from api.services import described_landing, web_context
+
+    if described_landing.is_record_id(item_id):
+        return await _undo_landing(item_id, settings)
     if _settled_group(memory_path, item_id) == "sleep":
         return await _undo_sleep_settle(item_id, settings)
-    from api.services import web_context
 
     if web_context.is_record_id(item_id):
         return await _undo_context(item_id, settings)
@@ -121,6 +161,40 @@ async def undo_settled(item_id: str, settings: Settings = Depends(get_settings))
     web_settle.record_event(memory_path, action="undo", item_id=item_id, entity_id=None, by_kind="person")
     await state_dictionary.refresh_admitted(memory_path, settings)   # admitted; skipped while Sleep holds the pages
     return {"status": "reopened", "id": target}
+
+
+async def _undo_landing(item_id: str, settings: Settings) -> dict:
+    """G148 — a landing of facts said about a part of a page taken back (`described_landing.undo`): its claims leave the page
+    and go back to their held lines, the page is remembered as one the mention is not. Committed as the person's."""
+    from api.services import (described_landing, git_service, inbox_tend, page_lock, settle_guard, state_dictionary, web_settle,
+                              which_one_file, write_admission)
+    from api.services.sleep_refusal import SleepWriting
+
+    memory_path = settings.memory_path
+    before = await git_service.snapshot_dirty(memory_path)
+    out: dict = {}
+
+    def work() -> None:
+        with page_lock.page_lock(memory_path):
+            if which_one_file.is_record(memory_path, item_id):
+                # A mention filed conversation by conversation (ruling 83) is taken back by its own writer, as one guarded write.
+                out["rec"] = which_one_file.undo_committed(memory_path, item_id, before=before)
+                return
+            paths, lines, rec = described_landing.undo(memory_path, item_id)
+            web_settle.commit_sync(memory_path, web_settle.commit_message("Landing undone", lines, authors=["user"]),
+                                   paths, before=before)
+            out["rec"] = rec
+
+    try:
+        await write_admission.run_admitted(memory_path, lambda: asyncio.to_thread(work),
+                                           refuse=lambda: SleepWriting(inbox_service.SLEEP_BUSY))
+    except described_landing.NotLandable as exc:
+        raise HTTPException(409 if "changed" in str(exc) else 404, str(exc)) from exc
+    except settle_guard.TreeUnreadable as exc:
+        raise HTTPException(409, "The bank's changes could not be read; nothing was changed.") from exc
+    inbox_tend.record_undo(memory_path, item_id, out.get("rec") or {})
+    await state_dictionary.refresh_admitted(memory_path, settings)
+    return {"status": "kept_apart", "id": item_id}
 
 
 async def _undo_context(item_id: str, settings: Settings) -> dict:
@@ -167,7 +241,7 @@ async def _undo_sleep_settle(item_id: str, settings: Settings) -> dict:
     """Ruling 29 — "Settled by Sleep" undo: Sleep's commit for this question is taken back (three-way, onto each page
     as it is now; refused whole, nothing written, when something since overlaps it) and the question returns, marked
     so Sleep never settles it again. Committed as the person's (``Sleep's settle undone <date>``)."""
-    from api.services import git_service, inbox_tend, page_lock, state_dictionary, web_settle, write_admission
+    from api.services import git_service, inbox_tend, state_dictionary, write_admission
     from api.services.sleep_refusal import SleepWriting
 
     memory_path = settings.memory_path
@@ -175,12 +249,10 @@ async def _undo_sleep_settle(item_id: str, settings: Settings) -> dict:
     out: dict = {}
 
     def work() -> str:
-        with page_lock.page_lock(memory_path):
-            target, paths, lines, rec = inbox_tend.undo(memory_path, item_id)
-            web_settle.commit_sync(memory_path, web_settle.commit_message("Sleep's settle undone", lines,
-                                                                          authors=["user"]), paths, before=before)
-            out["rec"] = rec
-            return target
+        # The undo and its commit are one write: every file is put back exactly if the commit does not land.
+        target, rec = inbox_tend.undo_committed(memory_path, item_id, before=before)
+        out["rec"] = rec
+        return target
 
     try:
         target = await write_admission.run_admitted(
@@ -190,6 +262,8 @@ async def _undo_sleep_settle(item_id: str, settings: Settings) -> dict:
         raise HTTPException(409 if "changed" in str(exc) or "moved" in str(exc) else 404, str(exc)) from exc
     inbox_tend.record_undo(memory_path, item_id, out.get("rec") or {})
     await state_dictionary.refresh_admitted(memory_path, settings)   # admitted; skipped while Sleep holds the pages
+    if str((out.get("rec") or {}).get("rule") or "") in inbox_tend.JOINS:
+        return {"status": "kept_apart", "id": target}   # ruling 74b: the person said they are two; no question comes back
     return {"status": "reopened", "id": target}
 
 
@@ -287,6 +361,17 @@ async def web_check_status():
     return web_lookup.sweep_status()
 
 
+@router.get("/inbox/catchup/queue")
+async def catchup_queue(settings: Settings = Depends(get_settings)):
+    """Phone parity slice 4 (G261, owner 2026-12-06): the questions Cicada asks in a sentence, in the served order, each
+    with its plain words, its reason and its one-tap answers (`catchup_queue`, the Mac's `HomeQuestions` and
+    `CatchupAnswers`). ``{total, pages, items}``; nothing of a question's evidence (cause, quote, rows) is in it."""
+    from api.services import catchup_queue as queue
+
+    items = await asyncio.to_thread(inbox_service.load_inbox, settings.memory_path)
+    return queue.build(items)
+
+
 @router.post("/inbox/catchup/turn")
 async def catchup_turn(request: CatchupTurnRequest, settings: Settings = Depends(get_settings)):
     """Ruling 48 (8): one turn of the in-app catch-up chat — the person's own words about one open question, answered
@@ -304,7 +389,8 @@ async def catchup_turn(request: CatchupTurnRequest, settings: Settings = Depends
                 "move": "stay", "nextId": None}
 
     def llm_fn(system: str, prompt: str) -> str:
-        import litellm
+        from api.services.price_supplement import load_litellm
+        litellm = load_litellm()
 
         from api.services.providers import resolve_llm_fn
 
@@ -328,13 +414,14 @@ async def catchup_turn(request: CatchupTurnRequest, settings: Settings = Depends
 
 
 @router.post("/inbox/catchup/record")
-async def catchup_record(request: CatchupRecordRequest, settings: Settings = Depends(get_settings)):
+async def catchup_record(request: CatchupRecordRequest, http: Request, settings: Settings = Depends(get_settings)):
     """Ruling 48 (8): the catch-up chat kept as ONE episode per session (source-keyed, updated in place), so Sleep
     reads what the person said in passing as it reads any conversation. Never into a demo bank."""
     from api.services import catchup_chat
 
     try:
-        return await asyncio.to_thread(catchup_chat.record, settings.memory_path, request.session_id, request.turns)
+        return await asyncio.to_thread(catchup_chat.record, settings.memory_path, request.session_id, request.turns,
+                                       phone_device_id(http))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
 
@@ -343,9 +430,15 @@ async def catchup_record(request: CatchupRecordRequest, settings: Settings = Dep
 async def resolve_inbox(
     item_id: str,
     request: InboxResolveRequest,
+    http: Request,
     settings: Settings = Depends(get_settings),
 ):
     from api.services import agent_requests
+
+    # Phone parity slice 4: an answer from a paired phone is the person's own (he tapped or typed it) and says so: the
+    # server stamps it from the token that signed the request, never from what the body claims.
+    device_id = phone_device_id(http)
+    request = request.model_copy(update={"via": "phone" if device_id else request.via, "device_id": device_id})
 
     if agent_requests.is_request_id(item_id):
         # G205: an agent request is the person's tap alone, never a bank write, so no Sleep gate. An agent may not
@@ -360,7 +453,50 @@ async def resolve_inbox(
         if done is None:
             raise HTTPException(404, f"Inbox item {item_id} not found")
         return done
+    if group_suggest.is_item_id(item_id):
+        # G260 S6: the card for Sleep's suggested groups is the person's tap alone: "dismiss" closes it; "look" only opens
+        # the sheet (the app does that) and leaves it. Making the groups is the sheet's own route.
+        if (request.via or "").strip().lower() == "agent" or request.relayed_by or request.quote:
+            raise HTTPException(403, "Suggested groups are the person's to answer, in the app.")
+        action = (request.option_key or request.action or "").strip().lower()
+        if action == "dismiss":
+            done = await asyncio.to_thread(group_suggest.dismiss, settings.memory_path, item_id.removeprefix(group_suggest.PREFIX))
+            if not done:
+                raise HTTPException(404, f"Inbox item {item_id} not found")
+        elif action != "look":
+            raise HTTPException(400, "Suggested groups take optionKey 'look' or 'dismiss'.")
+        return {"status": "resolved" if action == "dismiss" else "open", "id": item_id, "action": action}
+    if group_sort.is_item_id(item_id):
+        # G260 S7: Sleep's one question about a new group is the person's tap alone. "make" (his own name in `answer`, if he
+        # typed one) makes the group his and puts the saves Sleep found in it, in one action with one Undo, inside the
+        # bank's write admission; "dismiss" closes it and remembers the name.
+        if (request.via or "").strip().lower() == "agent" or request.relayed_by or request.quote:
+            raise HTTPException(403, "A new group is the person's to make, in the app.")
+        action = (request.option_key or request.action or "").strip().lower()
+        if action not in ("make", "dismiss") and (request.answer or "").strip() and not request.option_key:
+            action = "make"     # a name he typed in the free-text box is a yes with his own words
+        if action not in ("make", "dismiss"):
+            raise HTTPException(400, "A group question takes optionKey 'make' or 'dismiss'.")
+        done = await _answer_group_question(settings, item_id.removeprefix(group_sort.PREFIX), action, request.answer)
+        if done is None:
+            raise HTTPException(404, f"Inbox item {item_id} not found")
+        return {"status": "resolved", "id": item_id, "action": action}
     return await inbox_service.resolve(item_id, request, settings)
+
+
+async def _answer_group_question(settings: Settings, question_id: str, action: str, name: str | None):
+    from api.services import saved_groups, write_admission
+    from api.services.sleep_refusal import SleepWriting
+
+    def run():
+        with write_admission.admitted(settings.memory_path, refuse=lambda: SleepWriting(
+                "Sleep is writing memory right now. Try again in a moment.")):
+            return group_sort.answer(settings.memory_path, question_id, action, name)
+
+    try:
+        return await asyncio.to_thread(run)
+    except saved_groups.GroupError as exc:
+        raise HTTPException(exc.status, {"message": str(exc)}) from None
 
 
 @router.post("/sensitive/remove")
@@ -392,6 +528,32 @@ async def remove_sensitive(payload: dict = Body(...), settings: Settings = Depen
     # A primer can hold a title from before; the cursor commits alone.
     await state_dictionary.refresh_admitted(settings.memory_path, settings)
     return answer
+
+
+@router.post("/agent-label-pages/archive")
+async def archive_agent_label_pages(payload: dict = Body(...), settings: Settings = Depends(get_settings)):
+    """G264's one-time sweep (`scripts/agent_label_pages.py --apply`): archive the pages Sleep made from an agent's own
+    label, exactly as the dry run's ``plan`` stamp listed them, less ``keep`` (page ids). Cicada's own repair of its
+    own wrong pages, run here so the commit goes through the bank's one git writer: one admitted transaction, 409 while
+    Sleep holds the pages or when the plan moved since. The answer is counts only."""
+    from api.services import agent_label_sweep, write_admission
+
+    stamp = payload.get("plan")
+    if not isinstance(stamp, str) or not stamp:
+        raise HTTPException(400, "plan is the stamp the dry run printed.")
+    keep = payload.get("keep") or []
+    if not (isinstance(keep, list) and all(isinstance(k, str) for k in keep)):
+        raise HTTPException(400, "keep is a list of page ids.")
+
+    async def admitted():
+        return await asyncio.to_thread(agent_label_sweep.archive_planned, settings.memory_path, stamp, keep)
+
+    try:
+        return await write_admission.run_admitted(
+            settings.memory_path, admitted,
+            refuse=lambda: HTTPException(409, "Cicada is consolidating memory right now. Try again in a few minutes."))
+    except agent_label_sweep.PlanMoved as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @router.post("/agent-requests", status_code=201)

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // G218 — the Traces page. Owner 2026-10-26: "its own page, so we can actually see the trace of the screenshots". Owner
 // 2026-10-28 (the traces redesign, mock 11): consolidation is its own feature, and traces are managed by day.

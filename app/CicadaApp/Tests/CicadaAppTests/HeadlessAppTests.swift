@@ -1,6 +1,7 @@
 import Darwin
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G181 phase 3 — the Mac app as a server's client: the mode switch and its address rule, the base URL and the token
 /// every request carries, the readers' outbox and its flush, the Devices page's model, and the one quiet word for where

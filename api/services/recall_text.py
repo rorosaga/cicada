@@ -16,25 +16,26 @@ from __future__ import annotations
 
 #: Every note opens with this; ``is_injection`` and the contract key on it.
 INJECTION_PREFIX = "From Cicada (the person's memory; added"
-RECALL_HEADER = INJECTION_PREFIX + " by Cicada's hook, not typed by them) — what it holds about names in this message:"
-PRIMER_HEADER = (INJECTION_PREFIX + " at session start by Cicada's hook) — the primer its MCP server also sends "
+RECALL_HEADER = INJECTION_PREFIX + " by Cicada's hook, not typed by them): what it holds about names in this message:"
+PRIMER_HEADER = (INJECTION_PREFIX + " at session start by Cicada's hook): the primer its MCP server also sends "
                  "when it connects.")
 RECALL_FOOTER = "More on any page: `cicada_recall_detail(entity_id)`."
 #: The topic note (2026-10-29): the message named no page, so these lines were found by its words. It always ends
 #: with the pointer to the search tool — a note found by words is a sample, never the whole of what Cicada holds.
-TOPIC_HEADER = (INJECTION_PREFIX + " by Cicada's hook, not typed by them) — no page is named in this message; "
+TOPIC_HEADER = (INJECTION_PREFIX + " by Cicada's hook, not typed by them): no page is named in this message; "
                 "these beliefs share its words:")
 TOPIC_FOOTER = ("More on this topic: `cicada_recall(query)`; a page whole: `cicada_recall_detail(entity_id)`.")
 
 
-#: Ruling 62: saved links the message's words find. Nobody has read them; a line is the page's words, not the person's.
-SAVED_HEADER = (INJECTION_PREFIX + " by Cicada's hook, not typed by them) — links the person saved that share this "
-                "message's words; no reason given and nobody has read them:")
-SAVED_FOOTER = "Each is the page's words, not the person's. Following a link is how to look further."
+#: Ruling 62, 80: saved links the message's words find. A line is the page's words, never the person's; one marked "not
+#: read yet" has not been read by Sleep. The footer, with the night's number, is ``saved_words.note_footer`` (this module
+#: imports no service).
+SAVED_HEADER = (INJECTION_PREFIX + " by Cicada's hook, not typed by them): links the person saved that share this "
+                "message's words; a link marked not read yet has not been read by Sleep:")
 
 
 #: G207 (2026-11-06): lines from conversations Sleep has not read. Words as said, nothing confirmed yet.
-UNREAD_HEADER = (INJECTION_PREFIX + " by Cicada's hook, not typed by them) — what the person said in conversations Sleep "
+UNREAD_HEADER = (INJECTION_PREFIX + " by Cicada's hook, not typed by them): what the person said in conversations Sleep "
                  "has not read yet, sharing this message's words, unconfirmed:")
 UNREAD_FOOTER = "Read one whole: `cicada_sources(entity_id=\"<episode id>\")`; more: `cicada_recall(query)`."
 
@@ -54,7 +55,7 @@ def question_line(name: str, item_id: str, entity_id: str, question: str) -> str
     which case it is recorded with the person's words and not asked; otherwise it
     may come up in the agent's own words if it fits. Never a banner to append."""
     what = f": {question}" if question else " (a follow-up)"
-    return (f"Cicada has an open question on what this message is about — {name} (`{item_id}`){what} "
+    return (f"Cicada has an open question on what this message is about: {name} (`{item_id}`){what} "
             "If the message already answers it, it is recorded with "
             "`cicada_resolve_inbox(id, option_key or answer, quote)` and not asked; otherwise it can come up in "
             "the agent's own words once the request is done, only if it fits. "
@@ -64,20 +65,41 @@ def question_line(name: str, item_id: str, entity_id: str, question: str) -> str
 #: G166: the header of a note that only says links are waiting for an agent to
 #: read. Same prefix as every other note, so capture counts it when it arrives
 #: inside the person's own text (``note_like_turns``, G110 T2b).
-READING_HEADER = INJECTION_PREFIX + " by Cicada's hook, not typed by them) — a reading request:"
+RULE_HEADER = (INJECTION_PREFIX + " by Cicada's hook, not typed by them): how they want assistants to work, noted in "
+               "another session since this one began:")
+READING_HEADER = INJECTION_PREFIX + " by Cicada's hook, not typed by them): a reading request:"
 
 
-def reading_line(waiting: int, *, record: bool = False) -> str:
+def _list_phrase(lists) -> str:
+    """``your X Bookmarks``, ``your X Bookmarks and your Instagram Saved``: a site and a list's name, never an item."""
+    names = [f"your {name}" for name in lists]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def reading_line(waiting: int, *, record: bool = False, lists=()) -> str:
     """One sentence, per request and never stored: how many links are waiting in
     Cicada's reading queue for an agent to read — ones the person asked about, and
     pages from sites they allowed. A statement, not a command (see the module's
     note on hook wording). ``record`` names ``cicada_record_read`` for a remote connection
-    that holds it; elsewhere the queue's reply names it (R12, ``tool_offer``)."""
-    noun = "link" if waiting == 1 else "links"
+    that holds it; elsewhere the queue's reply names it (R12, ``tool_offer``).
+
+    ``lists`` (G245, track C1): the person's lists that are due to be read, by site and name ("X Bookmarks") — said
+    only to a harness known to have read one in a browser, in the person's own terms, ahead of any links."""
     tail = (" and `cicada_record_read(url, outcome, summary)` records what was read" if record else "")
-    return (f"{waiting} {noun} {'is' if waiting == 1 else 'are'} waiting in Cicada's reading queue for an agent "
-            "to read (ones the person asked about, and pages from sites they allowed). Once their own request is "
-            f"done (or if it is about those links), `cicada_reading_queue(limit)` lists what is waiting{tail}.")
+    if not lists:
+        noun = "link" if waiting == 1 else "links"
+        return (f"{waiting} {noun} {'is' if waiting == 1 else 'are'} waiting in Cicada's reading queue for an agent "
+                "to read (ones the person asked about, and pages from sites they allowed). Once their own request is "
+                f"done (or if it is about those links), `cicada_reading_queue(limit)` lists what is waiting{tail}.")
+    # No verb agrees with a list's name ("X Bookmarks" is plural, "YouTube Watch later" is not), so none is used.
+    due = f"Due for a read in the person's own signed-in browser: {_list_phrase(lists)}"
+    if waiting <= 0:
+        return (f"{due} (they turned that on in Cicada). Once their own request is done, "
+                f"`cicada_reading_queue(limit)` lists what to open{tail}.")
+    noun = "link" if waiting == 1 else "links"
+    return (f"{due}. Also {waiting} {noun} {'is' if waiting == 1 else 'are'} waiting in Cicada's reading queue for an "
+            "agent to read (ones the person asked about, and pages from sites they allowed). Once their own request "
+            f"is done, `cicada_reading_queue(limit)` lists what is waiting{tail}.")
 
 
 def refresh_line(due: int) -> str:

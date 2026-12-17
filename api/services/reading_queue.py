@@ -42,6 +42,7 @@ from loguru import logger
 
 from api.services import (bank_index, media_ingestor, reading_asks, reading_hosts, reading_settings, reading_walls,
                           youtube_lists)
+from api.services import private_store
 
 #: Origins that are saved content, not the person's words: a bookmark, a saved
 #: post, a history entry, a feed, the app's own save route. Everything else
@@ -63,7 +64,7 @@ def _saved_by_agent(memory_path: Path, p: reading_walls.WallPage) -> bool:
 
     for ep in p.episodes:
         try:
-            fm = markdown_parser.parse(Path(memory_path) / "episodes" / f"{ep}.md").frontmatter or {}
+            fm = markdown_parser.parse(private_store.path(Path(memory_path), ep)).frontmatter or {}
         except (OSError, ValueError):
             continue
         if str(fm.get("session_id") or "").strip():
@@ -77,7 +78,7 @@ class Entry:
     url_hash: str
     host: str
     site: str
-    origin: str          # "ask" | "site" | "check"
+    origin: str          # "ask" | "site" | "check" | "mention" (ruling 78 (e): the person talked about it, nobody asked)
     since: str           # ISO day: when asked, or when saved (a check: when the question was raised)
     title: str
     wall: str | None
@@ -98,9 +99,20 @@ CHECK_RECHECK_DAYS = 7
 
 def _live_rows(memory_path: Path, now: datetime | None) -> list[dict]:
     try:
-        return reading_asks.all_rows(memory_path, now=now)
+        return honoured_rows(reading_asks.all_rows(memory_path, now=now))
     except ValueError:
         return []
+
+
+def honoured_rows(rows: list[dict]) -> list[dict]:
+    """The ask rows that count right now: a mention ask (ruling 78 (e)) only while agent reading and its list are on."""
+    return reading_asks.honoured(rows)
+
+
+def reading_asks_honoured(row: dict) -> bool:
+    from api.services import mention_asks
+
+    return mention_asks.honoured(row)
 
 
 def paused_sites(rows: list[dict]) -> set[str]:
@@ -112,15 +124,17 @@ def ask_entries(memory_path: Path, rows: list[dict], idx: dict) -> list[Entry]:
     for row in rows:
         if row.get("state") != "waiting":
             continue
-        entry = idx.get(row["url_hash"]) or {}
+        entry = media_ingestor.index_entry(idx, row["url_hash"]) or {}
         url = str(entry.get("url") or "").strip()
         if not url:
             continue
         verdict = reading_hosts.agent_may_read(url, enabled=True)
         if not verdict.ok:
             continue
+        mention = row.get("origin") == reading_asks.ORIGIN_MENTION
         out.append(Entry(url=url, url_hash=row["url_hash"], host=reading_hosts.display_host(verdict.host),
-                         site=verdict.site, origin="ask", since=str(row.get("asked_at") or "")[:10],
+                         site=verdict.site, origin="mention" if mention else "ask",
+                         since=str(row.get("asked_at") or "")[:10],
                          title=str(entry.get("title") or ""), wall=None, walled=verdict.walled))
     return out
 
@@ -317,7 +331,7 @@ def entries(memory_path: Path, *, include_words_origin: bool = True, now: dateti
 def _saved_episodes(memory_path: Path, entry: Entry, idx: dict) -> list[str]:
     """The episodes a saved link's reason can sit on: its index row's episode and its page's source episodes (a link
     saved again keeps a reason per save, G191 v3)."""
-    row = idx.get(entry.url_hash) or {}
+    row = media_ingestor.index_entry(idx, entry.url_hash) or {}
     out = [str(row.get("episode_id") or "")]
     media_id = str(row.get("media_entity_id") or "")
     if media_id:
@@ -367,6 +381,8 @@ def authorizes(memory_path: Path, url: str, *, now: datetime | None = None) -> t
         row = reading_asks.get(memory_path, h, now=now)
     except ValueError:
         row = None
+    if row is not None and row.get("origin") == reading_asks.ORIGIN_MENTION and not reading_asks_honoured(row):
+        row = None   # ruling 78 (e): a mention ask authorizes only while agent reading and its list are on
     if row is not None and row.get("origin") != reading_asks.ORIGIN_SITE:
         return "ask", row
     # A row this tool wrote itself (``origin: site``, for a needs_login or a failed read of a site
@@ -383,6 +399,76 @@ def authorizes(memory_path: Path, url: str, *, now: datetime | None = None) -> t
 
 _warm_lock = threading.Lock()
 _warming: set[str] = set()
+#: The derived part of :func:`counts` as the background run last counted it (brief start_latency, 2026-12-15). It walks
+#: every saved page of an allowed site and judges it: ~600 ms on a 15,000-page bank with every page already parsed, on
+#: every count. Inside the recall hook that took the rest of each note's budget, so every session start ran to its
+#: 800 ms and most prompts past their 300 ms. A bounded caller reads this count and never walks; once it is
+#: :data:`DERIVED_KEEP_S` old, or the ask rows changed, the background run counts it again. Keyed by the bank, then the
+#: person's allowed sites (a change of those is counted at once, as before): ``(monotonic at, sites, rows, count)``.
+DERIVED_KEEP_S = 60.0
+_derived_kept: dict[str, tuple[float, tuple, int, int]] = {}
+
+
+#: The link index as :func:`counts` last read it, per bank, by its file's stat (brief start_latency): one file, but parsed
+#: and its older spellings filed again on every count, ~50 ms of each note's budget on a bank with many saved links.
+#: Read-only: a caller that changes the index loads its own (``media_ingestor.load_url_index``).
+_url_index_kept: dict[str, tuple[tuple, dict]] = {}
+
+
+def _url_index(memory_path: Path) -> dict:
+    try:
+        st = (Path(memory_path) / "sources" / "url_index.json").stat()
+    except OSError:
+        return {}
+    stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+    with _warm_lock:
+        kept = _url_index_kept.get(str(memory_path))
+    if kept is not None and kept[0] == stamp:
+        return kept[1]
+    idx = media_ingestor.load_url_index(Path(memory_path))
+    with _warm_lock:
+        _url_index_kept[str(memory_path)] = (stamp, idx)
+    return idx
+
+
+def _rows_stamp(rows: list[dict]) -> int:
+    return hash(tuple(sorted(repr(sorted(r.items())) for r in rows)))
+
+
+def _derived(memory_path: Path, rows: list[dict], *, include_words_origin: bool, deadline: float | None,
+             bounded: bool) -> int:
+    """The site entries waiting plus the sources a check could use; raises ``DeadlineExceeded`` past ``deadline``."""
+    derived = len(site_entries(memory_path, rows, include_words_origin=include_words_origin, deadline=deadline))
+    # G61 S3: the sources an agent could check a pending question against count too, so the recall hook's
+    # "links are waiting" note covers them with no new surface (G105's lesson: the agent is nudged without
+    # having to decide to call a tool). Past the hook's deadline they are unknown, never zero.
+    if deadline is not None and time.monotonic() > deadline:
+        raise reading_walls.DeadlineExceeded()
+    try:
+        checks = len(_safe_checks(memory_path, None, cached_only=bounded, deadline=deadline))
+    except (_ColdCandidates, reading_walls.DeadlineExceeded):
+        # The checks' memo is cold (a background warm has started): the site count stands, the checks join on the
+        # next prompt. They are never the reason the whole count turns "unknown".
+        checks = 0
+    return derived + checks
+
+
+def _keep_derived(memory_path: Path) -> None:
+    """Count the derived part whole (no deadline) and keep it for bounded callers. The background run only."""
+    if not (reading_settings.agent_enabled() and reading_settings.allowed_sites()):
+        return
+    sites = tuple(sorted(reading_settings.allowed_sites()))
+    rows = _live_rows(memory_path, None)
+    n = _derived(memory_path, rows, include_words_origin=True, deadline=None, bounded=False)
+    with _warm_lock:
+        _derived_kept[str(memory_path)] = (time.monotonic(), sites, _rows_stamp(rows), n)
+
+
+def kept_derived(memory_path: Path) -> int | None:
+    """The derived count the background run kept for this bank, whatever its age; None when there is none."""
+    with _warm_lock:
+        kept = _derived_kept.get(str(Path(memory_path)))
+    return None if kept is None else kept[3]
 
 
 def _warm_in_background(memory_path: Path) -> None:
@@ -397,9 +483,11 @@ def _warm_in_background(memory_path: Path) -> None:
             # Parse the pages, then judge the wall candidates' bodies (memoised), so the next
             # counted prompt answers from memory instead of parsing inside the hook's budget.
             bank_index.files(memory_path, "entities")
-            if reading_settings.allowed_sites():
+            if reading_settings.allowed_sites() and reading_settings.agent_enabled():
+                _keep_derived(memory_path)   # judges every page and fills the checks' memo on the way
+            elif reading_settings.allowed_sites():
                 reading_walls.scan(memory_path)
-            if reading_settings.agent_enabled():
+            elif reading_settings.agent_enabled():
                 _check_candidates(memory_path)
         except Exception:  # noqa: BLE001
             pass
@@ -414,6 +502,21 @@ def warm(memory_path: Path) -> None:
     """Parse the bank's pages and judge its wall candidates in a background thread (once at a time
     per bank), so a later read of the queue answers from memory."""
     _warm_in_background(Path(memory_path))
+
+
+def keep_counted(memory_path: Path) -> None:
+    """Count the derived part now, on the caller's thread, when none is kept or it is old: for a thread nothing waits
+    on (the recall process's warm-up and keep-warm), so a note reads it ready. Never raises."""
+    memory_path = Path(memory_path)
+    with _warm_lock:
+        kept = _derived_kept.get(str(memory_path))
+        busy = str(memory_path) in _warming
+    if busy or (kept is not None and time.monotonic() - kept[0] < DERIVED_KEEP_S):
+        return
+    try:
+        _keep_derived(memory_path)
+    except Exception as exc:  # noqa: BLE001 — a kept count is a nicety
+        logger.debug(f"reading queue: count not kept ({type(exc).__name__})")
 
 
 def counts(memory_path: Path, *, warm_only: bool = False, include_words_origin: bool = True,
@@ -432,7 +535,7 @@ def counts(memory_path: Path, *, warm_only: bool = False, include_words_origin: 
     rows = _live_rows(memory_path, None)
     asks = 0
     if any(r.get("state") == "waiting" for r in rows):
-        asks = len(ask_entries(memory_path, rows, media_ingestor.load_url_index(memory_path)))
+        asks = len(ask_entries(memory_path, rows, _url_index(memory_path)))
     # G71 (2026-10-16): a YouTube list the person asked their agent to keep current is an ask of theirs too — one
     # small file, no bank read, so the hook's budget never meets it.
     asks += len(youtube_lists.due(memory_path))
@@ -446,28 +549,43 @@ def counts(memory_path: Path, *, warm_only: bool = False, include_words_origin: 
     asks += len(substack_lists.due(memory_path))
     if not reading_settings.allowed_sites():
         return asks, 0
+    if warm_only and include_words_origin:
+        # The count the background run kept, at any age: a bounded caller never walks the pages for it. An old one,
+        # or one from before the ask rows changed, is counted again in the background for the next caller.
+        with _warm_lock:
+            kept = _derived_kept.get(str(memory_path))
+        if kept is not None and kept[1] == tuple(sorted(reading_settings.allowed_sites())):
+            if time.monotonic() - kept[0] >= DERIVED_KEEP_S or kept[2] != _rows_stamp(rows):
+                _warm_in_background(memory_path)
+            return asks, kept[3]
     if warm_only and not bank_index.is_warm(memory_path, "entities"):
         _warm_in_background(memory_path)
         return asks, None
     try:
-        derived = len(site_entries(memory_path, rows, include_words_origin=include_words_origin,
-                                   deadline=deadline if warm_only else None))
-        # G61 S3: the sources an agent could check a pending question against count too, so the recall hook's
-        # "links are waiting" note covers them with no new surface (G105's lesson: the agent is nudged without
-        # having to decide to call a tool). Past the hook's deadline they are unknown, never zero.
-        if deadline is not None and time.monotonic() > deadline:
-            raise reading_walls.DeadlineExceeded()
-        bounded = warm_only or deadline is not None
-        try:
-            checks = len(_safe_checks(memory_path, None, cached_only=bounded, deadline=deadline))
-        except (_ColdCandidates, reading_walls.DeadlineExceeded):
-            # The checks' memo is cold (a background warm has started): the site count stands, the checks join on the
-            # next prompt. They are never the reason the whole count turns "unknown".
-            checks = 0
-        return asks, derived + checks
+        return asks, _derived(memory_path, rows, include_words_origin=include_words_origin,
+                              deadline=deadline if warm_only else None, bounded=warm_only or deadline is not None)
     except reading_walls.DeadlineExceeded:
         _warm_in_background(memory_path)
         return asks, None
+
+
+def lists_due(memory_path: Path) -> list[str]:
+    """The person's lists due to be read by their own agent, in their own terms (G245, track C1) — ``"X Bookmarks"``,
+    ``"YouTube Watch later"``: the site and the list's name, never an item, a handle or a count. The same lists
+    :func:`counts` includes in its asks (one entry each), so a caller that names them subtracts ``len`` of this from
+    the asks. Empty while agent reading is off. Engine-free: three small machine-state files, no bank read."""
+    if not reading_settings.agent_enabled():
+        return []
+    from api.services import saved_lists, substack_lists
+
+    memory_path = Path(memory_path)
+    named = [f"{saved_lists.PLATFORMS[k].name} {saved_lists.PLATFORMS[k].label}" for k in saved_lists.due(memory_path)
+             if k in saved_lists.PLATFORMS]
+    named += [f"YouTube {youtube_lists.LISTS[n]['label']}" for n in youtube_lists.due(memory_path)
+              if n in youtube_lists.LISTS]
+    named += [f"Substack {substack_lists.LISTS[n].label}" for n in substack_lists.due(memory_path)
+              if n in substack_lists.LISTS]
+    return named
 
 
 def count_waiting(memory_path: Path, *, warm_only: bool = False, include_words_origin: bool = True) -> int:

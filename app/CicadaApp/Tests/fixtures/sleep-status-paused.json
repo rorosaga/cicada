@@ -117,7 +117,7 @@
         "limit": null,
         "reason": "engine",
         "resetsAt": null,
-        "sentence": "Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)"
+        "sentence": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)"
       },
       "waiting": null
     },
@@ -129,12 +129,13 @@
     "episodesQueued": 9,
     "episodesRequeued": 0,
     "episodesTotal": 3,
-    "error": "Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+    "error": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "inboxSettled": 0,
     "inboxTidy": false,
     "indexWarning": null,
     "lastEngine": "claude-cli",
     "lastFinishedCycle": null,
+    "notice": null,
     "organicResolutions": 0,
     "paused": {
       "autoContinue": {
@@ -151,15 +152,17 @@
       "filed": 3,
       "frozen": 9,
       "limit": null,
+      "networkBack": null,
       "offlineCause": null,
       "pausedAt": "2026-09-30T10:20:00+00:00",
       "reason": "engine",
       "resetsAt": null,
+      "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
-      "sentence": "Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+      "sentence": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
       "startedBy": "user"
     },
-    "progress": "Failed: Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+    "progress": "Failed: Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {
@@ -298,6 +301,7 @@
     "indexWarning": null,
     "lastEngine": "claude-cli",
     "lastFinishedCycle": null,
+    "notice": null,
     "organicResolutions": 0,
     "paused": {
       "autoContinue": {
@@ -314,15 +318,17 @@
       "filed": 3,
       "frozen": 9,
       "limit": "five_hour",
+      "networkBack": null,
       "offlineCause": null,
       "pausedAt": "2026-09-30T10:20:00+00:00",
       "reason": "plan_window",
       "resetsAt": 1790003600,
+      "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": "Your plan's 5-hour window is full.",
       "startedBy": "user"
     },
-    "progress": "Stopped after batch 1 of 3 \u2014 Your plan's 5-hour window is full.",
+    "progress": "Stopped after batch 1 of 3. Your plan's 5-hour window is full.",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {
@@ -475,6 +481,7 @@
     "indexWarning": null,
     "lastEngine": "claude-cli",
     "lastFinishedCycle": null,
+    "notice": null,
     "organicResolutions": 0,
     "paused": {
       "autoContinue": {
@@ -491,15 +498,17 @@
       "filed": 4,
       "frozen": 9,
       "limit": "five_hour",
+      "networkBack": null,
       "offlineCause": null,
       "pausedAt": "2026-09-30T10:20:00+00:00",
       "reason": "reserve",
       "resetsAt": 1790003600,
+      "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": "Paused to leave room in your plan.",
       "startedBy": "user"
     },
-    "progress": "Stopped after batch 2 of 3 \u2014 Paused to leave room in your plan.",
+    "progress": "Stopped after batch 2 of 3. Paused to leave room in your plan.",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {
@@ -541,12 +550,13 @@
     "episodesQueued": 9,
     "episodesRequeued": 0,
     "episodesTotal": 3,
-    "error": "Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+    "error": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "inboxSettled": 0,
     "inboxTidy": false,
     "indexWarning": null,
     "lastEngine": "claude-cli",
     "lastFinishedCycle": null,
+    "notice": null,
     "organicResolutions": 0,
     "paused": {
       "autoContinue": null,
@@ -558,15 +568,17 @@
       "filed": 3,
       "frozen": 9,
       "limit": null,
+      "networkBack": null,
       "offlineCause": null,
       "pausedAt": "2026-09-30T10:20:00+00:00",
       "reason": "restart",
       "resetsAt": null,
+      "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": null,
       "startedBy": "user"
     },
-    "progress": "Failed: Stage 1 extracted nothing \u2014 every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
+    "progress": "Failed: Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {
@@ -705,6 +717,7 @@
     "indexWarning": null,
     "lastEngine": "litellm",
     "lastFinishedCycle": null,
+    "notice": null,
     "organicResolutions": 0,
     "paused": {
       "autoContinue": null,
@@ -716,15 +729,17 @@
       "filed": 3,
       "frozen": 9,
       "limit": null,
+      "networkBack": null,
       "offlineCause": null,
       "pausedAt": "2026-09-30T10:20:00+00:00",
       "reason": "user",
       "resetsAt": null,
+      "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": null,
       "startedBy": "user"
     },
-    "progress": "Cancelled \u2014 3 of 9 filed; the rest stay queued for the next Consolidate",
+    "progress": "Cancelled: 3 of 9 filed; the rest stay queued for the next Consolidate",
     "progressPct": null,
     "questionsRefreshed": 0,
     "queueByOrigin": {

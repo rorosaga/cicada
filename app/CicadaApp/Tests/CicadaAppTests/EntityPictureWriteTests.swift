@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// C11 / R-PE10 — a picture write paints what is known before the server answers, settles on the answer, and rolls
 /// back with the server's own sentence.

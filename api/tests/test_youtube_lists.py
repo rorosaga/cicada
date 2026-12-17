@@ -50,11 +50,11 @@ def _url(vid):
 
 def test_off_by_default_needs_the_sheet_and_counts_only_while_agent_reading_is_on(tmp_path, monkeypatch):
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    assert reading_settings.snapshot()["youtubeLists"] == {"watchLater": False, "history": False}
+    assert reading_settings.snapshot()["youtubeLists"] == {"watchLater": False, "history": False, "playlists": False, "liked": False}
     with pytest.raises(reading_settings.SettingsError):
         reading_settings.update(youtube_lists_={"watch_later": True})          # no "I understand" yet
     with pytest.raises(reading_settings.SettingsError):
-        reading_settings.update(acknowledge=True, youtube_lists_={"liked": True})   # not a list
+        reading_settings.update(acknowledge=True, youtube_lists_={"starred": True})   # not a list
     reading_settings.update(acknowledge=True, youtube_lists_={"watch_later": True})
     assert reading_settings.snapshot()["youtubeLists"]["watchLater"] is True
     # Agent reading is on by default once the sheet is accepted (2026-10-22); the person's off still wins.
@@ -86,7 +86,8 @@ def test_a_read_is_not_offered_again_until_the_cadence_passes(reading):
     _record(server, "watch_later", videos=[{"url": _url(VID_A), "title": "Bridge design", "channel": "alice-example"}])
     assert youtube_lists.due(memory) == ["history"]
     later = datetime.now(timezone.utc) + youtube_lists.CADENCE + timedelta(minutes=1)
-    assert youtube_lists.due(memory, now=later) == ["watch_later", "history"]
+    # G245: the list never read goes before the one read a day ago (the longest unread first, ties in table order).
+    assert youtube_lists.due(memory, now=later) == ["history", "watch_later"]
 
 
 def test_needs_login_pauses_both_lists_writes_nothing_and_turning_one_on_again_is_try_again(reading):
@@ -116,7 +117,7 @@ def test_refusals_write_nothing(reading, monkeypatch):
     before = porcelain(memory)
     assert _record(server, "watch_later", videos=[{"url": _url(VID_A)}]).startswith("Not recorded: the person has not")
     _on("watch_later")
-    assert _record(server, "liked").startswith("Error: list must be")
+    assert _record(server, "starred").startswith("Error: list must be")
     assert _record(server, "watch_later", "maybe").startswith("Error: outcome")
     assert _record(server, "watch_later").startswith("Error: a read needs `videos`")
     monkeypatch.setattr(demo_guard, "is_demo", lambda path: True)

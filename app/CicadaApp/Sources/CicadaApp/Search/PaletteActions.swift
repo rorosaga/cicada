@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// The palette's actions table (design §3.3, trimmed by R-SU13). Each title is
 /// the verb the page that owns the action already uses, and each runs the same
@@ -21,7 +22,7 @@ enum PaletteActions {
         } else if inputs.unprocessed > 0 {
             // The Sleep page's own gate (`SleepPageModel.consolidateEnabled`,
             // R-A7): nothing queued, nothing to run.
-            add("consolidate", "Consolidate now", keywords: ["sleep", "run", "consolidate"],
+            add("consolidate", Copy.consolidateNow, keywords: ["sleep", "run", "read", "consolidate"],
                 symbol: "moon.zzz", destination: .action(.consolidate), order: 0)
         }
         // Owner 2026-10-26 — only the pages the rail shows; each with its own ⌘ digit, which never moves (DR-22).
@@ -30,6 +31,10 @@ enum PaletteActions {
             add("tab.\(tab.rawValue)", "Go to \(tab.title)", keywords: ["open", "page", "show"], symbol: tab.icon,
                 trailing: key.isEmpty ? nil : key, destination: .tab(tab), order: 10 + i)
         }
+        // G260 S4 — Clusters left the rail for the Graph page's switch; its "Go to" row stays, and lands there.
+        add("tab.\(AppTab.clusters.rawValue)", "Go to \(AppTab.clusters.title)", keywords: ["open", "page", "show", "graph"],
+            symbol: AppTab.clusters.icon, trailing: RailItem.shortcut(for: .clusters), destination: .tab(.clusters),
+            order: 10 + AppTab.allCases.count)
         // CIC8 (2026-10-29) — File → Import…, findable by what a person holding an export types, on Home's field too.
         add("import", Copy.Catalog.importChatsOrFiles + "…",
             keywords: ["conversations", "upload", "add"],
@@ -60,7 +65,7 @@ enum PaletteActions {
         var rows: [FindRow] = []
         if !inputs.isSleeping && inputs.unprocessed > 0 {
             rows.append(FindRow(key: FindRowKey(kind: .action, id: "suggest.consolidate"), group: .suggested,
-                                title: "Consolidate now", detail: "New memories are waiting to be read",
+                                title: Copy.consolidateNow, detail: "New memories are waiting to be read",
                                 mark: .symbol("moon.zzz"), destination: .action(.consolidate)))
         }
         if !inputs.inbox.isEmpty {

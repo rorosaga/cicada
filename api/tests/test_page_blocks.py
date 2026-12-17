@@ -94,8 +94,8 @@ def test_what_each_block_holds(tmp_path, monkeypatch):
     assert b["coordinates"] == {"lat": 40.4168, "lon": -3.7038, "label": "Alpha Place", "source": "page",
                                 "by": "geocoder"}
     states = {s["ref"]: s["state"] for s in b["sources"]["items"]}
-    assert states == {"https://example.org/alpha": "unchecked", "https://example.com/alpha": "proposed",
-                      "https://example.net/alpha": "checked", "https://example.io/alpha": "stale"}
+    assert states == {"https://example.org/alpha": "unchecked", "https://example.net/alpha": "checked",
+                      "https://example.io/alpha": "stale"}, "a held link is never drawn (ruling 90)"
     assert next(s for s in b["sources"]["items"] if s["state"] == "stale")["checkedAt"] == "2026-08-01"
     assert b["sources"]["proposed"] == 1
     assert b["history"]["bySleep"] == 2 and b["history"]["contributors"][0]["author"] == "claude-haiku-4-5"
@@ -200,7 +200,8 @@ def test_recall_detail_include_words_the_same_blocks(tmp_path, monkeypatch):
     _, memory = _client(tmp_path, monkeypatch)
     reply = mcp_tools.recall_detail(_ctx(memory), "alpha-place", include=["blocks"])
     assert "## Page blocks" in reply
-    assert "- coordinates: 40.4168, -3.7038" in reply and "proposed: https://example.com/alpha" in reply
+    assert "- coordinates: 40.4168, -3.7038" in reply and "proposed: https://example.com/alpha" not in reply
+    assert "1 more held unused until the record backs them" in reply
     assert "milestone planned, planned for 2026-12-01" in reply
     assert reply.data["blocks"]["order"][:3] == ["relevance", "summary", "sources"]
     assert "- in short (written by Sleep, claude-haiku-4-5, 2026-10-27): Alpha Place is where you build" in reply

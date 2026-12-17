@@ -67,6 +67,7 @@ from typing import Callable
 
 from loguru import logger
 
+from api.services import private_store
 from api.services import (
     alias_policy, claims, episode_time, git_service, markdown_parser, page_lock, source_dates, write_admission,
 )
@@ -123,7 +124,7 @@ def _batch_episodes(memory_path: Path, rel: str) -> set[str]:
         shown = git_service._git_sync(memory_path, "show", "--name-only", "--format=%B", shas[-1])
     except git_service.GitError:
         return set()
-    return {ep for ep in _EP_RE.findall(shown) if (memory_path / "episodes" / f"{ep}.md").is_file()}
+    return {ep for ep in _EP_RE.findall(shown) if private_store.exists(private_store.path(memory_path, ep))}
 
 
 def _sleep_created(body: str, rel: str) -> bool:
@@ -182,7 +183,7 @@ def _named(text: str, labels: list[str]) -> bool:
 
 def _episode_day(memory_path: Path, ep_id: str) -> str | None:
     try:
-        fm = markdown_parser.parse(memory_path / "episodes" / f"{ep_id}.md").frontmatter or {}
+        fm = markdown_parser.parse(private_store.path(memory_path, ep_id)).frontmatter or {}
     except Exception:
         return None
     if not episode_time.counts_as_activity(fm):

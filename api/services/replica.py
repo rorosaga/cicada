@@ -40,6 +40,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
+
 POLL_S = 10.0
 BACKOFF_MAX_S = 60.0
 READ_YOUR_WRITES_S = 2.0
@@ -353,7 +355,8 @@ def bootstrap() -> Path:
             bank_registry.activate_bank(root, slug)
         seq = int(headers.get("X-Cicada-Seq") or headers.get("x-cicada-seq") or 0)
         _write_marker(target, {"home": _host(), "bankId": bank_id, "seq": seq, "sha": head,
-                               "appliedAt": time.time(), "previous": previous})
+                               "appliedAt": time.time(), "previous": previous,
+                               "purged": int(frame.get("purged") or 0)})
         _index_after(target, changed=None)
         timings["bootstrapMs"] = round((time.perf_counter() - t0) * 1000, 1)
         _set(status="following", seq=seq, sha=head, bank_id=bank_id, applied_at=time.time(), last_apply=timings,
@@ -386,7 +389,7 @@ def _index_after(memory_path: Path, *, changed: list[str] | None) -> float:
         pass
     fts_ms = (time.perf_counter() - t0) * 1000
     if changed:
-        stems = [Path(p).stem for p in changed if p.startswith("episodes/ep_") and p.endswith(".md")]
+        stems = [Path(p).stem for p in changed if private_store.is_rel(p, "ep_")]
         pages = any(p.startswith("entities/") for p in changed)
         if stems or pages:
             threading.Thread(target=_vectors, args=(memory_path, stems, pages), name="cicada-replica-vectors",
@@ -442,7 +445,7 @@ def apply_once(*, rewrite: bool = False) -> dict:
             bundle, headers, timings = _fetch_pack(have, folder)
         except HomeError as exc:
             if exc.status == 404 and (exc.body or {}).get("code") == "unknown_base" and not rewrite:
-                return _reconcile(mp, folder, exc)
+                return _copy_again_if_purged(mp) or _reconcile(mp, folder, exc)
             raise
         seq = int(headers.get("X-Cicada-Seq") or headers.get("x-cicada-seq") or marker.get("seq") or 0)
         if bundle is None:
@@ -458,7 +461,7 @@ def apply_once(*, rewrite: bool = False) -> dict:
                 out = git_service.fast_forward_sync(mp, bundle, expect=headers.get("X-Cicada-Head") or None,
                                                     rewrite=rewrite)
         except git_service.NotFastForward as exc:
-            return _reconcile(mp, folder, exc, bundle=bundle)
+            return _copy_again_if_purged(mp) or _reconcile(mp, folder, exc, bundle=bundle)
         timings["applyMs"] = round((time.perf_counter() - t0) * 1000, 1)
         timings["files"] = len(out["changed"]) + len(out["removed"])
         timings["ftsMs"] = round(_index_after(mp, changed=out["changed"]), 1)
@@ -485,11 +488,29 @@ def _after(mp: Path, seq: int) -> None:
 
 _ANNOUNCED: list = [None, 0.0]
 ANNOUNCE_EVERY_S = 60.0
+#: The counts of what this computer holds and has not sent, as the home last heard them (B3).
+_ANNOUNCED_UNSENT: list = [None]
+
+
+def _unsent() -> dict:
+    """What this computer still holds for the home — its transactions and the captures its hooks could not deliver —
+    as ``{waiting, held, rejected}``: counts only (``device_unsent`` keeps them at the home)."""
+    from api.hooks import hook_client
+    from api.services import runtime_layout, tx_outbox
+
+    tx = tx_outbox.counts()
+    hooks = hook_client.spool_module().counts(runtime_layout.cicada_home())
+    return {k: int(tx.get(k) or 0) + int(hooks.get(k) or 0) for k in ("waiting", "held", "rejected")}
 
 
 def _announce(seq: int | None, *, force: bool = False) -> None:
     now = time.monotonic()
-    if not force and _ANNOUNCED[0] == seq and now - _ANNOUNCED[1] < ANNOUNCE_EVERY_S:
+    try:
+        unsent = _unsent()
+    except Exception:  # noqa: BLE001 — a count is never worth a missed announcement
+        unsent = None
+    if (not force and _ANNOUNCED[0] == seq and now - _ANNOUNCED[1] < ANNOUNCE_EVERY_S
+            and unsent == _ANNOUNCED_UNSENT[0]):
         return
     mp = copy_path()
     if mp is None:
@@ -498,15 +519,133 @@ def _announce(seq: int | None, *, force: bool = False) -> None:
 
     try:
         body = home_move.announce_body(mp, seq)
+        if unsent is not None:
+            body["unsent"] = unsent
         status, _h, answer = request("POST", "/sync/devices/me", body=json.dumps(body).encode("utf-8"),
                                      headers={"Content-Type": "application/json"}, timeout=10)
     except (NoDeviceToken, Exception):  # noqa: BLE001 — told again on the next catch-up
         return
     if status is not None and 200 <= status < 300:
         _ANNOUNCED[0], _ANNOUNCED[1] = seq, now
+        _ANNOUNCED_UNSENT[0] = unsent
         digest = (answer or {}).get("registry") if isinstance(answer, dict) else None
         if digest and digest != home_move.registry_digest(home_move.load_mirror(mp)):
             home_move._refresh_mirror(mp)   # noqa: SLF001 — a device joined, moved or registered its key
+        _carry_out_update(answer)
+        try:
+            from api.config import get_settings
+            from api.services import device_setup
+
+            if device_setup.carry_out_check(answer, get_settings()):
+                _announce(seq, force=True)    # the new list, at once rather than at the next minute
+        except Exception:  # noqa: BLE001 — Check again is never worth a missed catch-up
+            pass
+        if _take_keys(answer):
+            _announce(seq, force=True)        # the new hints, at once
+        _take_jobs(answer)
+
+
+def _take_jobs(answer) -> bool:
+    """G252: the home asked this computer to run a job (or cancelled one). Cancels are carried out at once; waiting
+    jobs are taken with this copy's own token and each runs in its own thread (its own switch, caps and sandbox
+    decide, `device_jobs.remote.run_taken`), so the announce loop never waits on a test."""
+    jobs = (answer or {}).get("jobs") if isinstance(answer, dict) else None
+    if not isinstance(jobs, dict):
+        return False
+    try:
+        from api.services.device_jobs import remote as job_remote
+
+        job_remote.cancel_from_home(jobs.get("cancel"))
+        if not jobs.get("waiting"):
+            return False
+        status, _h, body = request("POST", "/sync/devices/me/jobs", body=b"{}",
+                                   headers={"Content-Type": "application/json"}, timeout=10)
+        if status is None or not 200 <= status < 300 or not isinstance(body, dict):
+            return False
+        for spec in body.get("jobs") or []:
+            if isinstance(spec, dict):
+                threading.Thread(target=job_remote.run_taken, args=(spec, _fetch_job_archive, _post_job_result),
+                                 name="device-job-remote", daemon=True).start()
+        return True
+    except Exception as exc:  # noqa: BLE001 — told again on the next announce
+        logger.info(f"device jobs: not taken ({type(exc).__name__})")
+        return False
+
+
+def _fetch_job_archive(job_id: str, dest: Path) -> bool:
+    status, _h, _body = request("GET", f"/sync/devices/me/jobs/{job_id}/archive", to_file=dest, timeout=300)
+    return status is not None and 200 <= status < 300 and dest.is_file()
+
+
+def _post_job_result(job_id: str, result: dict) -> None:
+    import json as _json
+
+    keep = {k: result.get(k) for k in ("state", "exit", "seconds", "command", "step", "failed", "tail",
+                                       "output_bytes", "why", "words", "outcome",
+                                       # machine_sync's read kind: located quotes and the answer's fields only
+                                       "findings", "answer", "stopped", "calls") if result.get(k) is not None}
+    for _attempt in range(3):
+        status, _h, _b = request("POST", f"/sync/devices/me/jobs/{job_id}/result",
+                                 body=_json.dumps(keep).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, timeout=30)
+        if status is not None and (200 <= status < 300 or status == 404):
+            return
+        time.sleep(10)
+
+
+def _take_keys(answer) -> bool:
+    """2026-11-30: the person changed this computer's API keys on the main machine. Ask for the changes with this
+    copy's own token (``POST /sync/devices/me/keys``) and carry them out (``device_keys.apply``: checked with the
+    provider, saved only when not refused, nothing when "main may manage my keys" is off here). Never logs a key."""
+    keys = (answer or {}).get("keys") if isinstance(answer, dict) else None
+    if not isinstance(keys, dict) or not keys.get("waiting"):
+        return False
+    try:
+        from api.services import device_keys
+
+        if not device_keys.managed():
+            return False
+        status, _h, body = request("POST", "/sync/devices/me/keys", body=b"{}",
+                                   headers={"Content-Type": "application/json"}, timeout=10)
+        if status is None or not 200 <= status < 300 or not isinstance(body, dict):
+            return False
+        import asyncio
+
+        from api.config import get_settings
+
+        done = asyncio.run(device_keys.apply(body.get("changes") or [], get_settings()))
+        logger.info(f"device keys: {done['set']} set, {done['removed']} removed, {done['refused']} refused")
+        return True
+    except Exception as exc:  # noqa: BLE001 — told again on the next press
+        logger.info(f"device keys: not taken ({type(exc).__name__})")
+        return False
+
+
+UPDATE_HANDLED_FILE = "update_handled"
+
+
+def _carry_out_update(answer) -> None:
+    """2026-11-30: the person pressed Update for this computer on the main machine's Devices row. Start this install's
+    own updater (``build_info.run_updater``), once per press: the press's time is kept in
+    ``$CICADA_HOME/sync/update_handled`` so a restart the update itself causes does not start it again."""
+    req = ((answer or {}).get("update") or {}).get("requestedAt") if isinstance(answer, dict) else None
+    if not isinstance(req, (int, float)) or isinstance(req, bool):
+        return
+    from api.services import build_info, runtime_layout
+
+    path = runtime_layout.cicada_home() / "sync" / UPDATE_HANDLED_FILE
+    try:
+        if float(path.read_text(encoding="utf-8").strip()) == float(req):
+            return
+    except (OSError, ValueError):
+        pass
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.write_text(repr(float(req)), encoding="utf-8")
+    except OSError:
+        return   # unable to remember it: never risk starting the updater on every announcement
+    started = build_info.run_updater()
+    logger.info(f"replica: the main machine asked for an update; this computer's updater {'started' if started else 'could not start'}")
 
 
 def _reconcile(mp: Path, folder: Path, exc: Exception, *, bundle: Path | None = None) -> dict:
@@ -533,6 +672,30 @@ def _reconcile(mp: Path, folder: Path, exc: Exception, *, bundle: Path | None = 
     _set(status="following", seq=seq, sha=head, home_seq=seq, applied_at=time.time(), last_contact=time.time())
     _flush_outbox()
     return {"setAside": summary}
+
+
+def _copy_again_if_purged(mp: Path) -> dict | None:
+    """Ruling 98 (2): the home emptied Recently Deleted and rewrote its history. This copy still holds the old one, so
+    it is thrown away whole — its objects, its set-aside refs, its indexes — and the home is copied again. Never a
+    reconcile: that would set the old history aside and keep it. ``None`` when the home did not purge."""
+    status, _h, frame = request("GET", "/sync/status")
+    if status != 200 or not isinstance(frame, dict):
+        return None
+    home_gen = int(frame.get("purged") or 0)
+    marker = read_marker(mp) or {}
+    if home_gen <= int(marker.get("purged") or 0):
+        return None
+    from api.services import replica_guard, sleep_local
+
+    with MODE_LOCK, replica_guard.applying():
+        _still_a_copy()
+        shutil.rmtree(mp, ignore_errors=True)
+        shutil.rmtree(sleep_local.bank_dir(mp, create=False) / "changes", ignore_errors=True)
+    target = bootstrap()
+    _write_marker(target, {**(read_marker(target) or {}), "purged": max(home_gen, int((read_marker(target) or {})
+                                                                                  .get("purged") or 0))})
+    logger.info(f"replica: the home emptied Recently Deleted; copied again (generation {home_gen})")
+    return {"copiedAgain": home_gen}
 
 
 def _first_parent_count(mp: Path) -> int:
@@ -712,7 +875,7 @@ def _watch_door() -> str:
         if active is None or identity is None:
             return "possible"
         conn = sync_door.connect(active.host, active.port, target, identity, timeout=active.connect_s,
-                                 on_routes=sync_routes.learn)
+                                 on_routes=sync_routes.learn, dial=active.dial)
     except Exception:  # noqa: BLE001 — the door did not answer: the follower's next request moves on
         return "possible"
 
@@ -765,6 +928,8 @@ def _follower() -> None:
             notified = _NOTIFIED[0]
             timings = apply_once()
             _flush_outbox()
+            _flush_hook_spool()
+            _announce(seq())      # what is left (or that nothing is) is said to the home at once (B3)
             if timings and notified is not None:
                 timings["sinceNoticeMs"] = round((time.perf_counter() - notified) * 1000, 1)
                 _NOTIFIED[0] = None
@@ -838,6 +1003,63 @@ def _flush_outbox() -> None:
             tx_outbox.flush(send, deadline_s=20.0)
     except Exception as exc:  # noqa: BLE001 — a flush is retried on the next contact
         logger.info(f"replica: outbox flush skipped ({type(exc).__name__})")
+
+
+#: The routes a copy's follower sends from the hooks' spool: a session and a per-turn post. A local capture's path
+#: (``/capture/transcript``, written before this computer kept a copy) names a file the home cannot read.
+HOOK_SPOOL_ROUTES = frozenset({"/capture/session", "/capture/turn"})
+
+
+def _flush_hook_spool(*, base: str | None = None, banks=(), environ=None) -> None:
+    """The home answered: the captures the hooks on this computer could not deliver go now (B3, 2026-11-24) — through
+    this backend's own transport (direct to the home, its door or the relay, ``request``), not the hook's one direct
+    request, and without waiting for another session to end here. ``hook_spool``'s rules: oldest first, a post the home
+    only accepted waits for its write's confirmation, a refusal for good is counted (never silent).
+
+    **A session follows its bank, not the address** it was captured for: an entry goes when its target is this home's
+    address, or names the bank this copy follows (the home moved), and one for another bank waits for its own
+    server. ``base`` / ``banks`` / ``environ`` are for the computer that has just become the home
+    (``home_move.drain_own_spool``): the same entries for its own bank go to its own backend."""
+    from api.hooks import hook_client
+    from api.services import runtime_layout
+
+    env = os.environ if environ is None else environ
+    try:
+        spool = hook_client.spool_module()
+        home = runtime_layout.cicada_home(env)
+        if not spool.pending(home):
+            return
+
+        def one(route: str, body: dict):
+            status, _h, answer = request("POST", route, body=json.dumps(hook_client.with_unsent(home, body)).encode(
+                "utf-8"), headers={"Content-Type": "application/json"}, timeout=20, environ=env)
+            if status is None:
+                return None, ""
+            return status, json.dumps(answer) if isinstance(answer, (dict, list)) else ""
+
+        def size_of(path, fallback: int) -> int:
+            try:
+                return Path(path or "").stat().st_size
+            except (OSError, ValueError):
+                return fallback
+
+        # Only what was kept for THIS computer's home goes: a session kept while this machine pointed at another
+        # server waits for that one (D1, G202), as it does when a hook flushes — unless it was kept for this bank.
+        if base is None:
+            try:
+                base = runtime_layout.replica_of(env)
+            except ValueError:
+                base = None
+            followed = _STATE.bank_id
+            if not followed and (mp := copy_path()) is not None:
+                followed = (read_marker(mp) or {}).get("bankId")
+            banks = (followed,) if isinstance(followed, str) and followed else ()
+        spool.flush(home, one, deadline=time.monotonic() + 25.0, keep=hook_client.keep, size_of=size_of, base=base,
+                    only_routes=HOOK_SPOOL_ROUTES, banks=tuple(banks))
+    except NoDeviceToken:
+        _set(status="no_token")
+    except Exception as exc:  # noqa: BLE001 — a flush is retried on the next contact
+        logger.info(f"replica: capture spool flush skipped ({type(exc).__name__})")
 
 
 def start() -> None:

@@ -31,7 +31,9 @@ def test_merge_update_uninstall_preserves_every_foreign_entry(tmp_path):
 
 
 @pytest.mark.parametrize("raw", ['{broken', '[]', '{"version":2,"hooks":{}}', '{"version":1,"hooks":[]}',
-                              '{"version":1,"hooks":{"sessionStart":{}}}', ' ' * (256*1024+1)])
+                              '{"version":1,"hooks":{"sessionStart":{}}}', ' ' * (256*1024+1)],
+                         # Short ids: pytest puts the test's id in an environment variable, which Windows caps (G187).
+                         ids=["broken", "list", "version-2", "hooks-list", "event-object", "oversized"])
 def test_invalid_or_unknown_version_is_untouched(tmp_path, raw):
     r = registry(); p = tmp_path / "hooks.json"; p.write_text(raw)
     with pytest.raises(r.RegistryError): r.install(p, command=CMD)

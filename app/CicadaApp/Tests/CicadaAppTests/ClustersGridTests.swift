@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// F-11 (plan R-PE12) — the All grid, pure: which cards share a row, how many tiles each shows, and the order the keys
 /// walk.

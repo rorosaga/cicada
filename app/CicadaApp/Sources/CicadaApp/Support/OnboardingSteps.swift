@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // Onboarding v2 (G217, G92, ruling 36; 2026-10-22) — what each working step shows, decided purely so the views are
 // renderers and the rules are tested without a window (`OnboardingStepsTests`).
@@ -17,7 +18,7 @@ enum IntelligenceStepState: Equatable {
     case nothing
 
     /// The keys onboarding offers (the person's likely providers, one router); every other key waits in Settings →
-    /// Intelligence, one link away, so the step stays a choice rather than a catalogue.
+    /// Sleep, one link away, so the step stays a choice rather than a catalogue.
     static let featuredKeys: Set<String> = ["byok-anthropic", "byok-openai", "byok-gemini", "byok-openrouter"]
 
     static func of(_ response: SleepEngineResponse?) -> IntelligenceStepState {
@@ -211,8 +212,6 @@ enum SourceTileKind: Equatable {
     /// Messages and the accounts read through the person's browser: the Sources page's own detail for that entry,
     /// opened over onboarding (`SourceCatalogDetail`), so its consents and switches are the page's.
     case open(SourceCatalogEntry)
-    /// A chat export: the window's one drop target, or the file panel.
-    case chats
 }
 
 struct SourceTile: Identifiable, Equatable {
@@ -227,7 +226,7 @@ enum SourceTiles {
     static let openIds = ["imessage", "youtube", "x", "instagram"]
 
     /// The popular ones: Calendar, Contacts, each supported browser on this Mac, Messages, YouTube, X, Instagram,
-    /// and chat history. Apple Notes, tab groups and the rest stay one click away on the Sources page.
+    /// Apple Notes, tab groups and the rest stay one click away on the Sources page.
     static func tiles(imports: [ImportEntry]) -> [SourceTile] {
         var out: [SourceTile] = []
         let calendar = imports.first { $0.id == .app(AppSourceDrivers.calendar) }
@@ -242,7 +241,7 @@ enum SourceTiles {
             guard let entry = SourceCatalog.fixed.first(where: { $0.id == id }) else { continue }
             out.append(SourceTile(id: "open:" + id, title: entry.title, origin: entry.origin, kind: .open(entry)))
         }
-        out.append(SourceTile(id: "chats", title: Copy.sourcesChats, origin: "claude-export", kind: .chats))
+        // A chat export left the grid for *Bring your memory*'s Advanced fold (owner 2026-12-01, `MemoryStep`).
         return out
     }
 
@@ -329,12 +328,14 @@ enum SavedListItem: String, CaseIterable, Identifiable {
     enum Family { case youtube, saved }
 }
 
-/// The step's rules (owner 2026-10-26, ruling 39's dated line): every list pre-ticked except one the person turned off
-/// before (an off is never overridden); the one button's answer is the consent — the ticked lists on with the first-use
+/// The step's rules (owner 2026-10-26, ruling 39's dated line; owner 2026-12-03: the lists start unticked): nothing is
+/// ticked until the person ticks it, unless they already said yes on an earlier run, when the lists they kept on stay
+/// ticked (an off is never overridden); the one button's answer is the consent — the ticked lists on with the first-use
 /// acknowledgement in the same call, the unticked ones recorded off, so no later default turns them on.
 enum SavedListsStepModel {
     static func initialTicks(_ settings: ReadingSettingsResponse?) -> Set<SavedListItem> {
-        Set(SavedListItem.allCases.filter { !turnedOff($0, settings) })
+        guard let settings, settings.agentEnabled, settings.ackCurrent else { return [] }
+        return Set(SavedListItem.allCases.filter { !turnedOff($0, settings) })
     }
 
     static func turnedOff(_ item: SavedListItem, _ settings: ReadingSettingsResponse?) -> Bool {

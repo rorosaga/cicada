@@ -444,3 +444,51 @@ def test_a_texted_agent_and_another_origins_external_keep_their_own_slots():
     assert slot_observer(_status("f", "x", "2026-10-01", observer="external:linkedin", origin="linkedin-export")) \
         == "external:linkedin"
     assert entity_extractor.assistant_observer({"origin": "notion-export"}) is None
+
+
+def test_the_extended_lookup_finds_what_asking_every_pair_finds():
+    """Asked of every pair, a page of 12,500 Key Facts took 80 s to write with the interpreter lock held (2026-12-11)."""
+    import itertools
+    import random
+
+    rng = random.Random(5)
+    heads = ["Rolling admissions", "Uses Alpha", "Uses [[Alpha Tool|Alpha]]", "The plan is 200", "Café visits", "Acme",
+             "In April 2026, uses Alpha", "As of 2026-10-21 the plan is 200", "Runs e.g. a build", "No deadline (yet)"]
+    tails = ["", ".", ", with no deadline", " with a friend", " (twice a week)", " - since spring", ",000 a year", "'s rival",
+             " or Beta", "; then Gamma", ". It moved", ": two, three", " which, with time, grew", " until May"]
+    texts = list(dict.fromkeys([h + t + u for h, t, u in itertools.product(heads, tails, ("", ", via Delta", "  "))] + ["", "."]))
+    rng.shuffle(texts)
+    index = fact_policy.Extended(texts)
+    folds = 0
+    for longer in texts:
+        every = [t for t in texts if fact_policy.extends(longer, t)]
+        assert index.by(longer) == every, longer
+        folds += len(every)
+    assert folds > 300
+
+
+def test_a_page_twice_as_long_costs_twice_not_four_times(monkeypatch):
+    """Growth, counted in surfaces read and rule checks, not seconds: every pair was 4 times the work for 2 times the
+    facts."""
+    from api.services import section_provenance
+
+    ev = {"episode": "ep_2026-01-01_001", "hash": "0" * 12, "kind": "user"}
+    work = []
+    for name in ("extends", "_surface"):
+        real = getattr(fact_policy, name)
+        monkeypatch.setattr(fact_policy, name, lambda *a, _real=real: work.append(1) or _real(*a))
+
+    def merge(n: int) -> tuple[int, list[dict]]:
+        facts = [f"Fact {i} about the synthetic build, with detail {i}." for i in range(n)]
+        facts.append("Fact 7 about the synthetic build")
+        old = [{"field": "key_facts", "text": f, "evidence": [{**ev, "start": i, "end": i + 5}]}
+               for i, f in enumerate(facts)]
+        work.clear()
+        out = section_provenance.merge_selected({section_provenance.INPUTS: old}, {}, {"key_facts": facts})
+        return len(work), out
+
+    small, _ = merge(1500)
+    big, out = merge(3000)
+    assert big < 2.2 * small and big < 10 * 3000, (small, big)
+    held = next(r for r in out if r["text"].startswith("Fact 7 about the synthetic build, "))
+    assert [e["start"] for e in held["evidence"]] == [7, 3000]   # its own row, then the folded fact's

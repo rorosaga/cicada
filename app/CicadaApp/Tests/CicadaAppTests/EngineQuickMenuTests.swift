@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// The owner's quick switch (2026-09-23) — R-HS7…R-HS13. Every string it shows and every write it
 /// makes is decided here, from synthetic `/sleep/engine` bodies; nothing reaches `APIClient.shared`.

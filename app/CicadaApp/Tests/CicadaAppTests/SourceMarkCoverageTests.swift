@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Owner 2026-11-05 ("Sources should always have their logos"): T3 Code and Grok had their marks bundled and drew a tray,
 /// because the origin map had no row for them. Every harness the backend can name and every catalog tile resolves to a

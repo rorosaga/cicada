@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// What *Install the command-line tool* would link to (G180, TODO ruling 21).
 enum CommandLineToolTarget: Equatable {

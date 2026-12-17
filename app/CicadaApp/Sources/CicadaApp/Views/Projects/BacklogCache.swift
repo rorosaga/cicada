@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G150 (R-B18) — the Backlog section's in-memory cache, `ProjectsCache`'s twin: one for the app, owned by
 /// `CicadaApp`, revalidated with the server's ETag when the section appears, an item opens, a write lands, or a sync

@@ -1,0 +1,4 @@
+# Built and generated on the runner: never committed (icons come from the Mac app's own art, `tauri icon`).
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/

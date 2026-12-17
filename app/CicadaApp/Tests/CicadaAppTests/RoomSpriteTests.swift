@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 final class RoomSpriteTests: XCTestCase {
     func testRoomSheetsHaveExactTagsCanvasesAndSlices() throws {

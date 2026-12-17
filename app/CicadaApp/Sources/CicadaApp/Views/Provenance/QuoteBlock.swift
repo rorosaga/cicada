@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// A quoted passage with its neighbourhood (design §1.3, §4.2): the words
 /// before and after in a quiet colour, the cited words in the quote face
@@ -49,10 +50,8 @@ struct QuoteBlock: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .task(id: before + span + after) {
-            let tokens = NumberTokens.ids(in: before + span + after)
-            guard !tokens.isEmpty, let answer = await APIClient.shared.revealNumbers(tokens) else { return }
-            numbers = answer.numbers
+        .task(id: [before + span + after, "\(AppLock.shared.showsNumbers)"]) {
+            numbers = await NumberTokens.reveal(NumberTokens.ids(in: before + span + after))?.numbers ?? [:]
         }
     }
 

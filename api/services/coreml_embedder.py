@@ -100,15 +100,38 @@ _CONVERTER_FRAMEWORKS = ("torch", "torchvision", "torchaudio", "torchao", "execu
                          "xgboost", "libsvm", "transformers")
 
 
+#: One import at a time (2026-12-11). ``sys.modules`` holds the module from the moment its import STARTS, so a second
+#: thread that looked there was handed a half-loaded one: its model load failed, and the first recall after a start had
+#: no meaning leg at all.
+_IMPORT_LOCK = threading.Lock()
+
+
 def import_coremltools():
     """``coremltools``, quickly and quietly (it logs a line for every converter framework version it doesn't
-    know — noise for a runtime that only loads compiled models)."""
+    know — noise for a runtime that only loads compiled models). Whole or not at all: a caller that arrives while
+    another thread imports it waits."""
+    with _IMPORT_LOCK:
+        return _import_coremltools()
+
+
+def import_sentence_transformer():
+    """``SentenceTransformer``, behind the same lock: it needs ``torch``, which is hidden while ``coremltools`` is
+    imported, so a first use of both at once failed on an import error."""
+    with _IMPORT_LOCK:
+        from sentence_transformers import SentenceTransformer
+
+        return SentenceTransformer
+
+
+def _import_coremltools():
     import logging
     import sys
     import warnings
 
     if "coremltools" in sys.modules:
-        return sys.modules["coremltools"]
+        import coremltools   # not `sys.modules[...]`: an import statement waits for one begun elsewhere
+
+        return coremltools
     logging.getLogger("coremltools").setLevel(logging.ERROR)
     hidden = [name for name in _CONVERTER_FRAMEWORKS if name not in sys.modules]
     for name in hidden:

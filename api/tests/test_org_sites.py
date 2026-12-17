@@ -130,7 +130,7 @@ def test_unique_typed_match_with_a_homepage_that_names_it_is_trusted_and_draws_t
     assert set(wiki.searched()) <= {"Northwind Example University", "Northwind"}
 
 
-def test_ambiguous_match_is_only_a_proposal_in_the_review(tmp_path):
+def test_ambiguous_match_is_only_held_and_never_asked(tmp_path):
     memory = _uni_bank(tmp_path)
     wiki = _uni_wikidata(items={"Q900002": {"label": "Northwind Example University", "description": "a university",
                                             "P31": ["Q3918"], "P856": ["https://northwind.ac.uk"], "P17": ["Q29"]}},
@@ -141,11 +141,10 @@ def test_ambiguous_match_is_only_a_proposal_in_the_review(tmp_path):
     assert sites and all(fact_sources.is_proposed(s) and not fact_sources.trusted(s) for s in sites)
     assert {s["evidence"]["reason"] for s in sites} == {"ambiguous"}
     assert logo_service.domain_for(_fm(memory)) is None, "a proposal never draws a picture"
-    # …and it joins the one grouped "Confirm N links" review.
+    # …held quietly (ruling 90): the where-to-check step neither adopts it nor asks about it.
     report = source_proposals.propose(memory)
-    items = [markdown_parser.parse(memory / p).frontmatter for p in report.paths if p.startswith("inbox/")]
-    assert any(i.get("asks") == "sources" and any(r["page"] == "northwind-example-university" for r in i["rows"])
-               for i in items)
+    assert not any(p.startswith("inbox/") for p in report.paths)
+    assert all(fact_sources.is_proposed(s) for s in _websites(_fm(memory)))
 
 
 def test_a_country_the_page_names_that_is_not_the_items_is_a_conflict_and_only_a_proposal(tmp_path):

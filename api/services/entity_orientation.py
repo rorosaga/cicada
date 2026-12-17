@@ -12,7 +12,7 @@ from datetime import date
 
 from api.services import claims, entity_body, fact_policy, summary_policy
 
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3  # 3: no em dash (owner 2026-12-01)
 MAX_CONTEXT_CHARS = 24000
 
 
@@ -40,7 +40,10 @@ def context(body: str, *, name: str, entity_type: str, fields: dict,
     # Never expose closed/withdrawal claims as present beliefs. Prose itself may
     # contain obsolete statements: the prompt explicitly labels it unverified. Ruling 64: nor what the person marked in
     # a book: no model that writes a page reads those words.
-    current = [asdict(c) for c in claims.parse_claims(body, strict=True)
+    # A current claim never carries a close's mark (`Claim.closed_by_revision`), and a pick's mark (`Claim.picked`) is
+    # the revision rules' alone: both keys are left out, so the prompt is what it was before the fields existed.
+    current = [{k: v for k, v in asdict(c).items() if k not in ("closed_by_revision", "closed_why", "picked")}
+               for c in claims.parse_claims(body, strict=True)
                if claims.is_current(c, now=date.fromisoformat(today)) and not claims.is_record(c)
                and not claims.is_mark(c)]
     data = dict(name=name, type=entity_type, today=today, source_dates=source_dates,
@@ -56,7 +59,8 @@ def prompt(data: dict, *, repair: bool = False) -> str:
 Return JSON {"summary": "..."}. Write one paragraph, 1-3 complete sentences,
 at most 600 characters. Describe the entity and its evidenced role for the owner;
 if its present role is unknown, say so. No source narration, markdown or relative
-time words (currently, now, recently, soon). Use only the supplied evidence.
+time words (currently, now, recently, soon), and no em dash (a comma, colon,
+period or parentheses instead). Use only the supplied evidence.
 Existing prose is unverified background, not proof of a current belief.
 Only current_claims are structurally current; even an open claim about a plan or
 state of mind is dated. Material said more than 90 days before today names its

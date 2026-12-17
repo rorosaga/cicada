@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G125 R1/R9 — the Sleep page's ONE volume encoding: one book per waiting source, its thickness stepped by how many
 /// are waiting (owner pick "A · Stack", 2026-10-16). Not a chart (R1 forbids bars-per-source, tiles, an age
@@ -233,7 +234,7 @@ func pileAccessibilityLabel(sourceCount: Int) -> String {
 /// and What's waiting can never describe one source two ways. The folded
 /// remainder has no single row, so it says where its books are.
 func spineAccessibilityLabel(spec: BookSpec, row: StudyRow?) -> String {
-    guard let row, !spec.isRemainder else { return "\(spec.count) more on the pile, in Waiting" }
+    guard let row, !spec.isRemainder else { return "\(spec.count) more on the pile, in the Queue" }
     return StudyListCard.rowAccessibilityLabel(row)
 }
 

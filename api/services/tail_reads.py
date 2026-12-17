@@ -1,0 +1,190 @@
+"""What Sleep's tail reads of each page, read once per version of the page (speed 2026-12-06).
+
+Stages 5.5 (wikilink ``mentions`` edges), 5.6 (hubs and ``_index.md``) and 5.7 (claim edges) are bank-wide by design:
+each output is a function of every page. Each used to parse every page again, in every batch: on the owner's memory
+(10,700 pages) about 40 s of a one-conversation batch, a sixth of every batch of a 122-batch night. The per-batch page
+cache (`markdown_parser.page_cache`) is dropped at each batch's end and on every admitted writer's release, so it rarely
+served them.
+
+So each page's part of those outputs is kept here, keyed on the page's own ``(mtime_ns, size)`` and, for a page whose
+claims overflow into a ledger, the ledger's: the links its prose draws, its one-line summary, and the fields of its
+claims that 5.7 reads. Its frontmatter comes from :mod:`bank_index`, which keeps it the same way. A batch then reads
+only the pages that changed since the last one; the stages still combine every page, so their output is the one a
+full read gives (proved on a copy of the owner's bank, byte for byte: ``docs/architecture/capture-and-sleep.md``).
+Whether a claim is current is asked again on every read (it depends on the day), as ``graph_builder`` does.
+
+A full read, which ignores what is kept and fills it again, runs for the first batch of every drain (:func:`full_read`,
+``sleep_cycle._run_batch``): any page whose content changed without its stamp moving is read afresh at least once a
+night. Kept across a restart in ``header_snapshot`` under a mark of the code that computes it. Process-local and
+disposable (the derived-index rail): losing it costs one full read.
+"""
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import os
+import sys
+import threading
+from pathlib import Path
+from typing import Iterator, NamedTuple
+
+from api.services import bank_index, markdown_parser
+
+
+class PageTail(NamedTuple):
+    """One page version's part of the tail. Builtins and dates only (``header_snapshot`` keeps it)."""
+    #: The display names of its ``[[wikilinks]]``, in order (``wikilink_resolver.extract_wikilinks``).
+    links: tuple
+    #: ``hub_builder._one_line_summary`` of its body.
+    summary: str
+    #: One per claim of its fence and ledger, in order: ``graph_builder.edge_fields`` (``None`` when the claims could
+    #: not be read; 5.7 then fails as a parse error would have made it).
+    facts: tuple | None
+
+
+#: abspath -> (page mtime_ns, page size, ledger stamp | None, PageTail). Bounded: a bank switch or a mass rewrite simply
+#: refills it.
+_READS: dict[str, tuple[int, int, tuple | None, PageTail]] = {}
+_READS_MAX = 65536
+_LOCK = threading.Lock()
+#: Set by :func:`full_read`: what the block has read afresh (page paths, and ``("bank", path)`` for a bank whose headers
+#: it re-read). A page is read afresh once a block, then served like any other read (the three stages share it).
+_FULL: contextvars.ContextVar[set | None] = contextvars.ContextVar("tail_reads_full", default=None)
+#: Pages read (not served from what was kept) since the process started: for tests and the timing note.
+reads = 0
+
+
+@contextlib.contextmanager
+def full_read() -> Iterator[None]:
+    """Within the block, every page is read afresh, once: the tail's full rebuild. The headers too (``bank_index``)."""
+    token = _FULL.set(set())
+    try:
+        yield
+    finally:
+        _FULL.reset(token)
+
+
+def pages(memory_path: Path) -> Iterator[tuple[str, dict, PageTail]]:
+    """``(id, frontmatter, PageTail)`` for every page of ``memory_path/entities`` a parse can read, in file-name order
+    — the pages ``markdown_parser.parse`` would have returned, each read only if it changed. The frontmatter is
+    ``bank_index``'s own: never mutate it."""
+    memory_path = Path(memory_path)
+    _keep_once()
+    fresh = _FULL.get()
+    if fresh is not None and ("bank", str(memory_path)) not in fresh:
+        fresh.add(("bank", str(memory_path)))
+        bank_index.invalidate(memory_path)
+    for entry in bank_index.files(memory_path, "entities"):
+        got = _read(entry)
+        if got is not None:
+            yield entry.stem, got[0], got[1]
+
+
+def _ledger_stamp(path: str, frontmatter: dict) -> tuple | None:
+    if not (isinstance(frontmatter, dict) and markdown_parser._LEDGER_STAMP in frontmatter):
+        return None
+    from api.services import claims_ledger
+
+    try:
+        st = os.stat(claims_ledger.path_for(Path(path)))
+    except OSError:
+        return ("absent",)
+    return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+
+def _read(entry) -> tuple[dict, PageTail] | None:
+    global reads
+    path = str(entry.path)
+    fm = entry.frontmatter
+    ledger = _ledger_stamp(path, fm)
+    fresh = _FULL.get()
+    if fresh is None or path in fresh:
+        with _LOCK:
+            hit = _READS.get(path)
+        if hit is not None and hit[0] == entry.mtime_ns and hit[1] == entry.size and hit[2] == ledger:
+            return fm, hit[3]
+    try:
+        content = entry.path.read_text(encoding="utf-8")
+        st = os.stat(entry.path)
+    except OSError:
+        return None
+    if (st.st_mtime_ns, st.st_size) == (entry.mtime_ns, entry.size):
+        try:
+            body = markdown_parser.body_of(entry.path, content, fm)
+        except Exception:  # noqa: BLE001 - a page a parse could not read is skipped, as before
+            return None
+        keep = True
+    else:   # moved since it was listed: read whole, as a parse would, and keep nothing
+        try:
+            parsed = markdown_parser.parse(entry.path)
+        except Exception:  # noqa: BLE001
+            return None
+        fm, body, keep = parsed.frontmatter or {}, parsed.body, False
+    tail = _tail_of(body)
+    reads += 1
+    if fresh is not None:
+        fresh.add(path)
+    if keep and _ledger_stamp(path, fm) == ledger:
+        with _LOCK:
+            if len(_READS) >= _READS_MAX:
+                _READS.clear()
+            _READS[path] = (entry.mtime_ns, entry.size, ledger, tail)
+    return fm, tail
+
+
+def _tail_of(body: str) -> PageTail:
+    from api.services.claims import parse_claims
+    from api.services.graph_builder import edge_fields
+    from api.services.hub_builder import _one_line_summary
+    from api.services.wikilink_resolver import extract_wikilinks
+
+    try:
+        facts = tuple(edge_fields(c) for c in parse_claims(body))
+    except Exception:  # noqa: BLE001 - 5.7 fails on this page as its parse did
+        facts = None
+    return PageTail(tuple(extract_wikilinks(body)), _one_line_summary(body), facts)
+
+
+def clear() -> None:
+    with _LOCK:
+        _READS.clear()
+
+
+def _reads_of(bank: str) -> dict:
+    """For ``header_snapshot``: this bank's reads at the version each page still has."""
+    prefix = os.path.join(bank, "entities") + os.sep
+    listed = bank_index.listing(Path(bank), "entities")
+    with _LOCK:
+        return {k: (m, n, led, tuple(t)) for k, (m, n, led, t) in _READS.items()
+                if k.startswith(prefix) and tuple(listed.get(os.path.basename(k)) or ()) == (m, n)}
+
+
+def _seed_reads(bank: str, data: dict) -> None:
+    """Back after a restart. Safe as it stands: :func:`_read` uses an entry only at its file's stamps."""
+    prefix = os.path.join(bank, "entities") + os.sep
+    with _LOCK:
+        for key, row in data.items():
+            if not (isinstance(key, str) and key.startswith(prefix) and isinstance(row, tuple) and len(row) == 4):
+                continue
+            mtime_ns, size, ledger, tail = row
+            if isinstance(tail, tuple) and len(tail) == 3:
+                _READS.setdefault(key, (mtime_ns, size, ledger, PageTail(*tail)))
+
+
+_KEPT = False
+
+
+def _keep_once() -> None:
+    """Registered on first use, not at import: the modules its mark names import this one."""
+    global _KEPT
+    if not _KEPT:
+        _KEPT = True
+        _keep_across_restarts()
+
+
+def _keep_across_restarts() -> None:
+    from api.services import claims, claims_ledger, graph_builder, header_snapshot, hub_builder, wikilink_resolver
+
+    header_snapshot.keep("tail_reads.pages", _reads_of, _seed_reads,
+                         header_snapshot.code_mark(sys.modules[__name__], claims, claims_ledger, graph_builder,
+                                                   hub_builder, wikilink_resolver, markdown_parser))

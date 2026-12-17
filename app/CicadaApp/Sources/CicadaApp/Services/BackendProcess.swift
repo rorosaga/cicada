@@ -65,7 +65,7 @@ final class BackendProcess {
         // (e.g. a manually launched `uvicorn` for development), don't spawn a
         // second copy — that just leaves an orphaned child and a "port in use" error.
         if isBackendPortInUse {
-            print("Backend already running on port \(runtime.port) — skipping spawn.")
+            print("Backend already running on port \(runtime.port), skipping spawn.")
             isRunning = true
             return
         }

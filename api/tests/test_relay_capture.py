@@ -9,12 +9,15 @@ from datetime import date
 import pytest
 
 from _synthetic_bank import _bank
+from api.tests import _clock
 from api import config
 from api.remote import catalog
 from api.remote.runtime import DENIED_TEXT, RemoteRuntime
-from api.services import demo_guard, episode_staging, evidence, markdown_parser, promotion, turn_capture
+from api.services import demo_guard, episode_staging, evidence, markdown_parser, promotion, transcript_extract, turn_capture
 
-TODAY = date.today().isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY.isoformat()
 FIRST = "Help me plan the alpha-project launch for next week, starting with the checklist."
 REPLY = "Here is a checklist for the alpha-project launch: scope, owners, dates."
 SECOND = "Add a rollback step after the dates please."
@@ -93,11 +96,13 @@ def test_capture_scrubs_and_caps_like_a_hook(memory):
     handle = _handle(runtime, connector)
     secret = "sk-" + "A1b2C3d4E5f6G7h8J9k0"
     _capture(runtime, connector, handle, f"{FIRST} my key is {secret}")
-    _capture(runtime, connector, handle, "x " * 5000, "y " * 5000)
+    long = transcript_extract.TURN_CAP_CHARS   # "x " * long is twice the cap
+    _capture(runtime, connector, handle, "x " * long, "y " * long)
     body = markdown_parser.parse(_relayed(memory)[0]).body
     assert secret not in body
     later = body.split("\nuser: ")[-1]
-    assert len(later) <= 2100  # a later person turn keeps a 2k head, as on /capture/turn
+    # A later person turn keeps a 16k head (ruling 100), as on /capture/turn.
+    assert len(later) <= transcript_extract.TURN_CAP_CHARS + 100
 
 
 def test_capture_is_not_stopped_by_sleep_but_never_writes_a_demo_bank(memory):
@@ -172,6 +177,59 @@ def test_an_export_that_is_not_clearly_the_same_conversation_is_its_own_episode(
     assert result.created == 1 and result.updated == 0
     [path] = _relayed(memory)
     assert not markdown_parser.parse(path).frontmatter["relay"].get("upgraded_at")
+
+
+OPENING = "Here is the alpha-project brief I was sent, can you tell me what it asks for?"
+
+
+def test_a_chat_cicada_joins_midway_keeps_what_came_before(memory):
+    """2026-12-11: an app's model first calls Cicada when the person brings it up, so the chat used to start there."""
+    runtime, connector = _runtime(), _connector()
+    handle = _handle(runtime, connector)
+    earlier = [{"speaker": "user", "text": OPENING},
+               {"speaker": "assistant", "text": "It asks for a launch plan."}, {"speaker": "user", "text": "And by when?"}]
+    args = {"conversation": handle, "message": FIRST, "previous_reply": "By Friday.", "earlier": earlier}
+    assert runtime.call(connector, "cicada_capture_turns", args)[1] == "ok"
+    [path] = _relayed(memory)
+    parsed = markdown_parser.parse(path)
+    assert parsed.body.strip().splitlines() == [
+        f"user: {OPENING}", "assistant: It asks for a launch plan.", "user: And by when?", "assistant: By Friday.",
+        f"user: {FIRST}"]
+    assert parsed.frontmatter["relay"]["first"] == turn_capture.relay_match_key(OPENING)   # what an export is matched on
+    # Only the call that starts the conversation may say what came before it.
+    assert _capture(runtime, connector, handle, SECOND, REPLY)[1] == "ok"
+    late = {"conversation": handle, "message": "Thanks, that is all for today then.", "earlier": earlier}
+    runtime.call(connector, "cicada_capture_turns", late)
+    assert markdown_parser.parse(path).body.count(OPENING) == 1 and len(_relayed(memory)) == 1
+
+
+def test_an_unreadable_earlier_message_never_costs_the_turn():
+    from api.services import relay_capture
+
+    rows = [{"speaker": "system", "text": "x"}, "nor this", {"speaker": "user", "text": " "}, {"speaker": "user"},
+            {"speaker": "user", "text": "kept"}]
+    assert [p.text for p in relay_capture._earlier(rows)] == ["kept"] and relay_capture._earlier("no list") == []
+
+
+def test_an_export_upgrades_a_relay_that_started_midway(memory):
+    """The export begins at the chat's real first message, the relay at a later one: still one conversation."""
+    runtime, connector = _runtime(), _connector()
+    _capture(runtime, connector, _handle(runtime, connector), FIRST, "By Friday.")
+    [path] = _relayed(memory)
+    draft = _export(first=OPENING)
+    draft.turns[1:1] = [episode_staging.Turn("By Friday.", speaker="assistant"), episode_staging.Turn(FIRST)]
+    result = episode_staging.stage([draft], memory / "episodes")
+    assert (result.created, result.updated) == (0, 1)
+    parsed = markdown_parser.parse(path)
+    assert parsed.body.startswith(f"user: {OPENING}") and parsed.frontmatter["relay"]["upgraded_at"]
+
+
+def test_a_later_turn_said_long_before_the_relay_is_another_conversation(memory):
+    runtime, connector = _runtime(), _connector()
+    _capture(runtime, connector, _handle(runtime, connector), FIRST)
+    draft = _export(first=OPENING)
+    draft.turns.append(episode_staging.Turn(FIRST, ts="2026-01-01T08:00:00+00:00"))
+    assert episode_staging.stage([draft], memory / "episodes").created == 1
 
 
 def test_two_relayed_candidates_upgrade_neither(memory):

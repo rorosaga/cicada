@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G181 phase 3 — Settings → Devices' *Where your memory lives* (on General until the settings audit, 2026-10-22):
 /// This Mac or A server (address + this device's token).
@@ -117,19 +118,47 @@ struct MemoryHomeSetting: View {
 /// Name, never "this Mac" (owner, 2026-10-22) — with a dot and one word, how it connects (this machine, Tailscale,
 /// SSH, local network), when it was last seen and how many of its conversations wait for Sleep, and Revoke. *Pair a
 /// device* shows a one-time code as a QR drawn here (`PairDeviceSheet`). Where the memory lives (This Mac or a server)
-/// and the remote connector (*Apps outside this machine*, folded, DR-39) close the page. `GET /devices/status` is not a
+/// and Connected apps (`ConnectedAppsView`, the remote connector) close the page. `GET /devices/status` is not a
 /// Store domain (it changes by the minute): read on appear and every 30 s while the page is open, kept in memory.
 struct DevicesSettingsView: View {
     @State private var model = DevicesPageModel(api: APIClient.shared, connection: APIClient.shared.connection,
                                                 directory: DeviceDirectory.shared)
-    @State private var rows: [DeviceStatusRow] = []
+    /// The last list this app read, kept in this app's defaults (per-viewer chrome, never the bank), so the page opens
+    /// on its machines at once and never on a blank while `/devices/status` answers: a backend busy with the app's
+    /// first minute took 100 s to, 2026-12-04. The next read replaces it within the same open.
+    static let lastRowsKey = "cicada.devices.lastRows"
+    @MainActor static var lastRows: [DeviceStatusRow] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: lastRowsKey) else { return [] }
+            return (try? JSONDecoder().decode([DeviceStatusRow].self, from: data)) ?? []
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: lastRowsKey) }
+    }
+    @State private var rows: [DeviceStatusRow] = DevicesSettingsView.lastRows
+    /// The row whose Edit sheet is open.
+    @State private var editing: DeviceStatusRow?
+    /// Said under the rows when a save the page already showed was refused (and the row put back).
+    @State private var saveProblem: String?
+    @State private var removeAfterSheet: DeviceStatusRow?
+    /// G132 bring-in: the Edit sheet's "Bring In…" opens the review once that sheet has gone.
+    @State private var bringInAfterSheet: DeviceStatusRow?
+    @State private var bringingIn: DeviceStatusRow?
+    /// The computer just paired holds a memory of its own: offered once, under the devices.
+    @State private var offered: BringInOffer?
     @State private var pairing = false
     @State private var pendingRevoke: DeviceStatusRow?
     /// The device the pairing sheet just paired, so an older row of the same name can be offered for revoking.
     @State private var justPaired: String?
-    @State private var appsOpen = false
     /// The two G132 cards' models, read with the page (on appear and every 30 s), so a card shows once its read lands.
     @State private var copyModel = MemoryCopyModel()
+    /// G282: the backup card's state, refreshed with the page.
+    @State private var backupModel = BackupModel()
+    /// Ruling 51g: Cicada's own Tailscale node serves this Mac; while it does, the Tailscale app's step stays folded.
+    @State private var tailnetServing = false
+    @State private var tailnetAvailable = true
+    @State private var showAppStep = false
+    @State private var tailnetAddress: String?
+    @State private var copiedAddress = false
     @State private var relayModel = RelayModel()
 
     var body: some View {
@@ -139,15 +168,33 @@ struct DevicesSettingsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                             if index > 0 { SettingsDivider() }
+                            // Owner 2026-12-04 (Rex's Remote Hosts rows): the machine's own picture, its name, how and
+                            // when, its dot, and an (i) that opens its Edit sheet; Revoke lives in that sheet now.
+                            // Owner 2026-12-14: a device not heard from for days (never a server) offers Remove here,
+                            // one click before the same confirmation, so an old pairing is never a hunt through (i).
                             ConnectionLine(logo: nil, name: row.name, systemFallback: Self.symbol(row),
                                            detail: Self.detail(row, now: context.date),
                                            status: (Self.presence(row, now: context.date).word,
-                                                    Self.presence(row, now: context.date).on)) {
-                                if model.canManage, let id = row.deviceId, !row.current {
-                                    TextButton(title: Copy.DevicesPage.revoke, inline: true) { pendingRevoke = row }
-                                        .accessibilityIdentifier("devices.revoke.\(id)")
+                                                    Self.presence(row, now: context.date).on),
+                                           statusRing: Self.presence(row, now: context.date) == .recent) {
+                                if model.canManage {
+                                    if !row.isServer, row.deviceId != nil, Self.presence(row, now: context.date) == .away {
+                                        TextButton(title: Copy.DevicesPage.removeStale, inline: true) { pendingRevoke = row }
+                                            .accessibilityIdentifier("devices.removeStale.\(row.id)")
+                                    }
+                                    IconButton(systemName: "info.circle", help: Copy.DeviceEdit.edit(row.name)) {
+                                        editing = row
+                                    }
+                                    .accessibilityIdentifier("devices.edit.\(row.id)")
                                 }
                             }
+                        }
+                        if let saveProblem {
+                            Text(saveProblem)
+                                .font(CicadaTheme.captionFont)
+                                .foregroundStyle(CicadaTheme.danger)
+                                .padding(.horizontal, CicadaTheme.spacingMD)
+                                .padding(.bottom, CicadaTheme.spacingSM)
                         }
                     }
                 }
@@ -165,24 +212,47 @@ struct DevicesSettingsView: View {
                     }
                     .padding(CicadaTheme.spacingMD)
                 }
-                if model.canManage {
-                    // 2026-10-29: the guided reach step sits right above the button it makes work.
+                if model.canManage, let offered, let row = rows.first(where: { $0.deviceId == justPaired }) {
+                    // G132 bring-in (design 3, "from the pairing step"): its memory can come into this one.
                     SettingsDivider()
-                    DeviceReachSection()
+                    BringInOfferRow(name: row.name, conversations: offered.conversations) { bringingIn = row }
+                }
+                if model.canManage {
                     if LocalNetworkStep.rowShown() {
                         // A skipped or refused first-share step: the same row, so the answer can still be given.
                         SettingsDivider()
                         PermissionList(permissions: [.localNetwork], place: .settings)
                     }
+                    // Owner 2026-12-05 (Rex's Remote Address): where the person's devices reach this Mac, copied in one
+                    // click, beside the Pair button (the bookworm QR).
                     SettingsDivider()
-                    HStack {
-                        Spacer()
-                        NeutralButton(title: Copy.DevicesPage.pair, systemImage: "qrcode", size: .compact) { pairing = true }
-                    }
-                    .padding(CicadaTheme.spacingMD)
+                    remoteAddressRow
                 }
             }
             .settingsRow(.devicesList)
+            if model.canManage {
+                // Ruling 51g: Cicada's own Tailscale connection, the card after Rex's. The person's own Tailscale app is
+                // the fallback: its own card when this install has no node, else one click away inside this one.
+                TailnetSection(serving: $tailnetServing, available: $tailnetAvailable, address: $tailnetAddress) {
+                    if showAppStep {
+                        SettingsDivider()
+                        DeviceReachSection()
+                    } else if !tailnetServing {
+                        SettingsDivider()
+                        HStack {
+                            TextButton(title: Copy.DevicesPage.Tailnet.useApp, inline: true, flushLeading: true) {
+                                showAppStep = true
+                            }
+                            .accessibilityIdentifier("devices.tailnet.useApp")
+                            Spacer()
+                        }
+                        .padding(CicadaTheme.spacingMD)
+                    }
+                }
+                if !tailnetAvailable {
+                    SettingsGroupCard(header: Copy.DevicesPage.Tailnet.title) { DeviceReachSection() }
+                }
+            }
             SettingsGroupCard {
                 MemoryHomeSetting()
                 if let line = model.connectionLine {
@@ -193,24 +263,30 @@ struct DevicesSettingsView: View {
                         connectionStatus
                     }
                 }
+                // G92, ruling 51h: counting interest before anything is built. Only the home has a memory to back up,
+                // and only a release with an address has somewhere for the person's own mail to go.
+                if model.canManage, let mail = BackupInterest.mailURL(email: ProblemReport.reportEmail()) {
+                    SettingsDivider()
+                    SettingsRow(.offMacBackup, title: Copy.OffMacBackup.title, detail: Copy.OffMacBackup.detail) {
+                        NeutralButton(title: Copy.OffMacBackup.tellMe, size: .compact, help: Copy.OffMacBackup.tellMeHelp) {
+                            NSWorkspace.shared.open(mail)
+                        }
+                        .accessibilityIdentifier("devices.backup.tellMe")
+                    }
+                }
             }
+            // G282: dated versions on another of the person's own computers.
+            BackupSetting(model: backupModel)
             // G132 phase 1: share this memory with the person's other computers, or keep a full copy of another's here.
             MemoryCopySetting(model: copyModel)
+            KeptMemoryRow()
             // G132 phase 3b: the relay (off by default) — pair a computer through it, or join one with a code. Ruling
             // 51f, owner D9: under Advanced, never a default.
             RelaySection(model: relayModel, canManage: model.canManage)
-            // Hyrum audit B1 / D6: the remote connector, unchanged, folded (DR-39) under the old page's anchor.
-            SettingsGroupCard {
-                DisclosureGroup(isExpanded: $appsOpen) {
-                    RemoteAccessView().padding(.top, CicadaTheme.spacingSM)
-                } label: {
-                    Text(Copy.DevicesPage.apps)
-                        .font(CicadaTheme.rowFont)
-                        .foregroundStyle(CicadaTheme.textPrimary)
-                }
-                .padding(CicadaTheme.spacingMD)
-            }
-            .settingsRow(.fromAnywhere)
+            // Owner 2026-12-02: one row per app, each with its own state, and the public address apart, under the old
+            // page's anchor.
+            ConnectedAppsView()
+                .settingsRow(.fromAnywhere)
         }
         .task {
             await refresh()
@@ -218,6 +294,35 @@ struct DevicesSettingsView: View {
                 try? await Task.sleep(for: .seconds(30))
                 if Task.isCancelled { break }
                 await refresh()
+            }
+        }
+        .task(id: justPaired) { await askTheNewComputer() }
+        // The confirmation opens once the sheet has gone: one presented over a closing sheet can be dropped.
+        .sheet(item: $editing, onDismiss: {
+            if let row = removeAfterSheet { removeAfterSheet = nil; pendingRevoke = row }
+            if let row = bringInAfterSheet { bringInAfterSheet = nil; bringingIn = row }
+        }) { row in
+            DeviceEditSheet(row: row, canRemove: row.deviceId != nil && !row.current && !row.isServer,
+                            onSave: { name, icon in
+                                editing = nil
+                                save(row, name: name, icon: icon)
+                            },
+                            onRemove: {
+                                removeAfterSheet = row
+                                editing = nil
+                            },
+                            onCancel: { editing = nil },
+                            onBringIn: Self.mayBringIn(row, canManage: model.canManage) ? {
+                                bringInAfterSheet = row
+                                editing = nil
+                            } : nil,
+                            askOffer: { await Self.offer(row) })
+        }
+        .sheet(item: $bringingIn) { row in
+            BringInSheet(model: BringInModel(device: row.deviceId ?? "", name: row.name)) {
+                bringingIn = nil
+                offered = nil
+                Task { await refresh() }
             }
         }
         .sheet(isPresented: $pairing) {
@@ -238,9 +343,32 @@ struct DevicesSettingsView: View {
         }
     }
 
+    static func offer(_ row: DeviceStatusRow) async -> BringInOffer? {
+        guard let id = row.deviceId, mayBringIn(row, canManage: true) else { return nil }
+        return try? await APIClient.shared.fetchBringInOffer(device: id)
+    }
+
+    /// A computer just paired starts again and copies this memory first, so it is asked until it answers (two minutes
+    /// at most). Nothing shows unless it holds a memory of its own.
+    private func askTheNewComputer() async {
+        offered = nil
+        guard justPaired != nil else { return }
+        for _ in 0..<40 where !Task.isCancelled {
+            if let row = rows.first(where: { $0.deviceId == justPaired }) {
+                guard Self.mayBringIn(row, canManage: model.canManage) else { return }
+                if let answer = await Self.offer(row), answer.answered {
+                    if answer.isReady { offered = answer }
+                    return
+                }
+            }
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
+
     private func refresh() async {
         await model.refresh()
         await copyModel.refresh()
+        await backupModel.refresh()
         await relayModel.refresh()
         if let answer = try? await APIClient.shared.fetchDeviceStatus() {
             rows = answer.devices.map { row in
@@ -250,6 +378,72 @@ struct DevicesSettingsView: View {
                 if row.name.isEmpty, row.isServer { row.name = Host.current().localizedName ?? row.name }
                 return row
             }
+            Self.lastRows = rows
+        }
+    }
+
+    /// Rex's Remote Address row: the node's HTTPS address (or why there is none yet), Copy, and Pair.
+    private var remoteAddressRow: some View {
+        HStack(spacing: CicadaTheme.spacingMD) {
+            // The address is the node's own on the tailnet: Tailscale's mark, its light or dark variant by theme.
+            LogoTile(logo: "tailscale", name: Copy.DevicesPage.Tailnet.title)
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                Text(Copy.DevicesPage.Tailnet.addressTitle)
+                    .font(CicadaTheme.rowFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                Text(tailnetAddress ?? Copy.DevicesPage.Tailnet.addressNone)
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+            Spacer(minLength: CicadaTheme.spacingSM)
+            if let address = tailnetAddress {
+                IconButton(systemName: copiedAddress ? "checkmark" : "doc.on.doc",
+                           help: Copy.DevicesPage.Tailnet.copyAddress) {
+                    AppPasteboard.board.clearContents()
+                    AppPasteboard.board.setString(address, forType: .string)
+                    copiedAddress = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); copiedAddress = false }
+                }
+                .accessibilityIdentifier("devices.address.copy")
+            }
+            NeutralButton(title: Copy.DevicesPage.Tailnet.pairButton, systemImage: "qrcode", size: .compact) {
+                pairing = true
+            }
+            .help(Copy.DevicesPage.Tailnet.pairHelp)
+            .accessibilityIdentifier("devices.pair")
+        }
+        .padding(CicadaTheme.spacingMD)
+    }
+
+    /// The Edit sheet's Save: the row changes now and the server is told behind it; a refusal puts the row back and
+    /// says so under the list (no spinner, the way Rex's sheet closes).
+    private func save(_ row: DeviceStatusRow, name: String, icon: DeviceIcon) {
+        let before = rows
+        rows = Self.relabeled(rows, id: row.id, name: name, icon: icon)
+        Self.lastRows = rows
+        saveProblem = nil
+        Task {
+            do {
+                _ = try await APIClient.shared.relabelDevice(id: row.deviceId, name: name, icon: icon.rawValue)
+            } catch {
+                rows = before
+                Self.lastRows = before
+                saveProblem = Copy.DeviceEdit.couldNotSave(name)
+            }
+        }
+    }
+
+    /// The list with one row's name and picture changed, the rest untouched.
+    static func relabeled(_ rows: [DeviceStatusRow], id: String, name: String, icon: DeviceIcon) -> [DeviceStatusRow] {
+        rows.map { row in
+            guard row.id == id else { return row }
+            var row = row
+            row.name = name
+            row.icon = icon.rawValue
+            return row
         }
     }
 
@@ -261,19 +455,37 @@ struct DevicesSettingsView: View {
         return rows.filter { !$0.isServer && $0.deviceId != nil && $0.deviceId != newDeviceId && key($0.name) == key(fresh.name) }
     }
 
-    static func symbol(_ row: DeviceStatusRow) -> String {
-        if row.isServer { return "desktopcomputer" }
-        let name = row.name.lowercased()
-        if name.contains("iphone") || name.contains("phone") { return "iphone" }
-        if name.contains("ipad") { return "ipad" }
-        return "laptopcomputer"
+    /// The row's picture: the one the person picked in its Edit sheet, else the backend's default (`DeviceIcon.of`).
+    /// G132 bring-in: another computer (never this one, the server's own row, or a phone), from the home only.
+    static func mayBringIn(_ row: DeviceStatusRow, canManage: Bool) -> Bool {
+        canManage && row.deviceId != nil && !row.current && !row.isServer && row.kind == "full"
     }
 
-    /// The agents' rule (fix round 2026-10-22): the backend's own *connected* (seen within its window) is Connected; a
-    /// paired device seen before is Connected too (green; its line says "last seen <day>"); one never seen is Not connected.
-    static func presence(_ row: DeviceStatusRow, now: Date) -> Copy.Presence {
+    static func symbol(_ row: DeviceStatusRow) -> String { DeviceIcon.of(row).symbol }
+
+    /// What the dot says (owner 2026-12-14: an old pairing of a deleted app read the same green as a Mac connected now):
+    /// the backend's own *connected* is `connected`; a device heard from within `Copy.DevicesPage.recentDays` days is
+    /// `recent` (a hollow green dot); one heard from longer ago is `away` (grey); one never heard from is `never` (grey).
+    enum DevicePresence: Equatable {
+        case connected, recent, away, never
+
+        var on: Bool { self == .connected || self == .recent }
+        /// The dot's hover and VoiceOver words (never printed: the row's detail says when).
+        var word: String {
+            switch self {
+            case .connected: Copy.DevicesPage.connectedNow
+            case .recent: Copy.DevicesPage.seenRecently
+            case .away: Copy.DevicesPage.notSeenForDays
+            case .never: Copy.DevicesPage.neverSeen
+            }
+        }
+    }
+
+    static func presence(_ row: DeviceStatusRow, now: Date) -> DevicePresence {
         if row.connected { return .connected }
-        return row.lastSeenAt != nil ? .idle : .notConnected
+        guard let seen = row.lastSeenAt.flatMap(ISODate.parse) else { return .never }
+        let window = TimeInterval(Copy.DevicesPage.recentDays) * 86_400
+        return now.timeIntervalSince(seen) <= window ? .recent : .away
     }
 
     /// "Tailscale · 3 min ago · 2 waiting", or "… · last seen Oct 21" — how, when, and what waits; each part only
@@ -286,7 +498,11 @@ struct DevicesSettingsView: View {
         }
         if row.queue > 0 { parts.append(Copy.DevicesPage.waiting(row.queue)) }
         // 2026-10-29: what the device may do and whether its token needs its own key — only when the backend says.
-        if !row.isServer {
+        if row.lapsed == true {
+            parts.append(Copy.DevicesPage.lapsed)
+        } else if row.kind == "capture", row.keyBound == false {
+            parts.append(Copy.DevicesPage.sendsOnly)
+        } else if !row.isServer {
             switch row.kind {
             case "capture": parts.append(Copy.DevicesPage.captureOnly)
             case "full": parts.append(Copy.DevicesPage.fullAccess)
@@ -328,58 +544,5 @@ struct DevicesSettingsView: View {
                 }
             }
         }
-    }
-}
-
-/// Add a device: a name, then its token, shown once, with the address and the two places it goes on that device.
-struct AddDeviceSheet: View {
-    let model: DevicesPageModel
-    var onClose: () -> Void
-    @State private var name = ""
-    @State private var busy = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-            if let created = model.created {
-                Text(Copy.Devices.shownOnceTitle).font(CicadaTheme.titleFont).foregroundStyle(CicadaTheme.textPrimary)
-                Text(created.device.name).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)
-                CommandBox(command: created.token)
-                Text(Copy.Devices.shownOnceDetail)
-                    .font(CicadaTheme.captionFont)
-                    .foregroundStyle(CicadaTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Spacer()
-                    NeutralButton(title: Copy.Devices.done) {
-                        model.created = nil
-                        onClose()
-                    }
-                }
-            } else {
-                Text(Copy.Devices.add).font(CicadaTheme.titleFont).foregroundStyle(CicadaTheme.textPrimary)
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                    Text(Copy.Devices.nameTitle).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
-                    TextField(Copy.Devices.namePlaceholder, text: $name).textFieldStyle(.roundedBorder)
-                }
-                if let problem = model.problem {
-                    Text(problem).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.danger)
-                }
-                HStack(spacing: CicadaTheme.spacingSM) {
-                    Spacer()
-                    TextButton(title: Copy.Devices.cancel) { onClose() }
-                    NeutralButton(title: Copy.Devices.create,
-                                  isDisabled: busy || name.trimmingCharacters(in: .whitespaces).isEmpty) {
-                        busy = true
-                        Task {
-                            await model.add(name: name)
-                            busy = false
-                        }
-                    }
-                }
-            }
-        }
-        .padding(CicadaTheme.spacingXL)
-        .frame(width: CicadaTheme.scaled(480))
-        .background(CicadaTheme.background)
     }
 }

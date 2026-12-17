@@ -176,7 +176,7 @@ def test_each_end_is_its_own_named_month(bank):
     prompt = _prompt(bank, q)
     timing = prompt.split("TIME BETWEEN THE CONVERSATIONS", 1)[1]
     # 2024-10-15 → 2025-04-12 = 179 days, computed, never a range.
-    assert "said 2025-04-12 — 179 days (= 25 weeks 4 days" in timing
+    assert "said 2025-04-12, 179 days (= 25 weeks 4 days" in timing
     assert re.search(r"\[ep_2024-10-15_001\], said 2024-10-15", timing)
 
 
@@ -200,7 +200,7 @@ def test_the_gap_between_the_ends_is_computed_exactly(bank):
     prompt = _prompt(bank, q)
     timing = prompt.split("TIME BETWEEN THE CONVERSATIONS", 1)[1]
     assert "- 2025-01-10 = day 0" in timing and "- 2025-01-27 = day 17" in timing
-    assert "said 2025-01-27 — 17 days (= 2 weeks 3 days" in timing
+    assert "said 2025-01-27, 17 days (= 2 weeks 3 days" in timing
 
 
 def test_two_conversations_n_days_apart_are_the_pair_that_far_apart(bank):
@@ -384,4 +384,4 @@ def test_a_session_over_several_days_dates_each_end_by_its_own_turn(bank):
         "one conversation holds both moments in different turns: shared, not a weaker one for the second"
     timing = _prompt(bank, q).split("TIME BETWEEN THE CONVERSATIONS", 1)[1]
     assert "- 2025-01-01 = day" in timing and "- 2025-01-10 = day" in timing, "every day a shown turn was said"
-    assert "said 2025-01-01" in timing and "said 2025-01-10 — 9 days (= 1 week 2 days" in timing
+    assert "said 2025-01-01" in timing and "said 2025-01-10, 9 days (= 1 week 2 days" in timing

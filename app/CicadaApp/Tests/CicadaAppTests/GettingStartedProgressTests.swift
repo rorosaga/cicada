@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I part b (design §4.2, R-IB18–R-IB20) — the card as pure functions.
 final class GettingStartedProgressTests: XCTestCase {
@@ -136,6 +137,17 @@ final class GettingStartedProgressTests: XCTestCase {
         XCTAssertEqual(FirstReadStep.waiting(61).line(locale: en), "61 waiting to be read.")
         XCTAssertEqual(FirstReadStep.finished(pages: 146).line(locale: en), "Your memory has 146 pages now.")
         XCTAssertEqual(FirstReadStep.finished(pages: nil).line(locale: en), Copy.gsFinishedNoCount)
+        // G246: the saved items kept in lists are said once, from the graph's bubbles.
+        XCTAssertEqual(FirstReadStep.finished(pages: 9_500, inLists: SavedInLists(items: 4_700, lists: 77)).line(locale: en),
+                       "Your memory has 9,500 pages now, 4,700 saved in 77 lists.")
+        XCTAssertEqual(Copy.gsFinished(pages: 20, inLists: SavedInLists(items: 6, lists: 1), locale: en),
+                       "Your memory has 20 pages now, 6 saved in 1 list.")
+        let bubbles = [GraphBubble(id: "a", key: "a", name: "A", members: ["x", "y", "gone"]),
+                       GraphBubble(id: "b", key: "b", name: "B", members: ["y", "z"]),
+                       GraphBubble(id: "c", key: "c", name: "C", members: ["gone"])]
+        XCTAssertEqual(SavedInLists.of(counted: ["x", "y", "z", "p"], bubbles: bubbles), SavedInLists(items: 3, lists: 2),
+                       "a page in two lists counts once; a list with no counted page is no list")
+        XCTAssertNil(SavedInLists.of(counted: ["p"], bubbles: bubbles))
         XCTAssertEqual(FirstReadStep.capped(read: 50, left: 329).line(locale: en), "Read 50 this round. 329 still waiting.")
     }
 
@@ -144,7 +156,7 @@ final class GettingStartedProgressTests: XCTestCase {
                           "EngineUnavailable: authentication failed", "ValueError: bad config"] {
             let step = read { $0.error = diagnosis }
             XCTAssertEqual(step.line(locale: en),
-                           "Reading stopped. See what needs a fix in Past reads, then try again.")
+                           "Reading stopped. See what needs a fix in Past sleeps, then try again.")
             XCTAssertFalse(step.line(locale: en).contains(diagnosis))
             XCTAssertEqual(step.action, .seeDetails)
         }

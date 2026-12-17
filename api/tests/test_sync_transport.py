@@ -20,6 +20,7 @@ from _synthetic_bank import _bank
 from api import config
 from api.services import (admitted_log, bank_registry, git_service, home_move, idempotency, replica_guard,
                           sync_direct_listen, sync_discovery, sync_publish, sync_transport)
+from api.tests._modes import has_mode
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -148,7 +149,7 @@ def test_the_relay_setting_is_off_by_default_wss_only_and_0600(home):
         sync_transport.set_relay_url("https://relay.example.net")
     assert sync_transport.set_relay_url("wss://relay.example.net/") == "wss://relay.example.net"
     path = sync_transport._setting_path()   # noqa: SLF001
-    assert path.stat().st_mode & 0o777 == 0o600 and sync_transport.relay_url() == "wss://relay.example.net"
+    assert has_mode(path, 0o600) and sync_transport.relay_url() == "wss://relay.example.net"
     assert sync_transport.set_relay_url("ws://127.0.0.1:8443")
     sync_transport.set_relay_url(None)
     assert sync_transport.relay_url() is None and not path.exists()

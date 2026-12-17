@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G152 — the guided tour's stops, in order (the owner's round-4 brief): the command bar and search, Home, the Inbox,
 /// a person card with its signed beliefs, Projects, Sleep.

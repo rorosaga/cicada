@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 // ROR-117 / G43 — recordings, videos and photos open inside the app. One sheet (DR-33's grammar for a panel that is not
 // a page: a title, an ✕, Esc closes, DR-60), two faces: the list of what was added, and one file. The player is the

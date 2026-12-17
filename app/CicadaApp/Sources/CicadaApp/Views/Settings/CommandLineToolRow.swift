@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// G180 unit 3 — the Agents page' *Command-line tool* row (TODO ruling 21; on General's Setup card until the Hyrum
 /// audit's B11, 2026-10-22). One neutral button (DR-40), shown

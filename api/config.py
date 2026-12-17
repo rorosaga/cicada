@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     # dated lines, claims, questions, what the conversation said); below that it is a stub: the deterministic merge,
     # no call.
     page_articles_enabled: bool = False      # CICADA_PAGE_ARTICLES_ENABLED
+    # G256 step 3 (ruling 70 amended, owner 2026-12-09): with articles on, a page no one has read lately keeps the merge and
+    # its `prose_owed` stamp instead of a writer call; a read brings it back to the next Sleep (`lazy_articles`).
+    # Off writes every page as before (benchmarks that judge the prose turn it off).
+    page_articles_lazy: bool = True          # CICADA_PAGE_ARTICLES_LAZY
     page_article_min_material: int = 4       # CICADA_PAGE_ARTICLE_MIN_MATERIAL (1 = every page with anything to say)
     # The writer's prompt is never clipped; a page whose inputs are larger keeps the deterministic merge.
     page_article_max_input_chars: int = 60000  # CICADA_PAGE_ARTICLE_MAX_INPUT_CHARS
@@ -118,7 +122,7 @@ class Settings(BaseSettings):
     # signed in, else Ollama when it is running — and NEVER to a metered API key by itself: with none of them there is
     # no engine, said in words (``engine_select.NO_ENGINE``). ``"byok"`` is the person's choice of an API key —
     # whatever ``litellm_model`` (or ``effective_consolidation_model``) resolves to, routed through litellm's provider
-    # prefixes (openai/anthropic/openrouter/...) with the matching *_API_KEY — set here or by the Settings → Intelligence
+    # prefixes (openai/anthropic/openrouter/...) with the matching *_API_KEY — set here or by the Settings → Sleep
     # picker. "local" routes to an on-device Ollama server — no API key required, fully offline — by binding the
     # model to ``ollama/<ollama_model>`` and pointing litellm's api_base at ``ollama_base_url``. ``"agent"`` runs
     # every call through the user's own ``claude`` CLI on their subscription (G74(a)); ``"codex"`` runs every
@@ -126,7 +130,7 @@ class Settings(BaseSettings):
     # happens once per Sleep cycle in ``engine_select``; ``resolve_llm_fn`` treats an unresolved ``"auto"`` as
     # ``"byok"`` and never shells out synchronously — a RESOLVED auto that found no engine carries
     # ``no_engine_reason`` and refuses every call before it is made.
-    llm_mode: str = "auto"                    # CICADA_LLM_MODE (agent|auto|byok|codex|local|cursor|opencode|grok)
+    llm_mode: str = "auto"                    # CICADA_LLM_MODE (agent|auto|byok|codex|local|cursor|opencode|grok|antigravity)
     # Set only on a resolved copy (``engine_select.resolve_settings``) whose engine selection found nothing it may use:
     # the sentence saying why. Every engine call built from that copy refuses with it (``providers.resolve_llm_fn``).
     no_engine_reason: str = ""
@@ -161,7 +165,7 @@ class Settings(BaseSettings):
     # fraction, leaving the person room to work (R-E12).
     agent_stop_utilization: float = 0.9             # CICADA_AGENT_STOP_UTILIZATION
     # Let Sleep keep going on Claude extra usage (Anthropic bills it
-    # separately). Off unless chosen (G117); Settings → Intelligence's pref
+    # separately). Off unless chosen (G117); Settings → Sleep's pref
     # promotes it when CICADA_LLM_MODE is not pinned (R-E13).
     agent_allow_overage: bool = False               # CICADA_AGENT_ALLOW_OVERAGE
     # Stage 1 through `--json-schema`. OFF until the demo-bank comparison is
@@ -177,11 +181,29 @@ class Settings(BaseSettings):
     codex_disambiguation_model: str = ""            # CICADA_CODEX_DISAMBIGUATION_MODEL
     codex_reasoning_effort: str = "low"             # CICADA_CODEX_REASONING_EFFORT
 
-    # G49 — the person's own signed-in agent CLIs as Sleep engines (llm_mode="cursor"|"opencode"|"grok",
+    # G49 — the person's own signed-in agent CLIs as Sleep engines (llm_mode="cursor"|"opencode"|"grok"|"antigravity",
     # `cli_engines`). Only one is ever the engine, so one model pair serves whichever it is; "" = the tool's
     # own default (no model flag), except OpenCode, whose pre-flight picks the first plan model it lists.
     cli_engine_model: str = ""                      # CICADA_CLI_ENGINE_MODEL
     cli_engine_disambiguation_model: str = ""       # CICADA_CLI_ENGINE_DISAMBIGUATION_MODEL
+
+    # Ruling 80 (G246, ``light_reads``): set only on the copy a batch of old bulk saves runs on, never by the environment —
+    # the person's own main model per field (``agent_model`` / ``litellm_model``), which the same-name second look
+    # (``same_name_tend.main_tier``) still reads with: accuracy on people over price on a bookmark.
+    kept_main_models: dict[str, str] = {}
+
+    # Ruling 85 (``engine_roles``): the model the person chose for a role with a slot of its own (``writer``,
+    # ``researcher``), read by the provider door for that role's routed stages. Set on the resolved copy from the stored
+    # ``sleep-engine`` pref, for the mode that wrote it; empty (the default) routes nothing, so every stage reads the
+    # model it read before roles. The Reader's and the Judge's choices are the engine's own main and light model fields.
+    role_models: dict[str, str] = {}              # CICADA_ROLE_MODELS (JSON), an operator's pin
+    # Ruling 85a (owner 2026-12-01, ``writer_tier.Live``): a page only saves touched is written on the engine's light
+    # model, checked by code and redone on the main model when the check fails. On by default; an operator's off switch.
+    sleep_writer_light_tier: bool = True          # CICADA_SLEEP_WRITER_LIGHT_TIER
+    # G237, token run lever 2 (2026-12-07): Sleep's calls on a Claude key through the Message Batches API, half the
+    # price, minutes per answer instead of seconds, so a night may take hours (``anthropic_batch``). Off; the person's
+    # choice to turn on. Experimental: no screen shows it, and its name may change.
+    sleep_batch_api: bool = False                 # CICADA_SLEEP_BATCH_API
 
     # Server
     host: str = "127.0.0.1"
@@ -274,6 +296,12 @@ class Settings(BaseSettings):
     # person's own Sleep engine. A cheap Sleep tier answered "not sure" on what its own search plainly said. Empty = the
     # person's Sleep model. Never applied to a metered key (that spend is the person's own choice of model).
     web_check_agent_model: str = "sonnet"      # CICADA_WEB_CHECK_AGENT_MODEL
+    # Ruling 84 (owner 2026-11-25): Cicada's own agent works open questions with the person's files, the web and their browser,
+    # as Claude Code sessions on their plan whatever engine Sleep reads with. The one switch; `harness_agent`, `harness_questions`.
+    harness_agent: bool = True                 # CICADA_HARNESS_AGENT
+    # The agent's third compartment alone (reading through the person's signed-in browser, `harness_browse`): this device's own switch,
+    # read fresh by `harness_browse.signed_in_switch`, so the person can turn it off without turning the agent off. On by default (ruling 84).
+    harness_signed_in: bool = True             # CICADA_HARNESS_SIGNED_IN
     # Owner ruling 44 (2026-10-27, G121): light web context for public pages on Sleep's tail — at most this many
     # lookups a run (one plan web-search call each, plus at most `web_context.WIKIDATA_BUDGET` public-test lookups);
     # 0 turns the step off. Plan only: a metered key is never spent here. `web_context`.
@@ -284,6 +312,7 @@ class Settings(BaseSettings):
     # ROR-117 / ruling 68: recordings and files whose words Sleep reads once for a summary — at most this many a run,
     # on the engine's small tier; 0 turns the step off. `media_read`.
     media_read_per_run: int = 5                # CICADA_MEDIA_READ_PER_RUN
+    look_read_per_run: int = 6                 # CICADA_LOOK_READ_PER_RUN: saved looks read for why they work (G196)
     # Track C: reuse (zero-LLM) and fetch+summarize shared that one budget with
     # reuse spent first, so a night with 20 reuse candidates read no new page.
     # This many of the cap are reserved for fetches while any wait (the in-cycle
@@ -291,8 +320,9 @@ class Settings(BaseSettings):
     link_enrich_fetch_min_per_cycle: int | None = None   # CICADA_LINK_ENRICH_FETCH_MIN_PER_CYCLE
     # A failed/blocked page fetch is recorded on the page (`fetch_status`,
     # `fetch_attempted_at`) and not retried before this many days — so a
-    # dead link costs one fetch a month, not one a night, and a block is
-    # never hammered (G102 ToS rail).
+    # dead link costs one fetch a month, not one a night. A page its site
+    # refused is never asked for again, nor is the rest of a site that
+    # refuses (`link_enrichment.SiteRecord`, the ToS rail).
     link_enrich_fetch_retry_days: int = 30     # CICADA_LINK_ENRICH_FETCH_RETRY_DAYS
     # G102 recon: links per Stage-1 extraction call (8 x ~400 tokens of
     # title+description under the ~1.1k-token prompt stays a small call),
@@ -370,7 +400,10 @@ class Settings(BaseSettings):
         mode = (self.embedding_mode or "openai").strip().lower()
         key_env = _EMBEDDING_MODE_KEYS.get(mode)
         if key_env and not (os.environ.get(key_env) or "").strip():
-            return "local"
+            from api.services.connections import secrets
+
+            # G281: a key that is kept but can't be opened tonight is not "no key": another model would rebuild the index.
+            return mode if secrets.sealed_away(key_env) else "local"
         return mode
 
     @property
@@ -403,7 +436,7 @@ class Settings(BaseSettings):
         ):
             key_env = _EMBEDDING_MODE_KEYS[configured]
             logger.warning(
-                f"CICADA_EMBEDDING_MODE={configured} but {key_env} is unset/empty — "
+                f"CICADA_EMBEDDING_MODE={configured} but {key_env} is unset/empty, "
                 "falling back to local sentence-transformers embeddings. Set "
                 f"{key_env} to use {configured}, or set CICADA_EMBEDDING_MODE=local "
                 "to silence this warning."

@@ -94,14 +94,14 @@ def test_a_range_is_counted_from_the_days_with_no_model(tmp_path):
     assert lines[0].startswith("Counted now from the watch history (YouTube), this year (2026): 8 videos watched on "
                                "6 days, 2026-01-05 to 2026-10-03 (7 different videos, 2 channels)")
     channels = lines[lines.index("Channels watched most (2 of 2):") + 1:][:2]
-    assert channels == ["- alice-example — 6 videos on 5 days in 4 weeks, 2026-01-05 to 2026-10-03",
-                        "- bob-example — 2 videos on 1 day in 1 week, 2026-09-02 to 2026-09-02"]
-    assert "- Bridge design, part one — alice-example · 2 days, first 2026-01-05, last 2026-10-03" in lines
+    assert channels == ["- alice-example: 6 videos on 5 days in 4 weeks, 2026-01-05 to 2026-10-03",
+                        "- bob-example: 2 videos on 1 day in 1 week, 2026-09-02 to 2026-09-02"]
+    assert "- Bridge design, part one: alice-example · 2 days, first 2026-01-05, last 2026-10-03" in lines
     assert "- 2026-02 · 2 videos on 2 days; most: alice-example (2)" in lines
     assert "carol-example" not in text                        # 2024 and 2025 are outside the range
 
     last_year = watch_history.lookup(memory, "what did I watch most last year", today=TODAY)
-    assert "- bob-example — 10 videos on 10 days in 3 weeks, 2025-03-01 to 2025-03-10" in last_year
+    assert "- bob-example: 10 videos on 10 days in 3 weeks, 2025-03-01 to 2025-03-10" in last_year
     assert "alice-example" not in "\n".join(last_year)
 
 
@@ -112,7 +112,7 @@ def test_ever_counts_by_year_and_names_the_first_and_last_watch_of_a_channel(tmp
     assert lines[0].startswith("Counted now from the watch history (YouTube), all time: 22 videos watched on 20 days")
     assert "By year:" in lines and "- 2025 · 11 videos on 11 days; most: bob-example (10), carol-example (1)" in lines
     focus = lines[lines.index("The channel(s) the question names, in this range:") + 1]
-    assert focus.startswith("- carol-example — 4 videos on 4 days; first watched 2024-05-01 (")
+    assert focus.startswith("- carol-example: 4 videos on 4 days; first watched 2024-05-01 (")
     assert "last watched 2025-07-04 (" in focus
     # The question's own words also find the watched rows, dated and naming their day's episode.
     assert any(ln.startswith("2024-05-01 10:00 · ") and "carol-example" in ln for ln in lines)
@@ -129,8 +129,8 @@ def test_since_and_between_and_an_empty_range(tmp_path):
     since = watch_history.lookup(memory, "which channels have I watched since September 2026", today=TODAY)
     assert since[0].startswith("Counted now from the watch history (YouTube), since 2026-09-01: 4 videos")
     between = watch_history.lookup(memory, "top YouTube channels between 2024 and 2025", today=TODAY)
-    assert "- bob-example — 10 videos on 10 days in 3 weeks, 2025-03-01 to 2025-03-10" in between
-    assert "- carol-example — 4 videos on 4 days in 3 weeks, 2024-05-01 to 2025-07-04" in between
+    assert "- bob-example: 10 videos on 10 days in 3 weeks, 2025-03-01 to 2025-03-10" in between
+    assert "- carol-example: 4 videos on 4 days in 3 weeks, 2024-05-01 to 2025-07-04" in between
     assert watch_history.lookup(memory, "what did I watch most in 2019", today=TODAY) == []
 
 
@@ -181,9 +181,9 @@ def test_the_computed_record_is_marked_newer_than_an_agents_earlier_note(tmp_pat
     out = ask_service.answer_query(memory, "Which YouTube channels have I watched the most this year? watch history",
                                    retrieve_fn=lambda q, k: [hit], llm_fn=llm, no_engine=False)
     prompt = prompts[0]
-    assert "WATCH HISTORY — COMPUTED FROM THE RECORD NOW (" in prompt
-    assert prompt.index("WHAT WAS SAID") < prompt.index("WATCH HISTORY — COMPUTED")
-    assert "- alice-example — 6 videos on 5 days" in prompt
+    assert "WATCH HISTORY: COMPUTED FROM THE RECORD NOW (" in prompt
+    assert prompt.index("WHAT WAS SAID") < prompt.index("WATCH HISTORY: COMPUTED")
+    assert "- alice-example: 6 videos on 5 days" in prompt
     assert "never repeat that the history was not yet imported, read or counted" in prompt
     assert "10. A block COMPUTED FROM THE RECORD NOW" in ask_service.ASK_SYSTEM_PROMPT
     # The owner page's citation names the conversation this answer was grounded in, not all 301.
@@ -241,7 +241,7 @@ def test_a_watch_verb_a_platform_or_a_channel_in_the_record_is_about_watching(tm
     assert watch_history.is_about_watching("how often did alice-example come up this year?", memory)
     assert not watch_history.is_about_watching("how often did alice come up this year?", memory)   # never fuzzy
     lines = watch_history.lookup(memory, "When did I first see carol-example?", today=TODAY)
-    assert any(ln.startswith("- carol-example — 4 videos on 4 days; first watched 2024-05-01") for ln in lines)
+    assert any(ln.startswith("- carol-example: 4 videos on 4 days; first watched 2024-05-01") for ln in lines)
 
 
 def test_a_month_with_this_or_last_year_reads_that_months_summary(tmp_path):
@@ -268,7 +268,7 @@ def test_the_record_is_current_only_through_its_last_day_and_never_over_the_pers
 
     ask_service.answer_query(memory, "Which YouTube channels have I watched the most this year?",
                              retrieve_fn=lambda q, k: [], llm_fn=llm, no_engine=False)
-    assert ("the record runs through 2026-10-03 and is current only through that day — the person's own words "
+    assert ("the record runs through 2026-10-03 and is current only through that day; the person's own words "
             "about later days are newer than it") in prompts[0]
     assert "newer than every claim" not in prompts[0]
     rule = ask_service.ASK_SYSTEM_PROMPT[ask_service.ASK_SYSTEM_PROMPT.index("10. "):]

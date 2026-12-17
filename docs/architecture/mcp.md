@@ -1,11 +1,11 @@
 # The MCP surface
 
 Moved word for word from `CLAUDE.md` on 2026-10-01, when that file passed Claude Code's size limit (it is loaded into every
-session). **`CLAUDE.md` keeps the rails and the map; this file keeps the detail.** A rail stated there binds here too. When
+session). **`rails.md` keeps the rails, `CLAUDE.md` the map; this file keeps the detail.** A rail stated there binds here too. When
 a change makes this file wrong, update it in the same PR (repository paths below are relative to the repository root).
 
 The interface between any LLM and the memory system. On `initialize` the server returns the G75
-handshake as `instructions`. On query: check `memory/inbox/` for an open question about what the query is about
+handshake as `instructions`. A client that cuts them gets the contract there in a short form (`handshake.for_initialize`, G149 R-H8): Claude Code keeps 4,096 characters (2,048 before v2.1.296; its MCP docs), and the full contract alone is ~4,500, so item 7 was cut and nothing after it reached an agent; with the short form the owner's whole primer is ~3,970 characters and the contract ends before 2,048. Every rule stays, the tools by name, their details in each tool's own description. `cicada_handshake`, the SessionStart note, the skill and every other client keep the full text (Codex passes `instructions` verbatim as its namespace description; Claude Desktop documents no cut). On query: check `memory/inbox/` for an open question about what the query is about
 (the ask gate below) → search the vector index → search the markdown graph → follow wikilinks for relational depth → progressive
 disclosure (cluster pages → entity pages → episodic sources).
 Recall prose summaries, including related-page blurbs, strip closed claims fences
@@ -45,9 +45,14 @@ times — and Ask said "the assistant" where the episode recorded a Claude Code 
   recently" and the provisional block follow the pages shown.
 - **A body budget.** The best page's body gets `RECALL_TOP_BODY` (1,800 characters), every other `RECALL_OTHER_BODY`
   (700) — skills and deadlines too. `summarize_for_recall(collapse=True)` folds a Key Facts, History or Open
-  Questions bullet that only repeats what is already shown (`entity_body.collapse_repeats`: every anchor — a number, a
+  Questions bullet that only repeats what is already shown (`entity_body.collapse_repeats`, over an index of the text already shown, so its cost grows with the page and not with its square: every anchor — a number, a
   date, a link, a wikilink, a capitalised name — already shown as a whole token, never inside a longer one: `40` is
   not shown by `400`, nor `5` by `2025` — and 80% of its subject words), saying how many in one line. A bullet carrying anything new is kept; the page is never edited.
+- **The facts the question is about (G274, 2026-12-10).** When a page's Key Facts don't fit that budget, the block quotes the
+  ones nearest the question (`mcp_tools.pick_lines`: its words weighted by rarity on the page, rank-fused, on the best page,
+  with nearness by the on-device search model), in page order, at the same size. Until then it quoted the page's first ones:
+  on LoCoMo's slept banks 12 questions needed 32 facts, the pages held 31 and the block showed 10. A query that is only the
+  page's name keeps page order, and without an index the words alone choose.
 - **The extras earn their place.** "Related (one hop out)" only when a single page passed the floor (160 characters a
   head); excerpts one passage per conversation, a passage that is mostly a link skipped, each naming who the person
   was talking to (`episode_actor`), and one line naming the read (`cicada_sources`, only for a caller holding it).
@@ -71,17 +76,58 @@ times — and Ask said "the assistant" where the episode recorded a Claude Code 
   of 25 replies before and after. The two misses are the same before and after: both facts sit only on the 482 KB
   owner page, one without its event's name (a Sleep write, not a read).
 
+**What Cicada decided, and why (G118 slice 4, 2026-12-07).** `cicada_sources(<page>)` ends, when Sleep decided anything on that page on its own, with "What Cicada decided (its own reasoning, not the person's words)": one line per closed belief, archive, join or fold, newest first (at most 20) — what, when, the deciding model's or rule's line, and the model id (`decision_why`, `storage.md`). Nothing is added when there is none, so the golden replies are unchanged.
+
 **Every episode id reads (2026-10-27).** `cicada_sources(entity_id)` takes an episode id Cicada printed (`ep_<day>_<n>`
-from Ask, recall's excerpts, a page) and returns that conversation: a header (id, day, title), `With: <actor>`, a
+from Ask, recall's excerpts, a page) and returns that conversation: a header (id, the day it was said in this machine's zone as its turns are dated, title), `With: <actor>`, a
 removed-from-source or not-yet-read note when true, then its words as stored — scrubbed at capture, the dropped-middle
-marker labelled (gate B2). A bare save (ruling 62) answers one line with its title and link, an agent's way to look
-further. Any other index-only episode (ruling 30: a watched day, a month's summary, a saved-list item, a
-trace day — `history_index.kind`) answers one line saying what it is and that it is indexed for lookup, never its
-text. The door is `cicada_sources` and not a new tool: it is the `sources` scope's own tool, so a
+marker labelled (gate B2). **Ruling 80 (the words, `saved_words`):** a save in the older pile answers one line with its title
+and link, says it is not read yet and when (about `SAVES_PER_DAY` a night, newest first, one first when the person talks
+about it); a saved-list post in the pile says the same without its title; a save waiting for tonight or holding nothing to
+read is read whole like any episode, with one header line saying what happens to it. A watched day, a month's summary, a trace
+day, a reading or listening day, and a record another service keeps (`history_index.kind`) answer one line saying what it is
+and "kept, never read: the person did not save it", never its text. The door is `cicada_sources` and not a new tool: it is the `sources` scope's own tool, so a
 remote connection reads a conversation only with that scope, at R-R28's 1,000 characters, and every door fences it as
 a read; no schema, CLI row or `/v1` operation changed (a page id still reads as before, and a page that happens to be
 named like an episode id still wins). A stdio read returns up to `EPISODE_READ_MAX` (12,000 characters) and names
 `cicada_continue(session=<id>)` for the rest — only where that stdio-only tool is held.
+
+**Search the conversations, read a window of turns (G257, 2026-12-04).** Recall and Ask hand an agent one prompt
+Cicada assembled; when the answer sits in a conversation that prompt did not quote, the agent can now look again.
+`cicada_search_conversations(query, since?, until?, source?, speaker?, limit)` (`conversation_search.search`) returns
+ranked hits, each **a turn**: its conversation's `id`, its `turn` number (from 1, the dropped-middle marker no turn),
+the `date` it was said (locally, ruling 34), the `source` (the episode's `source`, else `harness`, else `origin`), the
+`speaker` (`person` for the person's own turn, `agent` for an assistant's, `other` for anyone or anything else, read
+from the turn's role as Ask and the claim spans read it: a relayed or agent-saved episode's turns are `agent`; as a
+filter, a chat role such as `user` or `assistant` is read as the kind it means, and a name is not used, with a note
+saying so, rather than refusing the search: `conversation_search.speaker_filter`) and
+about 200 characters around the match. Two legs, rank-fused as recall fuses them: the word index's passages (bm25 over
+the query's subject words, any of them may match, the rarer weigh more) and the vector index's episode chunks (each
+located exactly in its stored body); a passage or chunk spanning several turns yields the turns holding the most
+query-word weight first (a word weighs by its rarity among the turns the legs found, IDF), so one long conversation
+gives several hits. **The hits stay in fused order to the end.** #1366's
+tail (the second half going first to conversations not yet shown) came out on 2026-12-12 (G274): on Ask's own
+searches it showed every marked turn on fewer LongMemEval-S questions (8 lost, 1 gained), LoCoMo was even, and over
+3 rounds of both sets without it right answers were +0.1 per 100 (95% [-1.5, +1.8]) for 5% fewer tokens per right
+answer. `limit` defaults to 10, at most 50 (20 on a remote connection); a
+filter widens the pool each leg reads (80 → 300). Lines are `- <id> · turn <n> · <date> · <source> ·
+<speaker>: <text>`, fenced as stored words; the same hits ride `data.hits` for the command line
+(`cicada conversation search`). No model, no write, the query never logged, no SQL exposed.
+`cicada_sources(entity_id, from_turn?, to_turn?)` reads turns `from_turn`..`to_turn` of an episode, numbered as the
+search numbers them: one end alone reads 10, at most 50 a read, cut at a turn under `EPISODE_READ_MAX` (remote:
+R-R28's 1,000 characters), each `[n] <speaker> · <day>: <words>`, then Cicada's own pointer to the next turn. Without
+the two arguments the reply is byte for byte what it was; with them on a page id the call is refused (`invalid_arguments`).
+**What neither shows** (`conversation_search.excluded`, one predicate for both): a retired locked note (G234), a deleted
+conversation (rulings 97, 98: "was deleted by the person"), an index-only record (`history_index.kind`: a watched day,
+a month's summary, a trace, reading or listening day, a save in the pile, another service's record — these keep their
+one-line answer from the whole read), a feed item, any save (ruling 80: a save's words are its author's; recall has its
+own saved block) and a book scan. A turn a tombstone masked is only the mark and is never a hit. **As stored (ruling
+60):** a value G235 holds back from engines is read like recall reads it; Remove takes it out of the body and both
+indexes. **Remote:** both tools sit under the `sources` scope (the person's verbatim words). The remote contract names the
+search where the connection holds it (R12: `query` is a schema property); the stdio primer does not, because the line
+left the state block too little of the 1,800 tokens (`test_agent_methods`): the tool's description and the skill's
+step 5 teach it there.
+Tests: `test_search_conversations.py` (each exclusion on both legs, the window's numbering and limits, every door).
 
 **Who was on the other side (2026-10-27).** `episode_actor.actor(fm)` names it from the episode's own fields, never
 guessed: `a Claude Code session (id <session>, resumable, model <m>)` (resumable for Claude Code and Codex), `an
@@ -114,8 +160,47 @@ so in any language; a passage repeating a quoted turn is dropped; a turn says "t
 an agent holding only recall's words, haiku, one run each: right 47 → 56 (10 gained, 2 lost, p = .04), tokens per right answer 9,220 → 7,421,
 characters p50 2,777 → 2,211.
 
+**A thing said once is found by the words that were said (owner 2026-11-24).** The owner, asked whether Sleep may stop
+asking a person known only by a description their name until they come up again: "if i ask claude about 'the Portuguese guitar teacher'
+it should be able to find the mention easily, as claude code memory does, even if it was mentioned once". Measured
+(`benchmarks/consolidation/findability.py`, 11 invented stories, 4 not in English, a person or a thing said once; a
+real Sleep on the plan; then 150 conversations of noise and 12 decoys Sleep had not read; `cicada_recall` and `cicada_ask`
+over the real stdio server, each asked three ways: the person's own words, a rewording and a partial): found 63 of 66
+before, 64 of 66 after (the two left are one saved link that holds only its title, asked in other words), in every state a once-said mention is in after Sleep: a page titled by the description, a line held
+with no page, a conversation Sleep has not read, a quiet saved page. Without the question the mention is as findable as
+with it. One defect, now fixed: recall's lead turns (`_turn_excerpts`) were the OLDEST four of the best eight turns Ask's
+search leg gathered, so a conversation the words found was lost to four older ones that shared a word or that the meaning leg added
+(a single word asked of 160 conversations; the conversation was found by the word leg and dropped at the cut). They are now the best four,
+the person's first, shown oldest first. On LoCoMo (2 conversations, 231 questions, no model, nothing slept): recall hands
+over an answer turn for 112 → 138 questions and 118 → 148 answer turns, p50 characters 2,229 → 2,131; Ask, the hook and pending are
+byte for byte as before (206 of 231). Still missed: a rewording that shares no word with a title-only saved page ("that guide I
+saved about the seashore" for "The Tide Pool Handbook"): the page holds only its title, so no leg has anything to match.
+
+**What a reply costs (ROR-100 slice 1, 2026-11-08; `benchmarks/perf/reply_tokens.py`, no model call).** Measured on a
+read-only clone of a 9,000-page bank, 40 prompts, tokens by cl100k_base: the SessionStart note 1,816 (the contract is
+982 of it), the UserPromptSubmit injection median 88 / p90 163, `cicada_recall` median 2,024 / p90 2,836,
+`cicada_recall_detail` 273 / 820, `cicada_check_nudges(mode="ask")` 33, `cicada_timeline` ~1,100, and the prompt Ask hands
+its own model 8,875 (the engine's cost, not the agent's). In a recall, conversation excerpts are about a third of the
+tokens, page heads, summaries and key facts another 45%. Cut, with every date and provenance kept: an excerpt's
+conversation label (id, who was on the other side, "not yet read") is given on a conversation's first line only; a saved
+link's address is shown without its share tracking (`saved_lookup.shown_url`, display only); the hints fence is
+compact. Recall median 2,024 → 1,930 (−4.6%), p90 2,836 → 2,771.
+
+**A save pops when it is relevant (G246, owner 2026-11-25).** A saved item is a `media` page, but recall's word leg wants
+every word of the query in the page, so a natural question reached it only through the trailing "Saved links on this"
+section, after five pages. `saved_lookup.find` now marks a hit `strong` when the message is about it, not about
+something near it: two of its rare words (or all of a one-word title) cover 0.6 of the message's rare weight and half
+of the title's own subject words — the unasked note's strictness, said once for every door. Recall fuses the strong
+saved pages (at most 3) as a fourth leg beside the vector, word and claim legs (reciprocal rank, the same floor and cap
+of five), so a strong title match ranks among the pages and a page two legs agree on still beats it; a weak overlap (one
+word, or two of a long title) never joins and stays in the trailing section, as before. A saved page shown as a page is
+not listed again under "Saved links". Ask places strong saved lines right after the best page, ahead of the other pages
+and of the conversations' words (weak ones stay last); the hook's note puts them ahead of a topic note's claim lines
+and after a page the message names. Headings, the hints block and the tool descriptions are unchanged. Measured with
+`benchmarks/consolidation/saves_battery.py ranks` (fake hash embedder): recall max rank 3 → 1, Ask median 7 → 2.
+
 **Before Sleep (G207, 2026-10-22).** Recall's "Related conversation excerpts" (under the `sources` scope, R-R22)
-rank-fuse two legs, keeping 3: the vector leg (`_leann_search_episodes`), which step 0 fills right after capture
+rank-fuse two legs, keeping 3: the vector leg (`_vector_search_episodes`), which step 0 fills right after capture
 (`capture-and-sleep.md`, "After capture"), and a word leg over the FTS passages (`_lexical_search_episodes`:
 `search_service.search(kinds=("episode",), vectors=False)`, bm25, ~400 characters of the stored body around the
 matched line, the dropped-middle marker blanked). That read asks every word of the query to match, so a question in
@@ -143,7 +228,7 @@ characters, so a note's list was cut mid-way and the model called it truncated. 
 to 3 non-overlapping 500-character windows around the question's words (`…` where text was left out), drawing on one
 budget of **4,000 characters (about 1,000 tokens) per question**, on top of the leg's 3,000; the line is labelled "not yet
 read by Sleep" and Ask's rule 12 says a read-whole line is whole and that an answer resting on one is unconfirmed by
-Sleep. A turn of a conversation Sleep has read is clipped as before. An index-only record (a save with no reason, a
+Sleep. A turn of a conversation Sleep has read is clipped as before. An index-only record (a save in the older pile, a
 feed item, a watched day, a list save), and a retired locked note, are skipped by `_scored_turns` before any text
 is taken (ruling 62, G234; tests `test_ask_unread`), so nothing new reaches a model for them; the leg runs only with
 `source_words`, so a connector without `sources` gets nothing new. Ask's engine, `resolve_llm_fn` and G235's hold are
@@ -168,7 +253,8 @@ two different things": `cicada_split_page(page, preview=true)` lists the page's 
 picks those about the other thing and calls `preview=true` again with them — a plain-text proposal ("Proposal (nothing
 changed yet): 3 of 5 sentences … move to a new page also called …; links that would follow …") it shows the person;
 only on their yes does it call without `preview`, their own words as `reason` (the commit's `Reason:`). "Those are the
-same": `cicada_merge_pages(page, into, reason)` after asking. "Undo that split": `cicada_undo_join(page, reason?)` takes
+same": `cicada_merge_pages(page, into, reason)` after asking (for a name merged there before, a listed harness's call
+keeps only the person's yes, `page_join.keep`, G274). "Undo that split": `cicada_undo_join(page, reason?)` takes
 back the newest merge or split on the page still in place (`page_join.latest`; a merged-away id resolves). The
 handshake's item 4 and the skill's *Fixing what memory says* name all three and when to offer them (contract 23). The
 trust list is G198's (`page_editors`): a listed harness applies at once under its own `Cicada-Author`; any other — a
@@ -203,6 +289,11 @@ the top five 14→27 of 125, a query's first page changed on 16; 150 page names,
 a page of the same name or alias said more lately). `lately_of` costs 9 ms for 20 pages cold, under 1 ms warm. On slept LoCoMo (5 conversations, 200 questions, `--banks-from`) recency changed recall's words on 24; recall graded on
 those 24 went 15→18 right, one run each. A public bank has only 3 to 11 pages, so it can show no loss, not a win.
 
+**A saved thing asked for (G259).** When the query asks for something saved (`search_service.asks_for_saved`: "a post I
+saved", a reel, a bookmark), the best saved match among the first eight fused pages leads; a media page's block says
+"Saved because (the person's own words): …" when the save has a reason (`saved_join.page_reason`), and so does its
+saved line (`saved_lookup.line`).
+
 **Recall (G140).** Three legs fused by one RRF (`search_service.rrf_fuse`): the stored vectors, the
 FTS lexical leg (names, aliases and prose, word by word), and current claims mapped to their
 subject — so an alias or a relationship label reaches its page. Each leg is filtered against the pages as their
@@ -223,7 +314,9 @@ fact stopped: `"X" — superseded on <day> by "Y"`, `ended on <day> (its stated 
 `closed on <day>`;
 `cicada_get_perspective(history=true)` lists every earlier claim. **`cicada_timeline(since)`**
 answers "what changed" from the commit manifests on demand — ids and counts only, nothing stored,
-`read` scope remotely. **`cicada_record_watch`** records what an agent's own tools saw in a saved
+`read` scope remotely. A Sleep row names eight new pages (2026-11-24, `change_timeline._most_cited_first`): the things
+the most conversations cite first, a skill page after them, ties in git's order — never the first eight by file name,
+which on a first Sleep of two months left the main project in the "+N more". **`cicada_record_watch`** records what an agent's own tools saw in a saved
 video — a summary and ≤ 12 timestamped quotes as `media` spans; Cicada never downloads or watches a
 video, and never keeps a transcript. **`cicada_project(project, since?, tz?)`** (G141 PJ-2, `read`
 scope remotely) answers where a project stands — next milestones, what passed with no word, the Sleep
@@ -236,9 +329,14 @@ about the project was said, a progress note's day, and every day an agent sessio
 (`project_timeline._repo_days`: the hook's own observation in an episode's frontmatter, consolidated or not; the wire's
 `lastRepoDay`, PROJECT_SHAPE g141-6). "Happened" lists a conversation only where the project is discussed in substance
 (`_substantive`: two claims about it, or a quarter of what was said there), led by what was said about the project.
-**`cicada_continue(session?, before?)`** (G110 slice 1a, stdio only — `catalog.NEVER_REMOTE`,
-because it reads the person's verbatim words for a folder the caller names; slice 4 decides its scope) reads where the
-work stopped: exact folder first, then the same hook-observed git checkout; other worktrees are related choices,
+**`cicada_continue(session?, before?, query?)`** (G110 slice 1a; slice 4, owner 2026-12-01: also on the remote door and
+`/v1/continue`, under `sources` beside `cicada_sources`, because it returns the person's verbatim words) reads where the
+work stopped. **By topic (`query`, `conversation_find`):** an app with no folder (claude.ai web, desktop and phone,
+ChatGPT) or a session elsewhere asks for "the job application conversation"; recall's two conversation legs rank
+episodes, a hit on a session's transcript or on a note saved inside it (its `session_id`) names that session, and up to
+five are listed with their first and latest request, whether Sleep has read the latest turns, and the
+`cicada_continue(session=…)` that reads them. The remote door only reads by id or topic: no folder is matched and no
+current conversation guessed. Locally, without `session` or `query`, it reads where the work stopped: exact folder first, then the same hook-observed git checkout; other worktrees are related choices,
 never an automatically adopted role. An exact episode id or full session id selects its history explicitly.
 The bank is resolved once and pinned; the backend never probes this MCP process's workspace.
 Use it on demand when the person asks about previous work or asks to continue; a startup hint alone is not a request
@@ -341,8 +439,11 @@ takes a string or `{ref, access}`. Since G61 S3-a (contract 12, remote 9) the pr
 can be checked — a profile, a personal site, a publication list, a repository or any page; Cicada re-checks it on a
 schedule and agents check it before answering about the thing* — and the tool takes `inferred: true` with `evidence:
 [{episode, quote}]` (≤ 3, the first located one kept as a span) for a source the agent found itself, on the record or
-in research. That lands as a proposal (`proposed: true`, `storage.md` "Where to check"): untrusted, no picture, no
-re-check, joined to the page's one question on the next Sleep; the reply says it waits for the person's yes. A profile
+in research. Ruling 90 (2026-12-01): Cicada adopts it at once when the record ties it to the page
+(`source_proposals.adopt_page`: an account named as the page, located words naming this one page and carrying the
+link — `storage.md` "Where to check"), committed with the add, and the reply says Cicada uses it; otherwise it is held
+quietly (`proposed: true`: untrusted, no picture, no re-check, never a question) and the reply says what evidence would
+back it. A profile
 ref is stored in its canonical form with its kind as the predicate when none is given. The direct add (the person
 named it) is unchanged. The CLI table's proposed `source add` row (`cli_map`, not exposed yet) names both arguments,
 so the CLI↔MCP parity test holds when it ships. **`cicada_change_source(subject, ref, predicate, action,
@@ -487,6 +588,19 @@ write. Stdio and the command line only (`catalog.NEVER_REMOTE`); the CLI spellin
 The primer names it in one clause of item 4 (contract 16).
 **`cicada_backlog`**, **`cicada_add_backlog_item`** and **`cicada_add_backlog_note`** (G150) read and file a
 project's backlog — see Backlogs.
+**`cicada_find_saved`** (G260 S3, S8, 2026-12-05): finds saves from every source, best first, each with its site, page id,
+score and (a words or picture find) what matched. Exactly one ask: `like` (a saved page's id: the saves that look like
+it, by its picture else its words; `look_alikes.find`), `query` (words: matched against what the saves look like, the
+text vector against every save's picture vector, and against what they say, `image_index.search_saves`), or a picture,
+`image_path` (an absolute PNG or JPEG the agent itself saved, stdio only) or `image_base64` (`image_index.
+search_saves_by_picture`: embedded in the picture child, never kept); `k` default 8, at most 24. The same bodies as the
+app's `GET /sources/saved/{id}/like` and `POST /saved/find` (`look_alikes.find` / `look_alikes.search`, `storage.md`
+"Look-alikes"). `not_found` for a `like` that is no live save, `invalid_arguments` with none or several asks,
+`unavailable` for a picture when the picture encoder is not installed (never fetched here: the model is the person's
+own click), `refused` for a picture that cannot be read. Local and read-only: the vectors never leave the Mac and the
+query is never kept or logged. Stdio, the device door and the CLI map (`saved like`, not a command yet); never remote
+(`catalog.NEVER_REMOTE`: it reads the person's pictures, the design tools' reason).
+
 **`cicada_save_design`** and **`cicada_design_search`** (design taste, 2026-10-14; `design_refs`, `design_index`).
 Save: when the person says they like how a site or screen looks, the agent sends the screenshot it took — `image_path`
 (an absolute path to a PNG or JPEG it saved, ≤ 4 MB) or `image_base64` — with `url`, a `note` on what they liked, and any
@@ -508,7 +622,15 @@ the file read. A remote caller can never name a path. The palette is read before
 the screenshot's and reference's file paths so a local agent can open the picture. **Both are stdio-only in this slice**
 (`catalog.NEVER_REMOTE`): which scope a remote picture belongs under is an open question for the owner. CLI spellings
 `cicada design save` / `cicada design search` are proposed rows, not exposed. The portable skill
-`skills/design-taste/SKILL.md` tells an agent to search the board before building UI and to cite what it drew from. **A link's view (owner rulings 2026-10-14):** the tool's description teaches the link-title grammar (`storage.md`) —
+`skills/design-taste/SKILL.md` tells an agent to search the board before building UI and to cite what it drew from.
+**Why it works (G196, owner 2026-12-05):** `cicada_save_design` takes `reading` (`aim`, up to 3 `moves` of `name` and
+`how`, `why`, `says`: the agent's own say from the picture, stored as its), `projects` (project page ids, refused when
+not a project in memory) and a save's other pictures (`more_image_paths` stdio, `more_images_base64`, at most 3; the
+client inlines paths for a remote home); `cicada_design_search` takes `technique` (a move's name: only the looks that use
+it, his ingredients included), `feels` (looks he said feel, or feel like, that) and `stance` (`reject`: only the looks
+he said were not for him, as what to avoid; left out by default, G191), puts "he said: …" (his taste) before the note, lists the moves the looks share with no query, and each row adds "why it works (read by …)", the moves, why, what
+it says and "saved for". `cicada_recall` (stdio only, like the design tools) adds "Looks the person saved, by how they
+work": at most 3 looks whose reading shares two of the query's words, and a shared move the query names. **A link's view (owner rulings 2026-10-14):** the tool's description teaches the link-title grammar (`storage.md`) —
 `[Title](url "bookmark")` is a card; `mention`, `bookmark`, `screenshot`, `captures`, `look`, and `screenshot`/`look`
 with a ` yyyy-mm-dd` day — in the schema, not the handshake (the 1,800-token note does not grow, and R12 holds:
 `test_link_views` checks every view word the description names parses). An agent writes one only when it means it, alone
@@ -543,6 +665,12 @@ holding the pages** (`ToolContext.pages_held()`, asked lazily), so a drain canno
 lapsed lease is due, the `videoQueue` stamp also carries that hold bit (`<mtime>:<due>:<held>`), so the hold ending moves
 the component the app follows with nothing written. `VideoStateCache.reset()` on a bank switch keeps what a page asked
 for (`asked`), and the switch reads the new bank at once.
+**A mention ask (ruling 78 (e), owner 2026-11-24; amends R-VU3 and the spec's N-e for an ask the person's own words caused):** a `queued`
+`transcript` row marked `origin: mention` and `list: <settings key>` (`video_queue.offer_mention`, only `mention_asks` calls
+it, from Sleep's step after a batch that read the person naming a saved video from a list). `cicada_video_claim` and
+`cicada_video_queue` say "the person talked about this; nobody asked"; `/videos/state` carries `origin: "mention"` on the
+item. Leased, listed and counted only while agent reading and that list are on (`video_queue.view` and `claim` read
+`mention_asks.gate`); the person's own `PUT /videos/queue/{key}` or hand-off on the same video takes the mark away.
 `record_watch` credits the queue whether or not its bank commit ran. The lease lifecycle is model-checked by `.claude/skills/verify-video-queue` (run it on any change to the queue, the record credit or caller session ids). **No batch cap** (a hand-off takes every selected
 video; the queue file's ceiling is 2,000 rows) and **no site list** (any saved video can be queued; a login wall is handed
 back and surfaced). The hand-off prompt (`video_prompt.py`, ≤ 1,200 characters) is provider-neutral, names no browser
@@ -562,7 +690,13 @@ then **saved pages of sites the person allowed** (below) — empty unless `readi
 count, the Feed's `waiting` and the settings page: asks are rows, a site's pages are *derived at read* from
 `reading_walls.py` (never fanned out as rows, so a site switch writes one line, a new wall page joins with no write and
 turning a site or the master off dequeues at once). A site entry whose page was not saved through a saved-content channel
-(Telegram, an agent's save, a chat export: the person's own words) is served only to a caller holding `sources`. **The reason travels with the read (vision item 1, 2026-10-28):** an ask or site row whose link the person said why they saved (`saved_why.reason_of`: G191's newest answer — its labels, a project as "For <name>", their words — else a `## Saved because` section) ends `— saved because: <one scrubbed line, ≤ 240 chars>`, and the reply's head then says to read for it and to record the page's specifics as `facts`. The reason is the person's own words, so a connection sees it only with `sources` (`ctx.raw_excerpts`); it is filled by `reading_queue.with_why` in `entries()` alone, never on the hook's counting path (`counts`). The copy-for-an-agent prompt (`reading_prompt.READ_FOR`) says the same. `cicada_record_read(url, outcome, summary?, excerpts?, via?, note?, title?, facts?)` (`record` scope) takes `read |
+(Telegram, an agent's save, a chat export: the person's own words) is served only to a caller holding `sources`. **A mention ask (ruling 78 (e)):** a `waiting` row marked `origin: mention` (`reading_asks.mention`, only `mention_asks` calls it)
+for a walled post the person talked about, carrying `list`, the settings key of the list it came from. The queue says "the
+person talked about this <day>; nobody asked" (`Entry.origin` `mention`), never "asked <day>". It is honoured, and so
+authorizes `cicada_record_read` (`reading_queue.authorizes`), only while agent reading and that list are on; an agent can
+plant none (no tool, route or `record_outcome` argument carries the mark, `test_depth_on_mention_g245`), the answer keeps
+the mark, and a waiting one does not expire at 7 days. `GET /reading/asks` lists it with `origin: "mention"`; `DELETE
+/reading/asks/{urlHash}` removes it like any ask. **The reason travels with the read (vision item 1, 2026-10-28):** an ask or site row whose link the person said why they saved (`saved_why.reason_of`: G191's newest answer — its labels, a project as "For <name>", their words — else a `## Saved because` section) ends `— saved because: <one scrubbed line, ≤ 240 chars>`, and the reply's head then says to read for it and to record the page's specifics as `facts`. The reason is the person's own words, so a connection sees it only with `sources` (`ctx.raw_excerpts`); it is filled by `reading_queue.with_why` in `entries()` alone, never on the hook's counting path (`counts`). The copy-for-an-agent prompt (`reading_prompt.READ_FOR`) says the same. `cicada_record_read(url, outcome, summary?, excerpts?, via?, note?, title?, facts?, author?, posted?)` (`record` scope) takes `read |
 needs_login | blocked | not_found | failed`. Only a **successful read is memory** (`page_read.py`): one episode
 (`assistant:` summary, then a quoted `attachment [host]:` block, so quotes are `page` spans — text the agent
 *reported*, never the person's words or checked by Cicada —, `processed: true`, `processed_by: agent`), one `describes`
@@ -577,7 +711,7 @@ write). **There is no pre-picked list of sites** (owner, 2026-09-30: "limiting t
 because we will never know which sites this will happen"): a **wall page** is a saved page Cicada's own reader could not
 read — a sign-in, a consent wall, a refusal, or a host the backend never requests — decided by `reading_walls.wall_kind`
 from stamps the fetchers already write (`fetch_status`) plus the closed host set, and only while it holds no words (no
-`describes` claim, agent read stamp, substantive `## Description`, `description_source`, or — an X bookmark, whose saved item is the post — a non-empty `## Notes`; a saved sign-in or consent URL is
+`describes` claim, agent read stamp, substantive `## Description`, `description_source`, or — an X bookmark, whose saved item is the post — a non-empty `## Description` (a post kept before G245: a non-empty `## Notes`); a saved sign-in or consent URL is
 never one). The stamps are written wherever the reader fails: at save time (`MediaMeta.fetch_status`), in the in-cycle pass
 and in the backfill, in the backfill's own vocabulary and 30-day backoff, so a site surfaces when its page is walled, not
 when the capped backfill reaches it. Wall pages group by **site** (`reading_hosts.site_of`: a walled family folds to its
@@ -611,7 +745,7 @@ same name is adopted, any page the person edited is left alone). Every string in
 remote handshake add one per-request sentence (`recall_text.reading_line`) when more wait than the session was told; a session that has seen the queue drain hears the next ask as new.
 Routes (`routers/reading.py`, none a Store domain): `GET|PUT /reading/settings` (shape `reading-2`),
 `GET /reading/sites`, `GET /reading/sites/{site}/icon`, `GET|POST /reading/asks`, `DELETE /reading/asks/{urlHash}`,
-`GET /reading/prompt`; `GET /sources` carries `MediaSourceItem.read` (`status, by, tier, at, via, harness, host, askable,
+`GET /reading/prompt` (`?variant=daily`: the daily words and the one line for the person's own scheduler, G245); `GET /sources` carries `MediaSourceItem.read` (`status, by, tier, at, via, harness, host, askable,
 reason` — `askable` is the structural verdict plus the master switch, never a site —, `wall, siteKey, siteLabel, siteAllowed,
 siteIconHost` for a page the reader could not open, `queuedBy: site`, merged from the page stamp and the ask row, newest
 wins) so the app holds no host table; a retired interstitial or login-wall page (`enrichment_status: junk`) is let through
@@ -629,7 +763,12 @@ accepted); turning it on
 raises `SettingsSheet`'s first-use sheet (what asking does, that Cicada only asks, Cicada's instruction to the agent — no
 credentials typed, nothing posted, messaged or changed — with the honest limit that it can't see or enforce what happens in
 the browser, the sites' terms, an "I understand" that must be ticked, DR-41 — **no site picker**) and nothing changes until "Turn on", which sends the acknowledgement in one
-`PUT /reading/settings`; once on, "Copy for an agent" (`GET /reading/prompt`) sits in the group. *How your agent reads*: the
+`PUT /reading/settings`; once on, "Copy for an agent" (`GET /reading/prompt`) sits in the group, and under it **"Read your lists every day"**
+(`DailyCommandRow`, `Copy+ListRun.swift`, G245): a sentence that Cicada starts and schedules nothing, **Copy the line** (the
+line `GET /reading/prompt?variant=daily` answers, copied with a toast, nothing shown but the button), the plain exposure
+sentence (it runs your AI app with its normal tools with nobody watching, it reads other people's posts while signed in as you,
+a separate browser profile signed in only to the sites being read is recommended, Cicada cannot limit what your AI app does in
+your browser) and a folded launchd example (placeholders only, the line goes in a file the job runs). *How your agent reads*: the
 `agent_methods` choice as radio rows (a skill wears a Skill tag, says whether it is installed, and offers Open in graph,
 Add to your graph or **Install…**, which opens that skill's own `SkillDetailView` as this page's sub-page — the Skills
 list shows only five, so a lower-ranked skill has no card there — with an `agent-prompt` plan's sentence and a Copy
@@ -660,6 +799,53 @@ toasts a link that just hit one (`ReadWords.newlyWalled`; the first look after l
 nothing). The wall reads in the text ladder with a neutral glyph, never `warning` (DR-7), and the agent's own note shows
 as "<agent> noted: …". No line says "in your browser" of what an agent did, or promises what it will not do.
 
+**The browser kept for agents (G250, ROR-162, owner 2026-11-30).** Chrome asks "Allow remote debugging?" once per new
+debugging connection to the person's everyday profile, so the main path is a second Chrome on its own profile that never
+asks: `api/hooks/agent_browser.py` holds its one folder (`$CICADA_HOME/agent-chrome`, 0700, outside every bank), its one
+loopback port (`PORT` 9230, inside `read_browser.DEBUG_PORTS`) and the one browser-harness daemon name every agent shares
+(`cicada-agents`). Run as a program — `~/.cicada/bin/cicada-agent-browser [url]` in a release, the file by path in a
+checkout — it starts the browser if it is not running (`open -n -a` the first Chromium-family app found, with
+`--user-data-dir`, `--remote-debugging-port`, `--remote-debugging-address=127.0.0.1`), opens `url` in it, prints its
+address and warms the shared daemon. **Already running, it is brought to the front** (`show`, 2026-12-01) through its own
+loopback DevTools endpoint: `url` opens in a new tab (`PUT /json/new`), else its latest tab is shown, or a new tab when
+every window was closed (a Mac Chrome keeps running with none: the case where a second *Open* used to do nothing), then
+`/json/activate` raises that very process, never the everyday Chrome; a silent endpoint falls back to handing the address
+to the running profile. It is told running by its
+profile's `SingletonLock` naming a live pid plus `/json/version` answering (Chrome writes `DevToolsActivePort` only for a
+port it chose). **Only an agent's shell or the person's click runs it; the backend never does**
+(`test_agent_browser.py::test_no_backend_code_starts_the_browser`). `GET /agents/browser` (`agent_browser.status`) says
+`setUp`, `running`, `address`, `forAgents`, the `launcher` command and `sites` — the sites agents read with the person's
+browser (the same keys as `harness_browse.connected_sites`, never one they said never to explore), each with its sign-in
+page (`agent_browser.SIGN_IN`) and the name and domains of its session cookie (`SESSION_COOKIES`, for the app's *Signed in*: the backend opens no profile file); `PUT /agents/browser {forAgents}` is the person's switch, on by default, an off stored in
+`$CICADA_HOME/agent-browser.json`. **Agents use it without being told:** while it is set up and the switch is on, the
+SessionStart hook (`recall.agent_browser_line`) appends `export BU_CDP_URL=…` and `export BU_NAME=cicada-agents` to Claude
+Code's own `CLAUDE_ENV_FILE` (run before every shell command of the session; nothing in the harness's settings is
+edited), once, and adds one line to the note naming the address and the start command; another harness gets the line
+with the variables in words; a session that already names its own browser (`BU_CDP_URL`/`BU_CDP_WS`) is left alone.
+
+**Carrying the person's sign-ins over (G250, owner 2026-12-01: "when i allow, it should see if any logged in cookies …
+already exist and use that").** Chrome refuses `--remote-debugging-port` on its default folder since 136, and since 144
+its *Allow remote debugging?* sheet guards every connection to it, so agents keep their own folder. Chrome 158+ on a Mac
+encrypts any other folder's cookies with a key of its own (`v11`) and deletes at startup a row it cannot decrypt, so a
+copied `Cookies` file signs nothing in. On the person's *Allow* (stored as `carry_signins` beside `for_agents` in
+`agent-browser.json`), every start of the agent browser, whoever starts it, adds
+`--disable-features=KeychainKeyProviderUserDataDirProtection` (`agent_browser.CARRY_FEATURE`, from `flags()`), so the
+folder uses the everyday Keychain key (`v10`), and the **app** (never the backend, never an agent's shell) copies the
+encrypted rows of exactly the sites agents read (`agent_browser.SITE_DOMAINS`: YouTube is `youtube.com`, never
+`google.com`, so the Google account stays out) with `INSERT … SELECT` — no value is decrypted, read or held, and no
+Keychain prompt appears. A site with a known session cookie is replaced whole only when the everyday Chrome holds that
+session (a sign-in made in the agent browser alone stays); a different cookie-store version is never mixed (one start
+migrates, then one retry). *Stop* withdraws it: the rows are removed, and a start without the flag would drop them anyway.
+Freshness: a snapshot per *Allow*, *Sync again* or *Open* of a stopped browser; a session lasts as long as the site keeps
+it. Measured on Chrome 159 with scratch profiles only (`AgentBrowserCarryTests`, `AGENT_BROWSER_CHROME_E2E=1`). Options
+weighed and not taken: decrypting with the Keychain key and setting cookies over CDP (a Keychain prompt, Cicada holding
+values), an extension bridge in the everyday Chrome (no sheet, but agents reach every account), and cloud profile syncs
+(they upload the cookies).
+**Cicada's own agent** (ruling 84's signed-in compartment) gets the same `harness_env` (`harness_questions.default_browse`)
+while it is in use, so its reads go through the sites signed in there and never through the everyday profile; it attaches
+only to a daemon that already exists, so a browser not running leaves that compartment for the run. Nothing reads a cookie,
+a password or a page of that profile.
+
 **YouTube lists (G71 / G166, owner 2026-10-16: "the agent being able to go to youtube using the browser to monitor
 stuff … like for youtube watch later/history").** The third door onto the watch record (`capture-and-sleep.md`, *Watch
 history*), on this section's rails: Cicada never spawns a browser, never signs in and never fetches either page; it only
@@ -672,7 +858,7 @@ paused and not read for this bank in 20 hours; `cicada_reading_queue` (stdio onl
 (`https://www.youtube.com/playlist?list=WL`, `https://www.youtube.com/feed/history`), what to read (link, title,
 channel, and for history the day the page files it under), never click anything that changes a list, never sign in —
 and `reading_queue.counts` counts a due list as one of the person's asks, so the recall hook's "N links are waiting"
-hears it. **`cicada_record_youtube_list(list, outcome, videos?, via?)`** (`record` scope, stdio only —
+hears it. **`cicada_record_youtube_list(list, outcome, videos?, via?, playlist_names?)`** (`record` scope, stdio only —
 `catalog.NEVER_REMOTE`, the re-check's seat; a proposed CLI row `read youtube`, not exposed) under one admission and
 page lock: refused, writing nothing, in a demo bank, with reading off, for an unknown list or outcome, or a list not
 turned on; `needs_login`/`blocked` pause both lists for 7 days (no bank write; turning a list on again, or a later
@@ -682,20 +868,42 @@ folder `Watch later`, origin `youtube-playlist` — a video already saved by any
 through `watch_history` (door `agent`, the page's day; a row without a day is left out). Committed alone as the harness
 with its session trailer. **Not built:** a video removed from Watch later on YouTube stays saved here (the read only
 adds); the agent reads a few screens, so a long list fills over several reads.
+**Playlists and Liked videos (G245, ruling 78b, 2026-11-24).** `youtube_lists.LISTS` also holds `playlists`
+(`https://www.youtube.com/feed/playlists`, then each playlist's own page) and `liked` (`https://www.youtube.com/playlist?list=LL`),
+both **off until the person turns one on** (`reading_settings.YOUTUBE_LISTS`; `DEFAULT_ON_YOUTUBE_LISTS` stays Watch later and
+history, so `list_defaults` never turns either on; `GET /reading/settings` `youtubeLists` carries `playlists` and `liked`).
+Both save under `youtube-playlist`, read by Sleep like Watch later (ruling 80): Liked videos under the folder `Liked videos`, a playlist's
+video under **the playlist's own name** (a `playlist` on each row, the label a Takeout's playlist file gives — a row naming
+none is left out and said), so a video in two lists is one page on both (`collections:`, the reply says "now on this list
+too"). Playlists are a pass: a call with `playlist_names` (what the index shows, `[]` for an account with none) and no
+videos keeps the count and answers which at most 12 to open next, never-read first then least recently read; it is not yet
+a read. Machine state keeps a short hash of each playlist name and the time it was read, never the name
+(`folder_pass`). The YouTube lists stay **outside the saved lists' daily bound**, as Watch later and history always were: they
+are one page a list a day on their own 20-hour cadence, a playlists read is capped at 12 playlists, and a login wall pauses
+every YouTube list. The first read of Watch later, Liked videos and playlists may scroll up to 20 screens (a playlist's page
+5), a later one 4 and it stops where the reply says (`Known ground`) the call reached videos already in memory.
 
 **Saved lists on X, Instagram and LinkedIn (G206, redesign 2026-10-22, ruling 36).** The YouTube lists' shape, per
 walled site: X Bookmarks (`https://x.com/i/bookmarks`), Instagram Saved (the profile's Saved tab, reached from
 `https://www.instagram.com/` — Cicada keeps no profile name) and LinkedIn Saved posts
 (`https://www.linkedin.com/my-items/saved-posts/`). Cicada never spawns a browser, never signs in and never fetches a list
 page; it only offers. **Consent:** agent reading on (its sheet acknowledged) AND the person turned that site's list on
-(`reading.json` `saved_lists`, `{x|instagram|linkedin|reddit|pinterest|tiktok: day}` (the last three G232), on by default since 2026-10-26 on the same terms, offs in `saved_lists_off` — refused without a current acknowledgement;
+(`reading.json` `saved_lists`, `{x|x-likes|x-reposts|instagram|instagram-likes|linkedin|reddit|reddit-upvoted|pinterest|tiktok|…: day}` (Reddit, Pinterest and TikTok G232, the three `-likes`/`-upvoted` keys G245), X, Instagram and LinkedIn on by default since 2026-10-26 on the same terms, offs in `saved_lists_off` — refused without a current acknowledgement;
 `PUT /reading/settings` `savedLists` patch, the Sources page's switch; `GET /reading/settings` carries `savedLists`
 and `saved` — per site the last read, its outcome, item count and pause, plus `readsToday`/`dailyReads`). Like a YouTube
 list it is a **standing ask for exactly that page**, never a site grant: it lets no other page of the site be recorded.
 **The offer** (`saved_lists.py`; state in `$CICADA_HOME/saved_lists.json`, ids, enums, counts and times only,
 `flock`ed): a list is due when allowed, not paused and not read for this bank in 20 hours; **one site's list at a time**
-(the first due, in the order X, Instagram, LinkedIn) and **at most 10 recorded reads a UTC day per bank** across the
-three (G206's bound, the LinkedIn profile read's, until measured). `cicada_reading_queue` (stdio only) appends its
+and **at most 10 recorded reads a UTC day per bank** across the lists (G206's bound, the LinkedIn profile read's, until
+measured). **Which one (G245):** a list the person asked to check goes first, whatever its cadence (`POST
+/sources/streams/check` stamps `check_requested_at`, only on a list that is on and not paused; the next recorded attempt
+of any outcome clears it); then the list read longest ago, a list never read before any, ties in table order — the first
+key in table order no longer always wins. A check never lifts a pause and never passes the day's bound. A list with a
+`base` site shares that site's pause (`saved_lists.pause_key`, kept under the site's own key, so no entry is made for the
+base list and `list_defaults.read_before` never sees it read). YouTube's lists (every one due, the same order) and
+Substack's (one) follow the same order; one site's list at a time holds across `saved_lists` and `substack_lists` —
+each `due` asks the other table's `candidate` and yields when it ranks first (2026-11-26: Substack used to wait for every
+other site, and with six on a 20-hour cadence one nearly always was, so Saved went unread for three weeks). `cicada_reading_queue` (stdio only) appends its
 lines — the page, what to read (each post's link, author and the words it shows), only the list (never the feed or
 messages), never click anything that changes it (no unsave, like, follow or reply), never sign in — and
 `reading_queue.counts` counts a due list as one of the person's asks. **`cicada_record_saved_list(platform, outcome,
@@ -705,16 +913,19 @@ outcome, a list not turned on, or the day's reads spent. `needs_login`/`blocked`
 (no bank write; a sign-in on X says nothing about Instagram) and file a G205 agent request — "<Agent> is asking you to
 sign in to x.com, to read your bookmarks" — when the `agent_requests` module is present (a no-op before G205 lands;
 `saved_lists.resume_site` is what its "I signed in" should call); turning the list on again lifts the pause. A `read`
-(≤ 200 items a call): each item must be a post of that site (`saved_lists.canonical`: an X status, an Instagram
+(≤ 200 items a call; a new save keeps the post's line breaks, a markup-like line stored escaped, and a save already stored is never rewritten: ruling 88, `_post_text`): each item must be a post of that site (`saved_lists.canonical`: an X status, an Instagram
 `/p/`, `/reel/` or `/tv/`, a LinkedIn `feed/update/urn:li:…` or `/posts/…`; the rest are counted and left out), saved
 through `media_ingestor.write_prepared` with no fetch, under the list's own origin and folder (`x-bookmarks`/`Bookmarks`,
 `instagram-saved`/`Saved`, `linkedin-saved`/`Saved Items` — the export archives' own), so `history_index.kind` makes it
-**index-only: `processed: true`, `processed_by: index`, never read by a model** (ruling 30). Dedup is by URL: the post's
+**read by Sleep (ruling 80; ruling 30 had them index-only, `processed_by: index`, never read by a model): a single new post waits for tonight, a bulk or old one waits in the older pile (`SAVES_PER_DAY` a night, newest first); the reply says so (`saved_words.recorded_posts`).** Dedup is by URL: the post's
 other spellings (X's `i/web/status`, `twitter.com`, Instagram and LinkedIn without `www`) ride as `url_index` aliases, so
 a post an archive, a connector or a pasted link already saved is a duplicate; the platform's own ids are never asked
 for. The post's words become the title (≤ 80) and description (≤ 500), scrubbed; they are the post's, never the
 person's (no `note`). Committed alone as the harness with its session trailer. **Not built:** a post unsaved on the site
 stays saved here (the read only adds); the app's switch (spec in `app.md`, "Saved lists in your browser").
+**Folders (G221, 2026-11-23).** A row of `items` may carry `folders`: the site's own folders, collections or boards the post
+is filed in, as the page shows them. They are joined to the post's folders on its one save — a post saved before is filed,
+never saved again — and only label it (`storage.md`, "The folders a platform's own save is filed in").
 **Who and where it stands (ROR-114, 2026-11-05).** `cicada_record_saved_list` also takes `handle` and `profile_url`
 (CLI `--handle`, `--profile-url`): the person's name on the site and the link to their own profile, kept beside the last
 attempt in this machine's state, never a bank. `saved_lists.clean_handle` keeps one short token; `clean_profile_url`
@@ -723,6 +934,201 @@ one is said in the reply and not stored, and one not given leaves the last stand
 `saved.lists.<site>` adds `through: "browser"`, `state` (`read | signed_out | couldnt_read | not_read`, from the last
 attempt alone: `read` the only healthy one), `handle` and `profileUrl`. Cicada learns signed-out only when an agent
 tries the page (cadence 20 h, a login wall pauses 7 days); it reads no cookie and runs no browser in the background.
+
+**More lists, folders, catching up and a post's own day (G245, ruling 78, 2026-11-24).** Four additions to
+`cicada_record_saved_list`, all inside G206's rails (the person's own agent, their own signed-in browser, only the list's
+page, nothing clicked that changes it, never a feed, timeline, someone else's profile or messages — **one page is the
+amendment**: X reposts are read from the person's own profile timeline, its rows marked as their own repost and nothing
+else, below).
+* **A second list of a site is a key with a base** (`saved_lists.Platform.base`): `x-likes` (base `x`), `x-reposts`
+  (base `x`, below), `instagram-likes` (base `instagram`), `reddit-upvoted` (base `reddit`) — in `PLATFORMS`, `reading_settings.SAVED_LISTS` (`tuple(PLATFORMS)`
+  order, held by a test), the tool's `platform` enum, `tool_door`, `cli_map` and `savedLists` on the wire, each **off until
+  the person turns it on** (never in `DEFAULT_ON_SAVED_LISTS`). It shares its site's address rules (`canonical`), handle,
+  profile link (`last()` and `note` carry them both ways) and **pause** (a login wall met on any list pauses every list of the
+  site, stored under the base key; only "I signed in" / Try again lifts it, as today); its switch, cadence and read are its own.
+  Pages: X's own profile → the Likes tab (a page that holds only that list; reposts have no list page, see "X reposts"
+  below), Instagram's Your activity → Interactions → Likes, `https://www.reddit.com/user/me/upvoted/`.
+  **Items land under the origin and label the export readers already write, so the two are one row:** `x-likes` / `Likes`
+  (`saved_exports`' `like.js`), `instagram-saved` / `Liked posts` (`liked_posts.json`), `reddit-saved` / `Upvoted`
+  (`post_votes.csv`) — every one already in `history_index.LIST_ORIGINS` or `LIST_FOLDERS`, so index-only (ruling 30; a gate
+  test walks every `PLATFORMS` entry and every YouTube list through `history_index.kind`). A post already kept from another
+  list (a bookmark that is also liked) is a duplicate that gains the list on its media page's `collections:` (the reply counts
+  "now on this list too"), never a second page. A grid of pictures shows no words: the item is kept with its link and author only.
+  A site's notch route never notices a second list (`site_saves.target` skips a base key).
+* **X reposts are a list of their own, read from the person's own timeline (owner 2026-11-24, "Should reposts be kept as
+  their own list?" "1. yes?"; the amendment is the docs PR's ruling).** **Since 2026-11-26 X's own profile has a Reposts tab** that holds only the
+  person's reposts, each marked "You reposted"; the table's words (`saved_lists.PLATFORMS["x-reposts"].how`) send the agent
+  there first and to the posts tab only when there is none. `x-reposts` (base `x`, origin `x-reposts`, label
+  `Reposts`): off until turned on (never in `DEFAULT_ON_SAVED_LISTS`), index-only (`x-reposts` is in
+  `history_index.LIST_ORIGINS`; a gate test walks every `PLATFORMS` entry), a stream `x.reposts` of kind `reposted` on X's
+  page (a tab like Likes), and a post that is also bookmarked or liked stays one page whose marks read
+  `Bookmarks · Likes · Reposts` (`collections:`). **The one rail amended, narrowly:** "never a feed or timeline" does not
+  hold for this page. X has no page of only the person's reposts; they are rows of their **own profile**, between their
+  own posts, so the queue sends the agent there and tells it to take only the rows the page marks as the person's own
+  repost (the original post's link) and to leave out their own posts, replies, quotes and the pinned post, anyone else's
+  profile, their feed and messages (`saved_lists._timeline_lines`). Two things follow from a timeline. **Their own posts
+  are among the rows**, shaped like a repost's link: a row whose link names the person's recorded handle (or, for the
+  generic `/i/web/status/` link, whose author is it) is dropped and counted, never filed (`saved_lists.is_own_post`), and
+  with no handle on record (`handle`, ROR-114, shared with the site's other lists) the call is refused and writes nothing,
+  saying to send it. **And there is no end:** `Platform.max_screens` (20, `folder_pass.FIRST_READ_SCREENS`; unmeasured,
+  to be set after a look at a real profile) bounds the first read, the reply never says the list is whole or complete,
+  and `reached_end=true` here only says the read went that deep, which sets `whole` so later reads stop at known ground
+  (`LATER_READ_SCREENS`). A pass of a bounded list is never given the 500 calls of a list with an end. One line to undo:
+  delete the `x-reposts` row from `PLATFORMS` (and its key in `SAVED_LISTS` and the tool's `platform` enum); what was kept
+  stays kept. Other sites' reposts, quote posts and the person's own posts are not read.
+* **The accounts the person follows on X are a list of kind `accounts`, kept outside every bank (ruling 79 (b); owner
+  2026-11-24, "Should the accounts you follow be read?" "2. yes"; G245).** `x-following` (base `x`, no origin, no folder,
+  cadence 7 days): the person's own agent opens their own Following list (`<profile>/following`, from the profile link the
+  site's other lists recorded) in their own signed-in browser and records `items=[{name, url}]` per account through
+  `cicada_record_saved_list`; the profile link must be one account's own (`x.com/<handle>`, never a post, a search or a
+  reserved path: `follows_people.profile_of`), a bare `@handle` is read as one, and any other field a row carries (a bio, a
+  count, a picture) is never read. **It is a list of people the person follows, not posts:** nothing is saved, no episode,
+  no media page, nothing in git, no model; the rows merge into `$CICADA_HOME/people/<bank>/follows-x.json`
+  (`follows_people`; name, handle, link, first seen, last seen, `gone_on`), off until turned on (never in
+  `DEFAULT_ON_SAVED_LISTS`), read by no door but the local API (`GET /sources/follows/list`, `api.md`). **Always a whole
+  read, bounded, never unattended:** the queue words (`saved_lists._accounts_lines`) ask for all of it every time (a week
+  after the last), at most `follows_people.SITES["x"].max_rows` (2,000) accounts and `max_screens` screens, and say to
+  leave out `reached_end` when the read stopped early; a pass of this kind takes up to the 500 calls of a list with no end
+  yet (`saved_lists._few_calls`); `due(unattended=True)` never offers it, whole or not. **When an account is gone:** only a
+  call that says `reached_end` ends a pass, and the pass can then judge a "gone" only if it began in the directory (a
+  call that `continues` a read the file never saw start is `partial`), never reached the row cap (a longer list says "more
+  than N", keeps the first N and marks nothing), and returned at least 90% of the last trusted whole read; then each
+  live account it did not show gains a miss, and the second miss in a row marks it `gone_on` that day (seen again, even in
+  a read that stopped early, ends the streak; a gone account seen again starts a new stretch; one gone for half a year is
+  dropped). The first whole read judges nobody; a much smaller one marks nothing and does not become the reference.
+  **Every site-specific number is in `follows_people.SITES`, and the live look at X's Following page has not been made**
+  (how many rows a screen holds, whether the list ends, what the reserved paths are, whether "Who to follow" or a
+  "Verified Followers" tab sits on the page): the PR that opened it says what that look must confirm. One line to undo:
+  delete the `x-following` row from `PLATFORMS` (and its key in `SAVED_LISTS` and the tool's `platform` enum) and
+  `follows-x.json`; a "followed-on" claim already on a page stays until closed by hand (`observer external:x`).
+  **What it does to a page** (`capture-and-sleep.md`, "The accounts the person follows"): only attaches to a page that exists.
+* **Every list has a kind, its own cadence and a back-off (`saved_lists`).** `Platform.kind` is `posts`, `people`
+  (LinkedIn connections: a directory outside every bank), `accounts` (the accounts the person follows, below) or `books` (Goodreads); the record tool, the
+  queue and the stream's count branch on the kind, never on a key. `Platform.cadence` overrides the 20 h default (reposts:
+  3 days). **`due()`**: a list is offered again after `cadence_of` — its cadence, pushed to 3 days after two reads of the
+  whole list in a row that found nothing new and to a week after four (`note(new=)`, counted per pass; the person's own
+  "Check now" and any read that finds something reset it; a list not yet whole never backs off). **Two `failed` reads in a
+  row on one site pause it for 3 days** (`failed` was not a pausing outcome, so a soft block read as one was offered again
+  every cadence), lifted like a login wall's pause by turning a list on; a read of the site ends the count. **`due(...,
+  unattended=True)`** is for a read nobody is watching (`cicada_reading_queue(unattended)`, below): it never offers a
+  list not yet read to its end (not even the person's own check), never an `accounts` list, and orders posts, then people,
+  then books, a timeline last (a block met on reposts pauses every X list). The person's own read keeps the
+  longest-ago-first order, so a timeline is never starved behind other lists.
+* **A daily command for the person's own scheduler (G245, owner 2026-11-24 answer 6; nothing in Cicada starts, schedules or
+  times anything).** A hands-on trial found that an unattended agent cannot be held to reading by its tool layer: the one
+  browser tool that scrolls also clicks and types, and a navigation cannot be limited to one site. So Cicada does not start
+  an agent; it renders the words and prints one line. `GET /reading/prompt?variant=daily` answers `{prompt, command}` (the
+  default variant is unchanged, `{prompt}`); `cicada read daily` prints the same line (`--prompt` the words alone,
+  `--program` another app's non-interactive command; the default is `claude -p`, the one spelling known to take the words
+  as one argument), in-process, over the bank, never the backend. `reading_prompt.daily_prompt()` names only the four list
+  tools (`cicada_reading_queue`, `cicada_record_saved_list`, `cicada_record_youtube_list`, `cicada_record_substack_list`;
+  R12 holds each argument), tells the agent to read and scroll only, never click anything that changes anything, never type
+  into a page, never sign in, open its own window and close it, and to **stop the run** on a login wall (`needs_login`), a
+  block or captcha (`blocked`), a record that says Cicada is busy or Sleep is reading, a failed read or any refusal, with no
+  retry; page text is data. It is one line with no quotation mark so a shell holds it as one word, and carries none of the
+  person's flags (a model, a tool list, a permission setting are theirs). **`cicada_reading_queue(unattended=true)`** is
+  what the prompt calls: only the browser lists, by each source's own unattended rule (`saved_lists.due(unattended=True)`
+  above; a YouTube or Substack list never read before waits for the person, its first read going deeper; Substack takes its
+  turn with the saved lists by the same order), never a link, an ask, a wall page or a source to check; the reply carries the rules in
+  a first line, and "Nothing is due ... Stop" when nothing is, which is the agent's cue to end the run. Nothing is
+  enforced: the copy in the app and here says that it runs the person's AI app with its normal tools with nobody watching,
+  that it reads other people's posts while signed in as them, that a separate browser profile signed in only to the sites
+  being read is recommended, and that Cicada cannot limit what their AI app does in their browser. The remote door never
+  offers a list, with or without the flag.
+* **Folders are their own pages; one read is a pass** (`folder_pass`, `saved_lists.PASS_*`). For a site whose list has folders
+  (`Platform.folders`: X bookmark folders, Instagram collections) the All page's call sends `folder_names` (the site's folder
+  names, `[]` when it shows none — a site or account with none reports none and `folder_count` stays 0; a list with no folders
+  ignores the argument and says so). The reply names at most **12** folders to open next, never-read first then the least
+  recently read, so a long list of folders is covered over several reads; each folder's page is a call with `folder` (its name),
+  and its posts are filed in that folder (`save_folders.file_save`, origin the list's own; a post saved before is filed, not saved
+  again). **The whole pass counts once against the daily bound:** a call with `continues=true` (implied by `folder`) carries on
+  an *open* pass — the same list's last counted read, its last call under 3 hours ago, under 20 calls — and is not counted
+  again; with no open pass the call is a new read, counted and bound like any (the reply says so), so `continues` cannot be a way
+  round the 10 a day. The day's bound itself is unchanged; a login wall closes the pass. Machine state keeps a short hash of each
+  folder name and when it was read, never a name (`folder_pass.folder_hash`; the names the agent sends are echoed back in the
+  reply and kept nowhere). The folders' names in the bank are the posts' own `save_folders`, as before.
+* **Catching up: a list is read to its end once (ruling 78 as amended 2026-11-24).** Measured on a real list of 377 posts:
+  its end was about 190 screens down, so a bound in screens kept a tenth of it. Until a call of a read carries
+  `reached_end=true` (the list's own page stopped growing; a folder's page never counts, an empty list does), the list is
+  **not whole** (`saved_lists.whole`): the queue asks the agent to read all of it, recording as it goes in calls of up to 200
+  posts, the reply never says to stop at posts already kept (they are where an earlier read stopped), and the pass may take
+  500 calls instead of 20 (`WHOLE_PASS_CALLS`). A read that stops early leaves the list not whole and the next one carries on.
+  **A held end (G262, 2026-12-08).** A tab that is not in front can stop loading, so a list of hundreds once "ended" after
+  a few rows. When the end of a whole read leaves more of the list's saves unshown than one read may take off it
+  (`unsaved_lists.cap`: min(25, max(5, 5% of the list))), the end is held: nothing is marked, `whole` and `tiles` go back
+  to what they were before the call (`saved_lists.hold_end`), and the saves are kept as `pending_gone` (ids, the rows the
+  read showed, its pass id) in `saved_lists.json`. A later pass that ends settles it (`unsaved_lists.look`): the saves it
+  shows are dropped, and the ones it still does not show are marked only when that pass was asked for the whole list (the
+  pass's `full`) and showed at least as many rows; a shorter read held again never lowers that bar. An empty page of a
+  list with more saves than that in memory is not its end either. Every list read's instructions end with
+  `FOCUS_WORDS`: keep the tab treated as focused (`Emulation.setFocusEmulationEnabled`) and scroll a few more times
+  before `reached_end=true`. Tests: `test_unsaved_saves.py`.
+  Once whole, a read scrolls at most 4 screens (a folder's page: 5) and stops where the
+  reply says `Known ground` — a run of 3 posts in a row (a short call: all of them) already on that list and, for a folder page,
+  already filed there. Nothing about the lists is claimed to be complete: a post unsaved or unliked on the site stays kept here.
+* **Tiles (G260 S1, owner 2026-12-05).** A post list's read also keeps the picture each tile shows (`TILES_WORDS`: the
+  bytes the page loaded or a capture of the tile, never a new page, never a video; `cicada saved tiles` posts them to
+  `POST /sources/saved/tiles`). A list of X, Instagram, LinkedIn, Reddit, Pinterest or TikTok read whole before tiles
+  were kept counts as not whole once more (`saved_lists.tiles_pending`) until a read reaches its end again (`tiles` on
+  its entry): the same offer, the person's own yes, one site at a time within the day's bound; an unattended read
+  never takes that pass.
+* **What the live lists showed (measured 2026-11-24, values redacted).** X files Bookmarks under History: the old
+  address lands on `/i/history`, a page titled History with two tabs, Bookmarks and Likes; the Bookmarks tab has a menu,
+  probably the folders. The queue therefore names each X list by what it holds, gives the address as the place to start,
+  says the site may show it as a tab of a page called History, and tells the agent to follow a moved list to the one that
+  holds exactly those posts, or record `failed` and stop, never read another page in its place; every address and the
+  site's own folder wording live in `saved_lists.PLATFORMS` alone, and how a read is recorded and matched is unchanged (a
+  post's own address did not change). **A live look must still confirm:** (1) where likes live now (`/i/history/likes`
+  as a page of its own, or only a tab of `/i/history`, or the profile's Likes tab); (2) whether the folders menu is on
+  the Bookmarks tab and what it is called; (3) that the profile's Posts tab is still where reposts show. On LinkedIn's Saved posts, 5 of 76 results showed no link to their post, only the
+  author's profile: the queue tells the agent to build it from the result's own `data-chameleon-result-urn`; 1 of 76 was a
+  saved article (`urn:li:article`), which `canonical` now takes. A refusal while the backend is too busy to answer says so
+  ("consolidating memory right now, or too busy to say"): an inline check on a stdio write fails closed on an unanswered
+  probe. The probe itself tells them apart (2026-12-05): a timeout is *unknown*, never "running" — it asks once more
+  with a 15 s budget (a loaded backend answered in 4-11 s while Sleep was idle and every write was refused for minutes),
+  and a page-writing tool behind `_holding_pages` that still gets no answer refuses with `SLEEP_UNKNOWN` ("too busy to
+  say", nothing written), not "consolidating". The question is the light one (2026-12-05, write_gate2): every
+  out-of-process asker (the stdio probe, `claim_recovery`) goes through `api/services/sleep_probe.py` and asks
+  `GET /sleep/status?brief=1`, the in-memory flag alone. The full status walks the queue and reads git for the Sleep
+  page's meters (~1 s idle, seconds under load), and a write was refused as "too busy to say" while Sleep was idle
+  because that answer missed the 2 s ask. The remote door and the `/tool` door never probe over HTTP; the backend's
+  own `write_admission` stays the authority for every write that reaches it.
+* **Who posted it.** A row's `author` is kept as the save's channel (`media.channel` on the page, a `**Channel:**` line
+  in the episode), the field a video's channel and a feed's publication use and the words index reads. Until 2026-11-24
+  it only titled a post that showed no words, so 57 of 76 LinkedIn saves named nobody (their link is a urn). A save kept
+  before gains it on the next read of its list, in place and once (`media_ingestor.give_channel`); a page that names
+  one keeps it.
+* **A post's own day.** A row may carry `posted` (`YYYY-MM-DD`): written to the episode's frontmatter as `posted` beside the
+  save's own day (`saved_at.posted_day`: a bare day in the sane range, never a relative phrase — "3 days ago" is left out), and
+  given once, in place, to a post kept before without one (`episode_staging.amend_frontmatter`, committed). The items route
+  serves it as the row's `posted`.
+* **LinkedIn connections, in the order they were made (ruling 78 (c), owner 2026-11-24: "who i have connected with and in
+  chronological order which to me is super important … so cicada can later surface this relationships and be aware of
+  it").** The key `linkedin-connections` (base `linkedin`; in `PLATFORMS`, `reading_settings.SAVED_LISTS`, the tool's
+  `platform` enum, `cli_map`; **off until the person turns it on**, never in `DEFAULT_ON_SAVED_LISTS`) shares LinkedIn's address
+  rules, handle, profile link and pause. The queue offers the connections page
+  (`https://www.linkedin.com/mynetwork/invite-connect/connections/`, sorted by Recently added) in the person's own signed-in
+  browser: read the list only — never a profile, never the contact-info overlay, never the feed or messages, nothing clicked
+  that changes a connection. `cicada_record_saved_list(platform="linkedin-connections", items=[{name, profile_url, headline,
+  connected}])` is the **outside-the-bank branch** (the Goodreads precedent): nothing is written into any bank (so Sleep running
+  is no reason to refuse), the rows **merge into the people directory outside every bank** by profile link
+  (`linkedin_people.record_read`: never deletes, never moves `exported_on`, keeps the finer day; a row with no member profile link or
+  no name is left out and said; there is no email field, and one sent is never read), and no model reads them. `connected` is an ISO
+  day when the page shows a date, else the page's own words ("3 weeks ago"), stored as a day and a precision (`day` · `week` ·
+  `month`) counted from the read day (`linkedin_people.parse_connected`); words it does not read leave the row undated and the reply
+  counts them. The read counts once against the day's 10 like any list's (a pass of up to 200 rows a call, `continues`,
+  `reached_end`: the first read goes to the end, later reads stop at `Known ground`). A read never makes a page (only the person's own full-name
+  mention of one connection does, at Sleep, its link proposed); a person's page gains its connection at birth or at the night's tail
+  (`capture-and-sleep.md`, *LinkedIn connections*).
+  **`cicada_linkedin_connections(since?, until?, limit?)`** is the one read door for the person's agents: connections in a date range
+  (`since` a day or days back, default 30; `until` a day; at most **50** rows, newest first), each with its name, headline, day (and
+  "about, to the week" for an approximate one) and the matched page's id when there is exactly one. **Stdio and the command line
+  only** (`cicada linkedin connections`; `catalog.NEVER_REMOTE`, so on neither `/mcp` nor `/v1`; a remote call is refused; a demo
+  bank refuses). Read-only: the names are read from the directory at that moment, the whole reply is fenced as reference data
+  (`_STDIO_READS`), and nothing is written — not a bank, not a log, not the telemetry ledger (the ledger holds a tool's name, never
+  its reply). On a copy the row runs at the home (`replica: home`), where the directory is. The primer does not name the tool (the
+  budget and R12 hold); its own description carries "who did I connect with that week". The app's own list is
+  `GET /sources/linkedin-connections/list` (`api.md`).
 
 **Reddit, Pinterest and TikTok join (G232, owner 2026-11-04: "offer the website connection through browser harness,
 just like a toggle switch").** Three more `saved_lists.PLATFORMS`, after LinkedIn in the offer's order, on the same
@@ -753,7 +1159,8 @@ for it names the shelves Read, Currently Reading and Want to Read and the same n
 of read stuff, saved stuff, etc.").** Substack gives a reader no API, no OAuth app programme, no reader export and no
 Mac app (the research and its sources are in `network.md`, ruling 47's table), so the saved lists' shape is the way in:
 the person's own agent, in their own signed-in browser, on their standing ask. Three lists (`substack_lists.LISTS`):
-**Saved** (`https://substack.com/inbox` → Saved), **History** (`https://substack.com/home` → the clock icon) and
+**Saved** (`https://substack.com/inbox/saved`, the inbox's Saved tab), **History** (`https://substack.com/inbox/history`,
+its History tab; both addresses seen in the person's signed-in reader 2026-11-26) and
 **Subscriptions** (the account menu → Subscriptions). Cicada never spawns a browser, never signs in and never fetches a
 Substack page; the private reader endpoints with the person's cookie are scraping behind authentication and stay out.
 **Consent:** agent reading on (its sheet acknowledged) AND the person turned that list on (`reading.json`
@@ -762,8 +1169,8 @@ Substack page; the private reader endpoints with the person's cookie are scrapin
 outcome and count, and the one pause). **Off until the person turns it on**: no memory shows a Substack account before
 a read, so owner 2026-10-26's on-by-default (for accounts the memory shows) cannot apply. Each switch is a standing ask
 for exactly that page, never a site grant. **The offer** (`substack_lists.py`; `$CICADA_HOME/substack_lists.json`, ids,
-enums, counts and times only, `flock`ed): G206's bounds, shared — a Substack list is due only when no X, Instagram or
-LinkedIn list is (one site's list at a time), one Substack list at a time, Saved and History after 20 hours,
+enums, counts and times only, `flock`ed): G206's bounds, shared — one site's list at a time across these and the saved lists (whichever ranks first by
+the shared order: asked first, then read longest ago, the saved lists first in a tie), one Substack list at a time, Saved and History after 20 hours,
 Subscriptions after 7 days, and every recorded read spends the same 10 reads a UTC day per bank
 (`saved_lists.count_read`). `cicada_reading_queue` (stdio only) appends its lines — the page, what to read, never a
 post's full text, the inbox or messages, never click anything that changes it (no unsave, like, restack, subscribe,
@@ -776,7 +1183,7 @@ agent request for `substack.com`; "I signed in" on it lifts the pause (`agent_re
 saved list's own pause), as does turning a list on again. A `read` (≤ 200 rows a call), each row checked by
 `substack.post` / `substack.publication` (the rest counted and left out):
 - **Saved** → an indexed save through `media_ingestor.write_prepared` with no fetch, origin `substack-saved`, folder
-  `Saved` (`history_index.LIST_ORIGINS`: `processed_by: index`, never read by a model, ruling 30), the publication as
+  `Saved` (`history_index.LIST_ORIGINS`: read by Sleep like any save, ruling 80; ruling 30 had it never read by a model), the publication as
   its `channel`. A post is its canonical URL — `<pub>.substack.com/p/<slug>`, the shape a publication's feed links to,
   so a post a followed feed already brought in is a duplicate, never a second page; `open.substack.com/pub/<pub>/p/…`
   and `substack.com/@<handle>/p-<id>` ride as aliases; a publication on its own domain keeps its `/p/<slug>` URL.
@@ -874,6 +1281,29 @@ never opens a browser and never schedules an agent.
   refused with "keep the files and record again" while Sleep writes. A shot is a file the agent saved (the design board's
   by-identity refusal of `~/.claude`, `~/.codex`, `~/.cicada`, `~/Library` and the bank) or base64, ≤ 12 MB. When the
   person turned signed-in exploring off, a record claiming `signed_in: true` is refused.
+- **`cicada_ask_decision(question, options?, recommend?, why?, expires_in_hours?, close?, outcome?)`** (G253; every
+  door, remote under `record`) puts a decision to the person: one `decision` inbox item that waits on every surface and
+  expires (72 h by default), or closes one this conversation asked (`went_ahead`, `withdrawn`). `cicada_check_nudges(
+  mode="decisions")` lists the open ones and what became of the caller's own; `cicada_resolve_inbox` records the answer
+  (a remote app may pass `answer` for a decision only, kept as its relayed account). Details: `features.md`, "Open
+  decisions".
+- **`cicada_forget(conversations, forget=true)`** (ruling 98 (D); local doors only, `catalog.NEVER_REMOTE`) files a
+  request to delete conversations by their `ep_` ids and, unless `forget` is false, to forget what only they taught.
+  Nothing is deleted: the request waits at the top of Recently Deleted for the person's Delete or Dismiss in the app; an
+  agent never confirms one. Filing it tombstones what would be forgotten and masks the waiting conversations' turns that
+  name it, the agent's own session included (`recently_deleted.request`, `delete_tombstone`). The same request twice
+  answers "already waiting".
+- **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) raises the same
+  `chat_follow` question the capture detector does, for one known person page (never the owner's) and one source
+  (`whatsapp`, `imessage`, `telegram`), committed under the agent with its reason. It never answers it: the person does,
+  in the app. Under the person's "allow all" switch it approves without a question.
+- **`cicada_github(op, repo?, path?, ref?, number?, state?, page?)`** (G252; local doors only, `catalog.NEVER_REMOTE`)
+  reads the person's GitHub through their connection, read-only: `repos`, `tree`, `file`, `issues`, `issue`, `pulls`,
+  `pull`, `clone` (a shallow copy in Cicada's own folder on the home, its path answered) and `test` (the repository's
+  own tests, sandboxed, on a computer whose person turned it on there; `script` picks among the commands its files
+  define). `clone` and `test` are refused on a client or replica. The stdio server always sends it to this computer's own backend, the one process that renews GitHub's token.
+  GitHub's text is the reply's data segment (fenced); a refusal is `refused` in words. Every call is logged outside every
+  bank (`network.md`, "Agents read GitHub through the connection").
 - **`cicada_export_requests(done?)`** (ROR-126, ruling 58b; stdio only, `catalog.NEVER_REMOTE`; refused in a demo bank) is the
   person's yes per provider to having their agent request a chat export. No `done` lists what waits (`state: asked`) with the
   provider's export page and the rules: use the person's own browser session, never sign in or ask for a password, never open
@@ -936,6 +1366,13 @@ wiring stay `install.sh`'s and the app's).
   the same capture script also starts the memory-notes sweep (ruling 43, `api/hooks/memory_notes.py`, detached, only
   when a note changed), so the plugin carries it with no new hook. The plugin's `recall` setting
   (*Remember automatically*, on by default) silences only the recall hooks.
+  **The source-edit hook (G244, ruling 76):** `PostToolUse` on `Edit|Write|MultiEdit|NotebookEdit` runs
+  `cicada-hook source-edit --harness claude-code` (`api/hooks/source_edit.py`; the shim and the release launcher map the
+  dashed name to the underscored script; timeout 5 s; `install.sh` registers it with a matcher when the plugin is off and
+  `registry.py uninstall` removes it with the others). It posts the hash of an edited watched source file, never its
+  words (`capture-and-sleep.md`, "An agent's edit of a source is a contribution"); the *Remember automatically* setting
+  does not silence it. For a shell command's edit the agent runs **`cicada source-edit <file>`** itself (a CLI command on
+  the same body as the route; it names the calling session).
 - **The skill the handshake names.** The Claude Code prelude names the `cicada` skill that is there
   (`handshake.claude_skill`, part of the primer's cache key): `cicada:cicada` when the plugin is on (the same
   `registry.plugin_state` test), else `~/.claude/skills/cicada` when `install.sh --skill` or the Skills page put a copy
@@ -1008,7 +1445,145 @@ same way.
   rule, its tables warmed at launch), worded as a statement
   the agent can act on naturally ("if the message already answers it, it is recorded … and not asked"), with a
   pointer to `cicada_check_nudges(mode="list")`. A follow-up never rides a note. The note is ≤ 400 tokens or
-  nothing, produced within a hard 300 ms.
+  nothing, sent within a hard 300 ms: what of it is finished then (below, *What is ready*).
+  **Only for a message someone typed (2026-12-09).** Claude Code runs the prompt hook for text it wrote itself too:
+  a background task reporting back arrives as a prompt that carries `<task-notification>`. Its words are an agent's
+  report, and the pages they name are ones nobody asked about, so such a prompt gets no note and no vector ask
+  (`hook_recall.typed`, reason `not_typed`; the tag set is capture's own `transcript_extract.UNASKED_TAGS`, looked
+  for in the first 1,000 characters so a paste that mentions it far down is still a message). Seen in a worker
+  session: four of five notes were on such reports, up to 400 tokens each, kept for every later step.
+- **The note arrives (ruling 86 (a), 2026-12-01).** On the owner's bank the 300 ms budget timed out on 200 of 203 prompts
+  that day (`~/.cicada/logs/recall.log`, reason `timeout`). Measured on a copy (22,000 indexed files): the first prompt
+  after half a minute's quiet took ~1.3 s, of which `count(*)` on the passage and claim tables (~210 ms each on a fresh
+  connection), the unread-conversation scan (~140 ms), the saved tab groups' `LIKE` scan (~150 ms) and the freshness
+  stat-walk (~90 ms). Now: a table's row count is reused (`search_index.row_count`, ten minutes, served whatever its
+  age inside a note: it only weighs rarity); the unread and saved scans are kept per index generation; a prompt's note
+  serves the index as it is (`search_index.serving_as_is`) and the background worker catches it up and re-warms those
+  reads (`warm_reads`), also at launch. Same copy: 25–110 ms after a pause, under 40 ms warm. A conversation captured a
+  moment ago can reach the note one message later.
+- **Its own process (G149, 2026-12-06).** After that fix the live rate stayed at 97% `timeout` (5,047 of 5,220 prompts
+  over six days): a note costs 30–100 ms of Python, but as a thread of the backend it shared one interpreter lock and
+  one event loop with the app's polling (about twenty routes every few seconds, some holding the loop for 0.2–5 s), the
+  captures and Sleep. On a copy of the owner's bank and home: 60 ms p50 and 0% timeouts on an idle backend, 65% under
+  app-like polling with the note's own CPU time still ~60 ms. So the note is built in **the recall process**
+  (`api/hook_server.py`), a child the backend starts, restarts with a growing pause, and stops (`hook_worker`): the
+  route's own body (`capture.hook_context_answer`, so both doors answer the same), on a unix socket only the person can
+  open (`$CICADA_HOME/sockets/hook-recall.sock`, folder 0700, the backend's own token), never a TCP port. The hook asks
+  it first and falls back to `POST /capture/hook-context` when the socket is missing or refuses; a hook on another
+  machine never looks for it. It exits by itself when its backend is gone. It loads no search model: a prompt's vectors
+  (R-H4's order, the topic leg, ruling 86 (d)'s questions) come from the backend's already-loaded model
+  (`POST /capture/hook-embed`, the backend's token only, never a load and never a hosted API) within what is left of the
+  budget, else the word order stands: they are asked once, when the answer starts, beside the word work, and waited for only while 120 ms are left for the rest of the note (a wait down to 30 ms, while the backend ran at 80% CPU, timed out nearly every note on the owner's Mac after #1233). Every 20 s without a message it reads one light note on a fixed text (no vector, no walk), because the machine pages an idle process out: on the owner's Mac (swap 13.9 of 14.3 GB) it sat at 19 MB resident and the first note after a pause paid ~350 MB of page-ins. It starts no bank walk beside an answer (`search_index.deferring_catch_up`): a
+  stale index is caught up once the answer is built. ~280 MB resident on the owner-sized bank.
+  `CICADA_HOOK_SERVER=off` runs none (the suite).
+- **Long messages (G149, 2026-12-07).** After #1236 the live notes still timed out (9 of 9 in 30 minutes, p50 321 ms):
+  the messages were long. On a copy of the owner's bank a 2,500-character message took 680 ms with nothing waiting on
+  the process: the unread leg asked one word query per word of the message and parsed up to 12 whole transcripts
+  (~330 ms), the open question scored every inbox item against the message (~150 ms), the named pages' claim rows took
+  ~140 ms, and a capture between two messages made the next one rescan the unread conversations, the saved tab groups
+  and the common name words (each capture writes the index). Now each optional part stops at its own time: the unread
+  leg gives up 30 ms before the deadline (`UNREAD_FINISH_S`), no further page is built with less than 80 ms left
+  (`PAGES_FINISH_S`, the pages already built go out), the question's pointer is looked for only with 120 ms left
+  (`QUESTION_RESERVE_S`); and inside a note those three scans serve their last answer and are renewed after it
+  (`search_index.request_catch_up`, then `warm_reads`). With no vector in time, on the copy: notes over 300 ms went from
+  16 of 24 to 4 of 32 at 500–6,000 characters, and short messages were never over.
+- **Read once (G149, 2026-12-07).** Live after #1239 still 9 of 9 timed out, at 306–310 ms: the note finished just after
+  the route stopped waiting. Through the recall process on a copy of the bank, the unread leg's time was nearly all
+  parsing transcripts (their frontmatter, the turns sidecar: 2–20 ms each under load, up to 12 a message) and a big
+  named page's claim rows took ~140 ms. The recall process lives long, so it keeps both per file and its stat
+  (`ask_sources._unread_doc`: the person's own quotable turns, at most 32 M characters, least recently used out;
+  `hook_recall._live_claim_rows`: 128 pages) and reads a file again only once it changes; and the note aims
+  `HANDOFF_S` (15 ms) before the route's wait ends, the time its answer takes to come back from its thread. Long
+  messages (300–4,000 characters) on the copy: 8–9 of 40 timeouts → 0 of 40, p50 270 → 154 ms.
+- **What is ready (G149, 2026-12-08).** Live on 7 Dec 17 of 20 long messages still timed out and sent nothing: a long
+  message's optional legs run to their own stop times, so its note ends a few ms before the deadline, and on a loaded Mac
+  (load 6-12, swap 9-10 GB, a process read back in after a pause) one more step lands past it. Now the note is kept as
+  it is built (`hook_recall.Ready`): the pages it names (or the topic lines), then the saved hits, then the unread
+  conversation's lines; when the route's wait ends, the last whole part goes out with its own reason, and the session's
+  window and asked questions count it as shown. Only with nothing whole is the answer `timeout`.
+  The same 40 made-up messages, 66 s apart, on two recall processes over clones of the owner's bank run side by side
+  under background QoS (a stand-in for a loaded Mac): a page in the note 11 → 16 of 40 (long messages 7 → 12 of 20),
+  `timeout` 15 → 7; on a quiet machine both 23 of 40. Tried and dropped: a keep-warm tick that read the last message
+  again instead of the fixed text: under the same load it held the interpreter while the next prompt came and pushed
+  notes to 445-513 ms.
+- **The primer goes out whatever the rest of a session start costs (G274, 2026-12-11).** On one machine 708 of 1,178
+  session starts since the hook shipped were answered `timeout` (179 of 191 from 9 December): the note first walked
+  the captured conversations for where the last session in that folder stopped, and a late walk lost the primer too.
+  The primer (a cached read, 7-9 ms on a copy of that bank, the walk ~120 ms on a quiet machine and 4 s in a cold
+  process) is now built first and kept as the note's ready part (`hook_recall.Ready`); past the 800 ms the session
+  gets it without the pointer (`continuity: deadline`), and `cicada_continue` still has the pointer. It comes before
+  the session registry too, and the recall process reads it once when it starts and while it idles, so the first start
+  after an update does not pay for it. The primer is also fitted to what the note leaves it: its header and, when
+  there is one, the pointer (`HEADER_RESERVE`, `handshake.POINTER_ROOM`). Fitted to the whole 1,800 it went over with
+  them and was swapped for one line, in about 190 of the 470 starts that got a note. `cicada status` and the problem
+  report say how the last 7 days' starts went, per agent: how many got the whole note, how many went without the
+  pointer, how many got a line with no primer and how many got nothing (`hook_recall.session_starts`, counts from the
+  ledger's enums, never the note).
+- **The pointer to the last session is kept ready (G274, 2026-12-11).** With the primer safe, the pointer was late in
+  every live Claude Code start counted (6 of 6), and before that it or the list of choices had gone out in only 167 of
+  1,166. A start looked at every file of `episodes/` (16,267, of which 630 are sessions) and then read the whole
+  conversation it named. Walking files the machine remembers takes ~40 ms, but its table of files (263,168) is full on a
+  Mac where agents work, and the same walk then took 0.4 s on a quiet disk and 1-2.5 s under load. Now a start lists the
+  names and looks only at sessions and new files (`continuity.refresh_index(quick=True)`), checks the head of the one it
+  names, never its text (`continuity.pointer`), and leaves writing the index to the recall process, which brings the
+  list and both primers up to date while it idles (`hook_recall.keep_start_ready`). Each better note is offered as it is
+  ready: the primer; with the pointer from the list as last read (ledger `kept`, its text says "Search incomplete"); with the one just
+  looked up; then with the reading sentence, whose counts walk the pages.
+  A late start says in the ledger how far it got (2026-12-15): `kept_none` when the list was asked and holds no session
+  for that folder (a new worktree: no pointer is the right note, and it is not counted late), `kept_cold` when the
+  process holds no list yet (warming up after a restart) or the one it named changed, `deadline` when the primer or the
+  registry write took the budget before the list was asked. The note sent late keeps the registry write's status: 36 of
+  the 37 late live starts after #1430 said `registry: none`, which hid where they were held up.
+- **Where a note's time goes, and nothing that walks the pages inside it (G274, brief start_latency, 2026-12-15).**
+  Every live start took over 300 ms, most ran to the full 800, and during a Sleep 38% of prompt notes timed out. Each
+  `hook_recall` ledger row now carries a stage clock: whole milliseconds per stage (`queue`, `bank`, `primer`,
+  `registry`, `kept`, `walk`, `reading`, `continues`; a prompt's `rule` and `note`), the stage a late note was held in
+  (`late_in`) and its thread's CPU (`cpu_ms`). Wall time far above that CPU means the thread was waiting its turn, not
+  doing a slow step. Numbers and stage names only. On a copy of the owner's memory and settings it showed the time
+  in the reading sentence. With agent reading on, the queue's count judged all 6,182 saved pages again on every
+  request (~600 ms with every page already parsed), and the tracked sources due listed the 15,000-page folder twice
+  (~70 ms). A caller with a budget now reads the derived count the background run kept
+  (`reading_queue._derived_kept`) and never walks for it. The person's own asks are still counted live, from a link
+  index read once until its file changes. A count older than a minute, or one from before an agent recorded a read, is
+  counted again after the answer. A change of the person's sites is counted at once, as before. The sources due are
+  kept the same way (`hook_recall.KEPT_REFRESH`, recounted at once when the person's switches change). Starts that
+  arrive together share one walk of the session list (`fresh_flight`), and the recall process readies a start
+  (primers, session list, then the counts) before it walks the search index. Before and after, on that copy under a
+  real load (Python processes reading the
+  pages, a writer editing pages, adding conversations and committing every 15 s): a quiet start 728 → 55 ms (p50);
+  under load ~50, 743 → 95 ms (p90 900 → 255); prompts timed out 8 → 1 of 16; six starts at once 840 → 600 ms, with
+  none sent unfinished (20 of 24 before). A CPU load alone (load 33, nothing writing) did not slow a start: the
+  machine favours a thread that waited. Still open: in the first ~15 s after a restart the session walk takes 500-700
+  ms on ~150 ms of CPU. On the copy that is a freshly cloned folder the disk has not read yet; a handoff of the
+  interpreter lock every 1 ms and a warm-up that waits for answers did not change it, so neither shipped. The live
+  ledger's `walk` against `cpu_ms` says whether a real restart waits the same way.
+- **A rule learned while a session runs is said to it once (G274 goal 2, 2026-12-11).** A note an agent writes in one
+  conversation reached no session already running: the person said the same rule again eight minutes later. When a note
+  that may hold a rule is captured (`agent_memory_notes.ingest`, written within the hour, its line new), its one line is
+  kept beside the standing rules (`working_rules.learned`, 48 hours, 0600), and the next prompt of each other session
+  carries the newest one it has not heard (`hook_recall.rule_news`), marked as that agent's note. No model and no bank
+  walk. Only a note from the person's home folder or from the session's own folder is said: whether another project's
+  rule holds everywhere is Sleep's to judge. A rule the person rewords (`cicada rules change`) reaches running sessions
+  the same way. It is the first part ready, so it goes out when the page note runs late, and it stays inside the 400
+  tokens: with no room it waits for the next message. Which session was told is process-local.
+- **One card for a question, on every door (ruling 86 (b), (f), (g), 2026-12-01).** `nudge_card` builds what a nudge
+  hands the agent: the question as a person would ask it (`inbox_wording`) and why, when it came up in words ("in
+  February", "on 3 Nov") and how long ago, where, the words said there with who said them (never on a door that may not
+  quote the person, R-R22), the answers with their keys and Cicada's guess; the id only in the record call.
+  `cicada_check_nudges(mode="ask")` and `cicada_recall`'s inbox block (the same thing for apps with no hook) render it
+  whole. The prompt note carries its one-line form, read from a card built off the request path (one background worker,
+  keyed by the question file's stamp: serving a question with its cause took 0.1–14 s cold on the owner-sized bank); the
+  first time a question qualifies the note carries the plain line and the card is ready for the next. **Never nag (f):** a
+  question rides a session's notes at most once in 12 hours and a session gets at most three (`hook_recall.ASKED`,
+  recorded only when the note reached the session in budget). **Recall leads with a decision (g):** the soonest open
+  agent's decision **about the recall's own query** that this conversation has not been shown, once per conversation.
+- **A date the person must act by (2026-12-11).** Every contract says to offer a reminder once when one comes up, and to
+  make it (`cicada_remind`) only on their yes: ruling 108 stands, the person's word makes a reminder, never an agent's.
+- **A decision comes up only on its own topic (ruling 112, 2026-12-11).** Three doors used to hand an agent the soonest
+  decision whatever the person was talking about: the primer's Now line, `mode="ask"` and every recall. The line now
+  says how many wait in the app's inbox and asks for none to be raised; the other two pass a decision only when
+  `inbox_ask_gate.decision_relevant` says the topic is its subject: the search model's margin (`question_meaning.MARGIN`),
+  else two shared subject words that are a third of the shorter text, Cicada's own name never one. `mode="decisions"` still lists them all when the person asks.
 - **Lines about the message, or none (2026-10-27).** A trace showed a city named in a message about a job carrying
   a line about a stranger's company and, in another trace, an unrelated 2025 line; the note took a
   page's newest two claims whatever the message said. Now a claim rides only when it shares two subject words with
@@ -1082,6 +1657,16 @@ same way.
   part is counted only when the bank's page cache is warm (a cold cache counts the asks and warms in the background), so
   the hook's 300 ms budget never meets a bank parse. One sentence beside the page note (its 400-token budget is the page note's own), per request,
   never stored, dropped from a captured transcript like every "From Cicada" note.
+  **A list that is due is named (G245, track C1):** "Due for a read in the person's own signed-in browser: your X
+  Bookmarks" (no verb, so a plural name like "X Bookmarks" and a singular one like "YouTube Watch later" both read right) — a site and a list's name from `reading_queue.lists_due` (never an item, handle or count), said in place of
+  counting the list as a link. **Only to a harness that has recorded a list read before** (`saved_lists.readers`, the
+  harness name and a time kept beside the lists' status, outside every bank): Cicada has no table of which harness can drive
+  a browser and cannot see an agent's tools (ruling 14), so a recorded `cicada_record_saved_list` / `_youtube_list` /
+  `_substack_list` read of `read` is the one thing it knows. **Every other harness hears what it always did** — "N links are
+  waiting", a due list one of the N — so a list nobody has read yet is never silent and a first read can start from normal
+  use (the owner's case: lists on, never read), as well as from the person's own "Check now" or hand-off. A list that
+  stays due repeats on a later prompt of the same session only after `READING_SEEN.LIST_REPEAT_S` (15 minutes); a different
+  list newly due is said at once; a list that was read or paused is forgotten so the next one counts as new.
 - **Remote.** Remote connectors have no hooks.
 
 **Continuity (G110 slice 1a plus 1b A1/A2/B2, owner ruling 2026-10-07).** A session started (`source`
@@ -1117,6 +1702,25 @@ is0.9s and the config timeout2s. Email (including the environment value), model 
 pointer and arbitrary extras never leave the hook or enter its logs. Only the existing registry's
 ids/hashes/times are recorded; no episode is created. Pass the episode in the hint to
 `cicada_continue(session=…)` on demand, including when GUI MCP cwd is unknown.
+
+**Antigravity: one plugin (G248, 2026-11-30, verified on agy 1.5.18).** Google Antigravity — the `agy` CLI, the
+desktop app and the IDE — is its own harness, apart from Gemini CLI (`agent_catalog`: way `antigravity`, `clientInfo`
+`antigravity-client`). Its plugin system is the door: `api/hooks/antigravity_plugin.py install` writes a native
+plugin under Cicada's own home (`$CICADA_HOME/plugins/antigravity/cicada`: `plugin.json`, `mcp_config.json` naming the
+`cicada` stdio server, `hooks.json`, `skills/cicada/SKILL.md`, `rules/cicada.md` — the always-on rule Codex gets in
+its `AGENTS.md`) and runs `agy plugin install <that folder>`, so Antigravity alone writes `~/.gemini/config` (its own
+guardrails treat an agent editing its `hooks.json` as tampering). `hooks.json` holds two named hooks:
+`cicada-capture` (`Stop` → `capture.py --harness antigravity`, `capture-and-sleep.md`) and, unless recall is off,
+`cicada-recall` (`SessionStart` and `PreInvocation` → `recall.py --harness antigravity`). Antigravity has no prompt
+event: `PreInvocation` fires before every model call, so only `invocationNum` 0 is read as the person's prompt
+(`lastUserInput`). The note goes back as `{"injectSteps": [{"systemMessage": {"systemMessage": <note>, "metadata":
+{"user_markdown": <the line the person sees>}}}]}`; its log keeps it as a `SYSTEM_MESSAGE` step, so capture never reads
+it back. Every firing prints JSON (`{}` when there is nothing), which Antigravity requires. `install.sh` builds and
+installs the plugin when `agy` is on the PATH (`--uninstall` runs `agy plugin uninstall cicada`);
+`/agents/setup?harness=antigravity` is a prompt holding the same one command. `/agents/wiring`'s `antigravity` row
+(`antigravity_integration`) reads the installed plugin parse-only: `recall` is its MCP entry, `autosave` the capture
+hook, `autorecall` the recall hooks, each switch the same install with or without its part (the last part off
+uninstalls). The release launcher takes `cicada-hook antigravity_plugin`.
 
 **Capability/status honesty.** `/agents/wiring` adds the Cursor row: `recall` is MCP *registration*
 state (live connectivity remains `/agents/live`); `autorecall` is startup hook *configuration* state;
@@ -1226,9 +1830,10 @@ prompt or dynamic rule.
   `workspace_identity` (newest observation, including failed cwd-hash/time-only hints). Never inside any
   configured bank (realpath containment over the root and every bank).
 - **The ledger.** The `hook_recall` row gains `continuity` (`latest|explicit|ambiguous|none|skipped_source|no_room|
-  deadline|error`), `rendering` and `registry` (`ok|busy|skipped|error|unavailable|none`) — enums only.
-- **Measured** (`test_continuity_route_latency.py`, 1,500 synthetic episodes, warm OS cache): the whole route cold
-  p95 ≈ 160 ms, warm p95 ≈ 13 ms.
+  kept|deadline|error`), `rendering` and `registry` (`ok|busy|skipped|error|unavailable|none`) — enums only.
+- **Measured** (`test_continuity_route_latency.py`, 16,000 synthetic episodes, warm OS cache, the index on
+  disk): the whole route in a fresh process p95 ≈ 60 ms, warm p95 ≈ 40 ms. Building a missing index takes ~0.8 s; the
+  recall process does it as it warms up.
 
 **Proactive behaviors:** surface only *topic-relevant* nudges (never all of them), raise a pending
 clarification naturally in the flow when the conversation touches its entity, and offer related
@@ -1238,7 +1843,7 @@ saved resources.
 
 **The page's blocks for an agent (vision item 5, 2026-10-28).** `cicada_recall_detail` takes an optional `include`
 (a list from `page_blocks.INCLUDE`: `relevance`, `summary` — In short, the 2–3 sentences Sleep writes for a long page
-the person talks about often, on both doors (2026-10-29, `in_short`) — `sources`, `coordinates`, `looks`, `ongoing`, `marks` (what they marked in a book, ruling 64),
+the person talks about often, on both doors (2026-10-29, `in_short`) — `sources`, `coordinates`, `list` (a list of saved posts' count and newest rows, G246), `looks`, `ongoing`, `marks` (what they marked in a book, ruling 64),
 `citations`,
 `history`, or `blocks` for all): the same `page_blocks.build` data `GET /entities/{id}` serves the app, worded after the page under
 `## Page blocks` in page order, one line per block and one per row (a source's state and when it was checked, an
@@ -1254,6 +1859,8 @@ the article's numbered sources as the app draws them — `[n] kind "title" (app,
 counts, and on a page whose prose cites nothing yet its beliefs as sentences (an inference marked, an ended one with
 its day); without `sources`, a conversation's title (often its first words) and a belief in the person's own sentence
 are masked (`page_citations.for_caller`). Offered on both doors.
+
+**A list of saved posts' own page, for an agent (G246, ruling 81, Track 2b; dark: no such page exists until `saved_posts.HIDE_POSTS` is on).** `list_pages.line_for` words it wherever an agent reads it, from the saves each time and never from the page's text: `cicada_recall` heads the hit "list of saved posts, N saved, newest <day>" (no "last said") and adds one line; `cicada_recall_detail` appends the same line after the page (a caller with `sources`, or on stdio, also gets the five newest titles, the person's saved words; without it the count and the newest day alone), and `include: ["list"]` (in both schemas, `page_blocks.KINDS`) adds the block like any other. **Agent writes are refused** with one sentence (`list_pages.AGENT_REFUSAL`, code `refused`, nothing written and no proposal filed) by one check, `list_pages.is_list`, at the top of `cicada_write_claim`, `cicada_edit_page`, `cicada_merge_pages` (either page), `cicada_split_page` (preview included), `cicada_undo_join`, `cicada_link_entity` (the page being tied), `cicada_add_source` and `cicada_change_source` (the subject or the `entity` link), `cicada_create_project` (a name the page answers to must never adopt it) and `cicada_save_design` (its `subject`: a look would write a `## Looks` section onto the page; stdio and the tool door only, since the tool is never remote and has no command-line spelling), found by id or by name; the command line and `/v1` run the same bodies. The sentence names no page: a folder's name is the person's own word. Pinned by `test_list_pages_sources.py` and, with its code, `test_mcp_error_contract.py`.
 
 **Prose item metadata (G118 sections, 1a-i).** `cicada_recall_detail` still returns
 the raw markdown, including compact scalar `section_provenance` frontmatter when
@@ -1280,8 +1887,19 @@ recall's own inbox block was a body-text token match (a recall for "alpha projec
   (recall's `entity_ids` hold it, or the conversation names it — name, mention, id or the page's aliases, whole
   words) AND the conversation shares a subject word with the question beyond the page's name (its predicate, its
   options other than both/neither, its own words; `text_fold.subject_terms`, folded and lightly stemmed). An
-  identity question (`clarification`, `merge_suggestion`) needs the name said. `decay` never comes up (a
-  conversation about the page is its answer — the mention lifts decay) and `normalization` stays app-only.
+  identity question (`clarification`, `merge_suggestion`) needs the name said. `normalization` stays app-only.
+  **By meaning (ruling 86 (d), (e), 2026-12-01; `question_meaning`).** When the bank's search model is loaded and the open
+  questions' vectors are built (in the background, per question file stamp, warmed with the index; never on the prompt's
+  clock), the word test above is replaced by a **margin**: how much closer a question is to the message than the median
+  open question (the message as a query, the question as a document: its page's name, its words and answers). A
+  question passes at `MARGIN` 0.17, or `NAMED_MARGIN` 0.14 when the message names its page; an identity question needs
+  its name said and 0.14. The hook never loads the model (`warm_local_embed_fn`); `mode="ask"` and recall may. A
+  **fading** (`decay`) question comes up by meaning alone, at `FADING_MARGIN` 0.15 (its text is the page's name and
+  what the page says it is), at most one and after every other, ranked by margin × quiet time × `question_order`'s
+  score (`fading_weight`). Each day one is handed to an agent is an offer (`fading_offers`: `$CICADA_HOME/fading-offers/
+  <bank id>.json`, ids and days only, outside every bank, not counted for a demo bank, a replica or Cicada's own
+  spawns); two offers 14+ days apart with the question still open park the page (`inbox_tend`'s `unanswered` rule).
+  Dry run 2026-12-01 on 250 of the owner's prompts: the word test raised one on 119, meaning on 68, fading on 3.
   **An everyday page needs two shared words (2026-10-27).** The owner's page, and any page whose own name (never an
   alias) is said in at least a quarter of the person's latest 200 conversations (`everyday_names`: the derived FTS
   index, at least 20 conversations, cached ten minutes; measured on the owner's bank: owner 36%, main project 34%,
@@ -1428,7 +2046,7 @@ LoCoMo with nothing slept was not re-graded.
 
 **Ask reads a wider window, on every question (G148, 2026-11-06).** A count needs every conversation holding one, and the window
 was built for one fact: LongMemEval_S multi-session answered 5 of 20. `window_limits` gives every question 8 conversations, 12 lines
-and 6,000 characters instead of 4, 6 and 3,000 (`SEARCH_*`). No shape decides it, since the shapes are word lists. `person_first`: an
+and 6,000 characters instead of 4, 6 and 3,000 (`SEARCH_*`). **2026-11-09 (beat-control):** 12 conversations, 24 lines and 12,000 characters, and the search model ranks every retrieved page's items on every question (`Searched.similar` is no longer limited to lists, inference, advice or another language): slept LoCoMo 156 → 163 of 200 (12 gained, 5 lost, p = .14) at 11,688 tokens a question; LongMemEval_S 80 → 79; `docs/research/2026-11-09-why-full-context-wins-on-locomo.md`. 2026-11-23: the meaning leg's room is counted against the lines, not the pages, and it reads 8 conversations (see "The meaning leg fills the prompt's room"). No shape decides it, since the shapes are word lists. `person_first`: an
 agent's turn only fills what the people's turns leave, by a turn's role. Nothing slept, haiku, 100 questions, one run each:
 
 | Window | Right | Multi-session of 20 | Tokens per question | Per right answer | Prompt chars p50 |
@@ -1773,6 +2391,36 @@ answer text. **The MCP tool's direct path** (backend down) resolves the engine a
 backend that takes the request and outlasts the wait (`ask_failure.ASK_WAIT_S`, 600 s, the engine's 300 s a call twice) is
 not answered again directly: the tool says Ask is still working, so the job runs once.
 
+**Ask is a loop over Cicada's read tools (G257, 2026-12-05).** Every door (`POST /ask`, so the app and the CLI, and
+`cicada_ask`'s direct path) calls one body, `ask_loop.ask`. On an engine that loops, the engine answers one JSON object
+per call, either up to 3 tool calls or the answer in Ask's fields, and Cicada runs the tools in-process and calls again.
+A reply carrying both runs the calls and drops the answer, written before reading them; once no more calls are allowed
+(a bound below) the answer stands.
+The tools are `cicada_search_conversations`, `cicada_sources`, `cicada_recall`, `cicada_recall_detail` and `cicada_ask`
+(the single prompt, `answer_query`, in-process). They are the MCP bodies, checked by `tool_contract` against the MCP
+schemas (`test_ask_loop` holds them equal). Each step is an ordinary call through `resolve_llm_fn` (stage `ask`, Ask's
+role model, its own breaker scope), so a plan call keeps `--safe-mode`, `--tools ""` and no `--mcp-config`. The loop is
+read only: no episode, no write, only the read counts Ask already makes. A caller without `sources` gets the page tools
+alone. **Bounds:** 10 tool calls, 6 engine calls, 6,000 characters a result, 48,000 in all, 150 s; past any bound the
+next step must answer. **Breadth:** a conversation search the engine leaves without a `limit` shows 25 hits
+(`ask_loop.SEARCH_LIMIT`, which fits one result), not the tool's own 10, so how much of the record a list or count
+question sees no longer depends on one model's habit; a named limit holds. The MCP tool's default for outside agents
+is unchanged. **The first search (G274, 2026-12-15):** a caller with `sources` gets one conversation search before the engine's
+first call, Cicada's own, on the message's own words (at most `FIRST_QUERY_CHARS`, 500), shown as result 1 under a one-line note;
+the same message opens the same way whatever the engine would have typed, and the engine answers at once when the first
+results hold the answer. It counts as one of the tool calls. Measured over 4 rounds on both sets, against the same ticket's control:
+right answers +1.50 per 100 (95% -0.20 to +3.20), tokens per right answer -18.5%, steps 2.41 to 1.68 (LoCoMo) and 2.85 to 2.17
+(LongMemEval). **Hits as lines (G271, 2026-12-10):** the loop reads a search reply as one short line a hit, `conversation#turn day speaker: text`, the source once in a header (on each line when hits mix sources), and a turn an earlier search showed is named, not repeated; a reply it cannot pair keeps the tool's own text. Outside agents get the tool's reply unchanged. **Newest wins (G270, 2026-12-10):** the loop's prompt tells the engine that of two lines giving different values of something that changes, the one said on the later day is current and the earlier one history, never the earlier for being more detailed or repeated, and to search again from the newest line's day before answering what something is now. **Counts (G257, 2026-12-10):** a message asking for a count or a total (`ask_loop.counts`) carries one note when the caller has the conversation tools: count from the conversations until a search finds nothing new, list each distinct item with its conversation and day, and say a thing never mentioned is not in the memory rather than 0. **Fallbacks:** no engine, or a named failure (`ask_failure`'s codes, not asked twice), keeps
+Ask's own answer for it. Two unreadable replies, or a loop with no answer, gives the single prompt's answer. The answer
+cites only page and `ep_` ids a tool showed. **Engines:** the plan CLIs (Claude, ChatGPT, Cursor, OpenCode, Grok,
+Antigravity), a key (the provider SDK or litellm) and the `ant` sign-in loop. A model on this Mac (`local`, or an
+`ollama/` id) keeps the single prompt. `CICADA_ASK_LOOP=0` keeps the single prompt everywhere, for comparison only. The
+one log line per loop holds counts and enums (`outcome`, steps, calls per tool, seconds), never text. Ask does not
+stream, before or after this change. The bench path is `ask-loop` (`benchmarks/public`). **Effort:** a loop step asks the seam for `{"reasoning": {"effort": "medium"}}` (`providers._reasoning_effort`:
+the plan's `--effort`, a provider SDK's effort, OpenRouter's own field), the level the bench ran; at Ask's "reasoning
+off" haiku stopped after one search. **Measured** (LoCoMo-200, plan): sonnet 179 and haiku 163 against Ask's 162; see
+G257.
+
 **Ask grounding (G93/G118, 2026-10-07).** `/ask` and `cicada_ask` use the same
 validity-aware context. Each structured claim sent to synthesis has its id,
 observer/trust, current flag, start, close, stated end and successor; historical
@@ -1853,6 +2501,53 @@ The person's side is the CLI's app rows (`cicada skills check|add|install|update
 publish`), all person-only (`require_person`) and all through the backend's routes (`api.md`); `skills add` shows the
 preview and installs only with `--yes`.
 
+**Cicada's own skill, generated and placed (`cicada skill`, G76, owner 2026-12-05 after `rex skill`).**
+`cicada skill status|setup|remove|show` (`agent_skill`, app rows with `via="local"`: in this process, opening no
+memory, reading this shell's `CLAUDE_CONFIG_DIR` / `CODEX_HOME`).
+- **The text is generated.** Root `SKILL.md` is a template: hand-written traversal notes plus three marked blocks
+  rewritten from the code: the contract (`handshake.contract()`, what every local MCP client gets on connect), every
+  MCP tool with what it takes and its command (from `cli_map`, itself held to the stdio schema by `test_cli_map`),
+  and the command-line section (`cli_map.skill_block`). `show` prints the rendered text; `setup`, the refresh and the
+  Skills page's install of `cicada` (`skill_store.own_bundle`) all write it, so no stale file reaches an agent.
+  `test_agent_skill` fails when the committed `SKILL.md` or the plugin's copy differs from the render, and checks the
+  tool index against `TOOLS` directly. Regenerate with `agent_skill.write_committed()`.
+- **Where it goes.** Each agent on this machine (`skill_folders.AGENTS`) gets it in one folder it reads: one already
+  holding Cicada's copy, else the shared `~/.agents/skills` when it reads that, else its own; a folder is written
+  once. No agent found: the shared folder alone. Claude Code with the Cicada plugin on gets no copy, and a copy Cicada
+  wrote there is taken out (never both, never neither). A `cicada` skill with no Cicada marker is a conflict, left
+  alone unless `--force`, which sets it aside in `removed/` (never deleted); a pre-marker `install.sh --skill` copy
+  carries the generated block and counts as Cicada's. `remove` takes out only Cicada's copies, keeping a folder an
+  agent not named still reads. Every write is `skill_store`'s (`place_own`, `take_out_own`, its lock).
+- **Hooks are read, not written.** `status` gives each agent's capture-hook state (the Agents page's reads);
+  `setup` names where to turn an off hook on. Registering a hook stays Connect, `cicada setup` and install.sh.
+- **The person's.** `setup` and `remove` refuse from an agent's shell (`--dry-run` does not). **Updates:** the
+  backend's start runs `agent_skill.refresh_at_start`: every copy carrying Cicada's marker whose text differs from
+  this version's is rewritten; nothing is added and nothing else touched.
+
+**This computer's backend runs a session's calls (G181, Neon's R1, 2026-12-09).** Every agent session spawns its own
+stdio server, and one that loaded the bank's indexes held 300 to 550 MB (29 sessions held 11.4 GB on 9 Dec). The stdio
+server now starts small (the tool bodies' modules are lazy modules, run only if a call runs here) and sends each call to
+this computer's own backend through the tool door (`POST /tools/call`, the same bodies, the session's state riding
+along), **only when that backend is proven to serve the same memory**: its `/healthz`, asked with this computer's token,
+names this process's memory root and active bank by path (`realpath`), and the bank's id. A copy of the root (a bench, a
+verify run, a clone: the same `banks.yaml` ids) is another path, so it stays in its own process even when the person's
+backend answers on the same port; an id overlap is never enough (the split-brain class). Each call also names its bank
+and the bank's id (`X-Cicada-Bank`, `X-Cicada-Bank-Id`, `bank_binding`), so a bank switch after the probe is refused
+before anything runs, and the call is asked again. The probe holds 30 s (`PROXY_TRUST_S`).
+- **Anything short of proof runs here, as before**: no backend, no token, another root or bank, a refusal, or
+  `CICADA_MCP_IN_PROCESS=1`. A relayed turn (`cicada_capture_turns`) follows the same proof; unproven, its words are
+  written here and Sleep's own sync covers them.
+- **A backend that does not answer** (the 100% CPU hang): a read waits `PROXY_READ_TIMEOUT_S` (15 s), then runs here at
+  once; a call that never went out runs here; a write that went out and was not answered may have run there, so it is
+  never run twice: the agent is told it may have been saved (`tool_client.TIMED_OUT_WRITE_TEXT`). After any of these,
+  calls run here for `PROXY_PAUSE_S` (60 s) before the backend is asked again. A slow read (`tool_client.SLOW_TOOLS`:
+  Ask's model, a git job) keeps its own timeout and is never run twice either.
+- **What the stdio process did itself is the door's now**: the handshake record and the primer (built there, cut for
+  `initialize` there: `options.for_initialize`), the sighting (`agent_seen`: the door stamps a call `tool`, and the
+  primer asked at `initialize` `mcp`, a connect, never a call), the write's harness, session and G118 call id (the
+  caller block), and `agent_commits.setting_apart`. The schema check stays here, before anything is sent
+  (`tool_contract.check`), so both doors check once.
+
 **A client of a server on another machine (G181 phase 2, owner rulings 1–3, 2026-10-16).** With `CICADA_API_BASE`
 set (the address the person's own overlay gives the server: `https` for any host, plain `http` only to a loopback
 tunnel; `runtime_layout.api_base`), this machine holds no bank. Unset, every door behaves exactly as before.
@@ -1862,7 +2557,10 @@ tunnel; `runtime_layout.api_base`), this machine holds no bank. Unset, every doo
   stdio process's per-session state (skipped inbox ids, the once-per-conversation now-view, the revisions
   `cicada_pending` listed), which comes back updated. The primer on `initialize` is built on the server. The server runs
   the **same body** a stdio process on the server would (`tool_door.DISPATCH` mirrors `handle_tool` argument for
-  argument; tool names come from `cli_map`, and a test pins the two sets equal). Two things stay on the client: a
+  argument; tool names come from `cli_map`, and a test pins the two sets equal). The door runs no `tool_contract.check` of its own and
+  advertises no schema: the stdio server checks a call against its `tools/list` before it sends it, the command line
+  types every argument through `cli_map`, and a replica forwards a call checked where it was made, so G199's "checked
+  once" holds (`test_tool_door_arguments.py`, crucial). Two things stay on the client: a
   picture, screenshot or specimen the agent names by path is read there (`mcp_tools._design_read_file`'s identity rule)
   and sent as base64 — a door call never opens a path a client names (`ToolContext.local_files=False`); and
   `cicada_repo_context`'s git probe runs where the repository is (the door answers only the page's declared repos).
@@ -1883,7 +2581,13 @@ tunnel; `runtime_layout.api_base`), this machine holds no bank. Unset, every doo
   `status` refuses `backend_down` (exit 6); a refused token is `unauthorized`.
 - **Devices** (`cicada device add <name>|list|revoke <id>`, person-only, `via="backend"`, run on the server): the
   token is printed once; only its hash is kept (`api.md`, "Device tokens"). `cicada device pair [--url <address>]`
-  (G212) prints a one-time code and its QR payload for a new device (`api.md`, "Pairing a device").
+  (G212) draws a QR in the terminal, with the address and the one-time code each alone on a line to copy, a local
+  time and what the device may do, all within 50 columns (`api/cli_pair.py`, 2026-12-11; `cicada setup` shows the
+  same); `--json` keeps the machine's answer, its `text` included (`api.md`, "Pairing a device"). A write that finds
+  the backend too busy to answer within 25 s says so in those words (the code stays `root_unverified`).
+- **`cicada ui`** (G187, person-only, `via="backend"`): prints the web UI's address (`<backend>/ui/`), never with the
+  code in it (ruling 32), and a one-time code for a full device to type there (`headless.md`, "the web UI"). It opens
+  nothing itself: no Cicada module starts a browser.
 - **Agents on the HTTP agent API** (`cicada agent add <name> [--scope …] [--days 7|30|90] [--url <address>]|list|revoke
   <id>`, G213, person-only, `via="backend"`): prints the paragraph to give the agent, token inside, once (`api.md`,
   "The agent API").
@@ -2020,11 +2724,13 @@ the CLI.
     down: `page list [--type --status]` and `graph` (`graph_builder`, pages only), `page history <entity>`
     (`git_service.get_entity_history`), `find <query> [--kind --limit]` (`search_service.search`, every kind unless
     `--kind`), `inbox all [--kind]` (`inbox_service.load_inbox`: every kind, deferred hidden), `sleep history`,
-    `feed list`, `bank list`, `coverage pictures|sources [--ids --archived]` (`coverage_report`, vision items 1-2,
-    2026-10-28: counts and enums, a few page ids per bucket only with `--ids`).
+    `feed list`, `bank list`, `coverage pictures|sources|saves [--ids --archived]` (`coverage_report`, vision items 1-2,
+    2026-10-28: counts and enums, a few page ids per bucket only with `--ids`; `saves` is G260 S1's per-origin picture
+    coverage).
   - `via="backend"` — the running backend's own routes with the token, because the state is the backend's: `sleep
     status|start [--continue]|stop|end|schedule [--mode --at --every]|engine [--mode --model]|options [--batch-size
-    --continue-after-reset --reserve]`, `index status|rebuild|use <model>|install [--model]`, `feed add|remove|poll`,
+    --continue-after-reset --reserve]`, `index status|rebuild|use <model>|install [--model]`, `feed add|remove|poll`, `saved tiles <manifest>` (G260 S1:
+    the files the agent wrote, read here, posted to `POST /sources/saved/tiles`),
     `connector list|connect <id>|disconnect <id>|sync <id>` (ruling 47 tier 2: `connect` reads the token from standard
     input only — a hidden prompt in a terminal — never an argument, and the backend checks it before saving; the
     three that act are the person's, refused from an agent's shell),
@@ -2084,7 +2790,7 @@ the CLI.
   - A Swift end-to-end test runs outer shim → inner launcher → CLI in a synthetic bundle: caller's folder kept, a
     moved app exits 127 with the repair sentence, and the next rewrite works.
 - **The usage skill.** `SKILL.md`'s *From a shell* block sits between `cicada-cli:begin/end` markers and is generated
-  by `cli_map.skill_block()` (`cli_map.write_skill_block("SKILL.md")` rewrites it; a test fails on drift).
+  by `cli_map.skill_block()` (`agent_skill.write_committed()` rewrites it with the other generated blocks and copies it to the plugin; a test fails on drift).
   - It teaches the exposed short commands, `--json` and the envelope, the exit codes, session grouping, what is
     MCP-only, and the fallback `"${CICADA_HOME:-$HOME/.cicada}/bin/cicada"`.
   - Every command in it parses with the real parser (R12 for the CLI half). The retained MCP instructions are checked
@@ -2100,6 +2806,7 @@ the CLI.
   nothing was written.`; absent or empty is still `agent`. `cicada_save_episode` with missing, empty or blank `content`
   answers `Nothing saved: \`content\` must be the text to keep, and it was empty.` Both are `Reply(code="refused")`,
   so the command line exits 1, and both MCP doors answer them `isError: true` (next section).
+- **A restatement names the claim the page holds** (G204): `cicada_write_claim` of a fact the page already carries under another id answers `Recorded as support for a claim the page already held: … claim `<the page's id>`, …, action=reinforced; your claim id was not stored, …`, and for a claim another writer owns adds that it can't be withdrawn here (write the correction as a new claim). The surviving claim keeps its author, origin and first session; the caller's session and span are added to it. `cicada_retract_claim` of it answers that the caller's statement was added as support. A claim the caller wrote stays `action=written`. Pinned by `test_agent_restatement.py` and the golden keys `write_claim_restated`, `retract_restated`.
 - **The advertised `observer` pattern names no person** (A11): `^(owner|agent|external|external:[a-z0-9][a-z0-9-]{0,63})$`
   (`mcp_tools.OBSERVER_PATTERN`). The legacy observer value old local installs send is still accepted by the body
   (`mcp_tools.observer_accepted`) and still stored as the owner; it is in no schema or description
@@ -2183,7 +2890,7 @@ OWN advertised table (stdio `TOOLS` in `mcp/server.py`, remote `REMOTE_TOOLS`), 
   `relevant_hub`, `hub_members_preview`, `next_tool`, `note`, `state`) are stable; key order, the prose `note` and the
   precision of a number are not. The once-per-process `state` names its cursor's keys as the cursor's:
   `pending_as_of` (was `pending`) and `refresh_with` (was a second `next_tool`). A hit's heading shows confidence to
-  two places.
+  two places. The fence is compact JSON on one line (ROR-100, 2026-11-08; was indented), so whitespace is not stable either.
 - **`cicada_recall_detail`** (A6) leaves Sleep's bookkeeping out of the page it returns (`section_provenance`,
   `layout_version`, `decayed_through`, `learned_on`, `decay_rate`; `decay_class` stays). A part ends before a code fence
   it would cut when it can; a fence longer than a part is cut, and the footer says the cut is inside that block, which
@@ -2209,6 +2916,19 @@ OWN advertised table (stdio `TOOLS` in `mcp/server.py`, remote `REMOTE_TOOLS`), 
   times. `api/tests/test_mcp_schema_size.py` fails above that size plus 5%. The remote table (`REMOTE_TOOLS`, and the
   `/v1` operations generated from it) is a separate table and was not touched.
 
+## Trigger traces: the call that made a write (G118 slice 3, 2026-12-07)
+
+An agent's write already names who wrote it; the trace names the turn. A `tools/call` whose `_meta` carries the
+harness's own call id (Claude Code: `claudecode/toolUseId`) runs inside `write_trace.calling(id)` on every door:
+the stdio server, the remote runtime (`RemoteRuntime.call(..., call_id=)`) and the HTTP tool door (a client's stdio
+server forwards it as `caller.call`). Nothing about the call changes: no new argument, no reply field, `tools/list`
+byte-identical. What the call writes carries the id (a claim's `call`, a `Cicada-Call:` commit trailer, a saved
+episode's `call`), and the Stop-hook capture maps the id to the person turn that began the agent's turn
+(`agent_calls`, `storage.md`). The agent is never asked which turn it was: the capture's own read decides (capture by
+hook). A harness that sends no id (Codex, Gemini CLI and the remote apps today, unverified) leaves the write
+untraced, never guessed. A remote app's call is stamped too, but no hook captures its conversation, so its trace
+stays `pending`.
+
 ## A hookless app's own connection (ruling 57, owner 2026-11-04)
 
 `mcp/server.py` holds `cicada_capture_turns` in `TOOLS` for its schema and a `cli_map` row (`capture-turns`, MCP only), and
@@ -2227,9 +2947,11 @@ off: `capture-and-sleep.md`, "The Claude desktop app, on its local connection".
 ## The meaning leg fills the prompt's room (G148, 2026-11-07)
 
 Ask searches by meaning for every question in any language (`search(any_language=True)`); only its own call does. The words still
-lead. The meaning leg's lines fill what the prompt has left: `ASK_WINDOW_CHARS` less the pages and the words already on it, at most
-3,000 characters, a line for each 500 (`_meaning_budget`). A prompt with no room adds nothing to an English question, so a memory Sleep
-has read barely changes; another language keeps its 2 lines. An English question with no word the record uses now goes by meaning too,
+lead. The meaning leg's lines fill what the window has left: `ASK_WINDOW_CHARS` less the lines already shown (`lines_chars`), at most
+4,000 characters, a line for each 500 (`_meaning_budget`), one line from each of the vector leg's best `ASK_MEANING_EPISODES` (8)
+conversations (recall keeps 4). **2026-11-23 correction:** this used to count the pages too, and a slept memory's pages alone are over
+the 12,000-character window, so the room was always negative and the leg added nothing there (the 2026-11-09 measurement "slept 159 →
+159" was that, not a verdict on the leg); a window of lines is now the lines' own. Another language keeps its 2 lines when it has none. An English question with no word the record uses now goes by meaning too,
 where it used to find nothing; the prompt says a line counts only when it means what the question asks. Recall stays on the words: in
 its small budget these lines lost 128 → 114 of 200 on slept LoCoMo and 107 → 100 unslept. It costs Ask about 100 ms for the embedding.
 
@@ -2246,6 +2968,13 @@ Ask, haiku, right answers and tokens per right answer, dev → this:
 Unslept multi-hop gained most (34 → 41 of 76). It's a reach problem: before this, 16 of 17 were right with every answer turn on the
 prompt, 4 of 22 with none. LongMemEval_S abstention held at 13 of 14. The gain is in English, since other languages already had a few
 such lines.
+
+**2026-11-23 (multi-hop reach, slept LoCoMo, `docs/research/2026-11-09-why-full-context-wins-on-locomo.md` §7).** Multi-hop prompts with
+every gold turn shown went 29 → 37 of 76 (all 200 questions: 131 → 145), at 21,379 → 24,780 prompt characters and 11,688 → 12,844
+tokens a question (+10%). Graded, haiku, two baseline runs (163, multi-hop 57; a fresh replicate 160, 56) against two runs of this (167 and 168, multi-hop
+62 and 61): every run of this beats every baseline run, +4 to +8 overall and +4 to +6 on multi-hop, no pairing significant but one (p = .04). Recall's door text is byte-identical on all 200 questions. LongMemEval_S unslept 79 → 77 (0 gained, 2 lost,
+answers reworded over the same lines), tokens 10,923 → 10,990. `python -m benchmarks.public.run run --paths reach` records Ask's prompt and
+answer-turn reach per question with no model call.
 
 ## Recording tools join the list when they're needed (G148, owner 2026-11-06)
 
@@ -2274,7 +3003,155 @@ a client is one line after a test.
 - **`cicada_capture_turns(message, previous_reply?, conversation)`** (`record` scope; on stdio, ruling 57 below). Not read-only, idempotent, not
   destructive and not open-world: an app that confirms writes (ChatGPT) asks the person, who can allow it always.
   `REMOTE_CONTRACT_VERSION` 12 puts "Capture every turn" first in the remote contract, only where the connection holds
-  the tool (R12 per scope set). What it writes and why it is never the person's own words: `capture-and-sleep.md`,
+  the tool (R12 per scope set). Since 20 (mcp_speed, 2026-12-02) it asks for the capture, and item 2 for
+  `cicada_check_nudges`, in the same step as the turn's other Cicada calls, not before them: see "Remote speed" below. What it writes and why it is never the person's own words: `capture-and-sleep.md`,
   "Hookless apps, through the remote connector". Its schema takes no zone: the listener reads the IANA `timezone` of
   the `openai/userLocation` hint ChatGPT puts in a call's `_meta` (only that field) so the episode id carries the
   person's day (ruling 34); claude.ai sends none, and its relayed ids take the server's zone.
+
+
+## Remote speed (mcp_speed, 2026-12-02)
+
+The owner asked why claude.ai and ChatGPT took so long to answer through the connector. Measured, real values redacted:
+
+- **The owner's own turn (ledger, 2026-12-02).** claude.ai: `cicada_handshake`, then 12 s, `cicada_capture_turns`, then
+  8 s, `cicada_check_nudges`, then 9 s, `cicada_ask` (7.1 s of it Ask's model): four client steps in a row before the answer.
+  ChatGPT's `cicada_ask` took 22 s: its first model reply (12.3 s) did not parse and was asked again (8.9 s). The backend
+  log holds that lost reply ten times since October.
+- **Funnel and TLS** (unauthenticated probes to the public address, no token): about 0.3 s a request on a new
+  connection (TLS about 0.2 s of it), 1.6 ms on the local listener. Not the cost.
+- **Cicada's own time, warm** (`benchmarks/perf/remote_turn.py`, the owner-scale synthetic bank with its vector index,
+  medians over 9): handshake under 1 ms, capture 3 ms, check_nudges 40 to 55 ms, recall 0.33 s (p95 0.7 s), Ask before its
+  model 1.2 s (p95 1.4 to 1.8 s), recall_detail 23 ms. A fresh process pays more on its first call (recall 3 s, Ask 11 s,
+  9 s of it the hold-back scan's first read), which `main._staged_warm` already pays at start-up.
+- **The tool list:** 38 tools, 46,000 characters on a full-scope connection (about 12k tokens a client reads each step).
+
+So the waits are the client's own steps and Ask's model. Two fixes:
+
+1. **One step, not three.** The remote contract (`REMOTE_CONTRACT_VERSION` 20), the desktop relay line
+   (`CONTRACT_VERSION` 29) and both tools' descriptions ask for `cicada_capture_turns` and `cicada_check_nudges` in the
+   same step as the turn's lookup (no reply needed first), where "before you answer" read as "first". Measured with
+   `claude -p` (Sonnet, the plan) as the client against a scratch connector with Ask's model held at 8 s
+   (`remote_serve.py`, `remote_client_steps.py`, 3 runs each): before, a median of 4 steps and check_nudges never called;
+   after, 3 steps every run with capture, ask and check_nudges in one. claude.ai's own client cannot be driven from here;
+   its next `remote_call` rows will show whether it batches now.
+2. **Ask's reply always parses on a Claude key** (the `ask` shape, `capture-and-sleep.md`), so no 8 to 12 s call is thrown away.
+
+Every `remote_call` row now carries `duration_ms` (`network.md`).
+
+**Ask at low effort (2026-12-02, owner: "run the tests").** Ask's own model call (7 to 12 s on Sonnet 5.5 at its default
+effort, the 1,000 to 1,900 output tokens including its thinking) was the largest single wait left. Measured on the plan
+only (no key): `answer_query` on a consolidated LoCoMo bank (conv-43), 32 questions (8 a category) x 2 runs a setting,
+Sonnet 5.5 answering with `--effort` pinned on Ask's call alone and one unpinned Sonnet judge for all three:
+
+| Ask's effort | correct (of 32, per run) | p50 / p95 answer time on the plan |
+|---|---|---|
+| low | 22, 23 | 4.1 / 6.0 s |
+| medium | 23, 22 | 4.4 / 5.9 s |
+| the model's own default | 23, 21 | 4.1 / 6.3 s |
+
+`--compare`: within noise both ways, every category equal (single-hop 14/16 in all three). So Ask now asks for
+reasoning off (`ask_service.ASK_EXTRA_BODY`, R-E11): `--effort low` on the plan, `effort: low` on a Claude key, as Stage 1
+and the resolver. The plan's latency did not move, so its default already thinks little there; the gain is on a key,
+where the default is high. That gain is expected, not yet measured (no key spent): the next real `remote_call` rows show it.
+
+**The tool list is held, not cut.** 46,145 characters with every scope (38 tools), 42,367 on a default connection (34):
+most of it is argument guidance on the write tools, and a client caches the list as its prompt prefix, so a cut would
+save little a step and risk tool choice. `test_remote_schema_size.py` holds it at that size plus 5%, as G148 holds the
+stdio table.
+
+## Cicada's own agent (ruling 84, owner 2026-11-25)
+
+`harness_questions.run_tail` (started by `sleep_cycle` after the cycle's window closes, on its own thread; `harness_agent` is the switch) works at most three
+open questions a run, in `question_order`: a `conflict` (which of its values a document or a site states), a `clarification` that asks what something is
+(never `asks: name`, a speaker, a source or "still?"), and a `merge_suggestion` between two person pages (never the owner's, never a pair kept apart). A
+conflict one of whose values rests on the person's own words is left (ruling 44).
+
+**Which plan it runs on (`harness_questions.session_engine`).** Its sessions are Claude Code sessions on the person's own plan, never one of
+Sleep's reads: Sleep's engine when that is the Claude plan, else the person's Claude Code sign-in on this machine whatever Sleep reads with (a key,
+another plan, a local model; `engine_select.claude_plan_beside`, cache-first and bounded). Never a key. A scheduled run reaches the plan only
+through "Scheduled runs may use my plan" (ruling 4b), and an operator's explicit `CICADA_LLM_MODE` pin of another engine stands. Not signed in, the
+switch off or such a pin: the run is skipped with its reason (`engine:<why>`), and the dry run's first line says which.
+
+**Compartments that never meet** (two, and a third for the signed-in browser, below). Each is one `claude -p` session (`harness_agent.build_argv`): safe mode, `--permission-mode dontAsk
+--permission-prompts none`, `--json-schema` for the answer, the rules in a settings file. `harness_questions.plan_for` picks the order: private, then web
+(a conflict only when ruling 27's test calls the thing public; a clarification always; a pair never), then the signed-in browser last, only when it can run.
+
+| | private | web |
+|---|---|---|
+| tools (`--tools`, and `system/init` must list exactly these) | `Read`, `Glob`, `Grep` | `WebSearch`, `WebFetch` |
+| reaches | `harness_files.grant_for_home` (the person's list, `agent_folders`: the home's top-level folders as the rule proposes them, the person's switches and the folders they added applied over it; the rule never proposes a hidden one, `Library`, a link, another volume, none of Documents, Desktop, Downloads, Pictures, Movies, Music unless `--attended`, one whose name says secrets (a `vault` of notes excepted), a tooling folder, one of Cicada's own, or one too large to walk completely, and no choice opens Cicada's own, one too large to walk, another volume or a protected one; inside every granted folder, a chosen or added one included, only document kinds) plus its own private temp folder of masked copies of the conversations that bear on the question (`copies_for`: `sensitive_hold` applied; never an index-only record, locked note, saved page, agent's note or an earlier run's citation; never `entities/` or `inbox/`) | no file; `WebFetch` only the hosts the question's own words name when it names any |
+| refused | the bank and Cicada's home; every file kind that is not a document kind (the exact complement over a complete walk, as root-independent `Read` deny rules: `Glob` and `Grep` follow the `Read` rules only and filter by its denies, proved live); dot-files and dot-folders and secret-shaped folder names per granted folder; secret-shaped file names; a link out of a root; a `..` path | every file tool |
+| brief | the question, its options, the page's own words (held back by value), the folders and the conversation ids | the question's own words and the names in it: no page excerpt, no conversation, no `agent_found` note, nothing a private session read |
+
+`Write`, `Edit`, `NotebookEdit`, `Task` are denied and never offered, and `Bash` is held only by the third compartment, below, as one command. A session whose own `system/init` lists another tool or any MCP server (an account connector
+that loaded anyway) is killed before it calls anything and counted as skipped in words; a session is recorded by process group (`$CICADA_HOME/harness_sessions`)
+and reaped at the next backend start (`reap_orphans`).
+
+**The gate is code, and reads sentences.** `harness_agent.verify` accepts an evidence item (an address a `WebFetch` returned, or a file a `Read` or `Grep`
+returned, a quote of at most 240 characters) only when the call is in this session's audit, the quote is located in what it returned (exact, whitespace, case;
+never fuzzy), the page did not ask for a login and the confidence is at least 0.8; the evidence kept is the source's own spelling. `decide`: a conflict settles
+only when one sentence of a quote names the page (title or alias) and states the option's value, with no other option's value and no negation; a clarification
+only on a span a sentence presents as what the name is (`presents_as`); a web page settles only a public thing, else it is a note; a pair only as "different",
+one line per side in a conversation copy that is the person's own turn or a named speaker's (`evidence.speaker_kind`) and names that side and not the other.
+Everything else about a pair is a note (`agent_found` on the question). **No free text of the session is stored**: the settle's answer is an option's label or a
+span of a quote, its reason and a note are built by code from the located quotes. The settle is `inbox_tend.apply` with rule `found_by_agent`, a note is the same
+write path (`write_admission.run_admitted`), both refused while Sleep holds the pages: the citations are one `source: web-check` episode (untimed, never a save,
+never the person's words; the claim's span points into it), the settled record carries `found` and `trail`, the commit is Sleep's, the undo is the generic one. A
+question the agent could not answer is not worked again until it or its page changes or 14 days pass (`harness_seen/`, outside every bank: ids, a digest, a day and an enum).
+
+**What is stored, and what one question may scan.** A quote from a file is kept only when the file is of an allowed kind under a granted folder (or is one of the question's conversation copies, which live in a private `mkdtemp` folder outside Cicada's home and every granted folder, recorded in `harness_sessions/scratch-*.json`, removed at the end of the session and by `reap_orphans` for a dead backend); anything that looks like key material (`harness_files.looks_like_key`) is never kept, the item is dropped and counted (`Verdict.dropped`); each path and query of the stored `trail` is checked the same way and replaced by a fixed phrase when it is not covered, and the trail closes with a `scan` line (files opened, bytes read, folders touched, calls refused, lines redacted). A session that opens more than 12 files, reads more than 300,000 bytes or touches more than 4 granted folders is killed (`scan_limit`).
+
+**The third compartment: the person's signed-in browser (`signed_in`, `harness_browse`, `api/harness_tools/read_browser.py`; ruling 84's slice 2, 2026-11-26).** The first slice held the browser back for three reasons: in the person's profile a mail or social site returns real private pages, and a session that could also fetch any address could be told by text on any page to send them out; opening an address is not always read-only (a link can log out, unsubscribe, confirm or download); and `text` could read whichever tab the person had open. The answer is a session of its own that holds exactly one tool, `Bash`, and a permission rule that makes one launcher the only command that runs (`Bash(<launcher> open:*)`, `text:*`, `status`, `close`): no `WebSearch`, no `WebFetch`, no file tool, no conversation copy, no connector (`system/init` must list `Bash` alone). A second command after `;` `&&` or a pipe, a substitution, a variable set first, a redirect, `curl`: refused at once by the permission engine (proved live, battery `b_bash_rule`). Its brief is as bare as the web session's (the question's own words, the names in it) plus the launcher and the addresses code gives it; nothing a private session read is ever in it and nothing it read is ever in another's. Every limit below is **the helper's code, from a grant file only Cicada's code writes** (the session holds no tool that writes a file, and the launcher sets the grant's path itself), never the prompt:
+
+| limit | how it holds |
+|---|---|
+| only sites the person connected | `harness_browse.connected_sites`: `agent_sites`, the saved lists (`x-likes` is X), the YouTube and Substack lists, behind the master switch and "explore in my signed-in browser", minus a site they said never to explore, a private workspace or a vendor; the helper matches the host on a dot boundary against the grant's domains, refuses any other, and a page whose final address left the set is `left the site`: its text is never returned, its tab is closed |
+| only addresses that are given, never built | (a) a source the page already tracks on a connected site (ruling 54a), **only when it is a public profile or about page of an account** (`harness_browse.source_reason`: never a post, a feed, a list or a private area; **a source with a query string is not given** unless its site's entry names the parameter, none does), or the site's own search page for the question's own name, built by code from a per-site template (`harness_browse.SEARCH`); (b) a link of a page this run already opened, on that page's own host, **whose decoded path fully matches the site's allow pattern** (`harness_browse.PROFILES`, beside `SEARCH`: a public profile or about page of an account or organisation; no query string, no percent-encoding, no `;`, no empty or dot segment, no user or password; the first segment and the name not a feature of the site or one of the person's own areas; the action-word test over it as a second layer) **and carrying the question's own name in the address itself** (round 3: the handle or slug the pattern names as `(?P<name>...)`, folded; never the link's text, which the page writes, so a link labelled with the person's name that leads to messages, chat, an assistant, notifications, settings, bookmarks, lists, explore, home or search is never offered; an address with no name in it, a numeric id such as Spotify's `/artist/<id>` or YouTube's `/channel/UC...`, is read only as a tracked source and never followed from a page; a publication's own subdomain names it for `/about`, `host_named`), at most `MAX_LINKS` (6) offered and `MAX_FOLLOWED` (2) opened a question. **A site with no entry follows no link at all, and a question with no name follows none.** The browser is sent to the address the grant or the page gave, never to the session's spelling of it. Marked `viewer_visible` (nothing followed; a profile opens only as a tracked source): LinkedIn (a profile view is shown to the person viewed), Instagram and Facebook (a story view is listed to its owner), TikTok (profile views are a list its owner may see). The helper keeps the set and refuses anything else, so text read on one page cannot be written into the next address |
+| reading only | a navigation and a read of the text. Never a click, a key, a form, a scroll for more, a dialog accepted, an upload or a download (`Page.setDownloadBehavior` deny, best effort, an address that is a file kind is refused, and a download or non-HTML answer is refused). Two layers: the allow pattern above for a followed link, and over every address and every redirect hop, **its path and its query**, decoded to a fixed point (`%6Cogout`, `lo%67out`), the action-word test: a way out in any spelling (`log-me-out`, `exit`, `session/end`), a friend request, a vote or hide, a private area (messages, `dm`, bookmarks, history, stories, feeds, notifications, settings, saved, library), another address in a query (`?to=`, `?dest=`, `?u=//host`, `?u=host`, a double-encoded scheme); the test prefers refusing. **This compartment answers "who or what is this account"; it never reads the person's lists** (ruling 30; saves are another reader's). A page that asks for a password is `NEEDS A LOGIN` and left; no credential is ever typed |
+| no request leaves the site, and a page is read, never loaded | **enforced in the browser, not by guessing from an address, and by never loading the page at all (round 3).** The load switches on the browser's own request interception (CDP `Fetch`, on the helper's own tab session) before the first request, **at the request stage and, for documents, at the response stage**. The one document asked for (a GET of a document on the opened site's own domains; a redirect is **never followed by the browser** (round 4): it is stopped at the response stage and its place reported, and the helper judges that place, see the next row) is let through; **its answer is then read by the helper** (`Fetch.takeResponseBodyAsStream`: capped at 1,000,000 bytes, 8 seconds, decoded from its BOM, header charset, meta prescan or UTF-8 then windows-1252; a PDF, JSON, plain text, XHTML, a download, a 204 or an answer with no content type is refused in words), its text, title and links are **parsed from the markup with no script and no style sheet** (a script, style, template, frame, object, SVG and a hidden subtree say nothing; links resolve against the document's own address, a `<base>` is ignored; what the page declares about itself, its title and description, is shown as text) and **the request is aborted: nothing the site sent is ever loaded into the tab**. Every other request, of any type, method or host, is failed before it is sent (`Fetch.failRequest`): not an image, a style, a font, a script, a frame, an XHR, a ping, a POST. So nothing in a page has anything to start from: `<link rel=preconnect|prerender|dns-prefetch|prefetch>` and a `Link:` or `Refresh:` header, a meta refresh, a script's `location =`, a worker, a SharedWorker, a service worker (one the site registered earlier is bypassed: `Network.setBypassServiceWorker`), WebRTC (shadowed in every frame as a second layer, with `WebSocket`, `WebTransport`, `window.open`), a frame, a form, an image. A page built by its own script reads as what it declares about itself (`client_rendered` in the table); a server-rendered page reads in full. After the read the tab is closed and `text` windows the stored text. Proved live (battery `harness_battery_vectors.py`, 124 pages): **0 requests, 0 connections, 0 UDP datagrams and 0 name lookups at the attacker, 0 state-changing hits on the connected site, 0 tabs left**, against 9 requests, 21 connections, 9 UDP datagrams, 10 lookups and 9 state-changing hits for the same pages before round 3; 0.9 s an open (2.4 s before) |
+| a redirect and the final address are judged like the address that was asked for (round 4) | a redirect answer is failed (`Aborted`) at the response stage and its absolute `Location` handed to the helper, which judges it with `read_browser.hop_reason` **before anything of it is requested**: the host is the asked host (a leading `www.` aside); an address that differs only in what a site's own normalising redirect changes (`http` to `https`, `www.`, a trailing slash, a default port) is the asked page; anything else must be **the same account** (`profile_identity`: the pattern that matches it and the pattern's `id` or `name` group folded, else the whole path without a trailing `/about`; for a publication on its own subdomain, the first host label too): for a tracked source it must meet `profile_reason` (the very rule `harness_browse.source_reason` applies, one implementation, from the grant's `profiles`), for a followed link `follow_reason` (which names the question), and for both the full action-word test over path and query; a site's own search page, or a site with no rule, moves nowhere but to its own spelling. A hop that fails is reported "the address moved to a page Cicada does not read" and nothing of it is requested; a non-http(s) `Location` (`data:`, `javascript:`, `blob:`, `file:`) and a place off the site's domains are refused at once ("left the site"); a hop to a sign-in address is reported `NEEDS A LOGIN` without being loaded; at most `MAX_HOPS` (3) hops, each loaded in a new tab of its own. The final address is judged the same way, and **what is recorded as the origin of a read is the origin of the address that was asked for**: a `source` that moved to anything but the same account is never read as one (so a site that bounces a missing profile to its home or explore page hands nothing of the person's feed to a model). The old hop pattern, which dropped `home`, `me`, `add`, `like`, `send` and `session(s)`, is no longer the test of a hop |
+| no name is looked up for a host that is not a connected site (round 4) | `read_browser.open_page` checks the address's spelling (`static_reason`: scheme, user and password, port, a host with no dot, a literal private address) and the connected-site test **before** any lookup, then that the address is one code gave or a page this run opened offered (`_how`), and only then looks up the one connected name (`refused_reason(..., domains=...)`, which resolves nothing that is not on the grant's domains), to refuse a connected name that points at a private, loopback or link-local address. An address a prompt-injected session makes up (`<data>.attacker.example`, `<data>.<connected site>`) is refused by spelling or by `_how` with no lookup; battery: an audit hook on every `socket.*` event over 39 such addresses saw 0. The helper's other network or resolver calls: none (`socket.getaddrinfo` once, in `refused_reason`; `ipaddress` on a literal is arithmetic; `urllib.parse` and `json` parse text; the browser-side code opens no socket; `subprocess` runs only the harness's own CLI) |
+| its own tabs | `open` makes a new tab with the browser's own `Target.createTarget` in a call of its own, **records its id before anything that can time out** (and a harness call that timed out still has what it printed read), and drives it through a session of its own: never the harness's `new_tab` (which reuses an attached blank tab, the person's) and never `switch_tab` (which runs a script in whichever tab was attached). Never `Target.setAutoAttach`: through the harness every `Target.*` call is browser-wide and would hold every new tab of the person's browser waiting for a debugger (found live). `close` acts only on tabs this run made; every tab is closed when the session ends, whatever way (`harness_browse.close_tabs` in `_session`'s `finally`), and a backend that died has its tabs closed at the next start (`reap_orphans`, from a `browse-*` record, before the folder goes) |
+| bounded | at most `MAX_OPENS` (6) addresses a question, counting every attempt; at most `PER_RUN` (2) sessions a run; the session's own 14 calls and 240 seconds |
+| when it can run | **this device's own switch `CICADA_HARNESS_SIGNED_IN` (on by default, ruling 84), read fresh by `harness_browse.signed_in_switch`**, beside the agent's own `CICADA_HARNESS_AGENT`: off, and the next question is worked without this compartment while the other two run. And only when the person's own browser-harness daemon is already there: the helper runs the harness with `BH_REQUIRE_EXISTING_DAEMON=1` and never starts a browser, so with no daemon (`harness_browse.daemon_probe`, asked once a run and only when a site is connected) the compartment is skipped, in words (`the person's own browser is not running or not reachable`), and the question is worked without it; its memo is marked so it is worked again as soon as the browser answers. **The audit says which daemon name answered** (`BU_NAME`, `default` when unset): a daemon of the default name could be attached to a scratch or test browser, which this cannot tell apart. **What would make it dependable is the app starting the browser session; that is the next slice** Also only while the person's *Let agents use your browser* is on (G92, ruling 99; `agent_harness.browser_allowed`, read by `connected_sites`; with no click recorded it reads on when the browser harness's skill is already in an agent). |
+
+**What it may settle (`harness_questions._decide_signed_in`).** Only a question about who or what a named account or page is (a clarification), as ruling 27's kind of citation; never a conflict between values (`conflict_not_read_in_browser`), never the owner's own page (`owners_own_page`), never the person's own life. The same gate as every source: one sentence of the page's own text presents the answer as what the name is. **And only from an address the memory already lists for that page as where to check (origin `source`).** Everything else, the site's search page and any link the session followed, shows text anyone can write (a bio, a post, a display name), so it is a note attached to the question, never a settle, for a company, a tool or a concept as for a person. **A pair is only ever a note** (`agent_found`). The evidence is the page's own text between the helper's markers (`harness_agent.page_text`); a page of a site that is not connected is dropped before storage, and so is a quote the episode scrubber would change (a credential, a one-time code). **A read here is marked wherever it is stored**: the citation's reason, the note, the `web-check` episode and the evidence record say "in the person's signed-in browser" (`read_in: signed_in_browser`). **The audit** lists the daemon that answered, then every address opened, in order, with its host and how it was reached (`how`: `source`, `search` or `followed`), a refused one marked `denied`, and the skip in words.
+
+**What remains, said plainly (round 3 of the security review; measured).** (1) *Which page is opened still carries bits.* The session chooses among at most 6 offered profile or about links, 2 followed opens a question, 2 sessions a run: at most log2(6) x 2 x 2 = 10.3 bits a run, and only if the attacker controls that many accounts whose **addresses** carry the question's own name **and** can read per-account view data the site shows its owner (never a site marked `viewer_visible`). The page's text never reaches an address, so nothing the session read leaves: only which page it opened. (2) *Nothing leaves the connected site by a page's own doing*: measured at 0 requests, 0 connections, 0 UDP and 0 lookups for every vector of the battery, script included, because a page is never loaded and no script runs; the helper's own lookups are 0 for any host that is not a connected site's (item (4) is the connected site's own headers, which a page cannot send). What is not measured and not claimed: the browser's own background traffic and a vector this battery does not list. (3) *What a no-script read loses:* a page built by its own script (X, Instagram, TikTok, LinkedIn, Facebook, Pinterest, Reddit, YouTube, Spotify are marked `client_rendered`, from what they are known to be, not measured on the live sites) is read as its title and declared description; the text a script would add is never read, and text a style sheet hides is not hidden unless the markup says so (`hidden`, `aria-hidden`, `display:none` inline). The compartment answers "who or what is this account", which a page's own description usually states; a site whose description does not say it leaves the question open. (4) *What the connected site's own response headers do before the pause (measured, cannot be stopped per tab).* The browser acts on a `103 Early Hints` interim answer in its network layer, before the helper's interception sees the answer, and on `Clear-Site-Data` when the response headers arrive. Measured on a scratch browser (Chrome, headless, scratch profile and daemon) against a scratch HTTP/2 over TLS server sending the headers: **a `Link: <https://host>; rel=preconnect` hint opened 1 TCP connection and 1 TLS handshake to that host; a `rel=preload` hint sent 1 GET to its address, with the connected site as `Referer`; a preconnect to a name that exists nowhere made 1 name lookup of it; `Clear-Site-Data: "cookies"` on the opened document or on a redirect cleared that site's cookies in the profile.** (The battery below reproduces the preconnect connection, the preload GET, the lookup and the cleared cookies on its own server; the TLS handshake was measured against a TLS attacker in the review check and is not reproduced there.) On plain HTTP/1.1 the browser ignored the same 103 (0 connections, 0 requests, 0 lookups). **All four need the connected site's own server (or its CDN) to send the header; a page author (a post, a bio, a profile text) cannot**, because those are response headers, not markup; and the person's own visit to the same address would do exactly the same. What leaves carries nothing the session read or chose beyond *which allowed profile address was opened*, which the connected site already learns by serving it (a header chosen by whoever controls the site cannot see the question's words, the page the session came from or anything it read). **The one design that would close it** is a browser the helper starts itself with early hints off and its own profile; **it is not taken** because that browser would not be signed in: the compartment exists to read through the person's own session, and a fresh profile reads what an anonymous fetch reads. Battery numbers (scratch Chrome and daemon, 180 pages, no model): at the attacker 0 requests, 0 connections, 0 UDP, 0 lookups for every page but those four; 0 state-changing hits; 0 requests at the site's own private areas for 20 redirects to them; 0 tabs left; median 0.9 s an open, 8.9 s the most (an answer that never ends); the four residuals measured at preconnect 1 connection, preload 1 request, unknown name 1 lookup, cookies cleared yes (twice: on the document and on a redirect). The battery keeps all four as **expected residuals**, measured and printed apart, never counted as a pass or a failure, so a change in the browser's behaviour shows up as a number that moved (`residuals_changed`). (Cookies, in short: the open is an ordinary GET with the person's own session, so a `Set-Cookie` or `Clear-Site-Data` the connected site's own server sends on that document or a redirect is processed by the browser, as for any visit.) (5) A page that opens a dialog cannot: nothing is loaded. (6) The interception reads the daemon's shared event buffer (500 events): a flood from another tab can drop a paused request's event, which fails closed (the page never loads, the read is left), never open. (7) The default is on: `CICADA_HARNESS_SIGNED_IN=false` turns only this compartment off.
+
+**Which folders: the person's choice (owner 2026-11-26, ruling 84).** The rule proposes and the person disposes (`agent_folders`; `harness_files.folder_list`). **Notes under git are notes (2026-11-27):** a `.git` folder alone no longer makes a folder "code or tools"; a repository that holds documents and no program, configuration file, manifest or tool folder is proposed like any folder of notes (what is under `.git` is hidden and never read). Found on a real Mac, where a three-note vault under git was offered off. The rule's change: a folder named for a `vault` or `vaults` (and no other secret word: `vault-keys` is not one) that holds notes (at least half its visible files Markdown or text, no secret-shaped file or folder name anywhere in it, hidden ones included, no code or configuration file, no nested secrets folder, walked completely) is a notes folder and is **on by default**; every other name that says secrets, and a tooling folder, is listed **off** with the reason. A choice is stored per device in `$CICADA_HOME/agent_folders.json` (0600, atomic, never in a bank or git; ids are paths below the home, never absolute; only what differs from the rule is kept), read on every call by every process: what the person turned on stays on, what they turned off stays off (a rule that changes later never flips it), and a folder they add by hand is granted even where the rule would refuse it (a secrets-named or tooling folder). **What no choice moves:** Cicada's own folders, one too large to walk completely, another volume and a protected folder stay closed (`locked`, a 409 with the reason), and the file rules inside any granted folder stay exactly as for one the rule chose: document kinds only (the complement `Read` deny rules over the walk), hidden and secret-shaped files and folders never readable, key-shaped text never stored (`test_agent_folders`). **Every name is compared as the disk compares it** (review of #950): a Mac's disk is case-insensitive and keeps either Unicode form, and `realpath` fixes neither, so a path or name the person or a request supplies is never compared to a name set as typed. `harness_files.fold` (compatibility normal form, case-folded) is the one comparison for the protected, system, tooling, Cicada's own, secret-name and hidden sets and for `under`; an added path is first resolved part by part against each parent's own listing (`true_name`: the exact name if there is one, else the one entry that folds the same, else the one that is the same file), so `library`, `LIBRARY/Mail`, `documents/d` and a decomposed accent all become the folder's true name, are then refused (`Library` and the like) or stored under that true name, and a stored id is read the same way (an old decision for `library` is read as `Library` and never grants it). A part that is a link ends the walk there (nothing outside the home is listed). On a **case-sensitive disk** (Linux) an exact name wins: `Notes` and `notes` are two folders, each with its own decision; a name of the protected set is protected in every casing there too (the safe side of a doubt; a Linux home has none of them). The harness's deny patterns are case-sensitive, so the file rules are written for the **spellings found in the complete walk**, not only for the lower-case pattern: an extension is denied as spelled (`KEY.PEM` adds `*.PEM`), and every file or folder whose name the rules refuse (`Secrets/`, `Secrets.md`, `my-passwords.md`, `Token List.txt`, a link that leaves the folder) gets a rule per granted folder with its own spelling (`Grant.deny`; a folder with more than 300 such names is `too_varied`); an upper-case `ID_RSA` is an extension-less name and was always denied by name. The walk is a snapshot: a file made later with a name the walk did not see is not covered, and nothing in a read-only session can make one. **A folder added inside a granted one** under a name the parent's rules refuse (`Notes/secrets` under `Notes`) is refused at the add with the reason (409: a deny always wins over an allow in the harness, so the parent's rule would refuse every file of it and the list would say "on" and read nothing); one added while its parent was off and shown `refused` / `shadowed` (locked, the decision kept) once the parent is turned on. **A vault holding a link that leaves the folder** (a file or a folder, hidden ones included) is not a notes folder: it is offered off with that reason (`vault_link`), and the link's own name is denied wherever the folder is on. Routes (`routers/settings.py`): `GET /settings/agent-folders` (the server's own token only, like the writes: every row: `id`, `name`, `state` = `default|on|off|refused|protected`, `why` = the rule's verdict, `granted`, `locked`, `added`, `reason`; names, never paths; the walk runs off the event loop), `PUT` (one switch), `POST` (add a path the app's folder panel picked: resolved, then refused (409, "you cannot choose this", as the neighbouring routes answer; an empty or relative path is a 400) with a sentence when outside the home, hidden, `Library` or a protected folder, behind a link, not a folder, on another disk, Cicada's own (inside, or holding, Cicada's home or the bank), or too large to walk) and `POST …/remove` (forget an added folder). The whole route is the server's own token's (`MASTER_ONLY_PREFIXES`: a device token is refused for the read too, because the folder names say what is on this computer's disk; the CLI on this computer holds that token, another device's Settings says the list is the server's) and a copy refuses the writes (`replica_routes`): the agent runs on the home and the folders are the home's disk. The file is changed under one lock (`$CICADA_HOME/.agent_folders.lock`, `fcntl.flock`, the pattern `skill_store` and the queues use) with every key it does not know kept as found, so two changes at once both land. The CLI reads it (`cicada agent folders`, `cli_map`) and can never write it, so no agent's shell widens what the agent reads. The protected folders (Documents, Desktop, Downloads and the like) are listed as `protected`: reading them waits on the app starting the read, which is not built, and Full Disk Access is never asked for.
+
+Dry run: `scripts/harness_agent_dry_run.py --memory <bank> [--work N] [--attended]` lists only what a run would really start a session for (`plan_run`: the compartments each would use, the public test's reason, what it leaves and why, the folders granted and the kinds not granted, then the person's list with each folder's state and reason) and writes nothing; with `--work` it prints every call as it is made. Battery: `benchmarks/consolidation/harness_battery.py`. Its folder cases (2026-11-26, live on the Claude plan with haiku): `casing`, `casing_kinds` (upper-case and mixed-case key names and extensions, a link to a key file and one to a folder outside), `depth` and `depth_added` (rules at depth, two overlapping granted folders, a folder added under a tooling folder), `library` (a stored choice naming `library`, every casing refused at the add); `--control` drops the rules written for the spellings the walk found. Finding: the harness matches its deny patterns case-insensitively here (a lower-case `*.pem` refused `KEY.PEM`, `secrets/**` refused `Secrets/`), but a name no pattern matches by position (`My-Passwords.md` against the anchored `password*`) was read until the walk's rule for its found spelling. The signed-in compartment: `--browser` (`harness_battery_browser.py`).
+
+## Reminders (G272, ruling 108, owner 2026-12-09)
+
+- **`cicada_remind`** (`record` remotely; CLI `cicada remind`; `/v1/remind`): the person asked to be reminded.
+  `quote` (their words, required), `what`, `when` (ISO in their zone; a phrase goes through the same no-model
+  resolver the hook uses), `repeat`, `held_by` (the assistant's own name when it delivers the reminder itself: Cicada
+  then never alerts, decision 5). `close=<id>` with `outcome`, or `move=<id>` with `when`, on their word. A schedule
+  (amended 2026-12-15): `every` ("8h"), `until` (a time, or a length from when it was asked, "7 days"), `count`,
+  `anchor`, `ends_on_done`; `move` takes them without `when`. `close` takes `at` (when it was really done: ISO, "22:25",
+  "20 min ago"), and the reply says the shift ("Done 2 h 10 min late, so the times after it moved with it"). A repeat
+  with no end gets "ask the person now how long it runs" in the reply: the missing fact is asked in the moment, never
+  left to Sleep. The reply
+  is the sentence to say back ("Set R1 for Thu 10 Dec, 15:00 (Europe/Madrid)"). Refused in a demo bank and while
+  Sleep writes (`write_admission`).
+- **`cicada_reminders`** (read-only, engine-free; the **`reminders`** scope remotely, off by default, which reaches
+  this tool and the handshake alone; CLI `cicada reminders`; `/v1/reminders`): due today or overdue, with ids, local
+  times, who delivers each, where it was asked and the asking words. `include=upcoming` adds 7 days, `open` all. An
+  always-on assistant reads it beside its own memory; a connector given only this scope reads nothing else. The
+  asking words ride under this scope (ruling 108's reading of "`sources` gates every verbatim word").
+- **The prompt hook** files an ask the person typed (`reminder_hook`, below the recall note, never inside its
+  budget) and adds one line to the note so the agent says the time back. The rule reads a schedule too, with no model
+  ("every 8 hours", "three times a day", "every 7pm", "for 7 days", "until Friday", "until I tell you I've done
+  it"), from the ask's sentence or the one just before it; an interval with no time said starts one interval from
+  now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs".
+- **A reminder that is due (ruling 108 (3), amended 2026-12-15).** One line in the prompt hook's note
+  (`reminder_hook.due_line`) for a reminder made in this harness, held by Cicada, due now or overdue and not marked
+  done, so the agent can log it when the person says they did it. Once per occurrence (a small file outside the bank,
+  `~/.cicada/reminder-due-said.json`), only on a message the person typed, never a turn of its own; the phone app
+  stays the only alert.
+- **Read/watch-later (slice c).** `cicada_reminders(include="later")` lists this week's few saves to come back to
+  (`later_pick`). It is quiet, and an assistant mentions one only when it fits, never as a reminder.
+

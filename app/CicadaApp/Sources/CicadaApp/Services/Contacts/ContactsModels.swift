@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// G154 — one card as the app posts it: names, and WHICH facts the card holds — never an address, a number or an
 /// employer's name (R-SR8) — plus its thumbnail when it has one.

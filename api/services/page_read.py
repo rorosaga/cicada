@@ -55,10 +55,10 @@ the title, when the agent gives one, at most 200. Everything is scrubbed
 """
 from __future__ import annotations
 
-import hashlib
 from datetime import date, datetime
 from pathlib import Path
 
+from api.services import agent_name
 from api.services import (
     agentic_write, bank_index, episode_ids, episode_scrub, markdown_parser, media_ingestor, reading_hosts,
 )
@@ -70,6 +70,8 @@ MAX_SUMMARY_CHARS = 1500
 MAX_EXCERPTS = 12
 MAX_QUOTE_CHARS = 240
 MAX_TITLE_CHARS = 200
+#: A byline the read saw (G259): a name or handle, never a paragraph.
+MAX_AUTHOR_CHARS = 80
 MAX_FACTS = 8
 MAX_FACT_SUBJECT = 200
 MAX_FACT_PREDICATE = 60
@@ -134,7 +136,9 @@ def _write_episode(memory_path: Path, target: Target, body: str, session_fm: dic
     """One episode per (page, body): a repeated call returns the same id.
     Returns ``(id, created)`` — ``created`` is False for an episode that was
     already there, which a failed record must never delete."""
-    content_hash = hashlib.sha256(f"{target.entity_id}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{target.entity_id}\x00{body}")
     for f in bank_index.files(memory_path, "episodes"):
         if f.frontmatter.get("content_hash") == content_hash and f.frontmatter.get("source") == SOURCE:
             return f.stem, False
@@ -167,7 +171,7 @@ def _apply_title(memory_path: Path, target: Target, title: str) -> bool:
     overwritten. Both places that hold it move together (the index's ``title``
     is what the Feed lists)."""
     idx = media_ingestor.load_url_index(memory_path)
-    entry = idx.get(media_ingestor.url_hash(target.url))
+    entry = media_ingestor.index_entry(idx, media_ingestor.url_hash(target.url))
     if not isinstance(entry, dict) or not entry.get("title") \
             or not media_ingestor.is_placeholder_title(target.url, entry.get("title")):
         return False
@@ -182,10 +186,22 @@ def _apply_title(memory_path: Path, target: Target, title: str) -> bool:
     return True
 
 
+def _posted_day(raw, today: date | None) -> str | None:
+    """A ``YYYY-MM-DD`` the page showed, never a day after today; anything else is dropped (never guessed)."""
+    try:
+        day = date.fromisoformat(str(raw or "").strip()[:10])
+    except ValueError:
+        return None
+    return day.isoformat() if day <= (today or date.today()) else None
+
+
 def _finish_page(memory_path: Path, target: Target, *, summary: str, min_len: int, via, harness: str,
-                 claim_id: str | None, day: str) -> tuple[bool, str | None]:
+                 claim_id: str | None, day: str, byline: str | None = None,
+                 posted: str | None = None) -> tuple[bool, str | None]:
     """Stamp the page, fill a thin description, and close the previous read's
-    claim. One parse, one write. Returns ``(description written, closed claim id)``."""
+    claim. One parse, one write. Returns ``(description written, closed claim id)``. A byline and a posted day the
+    read saw (G259) fill ``media.channel`` / ``media.posted`` only where the link has none: a provider's or a list's
+    own value is never overwritten."""
     from api.services import link_enrichment
 
     page = memory_path / "entities" / f"{target.entity_id}.md"
@@ -222,6 +238,13 @@ def _finish_page(memory_path: Path, target: Target, *, summary: str, min_len: in
         stamp["claim"] = claim_id
     fm["read"] = stamp
     fm["enrichment_attempted"] = True
+    if byline or posted:
+        media = dict(fm.get("media")) if isinstance(fm.get("media"), dict) else {}
+        if byline and not str(media.get("channel") or "").strip():
+            media["channel"] = byline
+        if posted and not str(media.get("posted") or "").strip():
+            media["posted"] = posted
+        fm["media"] = media
     markdown_parser.write(page, fm, body)
     return described, closed
 
@@ -241,6 +264,8 @@ def record(
     title=None,
     via=None,
     facts=None,
+    post_author=None,
+    posted=None,
     session_frontmatter: dict | None = None,
     author: str = "agent",
     session_id: str | None = None,
@@ -255,7 +280,7 @@ def record(
     memory_path = Path(memory_path)
     summary, scrubbed = episode_scrub.scrub(_one_line(summary))
     if not summary:
-        return {"error": "a summary is required for a read — say what the page says; nothing was recorded"}
+        return {"error": "a summary is required for a read: say what the page says; nothing was recorded"}
     clipped = len(summary) > MAX_SUMMARY_CHARS
     summary = summary[:MAX_SUMMARY_CHARS].rstrip()
     kept, dropped = _excerpts(excerpts)
@@ -275,10 +300,16 @@ def record(
         clean_title, n = episode_scrub.scrub(_one_line(title))
         scrubbed += n
         clean_title = clean_title[:MAX_TITLE_CHARS].strip() or None
+    byline = None
+    if post_author:
+        byline, n = episode_scrub.scrub(_one_line(post_author))
+        scrubbed += n
+        byline = byline[:MAX_AUTHOR_CHARS].strip() or None
+    posted_day = _posted_day(posted, today)
     episode_scrub.record("mcp", scrubbed, bank=memory_path.name)
 
     host = reading_hosts.display_host(reading_hosts.host_of(target.url)) or "page"
-    label = author if author and author != "agent" else "an agent"
+    label = agent_name.name(author)
     # A fact's quote is one more line of the page's words; one the excerpts already hold is not written twice.
     quotes += [q for q in dict.fromkeys(f["quote"] for f in fact_items) if q not in quotes]
     quote_lines = [f"> {q}" for q in quotes]
@@ -321,7 +352,7 @@ def record(
     day = (today or date.today()).isoformat()
     described, closed = _finish_page(
         memory_path, target, summary=summary, min_len=min_len, via=via, harness=author if author != "agent" else "",
-        claim_id=result.get("claim_id"), day=day)
+        claim_id=result.get("claim_id"), day=day, byline=byline, posted=posted_day)
     retitled = _apply_title(memory_path, target, clean_title) if clean_title else False
     paths.append(result.get("path") or f"entities/{target.entity_id}.md")
     if retitled:
@@ -337,7 +368,7 @@ def record(
     return {"entity_id": target.entity_id, "episode_id": episode_id, "claim_id": result.get("claim_id"),
             "evidence": result.get("evidence") or [], "excerpts": len(quotes), "dropped": dropped,
             "summary_clipped": clipped, "described": described, "closed_claim": closed,
-            "retitled": retitled, "paths": paths, "facts": written, "facts_skipped": skipped}
+            "retitled": retitled, "byline": bool(byline), "posted": bool(posted_day), "paths": paths, "facts": written, "facts_skipped": skipped}
 
 
 def _write_facts(memory_path: Path, target: Target, facts: list[dict], *, text: str, episode_id: str, author: str,

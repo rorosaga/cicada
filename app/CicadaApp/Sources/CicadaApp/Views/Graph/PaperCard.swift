@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// Every sentence the paper card and the Feed row say, as pure functions — so a
 /// reviewer reads the rule, and `PaperCardTests` pins it.
@@ -40,7 +41,8 @@ enum PaperCardText {
         var place = item.file ?? "a note"
         if let heading = item.heading, !heading.isEmpty { place += " › \(heading)" }
         if let edited = item.edited { place += " · edited \(edited)" }
-        if item.kind == "assistant" { place += " · written by an agent" }
+        // Ruling 106: the record carries no harness for a note's agent-written section, and the line says so.
+        if item.kind == "assistant" { place += " · written by \(AgentName.unknown)" }
         return place
     }
 
@@ -50,7 +52,7 @@ enum PaperCardText {
         return "Context (from \(from), as of \(asOf))"
     }
 
-    static let agentOnly = "Found by an agent's research sweep — not cited in your own notes."
+    static let agentOnly = "Found by \(AgentName.possessive(AgentName.unknown)) research sweep, not cited in your own notes."
     static let noWhy = "Nothing you wrote cites this paper right now."
 
     /// The empty context line, true in every case (L final review, finding 6).

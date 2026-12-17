@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CicadaUI
 
 /// G166 — the Feed detail column's "Read" section: what an agent did with this link, in the known facts and no more
 /// (`ReadWords`), and the person's controls. "Ask an agent" puts the link in the person's agent's queue and copies the

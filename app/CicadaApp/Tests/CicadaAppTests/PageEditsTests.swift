@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G198 (owner ruling 2026-10-14) — agents editing pages: the `page_edit` inbox kind, the "Who wrote it" payload
 /// (`GET /entities/{id}/blame`) and the trusted-editors list (`GET/PUT /settings/editors`). Synthetic values only.

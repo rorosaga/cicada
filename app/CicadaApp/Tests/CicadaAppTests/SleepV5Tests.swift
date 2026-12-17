@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 // Sleep page v5 (G163; TODO rulings 13, 15, 16) — the app half, over the backend's own fixtures
 // (`test_sleep_v5_app_fixtures.py` and `test_sleep_status_app_fixture.py` write them), so a wire drift fails on one
@@ -142,7 +143,7 @@ final class SleepV5RoomSentenceTests: XCTestCase {
             context.lastEngine = "codex-cli"
             let line = roomSentence(context)
             XCTAssertEqual(line.lead, "Reading stopped.")
-            XCTAssertEqual(line.tail, "See what needs a fix in Past reads, then try again.")
+            XCTAssertEqual(line.tail, "See what needs a fix in Past sleeps, then try again.")
             XCTAssertEqual(line.action, .openDetails(.lastCycle))
             XCTAssertEqual(LastCycleRow.rows(pageError: diagnosis, cancelled: false, capped: false,
                                              indexWarning: nil, status: nil).first?.text, diagnosis)
@@ -216,7 +217,7 @@ final class SleepV5RoomSentenceTests: XCTestCase {
         let rows = LastCycleRow.runRows(drain: nil, paused: paused, run: nil, detail: nil, parkedCount: 0,
                                         runBilling: nil, reserveValue: nil, locale: V5Fixture.en)
         let row = try XCTUnwrap(rows.first { $0.kind == .paused })
-        XCTAssertEqual(row.title, "Paused — this Mac was offline")
+        XCTAssertEqual(row.title, "Paused: this Mac was offline")
         XCTAssertEqual(row.text, diagnosis)
         XCTAssertEqual(Copy.SleepV5.pauseRow(from: "3:00 AM", to: nil, reason: "offline"),
                        "Paused at 3:00 AM · this Mac was offline")
@@ -280,8 +281,8 @@ final class SleepV5RoomSentenceTests: XCTestCase {
             let row = try XCTUnwrap(LastCycleRow.runRows(drain: nil, paused: paused, run: nil, detail: nil, parkedCount: 0,
                                                          runBilling: nil, reserveValue: nil, locale: V5Fixture.en)
                 .first { $0.kind == .paused })
-            XCTAssertEqual(row.title, cause == "connection" ? "Paused — the connection kept dropping"
-                                                            : "Paused — this Mac was offline")
+            XCTAssertEqual(row.title, cause == "connection" ? "Paused: the connection kept dropping"
+                                                            : "Paused: this Mac was offline")
         }
         XCTAssertEqual(Copy.SleepV5.pauseRow(from: "3:00 AM", to: nil, reason: "connection"),
                        "Paused at 3:00 AM · the connection kept dropping")
@@ -333,7 +334,7 @@ final class SleepV5RoomSentenceTests: XCTestCase {
                      Copy.SleepV5.restartLead,
                      Copy.SleepV5.bankSwitchedLead, Copy.SleepV5.filedLead(286)]
         for lead in leads { XCTAssertLessThanOrEqual(lead.count, SentenceLine.maxLead, lead) }
-        let tails = [Copy.SleepV5.firstNightTail(batchSize: 25), Copy.SleepV5.sortingTail, Copy.SleepV5.decidingTail,
+        let tails = [Copy.SleepV5.firstNightTail, Copy.SleepV5.sortingTail, Copy.SleepV5.decidingTail,
                      Copy.SleepV5.firstSaveTail(filed: 25, beliefs: 31), Copy.SleepV5.pausingTail,
                      Copy.SleepV5.pausedByYouTail(filed: 74, frozen: 287),
                      Copy.SleepV5.continueWhenYouLike(filed: 98, frozen: 287),
@@ -384,8 +385,7 @@ final class SleepV5RoomSentenceTests: XCTestCase {
     }
 
     func test_theFirstNightSaysHowOftenItSaves() {
-        XCTAssertEqual(Copy.SleepV5.firstNightTail(batchSize: 10, V5Fixture.en),
-                       "My first night. I'll read all of them, saving every 10.")
+        XCTAssertEqual(Copy.SleepV5.firstNightTail, "My first night. I'll read all of them.")
     }
 
     func test_oneClockFormatterForEveryResetTime() {
@@ -616,35 +616,11 @@ final class SleepV5ProgressBarTests: XCTestCase {
     }
 }
 
-// MARK: - The strip
+// MARK: - The batch's failure note
 
 final class SleepV5StagesTests: XCTestCase {
-    private func stages(sort: (Int, Int?), decide: (Int, Int?)) -> [SleepDrainInfo.Stage] {
-        [.init(id: "read", done: 25, total: 25, state: "done"),
-         .init(id: "sort", done: sort.0, total: sort.1, state: "active"),
-         .init(id: "decide", done: decide.0, total: decide.1),
-         .init(id: "notice"), .init(id: "file")]
-    }
-
-    func test_sortAndDecideFillOnlyFromAFixedTotal() {
-        let pips = stageStripState(stage: 1, isRunning: true, cancelled: false, error: false, read: 25, total: 25,
-                                   stages: stages(sort: (31, 86), decide: (0, nil)))
-        XCTAssertEqual(pips[1], .active(fill: 31.0 / 86.0))
-        let unknown = stageStripState(stage: 1, isRunning: true, cancelled: false, error: false, read: 25, total: 25,
-                                      stages: stages(sort: (3, nil), decide: (0, nil)))
-        XCTAssertEqual(unknown[1], .active(fill: nil), "no total, no fraction")
-    }
-
-    func test_noticeAndFileNeverCarryAFraction() {
-        for stage in [3, 4] {
-            let pips = stageStripState(stage: stage, isRunning: true, cancelled: false, error: false, read: 25,
-                                       total: 25, stages: stages(sort: (86, 86), decide: (12, 12)))
-            XCTAssertEqual(pips[stage], .active(fill: nil))
-        }
-    }
-
     /// The stage caption retired (2026-10-16): its words repeated the lead ("Filing…" / "Filing. It cannot be stopped
-    /// now."). What only it said — conversations in the batch that could not be read — stays, under the stepper.
+    /// now."). What only it said — conversations in the batch that could not be read — stays, as the run object's caution note.
     func test_onlyTheBatchFailureOutlivesTheStageCaption() throws {
         var d = try JSONDecoder().decode(SleepDrainInfo.self, from: Data(#"{"frozen":287,"active":true}"#.utf8))
         d.batchState = .init(index: 3, of: 12, total: 25, read: 24, reading: 0, failed: 1)
@@ -653,6 +629,9 @@ final class SleepV5StagesTests: XCTestCase {
         XCTAssertEqual(batchFailureNote(drain: d, activeStage: 2, locale: V5Fixture.en),
                        "1 could not be read, it gets one more try")
         for stage in [3, 4, 5] { XCTAssertNil(batchFailureNote(drain: d, activeStage: stage, locale: V5Fixture.en)) }
+        d.batchState = .init(index: 3, of: 12, total: 25, read: 23, reading: 0, failed: 2)
+        XCTAssertEqual(batchFailureNote(drain: d, activeStage: 1, locale: V5Fixture.en),
+                       "2 could not be read, they get one more try", "the words agree with the count")
         d.batchState = .init(index: 3, of: 12, total: 25, read: 24, reading: 0, failed: 0)
         XCTAssertNil(batchFailureNote(drain: d, activeStage: 1, locale: V5Fixture.en), "nothing failed, nothing said")
         d.active = false
@@ -867,11 +846,11 @@ final class SleepV5RunDetailTests: XCTestCase {
 final class SleepV5DoorsTests: XCTestCase {
     func test_theMenuBarSaysAllAndNeverContinues() {
         let idle = SleepDoor(paused: nil, readable: 287, batchSize: 25)
-        XCTAssertEqual(idle.menuItemTitle, "Consolidate now — all 287")
+        XCTAssertEqual(idle.menuItemTitle, "Read now: all 287")
         XCTAssertNil(idle.menuHeader)
         let paused = SleepDoor(paused: (98, 287), readable: 189, batchSize: 25)
         XCTAssertEqual(paused.menuItemTitle, "Continue on the Sleep page…")
-        XCTAssertEqual(paused.menuHeader, "Paused — 98 of 287 filed")
+        XCTAssertEqual(paused.menuHeader, "Paused: 98 of 287 filed")
     }
 
     /// Review fix — a pause whose record has not loaded (the Sleep page never opened) says "Paused", never
@@ -884,12 +863,19 @@ final class SleepV5DoorsTests: XCTestCase {
         XCTAssertEqual(SleepDoor(paused: nil, readable: 318, batchSize: nil).readNowCaption,
                        "Reads all 318 waiting, oldest first. Follow along on the Sleep page.")
         XCTAssertEqual(SleepDoor(paused: nil, readable: 318, batchSize: 10).readNowCaption,
-                       "Reads all 318 waiting, oldest first, saving every 10. Follow along on the Sleep page.")
+                       "Reads all 318 waiting, oldest first. Follow along on the Sleep page.")
     }
 
     func test_readNowSaysWhatItReads() {
         XCTAssertEqual(SleepDoor(paused: nil, readable: 318, batchSize: 25).readNowCaption,
-                       "Reads all 318 waiting, oldest first, saving every 25. Follow along on the Sleep page.")
+                       "Reads all 318 waiting, oldest first. Follow along on the Sleep page.")
+        XCTAssertEqual(SleepDoor(paused: nil, readable: 1, batchSize: 25).readNowCaption,
+                       "Reads the one waiting. Follow along on the Sleep page.")
+        // A run that read fewer than a batch says how many it read, never "the first 25".
+        XCTAssertEqual(Copy.SleepV5.ownerBeliefsText(atStart: 0, afterFirstBatch: 7, firstBatch: 25, filed: 3),
+                       "It had none when the run began. 7 came from these 3 conversations.")
+        XCTAssertEqual(Copy.SleepV5.ownerBeliefsText(atStart: 0, afterFirstBatch: 31, firstBatch: 25, filed: 86),
+                       "It had none when the run began. 31 came from the first 25 conversations.")
         XCTAssertEqual(SleepDoor(paused: (1, 9), readable: 8, batchSize: 25).readNowCaption,
                        "A run is paused. Continue it on the Sleep page.")
         XCTAssertNil(SleepDoor(paused: nil, readable: 0, batchSize: 25).readNowCaption)
@@ -901,7 +887,7 @@ final class SleepV5DoorsTests: XCTestCase {
         let debt = try JSONDecoder().decode(SleepDebtInfo.self, from: Data(body.utf8))
         XCTAssertEqual(debt.readable, 7)
         XCTAssertEqual(SleepDoor(paused: nil, readable: debt.readable, batchSize: 25).menuItemTitle,
-                       "Consolidate now — all 7")
+                       "Read now: all 7")
     }
 
     /// Only the Sleep page's Continue resumes a paused run: one call site passes `continueRun: true`, and every door
@@ -953,8 +939,10 @@ final class SleepV5ReadingOptionsTests: XCTestCase {
         for banned in ["Read faster", "At once", "Reading model", "first batch", "API key or OpenRouter"] {
             XCTAssertFalse(sheet.contains(banned), banned)
         }
-        for word in V5Fixture.providerWords { XCTAssertFalse(Copy.SleepV5.optionsNote.contains(word), word) }
-        XCTAssertTrue(Copy.SleepV5.optionsNote.contains("the engine you chose"))
+        for word in V5Fixture.providerWords {
+            XCTAssertFalse(Copy.SleepV5.optionsIntro(waiting: 5).contains(word), word)
+            XCTAssertFalse(Copy.SleepV5.chargedPerUse.contains(word), word)
+        }
     }
 
     func test_eachControlWritesOnChange() throws {
@@ -963,9 +951,35 @@ final class SleepV5ReadingOptionsTests: XCTestCase {
         XCTAssertTrue(sheet.contains("updateRunOptions(.continueAfterReset("))
     }
 
-    func test_theIntroAndSavesCount() {
+    /// 2026-12-01 (owner: "say less"): one line of what will happen, and the save interval only when it matters.
+    func test_theIntroIsOneLineAndTheIntervalShowsOnlyWhenItMatters() {
         XCTAssertEqual(ReadingOptionsSheet.saves(waiting: 287, batchSize: 25), 12)
-        XCTAssertEqual(Copy.SleepV5.savesFor(saves: 12, waiting: 287, V5Fixture.en), "12 saves for 287 conversations.")
+        XCTAssertEqual(Copy.SleepV5.optionsIntro(waiting: 287, V5Fixture.en), "Reads 287 conversations, oldest first.")
+        XCTAssertEqual(Copy.SleepV5.optionsIntro(waiting: 1, V5Fixture.en), "Reads 1 conversation, oldest first.")
+        XCTAssertFalse(ReadingOptionsSheet.showsBatchSize(waiting: 5, choices: [10, 25, 50]), "one save whatever is picked")
+        XCTAssertFalse(ReadingOptionsSheet.showsBatchSize(waiting: 10, choices: [10, 25, 50]))
+        XCTAssertTrue(ReadingOptionsSheet.showsBatchSize(waiting: 11, choices: [10, 25, 50]))
+        XCTAssertFalse(ReadingOptionsSheet.showsBatchSize(waiting: 99, choices: []))
+    }
+
+    /// The cost is said once and briefly: a key's per-use charge and limit, and a scheduled run on another engine.
+    func test_theCostLineSaysItOnce() {
+        func p(_ engine: String, _ billing: String?) -> SleepEnginePreview {
+            SleepEnginePreview(engine: engine, model: "m", why: "", billing: billing)
+        }
+        XCTAssertNil(ReadingOptionsCost.line(manual: p("claude-cli", "plan"), scheduled: p("claude-cli", "plan"),
+                                             scheduleOn: true), "a plan says nothing; the engine's label says it")
+        XCTAssertEqual(ReadingOptionsCost.line(manual: p("litellm", "charged"), scheduled: p("litellm", "charged"),
+                                               scheduleOn: true), Copy.SleepV5.chargedPerUse)
+        XCTAssertEqual(ReadingOptionsCost.line(manual: p("claude-cli", "plan"), scheduled: p("litellm", "charged"),
+                                               scheduleOn: true),
+                       Copy.SleepV5.scheduledOn(engine: Copy.engineLabel("litellm"), charged: true))
+        XCTAssertNil(ReadingOptionsCost.line(manual: p("claude-cli", "plan"), scheduled: p("litellm", "charged"),
+                                             scheduleOn: false), "no schedule, no scheduled line")
+        let both = ReadingOptionsCost.line(manual: p("litellm", "charged"), scheduled: p("ollama", "local"),
+                                           scheduleOn: true) ?? ""
+        XCTAssertEqual(both.components(separatedBy: "charged").count - 1, 0)
+        XCTAssertEqual(both.components(separatedBy: "Charged").count - 1, 1, "the charge is said once")
     }
 }
 
@@ -1100,14 +1114,14 @@ final class SleepCatchUpRowTests: XCTestCase {
             + #""state":"finished","catchUpFor":"2026-10-19T03:00:00+00:00"}"#
         let ref = try JSONDecoder().decode(SleepRunRef.self, from: Data(json.utf8))
         XCTAssertEqual(ref.catchUpFor, "2026-10-19T03:00:00+00:00")
-        XCTAssertEqual(RunPresentation.catchUp(ref, timeZone: utc), "Missed 3:00 AM — caught up at 8:12 AM")
+        XCTAssertEqual(RunPresentation.catchUp(ref, timeZone: utc), "Missed 3:00 AM: caught up at 8:12 AM")
         var failed = ref
         failed.state = "failed"
-        XCTAssertEqual(RunPresentation.catchUp(failed, timeZone: utc), "Missed 3:00 AM — tried at 8:12 AM")
+        XCTAssertEqual(RunPresentation.catchUp(failed, timeZone: utc), "Missed 3:00 AM: tried at 8:12 AM")
         var nextDay = ref
         nextDay.catchUpFor = "2026-10-18T03:00:00+00:00"
         nextDay.startedAt = "2026-10-19T01:05:00+00:00"
-        XCTAssertEqual(RunPresentation.catchUp(nextDay, timeZone: utc), "Missed Oct 18, 3:00 AM — caught up at 1:05 AM")
+        XCTAssertEqual(RunPresentation.catchUp(nextDay, timeZone: utc), "Missed Oct 18, 3:00 AM: caught up at 1:05 AM")
     }
 
     func test_anyOtherRunSaysNothing() throws {
@@ -1118,5 +1132,26 @@ final class SleepCatchUpRowTests: XCTestCase {
                      "only a scheduled run catches up")
         let older = try JSONDecoder().decode(SleepRunRef.self, from: Data(#"{"id":"c","startedBy":"schedule"}"#.utf8))
         XCTAssertNil(older.catchUpFor, "an older backend sends none")
+    }
+}
+
+/// Ruling 85a — the run detail's `writer` block: which model wrote the run's pages.
+final class SleepV5WriterTests: XCTestCase {
+    func testWriterBlockDecodesAndReadsAsOneLine() throws {
+        let json = #"{"id":"sleep_x","writer":{"light":115,"main":150,"redone":3,"redoneWhy":{"check":2,"invalid":1}}}"#
+        let detail = try JSONDecoder().decode(SleepRunDetail.self, from: Data(json.utf8))
+        XCTAssertEqual(detail.writer, SleepRunDetail.Writer(light: 115, main: 150, redone: 3,
+                                                            redoneWhy: ["check": 2, "invalid": 1]))
+        let line = Copy.SleepV5.writerLine(light: 115, main: 150, redone: 3, Locale(identifier: "en_US"))
+        XCTAssertEqual(line, "Pages rewritten: 115 by the lighter model, 153 by the main model "
+                       + "(3 of them tried on the lighter model first and redone after its check).")
+    }
+
+    func testNoWriterBlockOrNoPagesSaysNothing() throws {
+        let detail = try JSONDecoder().decode(SleepRunDetail.self, from: Data(#"{"id":"sleep_x","writer":null}"#.utf8))
+        XCTAssertNil(detail.writer)
+        XCTAssertNil(Copy.SleepV5.writerLine(light: 0, main: 0, redone: 0))
+        XCTAssertEqual(Copy.SleepV5.writerLine(light: 0, main: 4, redone: 0, Locale(identifier: "en_US")),
+                       "Pages rewritten: 0 by the lighter model, 4 by the main model.")
     }
 }

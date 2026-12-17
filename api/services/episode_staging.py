@@ -71,8 +71,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable
 
-from api.services import (agent_turns, bank_index, episode_ids, episode_scrub, evidence, history_index, markdown_parser,
-                          sensitive_flags, turn_extras)
+from api.services import (agent_turns, bank_index, delete_tombstone, episode_delete, episode_ids, episode_scrub,
+                          evidence, history_index, markdown_parser, sensitive_flags, turn_extras)
 
 #: Keys of one ``turns`` sidecar entry (R-PB4) — the coordination contract, exactly.
 #: Round 4 C1 adds ``model``/``effort``: written on an agent turn only, only when the
@@ -120,6 +120,11 @@ class EpisodeDraft:
     body: str | None = None
     extra: dict = field(default_factory=dict)
     queue_for_sleep: bool = True
+    #: Ruling 80 (G246): this draft is a save (a tab group). When it is created, a ``"waiting"`` one is queued for Sleep
+    #: tonight and a ``"pile"`` one waits its turn (``history_index``); once it exists a later sync or edit of the record
+    #: changes neither ``processed`` nor ``processed_by`` — a group changed after its read is not read again — and never
+    #: takes back a read the person's own mention owes. ``None`` (every other writer) is as before.
+    save_entry: str | None = None
     content_sha: str | None = None
     writer: str = "import"
     #: Who consolidated an episode that lands already processed (G114 R6). A
@@ -138,6 +143,18 @@ class EpisodeDraft:
     #: Ruling 39: when Cicada received the item, for a writer whose clock is pinned (the demo); absent, now. Written
     #: only when the episode is created — never by an update, so a receipt is set once.
     received_at: str | None = None
+    #: Source ids this draft takes over when its own is new (G104 slice 3): the file that held the episode before a
+    #: newer copy of the same meeting replaced it, or the section whose heading was renamed in place. The first one
+    #: the bank holds keeps its episode: same id, same file, the source identity moves to the draft's, the old one
+    #: joins ``previous_source_ids`` and the body is read as a revision of itself (`episode_revision`) — never a second
+    #: episode, never a tombstone. The caller (`folder_source`) decides WHO replaces WHOM; the stager never parses a
+    #: name or compares a time.
+    replaces: list[str] = field(default_factory=list)
+    #: G244 (ruling 76): the agent edits (`source_edits`) behind this draft's bytes — ``[{harness, model?, effort?,
+    #: session?, at}]``. Written, when the body changes or the episode is new, as the episode's ``contributions``
+    #: (`CONTRIBUTIONS_KEY`); never part of the body, the hash or ``extra``. The caller (`folder_source`) decides
+    #: which edits a file's bytes carry, by content; the stager only records them.
+    edits: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -160,6 +177,8 @@ class StageResult:
     #: source_id -> episode id for episodes stamped deleted this call.
     tombstoned_sources: dict[str, str] = field(default_factory=dict)
     renamed_sources: list[tuple[str, str]] = field(default_factory=list)
+    #: ``(old source id, new source id)`` for every episode a draft took over (`EpisodeDraft.replaces`).
+    replaced_sources: list[tuple[str, str]] = field(default_factory=list)
     #: bank-relative paths written, for a scoped ``commit_paths``.
     paths: list[str] = field(default_factory=list)
     #: one verb per draft, in order — ``created`` / ``updated`` / ``renamed`` /
@@ -233,6 +252,11 @@ def draft_from_export(episode: dict) -> EpisodeDraft:
 #: Ruling 45: a provider's own project grouping on an imported conversation (a ChatGPT ``g-p-`` id), outside the body
 #: and its hash; an unchanged conversation that gains it is updated in its frontmatter only, never re-queued.
 PROVIDER_PROJECT_KEY = "provider_project"
+
+#: Where a source filed an item (G245): a Notion page's parents and its database. Filing labels, never words — a draft
+#: that carries one and an episode that lacks or differs gets it in frontmatter alone, so a page already in the bank
+#: learns its place with no word moved and nothing re-queued.
+FILING_KEYS = ("notion_database", "notion_path", "notion_path_ids")
 
 
 def content_hash(text: str) -> str:
@@ -371,7 +395,8 @@ def relay_candidates(episodes_dir: Path) -> dict[tuple[str, str], list[IndexEntr
     for f in bank_index.files(episodes_dir.parent, episodes_dir.name):
         fm = f.frontmatter or {}
         relay = fm.get("relay")
-        if not isinstance(relay, dict) or relay.get("upgraded_at") or not relay.get("first") or not relay.get("app"):
+        if not isinstance(relay, dict) or relay.get("upgraded_at") or not relay.get("first") or not relay.get("app") \
+                or relay.get("kept_in"):     # G255: folded into its window episode, which the export upgrades instead
             continue
         out.setdefault((str(relay["app"]), str(relay["first"])), []).append(
             IndexEntry(path=f.path, id=str(fm.get("id") or f.stem), fm=dict(fm)))
@@ -387,22 +412,74 @@ def _when(value) -> datetime | None:
 
 
 def relay_for(draft: EpisodeDraft, candidates: dict[tuple[str, str], list[IndexEntry]]) -> IndexEntry | None:
-    """The ONE relayed episode this export conversation is (ruling 32), or ``None``."""
+    """The ONE relayed episode this export conversation is (ruling 32), or ``None``. An app's model starts relaying when
+    Cicada first comes up, often mid-conversation (2026-12-11), so the relay's first person turn is matched against every
+    person turn of the export, as a window's is; and it must have begun within the window of when THAT turn was said
+    (the conversation's start, for its first turn or an export that dates none)."""
     app = RELAY_UPGRADES.get(draft.source)
-    first = next((t.text for t in draft.turns if t.speaker == "user" and (t.text or "").strip()), None)
     started = _when(normalise_timestamp(draft.timestamp))
-    if app is None or first is None or started is None:
+    if app is None or started is None:
         return None
     from api.services.transcript_extract import clean_turn
     from api.services.turn_capture import relay_match_key
 
-    cleaned, _ = clean_turn("user", first, first=True)
-    key = relay_match_key(cleaned.text if cleaned is not None else None)
-    if key is None:
+    found: list[IndexEntry] = []
+    first = True
+    for turn in draft.turns:
+        if turn.speaker != "user" or not (turn.text or "").strip():
+            continue
+        cleaned, _ = clean_turn("user", turn.text, first=True)
+        key = relay_match_key(cleaned.text if cleaned is not None else None)
+        said = started if first else (_when(normalise_timestamp(turn.ts)) if turn.ts else None) or started
+        first = False
+        for e in candidates.get((app, key), []) if key is not None else ():
+            t = _when(e.fm.get("timestamp"))
+            if t is not None and abs((t - said).total_seconds()) <= RELAY_WINDOW_S and e not in found:
+                found.append(e)
+    return found[0] if len(found) == 1 else None
+
+
+#: Ruling 96: an export source -> the apps whose window-read episodes it may upgrade (``window_capture.APPS``): a
+#: Claude export holds the Claude app's chats and claude.ai's, a ChatGPT export chatgpt.com's (G255, 2026-12-06).
+WINDOW_UPGRADES = {"claude": ("claude", "claude-web"), "chatgpt": ("chatgpt-web",)}
+
+
+def window_candidates(episodes_dir: Path) -> dict[tuple[str, str], list[IndexEntry]]:
+    """Window-read episodes not yet upgraded, by ``(app, match key of the first person turn they hold)``."""
+    out: dict[tuple[str, str], list[IndexEntry]] = {}
+    for f in bank_index.files(episodes_dir.parent, episodes_dir.name):
+        fm = f.frontmatter or {}
+        record = fm.get("window")
+        if not isinstance(record, dict) or record.get("upgraded_at") or not record.get("first") or not record.get("app"):
+            continue
+        out.setdefault((str(record["app"]), str(record["first"])), []).append(
+            IndexEntry(path=f.path, id=str(fm.get("id") or f.stem), fm=dict(fm)))
+    return out
+
+
+def window_for(draft: EpisodeDraft, candidates: dict[tuple[str, str], list[IndexEntry]]) -> IndexEntry | None:
+    """The ONE window-read episode this export conversation is (ruling 96), or ``None``. A window episode starts where
+    the person was first seen talking, often mid-conversation, so its first person turn is matched against every person
+    turn of the export, not only the first; never one that began before the export's conversation did."""
+    apps = WINDOW_UPGRADES.get(draft.source)
+    started = _when(normalise_timestamp(draft.timestamp))
+    if apps is None or started is None:
         return None
-    near = [e for e in candidates.get((app, key), [])
-            if (t := _when(e.fm.get("timestamp"))) is not None and abs((t - started).total_seconds()) <= RELAY_WINDOW_S]
-    return near[0] if len(near) == 1 else None
+    from api.services.transcript_extract import clean_turn
+    from api.services.turn_capture import relay_match_key
+
+    found: list[IndexEntry] = []
+    for turn in draft.turns:
+        if turn.speaker != "user" or not (turn.text or "").strip():
+            continue
+        cleaned, _ = clean_turn("user", turn.text, first=True)
+        key = relay_match_key(cleaned.text if cleaned is not None else None)
+        for app in apps if key is not None else ():
+            for e in candidates.get((app, key), []):
+                t = _when(e.fm.get("timestamp"))
+                if t is not None and (t - started).total_seconds() >= -RELAY_WINDOW_S and e not in found:
+                    found.append(e)
+    return found[0] if len(found) == 1 else None
 
 
 def stored_meta(values: dict) -> dict:
@@ -426,12 +503,22 @@ def _title(draft: EpisodeDraft) -> str:
     return stored_title(draft.title)
 
 
-def _apply_common(fm: dict, draft: EpisodeDraft, stamps: list[dict], body: str | None = None) -> None:
+def _apply_common(fm: dict, draft: EpisodeDraft, stamps: list[dict], body: str | None = None,
+                  *, creating: bool = False) -> None:
     fm.update(_extra(draft))
     _apply_extras(fm, _extras_matching(draft, body) if body is not None else {})
     if draft.content_sha:
         fm["content_sha"] = draft.content_sha
-    if draft.queue_for_sleep or _read_owed(fm, draft):
+    if draft.save_entry is not None and history_index.SAVES_READ:
+        if creating:
+            if draft.save_entry == "waiting":
+                fm["processed"] = False
+                fm.pop("processed_by", None)
+            else:
+                fm["processed"] = True
+                fm["processed_by"] = history_index.INDEXED_BY
+        # an existing save keeps its state: it is read once, whatever its record says later (ruling 80)
+    elif draft.queue_for_sleep or _read_owed(fm, draft):
         fm["processed"] = False
         # G114 R6: `processed_by` is written only beside `processed: true`.
         fm.pop("processed_by", None)
@@ -483,7 +570,11 @@ def write_new(draft: EpisodeDraft, episodes_dir: Path, body: str, digest: str,
     if draft.source_id is not None:
         fm["source_id"] = draft.source_id
         fm["source_updated_at"] = draft.source_updated_at
-    _apply_common(fm, draft, stamps, body)
+    if draft.edits:   # G244, before `_apply_common`: the turn sidecar stays the last key
+        from api.services import source_edits   # review B1: whole-body ranges only for a file the agent wrote whole
+        whole = source_edits.whole_body_is_theirs(e.get("tool") for e in draft.edits)
+        with_contributions(fm, contribution_entries(draft.edits, digest, changed_ranges(None, body) if whole else []))
+    _apply_common(fm, draft, stamps, body, creating=True)
     # Audit K01: `date_counts` was seeded at the start of the call, and a writer
     # in another process (an MCP server, the Stop hook) may have taken the id
     # since; the create re-mints rather than replace that episode.
@@ -511,8 +602,74 @@ def _under_episode_lock(fn):
 #: consolidated (processed by Sleep or an agent, never by a parser or the index), kept through later edits until Sleep
 #: reads the episode again, absent while no revision was ever consolidated. The earlier body is in git.
 REVISED_KEY = "revised"
+#: G104 slice 3 — one meeting is one episode, whichever copy of its file is newest. The episode holds the newest file
+#: (``source_id``/``relpath``/``content_sha``/``source_updated_at`` are that file's); ``replaced_files`` is the other
+#: copies of the same meeting it has seen — ``[{relpath, content_sha, mtime}]`` (``mtime`` UTC ISO, newest first, at
+#: most :data:`MAX_REPLACED`) — so a copy posted again never turns the correction back into the words it replaced.
+#: ``held_gone_at`` says the held file was deleted while another copy remains: the episode keeps its words (a deleted
+#: source keeps what it taught) until the caller posts a remaining copy again. Written by `folder_source` through
+#: :func:`set_file_record` and the takeover below, never by a chat importer.
+REPLACED_KEY = "replaced_files"
+HELD_GONE_KEY = "held_gone_at"
+MAX_REPLACED = 20
 #: ``processed_by`` values that mean nothing consolidated the body (R-LS10's parser, ``history_index.INDEXED_BY``).
-_NOT_CONSOLIDATED_BY = frozenset({PARSED_ONLY, history_index.INDEXED_BY})
+#: ``processed_by`` of an episode whose source was deleted before anything read it (ROR-142 follow-up, ruling 75): it taught
+#: nothing, so it leaves every waiting queue and Sleep never consolidates it — the file stays, still marked
+#: ``source_deleted_at``. The source posted again re-queues it (`_requeue_for_authorship`).
+DELETED_UNREAD = "source-deleted"
+_NOT_CONSOLIDATED_BY = frozenset({PARSED_ONLY, history_index.INDEXED_BY, history_index.NO_WORDS_BY, DELETED_UNREAD,
+                                  history_index.UNSAVED_BY})
+
+
+#: G244 (ruling 76): an agent edited the source file this episode holds — ``[{harness, model?, effort?, session?, at,
+#: content_hash, ranges}]``, newest first, at most :data:`MAX_CONTRIBUTIONS`. ``content_hash`` is the body's hash after the
+#: edit and ``ranges`` the changed ``[start, end]`` character ranges of that body against the one it replaced, so a span
+#: is marked corrected only while the body is still the one the edit made (`source_spans`). Outside ``content_hash``
+#: (frontmatter), kept by every later edit in place, written by this module only.
+CONTRIBUTIONS_KEY = "contributions"
+MAX_CONTRIBUTIONS = 20
+#: Changed ranges one contribution keeps (frontmatter is parsed on every cold scan); a longer list drops its tail —
+#: fewer marked spans, never a wrong one.
+MAX_CONTRIBUTION_RANGES = 128
+
+
+def changed_ranges(prior: str | None, body: str) -> list[list[int]]:
+    """The ``[start, end]`` ranges of ``body`` that differ from the ``prior`` body it replaced (``episode_revision.diff``,
+    by line, whitespace ignored); the whole body when there is no prior (a new episode). Adjacent ranges are one."""
+    from api.services import episode_revision
+
+    body = body.strip()   # the document a span indexes is the parsed body, stripped (`evidence.source_document`)
+    if prior is None:
+        return [[0, len(body)]] if body else []
+    spans: list[list[int]] = []
+    for lo, hi in episode_revision.diff(prior, body)[0]:
+        if spans and lo <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], hi)
+        else:
+            spans.append([lo, hi])
+    return spans[:MAX_CONTRIBUTION_RANGES]
+
+
+def contribution_entries(edits: list[dict], digest: str, ranges: list[list[int]]) -> list[dict]:
+    """``edits`` as stored contributions, newest first, with the body they made (``digest``) and its changed ranges."""
+    out = []
+    for e in sorted(edits, key=lambda e: episode_ids.timestamp_sort_key(e.get("at")), reverse=True):
+        entry = {k: e[k] for k in ("harness", "model", "effort", "session", "at") if e.get(k)}
+        entry["content_hash"] = digest
+        entry["ranges"] = [list(r) for r in ranges]
+        out.append(entry)
+    return out
+
+
+def with_contributions(fm: dict, entries: list[dict]) -> None:
+    """``entries`` first in ``fm``'s ``contributions``, an entry already there (same harness, session, time and body)
+    kept once, the list capped."""
+    if not entries:
+        return
+    held = [c for c in fm.get(CONTRIBUTIONS_KEY) or [] if isinstance(c, dict)]
+    same = lambda a, b: all(a.get(k) == b.get(k) for k in ("harness", "session", "at", "content_hash"))  # noqa: E731
+    kept = [c for c in held if not any(same(c, e) for e in entries)]
+    fm[CONTRIBUTIONS_KEY] = [*entries, *kept][:MAX_CONTRIBUTIONS]
 
 
 def revision_record(fm: dict, *, at: str | None = None) -> dict:
@@ -534,10 +691,19 @@ def revision_record(fm: dict, *, at: str | None = None) -> dict:
 
 
 @_under_episode_lock
-def update_in_place(path: Path, draft: EpisodeDraft, body: str, digest: str, stamps: list[dict]) -> None:
-    """Same file, same id, same original timestamp; new body, re-queued (G20), marked as a revision (``revised``)."""
-    fm = dict(markdown_parser.parse(path).frontmatter)
+def update_in_place(path: Path, draft: EpisodeDraft, body: str, digest: str, stamps: list[dict],
+                    previous_sid: str | None = None) -> None:
+    """Same file, same id, same original timestamp; new body, re-queued (G20), marked as a revision (``revised``).
+    ``previous_sid`` is the source id the episode held before a draft took it over (`EpisodeDraft.replaces`): it joins
+    ``previous_source_ids`` and the held-file marker is cleared."""
+    parsed = markdown_parser.parse(path)
+    fm = dict(parsed.frontmatter)
     fm[REVISED_KEY] = revision_record(fm)
+    if draft.edits:   # G244: the prior body is in hand here — the changed ranges are against it
+        with_contributions(fm, contribution_entries(draft.edits, digest, changed_ranges(parsed.body, body)))
+    if previous_sid and previous_sid != draft.source_id:
+        _remember_source(fm, previous_sid)
+    fm.pop(HELD_GONE_KEY, None)
     fm["title"] = _title(draft) or fm.get("title", "Untitled")
     fm["content_hash"] = digest
     fm["source_updated_at"] = draft.source_updated_at
@@ -547,6 +713,50 @@ def update_in_place(path: Path, draft: EpisodeDraft, body: str, digest: str, sta
     fm.pop("source_deleted_at", None)
     _apply_common(fm, draft, stamps, body)
     markdown_parser.write(path, fm, body)
+
+
+@_under_episode_lock
+def relabel_in_place(path: Path, old: str, new: str, *, update: Callable[[dict], None] | None = None) -> int:
+    """ROR-142: every turn line ``<old>: …`` becomes ``<new>: …`` — a speaker's marker renamed on the person's answer.
+    The turn stamps' offsets move with the text before them; the body is a revision of itself (``revised``),
+    re-queued, so Sleep reads only the changed lines (`episode_revision`). ``update`` edits the frontmatter in the same
+    write (the meeting record). Returns how many lines changed; 0 writes nothing."""
+    parsed = markdown_parser.parse(path)
+    fm, body = dict(parsed.frontmatter), parsed.body
+    was, now = f"{old}: ", f"{new}: "
+    lines, moves, start, shift = [], [], 0, 0   # moves: (old offset of a changed line, total shift after it)
+    for line in body.split("\n"):
+        length = len(line)
+        if line.startswith(was):
+            line = now + line[len(was):]
+            shift += len(now) - len(was)
+            moves.append((start, shift))
+        lines.append(line)
+        start += length + 1
+    if not moves:
+        return 0
+
+    def moved(offset: int) -> int:
+        before = [s for at, s in moves if at < offset]
+        return offset + (before[-1] if before else 0)
+
+    stamps = []
+    for entry in fm.get("turns") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("offset"), int):
+            entry = {**entry, "offset": moved(entry["offset"])}
+            if entry.get("speaker") == old:
+                entry["speaker"] = new
+        stamps.append(entry)
+    out = "\n".join(lines)
+    fm[REVISED_KEY] = revision_record(fm)
+    fm["content_hash"] = content_hash(out)
+    fm["processed"] = False
+    fm.pop("processed_by", None)
+    if update is not None:
+        update(fm)
+    set_turn_stamps(fm, stamps)
+    markdown_parser.write(path, fm, out)
+    return len(moves)
 
 
 @_under_episode_lock
@@ -568,22 +778,78 @@ def upgrade_relay(path: Path, draft: EpisodeDraft, body: str, digest: str, stamp
     markdown_parser.write(path, fm, body)
 
 
-def has_relayed_tail(fm: dict | None) -> bool:
-    """Ruling 58: this upgraded episode holds later turns its model relayed after the imported part."""
-    relay = (fm or {}).get("relay")
+@_under_episode_lock
+def upgrade_window(path: Path, draft: EpisodeDraft, body: str, digest: str, stamps: list[dict], at: str) -> str:
+    """Ruling 96: the export's words replace a window-read episode's — same file, id and original timestamp, re-queued.
+    The window's turns the export does not hold (said after it was taken) stay after it, in order, still the person's
+    ``user:`` and the ``assistant:``'s, so nothing read live is lost (ruling 58's tail). Returns the new hash."""
+    parsed = markdown_parser.parse(path)
+    fm = dict(parsed.frontmatter)
+    held = [(t.speaker, _turn_key(t.text)) for t in draft.turns if (t.text or "").strip()]
+    at_held = 0
+    kept: list[evidence.TurnSpan] = []
+    for turn in evidence.turns(parsed.body):
+        if not turn.marker:
+            continue
+        speaker = "assistant" if turn.marker in ("assistant", "ai") else "user"
+        words = _turn_key(parsed.body[turn.content_start:turn.end])
+        found = next((i for i in range(at_held, len(held)) if held[i] == (speaker, words)), None)
+        if found is None:
+            kept.append(turn)
+        else:
+            at_held = found + 1
+    out = body
+    all_stamps = list(stamps)
+    for turn in kept:
+        out += "\n"
+        out += parsed.body[turn.start:turn.end]
+    for key in _RELAY_BODY_KEYS:
+        fm.pop(key, None)
+    record = {**(fm.get("window") or {}), "upgraded_at": at, "upgraded_by": draft.source, "imported_hash": digest}
+    if kept:
+        record["tail_at"] = len(body) + 1
+    fm["window"] = record
+    merged = content_hash(out)
+    fm["source"] = draft.source
+    fm["title"] = _title(draft) or fm.get("title", "Untitled")
+    fm["content_hash"] = merged
+    fm["source_id"] = draft.source_id
+    fm["source_updated_at"] = draft.source_updated_at
+    if draft.origin:
+        fm["origin"] = draft.origin
+    _apply_common(fm, draft, all_stamps, body)
+    markdown_parser.write(path, fm, out)
+    return merged
+
+
+def has_relayed_tail(fm: dict | None, key: str = "relay") -> bool:
+    """Ruling 58: this upgraded episode holds later turns after the imported part — relayed by its model (``relay``), or
+    read from its window (``window``, ruling 96)."""
+    relay = (fm or {}).get(key)
     return isinstance(relay, dict) and isinstance(relay.get("tail_at"), int) and bool(relay.get("imported_hash"))
 
 
-def append_relayed(path: Path, fm: dict, body: str, rows: list[dict], *, at: str, project: str | None = None) -> str:
+#: The records an upgraded episode's later turns are kept under: a relayed chat's, a window-read chat's (ruling 96).
+TAIL_KEYS = ("relay", "window")
+
+
+def tail_key(fm: dict | None) -> str | None:
+    """Which record holds this upgraded episode's later turns, or ``None`` when it has none."""
+    return next((k for k in TAIL_KEYS if has_relayed_tail(fm, k)), None)
+
+
+def append_relayed(path: Path, fm: dict, body: str, rows: list[dict], *, at: str, project: str | None = None,
+                   key: str = "relay") -> str:
     """Ruling 58 (owner, 2026-11-04): a chat continued after its one-time import keeps its later turns in the same episode,
     after the imported part, whose offsets never move. ``rows`` are ``{marker, speaker, text, ts}``, cleaned and scrubbed
     by the caller. Each person's turn carries its own ``relayed [...]:`` marker, so it reads as the relaying model's words
     (`evidence._marker`) beside the imported part's ``user:`` lines; no episode-wide ``evidence_kind`` could say both. Any
     line that would open a turn is quoted. A revision of itself (``revised``), re-queued, so Sleep reads only what grew
-    (`episode_revision`). The caller holds the episode lock. Returns the new ``content_hash``."""
+    (`episode_revision`). The caller holds the episode lock. Returns the new ``content_hash``. ``key`` ``window``
+    (ruling 96): a window-read chat's later turns, each the person's own ``user:`` or the ``assistant:``'s."""
     fm = dict(fm)
-    relay = dict(fm.get("relay") or {})
-    if not has_relayed_tail(fm):
+    relay = dict(fm.get(key) or {})
+    if not has_relayed_tail(fm, key):
         relay["imported_hash"] = str(fm.get("content_hash") or content_hash(body))     # what is here, a removal included
         relay["tail_at"] = len(body) + 1
     if project:
@@ -597,7 +863,7 @@ def append_relayed(path: Path, fm: dict, body: str, rows: list[dict], *, at: str
             stamps.append({"offset": len(out), "ts": row["ts"], "speaker": row["speaker"]})
         out += f"{row['marker']}: {evidence.quote_markers(row['text'])}"
     digest = content_hash(out)
-    fm["relay"] = relay
+    fm[key] = relay
     fm["content_hash"] = digest
     fm["last_turn_at"] = at
     if isinstance(fm.get("turn_count"), int):
@@ -615,10 +881,11 @@ def _turn_key(text: str) -> str:
 
 
 def relayed_tail(fm: dict, body: str) -> list[evidence.TurnSpan]:
-    """The later relayed turns of an upgraded episode, with offsets into ``body``."""
-    if not has_relayed_tail(fm):
+    """The later relayed (or window-read) turns of an upgraded episode, with offsets into ``body``."""
+    key = tail_key(fm)
+    if key is None:
         return []
-    return [t for t in evidence.turns(body) if t.start >= fm["relay"]["tail_at"] and t.marker]
+    return [t for t in evidence.turns(body) if t.start >= fm[key]["tail_at"] and t.marker]
 
 
 @_under_episode_lock
@@ -628,6 +895,7 @@ def merge_relayed_tail(path: Path, draft: EpisodeDraft, export_body: str, digest
     never kept twice. In order, so a repeated "yes" is matched to its own place. Returns the new ``content_hash``."""
     parsed = markdown_parser.parse(path)
     fm = dict(parsed.frontmatter)
+    key = tail_key(fm) or ("window" if isinstance(fm.get("window"), dict) and fm["window"].get("upgraded_at") else "relay")
     fm[REVISED_KEY] = revision_record(fm)
     held = [(t.speaker, _turn_key(t.text)) for t in draft.turns if (t.text or "").strip()]
     at = 0
@@ -649,13 +917,13 @@ def merge_relayed_tail(path: Path, draft: EpisodeDraft, export_body: str, digest
         if (stamp := old_stamps.get(turn.start)) is not None and len(all_stamps) < MAX_TURN_STAMPS:
             all_stamps.append({**stamp, "offset": len(out)})
         out += parsed.body[turn.start:turn.end]
-    relay = {**(fm.get("relay") or {}), "imported_hash": digest, "upgraded_by": draft.source}
+    relay = {**(fm.get(key) or {}), "imported_hash": digest, "upgraded_by": draft.source}
     if kept:
         relay["tail_at"] = len(export_body) + 1
     else:
         relay.pop("tail_at", None)
     merged = content_hash(out)
-    fm["relay"] = relay
+    fm[key] = relay
     fm["title"] = _title(draft) or fm.get("title", "Untitled")
     fm["content_hash"] = merged
     fm["source_updated_at"] = draft.source_updated_at
@@ -696,7 +964,13 @@ def _requeue_for_authorship(fm: dict, draft: EpisodeDraft) -> None:
     Sleep consolidated agent prose — or never saw the person's words — and the
     folder's idempotence check (``content_sha`` + ``evidence_kind``) then read
     the file as unchanged forever (Track L Task 2 review, round 1)."""
-    if draft.queue_for_sleep and fm.get("processed_by") == PARSED_ONLY:
+    if draft.save_entry is not None and history_index.SAVES_READ and fm.get("processed_by") != DELETED_UNREAD:
+        return   # ruling 80: a save is read once, however its record changes (`EpisodeDraft.save_entry`)
+    if fm.get("processed_by") == DELETED_UNREAD and fm.get("source_deleted_at"):
+        return   # still deleted: a glob flip or a rule change never brings an unread, deleted file back to the queue
+    if fm.get("processed_by") == DELETED_UNREAD and not draft.queue_for_sleep:
+        fm["processed_by"] = draft.processed_by   # back from a deletion, but an agent's words: parked as before
+    elif draft.queue_for_sleep and fm.get("processed_by") in (PARSED_ONLY, DELETED_UNREAD):
         fm["processed"] = False
         # G114 R6: `processed_by` is written only beside `processed: true`.
         fm.pop("processed_by", None)
@@ -744,6 +1018,24 @@ def drop_keys(path: Path, keys: tuple[str, ...]) -> bool:
             return False
         for k in gone:
             fm.pop(k)
+        markdown_parser.write(path, fm, parsed.body)
+        return True
+
+
+def amend_frontmatter(path: Path, edit: Callable[[dict], bool]) -> bool:
+    """One frontmatter-only change to an episode that exists (G221's folders and the readiness a folder's reason gives
+    a save): ``edit(frontmatter)`` mutates a copy of the CURRENT frontmatter, inside the same locks as every in-place
+    edit, and returns whether it changed anything. The body, ``content_hash`` and every span are untouched. Whatever
+    ``edit`` does to ``processed`` is its own decision (a wake queues the save for Sleep; nothing else does). Returns
+    whether the file changed."""
+    with STAGE_LOCK, episode_ids.episode_lock(Path(path).parent):
+        parsed = markdown_parser.parse(path)
+        fm = dict(parsed.frontmatter)
+        before = dict(fm)
+        if not edit(fm) or fm == before:
+            return False
+        if "turns" in fm:
+            fm["turns"] = fm.pop("turns")  # R-PB4: the sidecar stays the last key
         markdown_parser.write(path, fm, parsed.body)
         return True
 
@@ -812,7 +1104,8 @@ def revise_section(path: Path, heading: str, build, *, writer: str, bank: str | 
             fm.pop(key, None)
         if new_body == body and fm == before_fm:
             return False
-        if new_body != body:
+        if new_body != body and fm.get("processed_by") != history_index.UNSAVED_BY:
+            # Ruling 87: a save taken off its list unread stays out of the queue whatever is written on it since.
             fm["processed"] = False
             # G114 R6: `processed_by` is written only beside `processed: true`.
             fm.pop("processed_by", None)
@@ -859,7 +1152,37 @@ def _restamp(path: Path, draft: EpisodeDraft) -> None:
     fm["content_sha"] = draft.content_sha
     if draft.source_updated_at:
         fm["source_updated_at"] = draft.source_updated_at
+    if isinstance(draft.extra.get(SECTION_KEY), dict):
+        # An unchanged section of an edited file may sit at another position now; a heading renamed later is matched
+        # to this episode by that position (`folder_source`), so it must be the current one.
+        fm[SECTION_KEY] = dict(draft.extra[SECTION_KEY])
     markdown_parser.write(path, fm, parsed.body)
+
+
+#: A section of a split note records its position in the file (``{index}``), the one thing that survives a heading's
+#: rename (G104 slice 3, `folder_source.split_sections`).
+SECTION_KEY = "section"
+
+
+@_under_episode_lock
+def set_file_record(path: Path, *, replaced: list[dict], held_gone_at: str | None) -> bool:
+    """The meeting's file record (:data:`REPLACED_KEY`, :data:`HELD_GONE_KEY`) set to exactly these values, an empty one
+    removed. Frontmatter only: the body, its hash, the queue and every span are untouched — the words did not move.
+    Returns whether the file changed."""
+    parsed = markdown_parser.parse(path)
+    fm = dict(parsed.frontmatter)
+    before = dict(fm)
+    for key, value in ((REPLACED_KEY, [dict(r) for r in replaced][:MAX_REPLACED]), (HELD_GONE_KEY, held_gone_at)):
+        if value:
+            fm[key] = value
+        else:
+            fm.pop(key, None)
+    if fm == before:
+        return False
+    if "turns" in fm:
+        fm["turns"] = fm.pop("turns")  # R-PB4: the sidecar stays the last key
+    markdown_parser.write(path, fm, parsed.body)
+    return True
 
 
 #: ROR-15 (owner 2026-11-05): an Apple Note the person pinned in Notes. Sleep's Stage 1 says so in the note's source
@@ -885,6 +1208,41 @@ def set_pinned(path: Path, pinned: bool) -> bool:
 
 
 @_under_episode_lock
+def add_contribution(path: Path, entry: dict, *, content_sha: str) -> bool:
+    """An agent's edit recorded AFTER the folder sync staged its bytes (`source_edits.attach`): ``entry`` joins the
+    episode's ``contributions``. Frontmatter only — the body, its hash, the queue and every span are untouched. Refused
+    (``False``) when the episode no longer holds ``content_sha``'s bytes (a later edit moved on: the record would
+    describe a body that is gone) and when the entry is already there."""
+    parsed = markdown_parser.parse(path)
+    fm = dict(parsed.frontmatter)
+    if fm.get("content_sha") != content_sha or entry.get("content_hash") != fm.get("content_hash"):
+        return False
+    before = list(fm.get(CONTRIBUTIONS_KEY) or [])
+    with_contributions(fm, [entry])
+    if fm.get(CONTRIBUTIONS_KEY) == before:
+        return False
+    if "turns" in fm:
+        fm["turns"] = fm.pop("turns")  # R-PB4: the sidecar stays the last key
+    markdown_parser.write(path, fm, parsed.body)
+    return True
+
+
+@_under_episode_lock
+def adopt_source(path: Path, source_id: str) -> bool:
+    """An episode written before its source had a stager identity takes one (Apple Notes, 2026-11-23): the one
+    frontmatter key ``source_id``, so the next :func:`stage` of that source finds this episode and edits it in place
+    instead of minting another. The body, ``content_hash``, ``processed``, ``revised`` and every span are untouched.
+    An episode that already has one keeps it. Returns whether the file changed."""
+    parsed = markdown_parser.parse(path)
+    fm = dict(parsed.frontmatter)
+    if fm.get("source_id"):
+        return False
+    fm["source_id"] = source_id
+    markdown_parser.write(path, fm, parsed.body)
+    return True
+
+
+@_under_episode_lock
 def _set_extras(path: Path, extras: dict) -> None:
     """Same words, new extras (a reaction, an unsend, a reply's target): frontmatter only — the body, its hash, every
     evidence span and the queue are untouched, because nothing anyone said moved."""
@@ -904,19 +1262,26 @@ def _set_meta(path: Path, values: dict) -> None:
     markdown_parser.write(path, fm, parsed.body)
 
 
-@_under_episode_lock
-def _repoint(path: Path, draft: EpisodeDraft, old_sid: str) -> None:
-    parsed = markdown_parser.parse(path)
-    fm = dict(parsed.frontmatter)
+def _remember_source(fm: dict, old_sid: str) -> None:
     previous = [s for s in (fm.get("previous_source_ids") or []) if s]
     if old_sid not in previous:
         previous.append(old_sid)
     fm["previous_source_ids"] = previous
+
+
+@_under_episode_lock
+def _repoint(path: Path, draft: EpisodeDraft, old_sid: str) -> None:
+    parsed = markdown_parser.parse(path)
+    fm = dict(parsed.frontmatter)
+    _remember_source(fm, old_sid)
     fm["source_id"] = draft.source_id
     fm["source_updated_at"] = draft.source_updated_at
+    if draft.content_sha:
+        fm["content_sha"] = draft.content_sha     # a rename keeps its bytes; a takeover (`replaces`) brings its own
     if draft.title:
         fm["title"] = _title(draft)
     fm.pop("source_deleted_at", None)
+    fm.pop(HELD_GONE_KEY, None)
     fm.update(_extra(draft))
     _requeue_for_authorship(fm, draft)
     _apply_extras(fm, _extras_matching(draft, parsed.body))
@@ -949,12 +1314,47 @@ def keep_turns_last(fm: dict) -> None:
         fm["turns"] = fm.pop("turns")
 
 
+def is_deleted_unread(fm: dict) -> bool:
+    """A tombstoned episode no model or agent ever consolidated and that still waits: its source went before it was
+    read, so there is nothing to read. An episode consolidated earlier and edited since (``revised.consolidated_hash``)
+    already taught Sleep something and is left to the revision rule (ruling 75)."""
+    revised = fm.get(REVISED_KEY) if isinstance(fm.get(REVISED_KEY), dict) else {}
+    # A read the person's own words owe (a woken save, a reason they gave; ruling 62) is never taken back by a deletion,
+    # and neither is the person's own authored note (rulings 13/16): only a meeting, or words that are not the person's.
+    own = fm.get("evidence_kind") == "user" and not isinstance(fm.get("meeting"), dict)
+    return (bool(fm.get("source_deleted_at")) and not fm.get("processed") and not revised.get("consolidated_hash")
+            and not history_index.owes_a_read(fm) and not own)
+
+
+def _settle_deleted_unread(fm: dict) -> bool:
+    if not is_deleted_unread(fm):
+        return False
+    fm["processed"] = True
+    fm["processed_by"] = DELETED_UNREAD
+    return True
+
+
 @_under_episode_lock
 def _tombstone(path: Path, at: str) -> None:
     parsed = markdown_parser.parse(path)
     fm = dict(parsed.frontmatter)
     fm["source_deleted_at"] = at
+    _settle_deleted_unread(fm)   # deleted before anything read it: nothing to consolidate, nothing waiting
+    if "turns" in fm:
+        fm["turns"] = fm.pop("turns")  # R-PB4: the sidecar stays the last key
     markdown_parser.write(path, fm, parsed.body)
+
+
+def settle_deleted_unread(path: Path) -> bool:
+    """An episode tombstoned before this rule (still ``processed: false``) leaves the queue the same way. Checked under
+    the stage lock (a source posted again runs under it), then written by :func:`_tombstone` with its own stamp kept;
+    returns whether the file changed. Frontmatter only — the body, hash and every span stay."""
+    with STAGE_LOCK:
+        fm = markdown_parser.parse(path).frontmatter
+        if not is_deleted_unread(fm):
+            return False
+        _tombstone(path, str(fm["source_deleted_at"]))
+        return True
 
 
 def _mark(result: StageResult, verb: str, sid: str, entry: IndexEntry, episodes_dir: Path) -> None:
@@ -1021,12 +1421,23 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
 
     writer = "import"
     relays: dict[tuple[str, str], list[IndexEntry]] | None = None
+    windows: dict[tuple[str, str], list[IndexEntry]] | None = None
     for draft in drafts:
         writer = draft.writer
         # G235: the person took text out of this conversation; a source sending it again never brings it back.
         known = index.get(draft.source_id) if draft.source_id else None
+        if known is None and draft.replaces:
+            known = next((index[s] for s in draft.replaces if s in index), None)   # the episode it takes over
+        # Ruling 97: the person deleted this conversation; a source sending it again never brings it back.
+        if known is not None and episode_delete.is_deleted(known.fm):
+            result.skipped += 1
+            result.verdicts.append("skipped")
+            _report(progress, "skipped")
+            continue
         if known is not None and sensitive_flags.removed_kinds(known.fm):
             draft = sensitive_flags.reapply_draft(draft, known.fm)
+        # Ruling 98 (4): a turn naming something the person deleted is masked before it is rendered and hashed.
+        draft = delete_tombstone.mask_draft(draft, episodes_dir.parent)
         body, stamps, n = render(draft)
         result.scrubbed += n
         digest = content_hash(body)
@@ -1034,6 +1445,36 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
         sid = draft.source_id
         if sid:
             entry = index.get(sid)
+            if draft.replaces:
+                held_sid = next((s for s in draft.replaces if s != sid and s in index), None)
+                if held_sid is not None:
+                    entry = index.pop(held_sid)
+                    if held_sid in deleted:
+                        deleted.remove(held_sid)   # the episode it was about to tombstone is the one this draft takes
+                    same_body = entry.fm.get("content_hash") in (digest, legacy)
+                    if write:
+                        if same_body:
+                            _repoint(entry.path, draft, held_sid)
+                        else:
+                            update_in_place(entry.path, draft, body, digest, stamps, previous_sid=held_sid)
+                    known_hashes.add(digest)
+                    entry.fm.update(source_id=sid, source_updated_at=draft.source_updated_at,
+                                    evidence_kind=draft.extra.get("evidence_kind"))
+                    if not same_body:
+                        entry.fm["content_hash"] = digest
+                    if draft.content_sha:
+                        entry.fm["content_sha"] = draft.content_sha
+                    entry.fm.pop("source_deleted_at", None)
+                    entry.fm.pop(HELD_GONE_KEY, None)
+                    if draft.redate and _moved(entry.fm.get("timestamp"), draft.timestamp):
+                        if write:
+                            _redate(entry.path, draft, stamps)
+                        entry.fm["timestamp"] = draft.timestamp
+                    index[sid] = entry
+                    result.replaced_sources.append((held_sid, sid))
+                    _mark(result, "updated", sid, entry, episodes_dir)
+                    _report(progress, "updated")
+                    continue
             if entry is None and draft.content_sha:
                 old = renames.pop((draft.content_sha, _fragment(sid)), None)
                 if old is not None and old in index:
@@ -1064,6 +1505,21 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
                     _mark(result, "updated", sid, entry, episodes_dir)
                     _report(progress, "updated")
                     continue
+            if entry is None and draft.source in WINDOW_UPGRADES:
+                if windows is None:
+                    windows = window_candidates(episodes_dir)
+                read = window_for(draft, windows)
+                if read is not None:
+                    merged = upgrade_window(read.path, draft, body, digest, stamps, now) if write else digest
+                    for bucket in windows.values():
+                        if read in bucket:
+                            bucket.remove(read)
+                    known_hashes.add(merged)
+                    entry = IndexEntry(path=read.path, id=read.id, fm={"content_hash": merged})
+                    index[sid] = entry
+                    _mark(result, "updated", sid, entry, episodes_dir)
+                    _report(progress, "updated")
+                    continue
             if entry is None:
                 path = (write_new(draft, episodes_dir, body, digest, stamps, date_counts) if write
                         else _planned_path(episodes_dir, draft, date_counts))
@@ -1076,9 +1532,9 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
                 _report(progress, "created")
                 continue
             # Ruling 58: what an export is compared with is what an export wrote, never the later turns after it.
-            tail = has_relayed_tail(entry.fm)
+            tail = tail_key(entry.fm)
             same_body = entry.fm.get("content_hash") in (digest, legacy) or (
-                tail and entry.fm["relay"]["imported_hash"] in (digest, legacy))
+                tail is not None and entry.fm[tail]["imported_hash"] in (digest, legacy))
             same_meta = (entry.fm.get("evidence_kind") == draft.extra.get("evidence_kind")
                          and not entry.fm.get("source_deleted_at"))
             redated = draft.redate and _moved(entry.fm.get("timestamp"), draft.timestamp)
@@ -1108,6 +1564,14 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
                     if write:
                         _set_meta(entry.path, {PROVIDER_PROJECT_KEY: grouping})
                     entry.fm[PROVIDER_PROJECT_KEY] = grouping
+                    if (rel := _rel(entry.path, episodes_dir)) not in result.paths:
+                        result.paths.append(rel)
+                filing = stored_meta({k: draft.extra[k] for k in FILING_KEYS if draft.extra.get(k)})
+                if filing := {k: v for k, v in filing.items() if entry.fm.get(k) != v}:
+                    # G245: the source's filing (a Notion page's parents or database) arrived or moved and no word did.
+                    if write:
+                        _set_meta(entry.path, filing)
+                    entry.fm.update(filing)
                     if (rel := _rel(entry.path, episodes_dir)) not in result.paths:
                         result.paths.append(rel)
                 extras = render_extras(draft, raw=not tail and entry.fm.get("content_hash") != digest)
@@ -1163,6 +1627,7 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
         if write:
             _tombstone(entry.path, now)
         entry.fm["source_deleted_at"] = now
+        _settle_deleted_unread(entry.fm)
         result.tombstoned += 1
         result.tombstoned_sources[sid] = entry.id
         result.paths.append(_rel(entry.path, episodes_dir))

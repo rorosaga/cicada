@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// Projects v2 (TODO ruling 45) — the words for the person's own list, the header, the "project knowledge"
 /// panel and Add an influence. DR-59: sentence case, plain verbs, no "!"; provider-neutral (a provider is named only
@@ -39,11 +40,12 @@ extension Copy {
         static let editNameHelp = "Rename (Return to save, Esc to cancel)"
         static let editDescriptionHelp = "Edit the description (⌘Return to save, Esc to cancel)"
         static let addDescription = "Add a description"
-        static func startedLine(_ via: String?, day: String?) -> String {
+        /// `by` is the agent that started it, when the record sends it (ruling 106: by name, else "An unknown agent").
+        static func startedLine(_ via: String?, day: String?, by: String? = nil) -> String {
             let how: String
             switch via {
             case "app", "cli": how = "You started this project"
-            case "agent": how = "An agent started this on your ask"
+            case "agent": how = "\(AgentName.cap(AgentName.name(harness: by))) started this on your ask"
             case "accepted": how = "You added this project"
             case "folder": how = "You named this folder as a project"
             case "import": how = "You made this project in Claude"
@@ -53,7 +55,7 @@ extension Copy {
             return Self.day(day).map { "\(how) · \($0)" } ?? how
         }
         static func editedBy(_ by: String, day: String?) -> String {
-            let who = by == "user" ? "you" : "\(OriginIconography.label(for: by)) on your ask"
+            let who = by == "user" ? "you" : "\(AgentName.name(harness: by)) on your ask"
             return "Description last edited by \(who)" + (Self.day(day).map { " · \($0)" } ?? "")
         }
 
@@ -65,7 +67,7 @@ extension Copy {
         static func conversations(_ n: Int) -> String { "Conversations · \(UsageFormat.count(n))" }
         static let noConversations = "No conversation is tied to this project yet."
         static let notAboutThis = "Not about this project"
-        static let tieHelp = "Cicada ties a conversation by its repository, your own words naming the project, what Sleep wrote about it, or your choice — never by a name that happens to come up."
+        static let tieHelp = "Cicada ties a conversation by its repository, your own words naming the project, what Sleep wrote about it, or your choice, never by a name that happens to come up."
         static func whyLine(_ counts: [String: Int]) -> String {
             let order: [(String, String)] = [("named", "you named it in"), ("repo", "in its repository"),
                                              ("claims", "Sleep tied"), ("added", "added by hand"),
@@ -94,7 +96,7 @@ extension Copy {
             switch by {
             case "user": who = "added by you"
             case "sleep": who = "from Sleep"
-            default: who = "\(OriginIconography.label(for: by)) wrote"
+            default: who = "\(AgentName.cap(AgentName.name(harness: by))) wrote"
             }
             return who + (Self.day(day).map { " · \($0)" } ?? "")
         }

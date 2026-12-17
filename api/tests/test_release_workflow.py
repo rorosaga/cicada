@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from api.tests import _stubs
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE = ROOT / "scripts" / "release"
@@ -181,6 +182,7 @@ def repo(tmp_path):
         subprocess.run(["git", *args], cwd=work, check=True, env=env)
 
     def run(*args, **extra):
+        _stubs.posix_tooling()
         return subprocess.run([str(work / "scripts" / "release" / "release.sh"), *args], cwd=work,
                               env={**env, **extra}, capture_output=True, text=True)
 
@@ -295,6 +297,7 @@ def test_the_pr_check_head_branch_rule_runs_as_written(tmp_path):
     wf, _ = _workflow("release-check.yml")
     step = next(s for s in wf["jobs"]["release-pr"]["steps"] if s.get("name") == "The head branch is dev")
     def run(head, repo):
+        _stubs.posix_tooling()
         env = {**os.environ, "HEAD_REF": head, "HEAD_REPO": repo, "GITHUB_REPOSITORY": "owner-example/cicada"}
         return subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True)
     assert run("dev", "owner-example/cicada").returncode == 0

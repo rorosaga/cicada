@@ -38,6 +38,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.routers.capture import refuse_capture_into_demo
+from api.services import private_store
 from api.services import apple_books, book_covers, book_jobs, books, episode_staging, folder_source, goodreads_export
 from api.services import choice_covers, goodreads_waiting, idempotency, logo_service, sync_state, telemetry
 from api.services import google_books_key, media_preview, write_admission
@@ -76,7 +77,7 @@ async def capture_isbn(req: IsbnCaptureRequest, request: Request, settings: Sett
     async def work():
         draft = books.scan_draft(isbn, req.status, who=who, ident=ident, now=now)
         result = await asyncio.to_thread(
-            lambda: episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name))
+            lambda: episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name))
         # Like a note, the scan's episode is not committed here: the apply that makes its page commits it with the page.
         book_jobs.schedule(memory_path, author="user", trigger="capture/isbn")
         status = "created" if result.created else ("updated" if result.updated else "unchanged")
@@ -276,7 +277,7 @@ async def not_this_book(entity_id: str, settings: Settings = Depends(get_setting
         return out
 
     out = await write_admission.run_admitted(
-        memory_path, body, refuse=lambda: SleepWriting("Sleep is updating your memory — try again in a moment."))
+        memory_path, body, refuse=lambda: SleepWriting("Sleep is updating your memory. Try again in a moment."))
     if not out["undone"]:
         raise HTTPException(404, "no title match on this page")
     return {"undone": True}
@@ -297,7 +298,7 @@ async def undo_book_status(entity_id: str, req: BookStatusUndo, settings: Settin
         return out
 
     out = await write_admission.run_admitted(
-        memory_path, body, refuse=lambda: SleepWriting("Sleep is updating your memory — try again in a moment."))
+        memory_path, body, refuse=lambda: SleepWriting("Sleep is updating your memory. Try again in a moment."))
     if out.get("action") != "retracted":
         raise HTTPException(404, "no such status on this page")
     telemetry.record(telemetry.UsageEvent(

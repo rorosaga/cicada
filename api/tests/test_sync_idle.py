@@ -115,13 +115,13 @@ def test_an_external_in_place_edit_is_seen_on_the_next_tick_without_file_events(
 def test_the_debt_scan_runs_off_the_event_loop_thread(tmp_path, monkeypatch):
     bank = _bank(tmp_path)
     seen: list[int] = []
-    real = bank_index.files
+    real = bank_index._files   # under both `files` and `shared_files` (the debt's walk reads the latter)
 
     def recording(memory_path, subdir):
         seen.append(threading.get_ident())
         return real(memory_path, subdir)
 
-    monkeypatch.setattr(bank_index, "files", recording)
+    monkeypatch.setattr(bank_index, "_files", recording)
 
     async def go():
         loop_thread = threading.get_ident()

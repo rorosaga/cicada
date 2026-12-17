@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Issue #7 — the app lists a location page's folder; the backend only names the path.
 final class LocationListerTests: XCTestCase {

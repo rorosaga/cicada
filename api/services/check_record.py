@@ -18,10 +18,11 @@ word: the label everywhere is "as <harness> read it". Everything is scrubbed (R-
 """
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime
 from pathlib import Path
 
+from api.services import private_store
+from api.services import agent_name
 from api.services import bank_index, episode_ids, episode_scrub, markdown_parser, reading_hosts
 
 SOURCE = "source-check"
@@ -76,16 +77,18 @@ def record(
     summary = (summary or f"Looked at {host} for this question.")[:MAX_SUMMARY_CHARS].rstrip()
     value, n2 = episode_scrub.scrub(_one_line(proposed_value)[:MAX_VALUE_CHARS])
     episode_scrub.record("mcp", n1 + n2, bank=memory_path.name)
-    label = checker if checker and checker != "agent" else "an agent"
+    label = agent_name.name(checker)
     quote_lines = [f"> {q}" for q in quotes]
     head = f"{MARKER} [{host}]: as {label} read it"
     body = "\n".join([f"assistant: {summary}", *(["", head, *quote_lines] if quote_lines else [])])
-    content_hash = hashlib.sha256(f"{item_id}\x00{ref}\x00{outcome}\x00{body}".encode("utf-8")).hexdigest()[:12]
+    from api.services import episode_staging
+
+    content_hash = episode_staging.content_hash(f"{item_id}\x00{ref}\x00{outcome}\x00{body}")
     episode_id = next((f.stem for f in bank_index.files(memory_path, "episodes")
                        if f.frontmatter.get("content_hash") == content_hash and f.frontmatter.get("source") == SOURCE),
                       None)
     if episode_id is None:
-        episodes_dir = memory_path / "episodes"
+        episodes_dir = private_store.folder(memory_path)
         episodes_dir.mkdir(parents=True, exist_ok=True)
         episode_id = episode_ids.next_episode_id(episodes_dir, datetime.now().strftime("%Y-%m-%d"))
         frontmatter = {
@@ -123,7 +126,7 @@ def record(
         row["via"] = via_clean
     item_rel = f"inbox/{item_id}.md"
     append_check(memory_path / item_rel, row)
-    return {"episode_id": episode_id, "paths": [f"episodes/{episode_id}.md", item_rel]}
+    return {"episode_id": episode_id, "paths": [private_store.rel(episode_id), item_rel]}
 
 
 def append_check(path: Path, row: dict) -> None:

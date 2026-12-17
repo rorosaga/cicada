@@ -85,7 +85,7 @@ def _list(names: list[str]) -> str:
 
 #: The wording's shape on the wire. It rides the inbox ETag (`routers/inbox.py`): a release that words the same stored
 #: question differently must make every client take one fresh 200, not keep the old words on a 304.
-SHAPE = "question-words-1"
+SHAPE = "question-words-2"
 
 _SYNTHETIC = ("neither", "both")
 #: A bookkeeping lead the contradiction check's prompt once put in an option's description ("Existing description,
@@ -306,7 +306,7 @@ _NOUNS = {"person": "person", "company": "company", "project": "project", "tool"
 def spoken(fm: dict, today: str, *, page_fm: dict | None = None, other_fm: dict | None = None,
            owner_id: str | None = None, group: list[str] | None = None, same: dict[str, str] | None = None,
            titled: list[dict] | None = None, claims=None, page_name=None, owner_name: str | None = None,
-           untimed=frozenset()) -> Spoken:
+           untimed=frozenset(), where: str | None = None) -> Spoken:
     """The human question and its reason for one item. ``fm`` is the item as the readers serve it (decay and
     follow-up already synthesised); ``page_fm`` its page's frontmatter, ``other_fm`` a duplicate pair's other page;
     ``group`` the names when several duplicate questions are one person (:mod:`inbox_catchup`).
@@ -318,7 +318,9 @@ def spoken(fm: dict, today: str, *, page_fm: dict | None = None, other_fm: dict 
 
     A conflict is spoken from its options as :func:`present_options` serves them (``claims``: the page's claims;
     ``page_name``: an id → its page's name, or None; ``untimed``: the episodes that say nothing about when), so no
-    caller can reach a raw date. ``owner_name`` is the owner page's own name, for a stored question that names them."""
+    caller can reach a raw date. ``owner_name`` is the owner page's own name, for a stored question that names them.
+    ``where``: the conversation the question came from, said in a few words (its title, clipped), read from the record
+    by the caller — a name asked about with no hint of where it came up is not a question a person would ask (ruling 83)."""
     kind = str(fm.get("kind") or "")
     entity_id = str(fm.get("entity_id") or "")
     own = bool(owner_id) and entity_id == owner_id
@@ -327,6 +329,8 @@ def spoken(fm: dict, today: str, *, page_fm: dict | None = None, other_fm: dict 
     if group and len(group) >= 2:
         return _group(group, page_type)
     if kind == "merge_suggestion":
+        if str(fm.get("detected") or "") == "same_name_doubt":
+            return _same_name_doubt(fm, name, other_fm, same or {})
         if (said := _same_name(fm, today, name, other_fm, same or {}, titled or [])) is not None:
             return said
         return _pair(fm, today, name, page_fm, other_fm)
@@ -343,7 +347,11 @@ def spoken(fm: dict, today: str, *, page_fm: dict | None = None, other_fm: dict 
     if kind == "page_edit":
         return _page_edit(fm, name)
     if kind == "clarification":
-        return _clarification(fm, today, name, page_type)
+        return _clarification(fm, today, name, page_type, where)
+    if kind == "divergence":
+        return _divergence(fm, name)
+    if kind == "normalization":
+        return _normalization(fm, name)
     if kind == "followup":
         dated = str(fm.get("predicate") or "") in ("milestone", "due")
         return Spoken(_ask(str(fm.get("question") or fm.get("title") or f"How did {name} go?")),
@@ -351,6 +359,29 @@ def spoken(fm: dict, today: str, *, page_fm: dict | None = None, other_fm: dict 
                       else "It has gone quiet, and I'd rather ask than let it fade.")
     return Spoken(_ask(str(fm.get("question") or fm.get("title") or f"Anything to add about {name}?")),
                   "It is still open in your inbox.")
+
+
+def _same_name_doubt(fm: dict, name: str, other_fm: dict | None, same: dict[str, str]) -> Spoken:
+    """Two people who share a first name, held apart because the record cannot tell whether they are one (2026-11-23,
+    `same_name_tend`): each said by what it is known for, never by an id."""
+    target = str(fm.get("merge_target_hint") or "")
+    known = fm.get("known_for") if isinstance(fm.get("known_for"), dict) else {}
+    mine, theirs = same.get(str(fm.get("entity_id") or "")), same.get(target)
+    said_mine, said_theirs = _clip(str(known.get(fm.get("entity_id")) or "")), _clip(str(known.get(target) or ""))
+    if mine and theirs and mine != theirs:
+        question = _ask(f"Are {name} ({_clip(mine, MAX_LABEL)}) and {name} ({_clip(theirs, MAX_LABEL)}) the same person")
+    else:
+        question = _ask(f"Are the two {name} you have mentioned the same person")
+    said = [f"{text.rstrip('. ')}." for text in (said_mine, said_theirs) if text]
+    link = fm.get("link") if isinstance(fm.get("link"), list) and len(fm.get("link")) == 2 else None
+    if link and all(str(x).strip() for x in link):
+        # The read found one fact on both sides: said, never acted on (ruling 74 joins on evidence code can count).
+        tail = (f"Both seem to be said of one person: “{_clip(str(link[0]), 120)}” and “{_clip(str(link[1]), 120)}”. "
+                "I only join people on your word.")
+    else:
+        tail = "I read everything I have on both and it does not say; I only join people on your word."
+    reason = (" ".join(said) + " " if said else "") + tail
+    return Spoken(question, reason)
 
 
 def _group(names: list[str], page_type: str) -> Spoken:
@@ -400,6 +431,13 @@ def _pair(fm: dict, today: str, name: str, page_fm: dict | None, other_fm: dict 
                       f"{other} is in your chats; {said} came up elsewhere. A shared first name is not enough, so "
                       "I only join them on your word.")
     question = _ask(f"Are {name} and {other} the same {noun}")
+    if noun != "person" and (held := _listed_alias(page_fm, other_fm, name, other)) is not None:
+        # One page already lists the other's name as another name: said as a proposal the person takes with one tap,
+        # never as a question that reads as already answered. Nothing joins until they answer (ruling 74 stands).
+        holder, alias = held
+        return Spoken(_ask(f"Join {name} and {other} as one {noun}"),
+                      f"{holder} already goes by “{alias}”, so they look like one {noun}. "
+                      "Say yes to join them; nothing is joined until you do.")
     mine, theirs = _only_a_relation(page_fm), _only_a_relation(other_fm)
     if noun == "person" and bool(mine) != bool(theirs):
         # One side is a person known only by what they are to the owner: ask that in plain words (owner 2026-11-06,
@@ -415,6 +453,16 @@ def _pair(fm: dict, today: str, name: str, page_fm: dict | None, other_fm: dict 
         reason = (f"{_opening(name)} came up {when}, and it may be {other}; I'd rather ask than join them by mistake."
                   if when else "I'd rather ask than join them by mistake.")
     return Spoken(question, reason)
+
+
+def _listed_alias(page_fm: dict | None, other_fm: dict | None, name: str, other: str) -> tuple[str, str] | None:
+    """``(the page that lists it, the name it lists)`` when one of two pages already lists the other's name among its
+    aliases (compared as the same words, case and spacing aside), else None."""
+    for holder_fm, holder, who in ((page_fm, name, other), (other_fm, other, name)):
+        listed = (holder_fm or {}).get("aliases")
+        if isinstance(listed, list) and _fold(who) in {_fold(a) for a in listed if isinstance(a, str)}:
+            return holder, who
+    return None
 
 
 def _fold(text) -> str:
@@ -440,10 +488,10 @@ def _thing(name: str, page: dict) -> str:
     return f"the {name} saved from {word}" if _is_site(word) else f"the {name} {word}"
 
 
-def _which(page: dict) -> str:
-    """One page among several with a name, said by what it is: "the IDE", "the one saved from example.com"."""
-    word = _clip(_thing_word(page), MAX_LABEL)
-    return f"the one saved from {word}" if _is_site(word) else f"the {word}"
+def thing_phrase(name: str, qualifier: str) -> str:
+    """"the <name> IDE" / "the <name> saved from example.com": a page said by its name and what tells it from the others."""
+    word = _clip(qualifier, MAX_LABEL)
+    return f"the {name} saved from {word}" if _is_site(word) else f"the {name} {word}"
 
 
 def _same_name(fm: dict, today: str, name: str, other_fm: dict | None, same: dict[str, str],
@@ -455,15 +503,24 @@ def _same_name(fm: dict, today: str, name: str, other_fm: dict | None, same: dic
     `same_name_pick` serves). One page: "Is this the <name-a> IDE?", its options that page or "another one"."""
     target = str(fm.get("merge_target_hint") or "")
     pages = list(titled)
-    if len(pages) >= 2 and all(_fold(p.get("name")) == _fold(name) for p in pages):
-        things = [_which(p) for p in pages]
-        question = _ask(f"Which {name} is this: {', '.join(things[:-1])} or {things[-1]}")
-        if len(question) >= MAX_QUESTION:
-            question = _ask(f"Which {name} is this")
+    if len(pages) >= 2:
+        # Ruling 83 (owner 2026-11-25): a mention that could be several pages is ONE question, said as a person would ask
+        # it — "Were you talking about your brother or <Full Name>?" — about what was said, in its conversation; the pages
+        # are the answers, whatever they are called (a title they share, a nickname, a short name inside two full names).
+        from api.services import which_one
+
+        options = [{"key": f"page:{p.get('id')}", "label": label, "page_name": str(p.get("name") or ""),
+                    "qualifier": p.get("qualifier")}
+                   for p, label in zip(pages, which_one.labels(
+                       [{"id": p.get("id"), "name": p.get("name"), "type": p.get("type"), "roles": p.get("roles"),
+                         "qualifier": p.get("qualifier")} for p in pages]))]
+        question = which_one.ask(name, options)
         when = _ago(fm.get("source_episode_timestamp") or fm.get("created_date"), today)
-        said = f"{_opening(name)} came up {when}" if when else f"{_opening(name)} came up"
-        reason = (f"{said}, and {len(pages)} things are called {name}; if it's another one, say so and I'll keep it "
-                  "as its own.")
+        said = f"“{_clip(name, 32)}” came up {when}" if when else f"“{_clip(name, 32)}” came up"
+        who = "people" if all(str(p.get("type") or "") == "person" for p in pages) else "things"
+        other = "someone else" if who == "people" else "another one"
+        reason = (f"{said}, and {len(pages)} {who} could be it; nothing in the conversation says which. If it's {other}, "
+                  "say so and I'll keep it apart.")
         return Spoken(question, reason)
     if not pages and other_fm and _fold(speakable(other_fm.get("name"), other_fm)) == _fold(name):
         pages = [{"id": target, "name": str(other_fm.get("name") or name), "type": str(other_fm.get("type") or ""),
@@ -520,6 +577,11 @@ def _still(fm: dict, today: str, name: str, page_fm: dict | None, *, own: bool) 
     question = _ask(template.format(obj=obj, name=name)) if template else _ask(str(fm.get("question") or ""))
     said = fm.get("last_said")
     n = int(fm.get("said_in") or 0)
+    if str(fm.get("still") or "") == "long_term":
+        # ROR-129: a fact judged long-term, unsaid for a year; asked about itself, not its page.
+        quiet = _for(said, today)
+        return Spoken(question, f"It's a long-term fact and nothing has said it again {quiet}, so I'd rather ask than let it fade."
+                      if quiet else "It's a long-term fact and has gone quiet, so I'd rather ask than let it fade.")
     if predicate in INTEREST_PREDICATES:
         when = _ago(said, today)
         if n <= 1 and when:
@@ -641,6 +703,25 @@ _THIRD = {"do": "does", "are": "is"}
 _GENERIC = re.compile(r"^Which is true about .+ \([\w-]+\)\?$")
 
 
+#: A stored conflict body names the predicate the same way: "Conflicting beliefs about <name> (value-of-<noun>): …".
+_SLUG_IN_PROSE = re.compile(r"about (?P<name>[^\n]+?) \(value-of-(?P<slug>[\w-]+)\)")
+
+
+def without_slug(text, question: str | None = None) -> str:
+    """A stored conflict's words with no predicate slug in them. The app says a conflict through :func:`spoken`; the
+    MCP, CLI and agent-API readers use this, so every door says it the same way. A stored generic question becomes
+    ``question`` (the spoken one) when given; a slug inside prose becomes the noun it names ("about <name>'s team
+    size")."""
+    text = str(text or "")
+    if "value-of-" not in text:
+        return text
+    if question and _GENERIC.match(text.strip()):
+        return question
+    return _SLUG_IN_PROSE.sub(
+        lambda m: f"about {_possessive(m.group('name'))} {m.group('slug').replace('-', ' ').replace('_', ' ').strip()}",
+        text)
+
+
 def _slug_noun(predicate: str) -> str:
     """``value-of-team-size`` → "team size": the noun a bare-value question is about."""
     return predicate[len("value-of-"):].replace("-", " ").replace("_", " ").strip()
@@ -735,7 +816,34 @@ def _page_edit(fm: dict, name: str) -> Spoken:
     return Spoken(_ask(f"Should “{_clip(alias, 32)}” stop being another name for {name}"), f"I think so because: {why}")
 
 
-def _clarification(fm: dict, today: str, name: str, page_type: str) -> Spoken:
+_BOTH = re.compile(r"^(?:both|neither|all of these)\b", re.IGNORECASE)
+
+
+def _divergence(fm: dict, name: str) -> Spoken:
+    """"I'm reading something different about X" is a title, not a question: asked as the question it is, the two sides
+    being the answers. Fewer than two sides keep the stored words (an empty :class:`Spoken`)."""
+    sides = [o for o in inbox_questions.normalize_options(fm.get("options")) if not _BOTH.match(str(o.get("label") or ""))]
+    if len(sides) < 2:
+        return Spoken("", "")
+    return Spoken(_ask(str(fm.get("question") or "") or f"Which is right about {name}"),
+                  "What you told me and what I have just read about it differ, and I can't tell which is current.")
+
+
+def _normalization(fm: dict, name: str) -> Spoken:
+    """"Confirm a predicate fold for X": the fold said as the question it is. Anything else keeps its stored words."""
+    raw, canonical = str(fm.get("raw_predicate") or "").strip(), str(fm.get("canonical_predicate") or "").strip()
+    if not raw or not canonical:
+        return Spoken("", "")
+    return Spoken(_ask(f"When I read “{_clip(raw, 40)}” about {name}, did I rightly take it as “{_clip(canonical.replace('-', ' '), 40)}”"),
+                  "I folded the first into the second on my own; say no and I'll keep them apart.")
+
+
+def _where(where: str | None) -> str:
+    text = " ".join(str(where or "").split())
+    return f", from “{_clip(text, 44)}”" if text else ""
+
+
+def _clarification(fm: dict, today: str, name: str, page_type: str, where: str | None = None) -> Spoken:
     asks = str(fm.get("asks") or "")
     when = _ago(fm.get("source_episode_timestamp") or fm.get("created_date"), today)
     if asks == "name":
@@ -749,6 +857,7 @@ def _clarification(fm: dict, today: str, name: str, page_type: str) -> Spoken:
         return Spoken(_ask(f"Who is {name} to you"),
                       why_asked or (f"{_opening(name)} came up {when}, but not how you know them." if when
                                     else f"{_opening(name)} came up, but not how you know them."))
-    return Spoken(_ask(str(fm.get("question") or f"Who or what is {name}")),
+    stored = str(fm.get("question") or "")
+    return Spoken(_ask(stored or f"Who or what is {name}{_where(where)}"),
                   why_asked or (f"{_opening(name)} came up {when}, and I couldn't tell who or what it is." if when
                                 else f"{_opening(name)} came up, and I couldn't tell who or what it is."))

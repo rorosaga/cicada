@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// ROR-15: an Apple Note as Notes draws it. Every body here is invented; the shapes are what Notes' `body` writes.
 final class NoteDocumentTests: XCTestCase {

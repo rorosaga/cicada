@@ -180,7 +180,9 @@ def test_a_reopened_place_stays_current_through_the_next_sleep(bank, tmp_path):
 
 def test_cli_dry_run_prints_counts_only(bank, capsys):
     _flip_flop(bank)
-    assert coexist_reopen.main(["--bank", str(bank)]) == 0
+    # --all: the fixture's days are fixed (June 2026) and the default window counts 180 days back from today, so without it
+    # this test began to fail on 2026-11-30, the day its newest claim left the window. The window has its own test below.
+    assert coexist_reopen.main(["--bank", str(bank), "--all"]) == 0
     out = capsys.readouterr().out
     assert "would reopen: 2 on 1 pages" in out and "kept closed (older_copy): 1" in out
     assert "acme" not in out and "Bob" not in out, "counts only, never claim text or names"

@@ -1,5 +1,6 @@
-import XCTest
 @testable import CicadaApp
+import XCTest
+@testable import CicadaUI
 
 /// Live check 2026-09-23 (Z-B4) — the Sleep page's title was still SF 20
 /// semibold after G137 R-M16 moved every page title to the display face,
@@ -23,7 +24,7 @@ final class PageTitleTests: XCTestCase {
     }
 
     func test_pageHeaderDrawsItsTitleThroughTheSameView() throws {
-        let text = try source("Views/Common/PageHeader.swift")
+        let text = try source("CicadaUI/Common/PageHeader.swift")
         XCTAssertTrue(text.contains("PageTitle(title)"))
         XCTAssertEqual(text.components(separatedBy: "displayFont(").count - 1, 1,
                        "the title face is spelled once, inside PageTitle")

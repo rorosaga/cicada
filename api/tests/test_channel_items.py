@@ -143,8 +143,10 @@ def test_notes_lists_the_latest_episode_per_note(bank):
     page = channel_items.items(bank, "notes")
     assert page["total"] == 2
     assert _ids(page) == ["ep_2026-09-03_001", "ep_2026-09-01_001"]
+    # A.4: a note row also carries the instant it was modified and its one-line preview (nothing else of its body).
     assert page["items"][0] == {"kind": "episode", "id": "ep_2026-09-03_001", "title": "Reading list",
-                                "day": "2026-09-03"}
+                                "day": "2026-09-03", "modifiedAt": "2026-09-03T08:00:00Z",
+                                "snippet": "BODY TEXT THAT MUST NEVER TRAVEL"}
 
 
 def test_calendar_is_newest_first_by_the_events_own_day_and_skips_tombstones(bank):
@@ -208,9 +210,12 @@ def test_a_folder_lists_its_own_episodes(bank):
 def test_titles_are_scrubbed_and_bodies_never_travel(bank):
     page = channel_items.items(bank, "wispr-flow")
     assert "sk-ant" not in page["items"][0]["title"]
-    for cid in ("notes", "calendar-local", "chrome-tab-groups", "wispr-flow", "chrome-bookmarks", "telegram"):
+    for cid in ("calendar-local", "chrome-tab-groups", "wispr-flow", "chrome-bookmarks", "telegram"):
         wire = json.dumps(channel_items.items(bank, cid))
         assert "MUST NEVER TRAVEL" not in wire
+    # A.4 (owner 2026-11-24): a note's row alone carries a preview — its first line, never the rest, in `snippet`.
+    notes = channel_items.items(bank, "notes")["items"]
+    assert [r["snippet"] for r in notes] == ["BODY TEXT THAT MUST NEVER TRAVEL"] * 2
 
 
 def test_a_long_title_is_cut_to_one_line(bank):
@@ -834,3 +839,16 @@ def test_a_feed_item_with_no_page_lists_by_its_episode_under_its_feed(feed_bank)
     assert got["items"][0]["kind"] == "episode" and got["items"][0]["title"] == "No page here"
     assert not list((feed_bank / "entities").glob("media-*.md"))
     assert channel_items.pageless_feed_episodes(feed_bank) == {"ep_2026-10-20_001": "rss"}
+
+
+def test_a_mail_row_drops_its_own_name_and_day_on_mails_page(bank):
+    """Polish 2026-12-01: on Mail's own page the row is the thread's subject, as Linear's and Notion's rows are theirs."""
+    _episode(bank, "ep_2026-11-20_001", title="Mail · Lab schedule · 2026-11-20", origin="apple-mail",
+             source="apple-mail", timestamp="2026-11-20T08:00:00+00:00")
+    bank_index.invalidate()
+    titles = [row["title"] for row in channel_items.items(bank, "apple-mail")["items"]]
+    assert titles == ["Lab schedule"]
+    # Only the exact opener goes, never the whole title, and never another source's.
+    assert channel_items._without_own_name("Mail · ", "apple-mail") == "Mail · "
+    assert channel_items._without_own_name("Mail · x", "claude-export") == "Mail · x"
+    assert channel_items._without_own_name("Mailing list", "apple-mail") == "Mailing list"

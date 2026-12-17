@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G139 / A3 — Engines owns engine choice; Sleep keeps when; Plans & keys
 /// keeps credentials (R-O8, R-O9, R-O10).
@@ -51,7 +52,7 @@ final class EnginesPageTests: XCTestCase {
     func testManualNeverClaimsARun() {
         XCTAssertEqual(SleepScheduleText.detail(mode: "manual", nextSleepAt: "2026-09-23T15:00:00Z",
                                                 now: now, calendar: utc, locale: en),
-                       "Only when you press Consolidate now.")
+                       "Only when you press Read now.")
     }
 
     func testNextRunNamesTodayTomorrowOrTheWeekday() {

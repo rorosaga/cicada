@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 // G162 — the watch run's brain, pure where it can be: which rows each picker tab shows, what is selected and asked for,
 // the size and the prompt, and how a hand-off's progress is laid out. `SleepView` owns one `VideoRunModel` (the Feed's, until it folded into Sleep); the views
@@ -305,7 +306,7 @@ enum VideoRunProgress {
     /// The second line of a flat row: what was asked for, or what came of it.
     static func line(_ member: VideoRunMember) -> String {
         switch member.status {
-        case .recorded: return VideoWords.stateTag(member.row.state.state) ?? Copy.Videos.recordedNoMethod
+        case .recorded: return VideoWords.stateTag(member.row.state.state, by: member.row.state.recordedBy) ?? Copy.Videos.recordedNoMethod
         case .failed:
             return Copy.Videos.couldntDoLine(want: member.want, reason: VideoWords.failedReason(member.row.state))
         case .pickedUp, .waiting:
@@ -317,7 +318,7 @@ enum VideoRunProgress {
     /// "Recorded, method not given", "Waiting"). A lapsed lease is back in the queue, so it reads Waiting.
     static func listWord(_ member: VideoRunMember) -> String {
         switch member.status {
-        case .recorded: return VideoWords.stateTag(member.row.state.state) ?? Copy.Videos.recordedNoMethod
+        case .recorded: return VideoWords.stateTag(member.row.state.state, by: member.row.state.recordedBy) ?? Copy.Videos.recordedNoMethod
         case .failed: return Copy.Videos.rowCouldntDo
         case .pickedUp: return Copy.Videos.rowPickedUp
         case .waiting: return Copy.Videos.rowWaiting

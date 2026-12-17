@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // G198 (owner ruling 2026-10-14) — who wrote each part of a page, when and why: `GET /entities/{id}/blame`, read from
 // git by the backend (`page_blame`) and never stored. Not a Store domain: fetched when "Where this comes from" shows,

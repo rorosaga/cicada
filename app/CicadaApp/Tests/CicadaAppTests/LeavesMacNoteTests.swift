@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// R-AG14 (decision 5) — the note exists only where reads leave the Mac, names where they go, and never
 /// mentions Ollama.

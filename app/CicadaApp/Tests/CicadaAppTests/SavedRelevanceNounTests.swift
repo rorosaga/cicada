@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-59 — no bare percentage. Sleep → Saved's rows printed "90%" with nothing after it (QA 2026-10-16).
 final class SavedRelevanceNounTests: XCTestCase {

@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// State art, never a loop: the Mac's civil time chooses whole-pixel hand angles.
 enum RoomClockReading {

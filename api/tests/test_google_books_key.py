@@ -6,11 +6,14 @@ import json
 import os
 
 import pytest
+
+from api.tests._modes import has_mode
 from fastapi.testclient import TestClient
 
 from api import config, main
 from api.services import book_lookup, google_books_key
 from api.services.connections import base as connections_base
+from api.services.connections import secrets as connection_secrets
 
 KEY = "AIzaFakeKeyNotReal00000000000000000000"
 
@@ -97,8 +100,8 @@ def test_connect_saves_only_a_key_google_accepts(home):
     assert out["connected"] is True and KEY not in json.dumps(out)
     assert calls == [f"{book_lookup.GOOGLE_BOOKS}?q=isbn:9780140328721&maxResults=1&fields=totalItems&key={KEY}"]
     assert google_books_key.key() == KEY
-    assert f"{google_books_key.SECRET_NAME}={KEY}" in (home / "secrets.env").read_text()
-    assert oct((home / "secrets.env").stat().st_mode & 0o777) == "0o600"
+    assert connection_secrets.stored()[google_books_key.SECRET_NAME] == KEY
+    assert has_mode(home / "secrets.env", 0o600)
 
 
 @pytest.mark.parametrize("status,kind", [(400, "bad_key"), (403, "not_enabled"), (429, "quota"), (0, "unreachable")])
@@ -109,7 +112,7 @@ def test_connect_refuses_with_the_fix_in_words_and_saves_nothing(home, status, k
     with pytest.raises(google_books_key.KeyRefused) as exc:
         _run(google_books_key.connect(KEY, fetch=fetch))
     assert str(exc.value) == google_books_key.PROBLEM_WORDS[kind]
-    assert google_books_key.key() is None and not (home / "secrets.env").exists()
+    assert google_books_key.key() is None and google_books_key.SECRET_NAME not in connection_secrets.stored()
 
 
 def test_a_key_of_the_wrong_shape_is_refused_before_any_request(home):
@@ -133,7 +136,7 @@ def test_routes_never_return_the_key_and_remove_forgets_it(home, monkeypatch):
     assert KEY not in c.get("/sources/google-books").text
     gone = c.delete("/sources/google-books")
     assert gone.json()["connected"] is False and google_books_key.key() is None
-    assert KEY not in (home / "secrets.env").read_text()
+    assert KEY not in connection_secrets.stored().values()
 
 
 def test_a_refused_key_is_a_422_with_the_words(home, monkeypatch):

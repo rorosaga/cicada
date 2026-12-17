@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G125 v3 Task 6 — "In the queue". The queue card stopped being a list with a
 /// button in its footer and became the page's *schedule* statement: what is

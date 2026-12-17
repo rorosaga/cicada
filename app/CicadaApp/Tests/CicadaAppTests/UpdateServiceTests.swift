@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// G182 phase 5 — the updater's state machine, every effect faked: inert outside a release, the automatic switch as
 /// the gate for anything the app starts on its own, a found update staged in the background, never installed while
@@ -76,14 +77,14 @@ final class UpdateServiceTests: XCTestCase {
     private var suites: [String] = []
 
     override func tearDown() {
-        for s in suites { UserDefaults.standard.removePersistentDomain(forName: s) }
+        for s in suites { UserDefaults.standard.removePersistentDomain(forName: TestDefaults.path(s)) }
         super.tearDown()
     }
 
     private func defaults(automatic: Bool? = nil, lastLaunched: String? = nil) -> UserDefaults {
         let name = "cicada.test.updates.\(UUID().uuidString)"
         suites.append(name)
-        let d = UserDefaults(suiteName: name)!
+        let d = TestDefaults.suite(name)!
         if let automatic { d.set(automatic, forKey: UpdateService.automaticKey) }
         if let lastLaunched { d.set(lastLaunched, forKey: UpdateService.lastLaunchedKey) }
         return d
@@ -435,9 +436,9 @@ final class UpdateServiceTests: XCTestCase {
         let en = Locale(identifier: "en_US")
         XCTAssertNil(Copy.Updates.statusLine(.idle, now: now))
         XCTAssertEqual(Copy.Updates.statusLine(.upToDate(checkedAt: now.addingTimeInterval(-7200)), now: now, locale: en),
-                       "Cicada is up to date — checked 2 hours ago.")
+                       "Cicada is up to date, checked 2 hours ago.")
         XCTAssertEqual(Copy.Updates.statusLine(.upToDate(checkedAt: now.addingTimeInterval(-5)), now: now, locale: en),
-                       "Cicada is up to date — checked now.")
+                       "Cicada is up to date, checked now.")
         XCTAssertEqual(Copy.Updates.statusLine(.ready(Self.manifest), now: now),
                        "Version 0.3.1 is ready. It installs when you quit Cicada.")
         XCTAssertEqual(Copy.Updates.statusLine(.downloading(Self.manifest, progress: 0.426), now: now),

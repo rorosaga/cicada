@@ -114,6 +114,11 @@ struct SleepPausedRun: Codable, Equatable {
     var engineKind: String?
     /// For an `offline` pause, why (2026-11-03): `asleep | no_network | connection`.
     var offlineCause: String? = nil
+    /// An offline pause (2026-11-30): whether the network is back now. `nil` from an older backend: then the page
+    /// keeps saying "once it's online".
+    var networkBack: Bool? = nil
+    /// A scheduled run that goes on by itself within minutes (Caffeinate on, on power).
+    var resumesByItself: Bool? = nil
     /// The pause's diagnosis: a plan's own sentence, or an engine interruption/fix.
     var sentence: String?
     /// The vendor's unix reset time — `nil` when none was given, never guessed.
@@ -155,6 +160,8 @@ struct SleepPausedRun: Codable, Equatable {
         reason = str(.reason) ?? "user"
         engineKind = str(.engineKind)
         offlineCause = str(.offlineCause)
+        networkBack = (try? c.decodeIfPresent(Bool.self, forKey: .networkBack)) ?? nil
+        resumesByItself = (try? c.decodeIfPresent(Bool.self, forKey: .resumesByItself)) ?? nil
         sentence = str(.sentence)
         resetsAt = (try? c.decodeIfPresent(Int.self, forKey: .resetsAt)) ?? nil
         limit = str(.limit)
@@ -167,7 +174,7 @@ struct SleepPausedRun: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case runId, startedBy, reason, engineKind, sentence, resetsAt, limit, filed, frozen, calls, committedBatches
-        case pausedAt, canContinue, engineLabel, autoContinue, offlineCause
+        case pausedAt, canContinue, engineLabel, autoContinue, offlineCause, networkBack, resumesByItself
     }
 }
 
@@ -253,6 +260,8 @@ enum SleepRunOptionsChange: Equatable {
     case spendLimitUsd(Double?)
     /// G243: keep the Mac awake while Sleep reads (on power).
     case keepAwake(Bool)
+    /// G243 (owner 2026-11-30): with the lid closed and an external display, let the display sleep while it holds.
+    case keepAwakeScreenOff(Bool)
 
     var body: [String: Any] {
         switch self {
@@ -262,6 +271,7 @@ enum SleepRunOptionsChange: Equatable {
         case .spendLimitUsd(let usd): ["spendLimitUsd": usd.map { $0 as Any } ?? NSNull()]
         case .scheduledUsePlan(let on): ["scheduledUsePlan": on]
         case .keepAwake(let on): ["keepAwake": on]
+        case .keepAwakeScreenOff(let on): ["keepAwakeScreenOff": on]
         }
     }
 }
@@ -304,11 +314,14 @@ struct SleepQueueResponse: Codable, Equatable {
     var total: Int
     var offset: Int
     var items: [SleepQueueItem]
-    /// Ruling 62 — saves kept for lookup: no model read them, and one is read when the person talks about it.
+    /// Ruling 80 — the older saves Sleep has not read yet (the field keeps its name): it reads `keptPerNight` of them a
+    /// night, newest first, and one first when the person talks about it. A save waiting for tonight is a row in `items`.
     var kept: Int
+    /// How many Sleep reads from those a night (the backend's one number); nil from an older backend.
+    var keptPerNight: Int?
 
-    init(total: Int = 0, offset: Int = 0, items: [SleepQueueItem] = [], kept: Int = 0) {
-        self.total = total; self.offset = offset; self.items = items; self.kept = kept
+    init(total: Int = 0, offset: Int = 0, items: [SleepQueueItem] = [], kept: Int = 0, keptPerNight: Int? = nil) {
+        self.total = total; self.offset = offset; self.items = items; self.kept = kept; self.keptPerNight = keptPerNight
     }
 
     init(from decoder: Decoder) throws {
@@ -317,8 +330,9 @@ struct SleepQueueResponse: Codable, Equatable {
         offset = ((try? c.decodeIfPresent(Int.self, forKey: .offset)) ?? nil) ?? 0
         items = ((try? c.decodeIfPresent([SleepQueueItem].self, forKey: .items)) ?? nil) ?? []
         kept = ((try? c.decodeIfPresent(Int.self, forKey: .kept)) ?? nil) ?? 0
+        keptPerNight = ((try? c.decodeIfPresent(Int.self, forKey: .keptPerNight)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
     }
-    enum CodingKeys: String, CodingKey { case total, offset, items, kept }
+    enum CodingKeys: String, CodingKey { case total, offset, items, kept, keptPerNight }
 }
 
 /// The owner page's beliefs, sampled at a run's start and after its first batch. `nil` on the wire
@@ -363,11 +377,26 @@ struct SleepRunRef: Codable, Equatable {
     /// tagged with it; `nil` when not recorded (telemetry off, an older backend), never zero.
     var created: Int?
     var updated: Int?
+    /// items-6 — the run's pages archived, removed, or only faded; `nil` from an older backend, never zero.
+    var archived: Int? = nil
+    var removed: Int? = nil
+    var faded: Int? = nil
     var questionsRaised: Int?
     var usageSummary: CycleUsageSummary?
     var models: [String] = []
     /// G235 — how many conversations this run read holding something likely sensitive, and which kinds; `nil`: none.
     var sensitive: Sensitive? = nil
+    /// G243 — how long the machine slept while this run read (0: it never did, or an older backend), and what
+    /// Caffeinate's hold did; `nil` when the switch was off.
+    var sleptMs: Int = 0
+    var awake: Awake? = nil
+
+    struct Awake: Codable, Equatable {
+        var held: Bool = false
+        /// Why it was last not held (`waits_power`, `cooling`), when it was not.
+        var blocked: String? = nil
+        var released: String? = nil
+    }
 
     struct Sensitive: Codable, Equatable {
         var conversations: Int
@@ -378,12 +407,15 @@ struct SleepRunRef: Codable, Equatable {
          readMs: Int = 0, pausedMs: Int = 0, startedAt: String? = nil, finishedAt: String? = nil,
          state: String? = nil, startedBy: String = "user", catchUpFor: String? = nil, created: Int? = nil,
          updated: Int? = nil, questionsRaised: Int? = nil, usageSummary: CycleUsageSummary? = nil,
-         models: [String] = []) {
+         models: [String] = [], archived: Int? = nil, removed: Int? = nil, faded: Int? = nil, sleptMs: Int = 0,
+         awake: Awake? = nil) {
+        self.sleptMs = sleptMs; self.awake = awake
         self.id = id; self.batches = batches; self.filed = filed; self.parked = parked; self.frozen = frozen
         self.pauses = pauses; self.readMs = readMs; self.pausedMs = pausedMs; self.startedAt = startedAt
         self.finishedAt = finishedAt; self.state = state; self.startedBy = startedBy; self.catchUpFor = catchUpFor
         self.created = created; self.updated = updated; self.questionsRaised = questionsRaised
         self.usageSummary = usageSummary; self.models = models
+        self.archived = archived; self.removed = removed; self.faded = faded
     }
 
     init(from decoder: Decoder) throws {
@@ -400,14 +432,19 @@ struct SleepRunRef: Codable, Equatable {
         created = (try? c.decodeIfPresent(Int.self, forKey: .created)) ?? nil
         updated = (try? c.decodeIfPresent(Int.self, forKey: .updated)) ?? nil
         questionsRaised = (try? c.decodeIfPresent(Int.self, forKey: .questionsRaised)) ?? nil
+        archived = (try? c.decodeIfPresent(Int.self, forKey: .archived)) ?? nil
+        removed = (try? c.decodeIfPresent(Int.self, forKey: .removed)) ?? nil
+        faded = (try? c.decodeIfPresent(Int.self, forKey: .faded)) ?? nil
         usageSummary = (try? c.decodeIfPresent(CycleUsageSummary.self, forKey: .usageSummary)) ?? nil
         models = ((try? c.decodeIfPresent([String].self, forKey: .models)) ?? nil) ?? []
         sensitive = (try? c.decodeIfPresent(Sensitive.self, forKey: .sensitive)) ?? nil
+        sleptMs = int(.sleptMs)
+        awake = (try? c.decodeIfPresent(Awake.self, forKey: .awake)) ?? nil
     }
     enum CodingKeys: String, CodingKey {
-        case sensitive
+        case sensitive, sleptMs, awake
         case id, batches, filed, parked, frozen, pauses, readMs, pausedMs, startedAt, finishedAt, state, startedBy
-        case catchUpFor, created, updated, questionsRaised, usageSummary, models
+        case catchUpFor, created, updated, archived, removed, faded, questionsRaised, usageSummary, models
     }
 }
 
@@ -485,6 +522,154 @@ struct SleepRunDetail: Codable, Equatable {
         enum CodingKeys: String, CodingKey { case created, ownerTouched, first }
     }
 
+    /// Ruling 85a — how the run's pages were written (`GET /sleep/runs/{id}`'s `writer`): `light` kept from the engine's
+    /// lighter model, `main` by the main model from the start, `redone` tried on the lighter model and written again by
+    /// the main one (`redoneWhy`: `invalid`, `check`, `error`). `nil` on a run that wrote no page with the tier on.
+    struct Writer: Codable, Equatable {
+        var light: Int
+        var main: Int
+        var redone: Int
+        var redoneWhy: [String: Int]
+
+        init(light: Int = 0, main: Int = 0, redone: Int = 0, redoneWhy: [String: Int] = [:]) {
+            self.light = light; self.main = main; self.redone = redone; self.redoneWhy = redoneWhy
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            func int(_ key: CodingKeys) -> Int { ((try? c.decodeIfPresent(Int.self, forKey: key)) ?? nil) ?? 0 }
+            light = int(.light); main = int(.main); redone = int(.redone)
+            redoneWhy = ((try? c.decodeIfPresent([String: Int].self, forKey: .redoneWhy)) ?? nil) ?? [:]
+        }
+        enum CodingKeys: String, CodingKey { case light, main, redone, redoneWhy }
+    }
+
+    /// G104 slice 3 (T4) — what the run's corrections reached (`GET /sleep/runs/{id}`'s `corrections`): ids, counts and
+    /// enums only. `nil` on a run that revised no conversation — never a record of zeros.
+    struct Corrections: Codable, Equatable {
+        struct ArchivedPage: Codable, Equatable, Identifiable {
+            var page: String
+            var episode: String
+            /// Still archived by a correction right now (the restore route applies); false once restored.
+            var restorable: Bool
+            var id: String { page }
+
+            init(page: String, episode: String = "", restorable: Bool = false) {
+                self.page = page; self.episode = episode; self.restorable = restorable
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                page = ((try? c.decodeIfPresent(String.self, forKey: .page)) ?? nil) ?? ""
+                episode = ((try? c.decodeIfPresent(String.self, forKey: .episode)) ?? nil) ?? ""
+                restorable = ((try? c.decodeIfPresent(Bool.self, forKey: .restorable)) ?? nil) ?? false
+            }
+            enum CodingKeys: String, CodingKey { case page, episode, restorable }
+        }
+
+        struct KeptPage: Codable, Equatable, Identifiable {
+            var page: String
+            var episode: String
+            /// Why it stayed: the server's `revision_cascade.SUPPORTS` enum.
+            var support: String
+            var id: String { "\(page)#\(episode)" }
+
+            init(page: String, episode: String = "", support: String = "") {
+                self.page = page; self.episode = episode; self.support = support
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                page = ((try? c.decodeIfPresent(String.self, forKey: .page)) ?? nil) ?? ""
+                episode = ((try? c.decodeIfPresent(String.self, forKey: .episode)) ?? nil) ?? ""
+                support = ((try? c.decodeIfPresent(String.self, forKey: .support)) ?? nil) ?? ""
+            }
+            enum CodingKeys: String, CodingKey { case page, episode, support }
+        }
+
+        /// One conversation the run revised. The server lists an id, or an id with `by` — the harness that edited the
+        /// source file directly (G244, ruling 76); either shape decodes, and `by` is `nil` when nobody is named.
+        struct Revised: Codable, Equatable, Identifiable {
+            var episode: String
+            var by: String?
+            var id: String { episode }
+
+            init(episode: String, by: String? = nil) { self.episode = episode; self.by = by }
+
+            init(from decoder: Decoder) throws {
+                if let single = try? decoder.singleValueContainer(), let id = try? single.decode(String.self) {
+                    episode = id
+                    by = nil
+                    return
+                }
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                let id = ((try? c.decodeIfPresent(String.self, forKey: .episode)) ?? nil)
+                    ?? ((try? c.decodeIfPresent(String.self, forKey: .id)) ?? nil) ?? ""
+                episode = id
+                let who = ((try? c.decodeIfPresent(String.self, forKey: .by)) ?? nil)?.trimmingCharacters(in: .whitespaces)
+                by = (who?.isEmpty == false) ? who : nil
+            }
+
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(episode, forKey: .episode)
+                try c.encodeIfPresent(by, forKey: .by)
+            }
+
+            enum CodingKeys: String, CodingKey { case episode, id, by }
+        }
+
+        var conversationsRevised: Int
+        /// The revised conversations, each with who edited its source when the server said (G244).
+        var revised: [Revised]
+        var claimsWithdrawn: Int
+        var claimsSuperseded: Int
+        var passagesRewritten: Int
+        var pagesArchived: [ArchivedPage]
+        var pagesKept: [KeptPage]
+        var aliasesDropped: Int
+        var heldDropped: Int
+        var questionsWithdrawn: Int
+
+        init(conversationsRevised: Int = 0, revised: [Revised] = [], claimsWithdrawn: Int = 0, claimsSuperseded: Int = 0,
+             passagesRewritten: Int = 0, pagesArchived: [ArchivedPage] = [], pagesKept: [KeptPage] = [],
+             aliasesDropped: Int = 0, heldDropped: Int = 0, questionsWithdrawn: Int = 0) {
+            self.conversationsRevised = conversationsRevised; self.revised = revised
+            self.claimsWithdrawn = claimsWithdrawn
+            self.claimsSuperseded = claimsSuperseded; self.passagesRewritten = passagesRewritten
+            self.pagesArchived = pagesArchived; self.pagesKept = pagesKept; self.aliasesDropped = aliasesDropped
+            self.heldDropped = heldDropped; self.questionsWithdrawn = questionsWithdrawn
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            func int(_ key: CodingKeys) -> Int { ((try? c.decodeIfPresent(Int.self, forKey: key)) ?? nil) ?? 0 }
+            conversationsRevised = int(.conversationsRevised)
+            revised = ((try? c.decodeIfPresent([Revised].self, forKey: .revised)) ?? nil) ?? []
+            // G244: the server names editors as `by: {episode id: harness}` beside the id list.
+            let named = try? decoder.container(keyedBy: EditorKeys.self)
+            let editors = ((try? named?.decodeIfPresent([String: String].self, forKey: .by)) ?? nil) ?? [:]
+            revised = revised.map { r in
+                guard r.by == nil, let who = editors[r.episode]?.trimmingCharacters(in: .whitespaces), !who.isEmpty else { return r }
+                return Revised(episode: r.episode, by: who)
+            }
+            claimsWithdrawn = int(.claimsWithdrawn); claimsSuperseded = int(.claimsSuperseded)
+            passagesRewritten = int(.passagesRewritten)
+            pagesArchived = ((try? c.decodeIfPresent([ArchivedPage].self, forKey: .pagesArchived)) ?? nil) ?? []
+            pagesKept = ((try? c.decodeIfPresent([KeptPage].self, forKey: .pagesKept)) ?? nil) ?? []
+            aliasesDropped = int(.aliasesDropped); heldDropped = int(.heldDropped)
+            questionsWithdrawn = int(.questionsWithdrawn)
+        }
+
+        /// Read only: `by` is folded into `revised` on decode, so encoding writes it there.
+        private enum EditorKeys: String, CodingKey { case by }
+
+        enum CodingKeys: String, CodingKey {
+            case conversationsRevised, revised, claimsWithdrawn, claimsSuperseded, passagesRewritten, pagesArchived, pagesKept
+            case aliasesDropped, heldDropped, questionsWithdrawn
+        }
+    }
+
     var id: String
     var startedBy: String
     var startedAt: String?
@@ -506,6 +691,8 @@ struct SleepRunDetail: Codable, Equatable {
     var models: [CycleUsageModel]
     var usage: CycleUsage?
     var pages: Pages?
+    var writer: Writer?
+    var corrections: Corrections?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -526,10 +713,12 @@ struct SleepRunDetail: Codable, Equatable {
         models = ((try? c.decodeIfPresent([CycleUsageModel].self, forKey: .models)) ?? nil) ?? []
         usage = (try? c.decodeIfPresent(CycleUsage.self, forKey: .usage)) ?? nil
         pages = (try? c.decodeIfPresent(Pages.self, forKey: .pages)) ?? nil
+        writer = (try? c.decodeIfPresent(Writer.self, forKey: .writer)) ?? nil
+        corrections = (try? c.decodeIfPresent(Corrections.self, forKey: .corrections)) ?? nil
     }
 
     enum CodingKeys: String, CodingKey {
         case id, startedBy, startedAt, finishedAt, state, filed, frozen, parked, skipped, calls, readMs, pausedMs
-        case pauses, questionsRaised, replaced, owner, batches, models, usage, pages
+        case pauses, questionsRaised, replaced, owner, batches, models, usage, pages, writer, corrections
     }
 }

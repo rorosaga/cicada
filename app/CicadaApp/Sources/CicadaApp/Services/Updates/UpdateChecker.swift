@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// What one check found (G182).
 enum UpdateCheckResult: Equatable, Sendable {

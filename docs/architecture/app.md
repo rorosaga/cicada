@@ -1,12 +1,23 @@
 # The companion app
 
 Moved word for word from `CLAUDE.md` on 2026-10-01, when that file passed Claude Code's size limit (it is loaded into every
-session). **`CLAUDE.md` keeps the rails and the map; this file keeps the detail.** A rail stated there binds here too. When
+session). **`rails.md` keeps the rails, `CLAUDE.md` the map; this file keeps the detail.** A rail stated there binds here too. When
 a change makes this file wrong, update it in the same PR (repository paths below are relative to the repository root).
 
 The user-facing management layer for inspecting and curating the graph — it makes the system
 observable rather than a black box. **The app is NOT the primary interaction surface** — that's the
 chat, via MCP.
+
+**The `CicadaUI` kit (5 Dec 2026, UI plan PR 4).** The design system is its own SwiftPM target, `app/CicadaApp/Sources/CicadaUI`
+(the way Rex ships `SuperUI` + `SuperDesignTokens`): `Theme/` (`CicadaTheme`, `CicadaMotion`, `CicadaTiming`, `SoftCard`,
+`LiquidGlass`, the themes, `Copy` and every `Copy+*` string that needs no app model), `Common/` (the views that need none either:
+buttons, tabs, fields, disclosure, tooltips, the video player shell) and `Vocabulary/` (six self-contained enums the tokens
+name: `EntityType`, `EntityStatus`, `InboxKind`, `HistoryChangeType`, `UsageFormat`, `WalkthroughVendor`). The app imports it
+(`import CicadaUI`); a file in the kit never names an app type. What the app uses is `public`, with explicit `public init`s.
+What still lives in the app: the views and `Copy+*` strings that use a model, the `APIClient` or `Store` (their `Copy` members are
+an `extension Copy` in `Sources/CicadaApp/Theme/`, same names, same call sites). Source-reading lints walk both trees
+(`SourceWalk` in the tests); a path in a lint is `CicadaUI/Theme/X.swift` or `CicadaUI/Common/X.swift`. Tests for kit-only types are
+in `Tests/CicadaUITests`. Moving a file in needs it to compile with no app type; split a `Copy` extension to move the part that can.
 
 **Stack:** native SwiftUI macOS app; FastAPI backend at `localhost:8000` spawned as a child process
 on launch (`Process()`) and terminated on quit; graph rendered with d3-force in a `WKWebView`.
@@ -14,23 +25,23 @@ SwiftUI→d3 via `evaluateJavaScript()`, d3→SwiftUI via `postMessage()`.
 
 **The app is one client of the backend's API (G180 parity, 2026-10-09).** Everything it shows or changes about a bank
 goes through a route; the `cicada` command's app commands are a second client of the same routes (`mcp.md`, "The
-app's commands"), and a browser front end would be a third. What the app still holds alone — the Mac readers that
+app's commands"), and the web UI (`/ui`, G187, `headless.md`: chat, search and pages in a browser, the Windows app's first slice) is a third. What the app still holds alone — the Mac readers that
 post bytes, per-viewer UserDefaults, and the Swift-only presentation logic listed in the G180 parity map — is the
 web door's remaining work; the entity card's bands are the first piece moved (`entity_bands`, `features.md`).
 
 **The connection model in the app (ruling 36 D6, G217, G212, G213, G50; 2026-10-22).** Three nouns: **Sources** feed
-Cicada (the Sources page), **Intelligence** consolidates it (Settings → Intelligence), **Agents** read and write it (the
+Cicada (the Sources page), **Intelligence** consolidates it (Settings → Sleep, since 2026-12-05), **Agents** read and write it (the
 Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
 
-- **Settings in six:** General · You · Intelligence · Sleep · Devices · Privacy & data (`SettingsSection`), one
+- **Settings in six (owner 2026-12-05, option A, amending ruling 36 D6):** General · You · Sleep · Devices · Privacy & data · Storage (`SettingsSection`; Intelligence folded into Sleep, its `cpu` row and the word gone, `retired["intelligence"]` → Sleep's *Reads with* row), one
   unlabelled sidebar group, no page subtitles, under 400 words (measured 295 on the demo bank with the inventory's AX
   counter, from ~2,030 across eleven sections). Every retired raw value has a home in `SettingsSection.retired` — a row on
-  a surviving page (`engines`/`plansAndKeys` → Intelligence, `memory`/`searchFiles` → Privacy's search row, `remote` →
+  a surviving page (`engines`/`plansAndKeys`/`intelligence` → Sleep, `memory`/`searchFiles` → Privacy's search row, `remote` →
   Devices) or a sidebar page (`integrations`/`reading` → Sources, `agents` → Agents, `skills` → Skills) — and every
   retired row id one in `SettingsIndex.retiredRows`; `AppRouter.open(_:)` and `SettingsSectionLink(home:)` follow either
   kind. A saved `cicada.settingsSection` naming a page opens General. `SettingsAnchorsTests` holds all of it.
-- **Intelligence** (`IntelligenceView`): one *In use* row (the engine's mark and name from `preview.manual`, a model menu
-  when the chosen card offers several, *Use Auto*), then *Plans* and *API keys* from `GET /providers` `intelligence[]`
+- **Sleep's engine groups** (`IntelligenceView(part:)`, laid out by `SettingsSleepView`: *Reads with*, *When* (Runs, then the scheduled-plan switch), *Plans*, *Your agent tools*, *API (pay per use)*, then the scenery): one *Reads with* row (the engine's mark and name from `preview.manual`, a model menu
+  when the chosen card offers several, *Use Auto*; "Sleep and Ask both read with this."), then *Plans* and the pay-per-use rows from `GET /providers` `intelligence[]`
   joined to `/connections` (`ProviderDirectory` caches the static table in memory; `/providers` names the local engine
   `ollama`, `/connections` `ollama-local`). A local model is the quiet last key row, never pitched. A key is pasted,
   checked (`PUT /connections/{id}/key` with `check`; 422 refused — nothing saved; 503 — *Save without checking*), then
@@ -56,12 +67,14 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   ruling 36 D1: it runs only when chosen), so a stranger is never steered to the one card that cannot run on most Macs.
   **The row changes without quitting:** `GET /connections` caches a probe 30 s, so coming back to the app (activation)
   re-reads it fresh, then `GET /sleep/engine`, but only while some plan is still missing (`MissingTools.waiting`,
-  `refreshesMissingTools()` on Settings → Intelligence, the Intelligence step and the Getting-started card); a Mac with
+  `refreshesMissingTools()` on Settings → Sleep, the Intelligence step and the Getting-started card); a Mac with
   everything in place never probes on activation.
-  **Your agent tools (G49/G50, 2026-10-28)** sits between Plans and API keys: one `OwnToolRow` per Cursor, OpenCode or
-  Grok card from `GET /sleep/engine` (mark, *Connected* / *Not connected* / *Not installed*, the tool's billing note or
-  a stale saved model in words, *Use* once signed in, and — signed out — the sign-in command in a `CommandBox`; Cicada
-  never signs in for them). **The picker is data-driven:** a candidate's optional `kind`, `engine`, `mark`,
+  **Your agent tools (G49/G50, 2026-10-28)** sits between Plans and API keys: one `OwnToolRow` per Cursor, OpenCode,
+  Grok or Antigravity card from `GET /sleep/engine` (mark, *Connected* / *Not connected* / *Not installed*, the tool's billing note or
+  a stale saved model in words, *Use* once signed in, and — signed out — *Sign in*, which opens a terminal on the tool's
+  own sign-in line through `TerminalLauncher` (owner 2026-12-01, one click; `OwnToolRow.oneClickSignIn`), the line in a
+  `CommandBox` only when the launcher's gate refuses it, as an install line's pipe does; the tool signs the person in
+  through its own page, and Cicada never sees the credential). **The picker is data-driven:** a candidate's optional `kind`, `engine`, `mark`,
   `billingNote`, `modelNote` and `signIn` drive `EngineOption.isPlan` / `isOwnTool` / `logoName(for:)` /
   `costModel(for:)`, `previewName` / `previewMark` / `candidateId(forEngine:candidates:)` and `EngineReadiness`, so a
   new engine renders, selects and names its runs without an id table; a body without them (an older backend) answers
@@ -80,6 +93,10 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   profile link pasted as-is, stored as the owner page's sources (`/entities/{owner}/sources`, G61); a pre-D6 GitHub
   handle shows as its profile link. *Connect* only for a service read through a connection (X, Reddit, Pinterest),
   which opens the Sources page.
+- **Back up off this Mac (G92, ruling 51h, 2026-12-08):** one row in Devices' *Where your memory lives* card, drawn only
+  on the home and only in a release that carries the report address (`CICADA_REPORT_EMAIL`): *Tell me when* opens the
+  person's own mail with a fixed subject (`BackupInterest`). No server, no telemetry, no price; nothing is built behind
+  it.
 - **Devices:** `GET /devices/status` rows — the server by its Computer Name, never "this Mac" — each a dot and one word,
   how it connects, last seen and its waiting count, Revoke; *Pair a device* (`PairDeviceSheet`) draws the
   `POST /devices/pairing` code as a CoreImage QR (level M) with the code beside it, polls every 2 s, cancels on close.
@@ -97,21 +114,77 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   shown command; on a served address a `TextButton` *Stop serving* opens a confirmation naming the exact off
   (`stopCommand`) before it runs (`POST /devices/reach/serve`, the action only; `DeviceReachText.action`). A refusal or
   failure is one danger caption under it; the state and check refresh from the answer. The unfunnel step stays copy-only.
-  *Memory on* and the folded *Apps outside this machine* (the remote connector, `page:remote`) follow.
-  **One click to the internet (ruling 59; DR-19, DR-40, DR-41):** *How apps reach this Mac* shows one line ("This makes
-  the connector reachable from the internet."), the exact command in a `CommandBox`, the certificate-log warning and a
-  compact `NeutralButton` *Turn on*; open, *Reachable at <address>* only when a probe just answered (`RemoteReach.of`,
-  `.funnelOpen`), and a `TextButton` *Turn off* with a confirmation naming the off, the serve's pattern. A refusal is one
-  danger caption with *Open Tailscale settings* when there is a place to fix it. The connectors card offers an opened
-  address only once it answered. The switch closes the address as it turns the connector off, with one caption saying so.
-  If a mapping still outlives it, one card says so and keeps the off, and another program on the port comes first, in
-  danger. Other public mappings are listed with their off in a `CommandBox`, to copy. An
-  older backend (404) or no Tailscale keeps the page as it was: the command to copy, ngrok, the download.
+  *Memory on* follows, then **Connected apps** (the remote connector, `page:remote`; `ConnectedAppsView` over
+  `RemoteConnectModel.shared`, owner 2026-12-02: "each provider its own connection"). **One row per provider**
+  (`ConnectProvider`: Claude, ChatGPT, Gemini, then *Another app* for any client that adds a remote MCP server): its
+  mark (DR-52), then either *Connect* or, once a connector of that app is active, a green dot on the mark, when it was
+  last used and *Revoke* (behind a confirmation). Gemini's row carries one line, Google's own limit (personal accounts
+  in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones fold under
+  *N past connections*. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
+  *More* menu (*Use my own address*, *Connect with a link*, the shown-once token sheet, and *Turn off* behind a
+  confirmation, the connector's switch, which also closes the address); set up but not answering, `StatusDot` *Off*
+  and the reach steps; never set up, one line, *Set up when you connect your first app*. What can outlive the
+  connector (its address with the connector off, another program on its port, other public mappings with their off to
+  copy) is one card under it, in warning or danger.
+  **Connect opens one sheet (`ConnectAppSheet`, 600 × 640):** the four providers as tiles (a connected one carries a
+  check), a hero (Cicada's mark, five dots pulsing toward the provider's mark on `CicadaMotion.connectFlowPeriod`,
+  still under Reduce Motion, a green check once connected), then, if the address is not ready, **the reach steps**
+  (`ReachStepsView`, `RemoteConnectFlow` without its last step): *Tailscale* (*Get Tailscale* in the App Store, *Open
+  Tailscale*, *Update Tailscale*), *Public address* (*Turn on*, ruling 59, exactly the command shown, with the
+  certificate-log sentence before the click). **Funnel not yet allowed on the tailnet** (`allowed: false`, `network.md`):
+  *Turn on* comes back with the approve link Tailscale printed, the row's action becomes *Open Tailscale's page*, and
+  the model re-reads Tailscale every 3 s for ten minutes and, once allowed, runs the same click again; the pending click
+  lives in the shared model, so closing the sheet does not lose it. Once ready, **the provider's steps**
+  (`ConnectGuide.steps`, from each vendor's current page, read 2026-12-02): Claude `claude.ai/customize/connectors`
+  (+ Add, Add custom connector, name and address, Continue, Sign in now, Add); ChatGPT `chatgpt.com/plugins` (+, Add
+  custom MCP server, Server URL, OAuth, the acknowledgement, Create as a plugin); Gemini `gemini.google.com` (Settings,
+  Connected Apps, Add a custom app, the address, Next); *Another app* one generic line. The first step's address line
+  has *Copy* and the sheet's one `PrimaryActionButton`, *Open <provider>*, which copies the address, opens the vendor's
+  page and starts the guide; *Show me* starts the guide alone. The last step is the code (`SignInApprovalPanel`, ruling
+  32's typed code, the only place a sign-in is approved; `expected` is the provider, so a mismatch says so; for Gemini
+  the approval names the registration `gemini`, `network.md`), with *Deny all* while any sign-in waits.
+  **The guide (`ConnectGuideController`, hoff-style, built in the app):** a second cursor, a ring and a speech bubble
+  over the vendor's page in the browser in front. `GuideTargetFinder` reads that page through the Accessibility
+  permission the person already gave (G221): only the focused window's web area, only when its `AXURL` host is the
+  provider's own (`ConnectProvider.hosts`), only words and frames, at most 2,500 nodes, nothing kept; it never clicks
+  or types (Chromium's tree is asked for with `AXManualAccessibility`). Every 700 ms for at most ten minutes it finds
+  the furthest step whose control is on the page (`ConnectGuide.furthest`; a control's words win over text that only
+  says them), glides the cursor to it (`CicadaMotion.guideGlide`, 300 ms, set at once under Reduce Motion) and rings
+  it; the bubble (*Step n of m*, the step's words, *Next*, Close) sits beside the control, never over the page's next
+  button. With no match it waits in the window's corner; without Accessibility the sheet says so with *Open
+  Accessibility*, and the bubble alone follows. It stops when a sign-in arrives, on Close, or when the sheet goes. The
+  three panels are non-activating; cursor and ring are click-through; all come forward through `AppScreen`, so a test
+  never shows one. A verify copy alone may point it at a local mock page (`cicada.verify.guideHost`).
 - **Privacy & data** gains Search & memory's one row (*Search runs on this Mac* and the sharper-model download); the
   fade card shows only while it holds a suggestion or a chosen pace. Watched folders are sources (`WatchedFoldersGroup`
   is kept whole for the Sources page). Under *Agent conversations*, *Your agents' notes* (ruling 43, `.agentNotes`) is
   the memory's one switch for the agents' own memory notes (`GET`/`PUT /capture/agent-memory/settings`), on by
-  default, optimistic with rollback; disabled until the backend answers (`capture-and-sleep.md`).
+  default, optimistic with rollback; disabled until the backend answers (`capture-and-sleep.md`). Under *Search &
+  memory*, **Folders its agent may read** (`AgentReadFoldersGroup`, ruling 84, owner 2026-11-26, `.agentReadFolders`):
+  one row per folder of the home (name, the backend's reason as secondary text, the system switch), then *Add a folder…*
+  through the system folder panel, which sends only the path (the app never reads the folder; the backend resolves it and
+  refuses what can never be read, in words: `GET`/`PUT`/`POST /settings/agent-folders` (the server's own token only; a refused add is a 409 with its sentence), `mcp.md`). A folder that stays closed
+  (Cicada's own, too large to check) shows its switch off and unavailable with the reason (DR-41); the folders macOS
+  protects are one sentence under the list, never rows; a folder the person added has *Remove from the list* in its
+  menu. Per device, optimistic with rollback and the backend's own sentence on a refusal, not a Store domain. The
+  agent has no switch of its own in the app yet (`harness_agent` is an environment setting), so this group sits with the
+  other privacy rows beside *Search & memory*, the place a person looks for what Cicada reads. DR-34, DR-38, DR-40,
+  DR-41, DR-60; no departure.
+- **Storage** (G258, owner 2026-12-05: "how much storage cicada is taking and a breakdown, snappy"; `StorageSettingsView`,
+  `SettingsSection.storage`, the seventh row after Privacy & data, `internaldrive`). The total and a stacked bar like the
+  system's own Storage, a legend under it, then the breakdown: **Memory** (its header the banks' sum) lists each bank, whose total is its own rows across the bar's *Pages and conversations*, *History* and *Media and pictures* segments, with matching swatches (a disclosure opens its pages,
+  conversations, fact ledgers, bookkeeping, pictures and site captures, and history) and *Recently Deleted* with the
+  active bank's waiting count and *Open*, which goes to the Recently Deleted page, whose Delete All is ruling 98's hard
+  delete with its own confirm; then one card per other bar segment (search indexes, caches, media and pictures, the
+  search model, logs and other files, the app), each row its size and, only on a disposable row, *Clear* (the word index
+  behind a confirm; logos, previews, working caches and the app's caches at once; the meaning and picture indexes are not
+  offered, since re-embedding is long). **Snappy:** `StorageModel.shared` holds the last answer for the app's life with
+  its ETag; the backend answers from its own kept snapshot and measures in the background, and while `measuring` is true
+  the page reads again every second and the numbers change in place (`numericText`), never a spinner. **The app's own
+  folders** (`AppFolders`: its Caches, WebKit and URL storage by bundle id; its Application Support folder and
+  preferences) are measured by the app off the main actor and posted (`PUT /storage/app`); its Clear uses the system's
+  own cache calls (`URLCache`, `WKWebsiteDataStore`), never a file under an open cache. The bar's hues are the sidebar
+  tiles' (DR-82), named by the legend. The phone may show the home's totals later; not now.
 - **Reading in your browser** (fix round 2026-10-22): Reading the web's switches — the master switch (on by default
   behind the versioned first-use sheet), the signed-in session (ruling 25), the YouTube lists, Never explore, how the
   agent reads and watches, the sites — in one sheet from the Sources page's header (`ReadingInBrowserSheet`); the
@@ -125,16 +198,51 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   write; a removal is optimistic with rollback.
 - **Status words** (fix round; words ruling 39, 2026-10-24): a dot and one word from one vocabulary — *Connected*,
   *Not connected*, *Off* (the person turned it off), *Needs sign-in* — across onboarding, the Agents page, Sources and
-  Settings; "Found" and "Not set up" are never a status. The dot and the word agree: an agent or a paired device is *Connected* (green) when seen within the backend's window, configured, with conversations or seen before — recency lives in the line ("3 min ago", "last seen <day>"), never in the dot — else *Not connected* (`Copy.Presence`: `.connected`, `.idle` (only the line's wording differs), `.notConnected`). A plan or key in Settings → Intelligence nobody connected reads *Not connected*, never *Off*. An agent's detail draws the connect steps (`AgentSetupSteps`:
+  Settings; "Found" and "Not set up" are never a status. The dot and the word agree: a paired agent is *Connected* (green) when seen within the backend's window, configured, with conversations or seen before (an agent on the Agents page needs current evidence, below) — recency lives in the line ("3 min ago", "last seen <day>"), never in the dot — else *Not connected*. **A device on Settings → Devices is the exception (owner 2026-12-14):** its dot is three states, `DevicesSettingsView.DevicePresence` — green filled *Connected now* (the backend's `connected`), a green ring *Seen recently* (heard from within `Copy.DevicesPage.recentDays`, 3), grey *Not seen for days* or *Never connected* — said by the dot's hover and VoiceOver, never printed, and a row not seen for days offers *Remove* beside (i), the same Revoke confirmation (the phone app's `deviceOn` follows the same rule) (`Copy.Presence`: `.connected`, `.idle` (only the line's wording differs), `.notConnected`). A plan or key in Settings → Sleep nobody connected reads *Not connected*, never *Off*. An agent's detail draws the connect steps (`AgentSetupSteps`:
   Connect for me, Open in Cursor, the copied prompt) for the product picked among its umbrella's.
 - **Sleep:** the study room's preview first, the hours, then the scenery's source (the weather sentence in one line) and
   the mascot.
-- **Agents page** (`AgentsSidebarPage`): one row per umbrella from `/providers` — `LogoTile` · name · where it was seen
-  (never where it could connect: a row nothing has seen has no line) · last seen · conversations · a dot and one word (`/agents/live`, polled every 3 s while shown; conversations summed from
-  `sourcesOverview` by harness). A row opens its detail (DR-74): products and how each connects (`AgentProducts`: a way with a `remoteLabel` is two lines — "Claude Desktop · on this machine" and "claude.ai · from anywhere · by export" — so the connector is never named after the Mac app), page edits as *Writes
+- **Agents page** (`AgentsSidebarPage`): one row per umbrella from `/providers`, in two groups each named once —
+  *Connected*, then *Not connected* (`AgentSummary.groups`, table order, an empty group not drawn; no row repeats a status
+  word) — `LogoTile` · name · where it was seen (never where it could connect: a row nothing has seen has no line) · last
+  seen · conversations (`/agents/live`, polled every 3 s while shown; conversations summed from `sourcesOverview` by
+  harness). **2026-12-01: an agent is Connected only on current evidence** (`AgentSummary.presence`, the Agents page
+  alone — devices keep `Copy.Presence`): seen in the last minutes, its own config naming Cicada (`/agents/live`'s
+  additive `configured`; Antigravity's is its installed Cicada plugin carrying the MCP server, `agent_live._antigravity_config`), or a sighting or captured conversation within 30 days; *Another agent* counts only a tool
+  call, since a bare `initialize` from an unnamed client lit it on every Claude Desktop launch. Each way's
+  `agent_catalog` note says only what its vendor's current docs allow (Instinct: its Messages chats, no connect path). A row opens its detail (DR-74): products and how each connects (`AgentProducts`: a way with a `remoteLabel` is two lines — "Claude Desktop · on this machine" and "claude.ai · from anywhere · by export" — so the connector is never named after the Mac app), page edits as *Writes
   at once* / *Proposes* (G198's list), *Copy setup prompt* (`/agents/setup`), *Import its chat export* (the intake overlay, CIC8), and *Remembers
   automatically* for a harness with hooks. *Add an agent token* (DR-75) makes a G213 token and shows its paragraph once;
-  active tokens list with Revoke; the command-line tool closes the page. **Who is listed (owner 2026-10-26):** only a
+  active tokens list with Revoke; *What agents may do* (G92, ruling 99; `AgentHarnessChoices`, the same view as onboarding's
+  Agents step) holds *Let agents use your computer* and *Let agents use your browser*, each a switch off until the person
+  turns it on (`GET/PUT /agents/harness`). On, a choice unfolds only its own steps: the computer's Accessibility, Screen
+  Recording and Automation (System Events) rows (`PermissionList`, live, asked only on a row's click, each line saying what
+  agents can do), the browser's profile (*Separate profile*, the default, or *Your own profile*: the agent browser's
+  `for_agents` switch) and, for the own profile, *Remote debugging in Chrome* (live by whether Chrome's `DevToolsActivePort`
+  exists, never read; *Open in Chrome* opens `chrome://inspect/#remote-debugging`). Off asks once, saying what stops. Two
+  cards with the bundled GitHub mark open each harness's repository on the click and say what is installed (the Skills
+  catalog's entry, the one place for the repo and the reviewed commit). While the computer choice is on, the app keeps the
+  harness's helper started as its own child (`AgentHarnessHost`, a quiet `macos-harness doctor` every ten minutes), so the
+  grants given to Cicada are the ones agents' calls run with. Chrome's source page offers the profile again once Chrome
+  is synced (`AgentBrowserSourceOffer`). *Browser for agents* (G250, ROR-162; `AgentBrowserCard`) now sits under the
+  browser's separate profile, above the command-line
+  tool: *Open* runs the launcher as the app's own child on the click (`CicadaRuntime.agentBrowserArgv`, never the
+  backend; it starts the browser or brings the running one forward). A short guided flow (owner 2026-12-01): its state
+  first, a dot and a word (*Running* / *Not running* / *Not set up yet*; `GET /agents/browser`, polled every 4 s while shown,
+  2 s while a sign-in is under way), the line that any program on this Mac can drive it, then the sites agents read under
+  a progress line and bar (*2 of 6 signed in*; only sites with a known session cookie count, the others say *Cicada can't
+  check this one*), each with *Sign in*, which opens that site's sign-in page in a new tab there (*Finish in the agent
+  browser* until it lands), and the switch *Agents use it by default* (`PUT /agents/browser`) last. A site turns into
+  *Signed in ✓* on its own once that site's session cookie exists in the
+  agent profile (`AgentBrowserSessions`: `SELECT host_key, name` from its own `Cookies`, read-only, never a value, the
+  names from `agent_browser.SESSION_COOKIES`). **Your Chrome's sign-ins (G250, owner 2026-12-01):** while not allowed, one
+  line *Use your Chrome sign-ins* with *Allow* sits above the list; *Allow* records it (`PUT /agents/browser {carrySignins}`)
+  and `AgentBrowserCarry.sync` closes the agent browser (`Browser.close` on its own endpoint), copies the sites' cookie rows
+  from the everyday Chrome's last-used profile (a private copy, removed at once) inside SQLite — encrypted, never a value,
+  no Keychain prompt — and starts it again, so the list shows the result (*Sites agents read*, *5 of 6 signed in*). Then a
+  line *Signed in with your Chrome* · *Sync again* · *Stop* (a confirmation; it removes those rows and signs agents out,
+  never the person's Chrome), and *Open* on a stopped browser syncs first. Offered only when Google Chrome is both the
+  everyday browser and the agent browser (one Keychain key). The command-line tool closes the page. **Who is listed (owner 2026-10-26):** only a
   product that can actually reach Cicada, by its current name and its own mark — *Devin* (Windsurf became Devin Desktop
   on 2026-06-02; with the Devin CLI and cloud Devin, way id `windsurf` kept), *GitHub Copilot* with the Copilot glyph
   (VS Code agent mode and the Copilot CLI; way id `vscode` and the G135 app id kept, its label "GitHub Copilot"), *Muse*
@@ -151,7 +259,9 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   slot; the local line only, never repeated on a remote one) — T3 Code's says that Codex under T3 Code's own sign-in is
   not captured and to choose the existing Codex login in T3 Code → Settings → Providers.
 - **Marks:** one per provider umbrella from the curated set (`app/assets/logo-set/`, `scripts/build-logo-set.py`, origin
-  `set` in `logos.manifest.json`); `codex`/`chatgpt` draw OpenAI's mark and `gemini-cli` Gemini's through `BrandMark`.
+  `set` in `logos.manifest.json`); `codex`/`chatgpt` draw OpenAI's mark and `gemini-cli` Gemini's through `BrandMark`; **Antigravity (G248) draws its own
+  mark** (Google's press-kit icon, `antigravity`, rendered by headless Chrome because AppKit drops its blur), is a pill, and reads
+  "Antigravity" on every origin; it is in `capturingHarnesses` (its transcript carries each turn's model).
   A listed connection's mark sits in `LogoTile` (26 pt in a 36 pt ring tile; `.dense` 18 in 24); a status is
   `StatusDot`; a row is `ConnectionLine` (DESIGN_RULES §9, 2026-10-22). **Freshness** (vision item 4, 2026-10-28):
   `scripts/logo-freshness.py` asks each set mark's own `source_url` once and reports `same` (bytes, or pixels for a
@@ -163,6 +273,7 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   the owner), 0 unreachable; every bundled PNG is 256 px except Instinct (64) and Warp (196), which their vendors still
   serve no larger, and a 256 px raster is ≥ 4.9× the 52 px the tile draws on Retina, so nothing was re-cut at 512.
 
+Why d3-force in a `WKWebView`: the best graph-visualization ecosystem, and sufficient at personal scale.
 **Ruling (G109, 2026-09-02) — d3-force stays.** Evaluated against sigma.js/ForceAtlas2, Pixi,
 cosmos, ngraph and d3-force-3d at ~1,900 nodes: the two G109 symptoms were three local bugs in how
 `graph.js` drove d3-force, not a library problem. The only flip trigger is an in-app p95 frame time
@@ -174,6 +285,22 @@ above 16.7 ms on the live bank, or a graph well past ~10k nodes. **Two rules fol
 
 `app/CicadaApp/Tests/graph/graph-physics.test.js` (real d3, real `graph.js`) is the regression net;
 a KE/node plateau at tick 400 is the signature of a force that broke rule 1.
+
+**A list is one bubble (G247, 2026-11-25).** A payload's `bubbles` fold each list of saved things into one node until it
+is opened; an open bubble's pages sit at packed places never simulated, so neither opening nor closing touches alpha.
+The full description is in `features.md` ("One bubble per list").
+
+**Zooming is smooth (2026-12-01, owner: "the zooming out and zooming in should be way smoother").** The canvas takes
+the wheel from d3-zoom (`wireZoomInput`): a pinch (ctrl-wheel) or a small step applies at once; a large step (a mouse
+wheel's notch) glides, the scale approaching its target exponentially (`ZOOM_GLIDE_TAU_MS`) round the pointer; − and +
+add half an octave each to the same glide, so quick clicks compound; WebKit's own `gesture*` pinch events drive the
+scale directly (a ctrl-wheel during one is ignored). Every camera move (fit, reveal, a list) eases on a sine
+(`CAMERA_EASE`). A frame draws only what reaches the view (`viewWorld`: links with both ends past one edge and dots
+outside are skipped); edge labels take only midpoints on screen, at most `EDGE_LABEL_BUDGET`, with widths cached per
+text (`labelWidth`) and overlaps found on a grid (`RectGrid`) — the unbounded pass was ~1 s a frame past `ZOOM_EDGE_LABELS`
+on the owner's shape. Measured in a real WKWebView on `bankShaped1015` plus 5.5k saves in 48 lists: every zoom path
+(pinch, scroll, wheel, buttons, fit, into and out of a list, pinch at k 2.5) holds 60 fps with no dropped frame, `draw`
+p95 ≤ 7 ms (was 780–1,330 ms past k 2.2).
 
 **The layout settles and stops (G109, 2026-10-14).** Collide is alpha-scaled too (below alpha 0.03), so every force
 cools together and the layout comes to rest instead of freezing mid-motion at the alpha cut-off; a settle check ends a
@@ -217,7 +344,10 @@ tier (dpr 1 and 2), discs 5–10 % of the fitted view on the bank shape, no over
 Clark–Evans ≤ 1.3, the owner's page ≤ 0.25 giant radii off the middle, and the #285/#287 settle guarantees.
 
 **The graph rests when nobody can see it (audit 2026-10-02 A07–A09).** `GraphPage` stays mounted under
-every tab, so it tells the page whether it is on screen: `GraphView(isActive:)` is the Graph tab
+every tab, and nothing above its web view may switch view branches on a flag: `publishesPageFind` once did
+(an `if`/`else` on `enabled`), and every ⌘K, find, Settings or tab change built a new web view (a cold layout,
+the zoom lost, the palette's reveal landing on an unloaded page); it now publishes `nil` instead
+(`PageFindIdentityTests`). It tells the page whether it is on screen: `GraphView(isActive:)` is the Graph tab
 selected *and* its window visible (`WindowVisibilityReader`: occluded, minimized or hidden reads
 false), pushed once per change as `setGraphActive(bool)`. Inactive, `graph.js` cancels its queued
 frame and pulse timer, ends any drag, and stops the d3 timer — a data push lays out later rather than
@@ -240,13 +370,13 @@ Merge (DR-40); afterwards the page that stayed opens fresh. *Separate with your 
 ready sentence naming the page by title and id (`SeparateHandOff`, through `AppPasteboard`) and toasts "Copied — paste
 it to your agent"; the agent proposes the split in the conversation and applies it on the person's yes
 (`cicada_split_page`, `mcp.md`). History: a join's row says what it did (`HistoryRowWords`) and carries its own quiet
-**Undo** on the row (`HistoryUndoButton`, `POST …/history/{commit}/undo`); undoing a split from the new page's History
+**Undo** on the row (`HistoryUndoButton`, `POST …/history/{commit}/undo`; a join of kind `arrival` — Sleep's join of a first name to the person who newly appeared the same week, G245 — says "Joined <full name> to this page: the same first name, new the same week" and offers **Not them**, `POST /entities/{id}/arrival-join/undo`, `Copy+Arrivals.swift`); undoing a split from the new page's History
 goes back to the page it came from. A refusal shows the server's own sentence. The in-app catch-up chat does not split:
 it answers inbox items through fixed keys and has no tool loop, so giving it one is not a cheap change (report).
 
 **Same name, different things (G227, 2026-10-29).** `GraphNode`, `Entity`, `MemorySearchHit`, `ProjectPageRow`,
 `SleepConsolidated.Page` and `InboxItem` decode the backend's `qualifier`/`displayName` (decode-tolerant). **Owner
-2026-10-29: the qualifier is a tag, not parentheses.** **Media by kind (ROR-138, 2026-11-06):** a graph node carries a media page's `mediaKind` (`media_kinds`: book, article, video, picture, paper, repository, link, file, feed), its `origin` and its `mediaChannel`, derived on read and omitted elsewhere; the View menu's Media section filters by kind and can group by channel or publication (a name under the title; a channel's own picture is not fetched, since only a site the person added or Cicada confirmed may draw a mark), each Media row in Clusters leads with one aligned slot (`MediaLeadingSlot`: the picture with the origin's mark as a corner badge, or the mark alone in a ringed well while no image has arrived, never a hole; the title on one top line with or without a line, which drops its "Saved <kind> —" lead), the mark from `OriginIconography` (a book's origin is its door, `media_kinds.origin_of`), and a feed item the person has not mentioned stays out unless "From feeds" is chosen. The look of Clusters is unchanged. A book's page block never hides for an empty article: its head (cover from the list's `/entities/<id>/preview`, authors, status, description box) is drawn by the book, not the article. A saved list turned on reads Connected on the Sources page only once its agent has read it (`savedListsRead`). The card header, Clusters' rows and grid, the find palette
+2026-10-29: the qualifier is a tag, not parentheses.** **Media by kind (ROR-138, 2026-11-06):** a graph node carries a media page's `mediaKind` (`media_kinds`: book, article, video, picture, paper, repository, link, file, feed, and, once `saved_posts.HIDE_POSTS` is on, `post` — a saved post that earned a page, "Posts" in the menu and chips — and `list`, a list's own page, "Lists"; a kind with no node draws no chip or menu row), its `origin` and its `mediaChannel`, derived on read and omitted elsewhere; the View menu's Media section filters by kind and can group by channel or publication (a name under the title; a channel's own picture is not fetched, since only a site the person added or Cicada confirmed may draw a mark), each Media row in Clusters leads with one aligned slot (`MediaLeadingSlot`: the picture with the origin's mark as a corner badge, or the mark alone in a ringed well while no image has arrived, never a hole; the title on one top line with or without a line, which drops its generated lead: "Saved from <site>." since 2026-12-01, "Saved <kind> —" on older pages), the mark from `OriginIconography` (a book's origin is its door, `media_kinds.origin_of`), and a feed item the person has not mentioned stays out unless "From feeds" is chosen. The look of Clusters is unchanged. A book's page block never hides for an empty article: its head (cover from the list's `/entities/<id>/preview`, authors, status, description box) is drawn by the book, not the article. A saved list turned on reads Connected on the Sources page only once its agent has read it (`savedListsRead`). The card header, Clusters' rows and grid, the find palette
 (`FindRow.qualifier`; the qualifier is also a keyword there), Projects' page rows and a pick-the-page inbox option
 (`InboxOption.pageName`/`qualifier`) draw the plain name with `QualifierTag` — DR-44's one `Tag` — beside it; the run
 card's pages are already `Tag`s, so a shared one reads "<name-a> · IDE" inside its own. Running text keeps
@@ -273,7 +403,12 @@ re-layout**, so d3 node positions survive a Sleep cycle or a live edit.
 
 **A late answer never lands in the wrong place** (audit 2026-10-02 A03/A05/A06). `Store.entity(_:)` compares the
 bank and an invalidation generation across its fetch: an answer from a bank the person has since left is dropped
-(nil, nothing memoised), and one that started before `invalidateEntity`/`invalidateAllEntities` is fetched again. The
+(nil, nothing memoised), and one that started before `invalidateEntity`/`invalidateAllEntities` is fetched again.
+**A page read before opens whole at once (speed 2026-12-04).** An invalidation keeps the body the page had as a
+last-seen copy (bounded like the memo, dropped with the bank); `Store.peekEntity(_:)` hands the graph's selection and
+Clusters' column the memoised body, else that copy, on the first frame, and `entity(_:)` still reads and swaps in what
+changed. A row the pointer rests on reads its page ahead (`prefetchesPage`, `CicadaMotion.prefetchHoverDelay`), and the
+card says "Reading the page…" only when a read takes longer than `CicadaMotion.loadingLineDelay`. The
 entity card's sources are card-local, so their writes run through a card-local `SourceWriteQueue`, one at a time in
 the order made — a failure rolls back only its own change and a slow answer never overwrites a newer one; the card's
 list outlives an entity switch, so a write touches it only while the card is still on that entity (`isCurrent`). A
@@ -301,13 +436,92 @@ dollars to that secondary line under the total; a metered run keeps its dollars 
 its window shift, else "share of the plan not recorded". Past nights' folded run row does not carry the figure (its
 detail does): the row has no whole-run usage on the wire.
 
+**Corrections (G104 slice 3, TODO ruling 75).** A run's detail draws a Corrections section (`CorrectionsSection`, copy in
+`Copy+Corrections`) only when the run's `corrections` is not null: each non-zero count in plain words (conversations
+corrected, beliefs withdrawn or replaced, passages rewritten, aliases and held items dropped, questions withdrawn), the
+pages a correction archived as tappable tags with a Restore button (`SleepViewModel.restoreCorrectedPage`, which treats
+404/409 as already done and refetches the run), and the pages kept with the words for what kept them (`supportWords`,
+never the raw enum). A citation whose source was deleted reads "Removed from its source, kept as evidence" in the
+popover, References and "Where this came from" (`sourceRemoved`). The folder watcher answers a meeting folder's
+`resend` on the same pass (`FolderScanner.answerResends`): each path is dropped from the manifest and posted again, or
+sent as deleted when it cannot be read, at most once per pass.
+
+**The soft card (owner 2026-11-23, DESIGN_RULES §9: "i would copy more the ui of superwhisper look" / "sure").** One chrome
+for every card of the app, `softCard` / `SoftCardChrome` in `Theme/SoftCard.swift`: `radiusLarge` (a grouped block of rows or
+facts passes `shape: .block` for `cornerRadius`), `bgFocus` on the page or `bgOption` nested in another card
+(`ground: .nested`), the resting ring going strong under the pointer, `bgSelected` for the open item, never a shadow;
+`tone` is `OriginCard`'s plain / current (accent) / past (faded). `softCardRow` is the same with its own eased hover.
+`PageCardSurface`, `originCardChrome` (`OriginCard`, `EpisodeCard`, `ChatCard`) and every former `bgFocus` + ring spelling in
+`Views/` forward to it, and `SoftCardTests` fails a view that spells the pair again. `FeedListRow` (Sleep › Saved and
+Videos, a source's items) is a card at the wide and triage widths — two lines of the title, then `[site mark] Article · site ·
+Saved 21 Nov` with relevance and age at the trailing edge, no chevron, a real mark or nothing — and a dense row only in the
+titles column. Left as rows (DR-37 as amended): the Inbox's grouped question table, the find palette, Clusters' lists of
+names, Settings and the permission and run tables. `SourceCardChrome` (the Sleep page's source card, ring-only hover) is the one
+near-copy left, to be pointed at `softCard` when its hover fill may change.
+
+**The Graph page's three views (G260 S4, owner 2026-12-05: "the clusters and graph page can be merged").** Graph |
+Clusters | Grid, as text tabs (`GraphPageSwitch`, DR-45, instant) at the page's top left: floating on the graph's
+canvas (§10, a canvas's chrome floats), leading the eyebrow row in the other two (`EyebrowRow.lead`, in place of the
+page's name), so it never jumps. **Clusters** is today's Clusters page (pages by type, not saves), kept as its own view
+and out of the rail: `AppTab.clusters` keeps its raw value, a stored selection, ⌘3 (`RailItem`, a hidden key in
+`NavRail`), ⌘K's "Go to Clusters" and every route to it (`routeToClustersEntity`, the tour), and its `railCell` is
+Graph's. Graph and Grid share the `.graph` tab, told apart by `GraphViewModel.pageView`; any reveal of a node lands
+on Graph. The view last shown is remembered per viewer (`GraphPageMemory`, `cicada.graph.view`): the rail's Graph cell
+and ⌘2 return to it. **Grid** (`SavedViewsPage`) is Sources › Saved's own gallery (`SavedGridColumn`, reused, not a
+second grid): the source chips under the switch, his groups column at the left, then the heading, the stream tabs,
+the order (`showsGroupMenu: false`: the column already filters by group), the pictures with titles and days and "Show
+more", reading `GET /saved/items` pages through `SavedItemsModel`; a picked save's card is the right column, led by
+"Show in Graph" and carrying its Group row and its Look-alikes row (a look-alike opens in its place). **No Map.** A
+Map view (every save on one zoomable canvas, `GET /saved/map`) shipped in S4; the owner could not tell it from the
+Grid, a cloud-by-look redesign followed, and he dropped it the same evening ("lowkey I just wouldn't do the Maps
+page"): its canvas, route and types are gone, and a stored `map` view (`GraphPageView(stored:)`) opens the Grid. One
+shared state across the views and with Sources › Saved: the filter (`SavedItemsModel.filter`: the source chips, the
+find), the save picked (`SavedItemsModel.selected`: a save picked on Grid is the focused node on Graph, a saved page
+focused on Graph is the save picked on Grid) and the find words (`GraphViewModel.findText`).
+
+**Sleep's suggested groups (G260 S6, `Models/GroupSuggestion.swift`, `Views/Graph/GroupSuggestionViews.swift`).** The groups
+column opens with one quiet line: *Sleep found 7 groups* (opens the sheet), or *Ask Sleep to suggest groups* (then "Sleep
+will look the next time it runs"). The Inbox shows one card above the questions (`GroupSuggestionCard`, kind
+`group_suggestion`: *Look at them*, *Not now*). The sheet (`GroupSuggestionSheet`, presented by `ContentView` so either
+door opens it anywhere) edits a local draft: each row a name field (`cicadaField`), Sleep's line for the sorter, about how
+many saves and two examples, and a menu to merge into another group or remove it; *Add a group*; *Not now* (neutral) and
+*Make these mine* (the accent: the sheet's one primary). Nothing leaves the Mac until *Make these mine* (one call with his
+final list; a refusal keeps the sheet and says why; a skipped name is said in the column). Copy says "Sleep", never a
+provider. Applies DR-5, DR-9, DR-34, DR-38, DR-40, DR-50, DR-76.
+
+**Sleep's one new-group question (G260 S7, kind `group_question`).** A question row like any other, served first by the
+server (derived, at most one, never beside the suggestion card): *You keep saving things about <name>…*, the buttons the
+server's options (*Make it a group*, *Not now*), a typed name is his own for the group; a yes puts the saves Sleep found in
+it as lighter "sorted by look" placements, one Undo takes it back. Saves sorted by Sleep read as his groups already do (the
+column's counts, the filters); `GET /saved/groups` carries `sorted` (`op`, `placed`, `at`), which the groups column draws
+as one quiet line under the suggestion line: *Sleep placed 36 saves* and a text *Undo* (`SavedGroupsModel.sortingToShow`,
+`takeBackSorting` → `POST /saved/groups/undo-sort`). It is Sleep's own Undo, apart from the one for his last change; it
+goes after a week or when taken back, a refusal ("Sleep sorted again since") is said in the column's footer, and saves he
+moved since stay where he put them. Applies DR-5, DR-9, DR-34, DR-38, DR-60.
+
+**His groups (G260 S5, `Models/SavedGroups.swift`, `Views/Graph/SavedGroupsViews.swift`).** Grid has a
+**groups column** at its left (`SavedGroupsColumn`): All saves, each of his groups with its count under the filter,
+Other, Not in a group (only while some save is), then *New group* and, after a change, *Undo*. A row is the group
+filter (`SavedFilter.group`, a tap on the chosen one is All); a group's context menu renames it, merges it into another
+group or Other, or deletes it (undoable, so no confirm). A refused name says why in the column ("You already have a
+group called …", an ingredient's name). The column, the Group menu and the card's Group row read his groups again
+after a bank switch's reset (their tasks ride `SavedGroupsModel.revision`, so a read the reset dropped at launch is
+made again). A tile's context menu has **Move to group**; Sources › Saved's header gains a **Group** menu (Any, his
+groups with their counts under the source, Other, Not in a group) once he has a group. A save's card carries a
+**Group** row (`SavedGroupRow`: a menu that moves it; read from `GET /saved/groups/of/{id}`) above Look-alikes, on
+Grid and on Sources › Saved. One app-level `SavedGroupsModel` (forgotten on a bank switch) makes every write; its
+`revision` moves after each, and the saves views read again on it (their ETags ride the groups' files). Nothing is
+sorted into a group he did not make; Sleep's suggestions (S6) and sorting (S7) come later.
+
 **Navigation (Direction D, DS-1).** A 56 pt icon rail (`Views/Shell/NavRail.swift`): Home, Graph, Clusters, Skills,
-Sleep, Sources, Projects, Agents at ⌘1–5 and ⌘7–9 in `AppTab.allCases` order (`RailItem`; a page switch is instant).
+Sleep, Sources, Projects, Agents at ⌘1–5 and ⌘7–9 in `AppTab.allCases` order (Clusters left the rail for the Graph
+page's switch on 2026-12-05 and keeps ⌘3, G260 S4) (`RailItem`; a page switch is instant). The pages sit in three groups told apart by a 12 pt gap, never a line — Home, Graph, Clusters · Skills, Sleep, Sources · Projects, Agents, Traces (`ShellMetrics.navGroups`, contiguous runs of the ⌘ order, so no digit moves); the labelled sidebar's rows are 40 pt with a soft `cornerRadius` selected fill, the icon rail's cells stay 36 pt (2026-11-23).
+**Icon tiles (owner 2026-11-24, DR-82, DESIGN_RULES §3.9).** Each page's symbol is white (13 pt medium) on a flat 24 pt rounded tile of that page's own hue, in the labelled row (tile, 10 pt gap, name) and in the rail's 36 pt cell alike: `NavRailCell.glyph` draws it with `CicadaTheme.navTile(tab, increasedContrast:)`. The nine hues are `Theme/NavTilePalette.swift`'s tokens (`tileHome` … `tileTraces`), each with a dark and a light value, separate from the accent and the data hues; the Inbox, which draws no cell, wears Home's. The tile and its glyph scale with the text size (`ShellMetrics.navTile`, `scaled`), the radius (`radiusTile`, 6) does not. State never touches a tile: selection is `bgSelected` and a primary label, hover `bgRailHover`; a badge stays beside the row or off the rail cell's corner; Sleep's tile holds a white spinner while a cycle runs; Increase Contrast draws the same hue 25 % deeper. `NavTilePaletteTests` holds the contrast and colour-vision floors.
 **The Inbox left the rail (ruling 48 (2), owner 2026-10-28):** its questions live on Home and on each page, and the
 full grouped list is Home's sub-view — `AppTab.inbox` stays a destination (⌘K, the menu bar, a notification, Home's
 *All N questions*) but draws no cell (`AppTab.onRail`), Home's cell reads as selected while it shows (`railCell`), its
 eyebrow is the path back ("Home · All questions") and Esc with nothing open returns to Home; ⌘6 is left unused and no
-other digit moved (DR-22). The pending count is Home's badge now. Looks
+other digit moved (DR-22). The pending count is Home's badge now (Sleep's questions only since 2026-12-05, `InboxViewModel.badgeCount`: an agent's decision is not counted). Looks
 (⌘9 from 2026-10-14) went on 2026-10-20 — its looks live on their pages' cards — and a stored "Looks" selection restores
 to Clusters; Agents took the free ⌘9 on 2026-10-22 (ruling 36 D6). The Feed
 retired into Sleep on 2026-10-16 and Skills took its cell, so ⌘4 opens Skills and no other shortcut moved (⌘ map A);
@@ -325,7 +539,7 @@ with the 56 pt rail, remembered per viewer (`cicada.shell.labelledSidebar`). Rel
 nothing stored, or a value no build knows, opens Home, and a stored Graph stays on Graph; `AppTab` raw values are the
 persisted identity and `AppTab.restored(from:)` maps retired ones. **The titlebar is a SwiftUI toolbar** with the
 title hidden (AppKit keeps the drag area in every gap): the sidebar toggle after the traffic lights; the **command
-bar** centred — the memory-bank selector (`BankSwitcher`, moved from the Graph page; the only switcher view in the
+bar** centred — the memory-bank selector (`BankSwitcher`, moved from the Graph page; the only switcher view in the **The selector is a dropdown, not a system menu (app-fixes-1109, owner 2026-11-09; `BankDropdown`):** a popover under the name — one row per memory with a check on the current one, its name and a small gauge (entities plus conversations against the largest memory, `BankOrder.fill`; the counts on hover and spoken), drag a row onto another or ⌥↑/⌥↓ to reorder (a drop settles on `CicadaMotion.settle`, a key never animates), the list scrolling past 7 rows, *New memory…* pinned under it with *Save as…* and *Rename…*; ↑ ↓ Return Esc. The order is the server's (`POST /banks/order`, kept as `order` in `banks.yaml`, a rename keeps a place, a new memory lands last; `BanksViewModel.reorder` is optimistic with rollback). DR-9, DR-12, DR-40, DR-60, DR-63.
 app, `SingleBankSwitcherTests` — the palette's "Switch to <bank>" row and the intake card's switch act on the same
 `BanksViewModel` in the same window) and "Search your memory ⌘K", which opens the find palette through
 `AppRouter.requestPalette()`; and the visible page's `?` at the right (`HelpContent.page`), one per window. macOS 26's
@@ -379,7 +593,7 @@ links every run); Agents has no `make install` card; Engines' Plans & keys group
 value already set (`api/.env`, the environment, the bank's prefs, `~/.cicada`, UserDefaults) is still honoured; the
 routes, `GET /status`'s `envOverrides` and `settings` blocks (`api.md`) and the `cicada` commands (`cicada sleep engine
 --model`, `cicada index use|install|rebuild`) stay for developers. The full control table is in PR #405 and
-`docs/research/2026-10-22-hyrum-audit.md`. **Pass 2 (same day):** Engines opens on Auto (below, "Settings → Intelligence");
+`docs/research/2026-10-22-hyrum-audit.md`. **Pass 2 (same day):** Engines opens on Auto (below, "Settings → Sleep");
 Plans & keys says each card's state in words (`ConnectionsView.howLine` and `unconnectedDetail` map the plans', the
 local model's and the keys' backend sentences — a CLI, `localhost:…`, a key file's path, the variables Cicada strips —
 to `Copy.ConnectionLine`; an install hint keeps the backend's sentence, and `cicada engine list` prints them all
@@ -397,15 +611,16 @@ Light · Dark · System (`AppearancePicker`, owner 2026-10-26), each a drawing o
 a pointer's choice cross-fades the window on `CicadaMotion.settle`, a key switches in one frame (`AppearanceMotion`,
 DR-60). **System is the default** (`AppearancePreference.defaultChoice`: an absent or unknown value; a stored `light`/`dark`
 is an explicit choice, kept on upgrade) and follows the Mac's own light/dark through one app-scope observer
-(`ThemeStore.observeSystemAppearance`). The palette's Switch to light/dark actions write the same key. General (F-10, re-laid in ROR-118 round 1 as five blocks: Appearance with three larger
-tiles and Text size under them; one card of switches (Open Cicada at login, Show in menu bar, Suggest connecting apps,
-Keep memory working, the updater); one low bar of four equal setup cells on the cards' own fill and ring with hairlines between them (Run setup again, Show setup checklist, Take the tour,
+(`ThemeStore.observeSystemAppearance`). Under it, **Theme** (G261, DR-83) picks one theme for dark and one for light, Rex's way (`ThemePicker`): `ThemeStore` keeps the two ids (`cicada.theme.dark` / `cicada.theme.light`) and `CicadaTheme`'s neutral tokens read the showing one (`CicadaPalette`, `Theme/ThemeCatalog.swift`), so a choice repaints like a mode flip; the graph takes the theme through `setTheme(mode, overrides)` and the window chrome through `syncWindowChrome`. Graphite is the default in both. No view spells a colour: `ColorLiteralLintTests`. The palette's Switch to light/dark actions write the same key. General (F-10, re-laid in ROR-118 round 1 as five blocks: Appearance with three larger
+tiles and Text size under them; one card of switches (Open Cicada at login, Show in menu bar, Show panels in the notch, Suggest connecting apps,
+Keep memory working, the updater; Show panels in the notch, owner 2026-12-03, is one switch over every panel the notch opens on its own, the ask-why question, the connect offer and the follow-this-chat offer: `NotchSwitch`, read where each center decides, so a panel it holds back is never recorded as asked or offered, and a chat to follow stays an Inbox question; Suggest connecting apps greys out under it); one low bar of four equal setup cells on the cards' own fill and ring with hairlines between them (Run setup again, Show setup checklist, Take the tour,
 the demo; round 4); Keep memory working is the plain word "On" at a switch's height and trailing edge, never a switch, a pill or a dot, because the service is installed, not toggled (an off switch would stop capture, feeds and scheduled Sleep while the app is closed, and the app has no uninstall path; held for the owner, 2026-11-06); Actual size sits left of the slider, so the readout ends on the card's edge; the chosen Appearance tile wears a 2 pt accent ring and a check; a footer: the version in `textTertiary` and Report a problem as a text button) holds Appearance and Text size (Scene retired with the painted art, owner
 2026-10-16: it picked a painting, and none is left), Open Cicada at
 login (`LoginItemService` over `SMAppService.mainApp`; an unsigned build that macOS does not keep says so), Show in
 menu bar (per viewer, on by default; hides the 18 × 18 menu-bar bookworm (ruling 18), the Dock icon stays); a login launch opens no
 window — the bookworm waits in the menu bar, and the Dock icon brings the window (`LaunchKind` from the 'oapp' event,
-`LaunchState`, R-OB18) and Keep memory working when
+`LaunchState`, R-OB18; a `-CicadaLaunchKind background` launch, which only the dev auto-updater's relaunch and a
+verify copy pass, shows its window behind the person's work and takes no focus, 2026-12-05) and Keep memory working when
 Cicada is closed (`BackendAgentService`: a read-only `launchctl print`, and Install runs
 `scripts/install-backend-agent.sh` from the app's own checkout after the click, `CICADA_CAPTURE=off`, then hands
 launchd the port). **Where your memory lives** (G181 phase 3; the first card of Settings → Devices since the settings
@@ -497,12 +712,28 @@ with no admin.
   - A working link or a file already at that path is left alone and named. A dangling link is rewritten.
   - The row says Installed / not on PATH (with the `export PATH` line in a `CommandBox`, DR-19) / installed
     elsewhere. It sits in Setup's card, never a card of its own (DR-37).
-  - "On PATH" is read from `/etc/paths` and the shell's profile files (`ShellPath`), never by running a shell. ⌘K and ⌘F are
+  - "On PATH" is read from `/etc/paths` and the shell's profile files (`ShellPath`), never by running a shell.
+  - Below it, *Agent skill* (G76, 2026-12-05; `AgentSkill`, `AgentSkillRow`): which agents on this Mac have Cicada's
+    skill, in words, from `cicada skill status --json` run through the same launcher (never a shell, the
+    agent-session variables taken out, so `setup` sees the person). One neutral *Set up* (DR-40) only while a click
+    would change something; it runs `cicada skill setup` and reads the status again. A `cicada` skill Cicada did not
+    write is named and left alone (no force from the app). Hooks stay Connect's. ⌘K and ⌘F are
 menu commands in `Support/FindCommands.swift` (`HiddenShortcutLintTests`); ⌘, and ⌃⌘S live in
 `Support/ShellCommands.swift`. Track P's audit removed the global Sleep button, because a cycle starts from the Sleep
 page's one Consolidate control (G125 R10) or the menu-bar bookworm.
+**Drop anything (owner 2026-12-05, G91).** The window's drop target takes files, a picture's bytes, a link and words (`DropRouting.windowTypes`, a `WindowDropDelegate`). One dragged thing is one capture through a route that already exists, never a new writer (`DropCapture.swift`): a folder, an export, a save list, a recording or a video keeps the intake door below; a picture (a file, or the bytes a browser hands over; anything but JPEG/PNG/HEIC made a JPEG on the Mac) is a picture save and a PDF or text file a file capture (`POST /capture/file`), a link `POST /sources/save`, dragged words `POST /capture/note`. The drop opens a card (`DropCaptureCard`) with the thing drawn at once, the phone's *What made you save this?* reasons for a picture or a link (optional: saving is the reason, ruling 80) and Save; the reason rides in the same post. The look is Cicada's own ordered dither (`DitherUpload.swift`: Bayer 8 x 8 from its rule, inspired by chatcn's dither-upload, none of its code used since its licence forbids redistribution): the picture resolves from coarse dither in `CicadaMotion.ditherRevealDuration`, a dither bar follows the real progress, the veil's dots light around the pointer. Esc and Return never animate the card away (DR-60); a click elsewhere never closes it; Reduce Motion stops every dither motion (DR-66). The Welcome keeps files only. A page's own drop target (Sleep's room, an empty page's hint) hands its pictures and documents to the same card (`IntakeRouter.onCaptures`, for the doors that `opensDropCard`); a page's picture area keeps setting the page's picture. Every inner target takes the window's types (`PageDrop.types` = `DropRouting.windowTypes`), keeps only what it uses (the room's files, a page's first picture) and hands the rest up through `PageDrop.handOver`, so a link or dragged words dropped anywhere on a page, Sleep's room and a page's picture area included, open the card (AppKit's lookup cannot tell the nested targets apart, so `PageDropTests` covers the hand-over, not the lookup). The PDF card draws the first page's top on white (`DropCaptureArt.pdfFirstPage`; an aspect fill of the whole page showed its blank middle), or a document glyph and the file name when the PDF will not open. The window's delegate reads the Welcome from the router at drop time (`WindowDrop`), never a copied view value. The graph's web view (`ClickableWebView`), mounted under every page, answers AppKit's drag lookup (`_hitTest:dragTypes:`) with nil: WebKit answers it for itself whatever was registered, and took every drag over the window, so no drop reached the window's target until the real drag test of 2026-12-05 (`GraphDropTests` asks AppKit's lookup with a plain `WKWebView` as the control).
+
+**Bringing in a computer's own memory (G132, ruling 109; `headless.md`, "Bringing in a second home").** Right after a
+computer pairs, Settings > Devices asks it until it answers (`askTheNewComputer`, every 3 s, 2 minutes at most) and, when
+it holds a memory of its own, shows one row under the devices with the count and **Bring In…** (`BringInOfferRow`); its
+Edit sheet says the same later, and nothing when there is none. `BringInSheet` reads the other memory, then shows counts
+and the page pairs, ticked where they are surely the same; nothing is written here until **Bring It In**, and closing it
+before that, even while it still reads, opens the other computer's memory again. Past sleeps then holds one row per
+bring-in with its **Undo** for 30 days (`BringInHistoryRows`), confirmed first. On the other computer, its earlier memory
+can be removed once that window is over.
+
 **One intake (Track I, spec decision 13).** Every way a file arrives — a drop anywhere on the
-window, the Dock icon, File → Import Chats or Files… (⌘⇧I), the menu-bar worm's *Import Chats or Files…* (both
+window, the Dock icon, File → Import Chats or Files… (⌘⇧I), the menu-bar worm's *More ▸ Import Chats or Files…* (both
 *Import…* / *Import a file…* until CIC8, 2026-10-29: every door says one thing), an empty state,
 each `+` chat tile, the Sleep room's worm — goes through one `IntakeRouter`: sniff (`POST /intake/sniff`, stages nothing) →
 preview (counts, date range, new · grew · already here, skipped files by name, *Into* a memory) →
@@ -554,6 +785,13 @@ worm:** `HomeExportWaitStrip`, above the blocks, one row a provider ("Waiting on
 mood sprite beside it (DR-13 keeps the study room the one illustration, so this is the mood sprite on a row Rodrigo
 asked for by name, 2026-11-06); a request still `asked`, or `manual`, is not a wait (`ExportAgentRules.waitingVendors`),
 and the menu bar's lines follow the same rule. A sniff of that provider's export clears both the wait and the request.
+
+**Keep as a page (G246, ruling 81, Track K; dark: it draws only once `saved_posts.HIDE_POSTS` is on).** A saved post drawn as a row under its list wears one `NeutralButton` (compact, DR-40): "Keep as a page", and "Back to a row" while its own click is the only thing holding its page (`KeepAsPageControl`, `KeepAsPageModel`, `Models/KeepAsPage.swift`). The control asks `GET /sources/keep-as-page` and draws nothing for any answer but `row` or a `kept` with `canUndo`, so the app holds no rule about which saves are posts; it is wired into the Feed's detail (`FeedItemDetail`, not for a video) and takes `KeepAsPageControl(url:)` anywhere a row opens. A click posts, flashes the result in words and asks the Store for `.graph` and `.sources`; a refusal shows the server's sentence, "busy" its own. **Home's dated line** (`HiddenPostsStrip`, `HiddenPostsNote`): when `GET /graph` carries `hiddenPosts` > 0, one quiet row above the blocks says "N saved posts now show under their lists (since <day>). Open one to keep it as a page." with a "Got it" button; the day is the first day this Mac read a number, the line goes after 30 days or at "Got it", the record is this Mac's own (`UserDefaults`, one per memory, never the bank) and a number back at 0 clears it. **On a source's own list (Track 2b)** every row the backend marked (`ChannelItem.keep`: `row` or `kept`, only once the flip is on) wears the same control as a quiet text button (`TextButton`, DR-40, DR-38: nothing on a row that has a page, a work or any row while dark) under its card (`SourceItemRow`, never a button inside the card's own): `KeepAsPageControl(row:word:)` reads nothing of its own, seeds from the row's word (`KeepAsPage.seeded`) and posts by the row's page id (`keepAsPage(entity:kept:)`, the route's `entity`), so a list of thousands makes no per-row request.
+
+**Saved lists in Clusters and Home (G246, ruling 81a, owner 2026-11-25).** Media draws each graph bubble (`GraphViewModel.bubbles`, the one answer the graph folds) as one collapsed `ClusterListLine` (DR-34 one height, DR-48 hover fill, DR-52 the source's own mark via `OriginMark`, "N videos"): `ClustersModel.groups(_:bubbles:)` takes a list's members out of the ordinary rows into `Group.lists`, and leaves `outside` (earned) pages, media in no list and nothing else alone; a list's own page is its line (an arrow opens it as the card when the graph holds it). A click opens the members inline beneath it (lazy siblings in the stack or grid, the first `memberCap` = 30, then "Show all N"; closing forgets the Show all; a click only, `Instant.run`); the open state is per viewer (`ClusterListActions`, not stored); the keys walk open members. Lists lead their section; All shows the first three, then "Show all". The tab counts entries (a list is one). Find ranks every member page by name over the unfolded set, so a match in a closed list is a row. The kind filter narrows a list's members (a list left with none is not drawn, its count says what is shown); "group by channel" orders members inside an open list and leaves list lines as they are. Home's "Your memory has N pages" adds "M saved in K lists" from the same bubbles (`SavedInLists`).
+
+**A list's page from its source (G246, ruling 81, Track 2b).** A stream row names its page (`SourceStream.page`, `folderPages`; the backend sends them only once the page exists, so nothing is drawn while dark). The Sources list's header row (`SourceStreamTabsRow`) then carries one quiet `TextButton`, "List page" ("Folder page" with a folder chosen and a page for it), at the trailing edge before the folder menu, which opens the page in Clusters (`SourcePageRouting.go(.entity(id))`); `SourceStreamItems.pageLink` decides which (the open tab's stream, or the only list; none under All, the watched history, a folder with no page or a list that holds nothing). Applies DR-40 (a text button), DR-38 (said once), DR-81 (nothing held is not drawn) and DR-60 (a click only).
+**"Saved another way" (G246, ruling 81, Track 3).** The backend's `<site>.another-way` stream is a tab of the site's Items like any list (its label, its count, its page link) but no read: `SourceStream.isDerived` leaves it out of the Reads block, out of the head's line (`SourceHeadLine.ways`) and out of the test for the source's own connect step, so a page whose lists are all off still says what it could read and asks for no setup because of it. Applies DR-38 (a word said once: the card footer omits the open tab's own list) and DR-81 (a stream that holds nothing is not sent, so no empty tab).
 
 **Choosing what to bring in (ruling 58b).** The intake preview and the Welcome's staged exports show `ExportChoiceView`:
 a start date (`Everything`, or a date within the exports' own range) and a tick per new or grown chat, with a filter,
@@ -630,13 +868,13 @@ card, so it is never off-screen. Inside, three labelled groups 20 pt apart — C
 on this Mac* as an offer. Your past chats has one 36 pt row per vendor still to ask (`ExportVendorRow`; a vendor whose
 `chat-export:<vendor>` row has episodes is not asked again), the whole row opening onboarding's drawn walkthrough over
 **one card that leads** (`LeadQuestionCard`): the most-used page's question — its picture when it draws one
-(`EntityPicture` in a button that opens the page, nothing otherwise, DR-48), the question in 15 pt medium (under the field's 17) inside `BalancedLines`, a layout that narrows the text to the narrowest width keeping its line count so no word is stranded on the last line, and under it the one next act (round 4): *Answer*, the page's one accent primary (round 5, `PrimaryActionButton`, DR-5 (2) and DR-40; a `NeutralButton` while Getting started's own read pill is up, so never two primaries), opens that question in the Inbox's list, where the rest wait, and *Catch me up*, a compact `NeutralButton`, starts the chat (its hover "N questions about M pages · or say "catch me up" to your agent"). A click on the question does what Answer does. The page's name, the reason, the age and "N questions" are the question's hover and accessibility hint, not a second line of small type, and *All N questions* is gone from the card (Answer lands in the list; the fallback block when no question can lead keeps it; the card is `bgFocus` with the resting ring in dark (a ring with no fill in light), a step under the field, which stays the page's highest surface). The other questions are one
+(`EntityPicture` in a button that opens the page, nothing otherwise, DR-48), the question in 15 pt medium (under the field's 17) inside `BalancedLines`, a layout that narrows the text to the narrowest width keeping its line count so no word is stranded on the last line, and under it the one next act (round 4): *Answer*, the page's one accent primary (round 5, `PrimaryActionButton`, DR-5 (2) and DR-40; a `NeutralButton` while Getting started's own read pill is up, so never two primaries), opens the Catch me up chat on that question (app-fixes-1109: the question is the agent's opening turn, then what its card is about from the record — for a possible duplicate each page's lead side by side, `CatchupContext`, `otherSubject` on the item — no model call; the one-tap answers and the person's words resolve it through the same hold; the rest of the queue follows), and *Catch me up*, a compact `NeutralButton`, starts the chat (its hover "N questions about M pages · or say "catch me up" to your agent"). A click on the question does what Answer does (the Inbox's list is one click from the foot of the chat). The page's name, the reason, the age and "N questions" are the question's hover and accessibility hint, not a second line of small type (the one exception, owner 2026-11-25: "Asked 13 days ago by Sleep's duplicate check" is drawn under the question, one quiet line, `AskedByText`), and *All N questions* is gone from the card (Answer lands in the list; the fallback block when no question can lead keeps it; the card is `bgFocus` with the resting ring in dark (a ring with no fill in light), a step under the field, which stays the page's highest surface). The other questions are one
 click away, so no two rows repeat each other's copy. Drawn from the Store's disk-hydrated snapshot, so Home never waits on
 `GET /inbox`. **The titlebar's search is quiet on Home alone** (`CommandBar.quiet`, round 2): the bar is the memory-bank selector and nothing else, since Home's own field is the same palette body; ⌘K and the menu item still open the palette, the tour's search stop draws the full bar, and every other page keeps the bar as it was;
 Last read (the status line's last segment, above) is the newest Sleep commit: its pictures are `EntityPicture` at 22 pt, one size side by side — each number once, never a Consolidate. The
 Home (`HomeWalkthroughLayer`), with waits above them leading with "Check your email for the … link". Today is one row to
 Sources (captured today, UTC, with the three busiest origins' marks, names and counts) plus the waiting count as a row
-to Sleep; Needs you (ruling 48 (1), owner 2026-10-28; `NeedsYouSection`, `HomeQuestions`) is two blocks: **Catch me
+to Sleep; Needs you (ruling 48 (1), owner 2026-10-28; `NeedsYouSection`, `HomeQuestions`) is two blocks (an agent's decision is never one of them: owner 2026-12-05, ruling 92 amended, it lives in the Inbox and on Chats, and Home's rail badge counts Sleep's questions only, `InboxViewModel.badgeCount`): **Catch me
 up** on its own (`CatchupBlock`, `07-home-b`'s separation — the chat glyph, "N questions about M pages, the ones you use
 most first · or say "catch me up" to your agent", *Start* a `NeutralButton`), then *Pages with a question*, one row per
 page (at most four, the server's order, `orderIndex`), each leading with the page's picture (`EntityPicture`: face, logo
@@ -664,6 +902,7 @@ held with Undo); the chat stays on the chain until every pair is answered or ski
 "And C and B, one too?" — each joined only on its own *Yes* (#536 review). Never joined by one answer or
 by typed words (ruling 41); no fold, no placeholder tile.
 
+**A pick question (ruling 83):** the chat and the card draw the served spoken question and one button per option (a candidate in the person's words, then "Someone else"); `CatchupContext` adds no page summary under a question over two or more candidates. 
 **Catch me up, the chat (ruling 48 (8), owner 2026-10-28: "not a monotone interrogation").** *Start* opens the chat in
 place on Home (`CatchupView`, mock `08-catchup`; held by `HomeSearch.catchup`, so opening a page from it and coming
 back resumes it; Home's cell, Esc, × or *Stop for now* leave it; a bank switch ends it). Cicada on the left, the person
@@ -723,10 +962,15 @@ never blank.
 **Onboarding v2 (G92, G217, ruling 36; 2026-10-22; replaces G145's seven pages).** Six steps of one verb each in
 one full-window layer, raised by `FirstRunGate` (unknown is never empty; never over the demo) or by the one door,
 `OnboardingState.reset` + `AppRouter.requestFirstRun` (Settings → General's *Run setup again*, the demo's *Finish setting
-up*): **Welcome · Intelligence · Agents · Sources · Meet your bookworm · Done** (`OnboardingPage`; the worm's step since
-2026-10-23, below). Welcome (and, until v3, Done — now the menu-bar worm over its card) is the study room over a
+up*): **Welcome · Who reads (Intelligence) · Agents · Your Mac · Your memory · Done**, plus *Saved lists* before Done only
+while an agent is connected on this Mac (`OnboardingPage.shown(agentConnected:)`; D2, owner 2026-12-03, DESIGN_RULES §9:
+nine steps became six — the Permissions step is Your Mac's lower half (`PermissionsSection`, under the source tiles),
+*Meet your bookworm* is gone and Done's worm says its one line (`Copy.MeetWorm.doneLine`); a stored `permissions` resumes
+on Your Mac and a stored `menuBar` on Done. The step descriptions below that name the Permissions step or Meet your
+bookworm describe what those parts did before D2). Welcome (and, until v3, Done — now the menu-bar worm over its card) is the study room over a
 card (`OnboardingRoom`, the one illustration, DR-13; the worm's mood per step); the three working steps are the split
-frame — the room in its `bgPane` pane, the column with "Step n of 6 · k still coming in", *Set up later*, and a foot of
+frame — the room in its `bgPane` pane, the column with the step segments and "k still coming in" ("Step n of N" is the segments' accessibility label only
+since D3, 2026-12-03), *Set up later*, and a foot of
 Back, a visible **Skip** and the one primary Continue (⏎ never animates).
 **UI climb rounds 1-3 (ROR-118; round 3 amends what follows where it says so):** the pane is the original room art, cropped (round 6) and centred on the page ground
 (`OnboardingRoom(fill:)`: round 4: columns 0-111 of the lattice at 5 pt a cell, 560 pt at 1x (39% of a 1440 pt window), so the lamp, window, plant, worm, clock and mug are all whole — `OnboardingRoomLayout.paneCell`,
@@ -746,8 +990,8 @@ reached step in `textSecondary`, one still to come in `textTertiary`, the count 
 PUT alone and first (G117 R1; a file dropped here waits for it) — *Try the demo*; *Set up later* is the top-corner exit.
 *Intelligence* (`IntelligenceStep`, ruling 36 D1): `IntelligenceStepState` — a signed-in plan (Auto resolving to it, or
 chosen) is pre-selected, the plan said once ("Using your Claude plan" / "Cicada runs your own Claude Code.", ruling 39,
-2026-10-24 — Settings' own headline keeps "— you're signed in.") as the first of two equal rows (`OnboardingChoice`: a `textPrimary` ring and a filled check on the chosen one, DR-5; ROR-118), *Use an API key* the second, which opens Settings → Intelligence's own `IntelligenceRow`s for four keys (`featuredKeys`;
-paste → Verify, the 422/503 sentences) with "More keys in Settings → Intelligence"; with nothing that can read, the plans
+2026-10-24 — Settings' own headline keeps "— you're signed in.") as the first of two equal rows (`OnboardingChoice`: a `textPrimary` ring and a filled check on the chosen one, DR-5; ROR-118), *Use an API key* the second, which opens Settings → Sleep's own `IntelligenceRow`s for four keys (`featuredKeys`;
+paste → Verify, the 422/503 sentences) with "More keys in Settings → Sleep"; with nothing that can read, the plans
 and those keys show side by side. A local model is never offered. The step writes only from a row's click (Sign in,
 Verify, *Use* through `IntelligenceView.write(using:)`); Continue and Skip change nothing.
 *Agents* (`AgentsStep`, fix round 2026-10-22): one row per provider umbrella (`ProviderDirectory`, `GET /providers`,
@@ -825,7 +1069,7 @@ and menu-bar switches stay in Settings → General (Keep it running turned none 
 Inbox, Home's all-empty block) lead with one SF Symbol (DR-50 amendment, 2026-10-22). Getting started continues on Home,
 and once `OnboardingState.isOnboarded` it never asks again what onboarding covered (`GettingStartedFold`): rows already on
 or coming in fold into one line ("N things already set up"), only open rows stay, and the past-chats and *Also on this
-Mac* offers go. Settings → Intelligence's In use row says in one line when ruling 36 D1's one-time step kept a local model
+Mac* offers go. Settings → Sleep's In use row says in one line when ruling 36 D1's one-time step kept a local model
 as the person's choice (`autoLocalKeptOn`).
 
 **Onboarding v3 (2026-10-24, after HeyClicky's onboarding; DR-5, DR-13, DR-39, DR-59, DR-60, DR-61, DR-66; §9).**
@@ -898,8 +1142,8 @@ should-fixes).** (1) **A list only an agent reads is never "Connected" without o
 Sources page while it shows (`AgentLiveProbe`, ids and times only). An allowed walled site, a saved list kept current
 (X, Instagram, LinkedIn) and YouTube's Watch later / history read **Connected** only with one; turned on with none they
 read **On · waits for your agent** (`SourceCatalogStatus.waitingForAgent`, a grey dot — nothing is broken, nothing is
-read), the detail says why under the word, no last-sync line shows, and the header ("Sources · N connected") does not
-count them. The header counts one reader once (ROR-41): Chrome's YouTube history reads Connected on both rows and counts
+read), the detail says why under the word, no last-sync line shows, and the Connected group does not hold them (the header counts
+them as *on*, G245 2026-11-24, below). The header counts one reader once (ROR-41): Chrome's YouTube history reads Connected on both rows and counts
 as one, Chrome's (`SourceCatalog.readerHome`; a test fails on a shared channel with no home). Onboarding's Sources tiles use the same rule, and the saved-lists step says "No agent is connected yet…"
 when none is. (2) **Report a problem…** (Help menu, and Settings → General beside Version): `ReportProblemSheet` shows the
 whole report before anything leaves the Mac — the app's version and build and the macOS version on top
@@ -977,20 +1221,33 @@ Ollama wears a *Local* tag and no card says "slower". Under the cards, `LeavesMa
 where reads leave the Mac and to whom, only for engines that send data out (never Ollama, nor Auto resolving to it).
 A preview line or the Sleep page's button that runs on an `openrouter/` model names and marks OpenRouter.
 
-**Sources, round 1 (ROR-118, 2026-11-06; DESIGN_RULES §9).** The root (nothing open) is `SourceShelvesView`, six shelves by kind
-(`SourceShelf`, pure: Conversations, Documents, Events, Work, Saved, Media; every `SourceCatalogEntry` has one, `entry.shelf`),
-replacing ROR-7's Needs you / Connected / Suggested / category tiles; `SourceGridSection` is now `.needsYou` or `.shelf`, and
-the list beside an open source and the arrow keys walk the same order (connected first within a kind). What waits on the person
-leads as amber lines (`SourceNeedsYou`). Round 3 (judges: cramped, boxy, mixed icons, connected vs available unreadable): a connected source is a plain row (`SourceShelfRow`: one 36 pt tile, name, last read; no card, no ring) that reads its own items through `ChannelItemsCache` and draws them quietly under the name for the kind (`SourceShelfItems`: two titles, no dates; `SourceWeekStrip` for events; marks and titles for saved; `SourceCoverStrip` for media), or one count line. The six kinds sit in two fixed columns (`SourceShelfLayout.column`: Conversations, Events, Work left; Documents, Saved, Media right; one column when narrow, in kind order; `ShelfColumnsLayout`), so a kind never moves when a source joins it. Each kind's heading carries a "+" (opens the add overlay on that kind); a kind with nothing connected is one dashed line naming two things it takes (`SourceEmptyLine`). A source not connected is never a mark on this page: row = connected, dashed line = not here yet. The title's count is `SourceCatalog.connectedCount`, the same set as the rows and *Yours* (a test pins it); Goodreads below the old fold was the whole of the "7 connected" mismatch. `SourceLogoTile` draws Claude Code with the plain Claude mark and a source with no mark in the primary ink.
-Search still draws tiles (`SourceGridView`, results only). **Add source** (the page's one header button) opens
-`SourceAddOverlay`: *Yours* (`SourceShelves.yours`, tiles with a green dot, full overlay only), search, then `SourceShelves.addGroups` as three columns of the page's tiles, grouped by kind, no tabs; opened from a kind's "+" it shows only that kind and no *Yours*. Calendar carries the one honest note (`Copy.Shelf.calendarNote`: the Mac's Calendar holds Google's when added to the Mac); a tap closes it and opens
-that source's page. The window's drop and ⇧⌘I still open the one intake. The import sheet's rows (`ExportAskRow`) carry one
-labelled button and a bell menu; steps sit on the name's hover unless one vendor is in focus. **Round 5** (four rounds of rebuild scored below the plain tile page it replaced; what that page did right was one visible, full-size mark with its name for every source, in one even grid): the root is one full-width column of the six kinds in `SourceShelf.allCases` order. Inside a kind every source is drawn: a connected one as a card (`SourceShelfRow`, two tile columns wide: ring on `bgFocus`, the mark, the name, the green dot and when it last read, then what came in for the kind in primary ink) and a source not connected as a plain tile (`SourceAddTile`, the same tile family, the mark and the name; Calendar says "Includes Google"). Both grids (`EqualGridLayout`) share the tile columns (six on a wide page, an even number, a card spanning two) and every cell in a row is as tall as the tallest. A tile opens that source's own page, where it connects. There are no "Add X and N more" lines, no stacked marks and no "+": Events and Work, with nothing connected, are their tiles alone. Saved items show the title and the site, work items a code glyph, media items a cover or a quiet tile with the kind's glyph (`SourceCoverList`), events the week with three-letter days; no letter chips anywhere. The add overlay's lists are the same tiles in three columns. Marks: Claude Code keeps its ">_" badge (DR-52, R-AG8), Chat exports is four vendors' marks in one tile, Files and links wears Finder's icon. *Yours* in the overlay is a wrapping grid with no dot. A site read through the person's AI app, still off, leads with one button ("Read X in your browser", `SourcePrimaryAction` via `ConnectorSlot.primaryOverride`); "Use your X account" and the file are ways below it. The card's first node is labelled "This app" and every node carries its name. **The website-reading card**
-(`WebReadingCard`, `WebReadingScene`, shown above the switch for the six saved lists, YouTube and Substack). Round 6 (six blind readers lost at "assistant app", "Claude Code" and "Off"): no word the person must know. A headline says why a second app is in it ("Cicada can't open X itself. It asks Claude Code, the AI you use on this Mac, to read your Bookmarks for it"); four nodes (Cicada, the person's first locally connected AI by its icon, their default browser by its icon, the site) each carry their name and what they do; a note, a cursor, an eye and the saved items travel the lanes at their beat; the four steps sit under it in words behind a closed "How it works" fold (the shared `DisclosureHeader`, Replay beside it; opened, the one playing is in full ink) (`WebReadingScene.steps/step(atBeat:)`); three honest lines (whose sign-in, who else sees it, how to stop, naming the "Read through your browser" control). The page's status word for such a source, still off, is "Not reading yet" (`SourcePageStatus.notReading`), never "Off". Plays
-once per Mac (`cicada.webReading.seen`), Replay on a click, finished under Reduce Motion; with no AI it says in words that the AI the person uses does the reading and offers to connect one.
-Its lines were checked against `mcp.md` (the offer is due after 20 hours, so "about once a day", on this Mac, in the person's browser, while they use the app; never posts; never a browser spawned; indexed and never read by a model, ruling 62); what it hands back is each post's link and its words (title and description, `saved_lists`), not only a link. Round 2 also gives one read-only line to the sources that read through the person's own sign-in (`WebReadingScene.honestLine`: Notion, Linear, GitHub, Telegram's ticked one-to-one chats; `network.md` ruling 47's table and 47a); a source that needs none has none.
+**Sources rounds 1-6 (ROR-118, 2026-11-06) are superseded (G245, ruling 78, owner 2026-11-24).** The shelves, the grid of apps, the bento, *Add source* and `SourceAddOverlay`, the week strip and cover list, and the drawn website-reading card (`WebReadingCard`, `WebReadingScene`, its animation, its "How it works" fold, its three standing lines) are gone; the root is the card column below and a source's page is "A source's page" below. What survives of those rounds: the six kinds (`SourceShelf`, now the root's tabs), `SourceLogoTile`'s marks (Claude Code's ">_" badge, Chat exports' four vendors, Files and links' Finder icon), the status word "Not reading yet" for a browser-read site still off (`SourcePageStatus.notReading`), and the one read-only line of the sources that read through the person's own sign-in or key (`SourceHeadLine.honestLine`: Notion, Linear, GitHub, Telegram's ticked one-to-one chats; `network.md` ruling 47's table and 47a — now the head line's hover, never a standing paragraph). What the person's own AI app does for a browser list was checked against `mcp.md` (the offer is due after 20 hours, so "about once a day", on this Mac, in their browser, while they use the app; never posts; never a browser spawned; indexed and never read by a model, ruling 62; what it hands back is each post's link and its words).
 
-**the Sources page (G126).** A categorized, logo-first page over the existing
+**The streams layer (G245, ruling 78).** A source *has streams* — one thing it reads, with how it is read, whether it is on, when it last read and how that went, how many items the memory holds from it and how deep they go (`GET /sources/streams`, plan 2.1). The app holds the answer in `SourceStreamsModel`: **in memory with its ETag, not a Store domain**, because the answer has no SSE delta and no `VersionVector` mapping, a stale copy on disk would draw a past run's counts, and a backend may not ship the route yet — a 404 is the page's own state (`Phase.absent`, "no streams yet"; every caller falls back to the catalogue row). Revalidated when the page opens and after a write or a check; emptied on a bank switch (an answer in flight across it is dropped by its epoch); a failure or a 304 keeps what is held. App-level in `CicadaApp`, with `ReadingAgentModel` (hoisted from the page's `@State` so the card's Connect and the notch's Yes reach the same switches). Decoding is lenient (`SourceStreams.swift`): an unknown kind, way, health or field never fails the page; a stream or a source it cannot read is dropped alone. `SourceStreamOverlay` resolves an `owner: app` stream from this Mac — the reader's own switch (`LocalReaders.on`), the per-Mac "Saves you make" flag (`SiteSavePrefs`), a permission macOS gave or did not (Accessibility, Full Disk Access; preflights only, never a prompt) — overwriting `state`, `health` and `why` and leaving `count` and `lastReadAt` the backend's. **One truth:** a card's state word and tone, the eyebrow's "N connected" and the needs-you split still come from `SourceCatalogRow` (`SourcesRoot`, pure: the cards' order — needs you, connected by most recent read, not connected — the tabs by kind with counts, find over stream names too, the arrow-key walk). `SourceConnect.plan(entry, state)` is the one connect decision for the page's switch, the root card's Connect and the notch (start · needsConsent · needsChoice · openPage; a site's Yes turns on its existing saved list only with agent reading on and a current acknowledgement, else it notices saves alone and asks for the sheet on the source's page through `AppRouter.pendingConsent`). `SourceStreamCheckModel` ends Check now in one definite word per stream that is on: the app runs the readers that have a run-now, the backend answers the rest (`POST /sources/streams/check`), and a check never lifts a pause.
+
+**The Sources root is one column of source cards (G245, ruling 78, owner 2026-11-24; `SourcesRootView.swift`, `SourcesColumns.swift`; DESIGN_RULES §9 2026-11-24 — it replaces the shelves, the grid of apps, the bento, the Add source button and `SourceAddOverlay`, and every paragraph above about them).** With nothing open: the header (`Sources · N on`, `N` from `SourceCatalog.onCount`) holds one button, **Check connections** (`SourceStreamCheckModel`, owned by `SourcesPageView`, which binds the readers it runs through `SourceReaderRun` once they are in the environment; "Checking…" while it runs, "Checked <ago>" or the failure beside it afterwards); under it the find and the kinds as `TextTabs` with counts (All · Conversations · Documents · Events · Work · Saved · Media, an empty kind not drawn, the root's `SourcesRoot.State` kept by the page so the words outlive an opened source), then one column capped at `SleepLayout.pageWidth` and left-aligned under the header (`SourcesRootLayout`), then the quiet Statistics disclosure (who wrote your memory, the counts; the contributor column still opens from it). A card (`SourceRootCard`, `softCardRow(ground: .page)` — `sourceCardChrome` is for a card that holds cards) is the same shape for every source: the source's mark, its name, at the trailing edge the state word and when it last read, and a quiet second line of the streams that are on ("Bookmarks 214 · Likes 1,032 · 3 folders"), or, for a source not connected, what it could read in the tertiary ink. The whole card opens the source; its one button — **Connect**, or the fix a needs-you card names (Sign in, Give access, Try again, Connect the AI you use) — is a compact `NeutralButton` outside that tap target. Order: needs you (amber word), connected (most recently read first), then not connected under the one label; Chat exports and Files and links only while they hold something. **Connect** runs `SourceConnect.plan` through `SourceConnect.Deps.live`: a site's saved list (and noticing saves) turns on in place when agent reading has a current acknowledgement, else `AppRouter.pendingConsent` raises the first-use sheet at page level (`ReadingFirstUseSheet(consent:)` flips any list by the contract's words); a Mac reader has no one-click start yet (the readers share no protocol), so its card opens its page, where the reader's own Connect is. Try again runs that source's check; Sign in and Give access open the page, where the sign-in and the permission row are. Beside an open source the list is the narrow DR-34 rows (`SourceCatalogList`) in the same three groups and order (`SourcesRoot.narrow`); tabs and find are the root's. Keys: the field's ↑/↓ and the list's (`listKeys`, DR-68) walk the visible kind, ⏎ opens the lit card, Esc clears the find; none animates (DR-60). There is no import action on the page — a file still comes in by the window's drop, ⇧⌘I, the palette, Home, the Agents page and onboarding — and a hand-off that used to open an add (`AppRouter.routeToAddSource`) now opens the tile's own source page (`pendingCatalogEntry`). `SourcesRootRenderTests` writes the root's PNGs (env-gated).
+
+**Sources › Saved is the saves themselves (G260 S2, owner 2026-12-05: "SAVED becomes an extension of SOURCES"; `SavedSourcesView.swift`, `Models/SavedItems.swift`, `SavedItemsModel`).** On the root, choosing the Saved kind swaps the column of cards for the page's whole width (the kinds row stays where it was, `SourcesKindTabs`, beside a find for saves): at the left the sources holding saves as narrow DR-34 rows with their counts, *All saves* first (`SavedSourceRail`); picking a row is the filter, ⏎ on it (or *Open <source>* over the grid, or its context menu) opens the source's own page. In the middle "What you saved on <source>" with its count and newest day, the source's streams and folders as text tabs with counts (one on at a time, All first, an overflow menu past the width), the order menu (Newest, Oldest), then the grid of saves (`SavedTile`: the stored preview, else a saved video's still, else the source's mark on a quiet ground; the title and one line, the source named only on the grid of every source; the selected tile's ring is the text ink, never the accent) and Show more. Selecting a save opens DS-3a's `EntityDetailCard` as the rightmost column through `ProjectEntityColumn`; Esc closes it, then clears the find, then the source filter (DR-28). One filter model, `SavedFilter` (source, stream, folder, order, query), read through `GET /saved/items`; Graph › Grid (S4) shares it. `SavedItemsModel` is app-level and in memory, never a Store domain: each filter's answer is kept and revalidated with its ETag, the last answer stays on screen (dimmed) while a new filter is read, a failure keeps what is held, a bank switch forgets it all. A saved source page's "All N" under its cards (`SourceCatalogDetail.allSaves`) sets the same filter (`SavedFilter.from(listKey:source:)`) and asks for the tab (`wantsTab`); the page closes the open source and shows that grid, so there is one saves grid, not two. Sleep's own Saved and Videos tabs are untouched. Not in this slice: groups (S5), look-alikes (S3), sort by look.
+
+**Look-alikes on a save's card (G260 S3; `LookAlikesRow.swift`, `Models/LookAlikes.swift`).** On Sources › Saved the
+card beside the grid shows a **Look-alikes** row under the save's own head: "Look-alikes" and, once, its basis ("By
+picture", or "By words" for a save with no picture yet), then up to eight 4:5 tiles, four to a line, each the save's
+stored picture (its site's mark on the fill when it has none), the resting ring and the strong ring on hover (DR-9), no
+accent (DR-5), no rule above it (DR-11). A click opens that save's card in the same column and moves the grid's
+selection to it. Nothing alike, or no basis: no row at all. Only the Saved card asks (`EntityDetailCard.openLookAlike`,
+passed through `ProjectEntityColumn`); the Graph's and Clusters' cards are unchanged until S4. Read with
+`GET /sources/saved/{id}/like` when the card opens, never kept.
+
+**A source's page (G245, ruling 78, plan 3.2; `SourceCatalogDetail`, `SourcePageLayout`, `SourceReadsBlock.swift`, `SourceStreamItems.swift`, `SourcePageStreams.swift`; DESIGN_RULES §9 2026-11-24).** Every source's page has the same four parts. **The head** is the unchanged `DetailHeader` (mark, name, status) with one quiet line under the status (`SourceHeadLine`): the account ("@handle", from `GET /sources/streams`) and how it is read ("Read in your browser by <the person's own AI app>, about once a day" — the app named only when one is connected on this Mac; "Read on this Mac"; "Read with your sign-in"; "Noticed when you save, on this Mac"). The browser-reading facts (whose sign-in, who else sees what is read, never posts, how to stop) are that line's hover and the first-use sheet's, never a standing paragraph; no diagram, no animation. **Reads** (`SourceReadsBlock`) is a `SectionLabel` row with *Check now* at its trailing edge (the page's check of this one source, `SourceStreamCheckModel`; not drawn in the compact page, nor while the source is Off, where the connect step is the one button, and an Off source's status says what it still holds; the connect area's one primary rides the head instead, right-aligned on the title row (`SourceHeadPrimaryKey`: the area hands it up, `SourcePageLayout` draws it large beside the ×, `SpacedColumn` gives the empty carrier no gap), "Off · 1 thread kept") over ONE soft block (`softCard(shape: .block)`), a row per stream: its name and, only when it has something of its own to say, a quiet line (`SourceStreamRow.line`, DR-38: the head already says how the source is read, so a row never repeats it — its folders "3 folders", the click stream's "When you save, on this Mac", how it is read when that is not the head's way, what a stream is for when its name does not say (LinkedIn Connections: "Matched to people you already have pages for"), "read by Sleep"/"kept and findable" only where the source's streams differ in depth; an unavailable stream says why; none at all otherwise, the name then centred in a row of the same height), at the trailing edge "count · last read" or the state word (a check's answer stands until the stream is read again; "Your AI app reads it next" carries "last: read"), and a switch. A switch exists only where one write flips it: a list family's key through `SourceConnect.planSwitch` (off is one call; on needs agent reading with a current acknowledgement, else the first-use sheet is raised on this page by `ReadingConsent` and nothing is written until its Turn on; optimistic, snapping back with the backend's sentence when refused), or the per-Mac "Saves you make" flag (`SiteSavePrefs`, with the overlay's one Accessibility line and *Open Accessibility settings*, never a prompt — the app adds that row itself for a site with a save control when the backend names none). Every other stream (a Mac reader no PUT flips, a chat picker, a QR, a sign-in, a folder, a key) shows its state and the source's own connect step (`connectControls`: the slots) stands under the block; a source whose every stream is a switch has no connect step. With no streams answer (a 404, or none for the source) the page keeps today's way rows (the browser switch, YouTube's and Substack's lists) minus every import way. **Items** keep each source's own content slot (chats, the week, faces, folders, books, GitHub, the Notes browser, an agent's conversations, feeds); a source with a list stream that holds items (kinds saved, liked, reposted, later, playlists; history keeps its watched days) draws `TextTabs` per stream (All first; none with a single list), a folder menu beside them when the selected stream has `folderCount > 0` (names from the channel's collections, else the folders the rows read name), then item cards (`SourceItemCard`, `softCardRow(ground: .page)`: the title, two lines of the person's words, and a footer of `[author ·] ONE date · lists · depth`: the post's own day ("posted Sunday") when the list showed one, else "kept 2d", never both; the lists it is on ("Bookmarks · Likes · Reposts", the open tab's own list left off); the depth word, nothing for `kept` or a value the build does not know, one quiet phrase at the end of the meta line for the rest ("your AI app reads it next" for `asked`, "read", "watched"; never a colour or a badge; `SourceItemCardText.depth`, `SourceViewsRenderTests.testRenderTheDepthOfASavedItem`). On a source's own page there is no site and no mark on a card (every item is from that site); a card shown away from its source (`showsSite`) leads with the host and the site's real mark, never a letter: `SiteIconLayout.family(of:)` is the one fold from a host, URL or family key ("linkedin.com", "twitter.com", "m.youtube.com") to the family whose mark ships, which also draws the person page's "Sites and links" mark) — five, then "All N" in the page's place (DR-81). The cards read the items route narrowed by stream and folder (`SourceListKey.make(channel, stream:, folder:)` → `&stream=&folder=`); `ChannelItem` gains `lists`, `folders`, `depth`, `posted` and `author`, each optional (a backend that does not send them says less; the items route sends no author today). **Footer** as before (Refresh, Disconnect, Explore, *Browser reading settings…* — the sheet is the sites and switches of browser reading) as one row of inline-size text buttons flush with the column's edge (the same size and edge as a list's "All N"), plus, on LinkedIn only, *Forget kept connections* (a removal, asked first). **There is no import action on any source page** (ruling 78 (g)): `WebReadingCard`, every *Import a file* way row, `IntakePanel`, Notion's export way (Notion left the file group: it is its live connection) and Goodreads' file chooser are gone; a file still comes in by the window's drop, ⇧⌘I, the palette, Home, the Agents page and onboarding (`SourcePageStreamsTests` pins each). **Onboarding's sheet** mounts the same page with `compact: true`: the head, Reads and the connect step, no items, no Check now; it resolves the streams model alone (no Mac reader overlay) and handles its own first-use sheet. `SourcePageStreamsRenderTests` writes the page's PNGs (env-gated).
+
+**What a source's page holds, by source (G245 track B2, owner 2026-11-24).** *LinkedIn* has two tabs under the Reads block, the saved posts (named by the stream's own label, "Saved posts") and **Connections** (`LinkedInConnectionsView.swift`, `LinkedInConnectionsList.swift`; Connections opens first when it holds anything): the people the person connected with, **newest first, a soft block per month headed "November 2026 · 14"** (a month's count only when the whole month is in hand; a connection with no day goes last under "No date"). A row is a face (the matched page's own picture through `EntityPicture`, else one plain monogram), the name, the headline, a chip **"Their page"** when the connection is exactly one person page, the day (**"around Nov 12" for a week's precision, "around Nov" for a month's**) and LinkedIn's bundled mark, which opens the profile (so does the name). A row a first-name page was joined to (G245, `joined` on the row from the page's own record) carries one more line under the headline, "Joined to <the page's title>: the same first name, new the same week", and a quiet **Not them** at the row's trailing edge (`POST /entities/{page}/arrival-join/undo`; the server's own sentence when it refuses, a toast when it is done, the list read again). It reads `GET /sources/linkedin-connections/list` through `LinkedInConnectionsModel` (50 a page, "Show more", the find narrows by name or headline on the route): **names live in memory only** — no disk cache, no Store domain, nothing in a bank or the ledger — and an off or empty stream says so in one line (never a prompt). *Forget kept connections* shows in the footer only while the stream's kept count is above zero. Forgotten means gone at once: when the page says nothing is kept (count 0) `LinkedInConnectionsModel.load(query:kept:using:)` empties its rows before the refetch, and a refetch that then fails is an empty list, never an error and never the old names. *Apple Notes and Notion* (`NoteTreeViews.swift`, `NoteGroups.swift`; the collections route's tree, A.4): the folders are **a real tree** — nested rows indented by `depth`, each with its count with everything under it, in the app's own order, one soft block per account (the account's name over its folders when there are several) — and a folder **opens in the content's place** with the back head (`SourceBrowserHead`; Esc steps back), its subfolders first and then its notes. Notes are laid out as Notes lays them: **Pinned**, then **Today, Yesterday, Previous 7 Days, Previous 30 Days, each month of this year, each earlier year**, ordered by the modified instant (Notion: last edited), each row the title, the time as Notes words it (the clock for today and yesterday, the weekday inside a week, else the date), and the one-line snippet; "Open in Notes" keeps its place control. Where the last read could not tell which notes are pinned (`pinsRead` false) one quiet line says so with the button that opens Full Disk Access's setting (never a prompt); locked notes stay one meta line, never a row. A calendar or Reminders keeps the flat browser. *YouTube's* watched days are the **History** tab beside its lists (the days' own rows, a day opening to its videos), not a section under them. Smaller: a root card's stream line leaves out a count of nothing or unknown; a source with one stream does not say Off in the row when the head says it; the root's **Check connections** puts each card's result word ("Read", "Signed out", …) on the card for 90 seconds (`SourceStreamCheckModel.cardWord`); an item's card leads with the post's author when the row carries one.
+
+*X* has the same shape for **Following** (ruling 79 (b); `FollowedAccountsView.swift`, `FollowedAccounts.swift`, `Copy+Follows.swift`): a stream of the new kind `following` (`StreamKind.following`, never a list of cards; an older build reads it as `.other` and draws no tab) is a tab beside the saved lists, opening first when it holds anything. The tab is **a plain list, not months**: a face (the matched page's picture when the account is exactly one page and the match is confident, else a plain monogram), the display name, "@handle" under it when the name is not the handle, a chip **"Their page"** when it is a page (a quieter **"Maybe their page"** when only the name says so, with the help "Matched by name alone; it is only a suggestion until you take its link"), "since Nov 14" (the day this stretch began) and X's bundled mark, which opens the profile (so does the name). It reads `GET /sources/follows/list` through `FollowedAccountsModel` (50 a page, "Show more", the find narrows by name or handle on the route, the count in the find's prompt): **names live in memory only**, no disk cache, no Store domain. Off says "Following is off. Once it is on, your AI app reads who you follow."; on and unread says "Nothing read yet. Your AI app reads it on its next visit." The row of the stream in the Reads block says what it is for ("Kept outside memory; only added to pages you already have"). **Forget kept accounts** is a footer action of X's page while anything is kept (confirmed; `DELETE /sources/follows/x`; the pages keep what they gained), beside LinkedIn's. Applies DR-37, DR-38, DR-47, DR-52, DR-59, DR-81.
+
+**A person's links (G245 track B2; DESIGN_RULES §9 2026-11-24).** "Where to check" and "Sites and links" on a person's page draw a link to LinkedIn, X, Instagram, GitHub, YouTube, Telegram or WhatsApp as the page's link chip with that site's bundled real mark and the account's name (`PersonSiteLink`, `ProfileLinkChip`); any other link keeps its row and glyph. Nothing is fetched to draw one. The name is `@handle` only for a link that IS a profile (`PersonSiteLink.profileHandle`: one path segment, not one of the site's reserved pages, spelled as that site spells an account; a YouTube `@handle` channel link); an Instagram post or reel, a GitHub repository or `/features`, a Telegram `joinchat` or `+` invite, an X `/i/web/status/…` or a post of someone, fall back to the link's own words, else the site's name. The Inbox's `LinkWords.xHandle` shares X's reserved list. The unused `WhereToCheckChips` row is gone.
+
+
+**the Sources page (G126; its root and its source page were replaced on 2026-11-24 by G245, ruling 78 — the paragraphs here that name Import a file ways, `IntakePanel` or a shelf describe what was).** A categorized, logo-first page over the existing
 `GET /sources/channels` registry — no new adapters, just a frame. The rule this page draws: a
 *standing* connection (sign in once, polled on the Sleep tail, disconnect here) lives in
 Integrations; a *one-shot* import (drop an export, sync a folder once) stays where it already was,
@@ -1017,8 +1274,18 @@ stat; Chrome rewrites History on most page loads, so no FSEvents watch); and the
 yet (Arc, Firefox, Edge, Opera) named once in the header, never as a row. Safari's source page groups its items as
 Recently saved · Favorites · Other bookmarks. Under the browsers, **Ask why when I bookmark something** (G191, `saveWhy`,
 off by default; `cicada.saveWhy.enabled`, per Mac like the watch's consent flags) — one switch that works: turning it
-on also turns on the bookmark watch of every installed browser Cicada can sync (`SaveWhySetup`), named under the switch
-before the flip — see *Ask why* below.
+on also turns on the bookmark watch of every installed browser Cicada can sync (`SaveWhySetup`), whichever browser's page
+the switch is flipped on (G245: it used to turn on only that page's browser while reading "on" everywhere), named under the switch
+before the flip — see *Ask why* below. Each browser's page says the state in one quiet line (`BrowserAskWhyLine`): ask-why off,
+on and asking in this browser, or on while this browser's own bookmarks are not watched (the one thing to fix). **Chrome's profile (G245):**
+only the Default profile's file is read (R-SR1), so when Chrome's `Local State` names another profile as the one last used
+(`ChromeProfile`, no permission) the bookmark bubble opens no question — nothing could confirm it — and the page says only
+Default is read. **Safari (G245):** it dates no bookmark, so a bookmark that synced in from another device looked like a
+save made now; with no instant to check, a bookmark is asked about only when its browser was the app in front when the
+file changed (`SaveWhyPolicy` `witnessed`). **Connector as a second way (G245, owner 2026-11-23: "default routes must
+cost the user nothing"):** a source read for free through the person's browser (a saved list) shows its account — X's paid API
+among them — as one quiet footer action, "Use X's own API instead…" (`ConnectorSlot.hasFreeRoute`), never the page's
+primary button.
 **Calendars, contacts & feeds** offers Calendar on this Mac and
 Contacts (G154), both app-owned rows. (Ruling 55, behind its switch: the sync hashes a card's numbers with `PhoneNumberKeys`,
 under a key `GET /people/numbers/match-key` gives only while the feature is on; `storage.md`, "Phone numbers".)
@@ -1028,7 +1295,12 @@ for what is on screen and held in memory by the view (`NumberTokens`). A token i
 rather than a block of `GET /entities/{id}`, because blocks reach other clients and must never carry a digit. Number claims
 stay out of the belief tabs. Ask's answers and search snippets still show the token.
 
-**Meeting recorders (G95, ruling 52, 2026-11-03).** Sources gains a **Meeting recorders** group after This Mac
+**Meeting recorders (G95, ruling 52, 2026-11-03; one Meetings tab 2026-12-01).** Every meeting recorder sits on one
+**Meetings** tab of Sources (`SourceShelf.meetings`, after Conversations: category `.meetings` maps there, Voice Memos
+stays with Media). The recorders read through a sign-in come first, one Connect each, read-only, on the vendor's hosted
+MCP server (`network.md`): **Granola**, **Fireflies**, **Circleback**, **Wispr Flow** (the Notetaker's meetings, entry
+`wispr-notetaker`, channel `wispr-flow-api`; never dictation, and not the local reader below), **Read AI** and **Otter**,
+each with its own mark from the logo set. Sources gains a **Meeting recorders** group after This Mac
 (`SourceCatalogGroup.meetings`): **Hex** (`SourceCatalog.hexId`, shown once Hex is on this Mac — `LocalSourceWatcher.
 hexInstalled`, a LaunchServices lookup made on each reload, never per body — or a Hex folder exists; its mark is the
 installed app's icon, `anomaly.hex`), **Wispr Flow** (moved here from This Mac, its row unchanged; off the offer since 2026-11-04, below) and **Transcripts**
@@ -1211,6 +1483,51 @@ each with *Read history* and the tick; ticking opens a system alert (*Did they a
 per-chat sentence with the chat's name — *They agreed* ticks, Cancel doesn't — and unticking withdraws it; *Disconnect* (a
 text button beside the sheet's one *Done*) ends the session at Telegram.
 
+**The chats Cicada follows (G251, owner 2026-11-30; backend in `capture-and-sleep.md`).** The app does the finding, because
+only it holds the chat lists (the G179 rail). `ChatFollowModel` (environment; not a Store domain — `GET /sources/chat-follow`
+ships no ETag — so it holds the list in memory per memory and re-reads it on launch, on a memory switch, when the inbox's
+count moves (at most every 10 s), when a chat page opens, and every 5 minutes at most every 3) takes each `approved` request
+and matches its `names` (the page's title and aliases) against that source's own list through `ChatFollowSource`, which
+`WhatsAppWatcher`, `MessagesWatcher` and `TelegramChats` conform to: the name the app shows (the Contacts card's, else the
+chat's own — a chat known only by its number has no name and never matches), over every chat the store keeps, not the
+picker's capped list. `ChatFollowMatcher`: one-to-one chats only (never a group, a bot or the person's own chat), exact after
+whitespace, case and composed-letter folding, never fuzzy. One match → `POST …/chat`; none or several → `POST …/unmatched`
+once, the row reads "Couldn't find one chat", and a request without a chat is looked for again at most every 30 minutes without
+telling the backend twice. A list that cannot be read (no access, not installed, Telegram not connected) tells the backend
+nothing: the row says so in words. **Read-back:** `WhatsAppReader.cursor(before:in:)` and `MessagesReader.cursor(before:in:)`
+give the cursor just before the lowest row id dated at or after `readsFrom` (ids are not date-ordered after a history sync),
+or the newest row when nothing is that recent; a chat the person had ticked keeps its own cursor, never moved, and a stale
+cursor from a past tick is brought back to the window, never forward past it (`ChatFollowMatcher.startCursor`). Telegram needs
+nothing in the app: the backend reads its history. A follow the backend ended (its time ran out, unticked) makes its reader look at the
+ticks again. **The Followed section** (`ChatFollowSection`, on the WhatsApp, Messages and Telegram pages above the chats;
+DR-81, DR-34, DR-40, DR-47, DR-59, DR-7, DR-9): one row per request that is not *never* — going-on first — with the person,
+the state in words, why (said, pasted or an agent's reason, plus "See the conversation" opening the Reader on the episode),
+since when, messages read and the newest, **Stop** while following, waiting or unmatched, and **Pick the chat** when unmatched
+(`ChatFollowPicker`: the chats that matched when several did, else every one-to-one chat, with the search). Five rows, then
+"All N" in a sheet. Stopped rows say why: you stopped it, "Ended <date>" when the time granted ran out, you unticked the chat. A followed row says how long is left ("Following · 5 days left", "Following · until <date>", "Following · always") and offers **Extend** (the same lengths, `ChatFollowModel.extend`, `POST /sources/chat-follow/{key}/extend`) beside Stop. **Allow all:** WhatsApp and
+Messages each have a switch off by default (`SourceWayIn`, warning glyph), worded as dangerous; turning it on asks first in a
+confirmation; Telegram has none and says why in one line.
+
+**File watchers catch up by themselves (sync_watch, 2026-12-09).** On 9 Dec fseventsd was backlogged for hours and
+delivered no events, and the app's watchers (`FSEventsWatch` behind the folders, Wispr Flow, tab groups, Messages and
+WhatsApp; `BrowserFileEvents` behind the bookmark files) caught up only on launch, a bank switch, Sync now or the next
+event. Each now also catches up on `CatchUpPulse`: a 5 min timer (a minute of tolerance, so macOS folds it into other
+wakeups) and wake from sleep (after 10 s, for the backend and the network). Five minutes bounds a lost event to
+minutes, while the events that do arrive still read at once; Chrome's sessions file and Messages' WAL change most
+minutes of use, so a shorter beat would mostly repeat them. A beat reads nothing unless a stat moved: the bookmark
+file's signature against the one last synced (`BrowserWatcher.catchUp`), `Sessions/`' file list, `chat.db` or the
+WhatsApp store or Wispr Flow's database with its `-wal` (`FileStatSignature`) against the one the last good pass
+began with (a failed pass clears it, a pass stopped at its batch bound too), and each folder walked by stat against its
+manifest (`LocalSourceWatcher.folderMoved`; a file over the size limit is left out, since no sync records it). The
+reads behind a beat are the same idempotent ones (cursors, digests, manifests), so a late event after a beat posts
+nothing twice. FSEvents' rescan flags (`FSEventsRescan`: MustScanSubDirs, user or kernel dropped, root changed,
+history done) reach every `FSEventsWatch` handler, which is already a full catch-up; `BrowserFileEvents.match` takes
+a flagged batch as a rescan (MustScanSubDirs names the watched folder, so the file-name filter dropped it), answered
+after the same settle by a signature-checked catch-up that is never live (no "why" question), and a file event in that
+settle makes it live again. The folder's own plain event stays dropped: every rename into the folder names it, and a
+catch-up it started could run before a late file event and take that save's question. Tests drive a fake pulse and a
+fake stream (`CatchUpPulseTests` and each watcher's `testABeat…`).
+
 **Ask why (G191).** When the bookmark watch's own file event starts a sync (`BookmarkSyncSignal.live`, a task-local
 the watcher sets; a catch-up, Sync now, Turn on or folder import is never live) and the result has exactly one fresh
 bookmark, `SaveWhyPolicy` asks "What made you save this?" — unless the switch is off, the channel's sync was a first
@@ -1241,6 +1558,20 @@ Sleep's write window, so the answer can meet a 409: on a 409, a 5xx or an unreac
 given, and sent again — with that `at` — when the status's `writing` goes false, when the backend first answers and
 on launch; a 422 or an answer over 24 h old is dropped (v6: a 404 is held for the next sync, below). Esc reaches the panel only once it is clicked, so its
 hint names a click elsewhere as the way to skip.
+**Held answers are visible, and the page holds too (owner 2026-11-23: "I went to the app and the initial reason was not
+saved. Then inside the app I tried adding it but it gave me an error because Cicada is currently sleeping").** The
+answer had been held through Sleep's 409 and landed eight minutes later, unseen. The bookmark's page
+(`BookmarkReasonsSection`) now lists every answer the outbox holds about its link (`SaveWhyOutbox.merge`, refreshed on
+`SaveWhyOutbox.didChange`), marked "Waiting for Sleep to finish"; its own Add and Edit (`SavedWhyWrite`) hold a write
+refused for a passing reason in the same outbox (`holdFromPage`) instead of failing, flashing "Kept — it saves as soon
+as Sleep finishes"; an edit of an answer still held changes the held one.
+**The reasons as a history of cards (owner 2026-11-23, DESIGN_RULES §9).** The page draws `ReasonTimeline.entries`: every
+answer as it stands and every wording an edit replaced (`before`), newest first, each an `OriginCard` — the words, then
+the app it was given in and how long ago (`via`: the browser's bookmark origin for the panel, `cicada` for the page;
+an answer from before `via` existed shows the bookmark's browser only for its very first wording). The newest is the
+coloured card, the rest fade; a click expands one to its full words, its dates and Edit. `via` rides the answer
+(`SavedWhyAnswer.given(in:)`, never part of its equality); a backend that refuses the unknown field (422 naming `via`)
+gets the answer again without it (`APIClient.withoutViaOnAnOlderBackend`), so the outbox never drops it.
 
 **Ask why, live (2026-10-14, branch `fix/notch-live`).** Measured on the owner's Mac: the panel came 18 s after a
 Chrome save, a Safari save was never seen, and "Something else…" was found open with nothing chosen. Four changes:
@@ -1454,11 +1785,41 @@ during Sleep is read again at once. A withdraw closes only an untouched panel; a
 nothing stays and says "No new bookmark was saved, so there's nothing to keep this with." — an answer with no bookmark is
 the one thing never kept. Remove pressed in Chrome's bubble, or the backend naming another link, still withdraws and
 keeps nothing.
+*How a notch panel leaves since 2026-11-25 (owner; read this first, it supersedes what this section says elsewhere
+about a click elsewhere closing the panel).* Owner: "when cicada asks to connect an app the notification doesn't go
+away on the first click, but rather when pressing no or a timer of sorts that has a bar filling up at the bottom from
+left to right … same with the ask for reason, but when clicked to type something the timer stops and every time you
+hop out of it, it has some sort of cooldown before it disappears (no need to show the bar again here), and the
+cooldown resets every time I click on it again." So: **a click somewhere else never closes either panel at once.**
+An untouched panel leaves when its own timer ends (`SaveWhyPolicy.askTimeout`, 12 s), and shows that timer as a bar
+along the card's bottom edge filling from the leading side (`NotchCountdownBar`, two points, the notch's tertiary ink,
+`CicadaMotion.notchCountdown`; it runs under Reduce Motion too, being the clock itself). **The ask-why panel:** a tap,
+a word, a click into the field or a click anywhere on the card (`SaveWhyNSPanel.onClickInside` → `touch`) stops the
+timer and the bar goes (`SaveWhyPanelState.countsDown`, `SaveWhyCenter.countdown`). From then on each click somewhere
+else (`clickOutside`: another app, another Cicada window, the clear band under the card, or a click that closed
+Chrome's bubble) starts a quiet wait (`SaveWhyPolicy.awayCooldown`, 8 s, no bar, `away`); a click back on the card
+ends it, the next click away starts it from the beginning, a second click elsewhere during it does not push it back,
+and when it ends the panel leaves keeping what was chosen and written (the same leaving as before: an answer, an edit,
+or nothing). Save, Return, Esc, "Don't ask for this site" and a newer bookmark still close it at once. A click that
+closed Chrome's bubble is remembered as a time (`bubbleClosedAt`): an answer that goes within `removalWait` of it is
+still held until the file says Done or Remove, and a removal seen while the panel is still open withdraws it.
+**The connect offer:** bringing another app forward no longer closes it (it used to, as Not now); only No, Not now,
+Yes, the ask-why question taking the notch, or the bar filling does. The pointer resting on the card holds it and the
+bar goes; leaving starts the bar again from empty (`ConnectSuggestPanelState.countdownFrom`).
+*The panel showing is not the person clicking into it (found 2026-11-26 on the installed app).* The field takes
+SwiftUI's focus by itself as soon as the panel is on screen, with no click and while the panel cannot be key. The view
+sent every focus as `engage`, so on a real window the question was "touched" the instant it showed: its timer stopped,
+its bar never drew, and it left only after a click elsewhere (which, before 2026-11-25, closed it at once — the "goes
+away on the first click" the owner reported). No offscreen render or fake presenter showed it; a test on the real
+`SaveWhyPanelController` does (`testThePanelShowingIsNotThePersonClickingIntoItsField`). Focus counts as being in the
+field only once the person has clicked inside the panel (`SaveWhyPanelView.clickedInside`, the panel's own
+`clickedInside`), and the field's bright ring follows `inField`, not the focus it took by itself.
 *Only the person closes a touched panel* ("I use Wispr Flow a lot for dictation … I selected the text box and was
 dictating and [the panel] went away"): dictation types nothing until it is done, so the field read empty and the
 question's own 12 s timer (`askTimeout`) dismissed it — and an unconfirmed one also met `pendingBound`. A tap, a word or
 a click into the field (`engage`, also on the field taking focus) stops every timer (`answerIdle`/`writingIdle` are gone):
-the panel closes only on Save, Return, Esc, a newer bookmark, or a click outside both it and Chrome's bubble. Losing the
+the panel closes only on Save, Return, Esc, a newer bookmark, or (until 2026-11-25; now after the quiet wait above) a
+click outside both it and Chrome's bubble. Losing the
 keyboard to another app's floating window never closes it (nothing listens for it). A click inside Chrome's bookmark
 bubble (its frame from the watcher's own read, `BookmarkBubbleWatcher.lastBubble`) is the person working there: the panel
 stays, and one window-list read 0.25 s after that click (`SaveWhyPolicy.bubbleCloseCheck`, bounds only) tells whether it
@@ -1485,21 +1846,22 @@ Remove bookmark…; **owner ruling 2026-10-19**: the prefill reads Chrome's fron
 allowed, never prompting), right after the star click opened the bubble; the URL is matched exactly against what Chrome's file held
 before the click (the diff's baseline) and the Store's `chrome-bookmark` records, and is never stored, logged or posted.
 A match turns the pending panel into that bookmark's (`SaveWhyCenter.adopt`, confirmed — Cicada holds it): its newest
-answer's chips and words filled in ("Already saved · <title>", "Already saved. Change anything, or click anywhere else to
-keep it."). Leaving unchanged writes nothing; a change is one `PUT /sources/saved-why` of that answer (by its `at`, held
+answer's chips and words filled in ("Already saved · <title>", "Already saved. Change anything; leaving keeps it." since
+2026-11-25). Leaving unchanged writes nothing; a change is one `PUT /sources/saved-why` of that answer (by its `at`, held
 through a 409 like any answer), never a new answer or a second save; an emptied answer is never written as a deletion; a
 retired reason or a project the panel cannot show is kept. A saved bookmark never answered asks as usual and posts a first
 answer for that save's own moment. Remove in Chrome's bubble withdraws it, writing nothing. Without the Automation grant
 the star on a saved page still opens the pending question, which leaves on its own unless touched.
 
-**Ask why, v7 — the notch, second version (2026-10-23, branch `feat/save-notch-v2`; owner, paraphrased: the field
+**The taste ladder on the save sheets (owner yes, 2026-12-05; G191; DR-5, DR-12, DR-15, DR-16, DR-66).** Three optional rows sit under the reasons and above the field: Feels, Feels like and Ingredients (`SaveWhyTasteRows`). Each row has an 11 pt sentence-case label in a fixed left column and one line of the reasons' own toggle chips, as many of four as fit; the label is never repeated in a chip. The chips are the backend's (`GET /sources/saved-why/options` → `taste`, built by code from his own past picks and words), with the ones he used on the same site first. They are chosen once per link, so a tap never moves a chip. A row with no chips is not drawn, so Feels like and Ingredients stay hidden until he has one of his own. The rows show from the first frame on a design save, decided by code (`SaveWhyTaste.isDesignSave`): a link to a picture, a design site, or a site where he picked The design on two or more saves (`taste.designSites`). The design is never ticked for him. Elsewhere the rows fade in once The design is tapped (`CicadaMotion.suggestFade`/`suggestGrow`). A tap toggles a pick, at most five per row (`SaveWhyPanelState.tapTaste`, guarded like a reason tap), and the answer carries `feels`, `feelsLike`, `ingredients`. The window's reserve grows by three chip rows (`SaveWhyField.growthReserve`), so it never resizes when they appear. The notch never offers Not for me (its bookmark is already a like); an edited answer that holds one keeps it. **The drop card** (`DropCaptureCard`) shows the same rows on a picture, a design site or The design, plus **Not for me** beside Save: a reject kept as a save (`stance: reject`), after which Save reads Done. Nothing of the ladder is shown or sent unless the options carry `taste`, because an older backend refuses unknown fields. Timers and the close rules are unchanged. **Ask why, v7 — the notch, second version (2026-10-23, branch `feat/save-notch-v2`; owner, paraphrased: the field
 should grow smoothly for the first few lines and then scroll; more reasons that appear smoothly, chosen from a bank by
 what is being saved).** *The field grows.* `TextField(axis: .vertical)` starts at one line and grows a line at a time as
 the words wrap or break (⌥⏎, the Mac's line break in a field; Return still saves) up to **five lines**
 (`SaveWhyField.maxLines`), then scrolls inside. Five because the words cap at 500 characters and a line holds about 60,
-so five show ≈ 300 — most answers whole — while the card stays a short drop from the notch. The height is measured, not
-left to AppKit (`SaveWhyField.lineCount`: the text's own breaks plus wrapping at the field's measured width, in the
-field's font), so the card and the notch's shape grow with it in one transaction: `CicadaMotion.fieldGrow` (0.12 s,
+so five show ≈ 300 — most answers whole — while the card stays a short drop from the notch. The height is the field's
+own layout (`lineLimit(1...maxLines)` with a vertical `fixedSize`), never a line count measured beside it: that
+prediction clipped what it under-counted — first at the wrong size, then a long word the field editor broke differently
+(owner 2026-11-23, twice) — so the card and the notch's shape grow with it in one transaction: `CicadaMotion.fieldGrow` (0.12 s,
 `CicadaCurve.out`), in one frame under Reduce Motion. DR-60 lists keyboard *commands*; a field growing to hold typed words
 is the content's own size, which the owner asked to be smooth — dated ruling in DESIGN_RULES (2026-10-23). The window is
 made `SaveWhyField.growthReserve` taller than the card up front (clear below it, the view top-aligned), so it never resizes
@@ -1534,6 +1896,319 @@ label). An older backend sends no `more`, and the panel then suggests nothing (i
 the budget, no download path in the panel's sources); the backend in `test_saved_why.py`. Shots (render harness — the real
 panel needs a Chrome bookmark): `~/cicada-redesign-2026-10-22/shots/save-notch/`. Detecting saves in other apps is G221.
 
+**The source's mark in the notch (2026-11-23, branch `feat/notch-source-mark`; owner: "a small logo of the app that is
+being read, so there is some sort of confirmation … chrome for chrome bookmarks, x for things saved on x, and so on").**
+The subject line starts with the mark of the source the save was noticed in (`SaveWhySourceMark`, 14 pt, DR-52): the
+installed app's icon, else the bundled logo, else nothing — never a stand-in glyph. It is keyed by the origin the save
+is stored under (`SavedBookmarkLookup.origin(forChannel:)`), so a later trigger for another source (G221: X,
+Instagram, …) draws its own mark with no new wiring. It reads no `Store` (the notch's hosting view carries none).
+Test: `SaveWhyTests.testTheNotchShowsTheSourcesOwnMarkOrNothing`.
+
+**Chat text from the window (ruling 96, owner 2026-12-03, widens G221; G255).** The one Accessibility read of words
+the person did not click: the transcript of an AI chat, read where it is shown, so a chat the vendor gives no hook for
+is captured live, with no model in between. **Only these:** the Claude app (`com.anthropic.claudefordesktop`), the
+ChatGPT app (`com.openai.codex`), and claude.ai, chatgpt.com and gemini.google.com in a browser's active tab; never
+another app, site or window, and never a private or incognito window. One table holds the bundle ids and hosts, and a
+lint test keeps the reader to it. Opt-in: a source row with one Connect (asks for Accessibility when it is missing) and
+its own off switch. Read-only: never a click, a key or a value set in the chat app beyond the `AXManualAccessibility`
+flag every Chromium read here sets.
+
+*What the tree gives (measured on the Claude app, 2026-12-03, read-only, counts only).* The window's web area names the
+conversation (`claude.ai/epitaxy/session_…`, steady across a minute). The transcript is one container of rows in
+reading order: the person's turns are bubbles carrying the user-message background class, Claude's are message rows,
+its work steps are status-line rows (skipped), and the finished last reply carries the action bar. No message ids are
+exposed (DOM ids are React `useId` values). The thread is windowed: about 35 to 43 rows are in the tree at a time, so
+what is read is what is rendered, live turns as they arrive; older history is the one-time export's (ruling 58). A
+minimised or hidden window's tree is frozen until it shows again (proved on a scratch Chromium); a background window
+updates live. Change notifications are sparse (no value-changed events while a reply streams), so a read is triggered
+by the ones that come and by a slow poll while a chat window is visible. A full read costs the chat app under 40 ms.
+
+*The other targets (measured 2026-12-06, read-only, counts and structure only).*
+- **claude.ai** draws the Claude app's own page: the same message rows and bubble classes, so the same rule reads it;
+  the address names the conversation (`claude.ai/chat/<id>`).
+- **chatgpt.com** (`ChatLayout.chatgpt`): inside the thread container, each turn opens with a heading only a screen
+  reader shows; the person's turn holds a bubble with the user-message background class and their words in a
+  pre-wrapped block; a reply is everything up to the next heading, its action buttons after its words once finished.
+  The composer sits in the same container behind its own hidden heading, so a stretch holding an editable box is never
+  a turn. Turns are virtualised, as in the Claude app. The address names the conversation (`/c/<id>`, also under a GPT
+  or project, `/g/<gpt>/c/<id>`); `temporary-chat` anywhere in it is private. About 600 nodes for a five-exchange thread.
+- **The ChatGPT app** (`com.openai.codex`, a Chromium shell) is **not readable**: launched, shown and in front, its
+  window's tree stops at an empty content view (11 nodes, no text), and it refuses both `AXManualAccessibility` and
+  `AXEnhancedUserInterface`. It stays allowed and unread; a ChatGPT chat is read on chatgpt.com.
+- **gemini.google.com** (`ChatLayout.gemini`, read since 2026-12-09 behind its own switch `gemini-web`, harness
+  `gemini-web`, the Gemini connector's): its turns are drawn with `content-visibility: auto`, and a turn that is not on
+  screen is left out of the page's tree entirely (a background tab shows none of them). **Not yet measured on a live
+  window:** the rule reads the page's own class names, and a page that does not match reads nothing (fail closed). Each
+  exchange is a `conversation-container`; the person's words are its `query-text`, Gemini's answer its
+  `model-response-text`; `cdk-visually-hidden` labels and `model-thoughts` (its thinking) are never words; a query
+  holding an editable box (being edited) is no turn. An answer is finished once a control follows its words in its
+  exchange (the action row) or a later query follows. With no exchange container the two classes are read alone, in
+  order. An exchange drawn empty between two drawn ones splits the read, and only the later stretch is kept. Addresses:
+  `/app/<id>`, `/gem/<gem>/<id>`, either after `/u/<n>`; `/app` or a Gem alone is a new chat; anything with `temp` in
+  its path is private; any other path (a shared page) is no conversation. **Every Gemini read is partial**
+  (`ChatTranscriptRead.partial`), and the ledger treats it so: its first sight is a chat's start only when the window
+  showed a new chat a moment before (never the one-turn shortcut); after history (turns first seen, never sent) or when
+  nothing shown is known, a turn is sent only once the reader has seen its answer change between two reads (it is
+  being answered now; an older turn scrolled into view never changes, and an answer merely coming into view is not a
+  change), chained after what is known; a finished, unchanged one is history; a turn shown after one the ledger holds
+  further on means turns between were off screen, so nothing there is new. Turns never on screen while the reader
+  watched are not captured (Gemini's export is My Activity, one prompt per record, so it never upgrades a window
+  episode).
+
+*Sites in a browser.* Read in Chrome only (the one browser measured). The Chrome process is never read whole: only its
+front (main) window, only when Chrome itself answers, by Apple Events, that the window's mode is `normal` (any other
+mode, a refusal, a timeout or no Automation grant reads nothing), only when the active tab's exact host is a site whose
+switch is on, and only when the window's web area shows that same page. The Automation grant is asked once, on the
+person's Connect click; without it the row says it needs it. Chrome announces every page's changes, so it is watched for
+a tab or window switch only and read on the slow tick (5 s with Chrome in front, 20 s behind).
+
+*Where the words go.* The app posts each turn to `/capture/turn` (`turn_capture`, harness `claude-desktop`): one episode
+per conversation, cleaned and scrubbed like a transcript, keyed turn ids so a re-render, scroll or reopen adds nothing
+and a regenerated reply replaces the one it regenerates. The person's bubble is their own words (`capture: window`;
+read verbatim, no model in between, so it is heard, not relayed); a reply is the assistant's (`external:<app>`). An
+export the person imports later upgrades the episode in place (`episode_staging`).
+
+*In the app (`Sources/CicadaApp/ChatWindow/`).* `ChatWindowApps` is the one allowlist (the apps read today, and every
+bundle id and host ruling 96 allows; `ChatWindowAllowlistLintTests` fails on any other in the folder). `ChatTreeReader`
+reads an allowlisted app's windows into plain `ChatNode` values (role, subrole, the classes the rule reads, text, the
+page's address; at most 5,000 nodes), refusing any other process. `ChatTranscriptParser` is pure: rows in reading
+order, a bubble the person's (the pre-wrapped text group inside it), message rows one reply until the next bubble
+(paragraphs, headings, lists with their markers, code fenced), `sr-only` labels, controls and status rows left out, a
+reply finished when an action bar shows or a later turn follows; an address naming no conversation is a new chat, one
+saying incognito is private and yields nothing. `ChatCaptureLedger` keeps hashes only (in Application Support): turn ids
+chain the person's turns (`w` + SHA-256 over the conversation, the previous turn's id and the words), a conversation
+first seen midway is history (recorded, never sent) unless it was started in that window, a turn is remembered only once
+the backend took it, a reply is sent when finished or after 8 s unchanged and again under the same id when it changes
+(regenerated), and the window is matched to what is known along the chain, so a repeated prompt lands in its own
+place and an edited prompt is a new turn. `ChatWindowWatcher` arms only while the switch is on, Accessibility is
+granted and the app runs: an `AXObserver` (created, destroyed, title changed, layout complete, minimise) debounced 1 s,
+plus a read every 5 s while the app is in front and every 20 s while it is not; never while it is hidden or minimised.
+`ChatWindowSwitchState` holds the backend's switch (`GET /sources/chat-window`). Tests: `ChatWindowReaderTests` on
+hand-written synthetic trees in `Tests/fixtures/chat-window/` (a plain chat, a code block, a long folded bubble,
+a windowed thread, a new chat, a private chat; edits, regenerations, streaming, retries built from them).
+*On Sources (`ChatWindowSlot`).* One fixed catalogue row per app read (`ChatWindowApp.channel`, `chat-window-claude`)
+under Conversations; it also claims the app's harness overview row (`harness:claude-desktop`), so what came in shows on
+it. Connected while the switch is on (`ChatWindowSlot.on()` feeds the readers that are on here); *Needs Accessibility*
+while on without the permission; Off with nothing to connect when the app is not on this Mac. Connect asks for
+Accessibility through `PermissionDragHelper` (never a prompting API) and turns the switch on once granted; turning it
+off forgets the ledger, so turned on again, what the window showed is history. DESIGN_RULES §9 2026-12-03.
+
+**A save inside a site, noticed from the control the person clicked (G221 option B, ruling 77, 2026-11-23; owner: "if
+accessibility solves all this, it should be the one we implement, but also important to have it work on different
+languages").** `SaveWhy/SiteSave.swift`, three parts.
+
+*The rule (`SiteSaveRule`, `SiteSaveSite`, pure).* One table row per site — X, Instagram, GitHub, TikTok, and Reddit
+and YouTube whose save is in a menu (below) — holding only
+structure and addresses, **never a word of the site's interface in any language**: the site's hosts, the link shapes
+that are one post (and the one spelling it is stored under), where the save control sits among its row's controls
+(`Slot`: X the first plain button after the post's own views link, or the last of three on a post's own page;
+Instagram the last plain button of a row with four; GitHub the plain button directly before a menu button; TikTok the
+one before the last on a video's own page and, in the viewer a profile's grid opens, the one directly before the share
+links that split the row — measured 2026-11-25 with real clicks: there the row is comments, favourite, five share
+links, Share, Copy link, each count alone as the label, and the old place named Share and missed the favourite; in
+both rows only a control whose own label names a count is the favourite, which also keeps the share button and the
+player's volume from being read as one, `Slot.countedBeforeLastOrLinks`), and which page is the person's own saved list.
+**A site whose save is a toggle** (`Slot.toggleAfterMenu`, Pinterest, owner 2026-11-25: "everything else you say its
+not covered should be covered"): measured on the feed (the control shows while the pointer is on a pin) and on a
+pin's own page, the save is a toggle button directly after the board picker's menu button, and a toggle button is a
+checkbox to macOS that carries its own state. So only on such a site the reader looks for the toggle under the click
+(`enclosingToggle`), counts toggles among the row's controls and reads each one's state (`SiteSaveNode.checked`), and
+**the state moving is the direction** (`stateStep`: on is saved, off is unsaved), ahead of every other evidence and
+with no label and no count; when the label moved too it is learned. The pin is the card's own link, else the page.
+Every other site's rows are read exactly as before: a toggle in them is no control of the row.
+**Spotify** (`SiteSaveSite.spotify`, 2026-11-26, the same owner's ask): in the web player a song's or an episode's
+row is its play button, the track's link, its artists' links, a plain button, and the row's own menu button, so the
+save sits where GitHub's star does (`beforeMenu`) and the track is the row's own link (only a track's or an
+episode's link is a post here, so an artist's, an album's or a playlist's link in the row never makes two). The
+person's library pages (`/collection`) are where a click on it is leaving; elsewhere the page's other rows say which
+way. Not read: the header of an album or a playlist (its button is not directly before the menu) and the bar of the
+song playing (it has no menu button).
+**A feed that plays one post at a time** (`SiteSaveSite.Playing`, owner 2026-11-25: "everything else you say its not
+covered should be covered"; measured on TikTok's For You): the address stays the feed's and no link names the video, so
+the row read as `noPostLink`. The controls sit in one bar beside whichever video is playing; the reader climbs from the
+row to the nearest block that holds both the creator's link (`tiktok.com/@<account>`) and a player whose DOM id names a
+post (`xgwrapper-<n>-<id>`), takes the player whose own wrapper is tall on screen at the controls' height (the posts
+before and after are kept as slivers one point high, and reach a tall frame only far up, at the column they share: the
+nearest wins, alone), and names the post `tiktok.com/@<account>/video/<id>` (`SiteSaveReader.playingPost`). Two
+accounts, or two players equally near, name nothing. The post is named by the row's own link, else by
+the nearest post link *before* the row in the enclosing block (a post's time or heading precedes its controls; links
+only after the row belong to what follows, e.g. Instagram's stories tray), else by the page when it is a post's own.
+A save is the control's label differing a moment after the click. **Which way it went** is settled in this order: the
+saved list's own page (a toggle there is leaving it); one count moving by one, the control's own before the row's
+(`countStep`: X's row label, GitHub's star count, TikTok's favourite count; on a post's own page X names the count in
+the control and again in the row, so only the control's own moves once); the two labels this Mac already learned for
+that site (`SiteSaveRule.Labels`, kept per Mac in `SiteSavePrefs`, learned only from a certain change, never shipped
+or translated); the page's other posts (`Census`: at least two others still wear the label it left and none wears the
+one it took). A control whose label names its count or the thing it is about ("<count> Bookmarks. Bookmark", GitHub's
+"Star <owner>/<repo>", TikTok's "Add to Favorites. <count> added to Favorites") is compared, for the learned labels
+and the census, by its **core** as well: the two labels with the lead they share removed at a word's start and the
+trail they share removed at a word's end (`core`, a digit matching any digit), which is how the same control reads
+where neither is named; a settled click teaches the core when the labels have one, and nothing that still holds a
+number (`lesson`). So what a list taught settles a repository's own page. With none of them the change is `changed`, and **the record decides** (owner 2026-11-25: "everything else you say its
+not covered should be covered"; until then such a click was dropped, which is why a first save on an Instagram post's
+own page, a first star on a repository's page and a menu's first click asked nothing): the click goes to
+`POST /sources/site-change` (`SaveWhyCenter.siteChanged`), a post Cicada does not hold as on the list is stored and
+asked about as a save, and one it holds is marked off the list. It is a guess from what Cicada holds, never from the
+page (a post saved elsewhere since the list was last read and taken off it now is read as a save), so nothing is
+taught from it and a refused call is let go, never held. On X the post's own words are cut from the block's label
+between the handle and time link and the row's label (`text(of:item:)`), again with no word known.
+
+*A post no link names (ruling 77e, 2026-11-26).* LinkedIn's Save is the first item of a post's own menu (measured on
+the feed and on a post's page: seven or eight items; `SiteSaveSite.linkedin`, `Menu.fromStart`), and the feed names the
+post by no link and no id (the block's DOM id, `expanded` and a token, is the page's). So for a click on that item the
+reader also returns what the post's block shows (`SiteMenuReading.words`: each run of text a line, the menu and every
+button left out, bounded by `maxWordNodes` and `maxWordLetters`), read only on such a site and only for the item in the
+save's place. `SiteMenuRule.item` then names the post by those words (`SiteSaveItem.byWords`, no link) when they hold
+enough letters to tell it from another (`names`), or by the address on a post's own page. The click goes to
+`POST /sources/site-words` (`SaveWhyCenter.siteWords`): a post Cicada holds is settled by its link; any other is
+saved at once under a placeholder address (amended 2026-11-30: it waits for tonight's Sleep like any single save) and
+asked about at that address, and the saved list's next read gives the save its real link in place (`api.md`). The
+direction is always the record's: the item's label
+is matched in no language and nothing is learned from it (`SiteMenuRule.outcome` answers `changed` for such a site,
+and `settle` keeps nothing of what it wore). The saved list's own page is an older layout (a dropdown of plain
+buttons): a post taken off the list there is not noticed.
+
+*Which sites are noticed (ruling 77c, 2026-11-24).* "Connected" is the Sources catalogue's own word for the site's source
+(`SiteSaveNoticing.setUp`: not Off — connected, waiting for an agent or a sign-in), the one word the connect offer also
+reads to leave a site alone. `SiteSavePrefs.noticing(site, status:)` is the per-Mac flag when the person or a Yes set it
+(`explicit`; an off stands across launches and the list being toggled), else on exactly while the source is set up, derived
+on read so nothing migrates. A site that is Off is the offer's (77b), so a click is never read by neither. `SiteSaveNoticingWatch`
+reads the set under Observation and tells the watcher when it moves (a list turned on anywhere, the catalogue first loading).
+The page's "Saves you make" row shows on for a noticed site, "You turned this off…" when the person did, and Accessibility's
+sentence with its button when that is missing; its hover names the browsers a save is seen in. The walk of every combination
+is `SiteSaveNoticingTests`.
+
+*The reader (`SiteSaveReader`).* The one place that asks macOS about another app's interface for a save, off the main
+thread, 0.25 s a call. It reads the page's address first and stops there for any site not in the table. Then the
+button under the point, the row of controls around it, the row's label, and the post links of the enclosing block.
+Measured on the owner's Chrome and built in: a control can be far smaller to macOS than its click area (X: 17 × 19 pt
+in a ~35 pt circle — `nearestButton`, 14 pt halo); Chromium's first answer about a fresh point is often a neighbour
+and the second is exact (`settledRead`); on GitHub's lists the answer stays the whole page (`buttonByFrames` walks
+down by frames); Instagram and TikTok nest the button the pointer is on inside the control (the outer one is used).
+It asks a Chromium browser for its page tree (`AXManualAccessibility`) only once a site is connected, or the front tab
+is on a candidate (77b, below) — the tree costs the browser work — and until then reads nothing but the front tab's
+address from the window itself (`frontSite`, `AXDocument`), for the offer.
+
+*The watcher (`SiteSaveWatcher`).* One monitor (mouse moves and mouse-downs) while a supported browser is in front,
+only when Accessibility is already granted and only for sites the person connected (and the candidate below, ruling
+77b). The state before a click is read
+when the pointer rests on a save control (70 ms), kept in memory only, and a click within 24 pt and 60 s of it is
+compared with the row at 0.6, 1.2 and 2.0 s. A save goes to `SaveWhyCenter.siteSaved`: stored first through
+`POST /sources/site-save` (`api.md`; the site's own origin, read by Sleep like any save — ruling 80), then asked about
+through the ordinary confirmed path, so "Don't ask for this site" and one-save-one-question apply (the bookmark
+question's own switch does not gate a site save, 2026-11-24)
+and the answer is posted with `via` the site's origin. **A save made while Sleep holds the pages (or the backend is away)
+is held** (`SiteSaveOutbox`, per Mac, one per post, outside every bank, up to a day), stored when the writing flag goes false
+(`retryHeld`) and asked about only if its moment is still within five minutes — a stale one is stored and never asked
+late; taking the post off again before it landed drops it. An unsave goes to `POST /sources/site-unsave`: never asked
+about, the save stays and shows "no longer on …" (`leftBrowser`; ruling 87: `unsavedAt` on the row, for the card's
+"Unsaved" badge). When the notch still asks about that very post and the person has not touched the panel, the
+question leaves (`SaveWhyCenter.withdrawAsk`); a touched panel stays, as always. Logs (`site-save`) hold an outcome word, what
+settled it and milliseconds, never a link or a label.
+
+*A save on a site that is not connected (ruling 77b, owner 2026-11-24).* Before 77b nothing was read until the
+connection, so the first saves on a site passed unseen (found live: three in one evening). Now the watcher also reads
+the **candidate**: the one site the front tab was on at the pointer's last rest, when it is not connected and a save click there could still bring
+its offer (`ConnectSuggestPolicy.listens`: the offer switch on, the site not answered No or Yes, not shown its last
+time, not inside a wait a save click cannot pass). It is read exactly as a connected site is (the rest, the click, the
+menu), and the page tree is asked for the first time the pointer rests on such a page. A click that saved, or changed
+the control in a direction nothing settled, becomes a `SiteSaveCandidate` — the post, the outcome, the post's words,
+the list, and what the click would have taught (`Lesson`) — handed to `ConnectSuggestCenter.offer(saved:)`; a click
+that changed nothing is dropped, and an unsave only makes an open offer let go of that post (it never shows one). **Nothing is written before Yes:** no label learned, no post hash kept, no
+request sent. The offer shows at that moment (or, when that site's offer is already up, takes the save), holds up to
+eight saves in memory and says "Yes keeps this save" when one of them is a save. Yes runs the one connect plan (below) and, once what it turned on has returned and did not fail, `onHeld` keeps each
+lesson (`SiteSavePrefs.keep`) and sends each save through `SaveWhyCenter.siteSaved`, as on a connected site (a panel that left before
+the Yes returned still keeps them when it does; a refused Yes keeps nothing). The saves belong to the press (`ConnectSuggestCenter.Press`), not to the center: a Yes still connecting after its panel left keeps its own saves, and a second site's offer shown meanwhile neither lends its held saves to the first nor loses them. Not now, No, the
+timeout, leaving the browser or the ask-why question taking the notch all drop what was held. **When a save click may
+offer:** it passes a wait once (`Trigger.saveClick`: when the last offer was not itself brought by a save click,
+`saveShown`), and after such an offer the ladder's wait holds for saves too; No, the six shows and every other rule
+are the offer's own. Two rules of the offer changed with it: a refusal about the moment (`Skip.passes`: another panel
+up, Cicada's first minute, the memory not loaded) no longer spends the visit, so the next rest on the same page asks
+again; and the offer asks whether the ask-why question **is showing** (`isShowing`), not whether its state exists (the
+last state stays after it closes, which had silenced every offer for the rest of a session). A site save is asked
+about whatever the bookmark question's switch says: connecting the site is its switch.
+
+*A save kept in a menu (`SaveWhy/SiteMenuSave.swift`, ruling 77a, 2026-11-23).* Reddit and YouTube have no save
+button in a post's row, so their table rows carry a `Menu` rule instead of a slot, again structure only: DOM ids and
+class names (read through `AXDOMIdentifier` and `AXDOMClassList`, the same in every interface language) and the saving
+item's place. **Reddit:** the menu sits under `#hovercard` inside the post's own block, whose id is the post's
+(`t3_<id>`); the save is two places before the first item whose icon the page mirrors for right-to-left scripts
+(class `rpl-rtl-icon`, `Menu.markClass`: the items after Hide carry it), in a menu of four to eight — measured
+2026-11-25: Follow, sometimes Award, Save, Hide, Report, and on a recommended post of the home feed seven items, with
+one to show fewer before the save and one asking why before Report, where the old place from the end read every save
+as nothing; a menu that shows no such icon falls back to the third shown item from the end of four or five (a hidden
+zero-size item on a post's page is not counted); the post is the link that carries the block's id, or the page itself
+on the post's page; a comment's menu (`comment-overflow-menu`, three items) reads as nothing. **A menu whose layout
+no rule places the save in** is read by the label this Mac learned (`SiteMenuRule.item(learned:)`, owner 2026-11-25:
+"reddit own posts menu should be covered"): on the person's own post the menu has ten items, the save third, between
+items no other layout has and with no mirrored icon (measured 2026-11-25), so the item wearing a label already learned
+as this site's save or unsave, from the person's own clicks on an ordinary post, is the save, in a menu of at most
+twenty items inside a post's block. A moderator's menu is read the same way, unmeasured. **YouTube:** the sheet of lists
+(`ytListViewModelHost` inside a `ytContextualSheetLayoutHost` that has a header and ends in a button — the same list
+class without them is another menu); every item is a list, the first the site's own (Watch later), any other a
+playlist whose name is sent as the save's folder and becomes its list label; the video is where the sheet was opened
+from, kept from the click before it (`opener`: a card `ytLockupViewModelHost` by its first video link, or the page's
+own controls under `ytd-watch-metadata`, or a Short's under `ytdReelVideoRendererHost` — measured 2026-11-25: a Short's
+"more" menu holds the item that opens the same sheet, and the address is the Short's own, filed under the video's one
+link; a click inside a menu changes nothing; anything else is no answer), for two minutes. A card's menu now holds one
+item that opens this sheet too (measured 2026-11-25 on search results: add to queue, save, share), so the old
+one-click "save to Watch later" item is gone and a card is covered by the sheet. **Which way:** a menu closes at the click, so there is no label to compare afterwards. In order: the saved
+list's page; on a sheet, the other lists (a state at least two others share and none ties is "not in the list", the
+state being the label's last comma-separated part, commas of any script); labels this Mac learned; a post seen
+wearing the learned "not saved" label that wears another now (it was saved since); and the label the item wore at the
+person's clicks on at least two posts, more than any other (`SiteMenuRule.Seen`, in `SiteSavePrefs`, posts as short
+hashes, four per label). With none of them nothing is stored or asked, so the first save from Reddit's menu on a new
+Mac passes unasked. The menu is read when the pointer rests on an item (kept five seconds, used only for a click in
+the same row) and again at the click; an answer about a neighbouring item is refused by the item's own frame. Checked
+with the app's own reader on the live pages (English); the rules are unit-tested in English, Spanish and Japanese.
+
+*Connecting a site (G245, ruling 78 section 7, 2026-11-24).* Nothing is watched until the person connects a site, per
+Mac (`SiteSavePrefs`), from the notch's offer or from the source's own page: its **Saves you make** row (the stream whose switch is
+`SiteSavePrefs`, with Accessibility named in one line and one click to its pane when missing — never a prompt). When
+the pointer rests on a page of a site that is a source and is not set up, the connect offer (G231's panel and rules:
+its switch, No is kept and listed in Settings, Not now waits two hours and then longer; the one-a-day cap between
+sources does not hold a site's offer) asks "Connect X to Cicada?" with the site's mark. **This is the one case where the
+page in the front tab triggers an offer** (owner 2026-11-23, amending the 2026-10-19 note in `ConnectSuggestApps`): only
+with Accessibility already granted and the offer switch on; the address is compared and kept nowhere. The offer covers
+the sites with a save control (`SiteSaveSite.all`, Pinterest among them since 2026-11-25, Spotify and LinkedIn since the 26th)
+and the sites that are only sources — Substack, Goodreads (`SiteSaveSite.offerOnly`, matched by address
+alone, never read for a save). **One truth:** a source
+is offered only while the catalogue's own word for it is Off (`ConnectSuggestApps.status`, which reads the lists the
+person turned on and the sites their agent may open like the page does) — never because a per-Mac flag is unset, and a
+source the page shows as set up is neither offered nor listened to. **One path:** Yes is `NotchConnector`, which is
+`SourceConnect.plan` and `run` (the page's switch and the root card use the same): a site's Yes turns on its existing
+saved list (with agent reading on and a current acknowledgement) and, where the site has a save control, noticing saves
+on this Mac; without the acknowledgement **the notch's Yes is the acknowledgement** (owner 2026-11-25: "remove the
+opening the app after selecting connect to accept the terms. skip that part. once you connect the notch should show
+the checkmark animation for a bit and then disappear"): the offer said what is read and the person pressed Yes, so the
+list goes on with the acknowledgement in the same write (`SourceConnect.run(yesIsConsent:)`,
+`Deps.acknowledgeList`, the sheet's own Turn on), no page opens, and the panel goes on to "Turned on", its ring and
+check — the page's switch and the root card are not such a question and still raise the sheet
+(`AppRouter.pendingConsent`); GitHub notices saves and opens its page for the sign-in; a Mac
+app's Yes starts its reader when one click can (`ReaderStarter`: browsers' bookmarks, Calendar, Contacts, Notes, Voice
+Memos, Apple Books — macOS's own prompt follows from the reader's own call) and opens its page only when a choice is
+needed (chats, folders, a sign-in, a key), or Settings' permission row when Full Disk Access is missing. **Honest words:**
+the write returns before anything is confirmed, so the panel says "Turning on…" while the plan runs, then **"Turned on"**,
+never "Connected" (the page says Connected once a read is dated); "Saving on X will ask why." is said only when the site has
+a save control, its noticing is on and Accessibility is granted — without Accessibility it says "Seeing saves on X needs
+Accessibility." with one button, Open Settings (a link to the pane); a refused write says so and keeps nothing (the answer is
+Not now, held saves are dropped); a Yes that opens a page leaves at once. A site's ring and check (`ConnectedRing`) show
+only for a turned-on source.
+
+**Not built:** a post taken off the list on LinkedIn's own saved-posts page (its dropdown is no menu to macOS; a save
+on LinkedIn's feed was seen working in the installed app on the owner's own click, 2026-11-30: the notch asked and
+kept his answer); Reddit's menus on old Reddit; a real save through the installed app on Reddit or YouTube (the reader was
+run on the live pages, the click itself was not);
+Safari and a keyboard save (unmeasured); the site's folders at the moment of saving and a screen to give a folder its
+reason (the backend holds both, `api.md`); the post's words on sites other than X. **The notch's mascot is the worm's
+small head (`WormFace`) in both notch panels — a trial on the owner's word (2026-11-23), pending their look.** Tests:
+`SiteSaveTests`, `SiteMenuSaveTests`, `api/tests/test_site_save.py`.
+
+**The chat to follow, in the Inbox and the notch (G251, owner 2026-11-30; branch `feat/chat-follow-ask`).** The backend's `chat_follow` question is `InboxKind.chatFollow` ("Follow a chat", group "Chats to follow"), a card above the questions like the sensitive review (`ChatFollowCard`, `InboxTopCards`, `InboxViewModel.chatFollowQuestions`; never a question row): the service's mark and the stored title, the one line, the details as plain text, then one **Follow** button (its title the question's `yesLabel`; Telegram's "Follow, they agreed") whose popover holds the lengths — Today, 1 week, 1 month, Always, and "Until…" with a date picker (`ChatFollowLengthMenu`, `ChatFollowLengthButton`) — and Not now and Never beside it (DR-37, DR-9, DR-40, DR-54). An answer is `POST /inbox/{id}/resolve` with `{action: "resolve", optionKey}` (and `answer`, the end of the person's local day for Today or of the picked day for Until, `ChatFollowLength.endTime`; a week, a month and Always are the backend's to count) and nothing that marks an agent (`ChatFollowAnswerBody`, `APIClient.answerChatFollow`: no `via`, `quote`, `relayedBy` or session, which the backend refuses with 403); on success `ChatFollowModel.answerQuestion` reads the follow list again at once, so a Yes goes straight to finding the chat, and the Inbox is refreshed. The model's inbox-driven refresh keys on the chat questions' ids, no longer on the inbox's count. *The notch offers it once* (`ChatFollowOfferCenter`, `ChatFollowOfferState`, `ChatFollowOfferPanelView` in `Services/Chats`): in the connect offer's own window (`NotchPanelHost`, which `ConnectSuggestPanelController` now shares; never key, `orderFrontRegardless`, one level above the menu bar, the notch's shape and spring; no slot was added to the ask-why panel). Owner 2026-11-25's rules hold: a click elsewhere never closes it (nothing listens for one), only an answer or its timer (`ChatFollowOfferPolicy.timeout`, 20 s) does, the timer drawn as `NotchCountdownBar` filling left to right, the pointer resting on the card or the "?" open holds it (leaving, or closing the "?", starts the bar again from empty), a press within `armDelay` is ignored, and after an answer the ring closes into a check for 1.6 s (a refused answer says so for 7 s and the question stays in the Inbox). *Short:* the title ("Follow your chat with Carol?", the first name when no other person's page begins with it, `ChatFollowOfferItem.uniqueFirstName`), the one line ("Last 2 weeks, then live"), and the "?" that opens the details line under it (the window follows, `NotchPanelHost.refit`). *For how long:* the notch's Follow is a button that opens a second step in the same card (`ChatFollowOfferState.step`): Back, Today, 1 week, 1 month, Always, Until…; Until… shows a day with − and + (from tomorrow, a week on to start) and "Follow until then" — a stepper, not the system date picker, because the panel never takes the keyboard or becomes key; the bar waits while the person is choosing and starts again from empty on Back. *Who:* the chat's or the person's picture when this Mac holds one — the chat list is read early for names and pictures only, never a message (owner 2026-11-05), and the follow's own `ChatFollowMatcher` runs on the request's names; only exactly one matching chat lends its picture (a Contacts photo, WhatsApp's profile picture, Telegram's chat photo through the backend; `ChatFollowSource.followPicture`, `ChatFollowModel.chatPicture`, once per request per run) — else the person's page's own picture (the backend's copy through `PictureStore`), else initials on a plain disc, never a type glyph; the chat service's own logo is the badge in the corner (`SaveWhySourceMark.image(for:size:)`: the installed app's icon, else the bundled mark, else nothing). *Once:* each question is offered once per app run and once on disk (`cicada.chatFollowOffer.seen`, per Mac, the bank, id, page and day, never a word), so a dismissed one never returns by itself and stays answerable in the Inbox; a question answered in the Inbox first is never offered or closes the offer. *Its turn:* it never cuts into the ask-why question or the connect offer that shows (`notchBusy`), waits and looks again every 2 s, and the ask-why question taking the notch while it shows sends it back to wait (`SaveWhyCenter.willShow`, chained after the connect offer's), unanswered and unspent; the connect offer in turn waits while it shows. Not in a demo memory, nor before the memory is known and set up. Tests: `ChatFollowAskTests`, `ChatFollowModelTests`. Verified on the real panel in a scratch app copy: `~/code/cicada-work/verify-evidence/chatfollow*/`.
+
+**No test shows a window (2026-12-02).** `swift test` runs in the person's own session, and the notch tests drive the real panels (focus and timers behave only on a real window), so every app test run used to put notch panels at the real notch of the screen in use (the owner's "stuck notch" holding "this is a long reason thisthis…" was `SaveWhySuggestTests`' fixture). Every window the app brings forward goes through `AppScreen` (`orderFront`, `makeKeyAndOrderFront`), which under XCTest still orders it in but invisible and click-through, as `AppPasteboard` keeps the clipboard; `WindowLintTests` refuses a direct call anywhere else, and a window a test makes itself sits at -20 000. The save sheet's field is clipped to its own frame, so past five lines the next line no longer shows in its padding.
+**Connect a chat app from the notch (G135/G231, owner 2026-12-02: "the notch should also appear when im in claude.ai and chatgpt to suggest connecting them to cicada … which the whole connection with putting the code and all can be done through the notch").** *The offer:* the connect offer's own panel and rules (`ConnectSuggestPolicy`), kind `connector`, one answer per provider (`connector:claude`, `connector:chatgpt`, `connector:gemini`). Its trigger is the front tab's address, read by `SiteSaveWatcher` at the same rest and under the same conditions as a site's offer (Accessibility already granted, the offer's switch on; `SiteSaveReader.frontAddress`, used for this answer alone and kept nowhere) and matched by `ConnectProvider.provider(forHost:)`; Gemini only on a Mac whose region is the US (owner ruling 2026-12-02: Google lets only US personal accounts add a custom app). *Connected* is an active signed-in connection of that app (`ConnectProvider.isConnected`), read from `GET /remote/connectors` when the site is in front and used for a minute (`ConnectorPresence`); unread is a refusal about the moment, asked again at the next rest. Like a site's offer it is not held by the one-a-day cap. *Yes* (`ConnectorFlowCenter`, `ConnectorFlowPanelController`, `ConnectorFlowView`): once the offer has shrunk back, the same notch runs the connection. No public address answering (`RemoteConnectFlow.ready`): one line and **Open Settings**, which lands on Settings → Devices' apps (the provider's own row, `SettingsRowID.connectApp`, once Settings draws it), whose walkthrough sets the address up; the notch never turns a public address on (ruling 59's consent lives there). Address ready: it is copied (the Yes was the person's act), with the address, one line on where it goes in that app, **Open Claude** (the provider's own page) and a quiet "Waiting for Claude to sign in…", polling `GET /remote/oauth/requests` every 2 s for at most 15 minutes. A sign-in waiting: the shared approval (`SignInApprovalPanel`, style `.notch`, expecting that app), kept mounted until it has shown its check, then the notch closes. The window is the notch's own (`NotchPanelHost` with a `SaveWhyNSPanel`): non-activating, key only after the person clicks inside it (for the code), the keyboard given back to the browser on close; Esc and the × close it; no countdown, since this is the person's own task. No other offer drops while it shows, and the follow offer waits. Tests: `ConnectorOfferTests`.
+
 **Connect from the notch (G231, 2026-11-03; owner: "when you enter an app they support a connection for, they suggest
 from the notch to connect to it … with our own aesthetic").** When the person brings to the front an app whose source
 is not set up in the active memory, the notch offers it once. *Trigger:* `NSWorkspace.didActivateApplicationNotification`
@@ -1543,21 +2218,22 @@ that passes through is not entering it). *Apps* (`ConnectSuggestApps`, bundle id
 Messages, Notes, Calendar, Reminders, Contacts, every browser Cicada reads bookmarks from (`BrowserInventory.catalog`,
 `supported` only — Arc, Firefox, Edge and Opera never), Wispr Flow (`com.electron.wispr-flow`, only while `SourceCatalog.wisprOffered`), Notion (`notion.id`) and
 Hex (`anomaly.hex` → `hex`, the meeting recorders' entry, read with the app's meeting folders so a Hex whose own
-folder is connected never reads Off). Readwise is gone. **A website
-in the front tab is not a trigger:** the only permission-free tab read is the star-click prefill (owner ruling
-2026-10-19), and reading the tab on every activation would be watching browsing without the person's act — activity
-traces' ground (G218). *Connected* is the catalogue's own word for that entry (`ConnectSuggestApps.status` →
+folder is connected never reads Off). Readwise is gone. **An app coming to the front is the trigger here; a
+website in the front tab is one only for the sites above (G221, ruling 77), never for browsing in general.** *Connected* is the catalogue's own word for that entry (`ConnectSuggestApps.status` →
 `SourceCatalog.status`, the Store's `channels` and `sourcesOverview` with this Mac's readers): only `off` is offered;
 connected, needs sign-in and waiting for an agent never are, and an entry not read yet or absent here is never guessed.
 *Respect* (`ConnectSuggestPolicy`, pure, clock injected): on by default (Settings → General → **Suggest connecting apps**;
-the offer only ever names an app the person just chose to open, and the caps keep it to a handful a month); once per
-source, ever; **Not now** — and the panel leaving on its own after `timeout` (12 s, the ask-why question's patience; the
+the offer only ever names an app the person just chose to open, and the caps keep it to a handful a month);
+**Not now** — and the panel leaving on its own after `timeout` (12 s, the ask-why question's patience; the
 pointer resting on it holds it; measured on `systemUptime`, as the ask-why panel's clock is, so a wall clock stepped back
-never freezes it), the person leaving the app, or the ask-why question taking the notch (`SaveWhyCenter.willShow`, set
-by `ConnectSuggestCenter.yields(to:)` at launch, so it holds with the main window closed) — allows one more
-offer no sooner than 14 days later, and that is the last (`maxShows` 2); **No** is never again, undone by *Suggest
+never freezes it; shown as a bar since 2026-11-25, when the person leaving the app stopped closing it), or the ask-why
+question taking the notch (`SaveWhyCenter.willShow`, set
+by `ConnectSuggestCenter.yields(to:)` at launch, so it holds with the main window closed) — puts the
+source off for a wait that grows each time (`waits`, owner 2026-11-23: two hours, a day, three days, a week, two weeks),
+and the offer after the two-week wait is the last (`maxShows` 6; one untouched panel used to silence a source for 14
+days, which read as the feature being broken); **No** is never again, undone by *Suggest
 again* in that Settings card; **Yes** is never asked again (the source's page is where it is finished); at most one
-offer a day across sources (rolling 24 h); never in the first minute after the app launched or after Cicada did; never
+offer a day between different sources (rolling 24 h; a source's own return follows its own wait); never in the first minute after the app launched or after Cicada did; never
 deferred to later (a refused offer waits for the next time the app is brought forward — it belongs to the moment of
 entering); never while the ask-why panel shows, never in a demo memory, never before the active memory is known, and
 **never before that memory's setup ran or was skipped** (`OnboardingState`; found live: a Yes over the Welcome opened the
@@ -1572,24 +2248,27 @@ question — `SaveWhyNotch` placement on the front app's screen, `SaveWhyNotchSh
 468 pt card: the bookworm (`curious`) beside the app's own icon as macOS draws it, the question "Connect Notes to
 Cicada?", one tertiary line on what is read ("macOS asks you first.", "Only the chats you tick are read."; a browser
 its own entry's: Chrome "Bookmarks; tab groups and watched videos only if you turn them on.", Safari "Bookmarks and
-Reading List; iCloud tabs only if you import them.", any other "Only your bookmarks are read."), two or three ringed chips of what Cicada does with it (`Copy.ConnectSuggest.uses`, e.g.
-"Remember what friends tell you · Find that link someone sent · Recall plans you made"), and **No · Not now · Yes**.
+Reading List; iCloud tabs only if you import them.", any other "Only your bookmarks are read."), and **No · Not now · Yes** at the row size (14 pt, each a pill whose whole
+shape takes the click; owner 2026-11-23, who also removed the chips of what Cicada does with it).
 It **never takes the keyboard**: `ConnectSuggestNSPanel.canBecomeKey` is always false (there is no field), its buttons
 answer the first click (`ConnectSuggestHostingView.acceptsFirstMouse`), it is shown with `orderFrontRegardless`, and a
-button pressed within `armDelay` (0.5 s) of it showing is ignored. *Yes* opens Sources on that entry
+button pressed within `armDelay` (0.5 s) of it showing is ignored. *Yes* runs the connect plan (`NotchConnector` → `SourceConnect`, "Connecting a site" above): Notes, Calendar, Contacts, a
+browser's bookmarks, Voice Memos and Apple Books start their reader (macOS asks its own prompt from that call); a source
+that needs a choice or a sign-in (chats, folders, GitHub, Notion, a feed address, a key) opens Sources on that entry
 (`AppRouter.routeToCatalogEntry` → `SourcesPageView.openPendingEntry`, held until a browser's entry is in the list,
-dropped when the page goes) — the same detail a click on its row opens, with its own connect control; for Messages,
-WhatsApp and Safari while Full Disk Access is missing (a preflight, `LiveMacPermissionProbe`), it lands instead on
-that permission's row in Settings → Privacy & data → Permissions, the onboarding step's own rows with the drag helper
-(`ConnectSuggestApps.landing`); Contacts, Calendar, Reminders and Notes ask macOS's prompt from their own Connect, so
-they go straight to the source. Nothing is connected or asked by the Yes itself. *Log:* `com.cicada.app`, category `connect-suggest`,
-the entry id and the decision or outcome enum only; no telemetry ledger event. Tested in `ConnectSuggestTests` (25: every
+dropped when the page goes); for Messages, WhatsApp and Safari while Full Disk Access is missing (a preflight,
+`LiveMacPermissionProbe`), it lands on that permission's row in Settings → Privacy & data → Permissions, the onboarding
+step's own rows with the drag helper (`ConnectSuggestApps.landing`). The panel says "Turned on" once it has, never
+"Connected". *Log:* `com.cicada.app`, category `connect-suggest`,
+the entry id and the decision or outcome enum only; no telemetry ledger event. Tested in `ConnectSuggestTests` and `NotchConnectTests` (every
 respect rule against a fake clock, the panel's clock, the apps, the catalogue status, the copy, the center end to end with
 a fake presenter and front app, and a source guard that the panel never makes itself key or asks a permission).
 Shots (a scratch, separately identified app copy, Notes brought forward on the verify Mac; window-only captures):
-`~/cicada-verify-evidence/g231-notch/app/` and `~/cicada-verify-evidence/g231-notch-b/app/`.
+`~/code/cicada-work/verify-evidence/g231-notch/app/` and `~/code/cicada-work/verify-evidence/g231-notch-b/app/`.
 
-**Bookmarks in the menu bar (G191 v3).** The status menu's **Bookmarks…** (⌘B) opens `BookmarkHistoryController`, a
+**The menu bar menu (owner 2026-11-30: "shows the options that are actually used and looks good").** `MenuBarManager.rebuildMenu`, top to bottom: the status block, then the traces block while traces record (G218), then *Keep this Mac awake* ▸ (G243, always_on's items through the `keepAwakeItems` slot, between separators), then the four things used most, then *More* ▸ and Quit. In the status block, the mood line carries the worm's current sprite and opens the Sleep page (`onOpenSleepPage`, `AppRouter.showPage`). Under it is one quiet caption, "Slept 2 hours ago · next Tomorrow, 3:00 AM" (`sleepTimesLine`, the day in `RelativeDay`'s words, DR-58), followed by Caffeinate's Sleep-hold line and the export reminders. The four actions are *Open Cicada* ⌘O, *Find in Memory…* ⌘K (the app's palette, `AppRouter.requestPalette`), the Sleep door's run item ⌘R, and *Save Link from Clipboard* ⌘S. *More* holds *Import Chats or Files…* ⌘I, *Bookmarks…* ⌘B, *Questions waiting (N)…* (opens Home, where the questions live) and the developer-only ask-why previews. The export reminders, the traces block and the keep-awake group are rebuilt as the menu opens (`refreshLiveItems`), anchored on the separator that closes the status block. The app keeps no record of menu clicks, so the order follows the owner's habits.
+
+**Bookmarks in the menu bar (G191 v3).** The status menu's **More ▸ Bookmarks…** (⌘B) opens `BookmarkHistoryController`, a
 Maccy-like panel under the status item (borderless, key without activating the app, closed by Esc, a click elsewhere or
 opening a row): a search field, then every bookmark (`origin` `<browser>-bookmark`) from the Store's `sources`
 snapshot — warm, no new fetch — newest saved first (`lastSavedAt`, a re-save moving it up), the first 300 shown and
@@ -1671,7 +2350,7 @@ defaults capabilities to an empty dictionary for older payloads. This endpoint r
 outside Store/sync/VersionVector. The existing neutral startup button/command disclosure is reused
 (DR-38/39/40/41); its allowlist pins the helper/command to the app runtime and the settings file to this
 user's `~/.cursor/hooks.json`, and the hook group to `--hook startup | capture` (capture-everywhere,
-2026-10-14). No project hook or Stop registration is allowed. Cursor and Gemini CLI are in
+2026-10-14). No project hook or Stop registration is allowed. **Antigravity (G248)** runs only `antigravity_plugin install` (`--capture`, `--recall`, `--server`, `--skill`, `--logo`, in the backend's order, each value byte for byte this runtime's) or `uninstall` (`AgentConnectPolicy.isAllowedAntigravity`). Cursor and Gemini CLI are in
 `ModelNames.savingHarnesses`, so their steps drop the no-autosave honesty line; they stay out of
 `capturingHarnesses` because their MCP writes are not yet joined to a captured turn. Installed Cursor hook delivery,
 timing/tool choice and visual rendering are unverified; `mcp.md` and `capture-and-sleep.md` specify the capture,
@@ -1695,11 +2374,14 @@ the value itself). Round 4 C8: the Agents page is one selector of eleven agents 
 `agent_live.LIVE_AGENTS` by `api/tests/fixtures/agent_catalog.json`) with numbered steps below (`AgentSetupSteps`),
 reused by onboarding. OpenCode, Hermes and OpenClaw register by editing their own config from a pasted prompt — Cicada
 runs nothing for them and only reads that file (`agent_wiring.config_state`, ≤ 256 KB, parse-only); Claude, ChatGPT and
-Grok go through From anywhere (`kind: remote`). **Sign-in (ruling 32):** while the switch is on, From anywhere polls
+Grok go through Connected apps (`kind: remote`). **Sign-in (ruling 32):** while the switch is on, Connected apps polls
 `GET /remote/oauth/requests` every 3 s (everything else every 30 s) and, while any wait, shows *A sign-in is waiting*
-above the reach card: a field for the code the person's own sign-in page shows (`RemoteSignInApproval`: Find shows who
+above the reach card: a field for the code the person's own sign-in page shows (`SignInApprovalPanel`, owner 2026-12-02, the one approval
+component Settings, each provider's walkthrough and the notch embed, `.settings` or `.notch` style: the sign-in is
+found as soon as the field holds a whole code, no Find button; a walkthrough passes `expected` and a code from another
+app says whose it is; Approve ends on a green check held `CicadaMotion.signInApprovedHold` before `onApproved`; it shows who
 it is — "Unverified app (registered … ago)" with the generic mark, or a metadata-document app "published by <host>" —
-where it returns, a loopback warning, scope checkboxes starting from what it asked, else the defaults, a 7/30/90-day
+where it returns, a loopback warning, scope chips starting from what it asked, else the defaults, a 7/30/90-day
 expiry, Cancel and Approve), and *Waiting requests* listed only by when they started, each with Deny, plus Deny all.
 It is the only place a sign-in is approved, and only by the typed code (security review of #359). The connectors card
 says, under its header, how Claude and ChatGPT sign in with `<address>/mcp`; a signed-in connector (`auth: oauth`) shows
@@ -1717,35 +2399,27 @@ tracked way after the eleven pills; `GET /devices/status` names each machine by 
 `queue`; an `agent_request` inbox item carries `request.notification` for a Mac notification; key cards carry `keyHint`,
 `keyStore`, `verifiedAt`, `termsNote`, and a 503 from `PUT …/key` means offer "Save without checking" (`api.md`).
 
-**The Skills page (owner 2026-10-15, third take).** At ⌘4 since ⌘ map A (2026-10-16). **Its top row is every other
-page's (owner 2026-10-20):** the tabs Installed · Discover · Drafts sit in the eyebrow row, then Check for updates and a
-labelled *Add a skill* (`PageAddButton`, DR-75, ⌘N) that opens the Add sheet empty — the header's add field is gone. `SkillsPage` over `SkillsPageModel` (in memory, not a Store domain; `SkillsAPI`, faked in `SkillsPageTests`)
-shows `GET /skills` as **one plain table** — Skill (the name and one muted line), Agents, Status — with no pictures.
-The Agents cell is one pull-down ("Claude Code, Codex +1 ▾", `SkillAgentWords`) listing every agent installed on this
-Mac: tick to turn the skill on for it, untick to turn it off; an agent that reads another's folder shows a hollow tick
-and "through Claude Code"; agents not installed are hidden. Status is one quiet word from the backend's `status`:
-"Up to date" with a dot, "Local", "⚠ Refresh" (a tool skill's text older than its tool), or an **Update** chip whose
-popover (`SkillChangesPopover`) lists what changed ("0.1.13 → 0.2.0", each commit or release) and holds the one Update.
-Selecting a row opens the skill on the shared progressive columns (round 2 of the consistency pass, 2026-10-20, like
-Sources and Projects): the table narrows to the triage list (`SkillListRow`, two-line rows; titles only beside the
-Reader) and `SkillDetailColumn` takes the rest, its words held to the focus card's measure; the Reader is the third
-column (`AppTab.hostsOwnReader`), DR-27 hides the list first ("‹ N skills"), ↑/↓ move the open skill, ⏎ steps in, Esc
-closes the rightmost. The detail is headed by the shared `DetailHeader` (2026-10-20): the repo link, versions, the install day in words, the Mac permissions in words
-labelled "Checked for Cicada" with a line that an agent in another app may differ, an instructions excerpt, Remove…).
-A first read shows `ListSkeleton`; a failed one `ListErrorCard` with Retry. The header has the add field ("Add from GitHub, or paste npx skills add…", ⌘N), which
-opens `AddSkillSheet` (the SKILL.md, the files with scripts called out, the commit; Install installs exactly that); an
-agent's request is one line above the table; tabs Installed · Discover (the catalog) · Drafts (agents' drafts and what
-Sleep noticed). The page opening re-checks for updates only past an hour.
-**Plugins, kinds and weight (G201 slice (a), TODO ruling 35, 2026-10-22).** The table gains a **Kind** column: one quiet
-word — *About you*, *Generic*, *Not sure* — on a `TextButton` pull-down (`SkillKindMenu`, the Agents cell's pattern,
-DR-40) whose choice goes to `PUT /skills/kinds`; "your choice" marks one the person set. Drafts and *Noticed by Sleep*
-rows carry the same menu. Under the table, **Plugins** (`SkillPluginsGroup`, `SectionLabel` DR-20/DR-47, one line under
-it saying plugins are turned on and off in Claude Code) lists each Claude Code plugin read-only on the table's columns —
-its name and "v1.2.0 · marketplace", the agent, and *On* / *Off* / *Per project* — then its skills indented, each with
-its kind and "you run it" for a skill only the person starts; nothing there toggles. Above the table one meta line gives
-the weight ("Loaded every session: Claude Code 14 skills, about 1,200 tokens · …", `SkillPluginWords.weight`), its
-basis on hover — DR-59's dated exception for an estimated token count (ruling 35 §6). Plugin rows are not selectable and
-show only in the full-width table. Tests: `SkillsPageTests` (decode, words, a kind flip sends the row's key).
+**Skills are pages in Clusters (owner 2026-12-14, ruling 114; it replaced the Skills page of 2026-12-01).** *"The skills page can
+just be deleted and we can see skills in the cluster page instead like any other type of entity, and they can be managed
+through there … with the providers it's currently available for."* `AppTab.skills` stays as a case so ⌘4 stays unused and
+no other digit moves (DR-22), but it draws no cell and `landing` sends it, a stored selection and every hand-off
+(`AppRouter.routeToSkills`, `routeToPage(.skills)`) to **Clusters' Skills tab** (`pendingClustersType`, read-then-clear).
+**The tab** is every `skill` page like any other group (always present, empty state "No skills yet"), with the Skills page's
+header on its eyebrow row: Check for updates and *Add a skill* (`PageAddButton`, DR-75, ⌘N; `AddSkillSheet`), and above the
+list `SkillsTabStrip`: a refusal, an install's progress, what agents asked for (Review, Approve, Dismiss), the skills agents
+drafted (Publish, Discard, a click reads it) and Claude Code's plugins, read-only and closed. Opening the tab is the open
+page that may re-check for updates (the backend rate-limits to an hour); `ClustersPage` only asks for pages once per visit.
+**A skill's page** (`EntityDetailCard`, a `skill` page tagged `agent-skill`; `SkillPageSection`, over the shared
+`SkillsPageModel.shared`, matched by the row's `pageId`) adds, at the top: a meta line (source, version, last used), the actions
+(Update with its changes popover, or Refresh instructions; Show in Finder; Archive… with its confirmation), the old-tool warning,
+**Available for** — one switch per agent, `SkillAgentSwitches`, the agent's own mark (`through` another agent's folder says so) —
+and the Mac permissions line; and under the article the skill's whole SKILL.md (`MarkdownBody`). An archived skill's page shows
+"Archived <day>" and Restore; a page whose skill left this Mac says so. The page's relevance line is not drawn for a skill.
+**The pages** are Cicada's code's (`skill_pages.sync`, `POST /skills/pages`, `api.md`): the model asks after load, after every
+Skills action and when Clusters opens, and `onPagesWritten` reloads the graph so a new page shows. Skills appear on the Graph
+like any page. Tests: `SkillsPageTests` (wire incl. `pageId`, archive/restore, an update that says Updated, the pages' ask and
+the graph reload; an env-gated light/dark render, `CICADA_SKILLS_SNAPSHOTS=<dir>`), `AppRouterTests`, `SidebarTabTests`.
+Applies DR-22, DR-25, DR-27, DR-36, DR-38, DR-47, DR-50, DR-52, DR-75, DR-78, DR-81.
 
 **the Skills page (G138).** A reviewed catalog (`api/data/recommended_skills.json`: source,
 licence, the reviewed commit and SKILL.md hash, needs, agents, a terms note, the Cicada tool it
@@ -1756,9 +2430,9 @@ Claude Code plugin ids, never an agent's config. Since the Skills page (2026-10-
 writes no skill folder**: `SkillInstaller` and its consent sheet are gone, Cicada's own `cicada`,
 `cicada-librarian` and `linkedin-people` rows and a skill's detail hand off to the page (`AppRouter.routeToSkills`), and every install is the
 backend's `skill_store` (`api.md`, "Skills"). **hoff** (2026-10-29, G220), the show-me cursor, ships as a catalog
-suggestion at rank 13 (Discover, "Show me on screen"): copied at its reviewed commit with every file hashed and without
+suggestion at rank 13 (Add a skill's Suggested, "Show me on screen"): copied at its reviewed commit with every file hashed and without
 hoff's own hooks; its row says what that loses and that Accessibility and Screen Recording are macOS's to ask,
-never Cicada's (its `reach` line, which the Discover row shows). No Swift changed for it: the page reads the catalog. Hosted MCP servers and agent-prompt texts stay copy-only. The handshake gains a capability line only for an installed, active bridge
+never Cicada's (its `reach` line). No Swift changed for it: the page reads the catalog. Hosted MCP servers and agent-prompt texts stay copy-only. The handshake gains a capability line only for an installed, active bridge
 whose tool exists: papers (`cicada_save_url`), video (`cicada_record_watch`) and meetings
 (`cicada_save_episode`, one `speaker:<name>:` line per utterance, never `user:`) are active;
 documents stays off until something says who wrote a document (F2-back R-B14).
@@ -1818,12 +2492,14 @@ connect:content:footer:)` — four slots, top to bottom, and nothing else on the
    `extra`, between the line and the ways. **Several ways in** are `ways: [SourceWayIn]`, one 36 pt option row each on
    one ringed block: an icon, a name and a switch (`.toggle(on, set)`) or a neutral button (`.button(words, action)`).
    The three standard ways: the official account (`icon: .mark(origin)`), *Read through your browser*
-   (`SourceWayIn.browser(on:set:)`, the browser-harness agent's per-site switch, `globe`), and *Import a file*
-   (`SourceWayIn.importFile(origin:action:)`: the source's **own mark on a file icon**, `.file(origin)` — never another
+   (`SourceWayIn.browser(on:set:)`, the browser-harness agent's per-site switch, `globe`), and *Import a file* (until 2026-11-24 — removed from every source page, G245; `.file(origin)` stays the intake panel's icon — the source's **own mark on a file icon**, never another
    company's mark). A connected source with nothing left to choose passes nothing and the area draws nothing (DR-81).
 3. **Content** — the source's own sections, each a `SourceSection(title:count:rows:)` (a `SectionLabel` with its count
    as meta, then rows at DR-34's heights), drawn only when it holds something (DR-81): GitHub's *Your repositories* and
-   *Starred*; YouTube's lists; a chat source's chats (`ChatSourceList`); a saved source's saves (`SourceItemsSection`,
+   *Starred*, then *Read by agents* (G252, `GitHubAgentAccessSection`: one line per read an agent made through
+   `cicada_github` — the harness by its name, what it opened, how it ended, when; never what it saw — 12 shown, said
+   in words when empty, and under it the clones Cicada keeps for agents with their size and one *Remove clones*
+   `TextButton`; `GET /sources/github/access`, `DELETE /sources/github/clones`, not a Store domain); YouTube's lists; a chat source's chats (`ChatSourceList`); a saved source's saves (`SourceItemsSection`,
    with the page's one search above it). A list longer than the page shows 12 rows then *All N*, opened in the
    column's place (`SourceDrill`, *‹ <source>* and Esc return); while a drill is open the connect area and the footer
    are not drawn.
@@ -1834,7 +2510,7 @@ connect:content:footer:)` — four slots, top to bottom, and nothing else on the
 A source plugs in by building those three slots from its own state in its own file (GitHub: `GitHubSourcePage`); the
 catalogue's dispatcher (`SourceCatalogDetail`) picks the page by entry id. Words go in `Copy.SourceLayout` or the
 source's own `Copy` namespace, short, provider-neutral (CLAUDE.md), never a how-to paragraph (an export's where-from is
-the *Import a file* row's hover). **This Mac on the layout (#599):** `SourceCatalogRow.notInstalled` → `SourcePageStatus
+the former *Import a file* row's hover). **This Mac on the layout (#599):** `SourceCatalogRow.notInstalled` → `SourcePageStatus
 .notInstalled` ("Off · not installed", `SourceConnectState.notConnected`, no Connect — Wispr Flow's `WisprSlot`), and
 `SourceCatalogDetail.thisMacContent`, the content for every entry `ThisMacSourceContent.handles`: a recorder's *Folders*
 (each row only the folder and its Manage) or Reminders' list picker, then the browser. Wispr Flow keeps the plain list.
@@ -1922,10 +2598,10 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
 `ThisMacSourcesTests`, `test_source_collections.py`.
 
 **The redesign, Sources · Inbox · entity card · Sleep (G217, G205, G212, G61, G206; ruling 36 D5/D6, 2026-10-22).**
-- **The Sources root is a grid of apps (ROR-7, G217, G161; owner 2026-11-05; `SourceGrid`, pure; `SourceGridView`;
+- **The Sources root was a grid of apps (ROR-7, G217, G161; owner 2026-11-05; superseded by the card column on 2026-11-24, G245 — the sections, `alsoKnownAs`, the suggested set and the find's words below still stand in `SourceGrid`; the tiles, `SourceGridView` and the search's own view are gone; `SourceGrid`, pure; `SourceGridView`;
   DESIGN_RULES §9 2026-11-05).** Three questions in order: **Needs you** (a lapsed sign-in, a list waiting for an agent, a
   permission macOS took away — `LocalReaders.waitingOnAccess` — or a connected reader whose own page says *Needs you*:
-  the same channel and words, `SourceCatalog.rows(watch:)`), **Connected** (exactly what the eyebrow counts, so a row
+  the same channel and words, `SourceCatalog.rows(watch:)`), **Connected** (`isConnectedHere`; the eyebrow counts every row that is on, which holds these and the lists waiting for an agent, G245 2026-11-24; a row
   that only borrows another's reader, YouTube on Chrome's, keeps its green dot in its own category, #619), **Suggested**
   (off, and its app is on this Mac: the notch's own bundle list, `ConnectSuggestApps`, without Apple's apps, which every
   Mac has, and without what the person said No to; one Launch Services pass per appearance, nothing inside an app read),
@@ -2140,6 +2816,18 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   until turned on, with the first-use sheet), the file way second; books the person's agent read wait in
   `GoodreadsWaitingList` (the same `BookChoiceList`, *Add all* / *Add N* / *Leave out*) above the file's own list. Spotify
   gets the same switch on its page.
+- **Mail (G155, 2026-12-01).** *This Mac* gains **Mail** after Reminders (`SourceCatalog.fixed`, id `apple-mail`,
+  the installed Mail app's icon `com.apple.mail`, SF `envelope` as the fallback, "Connect Mail"). The page is
+  `MailSlot` (Connect asks macOS's Automation prompt once; on, Refresh and Disconnect behind "Stop reading Mail?")
+  and `MailRow`, the account picker: one checkbox per account, every account ticked when Connect first sees it (one
+  click turns Mail on; an unticked one stays off), no account in Mail says so in one line with Open Internet Accounts. The
+  one line saying what is read is the source blurb ("Mail you sent, threads you answered, and received mail that
+  matters"); no paragraph. `MailReader` (`.shared`; `MailStore` the AppleScript seam, `AppleScriptMailStore` the real
+  one, tests inject a fake and never raise the prompt) keeps its switch and ticks in this Mac's defaults
+  (`cicada.mail.enabled`, `.accounts`, `.since.<account>`); Refresh on a card routes through
+  `ChannelActions.SyncRoute.mail` and never starts a first read; Disconnect bumps a generation every await re-checks.
+  `LocalReaders.on` reads `MailReader.shared.isOn`, so a Mail connected with nothing ticked reads **Off**. What is read,
+  stored and bounded: `capture-and-sleep.md`, "Apple Mail".
 - **Reminders and Notion (G219, ruling 38: one way in, never written back; 2026-10-23).** *This Mac* gains
   **Reminders** after Contacts (`SourceCatalog.fixed`, id `reminders-local`, the installed Reminders app's icon,
   `com.apple.reminders`). Its detail is `RemindersRow`: `CalendarRow`'s line and buttons (Connect · Refresh ·
@@ -2175,6 +2863,9 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   library's saved items — and `spotify-listening` — the listening days, shown as "Spotify history" within `SourceDisplayName`'s 16 characters). Its detail is the Files & links row's own
   controls (the where-it-comes-from line, then `IntakePanel`): `Copy.Catalog.howSpotify` says to ask Spotify's privacy
   settings for Extended streaming history or Account data and drop the zip it emails. The bundled `spotify` mark.
+  **2026-12-10:** Spotify's connect area (`SpotifyWays`, DESIGN_RULES §9: one switch, at most one line) is the switch
+  *Keep what I play in Spotify on this Mac* (`SpotifyListeningWatcher`, `cicada.spotifyListening.enabled`, off until
+  turned on); its line is a failed send's words (warning ink, DR-7) or the listening days memory holds.
   **G232 (2026-11-04, backend only so far):** the connect area of Spotify, Reddit, Pinterest, TikTok and Instagram is
   served by `GET /sources/ways-in/<source>` (`ways_in.py`): `state` (`notConnected` · `connected` · `needsAttention`,
   `SourceConnectState`'s words), `primary` (the official connection as the page's one `SourcePrimaryAction` —
@@ -2212,6 +2903,18 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   shouldn't be added manually, always sync"): linking a repository to a project happens on either page. *Starred*
   counts the starred pages. The lists are read on open and after each connect, install check or sync
   (`generation`), never a Store domain.
+  **A list of saved posts' card (G246, ruling 81, owner 2026-11-24; `Views/Graph/ListPageCard.swift`, DR-37, 38, 52, 74, 78, 81, 60/61, 71;
+  dark until the backend's `saved_posts.HIDE_POSTS` is on).** `EntityDetailCard.pageBlock` draws it for a `media` page whose
+  `media.kind` is `list` and whose `blocks.list` arrived (`MediaBlock.isList`, `PageBlocks.ListBlock`): the site's real mark
+  (`OriginMark`, the block's `source`) beside the one line the page holds about itself ("Posts you bookmarked on X."; the rendered body
+  is not drawn again), a quiet line "N saved · newest <day> · last read <day>" (every part but the count optional: this Mac's last read of the
+  list is read now from outside the bank, never stored), for a folder the reason the person gave it ("Why this folder", their words, here and
+  nowhere else), then **the five newest items as the Sources page's own cards** (`SourceStreamCards(key: SourceListKey.make(channel, stream:, folder:), cap: 5)`,
+  the items route narrowed by stream and folder) and a plain "All N", which opens the whole list in the column's place under `SourceDrillHead`
+  ("‹ X: Bookmarks", Esc returns, DR-81). A list with nothing in it draws nothing. No picture and no glyph beyond the mark; the why-it-matters
+  slot is not drawn for it. It is reached from Clusters (the Media menu's "Lists" kind), the graph (one node per non-empty list, its earned posts joined
+  to it, `features.md`) and find (`QuickIndex.entityDocs` lets a list's page in beside the pages: every other media page reaches the palette as a saved link,
+  and a list has none; its row wears the site's mark and the badge "List").
   **A repository page's card** (`Views/Graph/RepositoryCard.swift`) sits where a paper's card and a saved link's
   preview sit, above the article: `GET /entities/{id}/repository` is asked for a `media` page whose kind is unknown
   (the graph stub) or `repository` (a 404 for any other is nil), on its own task because the README may be read first.
@@ -2235,7 +2938,8 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   run's detail says how many had something replaced. Naming the engine here is the person's own choice shown back, the one
   exception this feature exists for.
 - **Inbox top cards (G205, G61):** `agent_request` (`InboxKind.agentRequest`) and the grouped *Confirm N links* review
-  (`asks: sources`, `review: true`) are cards above the questions, out of the list, its tabs and the quick review
+  (`asks: sources`, `review: true`; retired by ruling 90 — the backend no longer writes one and removes the old one, the
+  card stays only to draw an item an older server sent) are cards above the questions, out of the list, its tabs and the quick review
   (`InboxViewModel.questions`). A request: the agent's tile, *Sign in to <site>*, whose and why, **I signed in**
   (`optionKey: done`) / **Not now** (`dismiss`), both held for Undo like any answer. `AgentRequestNotifier` posts each
   new request once as a local notification in the backend's words (title, body, category with the same two buttons, a
@@ -2248,32 +2952,129 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   (`PageInShort` — the served why-it-matters line and, under it, what a person's facts strip repeated: "N conversations
   · the latest …"; Sleep's summary lands here in part B), *Where to check* (`WhereToCheckBox`, DR-79: one box of mention
   rows — site in `textTertiary`, the link's own words in primary ink, its state in words on the trailing edge — a
-  person's rows drawing the link kind's glyph, never a site icon (G159); proposals one "N suggested links · Review" line
-  whose popover takes or drops each; at most five rows, then *All N* in a popover; a right-click removes; *Add a link*),
+  person's rows drawing the link kind's glyph, never a site icon (G159); ruling 90: only the links in use — a link Cicada
+  holds unused is never drawn, nothing waits for a yes, and a row with nothing to say (`listed`, `unconfirmed`) has no
+  state word; at most five rows, then *All N* in a popover; a right-click removes; *Add a link*),
   the type block (the brand block, `PageBrandBlock`, above the article when looks are what the page is about — two or
   more, or no article — then the look tiles; a folder, a repository), *Marked* (`PageMarks`, ruling 64: a book's highlights word for word, each note under its passage, the day), *Ongoing* (`PageOngoing`, open happenings and
   planned milestones on the Projects band's hollow node, at most five), the article carrying its beliefs, and
-  *References* (`PageReferences`, at most six numbered lines, then "N conversations and M web pages in all · who wrote
-  each change is in History", with a History link). **The article carries the beliefs (DR-80):** every line the
-  page's write-time provenance cites ends with a superscript per source (`CitationMarks`, `labelFont`, `textTertiary`,
-  a `cicada://cite/<n>?at=<offset>` link); a click opens a popover (`CitationPopover`: the kind — *You said*,
-  *<agent> replied*, *Looked up*, *From this conversation*, *Inferred* — when, where, the located words through
-  `QuoteBlock` (DR-18) and *Show in conversation* into the Reader, DR-31), read lazily from
-  `GET /entities/{id}/citations/{n}` and held in `CitationDetailCache`. Keys and VoiceOver: each cited line keeps its
-  sources as focusable chips in the gutter (the 🔗's place; ⏎ opens, Esc closes) and as named actions "Source N" on
-  the line. A page whose prose cites nothing yet draws its beliefs as one paragraph of sentences
+  *References* (`PageReferences`, at most six cards — `ReferenceCard`, each led by its source's mark, never a number; the
+  same line and day cited twice is one card — then "N conversations and M web pages in all · who wrote
+  each change is in History", with a History link). **The article carries the beliefs (DR-80, amended 2026-11-23):**
+  every line the page's write-time provenance cites ends with **one cluster of its sources' marks** (`SourceCluster`,
+  one 15 pt `SourceMarkTile` per mark, 2 pt apart, dim at rest and full on hover, focus and while open; the first of each
+  kind of source, up to three, then a quiet "+N" — a source with no real mark draws none, `PageSourceMark`;
+  `SourceClusterModel`), glued to the last word; a click, a hover after `hoverPreviewDelay` or Tab then ⏎ opens
+  `CitationsPopover` (the app's `bgMenu` surface, sized to its rows up to 420 pt, then scrolling with a faded last row), one `CitationSourceRow` per source — its mark, "You, in <app> · <title>", the day, the kind
+  (*You said*, *<agent> replied*, *Looked up*, *From this conversation*, *Inferred*) and located words through `QuoteBlock`
+  (DR-18) and *Show in conversation* into the Reader, DR-31 — each read lazily from
+  `GET /entities/{id}/citations/{n}` and held in `CitationDetailCache`. The marks come from `citations.markKeys` /
+  `refMarks` (`blocks-7`, one per reference, so a source past the six References lines still wears its own).
+  **Links are chips (2026-11-23):** a wikilink or web link in a paragraph, item or quote is a `PageLinkChip` wearing the
+  resolved page's own name and picture (`PageLinkIndex`, memoised per graph snapshot as `Store.linkIndex`: an id, else
+  exactly one page by name or alias; anything else keeps its written words) or the site's bundled mark
+  (`PageChipMark`) — **the first mention of a page in a passage is the chip, later ones a quiet link** (a quiet link: the
+  name in body ink, a hover fill, the same click; an ambiguous ref is one too, so no link on the page is blue).
+  **One text engine (2026-11-23, "ok rebuild"):** consecutive text rows (headings, paragraphs, list items, quotes — never a
+  Related card, code block, rule, image, embed or link block; at most `PageBlock.maxRows` = 40 rows or 24,000 characters)
+  are ONE `NSAttributedString` in one TextKit 2 `NSTextView` (`PageTextView`, drawn by `PageRun`), so a drag selects across
+  words, chips, quiet links and the cluster and from one paragraph, heading or item into the next; double and triple
+  click, shift-click, ⌘C, Look Up and Services are the system's. A chip and the cluster are `NSTextAttachment`s
+  (`PageInlineAttachment`) whose views are the same `PageLinkChip` and `SourceCluster` hosted in an `NSHostingView`; the
+  environment they cannot inherit (`Store`, `ProvenanceRouter`, `openURL`) is carried by `PageAttachmentContext`. A page
+  chip is measured from its parts (no view), the cluster and a web chip by their view, cached by content; a hosted
+  view that changes size (a picture arrives) re-lays the text out. A quiet link is text with a link attribute and a
+  group (the words of one link light together on hover); a touching piece is joined by U+2060 so a full stop never
+  starts a line and the cluster is never alone on one. **A copy is prose** (`PageText.plainKey`): a chip or quiet link
+  its page's name, the cluster and joiners nothing, a bullet "- ", one line break per paragraph; `writeSelection(to:)`
+  gives the same to Services. A line with web links keeps its 🔗 button and right-click view choices (`PageRun`: the
+  button follows the row's frame, the menu is an `NSMenu` built from the same `LinkCardModel`; the button is SwiftUI drawn
+  over the text view, so the text view's `hitTest` answers nil over it and its click is the button's). A selection leaves
+  when the person selects in another run. **The stack of runs is laid out at a whole point of width** (`WholePointWidth`
+  around the article's `LazyVStack`, 2026-11-24): without it a rich page (Key Facts, prose and Related cards) drew a blank
+  Content tab at 130 % and a blank band above the first line at 80 % (the owner's size), because the lazy stack's content
+  sat hundreds of points below the top; 100 % and 120 % drew. **An article of ordinary length is drawn whole
+  (2026-12-04):** on a copy of the owner's memory at the owner's 80 % text size and 883 x 782 window, a person page with In short,
+  Where to check and a long article still opened with a band of about 350 points under the tabs, and the app sat at
+  95 % CPU in a layout loop (the lazy stack, `WholePointWidth` and the page's text views re-measuring each other, never
+  settling). Up to `WikiPageView.eagerCharacters` (60,000, all but 54 of 10,271 pages) the runs sit in a plain stack whose
+  height never moves: the same page drew from the top and the app idled at under 1 %. Only a longer article stays lazy
+  (the owner's 800,000-character project page drew correctly). A heading's links are quiet, never chips. `PageBeliefSentences` uses the same
+  engine. **The keyboard (verified 2026-11-24):** the key-view loop does not reach a view that lives inside text (a SwiftUI
+  `.focusable()` chip was never a Tab stop), so the text view owns Tab for what is in it — `PageStop`s in reading order,
+  chips, quiet links and clusters: arriving by Tab lands on the first (Shift-Tab, the last), Tab and Shift-Tab move
+  between them and past the last leave for the next control, ⏎ opens a chip or quiet link (the page's `openURL`) and
+  the cluster's popover (`PageKeyFocus.activation`). A chip and the cluster draw focus as they draw hover (the view is
+  told, `PageAttachmentRoot`); a quiet link's hover and focus fill is one soft rounded shape drawn under the text by the
+  text view (a group is unique across the run's rows). A run with nothing to land on is not a Tab stop. **Accessibility:**
+  the views inside the text are the run's accessibility children, in reading order — a chip reads as a link ("Opens the
+  page"), the cluster as a button ("6 sources") — beside the text's own links. The header's Summary draws its links in the
+  text's ink, no underline (`MarkdownBody.inlineAttributed(quietLinks:)`). What is not here: a drag stops at a Related
+  card, code block, image or the 40-row cut.
+  **A link never shows as brackets anywhere in the app (2026-11-23):** page text shown as a plain line — a search row's
+  title, detail and passage, an Ask citation and gap, a question and its options, Home's lead question, the catch-up
+  bar, a list row's one line (Clusters), the hover card, a history line, a belief, a project sentence, the Reader's title,
+  an episode card's preview — goes through **one door**, `PageLine` (`Models/PageLine.swift`; views: `PageLineText`,
+  `.pageHelp`, `PageLine.plain(_, links: store.links)`): a link reads as the page's own name (`PageLinkIndex`, the chip's
+  rule; an unknown or ambiguous one as its written words, a slug as words), a link a snippet cut in half reads as the
+  words it kept, `**`, `_`, backticks and `[text](url)` lose their markers, and `a[[0]]` / `df[["a"]]` stay code. A search
+  hit's bold offsets map through the cut (a range touching a link marks the whole name). `MarkdownBody` and `renderWikilinks`
+  take the index too, so a link they draw shows the page's name. The Reader and a quote keep exact spans: `stripMarkup`
+  deletes a link's brackets and ref half only (`MarkupScan.links`), never inserts. Fixed in the app, not the API: a snippet's
+  offsets and the page names are known only here, and the MCP tools, CLI and `/v1` return page text as stored. A lint
+  (`PageLineLintTests`) fails a view that draws a registered page-text field without the door; a new field is one line in
+  its list. No known gap since 2026-11-24: the entity page's question strip, a fact under one of the page's sources
+  and a project's band labels, hover words and thread lines (`BandLayout.make(links:)`,
+  `ProjectsModel.firstWords(_:links:)`) take the door too. `PageLineTests`.
+  **Related** list items are `RelatedCard`s (picture, the page's name, the words after the dash); the tab bar's
+  scroll view fades what has scrolled under it over 16 pt (`fadedTopEdge`; nothing at rest, so a page's first line is whole). A page whose prose cites nothing yet draws its beliefs as one paragraph of sentences
   (`PageBeliefSentences`): an inference worded "It seems that …", an ended one "(until March 2025)"; past twelve, "N
-  more in Perspectives". **Gone from the page:** the beliefs list, *Where this came from*, the person's *How you know*
+  more in Perspectives". **Older facts (ruling 94 (d), §9 2026-12-01):** a fact that has faded closes the article in one
+  paragraph under an "Older" label before References (`PageOlderFacts`, the `.faded` paragraph style: body size, tertiary
+  ink), each sentence with its sources' marks; from the flagged `beliefs` of a page whose prose cites nothing, or from
+  `older` on a page whose prose cites. Never closed, hidden or folded. Its marks' popover ends with *Keep this fact*
+  (`KeepFactButton`), which re-reads the page so the fact leaves Older. **Gone from the page:** the beliefs list, *Where this came from*, the person's *How you know*
   and *What's happening*, the facts strip, *Details* and the empty *Looks* fold; *How it fades*, *Add a link* and *Add
   a look…* live in the header's "…" menu. **One request on open:** the card no longer reads `/sources`, `/provenance`
   or a person's fact claims when it opens — `/provenance` is read when History, Perspectives or Timeline opens — and
   the Clusters column reads its page through the Store's memo, which now shares one read in flight per page
   (`Store.entity`).
-- **Sleep's machines strip (G212):** under the room, `GET /devices/status` polled every `CicadaTiming.machinePoll`
+- **Sleep's machines strip (G212; since 2026-11-24 the machine chips in the title row, *Sleep page since 2026-11-24* below — the poll and the filter are as described here, the drawing is not):** under the room, `GET /devices/status` polled every `CicadaTiming.machinePoll`
   (30 s) while the page shows, held in memory: each machine by its own name (this server's Computer Name), a green dot
   while connected, how (Local · Tailscale · SSH · Local network), *N waiting*. A click opens that machine's queue in
-  Waiting (rows rebuilt from its own episodes; `GET /sleep/episodes` rows carry `device`, shape `episodes-3`). The
+  Waiting (rows rebuilt from its own episodes; `GET /sleep/episodes` rows carry `device`, shape `episodes-4`). The
   engine line is UI-A's.
+- **The Devices row (2026-11-30, owner, modelled on the Claude iOS app's; G212, G125; DR-9, DR-37, DR-40, DR-51, DR-59):**
+  the top of the Sleep page's list column, above the title row, drawn once the machines are known — one machine too, the
+  + needs a home. `MachineChipsView` (`Views/Sleep/MachineChips.swift`): a "Devices" heading with a + at its right, which
+  opens Settings → Devices' own `PairDeviceSheet` (Phone / Computer; never a second pairing) and is drawn only on the main
+  machine (`MachinesStrip.isMainHere`: the `current` row is the home — a copy holds no master token). Below it one chip per
+  machine, in this order: device glyph (laptop for a computer and the server, phone for `kind == "capture"`) · 7 pt light ·
+  name · **main** · waiting count · (the Caffeinate mug, `CaffeinateButton()`, at the main chip's trailing edge: a
+  `TODO(caffeinate)` until `feat/caffeinate-app` lands). **"main" is a word, not the old house glyph**: the meta face in
+  tertiary ink inside a 1 pt hairline ring (`MainTag`), no fill, never the accent; DR-51 bans count capsules, and this is
+  a name tag whose ring is the DR-9 depth, not a badge on a number. In the compact row (`ViewThatFits`) the main chip
+  keeps "main" and may drop its name. **The light** (`MachinesStrip.light`, `statusWord`, all pure): grey when not
+  connected or removed — a phone is never "offline" (it speaks only when it sends: grey with "last sent <time>"); amber
+  when `update == "behind"` ("update needed"), syncing, the copy behind, conversations unsent, or the main machine's
+  `awake.level == "warn"` (its `awake.words`); green when connected and nothing to say ("online and up to date" when
+  `update == "current"`, else "online": an unknown `update` makes no claim about versions). `update == "ahead"` on a
+  device is not an error on it: the main machine's detail says its own updater may have stalled. The light is never
+  alone: its phrase leads the chip's `.help` and VoiceOver label. **A click opens the machine's detail** (a popover,
+  `MachineDetailView`) rather than filtering: its version against the main machine's (`build`), when a copy last synced
+  (`syncedAt`), the main machine's updater's last check and `awake.words` as one quiet line, a one-press **Update** (only
+  on the main machine, only for a computer with `update == "behind"`: `POST /devices/{id}/update` through
+  `SleepViewModel.requestUpdate`, "Updating…" while `updateRequestedAt` is set, a 409's `detail` shown as it came) and
+  **Show its queue** / **Show every machine**, the page's old click-to-filter. The chip of the machine the page is
+  narrowed to keeps the selected fill and the strong ring. Copy is `Copy.Machines`.
+- **A recorder's meetings wear the recorder's own icon (2026-11-23, R-L1, DR-52).** An episode of a meeting folder set up
+  for a known recorder (`meeting.recorder`, today `hex`) is grouped on the Sleep page under that recorder, not "Folder":
+  `sleep_cycle.queue_origin` is the one function every Sleep list, count and past-read row reads (`/sleep/queue`,
+  `/sleep/episodes`, `sleep_progress`, `sleep_consolidated`, `sleep_history`; extraction keeps the stamped `folder`
+  origin), and the Sources card of that folder carries `mark: hex` (`source_overview._new_state`, `marks`). The mark is the
+  Hex app installed on this Mac (`OriginIconography.appBundleId("hex")` → `InstalledAppIcon`, never fetched from the web);
+  without Hex installed the mark falls back to the folder's own glyph and blue. The folder's row on Sources
+  (`FolderChannelRow`) wears it too. A source deleted before Sleep read it is no row and no count (`capture-and-sleep.md`).
 - **Syncing after the app was closed (G229, owner 2026-11-03).** `AwaySyncTracker` (app-level, in the environment;
   `Support/AwaySync.swift`) starts once per launch after every reader is armed. It reads when the app was last open
   (`AppPresence`, `cicada.app.lastOpenAt` in the app's defaults, stamped once a minute while it runs) before stamping
@@ -2297,7 +3098,7 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   the 30 s pace. **Home's Today** carries the same line as one row under
   *N waiting* (failures as their warning clause; the row opens Sleep). The finished line shows for 10 min. "Syncing",
   the word a Sources row says while it reads — never "catching up", which is Home's *Catch me up* chat.
-- **Sleep's home strip (G132 phase 2, ruling 51a; owner 2026-10-29: "Sleep page on the app should show the selected
+- **Sleep's home strip (since 2026-11-24 only its actions and the backend's own lines are drawn; the devices are the machine chips; G132 phase 2, ruling 51a; owner 2026-10-29: "Sleep page on the app should show the selected
   device running consolidation and you should be able to easily switch"):** under the machines strip, only while this
   memory is shared with another device (`GET /sync/home` → `shared: true`; one computer that shares nothing sees
   nothing new). `HomeStripView`, fed by `HomeStripModel` (owned by `SleepViewModel`, polled with the machines strip,
@@ -2316,6 +3117,29 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   line), DR-38, DR-40, DR-41, DR-59 and DR-81 (no fold; nothing drawn when there is nothing); no new pattern, no new
   motion. Copy in `Copy+MemoryHome.swift` (provider-neutral: a
   device is the name the person gave it). `HomeStripTests`.
+  **Live link, setup and keys (2026-11-30, app slice of G212; DR-9, DR-37, DR-40, DR-59, DR-61, DR-75).** `linkState`
+  (`connected` | `reconnecting` | `offline` | `idle`; an older backend sends none and `connected` stands for it) drives the
+  light: reconnecting is an amber ring half filled (`MachineLight`; a glyph, no motion, so Reduce Motion needs nothing) and
+  says "reconnecting"; offline says "offline, last seen <time>"; a phone's `idle` stays grey, "last sent <time>", never
+  offline; the main chip adds "reconnecting to the relay" while `relay == "reconnecting"`. The push is `event: devices`
+  (`SyncEngine.handle` → `Store.applyDevicesEvent`, a counter); the Sleep page reloads `/devices/status` when it moves, and
+  the 30 s poll (5 s while a check or a key change is open) stays the fallback. The detail then shows, below Show its queue,
+  **`MachineSetupSections`** (Plans, Agents, GitHub from `setup.items`, each "label · state in words"; a `command` fix is a
+  monospaced copyable box under "Run this on <name>", never run by the app; an `open` fix is Connect, main machine only,
+  routed to the GitHub source's page; one Check again for the panel, main machine only, `POST /devices/setup/check`:
+  200 replaces the server's panel, 202 shows "Checking…" while `checkRequestedAt` is set, a 409's `detail` shown as it
+  came) and **`MachineKeysPanel`** (one line per `keys.items`: "<label> · Same key as <main>" / "Own key ····ab12" /
+  "Sending…" / "Removing…"; `refused` as "<label> refused this key. Nothing was saved."; on another computer's detail,
+  main machine only, Add a key, Replace and Remove (confirmed), each a choice of "Use <main>'s key" (offered only when
+  the main machine holds one) or a pasted key in a `SecureField` that is cleared before the request leaves and never echoed
+  or logged; `managed == false` reads "<name> manages its own keys" with the actions gone; the server row lists its own
+  keys with a link to Settings' Plans & keys). On a copy's own detail `KeysManagedSwitch` is "<main> may manage my keys"
+  (`GET`/`PUT /sync/keys-managed`). On this computer's own detail (home or copy, never a phone) `TestsAllowedSwitch` is "Agents may run
+  tests on this computer" (G252; `GET`/`PUT /sync/jobs-allowed`, off by default) with its limits and today's use in one
+  line under it; it owns its small model (`TestsAllowedModel`), not `MachineOps`. Every press goes through `SleepViewModel` (`MachineOps`), none reaches `APIClient`
+  from Views/Sleep.
+
+**The popover, minimal (owner 2026-12-01: "a disaster of repetition").** The chip carries a real **Main** pill (`MainTag`, the app's `Tag`: a capsule of the selected-row fill, DR-44), only on the machine that runs Sleep. The popover (`MachineDetailView`) shows only what matters: the name with the pill, then ONE status line (`MachinesStrip.statusLine`, for example "Online · Up to date", "Online · Update available" with Update at its right, or "Offline · last seen …"). Caffeinate's line follows only while it holds, plans a hold or warns (`awakeLine`; "Off" is no longer printed), then Show its queue, and one line of what works (`setupSummary`: "Claude plan, ChatGPT plan · 4 API keys · GitHub"). Below that comes one line per kind of problem (`setupProblems`: "5 agent apps not set up", "ChatGPT plan not connected", "GitHub not connected"). Each problem's distinct commands appear once, behind its Set up; GitHub has Connect instead. Last comes **Details…**, which opens `MachineDetailSheet`, where each thing is listed once: Status (version, the main machine's version when behind, the updater's last check, last sync, Caffeinate, the short commit), Plans (never a key card while the keys list is there: `detailGroups`, `isKeyCard`), API keys (`MachineKeysPanel`, with "Open Plans & keys ›" on the server), Agents with their command once at the group's end (`distinctCommands`), GitHub, Check again, and This computer's switches. A row no longer repeats the machine's name ("Not connected"). Nothing the old popover held is dropped.
 
 **Sources page — v3 (owner 2026-10-19; supersedes v2's tile grid, G124, DS-3c).** The owner: *"The Sources page needs
 an urgent redesign. It has these graphs and stuff, and it's not intuitive … in two clicks I click on something, then I
@@ -2374,8 +3198,8 @@ the website's logo … Clicking again on Sources takes me back to the main Sourc
   browser" (`SectionLabel` above it reads *In your browser*, DR-20/47) with a `Toggle` bound to
   `GET /reading/settings` `savedLists.<site>` and written by `PUT /reading/settings {"savedLists": {"<site>": bool}}`
   (optimistic with rollback; the reading settings are not a Store domain, so the row says so and caches in memory). The
-  second line, in `textTertiary`: off — "Your own agent reads this list in your signed-in browser. Saved posts are
-  kept for lookup, never read."; on — the last read from `saved.lists.<site>` ("Read today · 24 posts", relative day
+  second line, in `textTertiary`: off — "Your own agent reads this list in your signed-in browser, at most 10 times a day. Sleep then reads
+  the posts it brings in, a few a night, newest first." (ruling 80); on — the last read from `saved.lists.<site>` ("Read today · 24 posts", relative day
   computed when read, DR-58; counts `monospacedDigit`, DR-21), or "Paused until Oct 29 — your agent needed you to sign
   in" with a neutral *Try again* button (DR-40) that PUTs the switch on again. When agent reading is off or its sheet
   is not acknowledged, turning the switch on first opens the Reading-the-web sheet (the same acknowledgement; the
@@ -2434,8 +3258,9 @@ pending from that category, as a small notification."*
   (`SourceBlurb`, now with Messages, Apple Calendar and "Other agents"), then one state line with only what the row
   beside it can't say — when it last synced, the whole error in `warning`, or "Syncing now" with its × — never the
   row's own "Watching" / "Syncs when you ask" (`SourceDetailText.state`; no line at all when there is nothing), with
-  Sync now / Poll now inline, one line for saves kept for lookup when there are any (ruling 62, `Copy.keptForLookup`,
-  the same words under the Sleep page's Waiting; DR-38, DR-51), and **"Consolidate now · N waiting"** as a compact `NeutralButton` only while
+  Sync now / Poll now inline, one line for the older saves not read yet when there are any (ruling 80, `Copy.savesNotReadYet(n, perNight:)`: "N saves not
+  read yet. Sleep reads about 100 a night, newest first. Talk about one and it is read first.", the number is the backend's
+  `keptPerNight` and never written in the app; the same words under the Sleep page's Waiting; DR-38, DR-51), and **"Consolidate now · N waiting"** as a compact `NeutralButton` only while
   `waiting > 0` (or a read runs); when other sources wait too it says "N here, M in all" (a read takes everything).
   The run state follows the Store's status and re-reads Sleep's status when it moves, so the button is never enabled
   during a run. The eyebrow stays the page's ("Sources · n connected") whatever is open — v3's position and group
@@ -2605,7 +3430,7 @@ the start or end of a longer name — "Claude" is not named by "Claude Code"; in
   folder and day, or `[ no source recorded ]`). The palette's saved-item row, ⌘B's bookmark rows and a source page's
   items land there through `AppRouter.routeToSavedItem` / `routeToBookmark` (Sleep, the Saved tab, the item open), and
   the preview sheet is gone. The one-shot import's `+` (with ⌘N) is an icon on the tab row (`SleepTabRow`) and opens the
-  unchanged `AddSourceSheet`, whose root hosts the one `IntakePanel`; the Sources page' "Import in Sleep →"
+  unchanged `AddSourceSheet`, whose root hosts the one `IntakePanel`; the Sources page' "Import in Sleep"
   stages a tile there (`AppRouter.routeToAddSource`). **Include watch history (G71, 2026-10-16):** a drop whose sniff
   reports history (`historyExcluded`, or `historyVideos`/`historyDays` once asked) shows the switch in the preview
   (`IntakeRouter.includeHistory`, off for every new drop); flipping it sniffs again with `?include_history=true`, the
@@ -2641,7 +3466,7 @@ the start or end of a longer name — "Claude" is not named by "Claude Code"; in
   known-length size words (no price, no estimate), how the agent should read, the prompt shown before it is copied
   (`GET /videos/run/prompt`), and one primary, *Copy for an agent* (`POST /videos/run/handoff`, no cap); after it, the
   progress card counts `batch.done` only. `VideoBlock` ("What Cicada has from this video") sits in a saved video's
-  detail column and the entity card's media block: the state, who recorded it (the harness and, where the turn join
+  detail column and the entity card's media block: (a queue row Cicada left on its own because the person talked about the video — `origin: "mention"` in `GET /videos/state`, G245 B3 — says "Here because you talked about it" under the status, `VideoWords.mentionLine`, beside the same Remove; the app has no list of reading asks, so the reading queue's `origin` is not drawn anywhere)  the state, who recorded it (the harness and, where the turn join
   found one, the model — data only), whether Sleep read it, the first quote, the honesty line, and Queue transcript /
   Queue watch / Remove / Try again; a `needs_login` hand-back adds *Open in browser*, and the sentence about the
   reading permission and its Settings button wait for the reading branch (`VideoActions.for(_:permission:)` takes `nil`
@@ -2650,6 +3475,10 @@ the start or end of a longer name — "Claude" is not named by "Claude Code"; in
   a record with no basis reads "The agent didn't say how it read this", never a claim about when it was made.
   The Reader's header for a watch record and each `media` turn's fidelity are built from the episode's `watch` block.
   Every string is in `Copy+Videos.swift`, and `VideoCopyNeutralityTests` fails on a provider or model name.
+
+**Delete and Recently Deleted (ruling 98, owner 2026-12-04, amends 97; DR-9, 12, 22, 25, 33, 34, 40, 47, 48, 50, 60, 80).** One sheet, `ConversationDeleteSheet`, is the only Delete confirm: any surface sets `AppRouter.requestDelete(ConversationDeleteRequest)` and `ContentView` presents it. It offers plain **Delete** (the default, Return) and **Delete and forget what it taught**, whose one line is the backend's counts-only dry run (`ForgetLine`, at most 72 characters; the "other conversations keep N pages" clause is dropped when it would wrap). Both say the conversation goes to Recently Deleted for 30 days. A 409 keeps the sheet open with the backend's sentence. Surfaces: Chats rows and Sleep's waiting and read cards (their own routes), and, through `POST /recently-deleted`, a page's References, a citation's source, History, a fact's evidence chip, Where this came from, and a Find result that is a conversation, each by context menu (`deletable` keeps `ep_` ids only). The entity card re-reads after any delete (`AppRouter.deletedSerial`). **Recently Deleted** is `AppTab.recentlyDeleted`, off the rail (no tile, no digit, not in ⌘K): a trash glyph at the sidebar's foot above the gear, and a Settings → Privacy row. `RecentlyDeletedPage`: agent requests on top ("Waiting for your OK": Delete, Dismiss), then deletions newest first with kind, day and "N days", Restore, Delete Now (confirm, "This can't be undone") and Delete All; the footnote on what Cicada cannot reach; while the backend's `emptying` is set (and for a few reads after a 202, `settle`) a quiet line and a poll every 3 s.
+
+**The Chats page is hidden (owner 2026-12-03, verbatim: *"also id hide the chats page for now, i dont want it loading in the app right now, maybe keep the code but lets not use it"*).** `PageSwitches.chatsPage` is off: the rail and ⌘K draw no Chats row, and a stored selection or any hand-off lands on Home (`AppTab.landing`). `ContentView` builds `ChatsPage` only behind the switch, so `ChatsModel` and its `GET /chats` never run. Capture is unaffected: the hooks, the relayed turns and the chat readers keep recording, and Delete stays on Sleep's queue. The page's code and tests stay; setting the switch to `true` brings it back (`ChatsPageHiddenTests`).
 
 **Hidden (owner 2026-10-26) until the G222 redesign.** `PageSwitches.projectsPage` is off: the rail draws no Projects
 cell (⌘8 opens nothing; no other digit moved), ⌘K has no *Go to Projects* and a project's row opens its page on the
@@ -2922,6 +3751,10 @@ posts bytes; every colour, token and ranking is the server's. Copy is `Theme/Cop
 Renders: `LooksTests.testRenderTheBoardForReview` with `LOOKS_RENDER_DIR`; a hosting-view capture cannot draw Liquid
 Glass, so the composer's action row (`LooksComposerActions`, Save the one primary) is also rendered with `ImageRenderer`.
 
+**Sleep page since 2026-11-24 (owner; DESIGN_RULES §9 2026-11-24). Read this first: it supersedes what the paragraphs below say about the lamp's line, the control row, the four tabs, the strips under the room, the Readout and Past nights; and, since 2026-11-26, the stage stepper, the progress bar's legend and the captions under the controls (next paragraph).** *The top:* the words beside the room are three bands as tall as the room (`SleepRoomColumn`): the title row (`SleepEyebrow.text`, "Sleep · last read 2 h ago", with the Devices row above it, *The Devices row (2026-11-30)* beside the machines strip), the status (`SleepStatusChip`: since 2026-12-01 plain text, no capsule — the count as a numeral then "to read", and lateness as a `warning` attention dot plus the word "Overdue", never a pill) and **the run bar** (`SleepRunBar`, one `softCard` block): the engine (`EngineLabelButton`, `EngineMark` — a key-run engine draws its provider's bundled mark, the key glyph only for an unknown provider), the schedule (moon, "Off" / "Daily at 03:00", `LampSwitch`; a click opens `LampPopover`; the long lamp sentence is its `.help`), Options (icon only; it opens **Reading options**, `ReadingOptionsSheet`, redrawn 2026-12-01 at 460 pt: the title and one line "Reads N conversations, oldest first.", one grouped card — *Runs on* (the engine menu), *Save progress every* only when more waits than the smallest interval (`showsBatchSize`), *Continue by itself when my plan resets* on a plan — then at most one tertiary line from `ReadingOptionsCost` (a key's "Charged per use, up to your spending limit.", a scheduled run on another engine), Cancel and Consolidate now; the plan-reserve pointer, the mechanics paragraph and the per-call note left, each said elsewhere), and the one primary (`SleepControlRow`, still the only `PrimaryActionButton` call sites). `ViewThatFits` drops the schedule's words, then the primary to its short label, then the engine to mark + model. *Machines:* `MachineChips` (it replaced `MachinesStripView`), drawn from two machines up, one chip a machine from `GET /devices/status`: a status light (`MachineChip.lightColor`: green heard from, amber catching up / behind (and holding unsent conversations, once a device reports its outbox to the home: the field is decoded and no backend sends it yet), grey not heard from or removed), the name (`MachinesStrip.displayName`), a house on the home (`home`), what waits; the words are in `.help` and VoiceOver (`MachinesStrip.help`). `MachineStatus` decodes `home`, `keepsCopy`, `behind`, `unsent`, `revoked` with defaults (an older backend sends none). A click sets the page's selected machine, which narrows the Queue's rows and count, hides Kept for lookup (its count is not per machine) and narrows Past sleeps; an empty narrowed queue says so in one line. A Queue card names the machine a conversation came from when it is not this one and no machine is selected. `HomeStripView` draws only Make this the home / Take over and the backend's moving or set-aside lines, and only when there is one. *Tabs:* `SleepTab` keeps its four cases; the row shows **Queue** (count) and **Past sleeps** (`Copy.SleepTabs`), and `SleepTabRow.fold` puts Saved and Videos in a trailing More menu, shown as a tab only while one is open (a hand-off, ⌘K or the menu). *Past sleeps* (`SleepPastReads`, the Queue's 1,040 pt column): the news rows of Last cycle only when there is news, then one card a run (`RunCardView`; `ConsolidationHistoryCard` lays them out): head = when · who started it · how long, one summary line (`Copy.RunCard.summary`, zero parts dropped), `RunSourceMarks` trailing; closed, one line of page chips. Opened (`RunCardBody`, fed by the pure `RunItemsModel`): a `TextTabs` filter by change kind (from two kinds), one nested card a source (origin, largest first) with its conversations (five, then "All N") and under each the pages it fed as chips (`EntityPicture` when the page has a picture, the change as a dot and in words), one nested card **a step** for the pages no conversation of the run stands behind (`RunItemsModel.stepGroups`, the biggest first; Cicada's own mark, the step in plain words from `Copy.RunChange.stepTitle`: "Not mentioned for a while", "Sources re-checked", "Summaries rewritten", …; a page restored by a later batch sits under decay, `primaryStep`) — the catch-all "Memory upkeep" card is gone (owner 2026-11-24), "From conversations not listed" for pages fed by a conversation past the server's 200-row cap (`RunItemsModel.Body.unlisted`; with a machine selected on such a run the counts say they cover only what is listed), a change filter the narrowed card no longer has falls back to All (`effectiveFilter`), one questions line, and one fold for the run's details (`RunDetailBlock` / `CycleUsageBlock`, still in their files; ruling 12). **Counts are real changes (items-6):** "updated" is a page whose facts, prose, sources or status moved — never a decay stamp, a last-referenced date or a version counter (the backend classifies, `page_change`); a page whose facts only lost confidence to silence is **faded**: the trailing "Faded" tab (never in All, never alone with no change kind: then the card is its faded list), a quiet "N faded" at the end of the summary, no chip dot, bookkeeping-only pages nowhere. The closed card's numbers and the opened card's are one survey (`entitiesArchived`, `entitiesRemoved`, `entitiesFaded`, `run.archived`…). **A chip opens the change, rendered** (`RunPageChange` in `RunPageChangeView.swift`, the pure `RunPageChangeModel`): the backend's `SleepPageChange` (`GET /sleep/runs/{id}/pages/{page}/change`, through a loader the page injects, `SleepViewModel.pageChange`, kept per session since a commit never changes; nothing under `Views/Sleep` calls `APIClient`) drawn in the ringed window the old diff sat in — *why* first and only what the card it sits under does not already say ("Also changed by": the other conversations of the run with their source marks, or, when no conversation fed it, the other steps in words), the *facts* as the entity card draws a belief (`BeliefRow`, its evidence chips wearing the real marks through an `EvidenceDocIndex` built from the change's conversations; a dot green new / red withdrawn, a changed fact's words under it: "Ended Sep 30 · Confidence 80% → 60%"; five, then "Show all"), the page's *text* through the article's own renderer (`WikiArticle.build` rows into `PageRun`: headings, lists, links as chips; a bar at the edge green added / red removed, an edited paragraph shows new words washed and old words struck through in place — `ProseMark`, a run attribute `PageText` draws —, one block of context either side, quieter), then *the page* (a status move, a new alias, in words). Labels name a part only when there is more than one (`sectionCount`); the line over it counts the parts when there is one. No line numbers, hunk headers, JSON, claim ids or markdown syntax. The old raw diff (`DiffView`) leaves this surface and stays on the entity History tab. The data is `items-6` (`api.md`): a conversation's `device`, `site`, `meeting`, `pages`; a page's `change`, `episodes` and `steps`; `archived`, `removed` and `faded`; an older backend sends none and the card falls back to conversations by origin and one "Pages changed" group. A selected machine narrows conversations by `device` (`RunItemsModel.matches(device:machineId:)`: "server" is no device) and pages to those they fed; a run with none is not listed (a card whose items failed is listed and says "Not recorded"; the filter asks again for every card when the set of cards changes); a conversation stamped with this computer's own device id (a copy that became the home) is `device: null` on the wire (`episode_copy.wire_device`, `episodes-10`). On a copy, `GET /devices/status` also lists the home and the other full devices of the mirrored registry, so the home chip exists there. The Readout (`readoutRows`) and `PastNightsLayout.title` are gone. **A refused scheduled night is a quiet line, never the error state (2026-11-26):** `SleepStatusResponse.notice` (`SleepStatusNotice`: `kind`, `text`, `detail`, `retryAt`, `tries`, `maxTries`, `gaveUp`; decoded leniently, an older backend sends none) is resolved into `SleepPageModel.notice` only when no run is live, no error stands and no pause shows; `SleepRoomColumn.notes` draws its `text` as one tertiary caption under the controls with `detail` as its `.help` and VoiceOver hint. The backend's `error` stays empty for it, so the status chip, the worm, the run object, the menu-bar worm and Getting started never read it as a failure; a real `error` wins (`SleepRefusedNightNoticeTests`).
+
+**A run is one quiet object (2026-11-26; owner: *"redesign how when sleep is in progress, how that shows. Design rn is hella ugly. something minimal like a loading bar with some other stuff is good, no need to explain everything. something minimal that informs the user"*; DESIGN_RULES §9 2026-11-26; DR-5, DR-7, DR-9, DR-38, DR-60, DR-61, DR-66). This supersedes the stage stepper, `RunInstrument`, `RunProgressBar`'s legend, the "Running 27 m" caption, the stop's whisper under the controls and the run-keeps-engine line, which the paragraphs below still describe as they were.** While a run is on the page, the status slot of the block beside the room (`RoomSentenceView`, fed by `SleepRoomColumn.statusSlot`) holds `RunObjectView` (`SleepRunObject.swift`) in place of the chip and its tail, so the block keeps the room's height in every state and nothing under the pair moves when a run starts or ends (a worm answer or a feed line still replaces it, R-Z5). Its words are the pure `RunLine.from(page, recentCycleCommit:, canOpenOwnerPage:)`, built from the same `SleepPageModel` reading as the controls (H1), and `nil` when no run is on the page (idle, caught up, a refused night, a queue that failed to load: the chip stays). The object is **one line, one bar, at most one note.** *The line:* on the leading edge the step in one word — Reading, Sorting, Deciding, Noticing, Filing (`SleepStages.progressive`, its purpose the word's `.help`) — then a quiet live mark (`LiveDot`, ink, breathing on its own layer, lit and still under Reduce Motion and in a snapshot; no `TimelineView`); "Pausing…" and "Waiting for the network" are the same line; on the trailing edge, in tabular digits, **the run's own count** — conversations filed of the ones frozen at its start (`Copy.SleepV5.runCount`, "74 of 287") — and the time it has read ("27 min", measured, never a remaining time, G107). The batch's own count, the batch position, the calls made and what waits are not on screen: they are the bar's `.help` and its VoiceOver value (`RunProgress.accessibilityValue`). *The bar:* `RunMeter`, 4 pt, the block's full width (so it shares edges with the run bar's card under it), filed in `textPrimary` (ink, not the accent), read-and-not-yet-filed a lighter stretch in `textTertiary`, on a `bgBadge` track, settling with `SleepMotion` (DR-61). A run with no countable total (the old single-pass shape, `drain == nil`) shows the word and `BreathingBar`, a faint track that breathes with the dot: an indeterminate bar, never an invented fraction (P15). *The note* (`RunLine.Note`, one at a time, only when true, by priority): conversations that could not be read, with a glyph (DR-7), else what a stop does while it files (`Copy.SleepV5.filingWhisper`), else the first run's *See your page ›* (an `InlineLink`; it moved here from the notes under the room). Nothing explains a stage while it runs. *Paused, stopped, failed and just finished are the same object:* paused = the pause's own lead as the word and its own tail as the note (a whole sentence in `textSecondary` with a small accent chevron that opens Past sleeps — `.detail`, so a paragraph is never accent-blue; the armed automatic continue's why, "you said so for the runs you start", is the note's tooltip, not a second line under the pair), no live mark, the bar held at the pause record's own counts; stopped = "Stopped while sorting" (`SleepPageModel.stoppedStage`, the step the run was in) with the count and the bar where it stopped, and "What is filed stays filed — the rest wait." (a plan limit: "Your plan's limit was reached — the rest wait.", a key's limit its own words); failed = the same word with a warning glyph beside it and "See what needs a fix in Past sleeps, then try again."; just finished = "Filed 7 conversations", the bar full, the time, and the sentence's own *See what changed ›* — nothing cheers or animates beyond `SleepMotion`. A cancel with no drain and a failure the page cannot place keep the chip and the old sentence. **Retired and where it went:** `SleepStageStrip`, `StepLook`, `StagePip`, `stageStripState` and `stageStripIsVisible` (what the frozen stepper showed is "Stopped while sorting", once); `RunInstrument` and `RunFailureNote`; the legend row (to the bar's `.help`); `controlCaption`, `Copy.cancelCaption` and `Copy.cancelDrainCaption` (Cancel's tooltip says it, `Copy.cancelDrainExplainer`); "Running 27 m" (the line's time); "This run keeps the engine it started on" (the engine label's `.help`, `EngineLabelHelp`; the engine menu's own run note is unchanged). `SleepPageModel.pips` became `stoppedStage`. While a run is on the page the object hangs from the title at one fixed offset (`SleepRoomColumn.pinned`, one spring above the run bar), so the word and the bar are at the same height in every run state, a note or none; at the 2 pt room (a ≤ 959 pt column, 128 pt tall) the gaps tighten (`RunObjectView.compact`, 4 pt) so a state with a note still ends on the room's bottom edge (`SleepRunStripTests`, from pixels). A just-finished run keeps the sentence's index warning (T6) or cap (T5) as a `.detail` note that opens Past sleeps, in place of *See what changed ›* (they outrank it). Tests: `SleepRunStripTests` (every state's words; one count and nothing said twice; the page's real layout beside the room at the 1440 and 1079 pt windows and the narrow layout, dark and light, with `CICADA_RUN_STRIP_SNAPSHOTS=<dir>`; the bar spans the block; nothing hangs under the pair), `SleepCornerBlockTests`, `SleepStagesTests` (the five stages' one array and the live mark's motion budget). **A run the app did not start is followed at once (2026-11-26):** the page's 1 s poll used to start only from its own button or on the page's first load, so a scheduled, agent or CLI run that began while the page was open showed the idle block (with the rail's spinner turning) until the next batch commit; `SleepViewModel.followRunIfRunning` (called from the page's `.task(id: refreshKey)`, and by `load()`) starts the one poll loop whenever the Store says a cycle is running and none is alive.
+
 **Sleep page — the study room (G125 v4, Track Z; the Sleep redesign, 2026-10-16).** The room and the worm are Aseprite
 sprite sheets; to watch every animation, open `app/CicadaApp/Art/sprites/bookworm-2026-10-01/preview.html` in a browser
 (*The sprite art and its preview*, below). **A room-beside-words page (ROR-118, DESIGN_RULES §9 2026-11-06; it was room-over-list, §5.2, owner approval 2026-10-16):** the paragraph below describes the room's art and the control group; since 2026-11-06 the room is a rectangle in the top-right corner (`SleepLayout.cornerScale`: 3 pt a cell from a 960 pt column, else 2; ring, `cornerRadius` clip, no shadow) with the sentence, control and lamp's line on its leading edge (`SleepRoomColumn(leading:)`, `RoomSentenceView(leading:)`, `SleepControlRow(leading:)`), round 2: the headline 40 pt (`cornerLeadSize`), the title row only "Sleep" with "last read" in the lamp's line (`cornerWhisperLine`), a Waiting row with column heads "Oldest"/"Items", one 22 pt mark footprint and `bgSelected` on hover; the page one centred 1,040 pt column (`SleepLayout.pageWidth`), a Waiting row's age and count two fixed right columns, and `MachinesStripView` drawn only with two machines or more. Round 3 was partly taken back. Kept: the saved-for-lookup line as the list's last row, a labelled "+ Add". Round 4: the books keep their count plates; the Waiting tab keeps its count; the list's tabs are 14 pt in a 30 pt pill with the active one semibold (`TextTabs(large:)`); "+ Add" is a neutral button; Options wears a slider mark; the headline's numeral takes the lead's own size and weight. Round 5: the schedule line (with the lamp off, "The lamp is off — I read when you ask · last read ..."; `Copy.SleepV5.lampOffShort`, round 3's "No schedule" taken back) is a quiet 13 pt button directly under the headline, above the controls; the engine label and Options are neutral ringed buttons beside the one primary (no hairline); the Waiting table is round 2's again, the share bar taken back (no scale, read as decoration), the column heads in `textSecondary`; the saved-for-lookup line is the table's last row ("Kept for lookup", its count in the Items column); a watched folder's mark is blue (`OriginIconography.color`). **Status chip (2026-11-06, Rodrigo; approved):** the title, headline, lamp's line and buttons are one block exactly as tall as the room (`SleepRoomColumn(title:fillHeight:)`, `RoomLattice.rows * cell`; the page's title row moves into it, `EyebrowRow(bare:)`, its capitals on the room's top edge) with two springs sharing the free height and the buttons last, so the pair's top and bottom edges line up in every state (`SleepCornerBlockTests`); what a state adds beyond that (the stop's whisper and elapsed time, the notes, the stage strip and bar) hangs under the pair at the column's width, never inside the block. Beside the room the 40 pt headline is a small ringed capsule (`SleepStatusChip`, `statusParts`): the count as a numeral then "to read", with an "Overdue" tag when overdue; every other lead ("Reading 14 of 25", "Filing…", a pause, "All caught up") takes the same capsule, the VoiceOver label is still the whole lead, and `cornerLeadSize` is gone (the centred offscreen layouts keep the 30 pt lead). Below 720 pt the room goes above the words (`roomBeside`). Older sizes in the next paragraph (5, 4, 3 pt, a centred column) are superseded. One
@@ -2953,7 +3786,7 @@ snug beside it (`HugWidth`: the button is its own width up to its 300 pt cap, ne
 under Auto) that opens the five engines with their real marks, the chosen engine's model and both
 ruling-4 previews; the "Runs on …" caption retired into it, and Cancel's caption shows while running
 — and one whisper line for the schedule. Under the room, **the tab row** (`SleepTabRow`, DR-45 text tabs with counts):
-**Waiting · Saved · Videos · Past reads**, a `LazyVStack` pinned header so it sticks under the titlebar once the room
+**Queue · Saved · Videos · Past sleeps** (Waiting and Past reads until 2026-11-24; the sentences below keep the old names), a `LazyVStack` pinned header so it sticks under the titlebar once the room
 scrolls away; a count of zero hides its tab (`SleepTab.visible`), the page opens on Waiting while anything waits and on
 Past reads otherwise (`SleepTab.resolve`), and a tab switch is instant and closes whatever was open. **Waiting**
 (`SleepWaitingList`, Details' What's waiting until 2026-10-16) is the run's own block and the queued rows — fetched as
@@ -2962,22 +3795,27 @@ Past reads otherwise (`SleepTab.resolve`), and a tab switch is instant and close
 (not a Store domain; a 304 keeps them, a bank switch drops both); **Saved** and
 **Videos** are the Feed's lists (above, *Clusters and Sleep's saved lists*); **Past reads** (`SleepPastReads`) is Last
 cycle · Readout · Past nights; Last cycle's rows in words, "Rested" as a sentence, the readout as key–value rows.
-**Past nights is one card per consolidation** (owner 2026-10-26, `RunCardModel` / `RunCardView`): a run that read in batches
-is one card, a plain cycle one card, a decay pass or an inbox resolution none. The card says when it ran, only an ending other than finished (DR-38, ROR-41), and who started
-it ("You started it" / "On schedule", a catch-up's missed time), one line of what it included ("12 conversations · 3 new
-pages · 18 updates · 2 questions" — the server's whole-run figures on `SleepRunRef`: `created`, `updated`,
-`models`, `usageSummary`; the questions are the dropdown's own count, raised + settled, asked for each card as it
-comes on screen; unknown is left out, never zero), the engine's mark and words with the
-models the ledger says ran, the plan share or cost with its basis (ruling 12, `CycleUsageText`), how long it read, and
-how it ended (Finished · Reading now · Paused at your plan's limit · Paused to leave room in your plan · Paused ·
-Stopped · Didn't finish). A resting ring on `bgFocus`, no shadow (DR-9, DR-37; §9 2026-10-26). Opening it (one card
-open at a time; only a pointer's click eases, on `CicadaMotion.groupExpand`; a key, an event-less action or an assistive press opens in one frame, `RunCardMotion`) drops down what it
-consolidated, grouped under `DisclosureHeader`s — Conversations read (each opens in the Reader), New pages and Updated
-pages (neutral `Tag`s, each opens its page; a page gone since shows its id), Questions raised and settled (each opens
-in the Inbox) — from `GET /sleep/runs/{id}/items` or `GET /sleep/history/{commit}/items` (`SleepConsolidated`, held by
-`SleepViewModel.consolidated` with its ETag, revalidated on each open, a 304 keeping it, emptied on a bank switch); a
-group shows 8 rows (pages 24) then *Show all N*. *Models and batches* folds the run's models, tokens and cost with
-their basis, and its batches and pauses (`RunDetailBlock`; a plain cycle's `CycleUsageBlock`). Said once (2026-10-19): a Past nights row prints its day only when it is the first of that day;
+**Past nights is one card per consolidation** (owner 2026-10-26, `RunCardModel` / `RunCardView`; redesigned 2026-11-23,
+DESIGN_RULES §9): a run that read in batches is one card, a plain cycle one card, a decay pass or an inbox resolution
+none. The card says when it ran and who started it ("You started it" / "On schedule"; a catch-up's missed time on hover),
+only an ending other than finished (DR-38, ROR-41: Reading now · Paused at your plan's limit · Paused to leave room in your
+plan · Paused · Stopped · Didn't finish), then **the sources it read as their real marks** (`RunSourceMarks`, overlapping,
+most-read first, a fourth and beyond "+N"; from the items) leading **one line of what it read and what that changed**
+("9 conversations → 1 new page, 18 updated" — the server's whole-run figures on `SleepRunRef`; unknown is left out, never
+zero), and **the pages it changed by name** on one line (`RunPagePreview`: new first, as many `Tag`s as fit, then "+N" from
+the whole counts). Each card asks for its items as it comes on screen. No chevron; a `radiusLarge` resting ring on
+`bgFocus` that the pointer lifts, no shadow (DR-9, DR-37). Opening it (one card open at a time; only a pointer's click
+eases, on `CicadaMotion.groupExpand`; a key, an event-less action or an assistive press opens in one frame,
+`RunCardMotion`) shows *Conversations read* (each opens in the Reader), *Pages changed* — a row per page, "New" when the
+read made it, the arrow opening the page, and a click showing **what the read changed on it** (`RunPageRow`: one `DiffView`
+from before the first of the read's commits that touched the page to after its last — `SleepConsolidated.Page.commits`,
+items-3, and `GET /entities/{id}/history/{commit}/diff?since=` — in a short scrolling window) — then Questions raised and
+settled (folds, closed; each opens in the Inbox), from `GET /sleep/runs/{id}/items` or `GET /sleep/history/{commit}/items`
+(`SleepConsolidated`, held by `SleepViewModel.consolidated` with its ETag, revalidated on each open, a 304 keeping it,
+emptied on a bank switch); a list shows 8 rows then *Show all N*. *Models and batches* folds what the card's head no
+longer carries — the engine's mark and words with the models the ledger says ran, the plan share or cost with its basis
+(ruling 12, `CycleUsageText`), how long it read, a catch-up — then the run's models, tokens and cost with their basis, and
+its batches and pauses (`RunDetailBlock`; a plain cycle's `CycleUsageBlock`). Said once (2026-10-19): a Past nights row prints its day only when it is the first of that day;
 when no row — a run's batches included — recorded usage or a time the section's label says so once ("Past nights ·
 usage and time not recorded", `PastNightsLayout`) instead of every row; a run's row names its engine in words beside
 its mark; the readout's *Last engine* row steps aside while the newest Past nights row
@@ -2985,7 +3823,9 @@ names the same engine and the backend gave no reason to add. A tail link, a spin
 page selects the tab holding it (`SleepTab.holding`) and brings the tab row to the top in one frame. Opening a saved item
 (or the watch run) turns the page into progressive columns: the tab row rides the eyebrow, the list is the triage
 column, the item the detail, the Reader the third column (`AppTab.hostsOwnReader`); Esc closes the rightmost.
-Each queued episode row (`EpisodeRow`, Waiting and Past reads' lists and the spine popover) is one button: a click opens the stored episode in the Reader (`ReaderTarget(episode:)`, `GET /episodes/{id}/text`, from the top; `EpisodeRowAction.primary`, owner 2026-10-19 — "episode ID copied" gave the person nothing to do). Copying what Sleep would read — `GET /sleep/episodes`'s `copyValue` from `episode_copy` (a page's link, a conversation's session id, a tab group's links, a folder file's full path, else the episode id) — is the row's context menu and a named VoiceOver action ("Copy Link", "Copy Conversation ID"), with its brief toast (`Store.flash`). The meta line names only a target a person can read (a site and path, "3 tab links", a file's name) and "read"; a session id and the raw `ep_` id left it for `.help` ("… · Episode ep_…", DR-54). It ends with its day (`changedAt`: a conversation's last capture, else when it arrived; owner 2026-10-05). DR-48, DR-54, DR-69. The worm speaks in that one fixed slot —
+**Source cards (owner 2026-11-23, DESIGN_RULES §9):** the Waiting list is a card per source (`StudyListCard.sourceCard`, `sourceCardChrome`: `surface`, a `radiusLarge` ring that the pointer or its spine lights) whose row is the source's mark wearing what waits as a badge (`RailBadge`, the rail's neutral numeral knocked out of the card; what is left while a cycle reads it, none once read — `queueBadgeCount`), its name, a run's progress, and the Oldest column — no chevron, no Items column (owner 2026-11-23); open, it holds a card per episode (`EpisodeCard`, the `OriginCard` family through `originCardChrome`): the title, two lines of the preview, then `[mark] where · 3h ago · read` (a meeting: its call app's mark and its length —
+`[Meet] 17 min · 3h ago` — and the recorder's summary in plain words as its preview, `meeting` on the row, `episodes-9`,
+owner 2026-11-23) — the source's name never repeated (DR-38); a waiting episode `plain`, a read one `past` (faded). **One card per chat (owner 2026-11-23, `ChatCard`, `ChatGroups`):** a chat is stored a sitting at a time, so inside a Messages, WhatsApp or Telegram source card every waiting sitting of one chat stands as one card where its newest stood — the face (the Contacts photo or the photo the chat shares, on this Mac, else a monogram) wearing how many messages wait as the same badge a source's mark wears, the name behind the green "new" dot, and one line ("23 messages · 2h ago" — never how many sittings: that is storage); a row names its chat as `chat` (`episode_copy.chat_of`: the hash, the recorded name, the sitting's count; `episodes-8`). **One conversation, not its files (owner 2026-11-23, `ChatThread`, `ChatThreadColumn`):** a click opens what waits of the chat in the Reader column as a single thread (`ReaderTarget.thread`: the waiting sittings oldest first, each from `GET /episodes/{id}/text` through the Reader's cache, drawn by the Reader's own chat rows with the day said once where it changes); the sittings are never listed. Above it stand the last three messages Sleep already read — the end of the sitting read just before (`thread.before`), or the read part of a sitting that grew — faded and fading out upwards, then a dotted line ("New since Sleep read this", `ReaderBoundaryLine`); the thread opens at its newest message like every chat (owner 2026-11-25: it had opened at the oldest, with no way down), the snippet and the line met by scrolling up, the jump-to-latest button below, sittings loading newest first (`ChatThread.loadOrder`) and "Earlier messages" above when a wait holds more than 30 sittings, which never moves the view. A chat with nothing waiting opens whole, or as the Reader's own document when it is one sitting. **Already read, faded (owner 2026-11-23, `readTextFaded`):** wherever the Reader opens a source that changed since Sleep read it for no quote, every word outside a changed or cited stretch reads in `textTertiary` (the plain page, a formatted note and a chat alike), and a conversation that went on gets the same dotted line above its first new turn (`ReaderChat.rows(newFrom:)`, `ReaderChanges.firstTurn`). **Saves not read yet (owner 2026-11-23 as "Kept for lookup", `KeptForLookupCard`; the words are ruling 80's, 2026-11-24, no layout changed)** is the list's last card: closed, the tray tile wearing the count (the whole number beside it past 99; its tooltip is `Copy.savesNotReadYet`); open, one sentence of what it is (`Copy.Kept.explanation(perNight:)`), then a row per source (its real mark, name and count, most first), each opening to its items as the same episode cards — newest first, thirty at a time, no new/updated marker and never faded, because a save here neither waits for tonight nor was read — from `GET /sleep/kept` (`sources`, and with `?origin=` that source's page; the same predicate as `/sleep/queue`'s `kept`; nothing fetched until the card opens). A card whose preview would only repeat its title (a saved link's record opens with it as a heading) draws none (`EpisodeRowText.preview`, DR-38). Each queued episode card (`EpisodeCard`, the Waiting list and the spine popover) is one button: a click opens the stored episode in the Reader (`ReaderTarget(episode:)`, `GET /episodes/{id}/text`, from the top; `EpisodeRowAction.primary`, owner 2026-10-19 — "episode ID copied" gave the person nothing to do). Copying what Sleep would read — `GET /sleep/episodes`'s `copyValue` from `episode_copy` (a page's link, a conversation's session id, a tab group's links, a folder file's full path, else the episode id) — is the row's context menu and a named VoiceOver action ("Copy Link", "Copy Conversation ID"), with its brief toast (`Store.flash`). **Open in … (owner 2026-11-23, `EpisodeOpen`):** the same menu leads with the original where it lives — the row names it (`openKind` / `openValue` from `episode_copy.open_target`, `episodes-6`) and the app checks the value again before anything opens (`ItemPlaceOpen`'s link and note rules, a real session uuid, an absolute path): a link in the browser it was saved from when that browser is here ("Open in Google Chrome", else "Open in browser"; an imported conversation at its provider's page), a note through Notes' own `show` ("Open in Notes"), a Claude Code session through `POST /conversations/{id}/resume` and the terminal ("Open in Claude Code"; the Automation prompt is that click's), a folder file revealed ("Show in Finder"). A chat has no address in the bank — only a hash — so its app opens and the menu says "Open Messages", never "Open in". Nothing runs before the click. **New, updated, deleted (owner 2026-11-23, `EpisodeChange`):** a waiting card wears a dot before its title — green new, amber updated (Sleep read a version before and it changed since), red deleted at its source — from the row's `change` (`episode_revision.waiting_state` over the cached header: `source_deleted_at`, else the stager's `revised.consolidated_hash`; `episodes-7`); the meaning is also in words (the footer's "updated" / "deleted at its source", `.help`, VoiceOver's label), never the colour alone; a read card wears none. **What changed, in the Reader:** `GET /episodes/{id}/text` carries `changes` for a waiting episode (`episode_revision.since_read`: one git read of the version Sleep read — the one the `revised` record names — diffed line by line against the text the Reader draws; `changed` offsets into that text, `removed` the words taken out, capped, never for a transcript whose cap slides old turns out; `chg1`). The Reader washes each changed stretch in `washChanged` (`ReaderWash.Style.changed` → `CitedSpan.Mark.changed`, on the plain page, a chat and a formatted note alike; a cited span keeps its own wash inside one, `ReaderChanges.minus`), says so in one sentence above the text with what was taken out struck through (`ReaderBanner.updated` / `.deletedAtSource`), and, opened for no span, lands on the first change. The footer names only a target a person can read (a site and path, "3 tab links", a file's name), how long ago (`changedAt`: a conversation's last capture, else when it arrived) and "read"; a session id and the raw `ep_` id stay in `.help` ("… · Episode ep_…", DR-54). DR-48, DR-54, DR-69. The worm speaks in that one fixed slot —
 `roomSentence` / `wormAnswers`, pure
 `SentenceLine` values over `SleepPageModel` (lead ≤ 40, tail ≤ 80, clock-free; a missing fact
 omits its rung, never shows a guess); the floating bubble is retired. The slot reserves nothing (R-Z5 as amended
@@ -3029,7 +3869,7 @@ page sends nothing. **Meadow (Z10).** The sentence is the display face (SF Pro D
 to `CicadaMotion`, and the sky band above the page is OFF (`SkyBand.ships`, TODO ruling 10). The
 pile fits its column at every scale and queue size — two stacks before a fold, the order and every count kept,
 never cut (`PileBooks.stack`).
-**The room's column, one centred group (2026-10-16).** Owner, live during a run: *"those stages of reading and stuff
+**The room's column, one centred group (2026-10-16; its stepper, bar legend and captions superseded 2026-11-26 by the single run object, *Sleep page since 2026-11-24* above).** Owner, live during a run: *"those stages of reading and stuff
 are kind of ugly … center it"*. Everything under the room is `SleepRoomColumn` (out of `SleepView.roomBlock`) in the
 760 pt column (DR-36), every row centred on one axis: the sentence (lead + one 17 pt line), the control group
 (`SleepControlRow` — its whisper on its own line under the buttons, never beside them), the notes, the schedule line,
@@ -3043,8 +3883,8 @@ Animation layer (`LiveDot`, `SleepMotion.liveBreathHalfPeriod`), held lit under 
 strip's 0.1 s `TimelineView` is gone. Each thing is said once: while the last stage files, "Filing…" is the lead, the
 stage's purpose the tail, and what a stop does now (`Copy.SleepV5.filingWhisper` — honoured after the batch commits, so
 the control stays enabled) the whisper and the Pause/Cancel tooltip. The control row reads the page's own drain (H1).
-`SleepRunStripTests` lays the real column out offscreen and checks every row's ink is centred and only the stepper and
-the bar span the column; `CICADA_RUN_STRIP_SNAPSHOTS=<dir>` writes every run state, dark and light, at 1440 and 1079 pt.
+(`SleepRunStripTests` since 2026-11-26 lays the page's real layout beside the room out, not this centred column: see
+*A run is one quiet object*; `CICADA_RUN_STRIP_SNAPSHOTS=<dir>` writes every run state, dark and light, at 1440 and 1079 pt and narrow.)
 Refused: motion with no state behind it (mug steam, plant sway), a flash or strobe in any weather, a count driving the window (time of day follows the clock or the person's choice, R-Z11 as amended 2026-10-02), duration estimates, and any price or plan figure outside Past reads and the engine menu (TODO ruling 12). State art loops (ruling 18).
 
 **Consolidate reads everything — the app half (G163, ruling 13).** No new door: every trigger already POSTs with no body, and
@@ -3108,8 +3948,9 @@ also checks every new night frame. The preview includes the same clock leaf. Mot
 
 **Settings → Sleep, in order (D6, 2026-10-22):** the study room's preview, the Runs card (no header repeating its one
 row's title, DR-38), the scenery's source and Mascot. Scheduled runs and the engine moved to Intelligence.
+**Settings → Sleep, in order (owner 2026-12-05, option A):** *Reads with*, *When* (Runs, time, the scheduled-plan switch), *Plans*, *Your agent tools*, *API (pay per use)* (the keys, the Anthropic sign-in row, "Anthropic API · signed in with Anthropic's CLI", whose own line says "Billed per use to your Anthropic Console account, not your Claude plan"; a local model is a quiet card of its own after them), then the study room's preview, its scenery source and Mascot. Search finds the retired page's words (Intelligence, model, engine) on Sleep.
 
-**Settings → Intelligence → Scheduled runs (TODO ruling 4b, owner 2026-10-16; on Sleep until D6).** One switch, *Scheduled runs may use my
+**Settings → Sleep → Scheduled runs (TODO ruling 4b, owner 2026-10-16; on Sleep until D6).** One switch, *Scheduled runs may use my
 plan* (`SettingsRowID.sleepUsePlan`, in the find index), **on unless the person turned it off** (ruling 4c, 2026-10-19;
 an older server that sends no value reads as off): the machine's `scheduledUsePlan` on
 `/sleep/run-options` (`SleepRunOptionsChange.scheduledUsePlan`). Its detail says what it costs while on
@@ -3175,7 +4016,12 @@ slept mid-read. That part is read again once it's back." / "This Mac is offline.
 again shortly.") — rung V8, above the stage rungs. A run that gave up waiting pauses with `engineKind: offline`, its lead by `offlineCause`: "Paused. This Mac was
 asleep." / "Paused. This Mac was offline." with "Continue once it's online. N of M filed.", or "Paused. The connection
 kept dropping." with "Continue to try again. N of M filed." (a network present: nothing to wait for), in plain tone
-(nothing to fix, DR-7); Details titles it "Paused — this Mac was offline" or "Paused — the connection kept dropping",
+(nothing to fix, DR-7). **Once the Mac is back (2026-11-30):** the paused block carries `networkBack` (the backend has a
+route now; the answer being served means the Mac is awake) and `resumesByItself`, and the sentence turns past tense
+with the next step, never "once it's online" while it is: "Paused while this Mac slept." / "Paused while this Mac was
+offline." with "Continue now, or it picks up at <next run>." for a scheduled run under a lit lamp, "Continue now." for
+a person's run, or "It goes on by itself in a few minutes, or Continue now." when a scheduled run resumes by itself
+(Caffeinate on, on power; `sleep_catch_up.resume_owed`). An older backend sends neither field and keeps the old words; Details titles it "Paused — this Mac was offline" or "Paused — the connection kept dropping",
 and Past reads' pause row says the same (DR-38, DR-59).
 An engine connection loss that is not offline uses the transient pause/Continue machinery. Neither an engine pause nor a genuine
 failure renders an exception class, CLI command or raw diagnosis in the page's sentence or worm answers. A failure
@@ -3193,7 +4039,7 @@ through `triggerManually()`, which routes to the Sleep page while a run is pause
 and Home's *Read now* say what the click reads — "Consolidate now — all 287", "Reads all 318 waiting, oldest first, saving every 25." (`SleepDoor`,
 readable = waiting minus parked, M7; a pause whose record has not loaded says only "Paused", and an unknown batch size is left out, never a
 fallback — `Store.onSleepPausedChanged` refetches the record app-wide, not only on the Sleep page). While a drain reads: "Reading 14 of 25." / "Sorting 31 of 86." / "Deciding 4 of 12." / "Filing…" (a stage
-fills only from finished work over a fixed total; Notice and File never), under the stepper only a batch failure in words
+fills only from finished work over a fixed total; Notice and File never — since 2026-11-26 these words are the object's one word and its tooltip, see above), under the stepper only a batch failure in words
 (`batchFailureNote`; the stage caption that repeated the lead retired 2026-10-16), `RunProgressBar` (batch position · filed ·
 read, waiting to file · waiting · could not be read, and calls made; one accessibility value; elapsed "Running 27 m", never a remaining time),
 and the first save's "Your page has 31 beliefs so far" with *See your page ›*.
@@ -3365,7 +4211,7 @@ writer's shape and committed as that writer commits, with `today` pinned; the on
 `demo_showcase.PUBLIC_URLS`, each with its licence. `/banks` rows carry `demo` (`demo_guard`, never the name);
 `POST /banks/demo` re-opens a demo that exists and `POST /banks/leave-demo` returns to the real bank left most recently
 (else `default`, else a new "My memory"). While the demo is active, `DemoBanner` — a floating bar laid out under the
-page area, never over a row — offers *Restart tour* and *Finish setting up →* (a neutral button since the looks pass, so
+page area, never over a row — offers *Restart tour* and *Finish setting up* (a neutral button since the looks pass, so
 the page's own primary stays the only one), which leaves the demo and opens onboarding
 through the one door (`OnboardingState.reset(bank:)` + `AppRouter.requestFirstRun()`). The guided tour (`TourController`,
 `TourLayer`) is six coach marks — the command bar, Home, the Inbox, a person card, Projects, Sleep — on floating
@@ -3397,9 +4243,10 @@ commit on the vendor's own repository, with the same upstream-drift guard as Com
 runtime network:** none of the three outbound gates is involved. A raster whose background IS the
 mark (`hermes`, the only one) is never recut — every surface that draws one clips it to its own
 curvature instead, and `LogoAssetTests` names any opaque plate so another cannot arrive unnoticed.
-**Claude Code is the Claude mark plus an app-drawn `>_` badge** (R-AG8, `BrandMark`, composed in
-`LogoImage`: `claude-code` → `claude.png` + badge, `claude-desktop` → the plain `claude.png`); callers
-keep passing the logical name, and no mark file is edited. **ROR-107 (2026-11-05):** Substack, Goodreads, Vivaldi and Dia
+**Claude Code is the plain Claude mark** (R-AG8 as amended 2026-12-02: the app-drawn `>_` badge is
+retired, the owner's "noise", one rule for the Mac and the phone; `BrandMark` maps `claude-code` and
+`claude-desktop` to `claude.png`, drawn in `LogoImage`); callers keep passing the logical name, and no
+mark file is edited. **ROR-107 (2026-11-05):** Substack, Goodreads, Vivaldi and Dia
 gained their marks. **ROR-127 (2026-11-06):** a model contributor wears the picture of the model's *maker*, whichever provider served it (`ModelMaker`, `ContributorIdentity.modelMark`; the avatar and the claim chip share it). The maker is read first from the provider's own organisation segment in the id (`openrouter/z-ai/glm-5.2` → Z.ai), then, only when the id carries none, from the model's family (`deepseek-chat`, `accounts/fireworks/models/qwen3-…`); an organisation it does not know (`someone/qwen-finetune`) is no maker, so the model wears the mark of the router or host that served it when that has one bundled (`ModelMaker.router`: OpenRouter, Ollama, Together, Fireworks, DeepInfra, Groq; Rodrigo 2026-11-06, a mark rather than initials) and draws initials only when it came through none — never a guess at a maker. Meta's infinity is back in the set as `meta-infinity` (the lobe-icons rung; Muse keeps `muse` and the `meta` agent id), so Llama and Meta models wear it; the README's old reason for its removal was the id swap, not a licence or a dark-variant bar, and the mark is coloured so it needs no `-dark`. DeepSeek, Qwen, Z.ai, Moonshot and MiniMax joined the set (lobe-icons rung; the makers' sites serve no SVG; Z.ai and Moonshot are black marks with `-dark` siblings). A page's author records are untouched; run `--filter ModelMakerTests`. **Owner 2026-11-05 ("Sources should always have their logos and the latest versions of them"):** T3 Code, Grok, Perplexity and Comet gained theirs (Comet's site serves 32 px; its mark is its App Store icon). `SourceMarkCoverageTests` reads `HARNESS_LABELS` and every `SourceCatalog` entry, and fails on one with no bundled mark unless it is Apple's or on its one named list. `scripts/check-logo-upstream.py`, a release step, prints which set sources differ upstream; it writes nothing and nothing fetches at runtime. A tile with no brand
 wears one outline glyph that says what it holds: Chat exports `square.and.arrow.up`, Files and links `doc.on.doc` (its own key,
 `SourceCatalog.filesOrigin`, for the picture only), Book scans `barcode.viewfinder`, Activity `clock.arrow.circlepath`. Nominative use only — a vendor mark is never restyled or recoloured; the one permitted
@@ -3477,6 +4324,18 @@ shipped the Graph page and the entity card, and DS-3c (2026-09-24) shipped Clust
 columns. The Inbox's focus card gained a name variant on 2026-10-14 (`NameBody`, `FocusCardVariant.name`, chosen by an
 item's `asks: "name"` before its options; DR-43's table and §9): the question about a person Cicada knows only by a
 relation (`features.md`) takes a typed name through `resolve`, or "I'd rather not say" (`NameAnswer.decline`).
+**Who asked (owner 2026-11-24; `AskedByLine`, `InboxAskedLine`, DESIGN_RULES §9):** one quiet line in the header row of the
+focus card, the quick review's card and a page's questions strip — "Asked 13 days ago by Sleep's duplicate check", the
+day from `createdDate`, the step from `askedBy.by` (an agent's proposal is the harness the record names, worded as every
+contributor is, else "an agent") — secondary text that truncates before it widens, so no answer moves; its hover says
+what kind of asker it was (a rule, a model's read, an agent, a re-check), the first asking in full and when it was seen
+again. Since 2026-11-25 (owner: "I dont see the asked by even by hovering") it is drawn where the person answers, not
+in a hover: Home's lead question carries it as one line under the question (`HomeQuestions.Row.asked`, `AskedByText`),
+the Catch me up chat's question bubble as its last line under the page link (`AskedByLine(wraps:)`: a line of its own
+wraps, never truncates), and the pinned "Confirm N links" and sensitive-text review cards under their title. A list row,
+a page's "Open in Inbox" pointer, the find palette's question rows and an agent's request card do not carry it (they
+open the card that does, or already name the agent).
+Unknown is nothing: no day, no line; no who, only "Asked 13 days ago". No model is named on it.
 **Settled by a check (owner ruling 2026-10-16):** below the questions at full width (`InboxQuestionList`'s `footer`) and
 on the empty page, `SettledChecksSection` — closed until clicked ("Settled by a check · N"), then one filled row per
 settled question (the subject and its answer, the quote, "From <site> · <age> · your agent looked it up | looked up while
@@ -3527,11 +4386,13 @@ what the answers do (`InboxGroupExplainer`, `Copy.Inbox.kindExplainer`). *Densit
 once and the rows under it leave theirs out (the slot stays, so the questions line up); groups sit `spacingLG` apart;
 *Review one at a time* shows only while its group is open, so a closed inbox is kinds and counts alone. *Motion:* a
 group's body is one block (`InboxListBlock`) that grows out of its header and fades in (`disclosureReveal()`), the
-groups below easing down with it. **Possible duplicate** (`MergeBody`, `MergePair`): the two sides side by side — "Name
-from a conversation" and "Existing page", each with its `EntityPicture`, type and the graph's one-line summary, or "No
-page yet" for a name below the promotion bar — then what each answer does (Merge files the name under the existing page
-as another name, or folds its page into it; Keep separate is remembered; each answer can be undone in its window), then
-**Merge** (the one neutral button), *Keep separate* and *Skip* (text buttons). Describing it, merging with another page
+groups below easing down with it. **Possible duplicate** (`MergeBody`, `MergePair`; cut down 2026-11-24, §9): the question names both sides and the evidence
+above it marks the name where it was said, so the card shows only who the existing page is — one line, no tiles: its
+`EntityPicture`, name, type and the graph's summary in whole words (`MergePair.wholeWords`: the graph clips it at 200
+characters, often mid-word; it ends at a sentence or a word with "…") — then **Merge** (the one neutral button; its hover
+says what it does, Merge files the name under the existing page as another name or folds its page into it, and how sure
+Cicada was), *Keep separate* (remembered) and *Skip* (text buttons). The three lines that said what each answer does and
+the guess row are gone: the buttons and the Undo row say it. Describing it, merging with another page
 and the Keep-as-canonical picker with its "A → B" line wait under *Something else* (open from the start when Sleep named
 no page); a page typed there becomes the existing side ("Page you named", found by id or name) and Merge's sentence names
 it, so the card always shows what will be sent; every resolution sent is the one it sent before. **Confirm N links** (`WhereToCheckReviewCard`,
@@ -3775,7 +4636,31 @@ that went on after its import, by its own `relayed [ChatGPT]` marker, ruling 58)
 says the words came through the app's model; a run (one side and speaker, turns under 15 minutes apart) shows the face — the
 Messages chat's own picture by `MessageBubbles.face`, the chat parsed from the sitting's `imessage:<chat>:…` source id
 (`ReaderChat.messagesChat`), a monogram for a meeting speaker — or the agent's mark, the name only when it differs from
-the one the header already names (`ReaderChat.namedParty`), and its first stored time, once. A chat's title drops a
+the one the header already names (`ReaderChat.namedParty`), and its first stored time, once. **A meeting (2026-11-23,
+DR-9, DR-10, DR-11, DR-37, DR-38, DR-40, DR-60):** every run of a voice shows its name beside its avatar (a one-to-one chat
+names its other side once; several voices alternate with the person's, so a bare avatar would not say which), and the
+name is the server's word (`speaker`/`speakerKind` on the turn, `meeting_transcripts.speaker_display`: `Speaker 1`, a
+name, "Others on the call" for the group track, "Someone else" for an unknown voice), so the monogram's initials match
+it. The recorder's summary is no bubble: `EpisodeText.meeting.summaryTurn` marks it and `ReaderMeetingHeaderView` draws
+it as a quiet card pinned above the chat, under the title (a chat opens at its newest message, so a row in the history
+would never be seen first) — the other side's bubble fill with the resting ring. Compact by default (owner 2026-11-23): one quiet line —
+the call app as its real mark (`MeetingApp.origin`: Google Meet, Zoom, Microsoft Teams, Slack, Discord, FaceTime, Webex;
+the installed app's own icon, else the bundled mark, its name in `.help` and VoiceOver), the length ("17 min") and a
+people glyph with how many were invited — and the summary's first two lines in the meta size; the recorder is the title's
+mark, so the line never names it (DR-38). The line is the disclosure (a chevron, DR-39; remembered per viewer in the app's
+defaults, never animated; a summary holding a cited passage opens whole) that shows the whole summary, the recorder's note
+and, when a tool split the voices, "Voices split on this Mac by <tool> (N
+voices). Speaker numbers are its guess." The open summary scrolls inside the card past 220 pt. The Reader's title wears the
+recorder's mark (`ReaderHeader.markOrigin`'s `recorder`: Hex's own icon, never the folder it was read from). The stored
+body is unchanged. **Back to the newest message (owner 2026-11-23):** every chat, app-wide (the
+Reader's chat layout and a ticked chat's page), shows a round down-arrow button 32 pt above its bottom edge once the view
+sits more than 80 pt above its newest message — measured on a marker row right after it against the visible rectangle,
+both in the content's coordinates, never the content height (a lazy stack's estimate runs hundreds of points past the
+end). A click glides the chat's own scroll view to its very end, fast and smooth: the glide grows with the distance, far
+slower than it, under the 400 ms ceiling (`CicadaMotion.jumpToLatestDuration`); past six views it first moves that far
+above the end in one frame; it then settles on the measured end; one frame under Reduce Motion. The Reader lets go of its
+bound row first (`scrollPosition(id:)` would pull the view back). `JumpToLatest`; the other side's bubble fill with the
+strong ring, DR-5, DR-9, DR-10, DR-60. Every chat scroll view carries it, the Sleep queue's thread (`ChatThreadColumn`) and Home's Catch me up included (owner 2026-11-25); `JumpToLatestLintTests` is the gate. "Above the newest message" is read from AppKit, never from SwiftUI geometry: how far the anchor's own `NSView` (`JumpToLatestAnchorProbe`) sits below the scroll view's visible bottom, judged by `JumpToLatestScroller` each time the view scrolls or its content changes; a chat that had an anchor and has none now (its lazy stack dropped the row) is away. Two SwiftUI measures failed in the running app (2026-11-25): the anchor's place in the content is not the scroll geometry's coordinate system while unmeasured lazy rows sit above, and an anchor that measures itself goes silent once dropped; the document's end is not the measure either, because the Reader draws more under a conversation. The Sleep page's top rows keep one id each whatever the width, the top a row of its own: the title row and the room once traded an id when the Reader narrowed the column, and the lazy stack drew the top block twice. A chat's title drops a
 trailing " · YYYY-MM-DD" and its meta drops the day and the turn count, naming the agent only when the capture line
 does not (`ReaderHeader.title`, `chatMeta`); a document's header is unchanged. Day separators ("Today", "Yesterday", a weekday, "Thu, Sep 3") replace a date per turn,
 computed when read; a gate-B2 gap is a centred line with its stamps as clock times. No "turn N", on screen or in
@@ -3830,10 +4715,29 @@ text (an H2, an Article section as "Article › title", the opening before any h
 the shared marks and names (`ContributorAvatar`, `ContributorIdentity.displayName`), how many lines and the day
 (`EntityDates.shortDay`, DR-58), and an agent edit's reason in quotes, "· accepted by you" when the person applied it
 from the inbox; at most three writers a part and four parts before "Show all" (DR-38/39). Words in `PageBlameWords`,
-copy in `Copy+PageEdits.swift`. Chips read the router
+copy in `Copy+PageEdits.swift`. **What Cicada decided** (G118 slice 4, `WhatCicadaDecidedSection`) draws the overview's `decisions`
+(`page-sources-3`) at the top of a page's **History** tab, under All and Sleep (`EntityHistoryView` reads
+`ProvenanceCache.sourcesOverview`, ETagged, when the tab shows; the held answer stays on a failure; they count in those two
+tabs' chips, and a tab that shows them draws no empty line), and after Who wrote
+it in `PageSourcesSection` (which has no call site since Pages v2, #517): per thing Sleep decided on the page on its own (a belief closed,
+the page archived, another page joined in, a repeated line folded), what changed in words, the deciding model's own why
+in meta type (never the quote face: its reasoning, not the person's words, which the label's one note says), and the
+decider's picture and name (the model id, or "By a rule" with Cicada's own picture) with the day; five before "Show all"
+(DR-81). A page with none, or an older backend, draws nothing. Words in `PageDecisionWords`, copy in
+`Copy+PageSources.swift`. Chips read the router
 and cache as optional environment values, so a chip outside the main window renders without a
 click-through rather than trapping; the Ask sheet steps aside when the Reader
 opens (the Belief Timeline is inline in its tab since DS-3a), and a bank switch closes it and empties the cache (episode ids repeat across banks).
+
+**Trigger traces (G118 slice 3, the app's half).** `Claim.trace` and `EntityHistoryEntry.trace` decode the wire's
+`TraceModel` (`WriteTrace`; the History tab's `?summary=true` rows carry it too, `page_history.page`, which #1249 left out; a status this app does not know, or a bad shape, decodes to nothing drawn). `TraceMark` sits
+in a `BeliefRow`'s footer beside the evidence chips and in a `HistoryRow`'s detail line: "You asked for this",
+"<asker> asked" by the trace's `asker` (ruling 106: "Another Claude Code session asked", else "An unknown agent asked";
+"A script asked" for `by: headless`), "Done unasked", "Not read yet" (`pending`), in the
+evidence chip's face with no icon of its own (the row carries the writer's mark, DR-52/DR-77). Only an `asked` trace with
+its span opens, through `ProvenanceRouter`, on the person's words (`.span`, not derived); a script's or another agent's
+words are never opened as the person's. A History row whose mark opens the conversation drops "Show in conversation"
+(DR-38). Words in `TraceWords`, copy in `Copy+WriteTrace.swift`; nothing on a write with no trace.
 
 **Versions and builds (G182).** The repo's one `VERSION` file is the version everywhere: `bundle.sh` stamps it as
 `CFBundleShortVersionString`, `api/version.py` reads it for FastAPI's `app.version` (and so `/healthz`) and the MCP
@@ -3841,6 +4745,14 @@ server's `serverInfo`, and `api/pyproject.toml` carries the same string (`test_v
 build number — the commit count, or `CICADA_BUILD_NUMBER` when a build passes one — so it only grows along `main`.
 Settings → General ends with a Version row ("Version 0.3.0 (1523)", `AppVersion`); when `/healthz` answers with a
 different version (an updated app beside a background service still running the old one) the row says so.
+
+**The binary records its build SDK (G137, 2026-12-09).** The floor stays macOS 14 (`.macOS(.v14)`, `LSMinimumSystemVersion`),
+but `LC_BUILD_VERSION` must name the SDK the app was built with: a binary stamped `sdk 14.0` runs in macOS 14 compatibility
+mode on 26 and later, so the system draws its older bezels and ignores shapes such as `buttonBorderShape(.capsule)`. SwiftPM's
+default build system since Swift 6.3 (swiftbuild) links with `--sysroot` only, and clang then stamps the floor; `Package.swift`
+passes `-isysroot` with the `SDKROOT` that `/usr/bin/swift` (xcrun) sets (`currentSDK`, on the app and both test targets), and
+`bundle.sh` stops a build whose binary records another SDK than `xcrun --show-sdk-version`. A newer API still goes behind
+`if #available`.
 
 **The release app (G182 phase 2).** `bundle.sh --release --with-backend` builds the installable app: it runs
 `scripts/release/build-backend.sh` (python-build-standalone CPython 3.12 for arm64; the release dependency set from
@@ -3929,6 +4841,11 @@ when the backend itself is fine) instead of their empty states; Sleep's away-syn
 dressed as a cycle failure wait for the backend; the entity card says its beliefs "couldn't be read" with *Try again* instead
 of "No beliefs recorded"; a search the backend refused (401) or failed (5xx) says so in the palette's footer; and a Store
 domain's failure is `Copy.Reach.readFailed(domain)` in plain nouns, never the domain's name.
+**A backend that ended itself (2026-12-04).** The backend's watchdog (`loop_watchdog`, `api.md`) ends a backend whose
+event loop has stopped answering for 90 s, and launchd starts it again. On its way out it writes `backend-restart.json` in
+`CICADA_HOME`. While that mark is under three minutes old (`BackendRestartMark`), a local backend that is not answering
+counts as restarting: the strip says "Starting Cicada's memory again…" with no button, rather than "stopped answering",
+and clears when the stream is back. A hang now ends in 90 to 100 s instead of lasting until someone kills it.
 
 **Installing and updating a release (G182 phase 5).** Testers install with
 `curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh | bash`: it reads the
@@ -3940,7 +4857,11 @@ not-yet-notarized app), checks its sha256 and `codesign --verify`, installs into
 from Cicada → Check for Updates…, it reads GitHub's latest release and its `latest.json` (`UpdateChecker`; newer by
 semver, refusing a release that needs a newer macOS), downloads the zip, and `UpdateInstaller.stage` verifies size,
 sha256 and the Ed25519 signature against `CicadaUpdatePublicKey` (`UpdateVerifier`, CryptoKit) before unzipping,
-checks the bundle id, distribution and version and `codesign --verify`, and copies it beside the installed app. It
+checks the bundle id, distribution and version, `codesign --verify` and the Apple team, and copies it beside the installed
+app. **The team (2026-12-10, `AppleTeam`)** is read from the running app's own signature, not from a setting: a copy signed
+with a Developer ID takes only an update signed with a Developer ID of the same team, at staging and again when a staged copy is
+adopted at launch; a copy that cannot read its own signature takes none; a copy with no team (ad hoc, self-signed) has
+nothing to compare and relies on the key, as before. `auto-update.sh` (a developer checkout) never comes through here. It
 installs when the person quits — or at once with *Restart to update* — never while Sleep is writing. **A slow answer
 is busy (owner 2026-11-05, ruling 66):** only nothing listening counts as idle; a timeout, a dropped or unreadable
 answer defers. `BackendSilence` is what keeps a hung backend updatable: three looks ten minutes apart with no real
@@ -4007,10 +4928,65 @@ the idle/on-power pause — none is rendered until something computes it.
 
 ---
 
-**Sources count what really connected (sources-truth, owner 2026-11-06).** "Sources · N connected" and the Connected rows count a list read through the person's browser only once it has read (`SourceCatalogRow.isConnectedHere`); a list turned on with nothing read yet stays an addable tile in its own words ("Not read yet" under the name), one that could not read is under Needs you with Try again, and a refused account is told from a rate limit by `lastErrorCode`.
+**Sources count what really connected (sources-truth, owner 2026-11-06).** The Connected rows count a list read through the person's browser only once it has read (`SourceCatalogRow.isConnectedHere`); a list turned on with nothing read yet stays an addable tile in its own words ("Not read yet" under the name), one that could not read is under Needs you with Try again, and a refused account is told from a rate limit by `lastErrorCode`. **The header counts what is on, in its own word (G245, owner 2026-11-24):** it read "0 connected" over a card that said "On · waits for your agent" right after the notch's Yes turned X on, because it shared the Connected group's rule. It now reads `Sources · N on` (`SourceCatalog.onCount`, `SourceCatalogRow.isOn`: a source waiting for its agent, or connected and counted once for its reader), so it claims no read; the Connected group and `isConnectedHere` are unchanged, and the card says what it waits for.
+
+**"Read your lists every day" (G245, owner 2026-11-24):** under "Copy for an agent" in the reading sheet, `DailyCommandRow` shows one sentence, **Copy the line** and a folded launchd example; the line comes from the backend (`GET /reading/prompt?variant=daily`, `mcp.md`) and the app starts and schedules nothing. Its exposure sentence is in the row, never behind a link (`Copy.ListRun`, tested).
 
 **Page switches and pictures (ROR snappy, 2026-11-06).** The rail's click animates the page change by `CicadaMotion.pageFade`
 (0.12 s; `ContentView` gives the page `.transition(.opacity)`); the ⌘ key runs the same action in `Instant`. `PicturePrefetch`
 (`ImageMemory.swift`) reads the pictures already on disk (`PictureStore.warm`, `LogoStore.warm`: nonisolated, no network, no
 actor hop) into `ImageMemory` after `Store.hydrate` and each graph refresh, on a utility task, ≤ 800 a pass; a picture
-not on disk still loads through the avatar's own `.task`. Recorded with `capture-cicada-motion.sh` (see the snappy report).
+not on disk still loads through the avatar's own `.task`. **A mark cached while the graph is open is sent by itself (2026-12-08):** a snapshot in which a node gains `hasLogo`
+drops the store's remembered "no logo" for it (`forgetMisses`) and, with Show logos on, pushes the marks again. **`LogoStore`'s folder is capped (G258, 2026-12-06):** past 50 MB the
+least recently used files go first, down to 80% of the cap, across every bank (a disk hit refreshes its file's date; the first
+write of a launch and every 50th trim); a logo that went is fetched again when it shows. Recorded with `capture-cicada-motion.sh` (see the snappy report).
+
+**Choosing what a sign-in reads (owner 2026-11-09).** `ConnectorScopePicker` (`Views/Capture/Sheets/`) is the picker: DR-42's radio rows (Everything / Only what I pick), a `cicadaField` search (DR-76, debounced against `GET .../containers?q=`), `rowHover` rows (DR-48) with a `NeutralCheckToggleStyle` check (DR-5: selection is never the accent) and a `Tag` for the kind (DR-44), one `PrimaryActionButton` (DR-40) — "Start reading" while pending, "Save" later — disabled until a chosen list has an item. It draws in two places: `ConnectorSetupPanel` (the sign-in sheet; a pending connection shows it instead of Refresh) and `ConnectorScopeBlock` in `ConnectorSlot`'s connect area on the source's own page (steps aside while the sheet is up). A connection with nothing chosen shows the picker open; a chosen one is "Reading N you chose." + a quiet Change, and the picker then says what un-choosing does. Saving PUTs the scope, then runs the source's sync. Pure decisions are `ConnectorScopeState` (tested). The state lives behind the backend (`network.md`); the app only draws it.
+
+**Resizable columns (G249, owner 2026-11-30; DESIGN_RULES §9 2026-11-30).** `ColumnResizeHandle` (`Views/Common/ColumnResize.swift`) is the one line a pointer drags: an overlay on the leading edge of the column to its right, 9 pt wide and centred on the rule. `ColumnLayout.plan(listWidth:trailingWidth:)` takes the dragged widths in units, keeps DR-27's floors and hands back what a drag may reach (`ColumnPlan.listRange` / `trailingRange`, nil where an edge cannot move); `GraphColumns.plan(entityWidth:)` does the same for the Graph's card. `PanelWidths.shared` holds the widths per panel key (`<page>.list`, `<page>.reader`, `shell.<tab>.reader`, `graph.entity`) in `UserDefaults` under `panelWidth.<key>`, written when a drag ends; a double-click removes the key. `ProgressiveColumns` and `ShellReaderHost` take the page's key as `panel:`.
+
+**A saved post is drawn as a post (G249, owner 2026-11-30; DESIGN_RULES §9 2026-11-30).** The backend reads a save's episode once (`api/services/post_card.py`: the body's `**Field:**` lines and `## ` sections, the save's page for a stored picture and `media.channel`, `saved_why.reason_of` for the reason) and serves it as `EpisodeText.post` and, on a `GET /sleep/episodes` row, `EpisodePostBrief` (episodes-11). The app draws it: `PostCard` (`Views/Common/PostCard.swift`) in the Reader in place of the text unless a cited span is the focus, `PostCardCompact` in `EpisodeCard`; `PostPlatform` (`Models/PostCardModel.swift`) is the one table of what differs by site (name, noun, the button's words, whether its pictures stay there). A placeholder address (`site_later`, ruling 77e) is `placeholder: true` with `url: null`: the card says the link comes after the saved list is read, the row's footer says the same and its "Open in" menu item is withheld. `unsavedAt` (notch_posts, ruling 87) is drawn as one `Tag` ("Unsaved Nov 30", `PostCardText.unsaved`) on the card, a Sleep row (`/sleep/episodes`, episodes-12) and a Sources save card (`FeedListRow`).
+
+**Licence (G268, built off, unreleased).** A build made with `CICADA_LICENSING=1` carries `CicadaLicencePublicKey` (from `scripts/release/licence-public-key.txt`, or `CICADA_LICENCE_PUBLIC_KEY_FILE` for a test key), `CicadaBuildDate` and, when set, `CicadaBuyURL`; no other build has them, and without the key `LicenceModel` reads and writes nothing and `LicenceCard` renders nothing (no Settings search entry until it ships). A key is verified on the Mac (`LicenceKey`, CryptoKit Ed25519, like `UpdateVerifier`), kept in the login keychain (`KeychainLicenceStore`), and never sent anywhere. `LicenceStatus` is computed: trial (the build's `CicadaTrialDays`, 30 when unset, from the first licensing launch), trial ended, licensed, or not covered (the key's last day of updates is before the build day). No state locks, hides or blanks anything; what one should stop is the owner's open call. No price shows in the app.
+
+## Keys sealed to this Mac (G281)
+
+Settings → Privacy & data → *Seal keys to this Mac*, under *API keys*, off by default and drawn only where the backend
+says the Mac can (`available`) or it is already on. The switch moves once the backend answers (about a second: sealed,
+opened again by another process, compared); a refusal is said in the row. While the keys can't be opened, the row
+names the services to connect again, a key card stays out of the fold with `keyUnopened`, and Sleep's warning says
+`key_locked`'s fix (`network.md`).
+
+## The app lock (G275, owner 2026-12-10)
+
+Settings → Privacy & data → *Lock Cicada*, off by default (`cicada.appLock`). `AppLock` (`Support/AppLock.swift`) is the
+whole decision, with macOS behind one seam (`AppLockSystem`), so `AppLockTests` runs every case with no prompt.
+
+- **Locks** at launch; on `com.apple.screenIsLocked`, the Mac's sleep and a switch to another user; after 15 minutes
+  with no hardware input (an agent's synthetic clicks don't count, and time before the last unlock doesn't either,
+  since Touch ID is not input); and two minutes after the window closes, so a reopened window's first frame is the lock.
+- **Opens** with `LAPolicy.deviceOwnerAuthentication`: Touch ID or Apple Watch, else the Mac's password. The prompt comes
+  up by itself once per lock, and only when Cicada is in front with its window showing. Dismissed or failed, the window
+  stays locked with *Unlock*. A yes to a prompt raised before the latest lock opens nothing.
+- **Nobody is shut out.** Turning it on asks first, so a Mac whose prompt doesn't work never gets a lock; with no password
+  on the Mac it can't be turned on, and opens by itself if the password is removed later. Turning it off asks too. The
+  last way out is `defaults delete com.rorosaga.cicada cicada.appLock` with Cicada closed: it is a lock on the window
+  against a person at the desk, never a boundary against a program running as them.
+- **The window is covered, never hidden.** `CicadaApp.launch` (the main window's `onAppear`) starts every capture reader
+  and the window's `.onChange`s drive them, so `AppLockGate` draws the content at zero opacity, inert and out of VoiceOver,
+  with the lock over it. A hidden or removed view would stop capture. A sheet, an alert or a popover is a window of its
+  own and runs no reader: `AppLockCovers` hides its content (the only thing that takes its words from VoiceOver) and lays
+  the same screen over it, including one that opens while locked, and swallows keys there (only ⌘Q, ⌘H, ⌘M, ⌘W and ⌘` pass; Return and Space ask to unlock), so a Return never
+  reaches a covered sheet's button. The titlebar keeps its height and shows none of its items (`ShellChrome.locked`).
+- **Asks again before a sensitive act (ruling 111c), with the lock on only.** `AppLock.confirm(_:)` comes right before
+  pairing a device, approving an app, making a connection link, Delete now and Delete All, deleting or exporting a memory,
+  and moving its home; `testEverySensitiveActAsksFirst` holds the list. A no does nothing and says nothing. Hidden phone
+  numbers (ruling 55) draw by themselves and a prompt never comes up unasked, so they read "a number" until *Show numbers*
+  on the person's page; one yes lasts until the next lock, and every view asks through `NumberTokens.reveal`. It guards
+  against someone at an open window: a program holding the token calls the route itself.
+- **What keeps working while locked:** the backend, Sleep, the watchers and readers, the notch's panels, the menu bar, the
+  CLI, hooks, MCP and the API. `testOnlyTheWindowReadsTheLock` names the only files that may read it. The notch can
+  therefore still show the thing just saved.
+- **Verify copies never prompt.** Under a `com.rorosaga.cicada.verify.*` bundle id the answer is
+  `defaults write <id> cicada.verify.lockAnswer ok|noLock` (anything else refuses) and `cicada.verify.lockIdle <seconds>`
+  shortens the wait, so no password panel appears over the person's work.

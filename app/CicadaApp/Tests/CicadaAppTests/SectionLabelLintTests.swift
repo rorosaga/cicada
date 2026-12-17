@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// DR-20 / DR-47 — one section label: sentence case, `labelFont`, `textTertiary`. The ~27 hand-
 /// spelled caps labels in 10 pt semibold mono with 1.2 tracking were the loudest thing on every

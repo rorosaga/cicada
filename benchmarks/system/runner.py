@@ -53,7 +53,10 @@ def prepare_paths(bank_dir: str, home_dir: str, *, parent: Path | None = None) -
 
 def isolated_env(bank: Path, home: Path, engine: str) -> dict[str, str]:
     # Do not copy os.environ and then attempt to enumerate every possible secret.
-    env = {k: os.environ[k] for k in ('PATH', 'TMPDIR', 'LANG', 'LC_ALL', 'SYSTEMROOT') if k in os.environ}
+    # SYSTEMROOT, TEMP and TMP are set only on Windows: a child there cannot start asyncio without the first (G187).
+    env = {k: os.environ[k] for k in ('PATH', 'TMPDIR', 'LANG', 'LC_ALL', 'SYSTEMROOT', 'TEMP', 'TMP') if k in os.environ}
+    if os.name == 'nt':
+        env['USERPROFILE'] = str(home)  # Windows reads `~` from USERPROFILE, not HOME: the benchmark home there too
     env.update({
         'HOME': str(home), 'CICADA_HOME': str(home),
         'CICADA_MEMORY_PATH': str(bank), 'CICADA_CAPTURE': 'off',

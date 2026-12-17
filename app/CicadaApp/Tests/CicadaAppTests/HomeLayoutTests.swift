@@ -1,6 +1,7 @@
 import SwiftUI
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// Track I T6 (design §6.2) — every number appears once: while Getting started
 /// shows "Read what came in", TODAY omits its waiting clause.
@@ -86,6 +87,20 @@ final class HomeLayoutTests: XCTestCase {
     }
 
     /// DR-60 — typing and Esc are what flip the results in and out, so the swap never animates.
+    /// D4 (owner 2026-12-03): with results showing, the worm and the headline are gone and the field sits at the room
+    /// pages' title inset; the field itself is never inside that condition, so the keystroke that brings results keeps it.
+    func testTheWormAndHeadlineGiveWayToResults() throws {
+        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Home/HomeView.swift") })
+        let text = try String(contentsOf: file, encoding: .utf8)
+        let gate = try XCTUnwrap(text.range(of: "if !showsResults {\n                                HomeGreeter("))
+        let title = try XCTUnwrap(text.range(of: "PageTitle(Copy.homeHeadline"))
+        let field = try XCTUnwrap(text.range(of: "fieldColumn(showsResults: showsResults)"))
+        XCTAssertLessThan(gate.lowerBound, title.lowerBound)
+        let between = text[title.upperBound..<field.lowerBound]
+        XCTAssertTrue(between.contains("}"), "the condition closes before the field")
+        XCTAssertTrue(text.contains(".padding(.top, showsResults ? CicadaTheme.scaled(HomeLayout.headlineTop) : 0)"))
+    }
+
     func testTheResultsSwapIsInstant() throws {
         let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Home/HomeView.swift") })
         let text = try String(contentsOf: file, encoding: .utf8)
@@ -97,7 +112,7 @@ final class HomeLayoutTests: XCTestCase {
     /// The soft edge is one helper behind the same SDK guard as the glass file (the macOS 14 build).
     func testTheSoftTopEdgeIsOneGatedHelper() throws {
         let sources = try ThemeTokenTests.swiftSources()
-        let home = "Theme/ScrollEdge.swift"
+        let home = "CicadaUI/Theme/ScrollEdge.swift"
         let file = try XCTUnwrap(sources.first { $0.path.hasSuffix(home) })
         let text = try String(contentsOf: file, encoding: .utf8)
         XCTAssertTrue(text.contains("#if canImport(SwiftUI, _version: 7.0)"))

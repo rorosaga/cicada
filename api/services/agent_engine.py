@@ -6,7 +6,7 @@ argv, stdin marshalling from OpenAI-shaped messages, the envelope parse and
 its failure classification, the dual-access response shim, per-stage model and
 schema selection, the throttle circuit breaker, and the pre-flight probe.
 
-Three invariants, all load-bearing:
+Four invariants, all load-bearing:
 
 1. **The spawned engine can never write back into memory.** ``--safe-mode``
    disables CLAUDE.md, skills, plugins, hooks and MCP servers;
@@ -20,6 +20,10 @@ Three invariants, all load-bearing:
    processes (spec §4, verified 5.4x on a 58 KB prompt, 1-hour TTL), so the
    stable system text goes to ``--system-prompt`` (argv, constant for a whole
    cycle) and ``marshal_prompt`` NEVER reorders the caller's messages.
+4. **No text attaches a file.** The CLI adds the content of any local file a prompt names as ``@<path>``, even with
+   no tools; ``base.NO_FILE_MENTIONS_ENV`` turns that off for every child, so the words themselves stay as written.
+   Nor a command: text that starts with ``/`` runs one of the CLI's own commands, so every ``claude -p`` child gets
+   ``--disable-slash-commands`` and such a text a newline first (``base.guard_claude_print``, ``base.plain_slash``).
 
 The core is synchronous. The async seam wraps it in ``asyncio.to_thread``
 rather than the other way around, because sync call sites (``dedup_sweep``,
@@ -44,7 +48,7 @@ from api.services import agent_stream, engine_errors, engine_identity, engine_sc
 from api.services.entity_relations import RELATIONS as _RELATIONS
 from api.services.auth import cicada_home
 from api.services.connections import install_hints
-from api.services.connections.base import CliResult
+from api.services.connections.base import CliResult, plain_slash
 
 #: ``runner(argv, *, stdin=None, timeout=None, cwd=None, env_overrides=None)
 #: -> CliResult``. ``env_overrides`` carries per-call variables
@@ -58,7 +62,7 @@ Runner = Callable[..., CliResult]
 #: the G105 Stop hook beside `--safe-mode` and CICADA_CAPTURE=off. `--tools ""`
 #: and `--setting-sources ""` are flag/value pairs, hence the empty strings.
 PINNED_FLAGS: tuple[str, ...] = (
-    "-p", "--output-format", "stream-json", "--verbose", "--safe-mode",
+    "-p", "--output-format", "stream-json", "--verbose", "--safe-mode", "--disable-slash-commands",
     "--strict-mcp-config", "--tools", "", "--setting-sources", "",
     "--no-session-persistence",
 )
@@ -82,7 +86,7 @@ DEFAULT_AGENT_MODEL = "sonnet"
 DEFAULT_TIMEOUT_S = 300.0
 
 JSON_ONLY_SUFFIX = (
-    "Respond with a single JSON object and nothing else — no prose, "
+    "Respond with a single JSON object and nothing else, no prose, "
     "no explanation, no markdown fences."
 )
 
@@ -109,7 +113,8 @@ def system_prompt_for(system_prompt: str | None) -> str:
     own = (system_prompt or "").strip() or DEFAULT_SYSTEM_PROMPT
     return own if CONTEXT_GUARD in own else f"{own}\n\n{CONTEXT_GUARD}"
 
-#: Per-stage ``--json-schema`` payloads. ONLY stages whose output shape is
+#: Per-shape ``--json-schema`` payloads (2026-11-24: by the shape a call STATES, never by its stage label: see
+#: ``engine_schemas.SHAPES``). ONLY shapes whose output is
 #: fully specifiable ship one: a structured-output mode that drops unlisted
 #: keys would silently gut entity extraction, and V1b verified the flag only
 #: against a trivial schema. Every other stage gets ``JSON_ONLY_SUFFIX`` plus
@@ -122,8 +127,8 @@ def system_prompt_for(system_prompt: str | None) -> str:
 #: (2026-10-29, `entity_relations`): two things, one a part, product, alternative or version of the other.
 _JUDGE_WORDS = ["same", "different", "unsure", "related"]
 _RELATION_WORDS = list(_RELATIONS)
-SCHEMA_BY_STAGE: dict[str, dict] = {
-    "disambiguation": {
+SCHEMA_BY_SHAPE: dict[str, dict] = {
+    "pair": {
         "type": "object",
         "properties": {
             "decision": {"type": "string", "enum": _JUDGE_WORDS},
@@ -175,11 +180,12 @@ class CallPolicy:
         )
 
 
-def schema_for_stage(stage: str | None, policy: CallPolicy) -> dict | None:
-    """R-E14: Stage 1's schema only behind its flag; disambiguation's V1b one always."""
-    if (stage or "") in ("extraction", "quick_read") and policy.extraction_schema:
+def schema_for_shape(shape: str | None, policy: CallPolicy) -> dict | None:
+    """R-E14: Stage 1's schema only behind its flag; the pair judge's V1b one whenever a call states it. A call that
+    states no shape gets none: a stage label is never enough to be told one (see ``engine_schemas.SHAPES``)."""
+    if (shape or "") in ("extraction", "quick_read") and policy.extraction_schema:
         return engine_schemas.extraction_schema(strict=False)
-    return SCHEMA_BY_STAGE.get(stage or "")
+    return SCHEMA_BY_SHAPE.get(shape or "")
 
 _RATE_LIMIT_MARKERS = ("rate limit", "rate_limit", "too many requests", "overloaded", "429")
 _LOGGED_OUT_MARKERS = (
@@ -415,12 +421,12 @@ def build_argv(
     """
     if model and not _MODEL_ID_RE.match(model):
         raise engine_errors.EngineModelNotFound(
-            f"invalid model id/alias: {model!r} — expected alphanumerics, "
+            f"invalid model id/alias: {model!r}; expected alphanumerics, "
             "'.', '-', '/', ':' only, and never a leading '-'"
         )
     if effort is not None and not _EFFORT_RE.match(effort):
         raise engine_errors.EngineModelNotFound(
-            f"invalid effort level: {effort!r} — expected a lowercase word such as 'low'"
+            f"invalid effort level: {effort!r}; expected a lowercase word such as 'low'"
         )
     unknown = [t for t in tools if t not in ALLOWED_TOOLS]
     if unknown:
@@ -442,6 +448,40 @@ def build_argv(
     return argv
 
 
+_DATA_URL = re.compile(r"^data:(image/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$")
+
+
+def _typed_parts(content) -> bool:
+    """An OpenAI-shaped content list of typed parts (``text`` / ``image_url``), as a picture's call sends it."""
+    return isinstance(content, list) and bool(content) and all(
+        isinstance(p, dict) and p.get("type") in ("text", "image_url") for p in content)
+
+
+def picture_blocks(messages: list[dict] | None) -> list[dict]:
+    """The pictures a call carries, as Anthropic image blocks (``{"type": "image", "source": {base64}}``), in order:
+    only ``image_url`` parts holding a PNG or JPEG data URL (never a URL to fetch). Empty for every text call."""
+    out: list[dict] = []
+    for message in messages or []:
+        content = message.get("content") if isinstance(message, dict) else None
+        if not _typed_parts(content):
+            continue
+        for part in content:
+            if part.get("type") != "image_url":
+                continue
+            url = str((part.get("image_url") or {}).get("url") or "")
+            m = _DATA_URL.match(url)
+            if m:
+                out.append({"type": "image", "source": {"type": "base64", "media_type": m.group(1), "data": m.group(2)}})
+    return out
+
+
+def stream_input(body: str, pictures: list[dict]) -> str:
+    """The stdin of a call with pictures: one stream-json user message, the pictures then the words
+    (``--input-format stream-json``)."""
+    content = [*pictures, {"type": "text", "text": body or " "}]
+    return json.dumps({"type": "user", "message": {"role": "user", "content": content}}, ensure_ascii=False) + "\n"
+
+
 def marshal_prompt(messages: list[dict] | None) -> tuple[str, str]:
     """Split OpenAI-shaped messages into ``(--system-prompt text, stdin body)``.
 
@@ -456,7 +496,10 @@ def marshal_prompt(messages: list[dict] | None) -> tuple[str, str]:
             continue
         role = str(message.get("role") or "user").strip().lower()
         content = message.get("content")
-        if not isinstance(content, str):
+        if _typed_parts(content):
+            # A picture's call (`picture_blocks`): its text parts are the turn's words; its pictures travel apart.
+            content = "\n\n".join(p["text"] for p in content if p.get("type") == "text" and isinstance(p.get("text"), str))
+        elif not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False)
         if not content.strip():
             continue
@@ -492,11 +535,11 @@ def is_runtime_path(name: str) -> bool:
     file and never creates the scratch dir.
     """
     text = (name or "").strip()
-    if not text.startswith(("/", "~")):
+    if not (text.startswith(("/", "~")) or os.path.isabs(text)):   # `C:\\...` on Windows (G187)
         return False
     try:
-        path = os.path.realpath(os.path.expanduser(text))
-        home = os.path.realpath(cicada_home())
+        path = os.path.normcase(os.path.realpath(os.path.expanduser(text)))
+        home = os.path.normcase(os.path.realpath(cicada_home()))
     except (OSError, RuntimeError, ValueError):
         return False
     return path == home or path.startswith(home.rstrip(os.sep) + os.sep)
@@ -531,11 +574,11 @@ def _classify_error(
 
     if reason == "budget_exhausted":
         return engine_errors.EngineExhausted(
-            "Claude plan budget is exhausted for this window — Sleep stopped with the queue intact."
+            "Claude plan budget is exhausted for this window. Sleep stopped with the queue intact."
         )
     if status == 401 or any(marker in blob for marker in _LOGGED_OUT_MARKERS):
         return engine_errors.EngineUnavailable(
-            "Claude Code is signed out — run `claude auth login`, then trigger Sleep again."
+            "Claude Code is signed out. Run `claude auth login`, then trigger Sleep again."
         )
     if status == 404 or any(marker in blob for marker in _NOT_FOUND_MARKERS):
         return engine_errors.EngineModelNotFound(
@@ -547,7 +590,7 @@ def _classify_error(
     retried = {r.error for r in (stream.retries if stream is not None else [])}
     if status == 402 or "billing_error" in retried or any(marker in blob for marker in _BILLING_MARKERS):
         return engine_errors.EngineExhausted(
-            "Claude plan usage is used up for now — Sleep stopped with the queue intact."
+            "Claude plan usage is used up for now. Sleep stopped with the queue intact."
         )
     if retried & set(_THROTTLE_RETRY_ERRORS) or status == 429 or any(
             marker in blob for marker in _RATE_LIMIT_MARKERS):
@@ -588,7 +631,7 @@ def parse_envelope(result: CliResult, stream: agent_stream.StreamResult | None =
     if result.rc == 124:
         if any(r.error in _THROTTLE_RETRY_ERRORS for r in stream.retries):
             return _raise(engine_errors.EngineThrottled(
-                "Claude plan throttled — the CLI was still retrying a rate limit when Sleep's "
+                "Claude plan throttled: the CLI was still retrying a rate limit when Sleep's "
                 "time limit for the call ran out."
             ))
         if connection_lost or account_failure:
@@ -827,6 +870,7 @@ def complete(
     binary: str = "claude",
     scope: str | None = None,
     policy: CallPolicy | None = None,
+    shape: str | None = None,
     on_signals: Callable[[agent_stream.StreamResult, plan_limits.PlanStop | None], None] | None = None,
 ) -> dict:
     """One `claude -p` call. Returns the parsed envelope; raises ``EngineError``.
@@ -840,7 +884,8 @@ def complete(
     before any raise — the seam turns a stop seen on a SUCCESSFUL call into a
     breaker trip (the answer is kept; everything after it fails fast) and
     reads its telemetry refs. A stop seen on a FAILED call is raised here as
-    its own error (R-E12).
+    its own error (R-E12). ``shape``: the answer shape the caller parses and states (``engine_schemas.SHAPES``); only
+    it can make the engine force a schema, never ``stage``.
     """
     policy = policy or CallPolicy()
     scope = scope or current_scope()
@@ -858,16 +903,22 @@ def complete(
 
     system_prompt, body = marshal_prompt(messages)
     system_prompt = system_prompt_for(system_prompt)
-    schema = schema_for_stage(stage, policy) if want_json else None
+    schema = schema_for_shape(engine_schemas.check_shape(shape), policy) if want_json else None
     if want_json and schema is None:
         system_prompt = f"{system_prompt}\n\n{JSON_ONLY_SUFFIX}"
 
     argv = build_argv(model=model, system_prompt=system_prompt, json_schema=schema,
                       binary=binary, effort=policy.effort, tools=("WebSearch",) if policy.web_search else ())
+    pictures = picture_blocks(messages)
+    stdin = body
+    if pictures:
+        # A saved look's screenshot (`design_reading`): the CLI takes pictures only as a stream-json user message.
+        argv[1:1] = ["--input-format", "stream-json"]
+        stdin = stream_input(plain_slash(body), pictures)
     run = runner or _default_runner()
     # R1 gap B: the CLI's default of 10 retries can ride a plan 429 until the
     # wall clock turns it into a retryable timeout that never trips the breaker.
-    result = run(argv, stdin=body, timeout=timeout, cwd=str(scratch_dir()),
+    result = run(argv, stdin=stdin, timeout=timeout, cwd=str(scratch_dir()),
                  env_overrides={"CLAUDE_CODE_MAX_RETRIES": str(max(0, policy.max_retries))})
     stream = agent_stream.parse_stream(result.stdout)
     stop = plan_limits.claude_stop(stream.rate_limits, allow_overage=policy.allow_overage,
@@ -914,9 +965,9 @@ def probe(*, runner: Runner | None = None, binary: str = "claude", timeout: floa
     try:
         info = json.loads((result.stdout or "").strip() or "{}")
     except ValueError:
-        return False, "Could not read `claude auth status` — run `claude` once in a terminal."
+        return False, "Could not read `claude auth status`. Run `claude` once in a terminal."
     if not isinstance(info, dict) or not info.get("loggedIn"):
-        return False, "Claude Code is signed out — run `claude auth login`, then trigger Sleep again."
+        return False, "Claude Code is signed out. Run `claude auth login`, then trigger Sleep again."
     if info.get("authMethod") not in (None, "claude.ai"):
         # Fix round 1, M2: "unset ANTHROPIC_API_KEY so Sleep runs on the
         # subscription" was verified empirically wrong on two counts — with
@@ -931,7 +982,7 @@ def probe(*, runner: Runner | None = None, binary: str = "claude", timeout: floa
         # variable Cicada never lets through.
         return False, (
             "Claude Code is signed in, but not on your plan (auth method: "
-            f"{info.get('authMethod') or 'unknown'}) — run `claude auth login` "
+            f"{info.get('authMethod') or 'unknown'}). Run `claude auth login` "
             "to switch it to your Claude subscription."
         )
     email = info.get("email")

@@ -31,7 +31,6 @@ title the person typed, or who asked. Shared by every bank on the machine (a boo
 from __future__ import annotations
 
 import asyncio
-import fcntl
 import html
 import json
 import os
@@ -46,6 +45,7 @@ from typing import Awaitable, Callable, Iterator
 
 from loguru import logger
 
+from api.services import oslock
 from api.services.auth import cicada_home
 
 OPEN_LIBRARY = "https://openlibrary.org"
@@ -92,10 +92,10 @@ def _locked() -> Iterator[Path]:
     lock = path.with_suffix(".lock")
     fd = os.open(lock, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        oslock.flock(fd, oslock.LOCK_EX)
         yield path
     finally:
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        oslock.flock(fd, oslock.LOCK_UN)
         os.close(fd)
 
 

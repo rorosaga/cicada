@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 struct HomeOriginChip: Equatable {
     let sourceId: String

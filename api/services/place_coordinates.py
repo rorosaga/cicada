@@ -146,8 +146,7 @@ def nearby(memory_path: Path, entity_id: str, lat: float, lon: float) -> list[di
 def state(memory_path: Path, entity_id: str) -> dict | None:
     """``GET /entities/{id}/place``: the stored coordinates and the places near them, or — when none are stored —
     whether the app may resolve it without asking and what it would ask. ``None`` for a page that is not there."""
-    from api.services import markdown_parser
-    from api.services.claims import parse_claims
+    from api.services import claim_reads, markdown_parser
 
     path = Path(memory_path) / "entities" / f"{entity_id}.md"
     if not path.is_file():
@@ -166,7 +165,7 @@ def state(memory_path: Path, entity_id: str) -> dict | None:
         return out
     verdict = geocode_verdict(memory_path, entity_id)
     try:
-        claims = parse_claims(parsed.body or "")
+        claims = claim_reads.page_claims(path) or []
     except Exception:  # noqa: BLE001 — an unreadable fence is no relation
         claims = []
     out["geocode"] = {"allowed": verdict.allowed and by not in _STOPPED, "reason": _STOPPED.get(by, verdict.reason),
@@ -177,8 +176,7 @@ def state(memory_path: Path, entity_id: str) -> dict | None:
 def unplaced(memory_path: Path, *, limit: int = MAX_UNPLACED) -> list[dict]:
     """Place pages the app may resolve on its own (the background pass): no coordinates, never taken back, public on
     :func:`geocode_verdict`. Most recently mentioned first, at most ``limit``."""
-    from api.services import markdown_parser, web_settle
-    from api.services.claims import parse_claims
+    from api.services import claim_reads, web_settle
 
     mp = Path(memory_path)
     todo = []
@@ -198,7 +196,7 @@ def unplaced(memory_path: Path, *, limit: int = MAX_UNPLACED) -> list[dict]:
         if not geocode_verdict(mp, entity_id, facts=facts).allowed:
             continue
         try:
-            claims = parse_claims(markdown_parser.parse(mp / "entities" / f"{entity_id}.md", ledger=False).body or "")
+            claims = claim_reads.page_claims(mp / "entities" / f"{entity_id}.md") or []
         except Exception:  # noqa: BLE001
             claims = []
         out.append({"entityId": entity_id, "name": str(fm.get("name") or entity_id),

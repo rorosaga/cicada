@@ -1,5 +1,6 @@
 import XCTest
 @testable import CicadaApp
+@testable import CicadaUI
 
 /// A `ChannelItemsAPI` that knows the search door and records the query each call carried.
 @MainActor

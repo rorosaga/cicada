@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 /// R-PP15 — one piece of a happening's sentence: a word, the owner, or a page the sentence names.
 struct StoryToken: Identifiable, Equatable {
@@ -243,7 +244,7 @@ enum ProjectPlan {
             let head = Copy.Projects.doneOn(day(ISODay(m.doneOn) ?? today))
             if let days = row.state.days {
                 let tail = days < 0 ? Copy.Projects.early(-days) : (days > 0 ? Copy.Projects.late(days) : Copy.Projects.onItsDate)
-                words = "\(head) — \(tail)"
+                words = "\(head), \(tail)"
             } else {
                 words = head
             }

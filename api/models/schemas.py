@@ -74,7 +74,7 @@ class DecayClass(str, Enum):
     evergreen = "evergreen"   # never fades — artifacts (media/bookmarks) + user pins
     durable = "durable"       # fades slowly — stable preferences, skills, long-lived concepts
     active = "active"         # the default for a belief about the user's life
-    volatile = "volatile"     # expected to change within weeks (role, status, current focus)
+    volatile = "volatile"     # a short-lived thing (event, trip, errand); never a person, company or project
 
 
 # Per-week confidence drop used by the ENTITY decay engine
@@ -156,6 +156,25 @@ class EntityDiff(CamelModel):
     lines_truncated: bool = False
 
 
+class TraceModel(CamelModel):
+    """G118 slice 3 — which turn made an agent write (`write_trace`). ``status``: ``asked`` (the person began the turn;
+    ``episode``/``start``/``end`` span their words when the capture keeps them), ``agent`` (a script or another agent
+    began it), ``unasked`` (nothing asked: a background task's notice), ``pending`` (the session's capture has not
+    landed the call yet). ``call`` is the harness's id for the tool call; ``tool`` the Cicada tool; ``by`` who began
+    the turn (``typed|command|headless|peer|none``). Ids, enums and offsets; never the person's words. ``asker``
+    (ruling 106), on ``agent`` only: who began the turn by name, from the harness table ("another Claude Code
+    session", "a script", "an unknown agent")."""
+
+    status: str
+    call: str
+    tool: Optional[str] = None
+    by: Optional[str] = None
+    episode: Optional[str] = None
+    start: Optional[int] = None
+    asker: Optional[str] = None
+    end: Optional[int] = None
+
+
 class EntityHistoryEntry(CamelModel):
     date: str
     change_type: str
@@ -164,6 +183,9 @@ class EntityHistoryEntry(CamelModel):
     # else None; ``undoable`` — a merge or split the History tab offers to take back (none later in the rows read).
     join: Optional[str] = None
     undoable: bool = False
+    # G245 (arrival join): for a join of ``arrival`` kind, the full name Sleep joined to the page — read from the page's own alias and
+    # record, never from the commit (which names no one). The History row says "Joined to <name>"; ``Not them`` takes it back.
+    joined_as: Optional[str] = None
     # Commit-level provenance (M3 / backlog A2). ``author`` is the model id that
     # wrote this commit (e.g. "gpt-5.4-mini") or "user" for manual/companion-app
     # writes, parsed from the commit's ``Cicada-Author:`` trailer; "unknown" for
@@ -200,6 +222,8 @@ class EntityHistoryEntry(CamelModel):
     at: str = ""
     bucket: str = ""
     summary: Optional["HistorySummary"] = None
+    # G118 slice 3 — additive: the turn that asked for an agent's write, from its commit's `Cicada-Call:` (null without).
+    trace: Optional[TraceModel] = None
 
 
 class HistorySummaryLine(CamelModel):
@@ -398,8 +422,11 @@ class SourceOverview(CamelModel):
     # stored) or the site a saved thing came from (`kind: site`, `id` = the saved page the site's mark is asked by) —
     # with how many more there are.
     waiting: int = 0
-    # Ruling 62: this source's saves kept for lookup, unread until the person talks about one (the detail's one line).
+    # Ruling 80 (meaning changed from ruling 62's "kept for lookup"): this source's older saves Sleep has not read yet
+    # (the pile) — Sleep reads ``kept_per_night`` of them a night, newest first, and one first when the person talks
+    # about it (the detail's one line, ``saved_words.pile_line``). 0 when none; the name is unchanged for older clients.
     kept: int = 0
+    kept_per_night: int = 0
     faces: list[SourceFace] = Field(default_factory=list)
     faces_more: int = 0
 
@@ -692,6 +719,42 @@ class PageBlockHistory(CamelModel):
     contributors: list[PageBlockContributor] = []
 
 
+class PageBlockListRow(CamelModel):
+    """One of a list's newest saves (``list_pages.block``): the words as the list's own row has them."""
+
+    title: str = ""
+    author: Optional[str] = None
+    posted: Optional[str] = None
+    saved: Optional[str] = None
+    host: Optional[str] = None
+
+
+class PageBlockListWhy(CamelModel):
+    """The person's own reason for a whole folder, read now from ``save_folders`` (never stored on the page)."""
+
+    text: str
+    at: Optional[str] = None
+
+
+class PageBlockList(CamelModel):
+    """G246 (ruling 81): what a list of saved posts holds, read from the saves each time the page is served — its count,
+    its newest day, when this Mac last read it, a folder's reason and its newest rows. ``stream``, ``folder`` and
+    ``channel`` are the items route's own address for the same rows; ``source`` the origin whose mark the page wears."""
+
+    site: str = ""
+    stream: str
+    folder: Optional[str] = None
+    channel: str = ""
+    label: str = ""
+    source: str = ""
+    count: int = 0
+    newest: Optional[str] = None
+    last_read_at: Optional[str] = None
+    why: Optional[PageBlockListWhy] = None
+    recent: list[PageBlockListRow] = []
+    recent_withheld: bool = False
+
+
 class PageBlocks(CamelModel):
     """``page_blocks.build``: ``order`` names the blocks this page has, in the order a page reads them; each present
     block's data rides its own key (an absent block is null or empty). Derived on read, never stored, never fetched.
@@ -709,6 +772,17 @@ class PageBlocks(CamelModel):
     sources: Optional[PageBlockSources] = None
     citations: Optional["PageBlockCitations"] = None
     history: Optional[PageBlockHistory] = None
+    # G246: last in the class on purpose — a field named ``list`` would shadow the builtin for every annotation after it.
+    list: Optional[PageBlockList] = None
+
+
+class SourceCorrection(CamelModel):
+    """G244 (ruling 76): an agent edited the source file these words are in — who, and when. Trust, ``evidence_kind`` and the
+    speaker are unchanged: the words stay their speaker's, marked as corrected by this harness (and its model, when known)."""
+
+    harness: str
+    model: Optional[str] = None
+    at: Optional[str] = None
 
 
 class PageCitationRef(CamelModel):
@@ -727,6 +801,10 @@ class PageCitationRef(CamelModel):
     conversation_id: Optional[str] = None
     #: ROR-16: what the source is (`source_spans.kind_of`), so a citation says what it opens.
     source_kind: str = "conversation"
+    #: G104 slice 3: every conversation this reference holds was removed from its source (kept as evidence).
+    source_removed: bool = False
+    #: G244: an agent edited a source file this reference holds — the newest such edit (``source_spans.edited_by``).
+    edited_by: Optional[SourceCorrection] = None
 
 
 class PageCitationBelief(CamelModel):
@@ -739,6 +817,8 @@ class PageCitationBelief(CamelModel):
     until: Optional[str] = None
     inferred: bool = False
     verbatim: bool = False
+    #: ROR-129: the fact has faded; the page draws it dimmed in its older part. It is never closed or hidden.
+    faded: bool = False
 
 
 class PageBlockCitations(CamelModel):
@@ -749,6 +829,10 @@ class PageBlockCitations(CamelModel):
     markers: list[list[int]] = []
     markers_total: int = 0
     refs: list[PageCitationRef] = []
+    #: `blocks-7`: the mark every reference wears where it is cited — the distinct keys, and per reference (by number
+    #: order) its index into them. References past the first six have a mark here and no line in ``refs``.
+    mark_keys: list[str] = []
+    ref_marks: list[int] = []
     total: int = 0
     conversations: int = 0
     web: int = 0
@@ -756,6 +840,10 @@ class PageBlockCitations(CamelModel):
     beliefs: list[PageCitationBelief] = []
     #: None: the page keeps part of its beliefs in its claims ledger, which the card never reads — "more" without a count.
     beliefs_total: Optional[int] = 0
+    #: ROR-129: on a page whose prose cites, the facts that have faded (at most five), drawn as quiet text at the end;
+    #: ``older_total`` counts them (None: part of them is in the claims ledger).
+    older: list[PageCitationBelief] = []
+    older_total: Optional[int] = 0
 
 
 PageBlocks.model_rebuild()
@@ -913,6 +1001,14 @@ class PaperDetailResponse(CamelModel):
     metadata_status: Optional[str] = None
 
 
+class CorrectionRestoreResponse(CamelModel):
+    """``POST /entities/{id}/restore-correction`` (G104 slice 3): the page a correction archived, put back."""
+
+    entity_id: str
+    status: str
+    confidence: float | None = None
+
+
 class EntityDecayUpdate(CamelModel):
     """Body of ``PUT /entities/{id}/decay`` — the user's decay override (G66).
 
@@ -1030,6 +1126,9 @@ class EntitySource(CamelModel):
     # always on a person's page, G159).
     proposed: bool = False
     evidence: Optional[dict] = None
+    # Ruling 90 (2026-12-01): Cicada took it itself because the record backs it — the reason in one word
+    # (`named_account` | `your_words` | `your_github` | `repo_name` | `saved_about` | `agent_found`), null otherwise.
+    adopted: Optional[str] = None
     link_kind: Optional[str] = None
     label: Optional[str] = None
     icon_site: Optional[str] = None
@@ -1322,6 +1421,21 @@ class ClaimModel(CamelModel):
     recorded_ts: Optional[str] = None
     author_model: Optional[str] = None
     author_effort: Optional[str] = None
+    # ROR-129 — additive. The fact's own class (`evergreen|durable|active|volatile`, null: its page's), who decided it
+    # (`model|user`), and whether it has faded to where its page folds it into "older" (never closed or hidden).
+    decay_class: Optional[str] = None
+    class_by: Optional[str] = None
+    faded: bool = False
+    # G118 slice 3 — additive: the turn that made an agent write this claim (`write_trace`); null when the write named
+    # no tool call (Sleep's, the person's, or an agent's from before the trace existed).
+    trace: Optional[TraceModel] = None
+
+
+class FactKeepRequest(CamelModel):
+    """``POST /claims/{subject}/{claim_id}/keep``: ``keep`` true marks the fact evergreen as the person's word, false
+    lets it fade again by its page's class (ROR-129)."""
+
+    keep: bool = True
 
 
 class ClaimListResponse(CamelModel):
@@ -1409,6 +1523,27 @@ class EpisodeTurn(CamelModel):
     fidelity: Optional[str] = None
     #: 2026-10-20 (`turn_extras`): what made this turn part of a conversation beside its words; null when nothing.
     extras: Optional["EpisodeTurnExtras"] = None
+    #: A meeting speaker's line (`meeting_transcripts.speaker_display`): ``speaker`` is then the name to show
+    #: (``Speaker 1``, a name) and null for a group track or an unknown voice; ``speaker_kind`` is ``named`` |
+    #: ``numbered`` | ``group`` | ``unknown`` so the app says "Others on the call" / "Someone else" in its own words.
+    #: Null on every other turn.
+    speaker_kind: Optional[str] = None
+
+
+class EpisodeMeeting(CamelModel):
+    """What a meeting episode's reader header says, from its own record (`meeting_transcripts.meeting_wire`): the recorder's
+    summary is the turn at ``summary_turn`` (drawn as the header's card, never a bubble); the rest are the meeting's
+    facts. ``voices_split_by``/``voices``: a tool that told the remote voices apart did it — ``Speaker 1``/``2`` are its
+    guess."""
+
+    recorder: Optional[str] = None
+    summary_turn: Optional[int] = None
+    summary_writer: Optional[str] = None
+    duration_s: Optional[int] = None
+    app: Optional[str] = None
+    attendees: Optional[int] = None
+    voices_split_by: Optional[str] = None
+    voices: Optional[int] = None
 
 
 class EpisodeReaction(CamelModel):
@@ -1475,6 +1610,12 @@ class SourceSpan(CamelModel):
     at: Optional[SpanAt] = None
     claim_id: Optional[str] = None
     current: bool = True
+    #: G104 slice 3: the source was removed from where it came from. Beside ``status``, never one of its values: the
+    #: stored words are kept, so the span still reads what its offsets say. Derived on read, never written.
+    source_removed: bool = False
+    #: G244: the words of this span were changed by an agent's edit of the source file (``source_spans.corrected_by``):
+    #: derived on read while the episode's body is the one that edit made, ``None`` otherwise.
+    corrected_by: Optional[SourceCorrection] = None
 
 
 class SourceSpanGroup(CamelModel):
@@ -1545,6 +1686,52 @@ class EpisodeRelay(CamelModel):
     label: Optional[str] = None
 
 
+class EpisodePost(CamelModel):
+    """G249 (owner 2026-11-30) — a saved link's episode read as the post it is (`post_card.of`), so the Reader draws a post
+    card, not the stored markdown. Every field is read from the save's own record; nothing is fetched or guessed.
+    ``url`` is None while the save holds a placeholder address (``placeholder``, ruling 77e). ``author`` is only a
+    recorded field (the list's author, the page's channel), never a line of a feed block; ``context`` is what a feed
+    block showed above the post, as shown. ``preview`` is the API path of the picture Cicada already stores
+    (``/entities/<id>/preview?v=``), None when there is none (a walled site's post never has one)."""
+
+    platform: Optional[str] = None
+    url: Optional[str] = None
+    placeholder: bool = False
+    author: Optional[str] = None
+    context: list[str] = []
+    posted: Optional[str] = None
+    title: Optional[str] = None
+    text: str = ""
+    reason: Optional[str] = None
+    reason_at: Optional[str] = None
+    reason_inherited: bool = False
+    note: Optional[str] = None
+    folder: Optional[str] = None
+    saved: Optional[str] = None
+    site: Optional[str] = None
+    preview: Optional[str] = None
+    media_entity_id: Optional[str] = None
+
+
+class EpisodePostBrief(CamelModel):
+    """G249 — a saved post's compact card on a queue row (`post_card.brief`)."""
+
+    author: Optional[str] = None
+    excerpt: Optional[str] = None
+    preview: Optional[str] = None
+    placeholder: bool = False
+
+
+class EpisodeChanges(CamelModel):
+    """What changed in a WAITING episode since Sleep last read it (owner 2026-11-23, `episode_revision.since_read`):
+    ``state`` is ``new`` | ``updated`` | ``removed``; ``changed`` are ``[start, end]`` offsets into the document's
+    ``text``; ``removed`` the words an edit took out; ``at`` when it was last edited."""
+    state: str
+    changed: list[list[int]] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+    at: Optional[str] = None
+
+
 class EpisodeText(CamelModel):
     """``GET /episodes/{id}/text`` — a whole stored document for the Reader
     (G118 slice 2, design §4.8.1). ``text`` is capped at 400,000 characters
@@ -1569,6 +1756,8 @@ class EpisodeText(CamelModel):
     #: save, an imported conversation. Null when the two are the same day or two, and for an episode from before the
     #: ruling (unknown) and a page.
     received_at: Optional[str] = None
+    #: Ruling 87: since when a save is off the list it was saved on (ISO instant); null while kept, and for no save.
+    unsaved_at: Optional[str] = None
     harness: Optional[str] = None
     origin: Optional[str] = None
     #: The episode's ``source`` (G166: ``page-read`` is what an agent reported from a page — the
@@ -1597,6 +1786,12 @@ class EpisodeText(CamelModel):
     relay: Optional[EpisodeRelay] = None
     #: 2026-10-20: messages their senders unsent, by position (`turn_extras`).
     unsent: list[EpisodeUnsent] = []
+    #: A meeting transcript's facts and where its summary is; null for every other episode and for a page.
+    meeting: Optional[EpisodeMeeting] = None
+    #: Owner 2026-11-23 (`chg1`): a waiting episode's state and, for one read before and edited since, what changed.
+    changes: Optional[EpisodeChanges] = None
+    #: G249 (owner 2026-11-30): a saved link's episode as a post card (`post_card.of`); null for every other document.
+    post: Optional[EpisodePost] = None
 
 
 EpisodeTurn.model_rebuild()
@@ -1624,6 +1819,11 @@ class ProvenanceSpan(CamelModel):
     derived: bool = False
     #: ROR-16 (G235): the words are held back; no offsets and no excerpt travel.
     held: bool = False
+    #: G104 slice 3: the conversation was removed from its source (``source_spans.removed_at``); the words are kept.
+    source_removed: bool = False
+    #: G244: an agent's edit of the source file changed these words (``source_spans.corrected_by``), while the body is the
+    #: one that edit made.
+    corrected_by: Optional[SourceCorrection] = None
 
 
 class PageCitationDetail(PageCitationRef):
@@ -1721,6 +1921,8 @@ class SectionEvidence(CamelModel):
     source_available: bool = False
     status: str = "not_checked"
     span: Optional[ProvenanceSpan] = None
+    #: G104 slice 3: the cited conversation was removed from its source; the claim stays open.
+    source_removed: bool = False
 
 
 class SectionProvenanceItem(CamelModel):
@@ -1852,6 +2054,24 @@ class SourceUpdate(CamelModel):
     ended: bool = False
 
 
+class DecisionWhy(CamelModel):
+    """G118 slice 4: one thing Sleep decided on its own about a page, and why (``decision_why``). ``what``:
+    ``close`` (a belief closed — ``claim``/``text`` name it), ``archive``, ``merge``, ``fold`` (``ref`` the line or name).
+    ``why`` is the deciding model's own line (or the rule's sentence): never the person's words. ``by`` the model id,
+    or ``cicada`` for a rule; ``by_kind`` ``model`` | ``rule``."""
+
+    what: str
+    why: str
+    by: str
+    by_kind: str = "rule"
+    at: str = ""
+    rule: Optional[str] = None
+    engine: Optional[str] = None
+    ref: Optional[str] = None
+    claim: Optional[str] = None
+    text: Optional[str] = None
+
+
 class SourcesOverview(CamelModel):
     """``GET /entities/{id}/sources/overview`` (owner 2026-10-14) — where a page's knowledge comes from and how fresh
     it is, in one read the card asks for: its sources with the beliefs each backs, the links its conversations named,
@@ -1869,6 +2089,8 @@ class SourcesOverview(CamelModel):
     last_checked: Optional[str] = None
     # G61, ruling 26: what tracked sources changed on this page, newest first (at most `page_sources.MAX_UPDATES`).
     updates: list[SourceUpdate] = []
+    # G118 slice 4: what Sleep decided on this page on its own, and why, newest first (`decision_why.MAX_LISTED`).
+    decisions: list[DecisionWhy] = []
 
 
 class EpisodeCitation(CamelModel):
@@ -2579,12 +2801,42 @@ class GraphLink(CamelModel):
     kind: Optional[str] = None
 
 
+class GraphBubbleFolder(CamelModel):
+    """A folder of a list (a playlist, a bookmark folder): a ring inside its list's bubble, never a bubble of its own."""
+    key: str
+    name: str
+    members: list[str] = []
+
+
+class GraphBubble(CamelModel):
+    """One list of saved things drawn as one bubble (owner 2026-11-25, ``graph_bubbles``). ``members`` are the pages
+    folded inside it, newest first; they stay nodes of the graph (every other reader sees them), and only the graph's
+    canvas folds them. ``outside`` are its pages that earned a place in the person's record: drawn as before, joined to
+    the bubble. ``pageId`` is the list's own page when it has one."""
+    id: str
+    key: str
+    name: str
+    site: Optional[str] = None
+    mark: Optional[str] = None
+    kind_noun: str = "pages"
+    count: int = 0
+    page_id: Optional[str] = None
+    members: list[str] = []
+    folders: list[GraphBubbleFolder] = []
+    outside: list[str] = []
+
+
 class GraphResponse(CamelModel):
     nodes: list[GraphNode]
     links: list[GraphLink]
     # M5b: distinct observer roster across the graph, so the observer filter bar
     # can populate its segments without a second call. Additive/optional.
     observers: list[str] = []
+    # G246 (ruling 81): how many saved posts are drawn as a row under their list instead of as a node. 0 until the
+    # posts-as-rows switch is on (and with ``include_posts``), so the app shows nothing; Home says the number in one line.
+    hidden_posts: int = 0
+    # Owner 2026-11-25: one bubble per list of saved things (``graph_bubbles``). Additive: an older client ignores it.
+    bubbles: list[GraphBubble] = []
 
 
 # --- Search ---
@@ -2679,6 +2931,9 @@ class SearchResponse(CamelModel):
     totals: dict[str, int] = Field(default_factory=dict)
     mode: str = "hybrid"
     index_state: str = "ready"
+    #: G259: the one hit that answers the query, when the server can say: a saved thing the person asked for ("a post
+    #: I saved about …"). ``{kind, id}`` of a hit in ``results``; absent otherwise (the palette's own top hit stands).
+    top: dict[str, str] | None = None
 
 
 # --- Ask (auditable NL synthesis over memory) ---
@@ -2841,8 +3096,18 @@ class InboxKind(str, Enum):
     # so it can read a page). Machine-wide outside the bank (`agent_requests`), served here above the questions,
     # resolved only by the person's tap (`done` | `dismiss`), never in a conversation.
     agent_request = "agent_request"
+    # G260 S6: Sleep suggests groups for his saves (`group_suggest`, outside the bank); one card above the questions, the
+    # person's alone: `look` opens the sheet, `dismiss` closes it. Making the groups is `POST /saved/groups/suggestion/accept`.
+    group_suggestion = "group_suggestion"
+    group_question = "group_question"
     # G235: the one review of what may be sensitive, one row per conversation. The person's alone (`sensitive_flags`).
     sensitive = "sensitive"
+    # G251: read the person's chat with someone while it's relevant? One per (source, page), the person's alone, in the
+    # app (`chat_follow`): `yes` | `not_now` | `never`.
+    chat_follow = "chat_follow"
+    # Owner 2026-12-01: an agent's question to the person with options, a recommendation and an expiry (`decisions`),
+    # served above every other question; answered in the app or relayed by any connected agent.
+    decision = "decision"
 
 
 class RequiredInput(str, Enum):
@@ -2907,6 +3172,43 @@ class InboxCause(CamelModel):
     end: Optional[int] = None
     tier: str = "none"
     span_kind: str = "derived"
+    #: Owner 2026-11-24 — a conversation as its turns. ``turns`` is non-empty only when the excerpt is one: the
+    #: excerpt is then whole turns (a long one cut at a sentence, ``cut_before`` / ``cut_after`` on the turn), and
+    #: ``mention_offsets`` / each turn's offsets index it. ``source`` and ``correspondent`` are the episode's own, for
+    #: naming the other side the way the Reader does. Empty / null from a backend before this, and for a note.
+    turns: list["InboxCauseTurn"] = []
+    #: More words come before / after the excerpt in the source (a plain excerpt is cut at a sentence, never mid-word).
+    cut_before: bool = False
+    cut_after: bool = False
+    source: Optional[str] = None
+    correspondent: Optional[str] = None
+    #: What the Reader's rows read from the document to say who spoke (``EpisodeText.relay`` / ``.meeting``): a relayed
+    #: person's turn is "relayed by <app>", a meeting names every run. Null for any other conversation and for a note.
+    relay: Optional["EpisodeRelay"] = None
+    meeting: Optional["EpisodeMeeting"] = None
+    #: The mention's own place in the episode's text, ``[start, end]`` in code points — what "Show in conversation"
+    #: lands on. Null with no mention. (``start`` is the excerpt's own origin and is null for a conversation.)
+    focus: Optional[list[int]] = None
+
+
+class InboxCauseTurn(CamelModel):
+    """One turn of a conversation excerpt (`evidence_window.Turn`): ``EpisodeTurn``'s shape, with offsets into the
+    cause's ``excerpt`` and the two cuts."""
+
+    index: int
+    start: int
+    content_start: int
+    end: int
+    role: str = "user"
+    marker: Optional[str] = None
+    speaker: Optional[str] = None
+    ts: Optional[str] = None
+    speaker_kind: Optional[str] = None
+    cut_before: bool = False
+    cut_after: bool = False
+
+
+InboxCause.model_rebuild()
 
 
 class InboxCheckTarget(CamelModel):
@@ -3061,6 +3363,12 @@ class InboxItem(CamelModel):
     # subsection can filter `GET /inbox`'s result without a new endpoint.
     # Null for every other kind.
     channel: Optional[str] = None
+    # G251 — a `chat_follow` question: which chat service it is about (`whatsapp` | `imessage` | `telegram`, the app
+    # draws that service's logo) and the sentence behind its "?". Null for every other kind.
+    chat_source: Optional[str] = None
+    details: Optional[str] = None
+    # The Yes button's own title: "Follow", or "Follow, they agreed" for Telegram, whose consent stays explicit in it.
+    yes_label: Optional[str] = None
     remind_after: Optional[str] = None
     updated_date: Optional[str] = None
     # clarification/merge extras (only populated for those kinds)
@@ -3098,6 +3406,8 @@ class InboxItem(CamelModel):
     # The quick review (owner 2026-10-19): decay and normalization only, derived at read; additive (an older app
     # build ignores both).
     subject: Optional[InboxSubject] = None
+    # A merge question's other page, so the catch-up chat can say both pages side by side (derived at read, never stored).
+    other_subject: Optional[InboxSubject] = None
     fold: Optional[InboxFold] = None
     # G205: set on an ``agent_request`` item only.
     request: Optional[AgentRequestInfo] = None
@@ -3118,6 +3428,15 @@ class InboxItem(CamelModel):
     # requests are placed above the questions. The order is derived at read (`question_order`) and carries no magnitude;
     # a client that has it for EVERY item sorts by it, else by `priority` then newest (an older server). Additive.
     order_index: Optional[int] = None
+    # 2026-11-24 (owner): who asked, for the one quiet line on the card ("Asked 13 days ago by Sleep's duplicate check"),
+    # derived at read from what the question itself stamped (`question_origin`), never stored. `{step, how, by, agent}`;
+    # the day is `created_date`. Null when the record says nothing: the card then says only when. Additive.
+    asked_by: Optional[dict] = None
+    # Owner 2026-12-01: a `decision` item's own record (`decisions.wire`): the asker, why, when it ends, its state.
+    decision: Optional[dict] = None
+    # Ruling 83 (2026-11-26): a which-one question about one conversation of a held name names it — the conversations a pick files
+    # (`which_one_file.scope_episodes`); the card shows that conversation's turn. Additive: null on every other question.
+    scope_episodes: Optional[list[str]] = None
 
 
 class CatchupTurnRequest(CamelModel):
@@ -3167,9 +3486,24 @@ class InboxResolveRequest(CamelModel):
     # The backend refuses such a caller an answer only the person gives (a proposed page edit). Defense in depth: the
     # tool refuses first; a process that skips the tool can write the bank's files anyway.
     via: Optional[str] = None
+    # Phone parity slice 4: the paired phone that answered. Set by the route from the token that signed the request,
+    # never read from a client (the route overwrites it on every call).
+    device_id: Optional[str] = None
     # G61 "Where to check" (owner 2026-10-22): the one row of a where-to-check review this answer is about (its `id`);
     # absent, `yes`/`no` answers every row of the item.
     row: Optional[str] = None
+
+
+class UnreadableQuestion(CamelModel):
+    id: str
+    reason: str
+
+
+class UnreadableQuestions(CamelModel):
+    """``GET /inbox/unreadable`` — the open questions whose file the inbox cannot show (`inbox_service.unreadable`)."""
+
+    count: int
+    items: list[UnreadableQuestion]
 
 
 class SettledCheck(CamelModel):
@@ -3223,12 +3557,28 @@ class CheckCensus(CamelModel):
 # --- Status aggregate (menu-bar / tamagotchi) ---
 
 
+class SleepNotice(CamelModel):
+    """A thing the Sleep page should say calmly that is not a failure (2026-11-26): today only a scheduled run the write
+    window refused before it read anything (`sleep_catch_up.refusal`). Nothing was read, used or broken, so it is never
+    in `error`. `text` is the one line the page shows; `detail` is the full sentence (its help and VoiceOver hint)."""
+    kind: str
+    text: str
+    detail: str
+    # When the next try is (an aware local ISO time), `None` once every try was spent.
+    retry_at: Optional[str] = None
+    tries: int = 0
+    max_tries: int = 0
+    gave_up: bool = False
+
+
 class StatusSleep(CamelModel):
     status: str
     stage: int = 0
     total_stages: int = 5
     cycle_id: Optional[str] = None
     error: Optional[str] = None
+    # A calm notice that is not an error (2026-11-26); absent while a run is live and when `error` is set.
+    notice: Optional[SleepNotice] = None
     # G177 — Sleep holds the bank's pages right now (`sleep_cycle.is_writing`). The app's write controls key off
     # this, not `status`: a person-started drain is `running` for hours but accepts writes between its batches.
     writing: bool = False
@@ -3321,7 +3671,7 @@ class HealthResponse(CamelModel):
     # Ids only: no bank name is said to an unauthenticated caller.
     bank_id: Optional[str] = None
     bank_ids: list[str] = []
-    # True when any LEANN index sidecar (<name>.meta.json) exists on disk.
+    # True when a vector index has been built (sqlite-vec, or a legacy LEANN sidecar); the name is kept for API readers.
     leann_present: Optional[bool] = None
     # The model the active bank's index records (else the one a build would use), and the
     # kind of its last unresolved embedding failure (``embedding_health.KINDS``) — enums
@@ -3517,6 +3867,10 @@ class SleepPaused(CamelModel):
     can_continue: bool = True
     engine_label: Optional[str] = None
     auto_continue: Optional[SleepPausedAutoContinue] = None
+    # An offline pause (2026-11-30): whether the network is back now, and whether a scheduled run goes on by itself
+    # within minutes (Caffeinate on, on power). ``None`` for every other pause.
+    network_back: Optional[bool] = None
+    resumes_by_itself: Optional[bool] = None
 
 
 class SleepStatusResponse(CamelModel):
@@ -3525,7 +3879,10 @@ class SleepStatusResponse(CamelModel):
     started_at: Optional[str] = None
     progress: Optional[str] = None
     error: Optional[str] = None
-    # Non-fatal warnings raised during the cycle (e.g. LEANN episode index
+    # A calm notice that is not an error (2026-11-26): a scheduled run the write window refused before it read.
+    # Absent while a run is live and whenever `error` is set (a real error wins).
+    notice: Optional[SleepNotice] = None
+    # Non-fatal warnings raised during the cycle (e.g. vector episode index
     # rebuild failed). The cycle still committed the main entity writes —
     # this is for "completed with warnings" state the Sleep page can surface
     # so stale indexes don't masquerade as success.
@@ -3678,6 +4035,22 @@ class CycleUsagePlanShare(CamelModel):
     samples: Optional[int] = None
 
 
+class CycleUsageRole(CamelModel):
+    """What one role of a Sleep cost (``engine_roles``: reader, writer, judge, researcher), summed over the ledger's
+    ``llm_call`` rows whose stage plays that role. Same figures and the same ``basis`` words as a model's row; a role
+    nothing called is absent, never a zero."""
+    role: str
+    calls: int = 0
+    failed_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: Optional[float] = None
+    equiv_cost_usd: Optional[float] = None
+    basis: Optional[str] = None
+    models: list[str] = Field(default_factory=list)   # the models this role's calls ran on, most calls first
+    stages: list[str] = Field(default_factory=list)
+
+
 class CycleUsage(CamelModel):
     """``GET /sleep/history/{commit}`` ``usage`` — derived at read from the
     ledger; ``null`` on the wire means "not recorded" (a cycle from before
@@ -3693,6 +4066,8 @@ class CycleUsage(CamelModel):
     plan: Optional[CycleUsagePlan] = None
     # A plan run's share of each window (``CycleUsagePlanShare``); empty for a metered run or when unknown.
     plan_share: list[CycleUsagePlanShare] = Field(default_factory=list)
+    # The same calls by role (``engine_roles``), in the selector's order; empty when no call had a role.
+    roles: list[CycleUsageRole] = Field(default_factory=list)
 
 
 class CycleUsageSummaryPlan(CamelModel):
@@ -3753,6 +4128,12 @@ class SleepHistoryEntry(CamelModel):
     kind: str = "sleep"
     entities_created: int = 0
     entities_updated: int = 0
+    #: Owner 2026-11-24 (items-6): a cycle's pages counted as the opened card lists them — `entities_updated` is pages
+    #: changed in substance (never a decay stamp or a faded fact), and these three are the other lists' sizes
+    #: (`sleep_consolidated.figures`). Additive.
+    entities_archived: int = 0
+    entities_removed: int = 0
+    entities_faded: int = 0
     episodes: int = 0
     sessions: int = 0
     authors: list[str] = Field(default_factory=list)
@@ -3792,11 +4173,20 @@ class SleepRunRef(CamelModel):
     sensitive: Optional[SleepRunSensitive] = None
     #: A scheduled run that stood in for a time the Mac slept or was off through: that time (aware ISO). Owner 2026-10-19.
     catch_up_for: Optional[str] = None
+    #: G243: how long the machine slept while this run read (0 on a run that never stalled), and what Caffeinate's hold
+    #: did: ``{held: bool, blocked: state?, released: reason?}`` (enums; ``keep_awake``). None when the switch was off.
+    slept_ms: int = 0
+    awake: Optional[dict] = None
     # Owner 2026-10-26 (the run card): the run's whole figures, joined at read from its batches' `sleep_run` ledger
     # rows (pages made and changed), its summary (questions) and every call tagged with its run (usage, models).
     # `None` when not recorded (telemetry off), never zero.
     created: Optional[int] = None
     updated: Optional[int] = None
+    #: Owner 2026-11-24 (items-6): the opened card's own counts (`sleep_consolidated.figures`) — the closed card and the
+    #: opened one never disagree. `updated` is pages changed in substance; `faded` pages whose only change was silence.
+    archived: Optional[int] = None
+    removed: Optional[int] = None
+    faded: Optional[int] = None
     questions_raised: Optional[int] = None
     usage_summary: Optional["CycleUsageSummary"] = None
     models: list[str] = Field(default_factory=list)
@@ -3818,12 +4208,59 @@ class SleepRunBatch(CamelModel):
     took_ms: Optional[int] = None
     calls: int = 0
     windows: list["CycleUsagePlanWindow"] = Field(default_factory=list)
+    # Ruling 80 (G246): the model that wrote this batch (the ledger row's own), and whether it read old bulk saves on the
+    # engine's lighter model instead of the one the person chose. ``null`` model: not recorded.
+    model: Optional[str] = None
+    lighter: bool = False
 
 
 class SleepRunPages(CamelModel):
     created: int = 0
     owner_touched: Optional[bool] = None
     first: list[str] = Field(default_factory=list)   # page ids (at most 8) the run created first
+
+
+class SleepRunCorrectedPage(CamelModel):
+    """A page a correction archived: its id, the conversation whose correction did it, and whether the restore route
+    still applies (the page is archived by a correction right now)."""
+    page: str
+    episode: str
+    restorable: bool = False
+
+
+class SleepRunKeptPage(CamelModel):
+    """A page a correction could have archived and kept, with the ``revision_cascade.SUPPORTS`` enum that held it."""
+    page: str
+    episode: str
+    support: str
+
+
+class SleepRunCorrections(CamelModel):
+    """G104 slice 3 (T4): what the run's corrections reached — ids, counts and enums only; ``None`` on the run when no
+    conversation was revised, never zeros."""
+    conversations_revised: int
+    revised: list[str] = Field(default_factory=list)
+    claims_withdrawn: int = 0
+    claims_superseded: int = 0
+    passages_rewritten: int = 0
+    pages_archived: list[SleepRunCorrectedPage] = Field(default_factory=list)
+    pages_kept: list[SleepRunKeptPage] = Field(default_factory=list)
+    aliases_dropped: int = 0
+    held_dropped: int = 0
+    questions_withdrawn: int = 0
+    #: G244 (ruling 76): ``{episode id: harness}`` for a revised conversation whose source file an agent edited — the
+    #: harness label only, never a word. Absent for a run no agent edit reached.
+    by: dict[str, str] = Field(default_factory=dict)
+
+
+class SleepRunWriter(CamelModel):
+    """Ruling 85a: how the run's pages were written — ``light`` kept from the engine's light model, ``main`` by the main
+    model from the start, ``redone`` tried light and written again by the main model (``redone_why``: ``invalid``,
+    ``check``, ``error``, counted). ``None`` on the run when no page was written with the tier on."""
+    light: int = 0
+    main: int = 0
+    redone: int = 0
+    redone_why: dict[str, int] = Field(default_factory=dict)
 
 
 class SleepRunDetail(CamelModel):
@@ -3851,6 +4288,8 @@ class SleepRunDetail(CamelModel):
     models: list["CycleUsageModel"] = Field(default_factory=list)
     usage: Optional["CycleUsage"] = None
     pages: Optional[SleepRunPages] = None
+    writer: Optional[SleepRunWriter] = None
+    corrections: Optional[SleepRunCorrections] = None
 
 
 class SleepCycleEntity(CamelModel):
@@ -3874,6 +4313,14 @@ class SleepConsolidatedConversation(CamelModel):
     title: Optional[str] = None
     origin: str = "unknown"
     timestamp: Optional[str] = None
+    #: items-5 (owner 2026-11-24, "the pages affected per source"): the same facts the Waiting list's row carries
+    #: (`episode_copy.row_facets`) — the device that posted it (`None` is the home itself), a saved link's own site
+    #: key (the icon it draws), a meeting's call app / length / invitees — and the ids of THIS run's pages this
+    #: conversation fed (each one is in a list below). Additive.
+    device: Optional[str] = None
+    site: Optional[str] = None
+    meeting: Optional["EpisodeMeetingBrief"] = None
+    pages: list[str] = Field(default_factory=list)
 
 
 class SleepConsolidatedPage(CamelModel):
@@ -3885,6 +4332,20 @@ class SleepConsolidatedPage(CamelModel):
     #: G227 (items-2): when another page shares this title, the qualifier and the name to show. Additive.
     qualifier: Optional[str] = None
     display_name: Optional[str] = None
+    #: items-3 (owner 2026-11-23, "see what page or chunk of page was modified"): the consolidation's commits that
+    #: changed this page, oldest first — the app diffs the first one's parent to the last (`?since=` on the page's
+    #: commit diff route) to show what the night did to it. Additive.
+    commits: list[str] = Field(default_factory=list)
+    #: items-5: what the consolidation did to this page — `created`, `updated`, `archived` or `removed` — and the
+    #: ids of THIS run's conversations that fed it (never another run's). Additive.
+    change: str = "updated"
+    episodes: list[str] = Field(default_factory=list)
+    #: items-6 (owner 2026-11-24, "what influenced this change?"): which step of the run changed this page, from a closed
+    #: set (`page_change.STEPS`: reading, decay, conflict, settled, join, source_check, link_enrichment, summary, web,
+    #: expiry, import, other), oldest first, one value each — the commits of the run that changed it, named by what
+    #: wrote them. The app shows the conversations (`episodes`) first and these only when none of the run's fed it.
+    #: `other` is a step Cicada cannot name honestly; the list is empty only for a page no run commit names. Additive.
+    steps: list[str] = Field(default_factory=list)
 
 
 class SleepConsolidatedQuestion(CamelModel):
@@ -3903,10 +4364,132 @@ class SleepConsolidated(CamelModel):
     conversations: list[SleepConsolidatedConversation] = Field(default_factory=list)
     created: list[SleepConsolidatedPage] = Field(default_factory=list)
     updated: list[SleepConsolidatedPage] = Field(default_factory=list)
+    #: items-5: a page is in exactly one of the four lists (removed > archived > created > updated). Additive.
+    archived: list[SleepConsolidatedPage] = Field(default_factory=list)
+    removed: list[SleepConsolidatedPage] = Field(default_factory=list)
+    #: items-6 (owner 2026-11-24): pages whose only change was confidence lost (or regained) to silence — quiet, never
+    #: "updated", never in the default list. A page with only bookkeeping (a decay stamp, a date, a counter) is in no
+    #: list and counted in `counts.bookkeeping`. Additive.
+    faded: list[SleepConsolidatedPage] = Field(default_factory=list)
     questions_raised: list[SleepConsolidatedQuestion] = Field(default_factory=list)
     questions_settled: list[SleepConsolidatedQuestion] = Field(default_factory=list)
     counts: dict[str, int] = Field(default_factory=dict)
     truncated: bool = False
+
+
+class SleepChangeFieldChange(CamelModel):
+    """One meaningful field of one fact that changed, words-ready: `field` is one of `text, subject, predicate, object,
+    valid_from, valid_to, expected_end, superseded_by, supersedes, status, target, context, source_trust, observer,
+    epistemic, confidence, sources, details` (`details` names nothing: a field with no sentence). `before`/`after` are
+    the values as strings (`None` when it had or has none); `sources` carries conversation ids in `added`/`removed`."""
+    field: str
+    before: Optional[str] = None
+    after: Optional[str] = None
+    added: list[str] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+
+
+class SleepChangeFact(CamelModel):
+    """A fact the run added or withdrew (`claim` is the one claim wire, `transclusion_resolver.claim_to_model`), or
+    changed (`claim` is its new state and `changes` what moved). `conversation` is the conversation its own evidence
+    names — one that exists in the bank, preferring one of this run's — and `in_run` whether the run read it."""
+    claim: "ClaimModel"
+    changes: list[SleepChangeFieldChange] = Field(default_factory=list)
+    conversation: Optional[str] = None
+    in_run: bool = False
+
+
+class SleepChangeFacts(CamelModel):
+    added: list[SleepChangeFact] = Field(default_factory=list)
+    withdrawn: list[SleepChangeFact] = Field(default_factory=list)
+    changed: list[SleepChangeFact] = Field(default_factory=list)
+    #: How many facts only lost (or regained) confidence to silence — not listed, never a change.
+    faded: int = 0
+    #: The whole counts when a list was cut (`MAX_FACTS` each).
+    counts: dict[str, int] = Field(default_factory=dict)
+    truncated: bool = False
+
+
+class SleepChangeSegment(CamelModel):
+    op: str   # equal | added | removed
+    text: str
+
+
+class SleepChangeBlock(CamelModel):
+    """One block of the page's own markdown. `op`: `context` (unchanged, one either side of a change), `added`,
+    `removed`, or `edited` (`before`/`after` the paragraph, `segments` its words that changed, a link kept whole).
+    `markdown` is the block as the page writes it (for `edited` the new one); `heading` the heading text it sits
+    under (inline markdown), `level` > 0 only on a heading block itself."""
+    op: str
+    markdown: str
+    heading: Optional[str] = None
+    level: int = 0
+    before: Optional[str] = None
+    after: Optional[str] = None
+    segments: list[SleepChangeSegment] = Field(default_factory=list)
+
+
+class SleepChangeProse(CamelModel):
+    blocks: list[SleepChangeBlock] = Field(default_factory=list)
+    counts: dict[str, int] = Field(default_factory=dict)
+    truncated: bool = False
+
+
+class SleepChangeOther(CamelModel):
+    """A change other than facts and prose, in words: `field` is `status`, `name`, `type`, `decay_class` (before ->
+    after), or `aliases`, `tags`, `sources` (added / removed)."""
+    field: str
+    before: Optional[str] = None
+    after: Optional[str] = None
+    added: list[str] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+
+
+class SleepConversation(SleepConsolidatedConversation):
+    """A conversation named by a page's change: the run's own, or one a fact's evidence names (`in_run` false)."""
+    in_run: bool = False
+
+
+class SleepPageChange(CamelModel):
+    """``GET /sleep/runs/{id}/pages/{page}/change`` and ``GET /sleep/history/{commit}/pages/{page}/change`` — what one
+    run did to one page, ready to render (``page_change.change``): why first (`page.episodes` the run's conversations
+    that fed it, else `page.steps`), then the facts, the prose as the page's own blocks, and the other changes. No
+    bookkeeping key, claim id outside the claim wire, or frontmatter. `change`: created | updated | archived | removed
+    | faded | bookkeeping (the last two are only reachable by id: nothing lists them as a change). `empty`: nothing in
+    substance changed. Bounded (`truncated`)."""
+    page: SleepConsolidatedPage
+    change: str
+    conversations: list[SleepConversation] = Field(default_factory=list)
+    facts: SleepChangeFacts = Field(default_factory=SleepChangeFacts)
+    prose: SleepChangeProse = Field(default_factory=SleepChangeProse)
+    other: list[SleepChangeOther] = Field(default_factory=list)
+    #: Further frontmatter keys that changed and have no sentence (counted, never named).
+    other_details: int = 0
+    empty: bool = False
+    truncated: bool = False
+
+
+class EpisodeChat(CamelModel):
+    """The chat a waiting sitting belongs to (`episode_copy.chat_of`): its hash, its name when it has one, this
+    sitting's message count, and whether it is a group or the person's notes to themselves."""
+    id: str
+    name: Optional[str] = None
+    messages: int = 0
+    group: bool = False
+    self_chat: bool = False
+
+
+class EpisodeMeetingBrief(CamelModel):
+    """A meeting's facts for its list row (`meeting_transcripts.queue_brief`): the call app (the app draws its mark),
+    the length and how many were invited."""
+    app: Optional[str] = None
+    duration_s: Optional[int] = None
+    attendees: Optional[int] = None
+
+
+SleepConsolidatedConversation.model_rebuild()
+SleepConversation.model_rebuild()
+SleepPageChange.model_rebuild()
 
 
 class EpisodeQueueItem(CamelModel):
@@ -3926,6 +4509,9 @@ class EpisodeQueueItem(CamelModel):
     # this field, and for an episode whose body genuinely is empty.
     chars: int = 0
     processed: bool
+    #: 2026-12-02: a waiting episode's age is from its oldest unread part (`episode_waiting.waiting_since`); null for a
+    #: read one. The Sleep page's "oldest" reads it before `timestamp`.
+    waiting_since: Optional[str] = None
     # G114 R6: who flipped `processed` — "sleep" for a Sleep-cycle
     # consolidation, "agent" (or the harness name) for an agent's
     # `cicada_mark_processed`. Optional so an older app build keeps decoding,
@@ -3944,6 +4530,27 @@ class EpisodeQueueItem(CamelModel):
     # G212 — the device id that posted it (`device` frontmatter, G181 phase 3; None = this server), so the Sleep page's
     # machines strip opens each machine's own queue. An id, never a name (`GET /devices/status` names it).
     device: Optional[str] = None
+    # Owner 2026-11-23 (episodes-6) — where the original can be opened (`episode_copy.open_target`): "web" (a link),
+    # "session" (a Claude Code session id), "note" (Notes' own id), "file" (a full path); None when nothing names it
+    # (a chat: the app opens the chat's app). The app checks the value again before it opens anything.
+    open_kind: Optional[str] = None
+    open_value: Optional[str] = None
+    # Owner 2026-11-23 (episodes-7) — how a waiting episode differs from what Sleep knows
+    # (`episode_revision.waiting_state`): "new", "updated" (read before, edited since) or "removed" (deleted at its
+    # source); None once read. The Reader shows what changed (`EpisodeText.changes`).
+    change: Optional[str] = None
+    # Owner 2026-11-23 (episodes-8) — the chat a Messages, WhatsApp or Telegram sitting belongs to, so the Sleep page
+    # draws one card per chat with its messages counted once; None for every other episode.
+    chat: Optional[EpisodeChat] = None
+    # Owner 2026-11-23 (episodes-9) — a meeting's call app, length and invitees, so its row wears the app's mark; its
+    # `preview` is then the recorder's summary as plain words. None for every other episode.
+    meeting: Optional[EpisodeMeetingBrief] = None
+    # G249 (episodes-11, owner 2026-11-30) — a saved post's compact card: who posted it, a few of its words, the picture
+    # Cicada already holds and whether its link is real yet (`post_card.brief`); None for every other episode.
+    post: Optional["EpisodePostBrief"] = None
+    # episodes-12 (notch_posts, ruling 87) — when the person took the save off its list or out of every browser after
+    # saving it (`history_index.unsaved_wire`, an ISO instant in UTC); None while it is still saved.
+    unsaved_at: Optional[str] = None
 
 
 SCHEDULE_MODES = ("manual", "daily", "interval", "after_import")
@@ -3986,7 +4593,7 @@ class ScheduleResponse(ScheduleConfig):
 
 
 # --------------------------------------------------------------------------- #
-# G122 — GET/PUT /sleep/engine: the Settings → Intelligence engine & model picker.
+# G122 — GET/PUT /sleep/engine: the Settings → Sleep engine & model picker.
 # --------------------------------------------------------------------------- #
 
 
@@ -4134,6 +4741,18 @@ class SleepEnginePreviews(CamelModel):
     scheduled: SleepEnginePreview
 
 
+class SleepEngineRole(CamelModel):
+    """What one role runs on under the current choice (``engine_roles``): the engine slot it reads when it has no model
+    of its own (``main`` or ``small``), the model it runs on, and whether that model is the role's own stored choice
+    (``chosen``; only the Writer and the Researcher have a slot of their own, the Reader's choice is ``model`` and the
+    Judge's ``disambiguation_model``). ``choosable``: this role takes a model of its own in a PUT's ``roles``."""
+    role: str
+    slot: str
+    model: str = ""
+    chosen: bool = False
+    choosable: bool = False
+
+
 class SleepEngineResponse(CamelModel):
     """The full GET/PUT /sleep/engine body. ``source`` tells the reader WHY
     ``mode`` is what it is — ``"env"`` (an explicit ``CICADA_LLM_MODE``),
@@ -4148,7 +4767,7 @@ class SleepEngineResponse(CamelModel):
     source: str  # "env" | "prefs" | "default"
     candidates: list[SleepEngineCandidate]
     preview: SleepEnginePreviews
-    allow_overage: bool = False  # R-E13: Settings → Intelligence "Keep going on extra usage"
+    allow_overage: bool = False  # R-E13: Settings → Sleep "Keep going on extra usage"
     # R-AG12: ``mode`` is what runs; ``selected`` is the CARD that choice
     # belongs to (``openrouter`` for a ``byok`` mode with an ``openrouter/``
     # model, else the mode itself), so the app highlights the right card
@@ -4159,6 +4778,10 @@ class SleepEngineResponse(CamelModel):
     selected: str = ""
     provider: Optional[str] = None
     providers: list[SleepEngineProvider] = Field(default_factory=list)
+    # 2026-12-05 (G237): the credential the Anthropic API engine uses, the person's choice: `key` or `signin`.
+    anthropic_credential: str = "key"
+    # The four roles of a Sleep and what each runs on today (``engine_roles``), in the selector's order.
+    roles: list[SleepEngineRole] = Field(default_factory=list)
     # "Leave room in my plan" (Sleep page v5): the line, the choices, whether it applies to
     # the engine a run you start would use, and which windows are enforced (from the last
     # run's observations; ``null`` = nothing could tell yet).
@@ -4203,6 +4826,49 @@ class SleepRunOptions(CamelModel):
     spend_limit_choices: list[int] = Field(default_factory=list)
     # G243: the Mac does not sleep on power while a run reads. Off by default; never wakes a sleeping Mac or holds a lid.
     keep_awake: bool = False
+    # Ruling 80 (owner 2026-11-24): old bulk saves (old bookmarks, saves out of an export or archive file) are read on the
+    # lightest model of the engine you chose, after every other save. On by default; off reads everything on your model.
+    light_old_saves: bool = True
+    # G243 (owner 2026-11-30): with the lid closed and an external display, Caffeinate lets the display sleep after
+    # 10 minutes without input while it holds the Mac awake. On by default.
+    keep_awake_screen_off: bool = True
+
+
+class CaffeinateManual(CamelModel):
+    """The manual keep-awake on THIS machine: ``until`` ISO (null: until turned off), whether the screen stays on, and
+    its status line ("Kept awake by you · 3 h 12 m left")."""
+    on: bool = False
+    until: Optional[str] = None
+    screen_on: bool = False
+    words: str = ""
+    on_battery: bool = False     # held on battery: macOS lets a closed lid sleep anyway; plugging in is recommended
+
+
+class CaffeinateManualScreen(CamelModel):
+    """``PUT /caffeinate/manual``: keep the screen on, or let it turn off, for the hold already on."""
+    screen_on: bool
+
+
+class CaffeinateStatus(CamelModel):
+    """G243, Caffeinate: whether this machine is kept awake for Sleep, in one state and one line of plain words
+    (``keep_awake.snapshot``). The switch itself is ``keepAwake`` on ``/sleep/run-options``."""
+    on: bool = False
+    # off | ready | holding | on_battery | waits_power | cooling | not_needed | unavailable; unknown reads as ready.
+    state: str = "off"
+    level: str = "ok"            # ok | warn (warn: Sleep cannot be kept awake as things stand)
+    words: str = ""
+    until: Optional[str] = None  # when the current hold ends by itself (ISO, UTC)
+    lines: list[str] = Field(default_factory=list)
+    # The screen-off switch (``keepAwakeScreenOff`` on ``/sleep/run-options``), so the popover needs one read.
+    screen_off: bool = True
+    # The person's own keep-awake from the menu bar (owner 2026-11-30), apart from the Sleep hold.
+    manual: CaffeinateManual = Field(default_factory=lambda: CaffeinateManual())
+
+
+class CaffeinateManualBody(CamelModel):
+    """``POST /caffeinate/manual``: for how long (until_off | 1h | 4h | morning) and whether the screen stays on."""
+    for_: str = Field(alias="for")
+    screen_on: bool = True
 
 
 class SleepRunOptionsUpdate(CamelModel):
@@ -4213,6 +4879,8 @@ class SleepRunOptionsUpdate(CamelModel):
     scheduled_use_plan: Optional[bool] = None
     spend_limit_usd: Optional[float] = None
     keep_awake: Optional[bool] = None
+    light_old_saves: Optional[bool] = None
+    keep_awake_screen_off: Optional[bool] = None
 
 
 class SleepTriggerBody(BaseModel):
@@ -4240,14 +4908,89 @@ class SleepQueueItem(CamelModel):
     reason: Optional[str] = None    # empty_answer | timed_out | unparseable | refused | other
     attempts: int = 0
     batch: Optional[int] = None
+    device: Optional[str] = None    # the machine it came from (an episode's `device`); None = this server
+    #: 2026-12-02: since when its unread part has waited (`episode_waiting.waiting_since`): a session Sleep read and that
+    #: went on waits from its first new turn, not its start. The age a client shows; `timestamp` stays the sort key.
+    waiting_since: Optional[str] = None
+
+
+class SleepKeptSource(CamelModel):
+    """One source's share of the older saves not read yet: how many, and its newest item's time."""
+    origin: str
+    count: int
+    newest: Optional[str] = None
+
+
+class SleepKept(CamelModel):
+    """``GET /sleep/kept`` (owner 2026-11-23; ruling 80 changed what it holds): the older saves Sleep has not read yet —
+    ``sources`` the whole breakdown, ``items`` one source's page (newest first) when ``origin`` was asked, else empty."""
+    total: int = 0
+    sources: list[SleepKeptSource] = Field(default_factory=list)
+    origin: Optional[str] = None
+    offset: int = 0
+    items: list[EpisodeQueueItem] = Field(default_factory=list)
 
 
 class SleepQueueResponse(CamelModel):
     total: int
+    #: 2026-12-02: how many rows really wait (`sleep_queue.waiting`: every row but a filed one), so no client derives it.
+    waiting: int = 0
     offset: int = 0
     items: list[SleepQueueItem] = Field(default_factory=list)
-    #: Ruling 62: saves kept for lookup, unread until the person talks about one (the Sleep page's one line).
+    #: Ruling 80 (meaning changed from ruling 62's "kept for lookup"): the older saves Sleep has not read yet, waiting
+    #: their turn in the pile; the Sleep page's one line says how many and ``kept_per_night`` (the one constant, how many
+    #: Sleep reads a night, newest first). A save waiting for tonight is a row in ``items``, not counted here.
     kept: int = 0
+    kept_per_night: int = 0
+
+
+class CaptureQueueSource(CamelModel):
+    """One source's waiting items on a phone's view: how many in all, how many are the asking device's own."""
+    origin: str
+    count: int
+    mine: int = 0
+
+
+class CaptureQueueItem(CamelModel):
+    """One waiting item the asking device sent itself (never another device's)."""
+    id: str
+    title: Optional[str] = None
+    url: Optional[str] = None
+    timestamp: str = ""
+    state: str = "waiting"          # as `SleepQueueItem.state`
+    origin: str = "unknown"
+    waiting_since: Optional[str] = None   # as `SleepQueueItem.waiting_since`
+
+
+class CaptureQueueWaiting(CamelModel):
+    """One waiting item on a phone's full view (ruling 101, 2026-12-06): what the Mac's Queue row shows beside its
+    title and nothing more — never a preview, a body or a link. ``device`` is the sending device's own name."""
+    id: str
+    title: Optional[str] = None
+    origin: str = "unknown"
+    state: str = "waiting"          # as `SleepQueueItem.state`
+    reason: Optional[str] = None    # as `SleepQueueItem.reason`
+    attempts: int = 0
+    change: Optional[str] = None    # new | updated | removed (`episode_revision.waiting_state`)
+    waiting_since: Optional[str] = None
+    device: Optional[str] = None
+
+
+class CaptureQueueResponse(CamelModel):
+    """``GET /capture/queue`` (a device token's read-only view of tonight's Sleep): counts per source, the asking
+    device's own waiting items, every waiting item by title (``items``, ruling 101) and the older saves' count — the
+    numbers `GET /sleep/queue` gives the Mac."""
+    total: int
+    sources: list[CaptureQueueSource] = Field(default_factory=list)
+    mine: list[CaptureQueueItem] = Field(default_factory=list)
+    items: list[CaptureQueueWaiting] = Field(default_factory=list)
+    kept: int = 0
+    kept_per_night: int = 0
+
+
+class SleepEngineRoleChoice(CamelModel):
+    """One role's own model in a PUT (``SleepEngineChoice.roles``); a null model clears it."""
+    model: Optional[str] = None
 
 
 class SleepEngineChoice(CamelModel):
@@ -4260,6 +5003,9 @@ class SleepEngineChoice(CamelModel):
     disambiguation_model: Optional[str] = None
     # R-E13: omitted leaves the stored opt-in alone; false clears it.
     allow_overage: Optional[bool] = None
+    # Ruling 85: a model of its own for a role (``writer``, ``researcher``). Omitted leaves every stored role alone; a
+    # role given as null, or with a null model, goes back to following the Reader's model; a role not named is kept.
+    roles: Optional[dict[str, Optional[SleepEngineRoleChoice]]] = None
 
 
 class OwnerUpdateRequest(CamelModel):
@@ -4306,6 +5052,39 @@ class PageEditorsResponse(CamelModel):
 class PageEditorsUpdate(CamelModel):
     """A patch: ``{harness: true}`` adds one, ``{harness: false}`` removes it."""
     trusted: dict[str, bool] = Field(default_factory=dict)
+
+
+# --- ruling 84 (2026-11-26): the folders Cicada's own agent may read, the person's choice ---
+
+
+class AgentFolder(CamelModel):
+    """One row of the list: a folder of the person's home by name (never its path), its state (``default``, ``on``, ``off``,
+    ``refused``, ``protected``), the rule's own verdict (``why``), whether a choice can change it, and the reason in words."""
+    id: str
+    name: str
+    state: str
+    why: str = ""
+    granted: bool = False
+    locked: bool = False
+    added: bool = False
+    reason: str = ""
+
+
+class AgentFoldersResponse(CamelModel):
+    folders: list[AgentFolder] = Field(default_factory=list)
+
+
+class AgentFolderChange(CamelModel):
+    folder: str = Field(..., max_length=1024)
+    on: bool = True
+
+
+class AgentFolderAdd(CamelModel):
+    path: str = Field(..., max_length=4096)
+
+
+class AgentFolderRemove(CamelModel):
+    folder: str = Field(..., max_length=1024)
 
 
 class BlameCommit(CamelModel):
@@ -4425,6 +5204,12 @@ class BankRenameRequest(CamelModel):
     new_name: str
 
 
+class BankOrderRequest(CamelModel):
+    """The memory switcher's order: every bank's name, first to last (app-fixes-1109)."""
+
+    names: list[str]
+
+
 # --- Chat-history import (M7) ---
 
 
@@ -4472,6 +5257,8 @@ class IntakeCounts(CamelModel):
     # G219: a Notion export's plain pages and database rows.
     pages: int = 0
     rows: int = 0
+    # G190: a Claude export's artifacts, read as documents.
+    artifacts: int = 0
 
 
 class IntakeDelta(CamelModel):
@@ -4652,13 +5439,15 @@ class AgentLiveRow(CamelModel):
     ``config`` (its own MCP config names Cicada, not seen yet); null while not
     connected. ``last_seen_at`` is the latest sighting, even while disconnected.
     ``last_called_at`` (onboarding v3, additive) is the latest tool call — the agent asking Cicada something, never
-    a connect or a harness's wiring check; null until one (``agent_seen.CALL_VIAS``)."""
+    a connect or a harness's wiring check; null until one (``agent_seen.CALL_VIAS``). ``configured`` (additive,
+    2026-12-01) is whether its own config names Cicada right now, apart from any sighting."""
 
     id: str
     connected: bool = False
     last_seen_at: Optional[str] = None
     via: Optional[Literal["mcp", "remote", "config"]] = None
     last_called_at: Optional[str] = None
+    configured: bool = False
 
 
 class AgentLiveResponse(CamelModel):
@@ -4680,6 +5469,31 @@ class SourceSaveRequest(CamelModel):
     session_id: Optional[str] = None
     harness: Optional[str] = None
     project_dir: Optional[str] = None
+    # G91 (2026-11-30) — the reason given WITH the save (a paired phone's share sheet, where the save and its reason are
+    # one act and one queued item): the record `POST /sources/saved-why` writes, by the same writer. When it carries
+    # words, `note` is not written (it is what a server from before this field keeps). Additive: an older client sends none.
+    why: Optional["SaveWhy"] = None
+    # When a paired phone made the save (aware ISO), for a link sent with no reason: its outbox may hold it for days. A
+    # time that is naive, in the future or before the phone was paired is ignored (the arrival time stands); a reason's
+    # own `why.at` wins. Additive: an older Mac ignores it, an older client sends none.
+    at: Optional[str] = None
+
+
+class SaveWhy(CamelModel):
+    """A save's reason sent with the save: reason keys and/or the person's own words, and when they said it."""
+
+    model_config = ConfigDict(extra="forbid")
+    reasons: list[str] = []
+    text: Optional[str] = None
+    # 2026-12-05 — the taste ladder: "Not for me" (`reject`) or a like, and the three optional rows (at most 5 picks
+    # each, 40 characters each). Additive; sent only to a backend whose options carry `taste`.
+    stance: Optional[str] = None
+    feels: list[str] = []
+    feels_like: list[str] = []
+    ingredients: list[str] = []
+    # When the person saved it on their device (aware ISO, not in the future). A phone's outbox may hold a save for
+    # days, so this is not bounded by age; it dates the reason and, for a new link, the save itself.
+    at: Optional[str] = None
 
 
 class SourceSaveResponse(CamelModel):
@@ -4691,6 +5505,9 @@ class SourceSaveResponse(CamelModel):
     thumbnail: Optional[str] = None
     message: str
     note_episode_id: Optional[str] = None  # G140 Q-R10 — the kept note's episode on a duplicate
+    # G91 — the reason as recorded, when the save carried one (`why`). Absent from a server before the field, which
+    # tells the sender its words were kept as a note instead.
+    saved_why: Optional["SavedWhyRecord"] = None
 
 
 class SourceUploadResponse(CamelModel):
@@ -4826,6 +5643,15 @@ class MediaSourceItem(CamelModel):
     # the sync instant that first saw it gone (`bookmark_seen` `left`). Cicada keeps the bookmark; this is its status.
     # Empty while every browser that had it still does, and for a link no browser synced.
     left_browser: list["BookmarkLeft"] = []
+    # Ruling 87 (owner 2026-11-30) — since when this save is off the list it was saved on (an unbookmark, an unsave on
+    # the site, an unstar, a bookmark gone from every browser), as an ISO instant with its zone; null while it is
+    # kept. One field for every source: a card draws "Unsaved" and the day from it. Saving it again clears it.
+    unsaved_at: Optional[str] = None
+    # G221 (2026-11-23) — the site's own folders this save is filed in (`save_folders`), and the reasons those folders
+    # carry: a folder's reason is said about the FOLDER and a save inherits it only while it has none of its own, so
+    # it is never in `savedWhy`. Additive and defaulted: an older client is unaffected.
+    save_folders: list["SaveFolderRef"] = []
+    folder_why: list["FolderWhy"] = []
     # G102 cheap slice (R12): the link's own description — OpenGraph at ingest
     # or the Sleep-tail backfill's summary — cut at ~280 chars on a word
     # boundary, and the ids of the entities the page is `about` (the media
@@ -4944,6 +5770,22 @@ class BookmarkSyncResponse(CamelModel):
     fresh_total: int = 0
 
 
+class SavedWhyEarlier(CamelModel):
+    """An edited answer's earlier wording, kept for the history the app shows."""
+
+    reasons: list[str] = []
+    labels: list[str] = []
+    project: Optional[str] = None
+    text: Optional[str] = None
+    at: Optional[str] = None
+    via: Optional[str] = None
+    # 2026-12-05 — the taste ladder as stored: `like` (default) or `reject`, and his picks per row.
+    stance: str = "like"
+    feels: list[str] = []
+    feels_like: list[str] = []
+    ingredients: list[str] = []
+
+
 class SavedWhyRecord(CamelModel):
     """G191 — the person's answer to "What made you save this?" on a saved link's source record: the reason keys
     (with their labels), the project it was for, their own words, when they said it (`at`) and when the browser
@@ -4957,6 +5799,15 @@ class SavedWhyRecord(CamelModel):
     added_at: Optional[str] = None
     # G191 v3 — when the person last changed this answer (`PUT /sources/saved-why`); `None` when never.
     edited_at: Optional[str] = None
+    # 2026-11-23 — where it was given: an origin key ("chrome-bookmark", "cicada"); `None` before this was recorded.
+    via: Optional[str] = None
+    # 2026-11-23 — what the answer said before each edit, oldest first (`at`: when those words were set).
+    before: list[SavedWhyEarlier] = []
+    # 2026-12-05 — the taste ladder as stored: `like` (default) or `reject`, and his picks per row.
+    stance: str = "like"
+    feels: list[str] = []
+    feels_like: list[str] = []
+    ingredients: list[str] = []
 
 
 class BookmarkLeft(CamelModel):
@@ -4965,6 +5816,27 @@ class BookmarkLeft(CamelModel):
     browser: str
     channel: str
     since: str
+
+
+class SaveFolderRef(CamelModel):
+    """G221 — one folder a save is filed in on its site: the site's origin key and the name as the site shows it."""
+
+    origin: str
+    name: str
+
+
+class FolderWhy(CamelModel):
+    """G221 — the reason a folder carries (said about the folder, never about the save), as a save in it inherits it:
+    always `inherited`, so no surface can show it as the person's own answer about that save."""
+
+    origin: str
+    folder: str
+    reasons: list[str] = []
+    labels: list[str] = []
+    text: Optional[str] = None
+    at: Optional[str] = None
+    edited_at: Optional[str] = None
+    inherited: bool = True
 
 
 MediaSourceItem.model_rebuild()
@@ -4982,6 +5854,60 @@ class SavedWhyRequest(CamelModel):
     # G191 v3 — the moment of saving this answers (the browser's instant from the sync's `fresh` item), so an answer
     # for a bookmark saved again is a new dated reason and the same moment answered again replaces its own.
     added_at: Optional[str] = None
+    # 2026-11-23 — where the answer was given, as an origin key ("chrome-bookmark", "cicada").
+    via: Optional[str] = None
+
+
+class FolderReasonRequest(CamelModel):
+    """G221 — give a site's folder ONE reason (or change the one it has): the keys of a save's own answer and/or a few
+    words. `dry_run` writes nothing and says how many saves it would queue for the next run; more than 100 need `confirm`."""
+
+    model_config = ConfigDict(extra="forbid")
+    site: str
+    folder: str
+    reasons: list[str] = []
+    text: Optional[str] = None
+    dry_run: bool = False
+    confirm: bool = False
+
+
+class FolderReasonCounts(CamelModel):
+    """How many saves filed in the folder: all, queued for Sleep's next run by this change (``makes_readable``: the older
+    pile and the saves with nothing to read, each a model read), not in the pile already, and, on a clear, no longer
+    carrying the folder's reason."""
+
+    saves: int = 0
+    makes_readable: int = 0
+    already_readable: int = 0
+    no_longer_readable: int = 0
+
+
+class FolderReasonResponse(CamelModel):
+    origin: str
+    folder: str
+    reason: Optional[SavedWhyRecord] = None
+    changed: bool = False
+    #: False for a dry run, and for a change held back until `confirm` (`needs_confirm`); nothing was written.
+    applied: bool = False
+    needs_confirm: bool = False
+    counts: FolderReasonCounts = FolderReasonCounts()
+
+
+class SiteFolderRow(CamelModel):
+    name: str
+    saves: int = 0
+    #: Saves filed here in the older pile, not read yet (ruling 80; the name is kept): what a reason given to this
+    #: folder would queue for the next run.
+    index_only: int = 0
+    reason: Optional[SavedWhyRecord] = None
+
+
+class SiteFoldersResponse(CamelModel):
+    site: str
+    origin: str
+    saves: int = 0
+    unfiled: int = 0
+    folders: list[SiteFolderRow] = []
 
 
 class SavedWhyEditRequest(CamelModel):
@@ -4993,6 +5919,13 @@ class SavedWhyEditRequest(CamelModel):
     reasons: list[str] = []
     project: Optional[str] = None
     text: Optional[str] = None
+    via: Optional[str] = None
+    # 2026-12-05 — the taste ladder: "Not for me" (`reject`) or a like, and the three optional rows (at most 5 picks
+    # each, 40 characters each). Additive; sent only to a backend whose options carry `taste`.
+    stance: Optional[str] = None
+    feels: list[str] = []
+    feels_like: list[str] = []
+    ingredients: list[str] = []
 
 
 class SavedWhyResponse(CamelModel):
@@ -5032,6 +5965,27 @@ class SavedWhyOptions(CamelModel):
     more: list[SavedWhyOption] = []
     projects: list[SavedWhyProject] = []
     max_text: int = 500
+    #: 2026-12-05 — the taste rows' chips (`saved_why.taste_options`); absent from an older backend.
+    taste: Optional["SavedWhyTaste"] = None
+
+
+class SavedWhyTasteChip(CamelModel):
+    label: str
+    uses: int = 0
+    last: Optional[str] = None
+    sites: list[str] = []
+
+
+class SavedWhyTaste(CamelModel):
+    """2026-12-05 — Feels, Feels like and Ingredients chips, best first, from his own past picks and words by code;
+    `design_sites`: sites where he picked The design on 2+ saves (a later save from one is a design save)."""
+
+    feels: list[SavedWhyTasteChip] = []
+    feels_like: list[SavedWhyTasteChip] = []
+    ingredients: list[SavedWhyTasteChip] = []
+    design_sites: list[str] = []
+    max_items: int = 5
+    max_chars: int = 40
 
 
 class SavedWhySuggestRequest(CamelModel):
@@ -5168,7 +6122,9 @@ class MaintenanceEnrichLinksResponse(CamelModel):
     Mirrors `link_enrichment.BackfillReport.as_dict()`; `remaining` is the
     live count of media pages still owed a description, `remainingRecon` the
     pages still owed relations, `deferred` the failed fetches inside their
-    30-day backoff. `engine`/`engineDetail` say which engine the run resolved
+    30-day backoff and the pages whose site refused them (never asked again),
+    `held` the pages not asked for because of what their site answered
+    (`link_enrichment.SiteRecord`). `engine`/`engineDetail` say which engine the run resolved
     (a $0 run reports the configured engine but makes no call). `reread` counts
     pages read again for a reason the person gave after they were described
     (vision item 1, 2026-10-28)."""
@@ -5184,6 +6140,7 @@ class MaintenanceEnrichLinksResponse(CamelModel):
     remaining: int = 0
     remaining_recon: int = 0
     deferred: int = 0
+    held: int = 0
     llm_calls: int = 0
     engine_aborted: Optional[str] = None
     commit: Optional[str] = None
@@ -5207,6 +6164,15 @@ class NotesSyncRequest(CamelModel):
     # ROR-15: the ids (among those in the dump) of the notes the person pinned in Notes, read by the app from Notes' own
     # store only when it already holds Full Disk Access. None = the app could not tell: every pin stays as it was.
     pinned_note_ids: Optional[list[str]] = Field(default=None, max_length=100_000)
+    # A.4 (G245): each unlocked note's folder path by note id (names, outermost first, ending in the folder the dump
+    # names), and every folder the app listed in Notes' own order (`[{account, path}]`) — beside the dump so an older
+    # backend ignores both. A locked note has no entry; a folder is a filing label, never a note's words.
+    note_folder_paths: Optional[dict[str, list[str]]] = Field(default=None, max_length=100_000)
+    # G245 (arrival join): each unlocked note's CREATION moment by note id, Notes' locale-free local ISO time (read with the
+    # dump record's own UTC offset), beside the dump so an older backend ignores it. Absent from an older app: such a note
+    # has no creation day and is never dated by its last edit (`arrival_join`).
+    note_created: Optional[dict[str, str]] = Field(default=None, max_length=100_000)
+    note_folders: Optional[list[dict]] = Field(default=None, max_length=5_000)
 
 
 class NotesSyncResponse(CamelModel):
@@ -5364,6 +6330,9 @@ class FolderSyncResponse(CamelModel):
     removals_proposed: int = 0
     papers_pending: bool = False
     errors: list[FolderSyncError] = []
+    # G104 slice 3: a meeting whose held file was deleted while another copy remains asks the app to post one path again
+    # (at most one per meeting, the newest remaining); the app posts it or, when it cannot read it, names it in `deleted`.
+    resend: list[str] = []
 
 
 class FolderRemoveResponse(CamelModel):
@@ -5511,6 +6480,66 @@ class RemindersLocalSyncResponse(CamelModel):
     bank: str = ""
 
 
+class MailAccount(CamelModel):
+    """One Mail account the person ticked (G155): Mail's own id and name, and the addresses it receives at. Never a
+    password and never a message."""
+
+    id: str = Field(max_length=200)
+    name: str = Field(default="", max_length=120)
+    addresses: list[str] = Field(default_factory=list, max_length=50)
+
+
+class MailMessage(CamelModel):
+    """One message of a ticked account. A header pass (``/screen``) carries no ``body``; the words pass (``/sync``) carries
+    it for the messages the first pass kept. ``key`` is the app's own handle (account, mailbox, Mail's id), echoed back."""
+
+    key: str = Field(max_length=200)
+    account: str = Field(default="", max_length=120)
+    mailbox_kind: str = Field(default="other", max_length=16)
+    message_id: str = Field(default="", max_length=998)
+    in_reply_to: str = Field(default="", max_length=998)
+    references: str = Field(default="", max_length=8000)
+    sender: str = Field(default="", max_length=400)
+    to: list[str] = Field(default_factory=list, max_length=100)
+    cc: list[str] = Field(default_factory=list, max_length=100)
+    subject: str = Field(default="", max_length=500)
+    date: str = Field(max_length=64)
+    junk: bool = False
+    flagged: bool = False
+    vip: bool = False
+    #: Gmail's ``[Gmail]/Important`` holds the message (the app matched its Message-ID): read as ``IMPORTANT``.
+    important: bool = False
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: Optional[str] = Field(default=None, max_length=60_000)
+
+
+class MailRequest(CamelModel):
+    """``POST /sources/apple-mail/screen`` and ``/sync`` (G155)."""
+
+    accounts: list[MailAccount] = Field(default_factory=list, max_length=40)
+    messages: list[MailMessage] = Field(default_factory=list)
+
+
+class MailScreenResponse(CamelModel):
+    keep: list[str] = []
+    already: list[str] = []
+    skipped: dict[str, int] = {}
+    seen: int = 0
+
+
+class MailSyncResponse(CamelModel):
+    seen: int = 0
+    already: int = 0
+    empty: int = 0
+    unreadable: int = 0
+    threads: int = 0
+    created: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped: dict[str, int] = {}
+    bank: str = ""
+
+
 class TabGroupTab(CamelModel):
     title: str = ""
     url: str = ""
@@ -5568,6 +6597,36 @@ class WatchHistorySyncResponse(CamelModel):
     ignored: int = 0
     added: int = 0
     videos: int = 0
+    days_created: int = 0
+    days_updated: int = 0
+    days_unchanged: int = 0
+    bank: str = ""
+
+
+class SpotifyPlayIn(CamelModel):
+    """One finished play the app saw Spotify's Mac app report (its ``PlaybackStateChanged`` notification)."""
+
+    ended_at: str
+    title: str = ""
+    by: str = ""
+    album: str = ""
+    kind: str = "music"
+    ms: int = 0
+    uri: str = ""
+
+
+class SpotifyListeningSyncRequest(CamelModel):
+    """``POST /sources/spotify/listening/sync`` — what the person listened to in Spotify on this Mac."""
+
+    plays: list[SpotifyPlayIn] = []
+
+
+class SpotifyListeningSyncResponse(CamelModel):
+    received: int = 0
+    kept: int = 0
+    ignored: int = 0
+    added: int = 0
+    days: int = 0
     days_created: int = 0
     days_updated: int = 0
     days_unchanged: int = 0
@@ -5877,6 +6936,8 @@ class LinkedInConnectionsImportResponse(CamelModel):
     claims_closed: int = 0
     older: int = 0
     removed_kept_out: int = 0
+    #: A name-only match refused because the bank holds a same-name doubt for that name (counted, never named).
+    doubted: int = 0
     exported_on: str = ""
     bank: str = ""
 
@@ -5887,6 +6948,83 @@ class LinkedInConnectionsStatus(CamelModel):
     exported_on: str | None = None
     imported_at: str | None = None
     connections: int = 0
+    bank: str = ""
+
+
+class LinkedInConnectionRow(CamelModel):
+    """One connection in ``GET /sources/linkedin-connections/list`` (G245, ruling 78 (c)): a name, read now."""
+
+    id: str
+    name: str
+    headline: str = ""
+    url: str | None = None
+    #: The day connected, and how exactly it is known (``day`` · ``week`` · ``month``; a page that said "3 weeks ago" is a
+    #: day counted back from the day it was read). ``None`` for a connection with no date.
+    day: str | None = None
+    precision: str | None = None
+    #: The one person page this connection is, when there is exactly one.
+    page: str | None = None
+    #: G245 (arrival join): Sleep joined a first-name page to this connection — the page's id, the day it was joined, the
+    #: days between the two first-seen days and the first-name page's own day. The person's "Not them" is
+    #: ``POST /entities/{page}/arrival-join/undo``. ``None`` when nothing stands on this row.
+    joined: Optional["LinkedInConnectionJoin"] = None
+
+
+class LinkedInConnectionJoin(CamelModel):
+    page: str
+    #: The first-name page's own title (a word the person wrote), for the row's line.
+    name: Optional[str] = None
+    on: Optional[str] = None
+    delta: Optional[int] = None
+    holder_day: Optional[str] = None
+
+
+class LinkedInConnectionsList(CamelModel):
+    """``GET /sources/linkedin-connections/list`` — the person's connections, newest first. The one route that names
+    them: local API only (absent from ``/mcp`` and ``/v1``), 409 on a demo bank, never written to a bank, a log or the
+    telemetry ledger."""
+
+    rows: list[LinkedInConnectionRow] = []
+    total: int = 0
+    offset: int = 0
+    next: int | None = None
+    kept: int = 0
+    exported_on: str | None = None
+    read_on: str | None = None
+    bank: str = ""
+
+
+class FollowedAccountRow(CamelModel):
+    """One followed account in ``GET /sources/follows/list`` (G245, ruling 79 (b)): a name, a handle, a link — never a bio,
+    a count or a picture."""
+
+    id: str
+    name: str
+    handle: str
+    url: str
+    #: The day the current stretch of following began (first seen in a read).
+    day: str | None = None
+    #: The one page this account is, when there is exactly one; ``proposed`` says the match is by name alone.
+    page: str | None = None
+    proposed: bool = False
+    gone_on: str | None = None
+
+
+class FollowedAccountsList(CamelModel):
+    """``GET /sources/follows/list`` — the accounts the person follows, newest first. The one route that names them: local
+    API only (absent from ``/mcp`` and ``/v1``), 409 on a demo bank, never written to a bank, a log or the telemetry
+    ledger."""
+
+    rows: list[FollowedAccountRow] = []
+    total: int = 0
+    offset: int = 0
+    next: int | None = None
+    kept: int = 0
+    gone: int = 0
+    read_on: str | None = None
+    whole_on: str | None = None
+    site: str = ""
+    site_name: str = ""
     bank: str = ""
 
 
@@ -5924,6 +7062,43 @@ class ConnectorStatus(CamelModel):
     app_sign_in: bool = False
     how: Optional[str] = None
     reconnect: bool = False
+    # Choosing what is read (owner 2026-11-09): ``chooses`` — this connection can be narrowed (a sign-in with containers
+    # to pick from); ``scope`` — ``pending`` (just connected: nothing is read until the person chooses), ``everything``
+    # or ``chosen``; ``scope_count`` — how many items are chosen; the nouns are the connector's own words.
+    chooses: bool = False
+    scope: Optional[str] = None
+    scope_count: int = 0
+    choose_noun: Optional[str] = None
+    choose_everything: Optional[str] = None
+    choose_chosen: Optional[str] = None
+    # G155: a sign-in on the person's own OAuth client (Google's Personal mode). ``client_needed`` — the downloaded
+    # file is not chosen yet; ``setup_url`` — the page that makes it. ``None``/false on every other connector.
+    client_needed: bool = False
+    setup_url: Optional[str] = None
+
+
+class ConnectorScopeItem(CamelModel):
+    id: str
+    title: str
+    kind: str = "page"
+
+
+class ConnectorScope(CamelModel):
+    """What the person let Cicada read from a connected service (``scope.py``)."""
+
+    mode: str                                   # everything | chosen | pending
+    items: list[ConnectorScopeItem] = []
+    unchoose_words: str = ""
+
+
+class ConnectorScopeBody(CamelModel):
+    mode: str
+    items: list[ConnectorScopeItem] = []
+
+
+class ConnectorContainers(CamelModel):
+    items: list[ConnectorScopeItem] = []
+    more: bool = False
 
 
 class ConnectorsResponse(CamelModel):
@@ -5933,6 +7108,9 @@ class ConnectorsResponse(CamelModel):
 class ConnectorAuthorizeResponse(CamelModel):
     authorize_url: str
     state: str
+    # Ruling 104 (phone parity slice 7): the exact loopback address the vendor returns to, which a phone's app listens
+    # on to catch the code. Additive; the Mac reads ``authorize_url`` and ``state`` as before.
+    redirect: Optional[str] = None
 
 
 class ConnectorSyncResult(CamelModel):
@@ -5957,7 +7135,8 @@ class ConnectionKind(str, Enum):
 
 
 class LoginHint(CamelModel):
-    mode: str  # terminal | device-code | key | oauth (R-AG10: a key card that also signs in) | none
+    mode: str  # terminal | device-code | key | oauth (R-AG10: a key card that also signs in) | ant (the app installs
+    #            Anthropic's `ant` if missing, then runs `command` on the person's click; 2026-12-05) | none
     command: Optional[str] = None
 
 
@@ -5991,9 +7170,13 @@ class ConnectionStatus(CamelModel):
     # G74(a) — the user has picked this connection as the Sleep engine. Only
     # meaningful on `claude-plan`; a machine-global preference, never a probe.
     use_for_sleep: bool = False
+    # 2026-12-05 (G237): on the two Anthropic API rows (`byok-anthropic`, `anthropic-signin`), which credential the
+    # person chose for that engine: `key` (the default) or `signin` (their `ant` sign-in). Absent on every other row.
+    credential: Optional[str] = None
     login: Optional[LoginHint] = None
     # G50/G215 (key cards only): the key's last four characters ("…a1b2" — no route returns a key), where it lives
-    # (``file``: secrets.env 0600; ``environment``: a shell export the backend inherited), when its provider last
+    # (``file``: secrets.env 0600; ``sealed``: G281; ``environment``: a shell export the backend inherited;
+    # ``unopened``, on a card that is not connected: kept, sealed, and can't be opened on this computer), when its provider last
     # accepted it, and what the provider's own terms mean for a personal memory (never a price, ruling 12).
     key_hint: Optional[str] = None
     key_store: Optional[str] = None
@@ -6135,6 +7318,9 @@ class RemoteConnectorOut(CamelModel):
     last_client: Optional[str] = None
     state: str
     auth: str = "link"  # "link" (a shown-once secret) | "oauth" (the app signed in, ruling 32)
+    #: Ruling 103: "phone" when a paired phone approved this sign-in, with that phone's device id; None for the Mac.
+    approved_via: Optional[str] = None
+    approved_device: Optional[str] = None
 
 
 class RemoteSignInWaitingOut(CamelModel):
@@ -6171,6 +7357,8 @@ class RemoteSignInApproveIn(CamelModel):
     scopes: list[str]
     expires_in_days: int = 30  # 7/30/90 only — every connector expires
     label: str = ""
+    # The app the person says an unverified sign-in is (owner 2026-12-02), only from `oauth.PERSON_NAMES`.
+    app: str = ""
 
 
 class RemoteConnectorCreatedOut(CamelModel):

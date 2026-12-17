@@ -133,6 +133,7 @@ def test_remote_keeps_its_rendering_until_its_owner_decides():
 
 # --- 4. permission denied during bootstrap -----------------------------------------------------------
 
+@pytest.mark.skipif(os.name == "nt", reason="a mode bit cannot lock a folder on Windows; the denial is mocked below")
 def test_a_denied_root_is_sandbox_denied_not_internal(tmp_path):
     locked = tmp_path / "locked"
     (locked / "root").mkdir(parents=True)

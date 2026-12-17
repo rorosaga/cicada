@@ -1,4 +1,5 @@
 import Foundation
+import CicadaUI
 
 // Named OnboardingImport.swift, not ImportCatalog.swift: `Views/Capture/Sheets/ImportCatalog.swift` (the `+` sheet's
 // tiles, G71 §4.1) already owns that basename, and SwiftPM cannot build two objects of one name in a module.

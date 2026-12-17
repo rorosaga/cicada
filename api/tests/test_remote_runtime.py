@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from _synthetic_bank import _bank, _entity
+from api.tests import _clock
 from api import config
 from api.remote import catalog
 from api.remote.runtime import (BUSY_TEXT, CAPPED_TEXT, DENIED_TEXT, FENCE_CLOSE, REFERENCE_HEADER,
@@ -18,7 +19,9 @@ from api.remote.runtime import (BUSY_TEXT, CAPPED_TEXT, DENIED_TEXT, FENCE_CLOSE
 from api.services import ask_service, bank_registry, markdown_parser, mcp_tools, owner_identity
 from api.services.claims import parse_claims
 
-TODAY = date.today().isoformat()
+pytestmark = pytest.mark.usefixtures("pinned_clock")
+
+TODAY = _clock.PINNED_DAY.isoformat()
 
 
 def _git(repo, *args):
@@ -174,8 +177,8 @@ def test_read_replies_are_fenced_and_cannot_be_closed_early(runtime, memory):
 
 
 def test_raw_excerpts_need_the_sources_scope(runtime, monkeypatch):
-    monkeypatch.setattr(mcp_tools, "_leann_search_entities", lambda *a, **k: [])
-    monkeypatch.setattr(mcp_tools, "_leann_search_episodes", lambda *a, **k: [
+    monkeypatch.setattr(mcp_tools, "_vector_search_entities", lambda *a, **k: [])
+    monkeypatch.setattr(mcp_tools, "_vector_search_episodes", lambda *a, **k: [
         {"metadata": {"episode_id": "ep_x"}, "text": "the person said something word for word"}])
     plain, _ = runtime.call(_connector(), "cicada_recall", {"query": "alpha project"})
     raw, _ = runtime.call(_connector(scopes={"search", "sources"}), "cicada_recall", {"query": "alpha project"})
@@ -210,13 +213,15 @@ def test_the_cause_line_never_quotes_the_person_without_sources(runtime, memory,
     it keeps where the item came from and drops the words; with it, the quote
     is back."""
     _private_cause(memory)
-    monkeypatch.setattr(mcp_tools, "_leann_search_entities", lambda *a, **k: [])
-    monkeypatch.setattr(mcp_tools, "_leann_search_episodes", lambda *a, **k: [])
+    monkeypatch.setattr(mcp_tools, "_vector_search_entities", lambda *a, **k: [])
+    monkeypatch.setattr(mcp_tools, "_vector_search_episodes", lambda *a, **k: [])
     plain, status = runtime.call(_connector(scopes=scopes), tool, args)
-    assert status == "ok" and 'Cause: from "Private notes"' in plain
+    # Ruling 86 (b): recall hands the same card as `mode="ask"` ("it came up … in "<title>": “the person: …”").
+    assert status == "ok" and ('Cause: from "Private notes"' in plain or 'in "Private notes"' in plain)
     assert "VERBATIM-SECRET-PHRASE" not in plain and "my private words" not in plain
     raw, _ = runtime.call(_connector(scopes=scopes | {"sources"}), tool, args)
-    assert "VERBATIM-SECRET-PHRASE" in raw and 'Cause: “user: my private words' in raw
+    assert "VERBATIM-SECRET-PHRASE" in raw and ('Cause: “user: my private words' in raw
+                                                or '“the person: my private words' in raw)
 
 
 def test_without_answer_a_reply_never_names_the_resolve_tool(runtime):
@@ -293,6 +298,8 @@ def test_the_ledger_gets_ids_and_enums_only(runtime, tmp_path, monkeypatch):
     rows = [json.loads(l) for l in lines if '"remote_call"' in l]
     assert rows and set(rows[-1]["refs"]) == {"connector_id", "harness", "tool", "status", "bytes_out"}
     assert rows[-1]["refs"]["tool"] == "cicada_recall" and "secret query" not in "".join(lines)
+    # mcp_speed (2026-12-02): how long the call took in Cicada, a number and nothing else.
+    assert isinstance(rows[-1]["duration_ms"], int) and rows[-1]["duration_ms"] >= 0
     # R-R36: filed beside `read`, never in the events file the app's consumption domain watches.
     assert not any('"remote_call"' in p.read_text() for p in ledger.glob("events-*.jsonl"))
 
@@ -444,6 +451,7 @@ _AIMED = {
     "cicada_split_page": {"page": "the-book", "preview": True, "claims": ["{mark}", "{log}"]},
     "cicada_merge_pages": {"page": "the-book", "into": "alpha-project", "reason": "the same thing"},
     "cicada_undo_join": {"page": "the-book", "reason": "undo that"},
+    "cicada_ask_decision": {"question": "Is the book about lanterns finished?", "options": ["Yes", "No"]},
     "cicada_retract_claim": {"subject": "the-book", "claim_id": "{mark}", "reason": "wrong"},
     "cicada_write_claim": {"subject": "the-book", "predicate": "highlighted", "object": "something else"},
     "cicada_ask": {"query": "what did I mark about lanterns?"},
@@ -471,6 +479,13 @@ _AIMED = {
     "cicada_resolve_inbox": {"id": "x", "skip": True},
     # The one tool whose whole job is the person's words: it needs the scope this caller does not hold.
     "cicada_sources": {"entity_id": "the-book"},
+    # G110 slice 4: a captured session's words, by topic; under the same scope.
+    "cicada_continue": {"query": "lanterns"},
+    "cicada_search_conversations": {"query": "lanterns"},
+    # G272: a reminder's own words are what the `reminders` scope grants; no page's words ride on either tool.
+    "cicada_reminders": {"include": "open"},
+    "cicada_remind": {"what": "water the plants", "quote": "remind me tomorrow to water the plants",
+                      "when": "2026-12-11T15:00"},
 }
 
 
@@ -526,3 +541,28 @@ def test_a_caller_without_sources_reads_none_of_their_words_through_any_remote_t
     text, _ = runtime.call(holder, "cicada_split_page", {"page": "the-book", "preview": True,
                                                         "conversation": _handle(runtime, holder)})
     assert "lanterns were lit" in text and "slow walk back" in text
+
+
+def test_a_remote_app_picks_up_a_captured_session_by_topic_then_by_id(runtime, memory, monkeypatch, tmp_path):
+    """G110 slice 4 (owner 2026-12-01): claude.ai lists a Claude Code session by topic and reads its latest turns,
+    only holding `sources`; the handshake names the tool only then."""
+    from _continuity_fixtures import write_session
+    from api.services import continuity, mcp_tools
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    continuity.reset()
+    write_session(memory, 1, [("user", "should I do a master's first?"), ("assistant", "Let's weigh it."),
+                              ("user", "draft the note about the contract"), ("assistant", "Here it is.")])
+    monkeypatch.setattr(mcp_tools, "unread_matches", lambda _m, _q, _k: ["ep_2026-09-03_001"])
+    holder = _connector(scopes=catalog.DEFAULT_SCOPES | {"sources"}, cid="c0nt1nue")
+    primer, _ = runtime.call(holder, "cicada_handshake", {})
+    assert "cicada_continue(query)" in primer
+    handle = _handle(runtime, holder)
+    listed, status = runtime.call(holder, "cicada_continue", {"query": "masters", "conversation": handle})
+    assert status == "ok" and 'cicada_continue(session="ep_2026-09-03_001")' in listed
+    read, status = runtime.call(holder, "cicada_continue", {"session": "ep_2026-09-03_001", "conversation": handle})
+    assert status == "ok" and "draft the note about the contract" in read
+    without = _connector(cid="n0s0urce")
+    assert "cicada_continue" not in runtime.call(without, "cicada_handshake", {})[0]
+    _text, status = runtime.call(without, "cicada_continue", {"query": "masters", "conversation": _handle(runtime, without)})
+    assert status == "denied"

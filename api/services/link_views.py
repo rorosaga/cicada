@@ -77,7 +77,7 @@ BARE = re.compile(r"(?<![\w<\"'=/])(?P<url>https?://[^\s<>\"'`\]]+)")
 IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _BARE_TRAIL = ".,;:!?)'\""
 _ITEM = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
-_NOTE = re.compile(r"^\s+[—–-]\s+")
+_NOTE = re.compile(r"^\s+[\u2014–-]\s+")
 _CODE = re.compile(r"`+[^`]*`+")
 
 
