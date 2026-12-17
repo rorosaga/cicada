@@ -112,6 +112,12 @@ def test_the_backfill_fetch_never_opens_a_client_for_a_private_url(monkeypatch):
     assert result.status == "failed:private_host"
 
 
+def test_a_domain_that_resolves_to_nothing_is_not_called_a_private_host(monkeypatch):
+    monkeypatch.setattr(net_guard, "_resolve_host", lambda host: [])
+    result = asyncio.run(link_enrichment.default_fetch("https://gone.example/a", settings=None))
+    assert result.status == "failed:no_host"
+
+
 def test_the_summarizer_never_fetches_a_private_url(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("no client for a private URL")

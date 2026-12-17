@@ -1638,7 +1638,11 @@ the folder, and `covers` claims from the title's own words. Recall found the sam
   person's and no `read_asked` lean whatever its read state (never fetched, described or related) and puts the backfill back
   to oldest-imported first. **What a site answered decides whether it is asked again (2026-12-11,
   `link_enrichment.SiteRecord`, read from the pages' own `fetch_status`; both passes):** a page its site refused
-  (`blocked`) is never asked for again (it used to come back after 30 days), and neither is the rest of a site that refused
+  (`blocked`) is never asked for again (it used to come back after 30 days); neither is a page that is gone (404/410) or
+  one that sends a reader without cookies in a redirect circle (2026-12-17, `FINAL_STATUSES`: the nightly failures were
+  these coming back every 30 days), nor a bookmark that is no web page (`chrome-extension:`), which is not fetched at all;
+  a domain that resolves to nothing is recorded as `failed:no_host`, apart from `failed:private_host` (a private address),
+  and waits like any other failure; neither is the rest of a site that refused
   more pages than it let Cicada read; a site whose pages come without words (it draws them in the browser) gets three tries,
   then waits `link_enrich_fetch_retry_days`; "too many requests" ends that site for the run. A page left out takes no slot
   of the cap, so a night goes to the sites that answer. The person's own agent may still read a refused page

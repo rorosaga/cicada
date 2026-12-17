@@ -801,6 +801,22 @@ def test_a_page_its_site_refused_is_never_asked_for_again(tmp_path):
     assert _scan(memory).fetch == [] and link_enrichment._candidates(memory, 20) == []
 
 
+@pytest.mark.parametrize("status", ["failed:http_404", "failed:http_410", "failed:TooManyRedirects"])
+def test_a_page_that_is_gone_or_circles_is_never_asked_for_again(tmp_path, status):
+    memory = _bank(tmp_path)
+    _media(memory, "media-gone", "Gone", "https://gone.example/a", saved_at="2020-01-01",
+           extra_fm={"fetch_status": status, "fetch_attempted_at": "2020-01-01"})
+    assert _scan(memory).fetch == [] and link_enrichment._candidates(memory, 20) == []
+
+
+def test_a_bookmark_that_is_no_web_page_is_not_fetched(tmp_path):
+    memory = _bank(tmp_path)
+    _media(memory, "media-ext", "Ext", "chrome-extension://abcdef/page.html", saved_at="2026-01-01")
+    _media(memory, "media-web", "Web", "https://open.example/a", saved_at="2026-01-02")
+    assert [c.media_id for c in _scan(memory).fetch] == ["media-web"]
+    assert [p.stem for p in link_enrichment._candidates(memory, 20)] == ["media-web"]
+
+
 def test_a_site_that_refuses_is_not_asked_for_its_other_pages(tmp_path):
     memory = _bank(tmp_path)
     _site(memory, "wall.example", 1, status="blocked", day=date(2026, 1, 1))
