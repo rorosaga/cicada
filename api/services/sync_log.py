@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import subprocess
 import threading
 import time
@@ -32,7 +31,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from api.services import sync_publish
+from api.services import private_store, sync_publish
 
 DB_FILE = "log.db"
 MAX_LIMIT = 1000
@@ -91,14 +90,14 @@ def _lock(memory_path) -> threading.Lock:
 
 def _db_path(memory_path) -> Path:
     path = sync_publish.bank_dir(memory_path) / DB_FILE
-    if not path.exists():
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))
+    if not private_store.exists(path):
+        private_store.touch(path)
     return path
 
 
 @contextmanager
 def _db(memory_path):
-    conn = sqlite3.connect(_db_path(memory_path), timeout=5)
+    conn = private_store.connect(_db_path(memory_path), timeout=5)
     try:
         for stmt in _SCHEMA:
             conn.execute(stmt)
@@ -290,5 +289,5 @@ def publish_from_here(memory_path) -> Head:
     with _lock(mp):
         path = sync_publish.bank_dir(mp) / DB_FILE
         for suffix in ("", "-wal", "-shm", "-journal"):
-            Path(str(path) + suffix).unlink(missing_ok=True)
+            private_store.unlink(str(path) + suffix, missing_ok=True)
     return update(mp)

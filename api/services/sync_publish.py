@@ -18,6 +18,7 @@ import os
 import threading
 from pathlib import Path
 
+from api.services import private_store
 from api.services.auth import cicada_home
 
 ENV = "CICADA_SYNC_PUBLISH"
@@ -32,8 +33,7 @@ _GUARD = threading.Lock()
 
 def _root(create: bool = False) -> Path:
     """``$CICADA_HOME/sync`` — never created by a read."""
-    home = Path(os.environ.get("CICADA_HOME") or str(Path.home() / ".cicada")).expanduser()
-    root = home / "sync"
+    root = private_store.home("sync")
     if create:
         cicada_home()
         root.mkdir(mode=0o700, exist_ok=True)
@@ -53,7 +53,7 @@ def _from_file() -> bool:
     if cached is not None and cached[0] == stamp:
         return cached[1]
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path))
         value = isinstance(data, dict) and data.get("publish") is True
     except (OSError, ValueError):
         value = False
@@ -83,14 +83,8 @@ def set_enabled(value: bool) -> None:
     """The person's switch (the master token's ``PUT /sync/publish``): atomic, 0600, outside every bank."""
     root = _root(create=True)
     path = root / SETTINGS_FILE
-    tmp = root / f".{SETTINGS_FILE}.{os.getpid()}.tmp"
     with _GUARD:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"publish": bool(value)}, fh)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        private_store.write_text(path, json.dumps({"publish": bool(value)}))
 
 
 def publishable(memory_path) -> bool:

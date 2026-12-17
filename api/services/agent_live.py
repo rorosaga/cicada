@@ -31,8 +31,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from api.services import agent_catalog, agent_seen, agent_wiring, antigravity_integration, telemetry
-from api.services.auth import cicada_home
+from api.services import agent_catalog, agent_seen, agent_wiring, antigravity_integration, private_store, telemetry
 
 # G217: every list here derives from the one table (`agent_catalog`). `LIVE_AGENTS` stays the app's eleven pills in
 # its order (pinned by `api/tests/fixtures/agent_catalog.json`); `TRACKED` adds every other way the table names, so a
@@ -86,7 +85,7 @@ class _HandshakeTail:
             self._files.clear()
 
     def seen(self, ledger_dir: Path) -> dict[str, str]:
-        paths = sorted(ledger_dir.glob("events-*.jsonl"))[-2:]
+        paths = private_store.paths(ledger_dir, "events-*.jsonl")[-2:]
         merged: dict[str, str] = {}
         with self._lock:
             self._files = {p: v for p, v in self._files.items() if p in paths}
@@ -105,7 +104,7 @@ class _HandshakeTail:
         if stat.st_ino != inode or stat.st_size < offset:
             offset, seen = 0, {}
         if stat.st_size > offset:
-            with path.open("rb") as fh:
+            with private_store.open_bytes(path) as fh:
                 fh.seek(offset)
                 chunk = fh.read(stat.st_size - offset)
             end = chunk.rfind(b"\n") + 1
@@ -136,7 +135,7 @@ def _mcp_seen() -> dict[str, str]:
 
 
 def _remote_seen(now: datetime) -> dict[str, str]:
-    path = cicada_home() / "remote" / "connectors.db"
+    path = private_store.home("remote", "connectors.db")
     if not path.is_file():   # never create the remote store just to answer "no"
         return {}
     from api.remote import store as remote_store

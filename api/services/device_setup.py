@@ -26,13 +26,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-import tempfile
 import threading
 import time
 from pathlib import Path
 
-from api.services.auth import cicada_home
+from api.services import private_store
 
 FILE = "device_setup.json"
 REFRESH_S = 600.0
@@ -214,12 +212,12 @@ def clean(items) -> list[dict] | None:
 
 
 def _path(name: str = FILE) -> Path:
-    return cicada_home() / "sync" / name
+    return private_store.home("sync", name)
 
 
 def _read(name: str = FILE) -> dict:
     try:
-        data = json.loads(_path(name).read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_path(name)))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -228,15 +226,7 @@ def _read(name: str = FILE) -> dict:
 def _write(data: dict, name: str = FILE) -> None:
     target = _path(name)
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=f".{name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, sort_keys=True)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    private_store.write_text(target, json.dumps(data, sort_keys=True))
 
 
 _store_lock = threading.Lock()
