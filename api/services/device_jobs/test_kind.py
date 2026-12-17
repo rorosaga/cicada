@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from api.services import device_jobs, osproc
+from api.services import device_jobs, osproc, private_store
 from api.services.device_jobs import proxy as proxy_mod
 from api.services.device_jobs import sandbox
 
@@ -54,12 +54,12 @@ def _python_tests(path: Path) -> bool:
     for d in ("tests", "test"):
         if (path / d).is_dir():
             return True
-    return any(path.glob("test_*.py"))
+    return bool(private_store.paths(path, "test_*.py"))
 
 
 def _npm_test(path: Path) -> bool:
     try:
-        scripts = json.loads((path / "package.json").read_text(encoding="utf-8")).get("scripts") or {}
+        scripts = json.loads(private_store.read_text(path / "package.json")).get("scripts") or {}
     except (OSError, ValueError, AttributeError):
         return False
     test = str(scripts.get("test") or "")
@@ -68,7 +68,7 @@ def _npm_test(path: Path) -> bool:
 
 def _make_test(path: Path) -> bool:
     try:
-        text = (path / "Makefile").read_text(encoding="utf-8", errors="replace")
+        text = private_store.read_text(path / "Makefile", errors="replace")
     except OSError:
         return False
     return re.search(r"^test\s*:", text, re.M) is not None
@@ -175,7 +175,8 @@ def run(job: device_jobs.Job, *, repo: str, source: Path, script: str | None = N
     layout = sandbox.Layout.make(root, cache_dir(repo))
     proxy = None
     try:
-        shutil.copytree(source, layout.work, symlinks=True)
+        with private_store.raw("the repository's copy goes into the job's sandbox as it is"):
+            shutil.copytree(source, layout.work, symlinks=True)
         found = detect(layout.work)
         if not found:
             raise device_jobs.Refused("This repository defines no test command Cicada knows (pytest, npm test, cargo "
@@ -195,7 +196,7 @@ def run(job: device_jobs.Job, *, repo: str, source: Path, script: str | None = N
             sock_dir.mkdir(mode=0o700, exist_ok=True)
             proxy = proxy_mod.Proxy(trace, unix_path=sock_dir / "proxy.sock").start()
             forwarder = root / "forward.py"
-            forwarder.write_text(proxy_mod.FORWARDER, encoding="utf-8")
+            private_store.write_text(forwarder, proxy_mod.FORWARDER)
             url = f"http://127.0.0.1:{FORWARD_PORT}"
             script_text = (f"python3 {forwarder} {FORWARD_PORT} {sock_dir / 'proxy.sock'} & sleep 0.5; "
                            + pick.script)
@@ -214,7 +215,8 @@ def run(job: device_jobs.Job, *, repo: str, source: Path, script: str | None = N
     finally:
         if proxy is not None:
             proxy.stop()
-        shutil.rmtree(root, ignore_errors=True)
+        with private_store.raw("the job's sandbox goes"):
+            shutil.rmtree(root, ignore_errors=True)
 
 
 def _execute(job: device_jobs.Job, argv: list[str], env: dict, cwd: Path, limit: int, pick: Candidate) -> dict:

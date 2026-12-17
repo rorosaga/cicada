@@ -71,6 +71,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import private_store
+
 VERSION = 1
 HELLO_DOMAIN = b"cicada-door-hello-v1\x00"
 REPLY_DOMAIN = b"cicada-door-reply-v1\x00"
@@ -386,12 +388,12 @@ def _xy_jwk(xy: bytes) -> dict:
 
 
 def _door_path() -> Path:
-    from api.services import runtime_layout
-
-    return runtime_layout.cicada_home() / "sync" / DOOR_FILE
+    return private_store.home("sync", DOOR_FILE)
 
 
 _STATE_LOCK = threading.Lock()
+#: ``door.json`` holds the door's private key: a key keeps its own file, never sealed with the memory.
+_KEY_FILE = "the door's key file is a key (home_areas.KEYS_INSIDE), read and written as it is"
 
 
 def door_state(create: bool = True) -> dict | None:
@@ -399,7 +401,8 @@ def door_state(create: bool = True) -> dict | None:
     path = _door_path()
     with _STATE_LOCK:
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            with private_store.raw(_KEY_FILE):
+                data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("key") and data.get("port"):
                 return data
         except (OSError, ValueError):
@@ -420,10 +423,11 @@ def door_state(create: bool = True) -> dict | None:
 def _write_private(path: Path, data: dict) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    with private_store.raw(_KEY_FILE):
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
 
 
 def enabled(environ=os.environ) -> bool:
@@ -1001,7 +1005,7 @@ class Server:
         writer.write(out.seal(b"S", json.dumps({"s": status, "h": headers}).encode()))
         try:
             if file is not None:
-                with open(file, "rb") as fh:
+                with private_store.open_bytes(file) as fh:
                     while chunk := fh.read(CHUNK):
                         writer.write(out.seal(b"B", chunk))
                         await writer.drain()
@@ -1014,7 +1018,7 @@ class Server:
         finally:
             if file is not None:
                 with contextlib.suppress(OSError):
-                    os.unlink(file)
+                    private_store.remove(file)
 
     async def _watch(self, reader, writer, out: Sealer, inn: Sealer) -> None:
         """Tell this device of every new commit until it hangs up; a ping keeps the connection."""
@@ -1061,9 +1065,7 @@ class Server:
 
 
 def _spool_dir() -> Path:
-    from api.services import runtime_layout
-
-    path = runtime_layout.cicada_home() / "sync" / "door-spool"
+    path = private_store.home("sync", "door-spool")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     return path
 
@@ -1234,7 +1236,7 @@ def call(conn: Conn, method: str, path_q: str, *, body: bytes | None = None, hea
         meta = json.loads(head)
         status = int(meta.get("s") or 500)
         rheaders = {str(k).title(): v for k, v in (meta.get("h") or {}).items()}
-        fh = open(to_file, "wb") if to_file is not None and 200 <= status < 300 else None
+        fh = private_store.open_write(to_file) if to_file is not None and 200 <= status < 300 else None
         buf = bytearray()
         try:
             while True:
