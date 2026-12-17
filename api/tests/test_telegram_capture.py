@@ -791,20 +791,6 @@ def test_parse_date_is_aware_utc_iso():
     assert parsed["date"] == _EPOCH_ISO
 
 
-def test_ingest_stamps_the_episode_with_the_message_date_not_receipt_time(tmp_path):
-    """A webhook retry or a late delivery must not restamp yesterday's
-    message as today (R3): the episode ``timestamp`` is the message's own
-    ``date`` in ``+00:00`` form, and the id carries that UTC date."""
-    memory = tmp_path / "memory"
-    result = run(ingest_telegram_update(memory, _text_update("dated note", date=_EPOCH)))
-
-    assert result["kind"] == "note"
-    episode_id = result["result"]["episode_id"]
-    assert episode_id.startswith("ep_2025-09-01_")
-    fm = _read_episode_frontmatter(memory, episode_id)
-    assert fm["timestamp"] == _EPOCH_ISO
-
-
 @pytest.fixture
 def pinned_zone():
     """Pin the process zone (``TZ`` + ``tzset``, the only lever ``astimezone()`` reads) and restore it after."""
@@ -824,6 +810,27 @@ def pinned_zone():
         else:
             os.environ["TZ"] = old
         time.tzset()
+
+
+@pytest.mark.parametrize(
+    ("zone", "day"),
+    # _EPOCH is midnight UTC: already the 1st east of UTC, still 31 August in Caracas.
+    [("Europe/Madrid", "2025-09-01"), ("Asia/Tokyo", "2025-09-01"), ("America/Caracas", "2025-08-31")],
+)
+def test_ingest_stamps_the_episode_with_the_message_date_not_receipt_time(tmp_path, pinned_zone, zone, day):
+    """A webhook retry or a late delivery must not restamp yesterday's
+    message as today (R3): the episode ``timestamp`` is the message's own
+    ``date`` in ``+00:00`` form, and the id carries the local day that date
+    fell on (ruling 34)."""
+    pinned_zone(zone)
+    memory = tmp_path / "memory"
+    result = run(ingest_telegram_update(memory, _text_update("dated note", date=_EPOCH)))
+
+    assert result["kind"] == "note"
+    episode_id = result["result"]["episode_id"]
+    assert episode_id.startswith(f"ep_{day}_")
+    fm = _read_episode_frontmatter(memory, episode_id)
+    assert fm["timestamp"] == _EPOCH_ISO
 
 
 @pytest.mark.parametrize(
@@ -868,13 +875,14 @@ def test_ingest_passes_captured_at_to_the_url_writer(tmp_path):
     assert seen["captured_at"] == _EPOCH_ISO
 
 
-def test_default_save_url_records_the_message_date_as_the_saved_date(tmp_path, monkeypatch):
+def test_default_save_url_records_the_message_date_as_the_saved_date(tmp_path, monkeypatch, pinned_zone):
     """For a URL save the message date becomes ``RawItem.added`` (R3), so the
     media episode's ``saved_at`` is the day it was sent, not the day it was
     ingested."""
     from api.services import media_ingestor
     from api.services.media_ingestor import MediaMeta
 
+    pinned_zone("America/Caracas")   # midnight UTC on the 1st is still 31 August there
     memory = tmp_path / "memory"
     (memory / "episodes").mkdir(parents=True)
     (memory / "entities").mkdir(parents=True)
@@ -894,7 +902,7 @@ def test_default_save_url_records_the_message_date_as_the_saved_date(tmp_path, m
     ))
     assert result["status"] == "created"
     fm = _read_episode_frontmatter(memory, result["episode_id"])
-    assert fm["saved_at"] == "2025-09-01"
+    assert fm["saved_at"] == "2025-08-31"
 
 
 # --- G114 R4: /remind is honest, not scheduled -------------------------------

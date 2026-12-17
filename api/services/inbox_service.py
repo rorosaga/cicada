@@ -1610,7 +1610,7 @@ def _write_relay_episode(memory_path: Path, fm: dict, item_id: str, words: str, 
     processed: Sleep never re-reads it."""
     from datetime import timezone
 
-    from api.services import episode_staging, when as when_mod
+    from api.services import episode_ids, episode_staging, when as when_mod
 
     name = str(fm.get("entity_name") or fm.get("entity_mention") or fm.get("entity_id") or item_id)
     now = datetime.now(timezone.utc)
@@ -1620,7 +1620,7 @@ def _write_relay_episode(memory_path: Path, fm: dict, item_id: str, words: str, 
         extra["session_id"] = session_id
     draft = episode_staging.EpisodeDraft(
         title=f"Answer on {name}, relayed by {relayed_by}", source_id=f"agent-relay:{instant}:{item_id}",
-        timestamp=instant, original_date=now.date().isoformat(), source=RELAY_SOURCE, origin="inbox",
+        timestamp=instant, original_date=episode_ids.id_day(now), source=RELAY_SOURCE, origin="inbox",
         turns=[episode_staging.Turn(text=words, speaker="assistant", ts=instant)], extra=extra,
         queue_for_sleep=False, writer="mcp")
     result = episode_staging.stage([draft], Path(memory_path) / "episodes", bank=Path(memory_path).name)

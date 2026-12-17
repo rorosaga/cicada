@@ -4,6 +4,7 @@ the future, never before the phone was paired, never naive or unreadable; then t
 is never refused for a bad clock. Synthetic bank, no network."""
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -20,6 +21,24 @@ def _offline(monkeypatch):
                                         media_type=media_ingestor._classify(url, from_bookmark_file=from_bookmark_file))
 
     monkeypatch.setattr(media_ingestor, "enrich", offline)
+
+
+@pytest.fixture
+def caracas(monkeypatch):
+    """A zone behind UTC, so 02:00 UTC is still the evening before: the id carries that local day (ruling 34)."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset unavailable on this platform")
+    monkeypatch.setenv("TZ", "America/Caracas")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def _late_evening(days_ago):
+    """02:00 UTC, ``days_ago`` days back, and the day it is in Caracas (the one before)."""
+    made = (datetime.now(timezone.utc) - timedelta(days=days_ago)).replace(hour=2, minute=0, second=0, microsecond=0)
+    return made, (made - timedelta(days=1)).date().isoformat()
 
 
 def _phone(client, master, *, paired_days_ago=10):
@@ -48,13 +67,13 @@ def _note(client, token, nid, at=None, text="A synthetic thought."):
     return got.json()["episodeId"]
 
 
-def test_a_note_sent_days_late_is_dated_when_the_phone_made_it(server):  # noqa: F811
+def test_a_note_sent_days_late_is_dated_when_the_phone_made_it(server, caracas):  # noqa: F811
     client, master, memory = server
     token, _ = _phone(client, master)
-    made = datetime.now(timezone.utc) - timedelta(days=3, hours=2)
+    made, day = _late_evening(3)
     fm = _episode(memory, _note(client, token, "late", _iso(made)))
     assert fm["timestamp"].startswith(made.strftime("%Y-%m-%dT%H:%M:%S"))
-    assert fm["id"].startswith(f"ep_{made:%Y-%m-%d}_")
+    assert fm["id"].startswith(f"ep_{day}_")
 
 
 def test_a_note_without_a_time_is_dated_on_arrival_as_before(server):  # noqa: F811
@@ -94,14 +113,14 @@ def _save(client, token, url, **extra):
     return got.json()["episodeId"]
 
 
-def test_a_link_saved_with_no_reason_and_sent_late_keeps_its_save_time(server):  # noqa: F811
+def test_a_link_saved_with_no_reason_and_sent_late_keeps_its_save_time(server, caracas):  # noqa: F811
     client, master, memory = server
     token, _ = _phone(client, master)
-    made = datetime.now(timezone.utc) - timedelta(days=4, hours=1)
+    made, day = _late_evening(4)
     fm = _episode(memory, _save(client, token, "https://alpha.example/late", at=_iso(made)))
     assert fm["timestamp"].startswith(made.strftime("%Y-%m-%dT%H:%M:%S"))
     assert fm["added_at"].startswith(made.strftime("%Y-%m-%dT%H:%M:%S"))
-    assert fm["id"].startswith(f"ep_{made:%Y-%m-%d}_")
+    assert fm["id"].startswith(f"ep_{day}_")
 
 
 def test_a_reasons_own_time_wins_over_the_save_time(server):  # noqa: F811

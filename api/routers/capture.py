@@ -838,7 +838,7 @@ async def capture_note(req: NoteCaptureRequest, request: Request, settings: Sett
         origin = "phone" if device is not None and device.kind == "capture" else "note"
         draft = episode_staging.EpisodeDraft(
             title=(req.title or "").strip() or ("Voice note" if req.kind == "voice" else "Note"), source_id=f"note:{who}:{ident}", timestamp=instant,
-            original_date=now.date().isoformat(), source=origin, origin=origin,
+            original_date=episode_ids.id_day(now), source=origin, origin=origin,
             turns=[episode_staging.Turn(text=req.text, speaker="user", ts=instant)], writer="note",
             extra={"note_kind": "voice"} if req.kind == "voice" else {})
         result = await asyncio.to_thread(
@@ -920,7 +920,7 @@ async def capture_file(
         turns += [episode_staging.Turn(text=t, speaker="user", ts=instant) for t in texts[1:]]
         draft = episode_staging.EpisodeDraft(
             title=(title or "").strip() or capture_files.default_title(accepted, name),
-            source_id=f"file:{who}:{ident}", timestamp=instant, original_date=now.date().isoformat(),
+            source_id=f"file:{who}:{ident}", timestamp=instant, original_date=episode_ids.id_day(now),
             source=origin, origin=origin, turns=turns, writer="file", extra={"file": file_record})
 
         def write():
@@ -936,7 +936,7 @@ async def capture_file(
         from api.services import saved_why
 
         via = saved_why.VIA_PHONE if origin == "phone" else None
-        day = now.date().isoformat()
+        day = episode_ids.id_day(now)
         heading = (title or "").strip() or saved_images.default_title(accepted)
         draft = episode_staging.EpisodeDraft(
             title=heading, source_id=f"file:{who}:{ident}", timestamp=instant, original_date=day,
