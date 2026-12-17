@@ -1225,7 +1225,7 @@ TOOLS = [
     {
         # G272 (ruling 108): a reminder the person asked for; `record` scope remotely; the harness is the author.
         "name": "cicada_remind",
-        "description": "The person asked to be reminded: record it, then say the time back. quote: their words. when: ISO time in their zone. every: 8h (a course; ask how long it runs). before: 1 month, 1 week (when is then the thing's own time). close=<id>+outcome(+at: when done). move=<id>+when/until.",
+        "description": "Record a reminder they asked for; say its time back. quote: their words. when: ISO, local. every: 8h. before: 1 month, 1 week (when: the thing). close=<id>+outcome(+at). move=<id>+when.",
         "inputSchema": {"type": "object", "properties": {
             "what": {"type": "string"}, "when": {"type": "string"}, "quote": {"type": "string"},
             "repeat": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"]}, "held_by": {"type": "string"},
