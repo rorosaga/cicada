@@ -32,6 +32,8 @@ class _Run:
     done: threading.Event = field(default_factory=threading.Event)
     ok: bool = False
     value: object = None
+    #: Callers parked behind this run, waiting for it to end.
+    parked: int = 0
 
 
 class FreshFlight(Generic[T]):
@@ -64,6 +66,7 @@ class FreshFlight(Generic[T]):
                         self._running[key] = mine
                     self.runs += 1
                     break
+                current.parked += 1
             current.done.wait()
         try:
             mine.value = fn()
@@ -78,6 +81,12 @@ class FreshFlight(Generic[T]):
                     if held is None or held.started <= mine.started:
                         self._last[key] = mine
             mine.done.set()
+
+    def parked(self, key: Hashable) -> int:
+        """Callers waiting behind the run of ``key`` in flight (0 when none runs). Tests and probes."""
+        with self._lock:
+            current = self._running.get(key)
+            return current.parked if current is not None else 0
 
     def forget(self, key: Hashable | None = None) -> None:
         """Drop the kept results (all of them, or one key's): the next caller runs. Tests and bank switches."""
