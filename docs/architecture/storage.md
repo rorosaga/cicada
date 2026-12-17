@@ -52,7 +52,7 @@ go through one function each as they move.
 `$CICADA_HOME` keeps much of what it says in other shapes: queues, caches of pages read, sync packs, Recently Deleted,
 logs, contacts and the phone-number vault. Every top-level name Cicada makes there is in one of four lists, each with
 what it holds or why: `PRIVATE` (can hold words: through the door), `PLAIN` (never words: model weights, launchers, the
-release, sizes, switches; and every `*.lock`), `KEYS` (sign-in keys, tokens, salts: their own door, never copied by a
+release, sizes, switches; and every `*.lock` and `*.sock`), `KEYS` (sign-in keys, tokens, salts: their own door, never copied by a
 backup) and `OUTSIDE` (written by another program: an engine's own home, the app's chat pictures). `test_private_home_lint`
 refuses a name in no list. `private_store.home(...)` names a path there without making it; `write_bytes`/`write_text`
 (atomic, 0600), `append_text`, `open_append` and `connect` (the one SQLite open there) join slice 1's calls, which take
