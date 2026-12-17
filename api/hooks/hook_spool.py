@@ -78,6 +78,17 @@ MARK_LOCK = ".mark.lock"
 MARK_WAIT_S = 1.0
 
 
+def door():
+    """``private_store``, the one door to Cicada's folder (G281): stdlib only, imported from this checkout by path when
+    a hook has no ``api`` on its path."""
+    root = str(Path(__file__).resolve().parents[2])
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from api.services import private_store
+
+    return private_store
+
+
 def spool_dir(home: Path) -> Path:
     path = Path(home) / "spool" / "capture"
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -119,7 +130,7 @@ def host_of(base: str | None) -> str:
 
 def _read_servers(home: Path) -> dict:
     try:
-        data = json.loads((spool_dir(home) / SERVERS_FILE).read_text(encoding="utf-8"))
+        data = json.loads(door().read_text(spool_dir(home) / SERVERS_FILE))
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -141,20 +152,10 @@ def remember_bank(home: Path, base: str | None, bank_id) -> None:
     if servers.get(_norm(base)) == bank_id:
         return
     servers[_norm(base)] = bank_id
-    folder = spool_dir(home)
-    tmp = folder / f".servers.{secrets.token_hex(4)}.tmp"
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, json.dumps(servers).encode("utf-8"))
-        finally:
-            os.close(fd)
-        os.replace(tmp, folder / SERVERS_FILE)
+        door().write_bytes(spool_dir(home) / SERVERS_FILE, json.dumps(servers).encode("utf-8"))
     except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        pass
 
 
 def forget_bank(home: Path, base: str | None, bank_id) -> None:
@@ -166,20 +167,10 @@ def forget_bank(home: Path, base: str | None, bank_id) -> None:
     if servers.get(_norm(base)) != bank_id:
         return
     servers.pop(_norm(base), None)
-    folder = spool_dir(home)
-    tmp = folder / f".servers.{secrets.token_hex(4)}.tmp"
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, json.dumps(servers).encode("utf-8"))
-        finally:
-            os.close(fd)
-        os.replace(tmp, folder / SERVERS_FILE)
+        door().write_bytes(spool_dir(home) / SERVERS_FILE, json.dumps(servers).encode("utf-8"))
     except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        pass
 
 
 def _held(entry: dict) -> bool:
@@ -263,7 +254,7 @@ def remove(path: Path, stamp) -> bool:
         if not held or stamp is None or signature(path) != stamp:
             return False
         try:
-            path.unlink()
+            door().remove(path)
         except OSError:
             return False
         return True
@@ -271,41 +262,28 @@ def remove(path: Path, stamp) -> bool:
 
 def _atomic(path: Path, obj) -> None:
     """Write ``obj`` as JSON to ``path`` atomically (an unconditional write: the counters)."""
-    tmp = path.parent / f".{path.name}.{secrets.token_hex(4)}.tmp"
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, json.dumps(obj).encode("utf-8"))
-        finally:
-            os.close(fd)
-        os.replace(tmp, path)
+        door().write_bytes(path, json.dumps(obj).encode("utf-8"))
     except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        pass
 
 
 def _stamp(path: Path, entry: dict, stamp) -> None:
     """Rewrite ``path`` with ``entry`` — only while it is still the file ``stamp`` names, checked under the spool's
     lock together with the replace (no gap for :func:`put` to land in)."""
-    tmp = path.parent / f".{path.name}.{secrets.token_hex(4)}.tmp"
+    store = door()
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            os.write(fd, json.dumps(entry).encode("utf-8"))
-        finally:
-            os.close(fd)
+        tmp = store.stage(path, json.dumps(entry).encode("utf-8"))
+    except OSError:
+        return
+    try:
         with _marking(path.parent) as held:
             if held and stamp is not None and signature(path) == stamp:
-                os.replace(tmp, path)
+                store.replace(tmp, path)
                 return
-        tmp.unlink()
+        store.remove(tmp)
     except OSError:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
+        store.unlink_quietly(tmp)
 
 
 def mismatch(status, text) -> bool:
@@ -368,14 +346,10 @@ def put(home: Path, route: str, body: dict, *, key: str | None = None, transcrip
         entry["accepted_at"] = time.time()   # the server answered 202: kept until a finished write confirms it
     data = json.dumps(entry).encode("utf-8")
     path = folder / _name(key, target)
-    tmp = folder / f".{path.name}.{secrets.token_hex(4)}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        os.write(fd, data)
-    finally:
-        os.close(fd)
+    store = door()
+    tmp = store.stage(path, data)
     with _marking(folder):          # a mark or a removal re-checks the file under this lock; held for the rename only
-        os.replace(tmp, path)
+        store.replace(tmp, path)
     dropped = _trim(folder, keep=path.name)
     if dropped:
         _count(home, "dropped", dropped)   # never silent: the home is told (counts only), the log says so too
@@ -392,7 +366,7 @@ def drop(home: Path, key: str, base: str | None = None, bank_ids=()) -> None:
         names |= {_name(key, {"base": base, "bank_id": b}) for b in (None, *bank_ids)}
     for name in names:
         try:
-            (folder / name).unlink()
+            door().remove(folder / name)
         except OSError:
             pass
 
@@ -402,7 +376,7 @@ def entries(home: Path) -> list[Path]:
     if not folder.is_dir():
         return []          # a read never makes the folder: a machine that never spooled keeps no spool
     found = []
-    for p in folder.glob("*.json"):
+    for p in door().paths(folder, "*.json"):
         try:
             found.append((p.stat().st_mtime_ns, p.name, p))
         except OSError:
@@ -419,7 +393,7 @@ def pending(home: Path) -> int:
 
 def _read(path: Path) -> dict | None:
     try:
-        entry = json.loads(path.read_text(encoding="utf-8"))
+        entry = json.loads(door().read_text(path))
         return entry if isinstance(entry, dict) else None
     except (OSError, ValueError):
         return None
@@ -479,7 +453,7 @@ def count_rejected(home: Path, n: int = 1) -> None:
 def _count(home: Path, reason: str, n: int = 1) -> None:
     folder = spool_dir(home)
     try:
-        data = json.loads((folder / COUNTERS_FILE).read_text(encoding="utf-8"))
+        data = json.loads(door().read_text(folder / COUNTERS_FILE))
         data = data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         data = {}
@@ -508,7 +482,7 @@ def counts(home: Path, *, other_than: str | None = None) -> dict:
         else:
             waiting += 1
     try:
-        data = json.loads((Path(home) / "spool" / "capture" / COUNTERS_FILE).read_text(encoding="utf-8"))
+        data = json.loads(door().read_text(Path(home) / "spool" / "capture" / COUNTERS_FILE))
         rejected = int(data.get("rejected") or 0) + int(data.get("dropped") or 0) if isinstance(data, dict) else 0
     except (OSError, ValueError):
         rejected = 0
@@ -530,7 +504,7 @@ def has_turns(home: Path, base: str | None = None) -> bool:
 def _trim(folder: Path, *, keep: str) -> int:
     found = []
     total = 0
-    for p in folder.glob("*.json"):
+    for p in door().paths(folder, "*.json"):
         try:
             st = p.stat()
         except OSError:
@@ -544,7 +518,7 @@ def _trim(folder: Path, *, keep: str) -> int:
         if name == keep:
             continue
         try:
-            p.unlink()
+            door().remove(p)
             dropped += 1
             total -= size
         except OSError:
@@ -596,11 +570,11 @@ def _flush_locked(home, send, *, deadline, keep, size_of, base, only_routes=None
             continue
         try:
             stamp = signature(path)
-            entry = json.loads(path.read_text(encoding="utf-8"))
+            entry = json.loads(door().read_text(path))
             route, body = entry["route"], entry["body"]
         except (OSError, ValueError, KeyError, TypeError):
             try:
-                path.unlink()      # an entry nobody can read is never resent
+                door().remove(path)      # an entry nobody can read is never resent
             except OSError:
                 pass
             continue

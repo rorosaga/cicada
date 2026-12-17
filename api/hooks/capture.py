@@ -462,14 +462,11 @@ def _log(path: Path, message: str) -> None:
     """Append one line, 0600, rotating once past :data:`LOG_MAX_BYTES`.
     A log failure must never become a hook failure — swallow ``OSError``."""
     try:
+        store = spool.door()
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if path.exists() and path.stat().st_size > LOG_MAX_BYTES:
-            os.replace(path, path.with_suffix(".log.1"))
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        try:
-            os.write(fd, f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {message}\n".encode("utf-8"))
-        finally:
-            os.close(fd)
+        if store.exists(path) and path.stat().st_size > LOG_MAX_BYTES:
+            store.rename(path, path.with_suffix(".log.1"))
+        store.append_text(path, f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {message}\n")
     except OSError:
         pass
 
@@ -524,7 +521,7 @@ def _flush_local(home: Path, post, token: str, *, base: str, key: str, event: st
     for path in paths:
         stamp = spool.signature(path)      # which file is sent: a newer snapshot landing during the post is not marked
         try:
-            entry = json.loads(path.read_text(encoding="utf-8"))
+            entry = json.loads(spool.door().read_text(path))
         except (OSError, ValueError):
             continue
         target = entry.get("target") if isinstance(entry, dict) else None
@@ -597,7 +594,7 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
     stdin = sys.stdin if stdin is None else stdin
     post = _default_post if post is None else post
     home = Path(environ.get("CICADA_HOME") or (Path.home() / ".cicada"))
-    log_path = log_path or home / "logs" / "capture.log"
+    log_path = log_path or remote_client.capture_log(home)
     token_path = token_path or home / "api_token"
     started = time.monotonic()
 
