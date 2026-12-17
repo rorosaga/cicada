@@ -24,7 +24,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import osproc
+from api.services import osproc, private_store
 
 SOURCE = "/sync/bring-in/source"
 SOURCE_FILE = "source.json"
@@ -136,7 +136,7 @@ def _folder(merge_id: str) -> Path:
 
 def _source(merge_id: str) -> dict | None:
     try:
-        return json.loads((_folder(merge_id) / SOURCE_FILE).read_text(encoding="utf-8"))
+        return json.loads(private_store.read_text(_folder(merge_id) / SOURCE_FILE))
     except (OSError, ValueError):
         return None
 
@@ -171,7 +171,7 @@ def plan_from_device(a: Path, device_id: str) -> dict:
         p = bring_in.plan(a, folder / BUNDLE_FILE, bank_id=sealed.get("bankId"), expected_sha=sealed.get("sha"),
                           merge_id=merge_id, folder=folder)
         bring_in_apply.receive_stores(merge_id, stores, folder)
-        (folder / BUNDLE_FILE).unlink(missing_ok=True)
+        private_store.unlink(folder / BUNDLE_FILE, missing_ok=True)
     except BaseException:
         _ask(r, "POST", f"{SOURCE}/finish", {"mergeId": merge_id, "outcome": "aborted"})
         osproc.rmtree(folder)
@@ -197,7 +197,7 @@ def _settle_earlier(a: Path, device_id: str) -> None:
 
     if not bring_in.root().is_dir():
         return
-    for f in bring_in.root().iterdir():
+    for f in private_store.paths(bring_in.root(), "*"):
         src = _source(f.name) if bring_in.MERGE_ID_RE.match(f.name) else None
         if not src or src.get("device") != device_id:
             continue
@@ -251,7 +251,7 @@ _NAME = re.compile(r"^name:\s*(.+?)\s*$", re.M)
 def _name(bank: Path, page_id: str) -> str:
     """A page's name from its front matter (the first 2 KB), else its id."""
     try:
-        with open(bank / "entities" / f"{page_id}.md", encoding="utf-8", errors="replace") as fh:
+        with private_store.open_text(bank / "entities" / f"{page_id}.md", errors="replace") as fh:
             m = _NAME.search(fh.read(2048).split("\n---", 1)[0])
     except OSError:
         return page_id
@@ -357,7 +357,7 @@ def retry_pending(a: Path) -> int:
     if status().get("running") or not bring_in.root().is_dir():
         return 0
     told = 0
-    for f in bring_in.root().iterdir():
+    for f in private_store.paths(bring_in.root(), "*"):
         src = _source(f.name) if bring_in.MERGE_ID_RE.match(f.name) else None
         if not src:
             continue
@@ -445,7 +445,7 @@ def history_rows(limit: int = 20) -> list[dict]:
     if not root.is_dir():
         return []
     rows = []
-    for f in root.iterdir():
+    for f in private_store.paths(root, "*"):
         j = bring_in_apply.journal(f.name, f) if f.is_dir() else None
         if not j or j.get("state") not in ("done", "undone"):
             continue
