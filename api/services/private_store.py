@@ -406,6 +406,15 @@ def open_append(p, *, mode: int = 0o600) -> Iterator:
             fh.close()
 
 
+def open_write(p, *, mode: int = 0o600, exclusive: bool = False):
+    """A binary stream that writes the file from empty, for bytes that arrive in pieces (a download, a spill, an
+    archive). ``exclusive`` refuses a file that is there (``FileExistsError``)."""
+    _checked_path(p)
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0) | (os.O_EXCL if exclusive else os.O_TRUNC)
+    with _door():
+        return os.fdopen(os.open(p, flags, mode), "wb")
+
+
 def connect(p, **kwargs):
     """``sqlite3.connect`` of a database in ``$CICADA_HOME``: the one place such a database is opened, so slice 4 can
     open it sealed (SQLCipher) behind the same call. The audit hook can't see what SQLite reads; the lint holds it."""

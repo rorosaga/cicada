@@ -31,7 +31,7 @@ import shutil
 import time
 from pathlib import Path
 
-from api.services import device_jobs
+from api.services import device_jobs, private_store
 from api.services.device_jobs import proxy as proxy_mod
 from api.services.device_jobs import sandbox
 
@@ -160,7 +160,7 @@ def run(job: device_jobs.Job, payload: dict, *, settings=None, binary: str | Non
         settings_file = root / "settings.json"
         import json
 
-        settings_file.write_text(json.dumps(ha.settings_for(pol)), encoding="utf-8")
+        private_store.write_text(settings_file, json.dumps(ha.settings_for(pol)))
         argv = ha.build_argv(model=model, system_prompt=system, policy=pol, binary=claude,
                              settings_file=str(settings_file))
 
@@ -176,7 +176,7 @@ def run(job: device_jobs.Job, payload: dict, *, settings=None, binary: str | Non
             sock_dir.mkdir(mode=0o700, exist_ok=True)
             proxy = proxy_mod.Proxy(trace, unix_path=sock_dir / "proxy.sock", hosts=proxy_mod.ANTHROPIC).start()
             forwarder = root / "forward.py"
-            forwarder.write_text(proxy_mod.FORWARDER, encoding="utf-8")
+            private_store.write_text(forwarder, proxy_mod.FORWARDER)
             url = f"http://127.0.0.1:{FORWARD_PORT}"
             env = ha.session_env({**extra, "HTTPS_PROXY": url, "HTTP_PROXY": url})
             script = (f"python3 {shlex.quote(str(forwarder))} {FORWARD_PORT} {shlex.quote(str(sock_dir / 'proxy.sock'))} "
@@ -227,4 +227,5 @@ def run(job: device_jobs.Job, payload: dict, *, settings=None, binary: str | Non
     finally:
         if proxy is not None:
             proxy.stop()
-        shutil.rmtree(root, ignore_errors=True)
+        with private_store.raw("the job's sandbox goes"):
+            shutil.rmtree(root, ignore_errors=True)

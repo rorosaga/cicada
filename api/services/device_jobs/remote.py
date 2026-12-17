@@ -27,7 +27,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from api.services import device_jobs
+from api.services import device_jobs, private_store
 
 MAX_ARCHIVE = 200 * 1024 * 1024
 FRESH_S = 120
@@ -108,14 +108,14 @@ STOPPED_FILE = "jobs-stopped.json"
 
 
 def _stopped_path() -> Path:
-    return device_jobs.home() / "sync" / STOPPED_FILE
+    return private_store.home("sync", STOPPED_FILE)
 
 
 def stopped_here(kind: str) -> set[str]:
     import json
 
     try:
-        data = json.loads(_stopped_path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_stopped_path()))
     except (OSError, ValueError):
         return set()
     rows = data.get(kind) if isinstance(data, dict) else None
@@ -132,16 +132,12 @@ def set_stopped_here(device_id: str, kind: str, stopped: bool) -> bool:
         path = _stopped_path()
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(private_store.read_text(path))
         except (OSError, ValueError):
             data = {}
         data = data if isinstance(data, dict) else {}
         data[kind] = sorted(current)
-        tmp = path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh)
-        os.replace(tmp, path)
+        private_store.write_text(path, json.dumps(data))
         if stopped:
             for r in list(_REQUESTS.values()):
                 if r.device == str(device_id) and r.kind == kind and not r.finished.is_set():
@@ -152,24 +148,23 @@ def set_stopped_here(device_id: str, kind: str, stopped: bool) -> bool:
 
 
 def out_dir() -> Path:
-    path = device_jobs.home() / "sync" / "jobs-out"
+    path = private_store.home("sync", "jobs-out")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     return path
 
 
 def pack(source: Path, dest: Path) -> tuple[str, int]:
     """``source`` as a ``tar.gz`` (links kept as links, never followed); refused past :data:`MAX_ARCHIVE`."""
-    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as raw:
-        with tarfile.open(fileobj=raw, mode="w:gz") as tar:
+    with private_store.open_write(dest) as out, tarfile.open(fileobj=out, mode="w:gz") as tar:
+        with private_store.raw("a folder's bytes go into the archive as they are"):
             tar.add(str(source), arcname="src", recursive=True)
     size = dest.stat().st_size
     if size > MAX_ARCHIVE:
-        dest.unlink(missing_ok=True)
+        private_store.unlink(dest, missing_ok=True)
         raise device_jobs.Refused(f"The repository's copy is {size // 1048576} MB packed, over the "
                                   f"{MAX_ARCHIVE // 1048576} MB sent to another computer.", "too_large")
     digest = hashlib.sha256()
-    with dest.open("rb") as fh:
+    with private_store.open_bytes(dest) as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest(), size
@@ -203,7 +198,7 @@ def send_read(device_id: str, subject: str, payload: dict, requester: dict) -> R
 
 def _drop_archive(r: Request) -> None:
     if r.archive is not None:
-        r.archive.unlink(missing_ok=True)
+        private_store.unlink(r.archive, missing_ok=True)
 
 
 def latest(kind: str, repo: str) -> Request | None:
@@ -347,14 +342,14 @@ def unpack(archive_path: Path, dest: Path, sha256: str, size: int) -> Path:
     if real != size or real > MAX_ARCHIVE:
         raise device_jobs.Refused("The code that arrived is not the size the home named.", "bad_archive")
     digest = hashlib.sha256()
-    with archive_path.open("rb") as fh:
+    with private_store.open_bytes(archive_path) as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
     if digest.hexdigest() != sha256:
         raise device_jobs.Refused("The code that arrived is not the code the home sent.", "bad_archive")
     dest.mkdir(parents=True, exist_ok=True, mode=0o700)
     base = dest.resolve()
-    with tarfile.open(archive_path, mode="r:gz") as tar:
+    with private_store.open_bytes(archive_path) as packed, tarfile.open(fileobj=packed, mode="r:gz") as tar:
         for member in tar.getmembers():
             name = member.name
             target = (base / name).resolve()
@@ -367,7 +362,7 @@ def unpack(archive_path: Path, dest: Path, sha256: str, size: int) -> Path:
                 src = tar.extractfile(member)
                 if src is None:
                     continue
-                with open(target, "wb") as out:
+                with private_store.open_write(target) as out:
                     while chunk := src.read(1 << 20):
                         out.write(chunk)
                 os.chmod(target, (member.mode & 0o755) | 0o600)
@@ -421,8 +416,9 @@ def run_taken(spec: dict, fetch_archive, post_result) -> None:
     except device_jobs.Refused as exc:
         post_result(job_id, {"state": "refused", "words": exc.words, "outcome": exc.outcome})
     finally:
-        archive_path.unlink(missing_ok=True)
-        shutil.rmtree(work, ignore_errors=True)
+        private_store.unlink(archive_path, missing_ok=True)
+        with private_store.raw("the job's sandbox goes"):
+            shutil.rmtree(work, ignore_errors=True)
         REMOTE_LOCAL.pop(job_id, None)
 
 

@@ -37,6 +37,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from api.services import private_store
 from api.services.sync_routes import Book as _Book
 
 NO_ANSWER = "x-cicada-no-answer"
@@ -66,9 +67,7 @@ RELAY_FILE = "relay.json"
 
 
 def _setting_path() -> Path:
-    from api.services import runtime_layout
-
-    return runtime_layout.cicada_home() / "sync" / RELAY_FILE
+    return private_store.home("sync", RELAY_FILE)
 
 
 def relay_url(environ=os.environ) -> str | None:
@@ -79,7 +78,7 @@ def relay_url(environ=os.environ) -> str | None:
     if raw:
         return None if raw.lower() in ("off", "0", "false") else raw
     try:
-        data = json.loads(_setting_path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_setting_path()))
     except (OSError, ValueError):
         return None
     url = data.get("url") if isinstance(data, dict) else None
@@ -101,15 +100,11 @@ def set_relay_url(url: str | None) -> str | None:
     """Settings → Devices: set or clear the relay (0600, outside every bank). Returns what is set now."""
     path = _setting_path()
     if not url:
-        path.unlink(missing_ok=True)
+        private_store.unlink(path, missing_ok=True)
         return None
     checked = check_relay_url(url)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"url": checked}, fh)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps({"url": checked}))
     return checked
 
 
@@ -141,7 +136,7 @@ def direct(base: str, method: str, path: str, *, body: bytes | None = None, head
         with runtime_layout.opener().open(req, timeout=timeout) as resp:
             status, rheaders = resp.status, dict(resp.headers.items())
             if to_file is not None:
-                with open(to_file, "wb") as fh:
+                with private_store.open_write(to_file) as fh:
                     shutil.copyfileobj(resp, fh, 1024 * 1024)
                 return status, rheaders, to_file
             raw = resp.read()
