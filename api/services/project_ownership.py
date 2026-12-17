@@ -50,6 +50,7 @@ from datetime import date
 from pathlib import Path
 
 from api.services import bank_index, decay_policy, markdown_parser, page_lock, project_birth
+from api.services import private_store
 from api.services.id_utils import sanitize_id
 
 MINE_KEY = "mine"
@@ -583,7 +584,7 @@ def tie(memory_path: Path, stem: str, episode: str, *, remove: bool = False, by:
 
     if not evidence.is_episode_id(episode):
         raise OwnershipError(f"{episode!r} is not a conversation id (like ep_2026-10-01_001).")
-    if not (Path(memory_path) / "episodes" / f"{episode}.md").is_file():
+    if not private_store.exists(private_store.path(Path(memory_path), episode)):
         raise OwnershipError(f"No conversation {episode!r}.")
     episodes = conversation_episodes(memory_path, episode) or [episode]
     person = by == "user"

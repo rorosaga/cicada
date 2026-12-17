@@ -38,6 +38,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from api.services import private_store
+
 #: The document kinds a person keeps things in: the only files a session may read inside a granted folder. A file with no
 #: extension is not one (a ``Makefile``, a ``kubeconfig`` and an ``id_rsa`` have none): a plain note with no extension is left.
 DOCUMENT_KINDS = frozenset({"md", "markdown", "txt", "text", "rtf", "pdf", "docx", "doc", "pages", "odt", "csv", "tsv", "html",
@@ -198,7 +200,8 @@ def census(root: str, *, max_entries: int | None = None, max_depth: int | None =
     while stack:
         here, depth = stack.pop()
         try:
-            entries = list(os.scandir(here))
+            with private_store.raw("a census lists a chosen folder's entries, never what a conversation says"):
+                entries = list(os.scandir(here))
         except OSError:
             c.flags.add("unreadable")
             continue

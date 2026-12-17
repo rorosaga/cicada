@@ -68,7 +68,7 @@ from typing import Callable
 from loguru import logger
 
 from api.services import harness_files as hf
-from api.services import osproc
+from api.services import osproc, private_store
 from api.services.connections.base import plain_slash
 
 RULE = "found_by_agent"
@@ -769,7 +769,7 @@ def inside_a_bank(path: str) -> bool:
     except (OSError, ValueError):
         return True
     for parent in (here, *here.parents)[:12]:
-        if (parent / "entities").is_dir() and (parent / "episodes").is_dir():
+        if (parent / "entities").is_dir() and private_store.folder(parent).is_dir():
             return True
     return False
 
