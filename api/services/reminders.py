@@ -54,7 +54,10 @@ EVERY_MIN, EVERY_MAX = 60, 7 * 24 * 60
 #: ``upcoming``: the next occurrences the phone may schedule ahead, so a course keeps alerting while the Mac sleeps.
 UPCOMING_HOURS = 48
 UPCOMING_MAX = 8
-VIA = ("hook", "tool", "app")
+VIA = ("hook", "tool", "app", "capture")
+#: A one-time item another assistant holds is its to deliver: this long past its time, it leaves the lists (the file
+#: stays). Cicada never learns whether it came back, so it never lingers as overdue.
+ELSEWHERE_GRACE = timedelta(hours=12)
 CICADA = "cicada"
 USER = "user"
 WHAT_CHARS = 200
@@ -64,7 +67,7 @@ MINT_TRIES = 50
 #: How long a hook's item waits for the same conversation's tool call to fill it (one span, one reminder).
 FILL_WINDOW = timedelta(hours=6)
 #: Bumped when the wire changes shape for the same files; folded into the route's ETag.
-REMINDERS_SHAPE = "g272-3"
+REMINDERS_SHAPE = "g272-4"
 _ID_RE = re.compile(r"^R(\d{1,6})$")
 
 
@@ -78,7 +81,7 @@ class Reminder:
     state: str = "open"
     repeat: str | None = None
     holder: str = CICADA         # "cicada" (the phone alerts) or the app that will deliver it itself
-    via: str = "tool"            # hook | tool | app
+    via: str = "tool"            # hook | tool | app | capture (heard where no hook runs: ``reminder_heard``)
     made_by: str = USER          # who wrote the file: the harness, a remote app, "cicada" (the hook's rule), "user"
     harness: str | None = None   # where the words were said
     session: str | None = None
@@ -97,6 +100,7 @@ class Reminder:
     anchor: str | None = None    # clock | taken; None = the default for its repeat (anchor_of)
     ends_on_done: bool = False   # "keep reminding me until I tell you I've done it": done closes it
     last_done_at: str | None = None
+    heard: str | None = None     # capture only: the line it was heard in, so a re-sent line never files it twice
 
     @property
     def path(self) -> str:
@@ -151,7 +155,8 @@ def fold(text: str) -> str:
 # --------------------------------------------------------------------------- #
 
 _FIELDS = ("id", "what", "quote", "due", "tz", "state", "repeat", "holder", "via", "made_by", "harness", "session",
-           "client", "connector", "mark", "created_at", "updated_at", "closed_at", "closed_by", "done_count", "log", "every_minutes", "until", "count", "anchor", "ends_on_done", "last_done_at")
+           "client", "connector", "mark", "created_at", "updated_at", "closed_at", "closed_by", "done_count", "log", "every_minutes", "until", "count", "anchor", "ends_on_done", "last_done_at",
+           "heard")
 
 
 def _render(item: Reminder) -> str:
@@ -181,7 +186,8 @@ def _from_fm(fm: dict, path: Path) -> Reminder | None:
         done_count=int(fm.get("done_count") or 0), log=[e for e in log if isinstance(e, dict)],
         every_minutes=_int(fm.get("every_minutes")), until=str(fm["until"]) if fm.get("until") else None,
         count=_int(fm.get("count")), anchor=fm.get("anchor") if fm.get("anchor") in ANCHORS else None,
-        ends_on_done=bool(fm.get("ends_on_done")), last_done_at=str(fm["last_done_at"]) if fm.get("last_done_at") else None)
+        ends_on_done=bool(fm.get("ends_on_done")), last_done_at=str(fm["last_done_at"]) if fm.get("last_done_at") else None,
+        heard=str(fm["heard"]) if fm.get("heard") else None)
 
 
 def _int(value) -> int | None:
@@ -265,6 +271,15 @@ def held_back(memory_path: Path, item: Reminder, chats: dict | None = None) -> b
     return False
 
 
+def lapsed_elsewhere(item: Reminder, now: datetime) -> bool:
+    """An open one-time item another assistant holds, :data:`ELSEWHERE_GRACE` past its time: delivered or not, it was
+    that assistant's to bring back, so the lists leave it out. Reads never write; the file stays as it was."""
+    if item.state != "open" or item.holder == CICADA or item.repeat:
+        return False
+    due = parse_when(item.due)
+    return due is not None and _now(now) - due > ELSEWHERE_GRACE
+
+
 def zone(tz: str | None) -> ZoneInfo | timezone:
     """The named zone, or UTC when it is missing or unknown."""
     try:
@@ -296,7 +311,7 @@ def today(memory_path: Path, *, now: datetime | None = None, tz: str | None = No
         if r.state != "open" or due is None:
             continue
         zone = _zone(r, tz)
-        if due.astimezone(zone).date() > at.astimezone(zone).date():
+        if due.astimezone(zone).date() > at.astimezone(zone).date() or lapsed_elsewhere(r, at):
             continue
         if r.via == "hook":
             if chats is None:
@@ -414,9 +429,17 @@ def _next_number(memory_path: Path) -> int:
     return best + 1
 
 
-def _same_ask(item: Reminder, session: str | None, quote: str, at: datetime) -> bool:
-    """One span, one reminder: an open item from the same conversation whose words hold these (or the reverse)."""
-    if item.state != "open" or not session or item.session != session:
+def _same_ask(item: Reminder, session: str | None, quote: str, at: datetime, *, harness: str | None = None,
+              via: str = "tool") -> bool:
+    """One span, one reminder: an open item from the same conversation whose words hold these (or the reverse). An item
+    heard by capture (a window or a texted agent, ``reminder_heard``) and an agent's tool call in that same app carry
+    different conversation ids, so there the app and the words decide."""
+    if item.state != "open":
+        return False
+    same_place = bool(session) and item.session == session
+    if not same_place and "capture" in (via, item.via):
+        same_place = bool(harness) and item.harness == harness
+    if not same_place:
         return False
     made = parse_when(item.created_at)
     if made is None or at - made > FILL_WINDOW:
@@ -433,7 +456,8 @@ def _logged(item: Reminder, at: datetime, by: str, change: str) -> None:
 def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: str | None, made_by: str,
         via: str = "tool", holder: str = CICADA, repeat: str | None = None, harness: str | None = None,
         session: str | None = None, client: str | None = None, connector: str | None = None,
-        mark: str | None = None, now: datetime | None = None, schedule: "Schedule | None" = None) -> dict:
+        mark: str | None = None, now: datetime | None = None, schedule: "Schedule | None" = None,
+        heard: str | None = None) -> dict:
     """File one reminder, or fill the same conversation's open item that holds the same words (one span, one reminder).
 
     Returns ``{"action": "added" | "filled" | "unchanged", "item", "paths"}`` or a refusal that wrote nothing."""
@@ -455,13 +479,14 @@ def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: s
         due_iso = _iso(due) if due is not None else None
         holder = _line(holder, 80) or CICADA
         for existing in list_items(memory_path):
-            if not _same_ask(existing, session, clean_quote, at):
+            if not _same_ask(existing, session, clean_quote, at, harness=harness, via=via):
                 continue
             return _fill(memory_path, existing.id, what=clean_what if via != "hook" else None, due=due_iso,
                          holder=holder, by=made_by, at=at, schedule=sched)
         item = Reminder(id="", what=clean_what, quote=clean_quote, due=due_iso, tz=tz, holder=holder,
                         via=via, made_by=made_by, harness=harness, session=(session or "").strip() or None,
-                        client=client, connector=connector, mark=mark, created_at=_iso(at), updated_at=_iso(at))
+                        client=client, connector=connector, mark=mark, created_at=_iso(at), updated_at=_iso(at),
+                        heard=heard)
         sched.apply(item)
         folder = memory_path / REMINDERS_DIR
         n = _next_number(memory_path)
