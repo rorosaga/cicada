@@ -20,14 +20,13 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import subprocess
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from api.services import oslock
+from api.services import oslock, private_store
 
 FILE = "admitted.jsonl"
 KEEP_S = 8 * 24 * 3600
@@ -51,13 +50,10 @@ def recording(memory_path) -> bool:
 
 def _append(memory_path, entry: dict) -> None:
     path = _path(memory_path, create=True)
-    line = (json.dumps(entry, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    try:
-        oslock.flock(fd, oslock.LOCK_EX)
-        os.write(fd, line)
-    finally:
-        os.close(fd)
+    line = json.dumps(entry, separators=(",", ":"), ensure_ascii=False) + "\n"
+    with private_store.open_append(path) as fh:
+        oslock.flock(fh.fileno(), oslock.LOCK_EX)
+        fh.write(line)
 
 
 def seq_before(memory_path) -> int | None:
@@ -174,7 +170,7 @@ def entries(memory_path) -> list[dict]:
     """The journal's calls (8 days at most, never a route in ``NOT_OFFERED_ROUTES``), oldest first."""
     path = _path(memory_path, create=False)
     try:
-        raw = path.read_bytes()
+        raw = private_store.read_bytes(path)
     except OSError:
         return []
     cutoff = time.time() - KEEP_S
@@ -221,15 +217,11 @@ def prune(memory_path) -> None:
     """Drop lines past their 8 days, and any for a route never offered (the next start of a publishing home)."""
     keep = entries(memory_path)
     path = _path(memory_path, create=False)
-    if not path.exists():
+    if not private_store.exists(path):
         return
-    tmp = path.with_name(f".{FILE}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        for entry in keep:
-            fh.write(json.dumps(entry, separators=(",", ":"), ensure_ascii=False) + "\n")
-    os.replace(tmp, path)
+    private_store.write_text(path, "".join(json.dumps(e, separators=(",", ":"), ensure_ascii=False) + "\n"
+                                          for e in keep))
 
 
 def clear(memory_path) -> None:
-    _path(memory_path, create=False).unlink(missing_ok=True)
+    private_store.unlink(_path(memory_path, create=False), missing_ok=True)

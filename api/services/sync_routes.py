@@ -39,12 +39,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import secrets
 import sys
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from api.services import private_store
 
 KINDS = ("node", "lan", "tailnet", "configured", "mapped", "ipv6", "relay")
 TELEMETRY_KIND = "sync_route"
@@ -242,14 +243,12 @@ _FILE_LOCK = threading.Lock()
 
 
 def _path() -> Path:
-    from api.services import runtime_layout
-
-    return runtime_layout.cicada_home() / "sync" / ROUTES_FILE
+    return private_store.home("sync", ROUTES_FILE)
 
 
 def _load() -> dict:
     try:
-        data = json.loads(_path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_path()))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -258,11 +257,7 @@ def _load() -> dict:
 def _save(data: dict) -> None:
     path = _path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(data))
 
 
 def _clean_door(info) -> dict | None:

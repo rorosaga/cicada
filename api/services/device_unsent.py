@@ -13,10 +13,11 @@ without landing (refused for good, or dropped by a bound), so a loss is a number
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from pathlib import Path
+
+from api.services import private_store
 
 FILE = "device_unsent.json"
 KEYS = ("waiting", "held", "rejected")
@@ -25,14 +26,12 @@ _LOCK = threading.Lock()
 
 
 def _path() -> Path:
-    from api.services import runtime_layout
-
-    return runtime_layout.cicada_home() / "sync" / FILE
+    return private_store.home("sync", FILE)
 
 
 def _read(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -65,11 +64,7 @@ def record(device_id: str, counts, *, now: float | None = None) -> bool:
             return True
         data[device_id] = {**cleaned, "at": now or time.time()}
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh)
-        os.replace(tmp, path)
+        private_store.write_text(path, json.dumps(data))
     return True
 
 
