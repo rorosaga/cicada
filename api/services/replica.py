@@ -626,7 +626,7 @@ def _carry_out_update(answer) -> None:
     req = ((answer or {}).get("update") or {}).get("requestedAt") if isinstance(answer, dict) else None
     if not isinstance(req, (int, float)) or isinstance(req, bool):
         return
-    from api.services import build_info, runtime_layout
+    from api.services import build_info
 
     path = private_store.home("sync", UPDATE_HANDLED_FILE)
     try:

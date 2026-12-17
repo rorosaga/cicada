@@ -30,7 +30,6 @@ the machine it lives on, and only what the extractor keeps is sent.
 from __future__ import annotations
 
 import json
-import os
 import socket
 import sys
 import urllib.error

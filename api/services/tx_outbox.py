@@ -60,8 +60,6 @@ _LOCK = threading.RLock()
 
 
 def folder(home: Path | None = None) -> Path:
-    from api.services import runtime_layout
-
     path = Path(home) / "spool" / "tx" if home else private_store.home("spool", "tx")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path, 0o700)
