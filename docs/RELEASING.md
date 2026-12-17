@@ -45,7 +45,10 @@ CI, the release PR check and `make release` all ask it — and any disagreement 
 4. **Merge it with *Create a merge commit*.** That is the release. (A squash or rebase would give `main` commits `dev`
    does not have, and the next release PR would carry them back.)
 5. **Watch CI:** `gh run watch $(gh run list --workflow=release.yml -L1 --json databaseId -q '.[0].databaseId')`.
-   About 10 minutes. Then send testers the install line (next section). Installed apps pick the release up within six
+   About 10 minutes, plus Apple's notary wait. Then check what a visitor gets: once the website's button is live, push
+   any commit to `ci/published-check`; the same first-launch workflow downloads the build through the website's own
+   link (it must be the latest release's zip), checks Gatekeeper, opens it, and has an older signed build's own
+   checker find the release on GitHub and download it. Then send testers the install line (next section). Installed apps pick the release up within six
    hours, or at once from Cicada → Check for Updates….
 
 Both commands take `--dry-run` (`scripts/release/release.sh bump x.y.z --dry-run`, `… pr --dry-run`): every check, no
