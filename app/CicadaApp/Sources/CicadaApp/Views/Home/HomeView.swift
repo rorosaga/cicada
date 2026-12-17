@@ -240,6 +240,9 @@ struct HomeView: View {
                                 startCatchup: { startCatchup($0) },
                                 startAnswer: { startCatchup($0, leadsWithContext: true) })
             }
+        case .reminders:
+            // G272 (ruling 108 amended 2026-12-17): a quiet list, never an alert; hidden when nothing is due this week.
+            RemindersSection()
         case .readingSites:
             ReadingSitesSection()
         case .lastRead:
