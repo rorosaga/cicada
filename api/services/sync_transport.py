@@ -27,6 +27,7 @@ Nothing here reads or logs a body; counters and the last path chosen are kept fo
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -122,22 +123,27 @@ def _link():
 
 def direct(base: str, method: str, path: str, *, body: bytes | None = None, headers: dict | None = None,
            timeout: float = 30.0, to_file: Path | None = None):
-    """One HTTP request to ``base`` — phases 1–2's request, unchanged. ``(status, headers, body)``: body is decoded
-    JSON (or the file path for ``to_file``); ``status`` None when nobody answered, with :data:`NO_ANSWER` saying
+    """One HTTP request to ``base`` — phases 1–2's request. ``(status, headers, body)``: body is decoded JSON (or
+    the file path for ``to_file``); ``status`` None when no whole answer came, with :data:`NO_ANSWER` saying
     ``timeout`` (sent, may have landed) or ``unreachable`` (never connected, nothing landed). Never follows a
-    redirect. ``headers`` carry the credential the caller chose."""
+    redirect. ``headers`` carry the credential the caller chose. ``timeout`` is the longest wait for the answer to
+    start; a connection that goes silent ends sooner (``sync_bounds``)."""
+    import http.client
     import urllib.error
     import urllib.request
 
-    from api.services import runtime_layout
+    from api.services import runtime_layout, sync_bounds
 
     req = urllib.request.Request(f"{base}{path}", data=body, method=method, headers=headers or {})
+    answered = False
     try:
-        with runtime_layout.opener().open(req, timeout=timeout) as resp:
-            status, rheaders = resp.status, dict(resp.headers.items())
+        with runtime_layout.opener(*sync_bounds.handlers()).open(req, timeout=timeout) as resp:
+            status, rheaders, answered = resp.status, dict(resp.headers.items()), True
             if to_file is not None:
                 with private_store.open_write(to_file) as fh:
                     shutil.copyfileobj(resp, fh, 1024 * 1024)
+                if resp.length:      # ``read(n)`` answers a cut body with less, never an error
+                    raise ConnectionError("cut short")
                 return status, rheaders, to_file
             raw = resp.read()
     except urllib.error.HTTPError as exc:
@@ -146,10 +152,14 @@ def direct(base: str, method: str, path: str, *, body: bytes | None = None, head
         except Exception:  # noqa: BLE001
             parsed = None
         return exc.code, dict(exc.headers.items()) if exc.headers else {}, parsed
-    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, socket.timeout, TimeoutError, ConnectionError,
+            OSError) as exc:
+        if to_file is not None:
+            with contextlib.suppress(OSError):
+                private_store.unlink(to_file, missing_ok=True)      # never half a bundle
         reason = getattr(exc, "reason", exc)
-        timed_out = isinstance(exc, (socket.timeout, TimeoutError)) or isinstance(reason, (socket.timeout,
-                                                                                            TimeoutError))
+        timed_out = answered or isinstance(exc, (socket.timeout, TimeoutError)) \
+            or isinstance(reason, (socket.timeout, TimeoutError))
         return None, {NO_ANSWER: "timeout" if timed_out else "unreachable"}, None
     if not raw:
         return status, rheaders, None

@@ -61,7 +61,7 @@ def copy_machine(request, tmp_path, monkeypatch):
         monkeypatch.delenv("CICADA_REPLICA_OF", raising=False)
         (home / "replica_of").write_text(HOME + "\n")
     fake = FakeHome()
-    monkeypatch.setattr(runtime_layout, "opener", lambda: fake)
+    monkeypatch.setattr(runtime_layout, "opener", lambda *handlers: fake)
     monkeypatch.setattr(replica, "_STOP", __import__("threading").Event())
     return home, fake
 
