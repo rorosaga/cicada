@@ -299,8 +299,9 @@ def test_a_link_saved_from_the_phone_carries_its_reason(server, monkeypatch):
     assert tapped.status_code == 200 and tapped.json()["savedWhy"]["text"] is None
     assert "## User note\nlong words" in (memory / "episodes" / f"{tapped.json()['episodeId']}.md").read_text()
     before = set(_episodes(memory))
-    # Nothing to say, an unknown reason and a time still to come are refused before anything is written.
-    for why in ({}, {"reasons": ["nope"]}, {"text": "x", "at": "2999-01-01T00:00:00+00:00"}):
+    # Nothing to say and an unknown reason are refused before anything is written. A time still to come (a phone whose
+    # clock runs ahead) is not: a queued save has one body forever, so it lands, dated by its arrival.
+    for why in ({}, {"reasons": ["nope"]}):
         refused = client.post("/sources/save", json={"url": "https://example.com/alpha-refused", "why": why},
                               headers=_auth(token))
         assert refused.status_code == 422, refused.text

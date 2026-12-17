@@ -356,11 +356,10 @@ MAX_CLIENT_AGE = timedelta(hours=24)
 CLIENT_SKEW = timedelta(seconds=60)
 
 
-def client_at(raw: str | None, *, now: datetime | None = None,
-              max_age: timedelta | None = MAX_CLIENT_AGE) -> str | None:
+def client_at(raw: str | None, *, now: datetime | None = None) -> str | None:
     """The answer's time as the app recorded it (aware UTC ISO, seconds), or ``None`` when the client sent none.
     :class:`SavedWhyError` (422) for a naive, unparseable, future or over-a-day-old value — never guessed.
-    ``max_age=None`` is the phone's save (G91): its outbox never expires, so a reason said days ago is still its own."""
+    A phone's queued save does not come here: ``saved_at.capture_instant`` ignores a bad time instead of refusing."""
     if raw is None or not str(raw).strip():
         return None
     text = str(raw).strip()
@@ -376,7 +375,7 @@ def client_at(raw: str | None, *, now: datetime | None = None,
     dt = dt.astimezone(timezone.utc).replace(microsecond=0)
     if dt > now + CLIENT_SKEW:
         raise SavedWhyError(422, "`at` is in the future")
-    if max_age is not None and now - dt > max_age:
+    if now - dt > MAX_CLIENT_AGE:
         raise SavedWhyError(422, "`at` is more than a day old")
     return dt.isoformat()
 

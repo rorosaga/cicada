@@ -37,7 +37,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from api.services import capture_files, evidence, saved_why
+from api.services import capture_files, evidence, saved_at, saved_why
 
 ORIGIN = "saved-image"
 WRITER = "saved-image"
@@ -97,11 +97,11 @@ def parse_why(memory_path: Path, raw: str | None) -> Why | None:
         return None
     try:
         answer = saved_why.validate(memory_path, reasons=reasons, project=None, text=words, stance=stance, **taste)
-        # A phone's outbox never expires: a reason said days ago is still its own (the link save's rule).
-        at = saved_why.client_at(body.get("at"), max_age=None)
     except saved_why.SavedWhyError as e:
         raise PictureRefused(e.status, str(e)) from None
-    return Why(answer, at)
+    # A phone's outbox never expires, so a reason said days ago keeps its time; one from a clock that runs ahead (or
+    # unreadable) is ignored and dated by arrival, never a 422 the outbox could not fix (the link save's rule).
+    return Why(answer, saved_at.capture_instant(body.get("at")))
 
 
 def clean_text(raw: str | None) -> str:
