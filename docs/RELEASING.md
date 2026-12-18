@@ -74,8 +74,8 @@ step below keeps that safe.
    commit is still **main's tip** — only the commit at main's tip may publish. Then it creates the GitHub Release as a
    **draft** at the merged commit, titled `Cicada X.Y.Z`, and owns it by the id GitHub returns (never by looking it up
    again: the releases list lags). It uploads `Cicada-X.Y.Z.zip`, its `.sig`, `latest.json` and
-   `Cicada-macos-arm64.zip` to that id; notes are a fixed header (Apple silicon, macOS 14+, not notarized yet → Open
-   Anyway; the install line) followed by notes generated from the PRs merged since the previous tag. It reads the
+   `Cicada-macos-arm64.zip` to that id; notes are a fixed header (Apple silicon, macOS 14+, the install line, and
+   whether Apple notarized the build) followed by notes generated from the PRs merged since the previous tag. It reads the
    draft back (tag, target, every asset's name and size), checks main's tip once more, and only then publishes it,
    spelling out the tag and the commit — which is when GitHub creates the tag. Finally the release must read back
    public under `vX.Y.Z`, and the repo's real `vX.Y.Z` tag must point at the merged commit.
