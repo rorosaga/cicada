@@ -38,21 +38,28 @@ longer answers: [cicada.rorosaga.com](https://cicada.rorosaga.com).
 
 ## Install
 
-On an Apple silicon Mac with macOS 14 or later:
+On an Apple silicon Mac with macOS 14 or later, download Cicada from [cicada.rorosaga.com](https://cicada.rorosaga.com)
+or the [latest release](https://github.com/rorosaga/cicada/releases/latest). Open the DMG and drag Cicada onto
+Applications, then open it from there. (Releases before 0.9.2 come as a zip: unzip it and move Cicada to Applications.)
+
+With Homebrew:
+
+```sh
+brew tap rorosaga/cicada https://github.com/rorosaga/cicada
+brew install --cask rorosaga/cicada/cicada
+```
+
+Or in Terminal, which installs the latest release into `~/Applications` and opens it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh | bash
 ```
 
-This installs the latest release into `~/Applications` and opens it. The app carries its own Python, git and a small
-search model, so nothing else is needed, and it updates itself.
+Cicada is signed and notarized by Apple. The app carries its own Python, git and a small search model, so nothing else
+is needed, and it updates itself.
 
 Cicada reads your conversations into memory with an engine you choose: a signed-in Claude Code or Codex plan, or an API
 key you add in Settings. If you have neither, the app shows the one line that installs one.
-
-Cicada is signed and notarized by Apple. You can also download the zip from
-[Releases](https://github.com/rorosaga/cicada/releases), or install the app with Homebrew:
-`brew tap rorosaga/cicada https://github.com/rorosaga/cicada && brew install --cask rorosaga/cicada/cicada`.
 How releases are cut: [`docs/RELEASING.md`](docs/RELEASING.md).
 
 <details>
