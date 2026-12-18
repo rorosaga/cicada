@@ -34,6 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from loguru import logger
+from api.services import private_store
 
 KIND = "decision"
 #: Three days unless the asker says less (owner: "this shouldn't be open for life").
@@ -248,7 +249,7 @@ def answer(memory_path: Path, path: Path, fm: dict, body: str, *, option_key: st
     episode for Sleep. ``relayed_by`` names the agent that carried it (its words are the agent's account, already kept
     as ``relay_episode``); without it the person answered in the app. ``(paths written, episode id)``. Raises
     :class:`DecisionError` for an unknown option or an empty answer."""
-    from api.services import episode_staging
+    from api.services import episode_ids, episode_staging
 
     memory_path = Path(memory_path)
     now = now or _now()
@@ -277,9 +278,9 @@ def answer(memory_path: Path, path: Path, fm: dict, body: str, *, option_key: st
             extra["relay_episode"] = relay_episode
     draft = episode_staging.EpisodeDraft(
         title=f"Decision: {_words(fm.get('question'), 90)}", source_id=f"decision:{path.stem}:{_iso(now)}",
-        timestamp=_iso(now), original_date=now.date().isoformat(), source="decision", origin="inbox",
+        timestamp=_iso(now), original_date=episode_ids.id_day(now), source="decision", origin="inbox",
         turns=turns, extra={k: v for k, v in extra.items() if v}, queue_for_sleep=True, writer="decision")
-    result = episode_staging.stage([draft], memory_path / "episodes", bank=memory_path.name)
+    result = episode_staging.stage([draft], private_store.folder(memory_path), bank=memory_path.name)
     episode = result.episode_ids.get(draft.source_id)
     answer_rec = {"option_key": key, "label": label, "words": words, "via": by or "app", "at": _iso(now)}
     if session_id and by:
@@ -290,7 +291,7 @@ def answer(memory_path: Path, path: Path, fm: dict, body: str, *, option_key: st
                            **({"answer_episode": episode} if episode else {})})
     paths = [_rel(path, memory_path), written]
     if episode:
-        paths.append(f"episodes/{episode}.md")
+        paths.append(private_store.rel(episode))
     return paths, episode
 
 

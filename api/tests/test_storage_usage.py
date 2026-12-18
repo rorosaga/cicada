@@ -109,9 +109,8 @@ def test_the_snapshot_answers_at_once_then_in_place(layout):
     root, home, _ = layout
     first = su.snapshot(root, home=home)
     assert first["measuring"] is True or first["measuredAt"] is not None   # never waits on the walk
-    deadline = time.monotonic() + 10
-    while su.measuring() and time.monotonic() < deadline:
-        time.sleep(0.05)
+    if (worker := su._CACHE.worker) is not None:  # noqa: SLF001
+        worker.join()   # no deadline of our own: a loaded Mac took longer than the old 10 s
     second = su.snapshot(root, home=home)
     assert second["measuredAt"] is not None and second["totalBytes"] > 0
     # Kept on disk: a fresh process opens on the last numbers.

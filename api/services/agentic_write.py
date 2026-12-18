@@ -37,6 +37,7 @@ from loguru import logger
 from thefuzz import fuzz
 
 from api.services import decay_policy, entity_body, episode_ids, git_service, markdown_parser, phone_numbers, telemetry
+from api.services import private_store
 from api.services import write_trace
 # Aliased on purpose: `write_claim` takes a keyword argument named `evidence`
 # (the MCP schema, the tests and the docs all use that name), and a bare
@@ -838,7 +839,7 @@ def list_unprocessed_episodes(memory_path: Path, limit: int = 50, *, newest_firs
     file is skipped, not fatal to the rest of the listing.
     """
     memory_path = Path(memory_path)
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     if not episodes_dir.exists():
         return []
 
@@ -853,7 +854,7 @@ def list_unprocessed_episodes(memory_path: Path, limit: int = 50, *, newest_firs
     if only is not None:
         paths = [episodes_dir / f"{ep}.md" for ep in only if ep and "/" not in ep and ".." not in ep]
     else:
-        paths = sorted(episodes_dir.glob("*.md"), reverse=newest_first)
+        paths = sorted(private_store.paths(episodes_dir, "*.md"), reverse=newest_first)
     for filepath in paths:
         try:
             if not filepath.is_file():
@@ -919,9 +920,9 @@ def mark_episodes_processed(memory_path: Path, revisions: Mapping[str, str], *, 
     wanted = {str(k): str(v or "") for k, v in (revisions or {}).items() if k}
     marked: list[str] = []
     changed: list[str] = []
-    episodes_dir = Path(memory_path) / "episodes"
+    episodes_dir = private_store.folder(Path(memory_path))
     if wanted and episodes_dir.exists():
-        for filepath in episodes_dir.glob("*.md"):
+        for filepath in private_store.paths(episodes_dir, "*.md"):
             try:
                 parsed = markdown_parser.parse(filepath)
             except Exception as exc:

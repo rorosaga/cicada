@@ -1100,7 +1100,7 @@ sets one.
 
 **What travels over the relay.** The home's link pushes each new HEAD as one `delta` to every device (`previous..HEAD`,
 with `seq`, `head` and `base` inside the ciphertext); a device keeps it until its follower asks for that base, so a copy
-catches up from the mailbox while the home is asleep. A device that stays away is **coalesced**: once four deltas wait
+catches up from the mailbox while the home is asleep. What the copy already holds is dropped when it next asks (a coalesced bundle can overtake deltas that arrive after it), and a delta whose base is behind the copy but whose head is past it still applies. A device that stays away is **coalesced**: once four deltas wait
 for it the home drops them at the relay (`supersede`) and sends one bundle from the commit that device last announced
 (`copy_head` on its registry row). A write is one `tx` frame to the home, run there **in process** through the same
 route and the same `idempotency.run_once` a direct request reaches, as the device whose relay key signed it
@@ -1186,6 +1186,19 @@ connection model (research: [`2026-11-03-sync-without-a-rented-relay.md`](../res
 
 **Amended by ruling 51h (2026-12-08):** "no cloud mailbox" has one exception, an opt-in hosted service (an encrypted
 off-site backup plus a relay mailbox for the phone), off by default, end-to-end encrypted, never Sleep. Not built.
+
+**Every wait is bounded by silence (`sync_bounds`, G132, 2026-12-17).** A connection that dies with no close (a wifi
+drop, a closed lid, a computer carried elsewhere) must not hold a copy for a request's whole timeout (600 s for a
+pack), and a total is never the bound: a first copy may take minutes and be healthy. **10 s** to connect (nothing was
+sent: "unreachable"); **30 s** without a byte in an answer already coming or in bytes going out (longer than a wifi
+roam or a tailnet path change, short enough that a copy says offline and retries within a minute); while the home is
+still working, TCP keepalive (10 s, then 4 probes 5 s apart) ends a connection to a computer that is gone, and the
+door sends a `P` frame every 5 s to a client that asked (`k` in the request head; its `R` frame says `ping`, so the
+client then treats 30 s of quiet as dead — the phone's reader, which takes only an answer's frames, never asks). The
+caller's timeout stays the longest wait for an answer to start. Over the relay, a first copy is given up once nothing
+arrived from the home for 90 s (its status heartbeat is every 30 s; each part of a stream counts). A pack that
+stalled is asked for again from the copy's own HEAD: nothing of half a bundle is applied, none is left on disk, and a
+body shorter than its `Content-Length` is never taken as whole.
 
 **The route list (`sync_routes`).** Each device keeps an ordered list of routes to its home and uses the first that
 answers: `lan` (the home's door at a private address of this network) → `tailnet` (the door at its tailnet address,

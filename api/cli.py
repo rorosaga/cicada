@@ -313,18 +313,18 @@ def _waiting_captures(base: str | None) -> dict:
     (``$CICADA_HOME/spool/capture``) and the app's outbox (``spool/app``). ``{"waiting": n for base, "elsewhere":
     {host: n}}``; ``base`` None (this machine holds its own memory) makes everything elsewhere. Counts only."""
     from api.hooks import hook_client
-    from api.services import runtime_layout
+    from api.services import private_store, runtime_layout
 
     spool = hook_client.spool_module()
     home = runtime_layout.cicada_home(os.environ)
     out = spool.waiting(home, base)
     here, elsewhere = out["here"], dict(out["elsewhere"])
     folder = Path(home) / "spool" / "app"
-    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+    for path in private_store.paths(folder, "*.json") if folder.is_dir() else []:
         if path.name.startswith("."):
             continue
         try:
-            entry = json.loads(path.read_text(encoding="utf-8"))
+            entry = json.loads(private_store.read_text(path))
         except (OSError, ValueError):
             continue
         meant = entry.get("base") if isinstance(entry, dict) and isinstance(entry.get("base"), str) else None

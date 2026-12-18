@@ -7,7 +7,9 @@ minute. The older rule of this module, ``-s`` alone, kept a Mac on battery aslee
 
 **It can never leak.** Three bounds, each enough alone: ``release`` on every exit path of a run; ``-w`` ends the
 assertion with this process (a crash, a kill, a restart); ``-t`` ends it by itself after ``LEASE_S`` when nothing
-renewed it (a backend that hangs). One continuous hold is also capped at ``MAX_HOLD``.
+renewed it (a backend that hangs). A hold that is only waiting (for a schedule, a catch-up, a resume) is also capped
+at ``MAX_HOLD``; a run that is reading keeps its hold for its whole run (2026-12-17: the cap let go mid-run), still
+under the battery, lid and heat rules below.
 
 **Smart, not always** (``watch``, once a minute, only while the switch is on). The hold is wanted when a run is
 reading, when the next scheduled run is within ``PRE_HOLD`` (so the Mac is still awake at the scheduled time), or when
@@ -65,7 +67,7 @@ PRE_HOLD = timedelta(minutes=10)
 #: On battery with the lid open: start holding only at or above this charge, let go below the floor.
 BATTERY_START = 50
 BATTERY_FLOOR = 25
-#: One continuous hold never lasts longer, whatever still wants it.
+#: A hold no run is reading under never lasts longer than this, whatever still wants it.
 MAX_HOLD = timedelta(hours=6)
 WATCH_SECONDS = 60
 JOB_ID = "caffeinate_watch"
@@ -122,7 +124,7 @@ _proc: subprocess.Popen | None = None
 _flags: tuple[str, ...] = ()
 _expires: float = 0.0            # wall clock: when the lease in ``_proc`` ends by itself
 _since: float | None = None      # wall clock: when the current continuous hold began
-_capped = False                  # MAX_HOLD was reached for the current want; nothing is held until the want ends
+_capped = False                  # MAX_HOLD was reached for a waiting want; nothing is held until the want ends
 _runs: set[str] = set()          # run ids that asked for the hold (``acquire``)
 _last_state: str | None = None
 #: What the hold did, newest last: (iso time, event, reason, source, charge, lid_closed, thermal). Enums and numbers.
@@ -237,7 +239,9 @@ def apply(on: bool, reason: str | None) -> bool:
             return False
         decision = decide(power, holding=_alive())
         now = time.time()
-        if _capped or (_since is not None and now - _since > MAX_HOLD.total_seconds()):
+        if reason == RUN:
+            _capped = False
+        elif _capped or (_since is not None and now - _since > MAX_HOLD.total_seconds()):
             if not _capped:
                 logger.warning("Caffeinate: held for %s without a break; letting go", MAX_HOLD)
             _capped = True

@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from api.services import bank_index, claims_ledger, episode_ids, evidence, section_provenance, source_spans
+from api.services import private_store
 from api.services import sensitive_titles
 
 #: The References shown under the article (DR-80: at most six lines, then a line pointing to History).
@@ -111,7 +112,7 @@ def _stat(path: Path) -> str:
 def _stamp(memory_path: Path, entity_id: str) -> str:
     entities = memory_path / "entities"
     return "|".join((_stat(entities / f"{entity_id}.md"), _stat(entities / f"{entity_id}.claims.jsonl"),
-                     _stat(memory_path / "episodes")))
+                     _stat(private_store.folder(memory_path))))
 
 
 # ---- grouping sources ----------------------------------------------------------------------------------------------

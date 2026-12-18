@@ -858,8 +858,15 @@ the results fill it, with no animation. The field's Find/Ask switch is DR-45 tex
 and it never animates. Below it, in one 760 pt column, blocks **ordered by the person's state** (owner ruling
 2026-10-14, "Graduate + Needs you first"; `HomeArrangement`, `HomeSetup`, `HomeEmptiness` in `Support/HomeArrangement.swift`,
 `HomeFrontDoorTests`): while the whole Getting started card is up and the person has no chats in memory, (the tour
-offer →) Getting started → Today → Needs you → Needs your browser → Last time Cicada read; otherwise Needs you leads (→ Needs your
-browser → Today → Last read) and setup is the last line. "Chats in memory" is a fact of the bank: a `harness` row of
+offer →) Getting started → Today → Needs you → Reminders → Needs your browser → Last time Cicada read; otherwise Needs you leads (→
+Reminders → Needs your browser → Today → Last read) and setup is the last line. **Reminders** (G272, ruling 108 amended
+2026-12-17; `RemindersSection`, `RemindersCache`, `HomeReminders`, `HomeRemindersTests`) is a quiet list of the
+person's own reminders due today, overdue or within the week (at most 5, soonest first), read from the phone's
+`GET /reminders` with its ETag (the `ReadingSitesCache` pattern: never blank, emptied on a bank switch). Each row leads
+with a Done circle, then its words and when, then "before <day>" for an alert that comes ahead of its thing and
+"<assistant> reminds you" for one another assistant delivers; In an hour and Drop show on the row's hover. A tap hides
+the row at once and posts the phone's own route (`Cicada-Author: user`); a failed write brings it back. It never
+alerts: no notification, no notch card, no sound, and the phone stays the only alert. Hidden when nothing is due. "Chats in memory" is a fact of the bank: a `harness` row of
 `/sources/overview` (an imported export or a connected agent) with `entities > 0`, i.e. its conversations fed a page;
 unknown is never an answer. Graduated, Getting started is one line, "Setup · N things left · Show ›" (rows not On), and
 gone when nothing is left; its open/closed choice is `GettingStartedState.expanded`, per bank, set only by *Show

@@ -239,7 +239,8 @@ _DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
     "cicada_remind": lambda c, a: mcp_tools.remind(
         c, a.get("what"), a.get("when"), a.get("quote"), a.get("repeat"), a.get("held_by"), a.get("close"),
         a.get("outcome"), a.get("move"), every=a.get("every"), until=a.get("until"), count=a.get("count"),
-        anchor=a.get("anchor"), ends_on_done=a.get("ends_on_done"), at=a.get("at")),
+        anchor=a.get("anchor"), ends_on_done=a.get("ends_on_done"), at=a.get("at"),
+        before=a.get("before")),
     "cicada_backlog": lambda c, a: mcp_tools.backlog(c, str(a.get("project") or ""), a.get("status"), a.get("item")),
     "cicada_add_backlog_item": lambda c, a: mcp_tools.add_backlog_item(
         c, str(a.get("project") or ""), str(a.get("title") or ""), str(a.get("description") or ""),

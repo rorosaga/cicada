@@ -1,4 +1,5 @@
-"""The one door to a memory's conversations (G281 stage 2, slice 1).
+"""The one door to a memory's conversations (G281 stage 2, slice 1), and to what ``$CICADA_HOME`` holds that can hold
+words (slice 2: ``home_areas``, :func:`home`).
 
 Stage 2 seals a memory's conversations. A reader that opened the folder itself would then see noise, or worse, an empty
 folder, and a writer would put a new conversation beside them in plain (``encrypt-stage2`` design, section 3: today's
@@ -36,7 +37,9 @@ import time
 from pathlib import Path
 from typing import Iterator
 
+from api.services import home_areas
 from api.services.private_direct import STILL_DIRECT
+from api.services.private_direct_home import HOME_STILL_DIRECT
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +100,20 @@ def rel(stem: str) -> str:
     """The name a conversation has in the memory's git and in a commit's lines (``episodes/<stem>.md``): what a writer
     hands ``git_service`` and the log, never built by hand, so a later slice can name what is stored there."""
     return f"episodes/{stem}.md"
+
+
+def home(*parts: str) -> Path:
+    """A path in ``$CICADA_HOME`` (``~/.cicada``), as ``auth.cicada_home()`` names it, without making anything (slice 2).
+    The first part is a top-level name ``home_areas`` knows; a private one's files are read and written through the
+    calls here, whatever is stored there later."""
+    raw = os.environ.get("CICADA_HOME") or str(Path.home() / ".cicada")
+    return Path(raw).expanduser().joinpath(*parts)
+
+
+def is_home_private(p) -> bool:
+    """``p`` is in a top-level folder or file of ``$CICADA_HOME`` that can hold words (``home_areas.PRIVATE``)."""
+    s = os.fspath(p)
+    return _home_area(s if isinstance(s, str) else s.decode("utf-8", "surrogateescape")) is not None
 
 
 def _memory_of(path) -> Path:
@@ -342,6 +359,72 @@ def rename(src, dst) -> None:
         os.replace(src, dst)
 
 
+def write_bytes(p, data: bytes) -> None:
+    """The whole file, atomically: staged beside it (0600, fsynced), then moved over it. What a JSON or state writer
+    in ``$CICADA_HOME`` does with tmp + ``os.replace``."""
+    tmp = stage(p, data)
+    try:
+        replace(tmp, p)
+    except BaseException:
+        unlink_quietly(tmp)
+        raise
+
+
+def write_text(p, text: str) -> None:
+    """:func:`write_bytes` of ``text`` in UTF-8."""
+    write_bytes(p, text.encode("utf-8"))
+
+
+def touch(p, *, mode: int = 0o600) -> None:
+    """Make the file empty, ``mode``, if it isn't there; one that is stays as it is (``os.open`` with ``O_CREAT``)."""
+    _checked_path(p)
+    with _door():
+        os.close(os.open(p, os.O_WRONLY | os.O_CREAT, mode))
+
+
+def append_text(p, text: str, *, mode: int = 0o600) -> None:
+    """Add ``text`` at the end of the file (a JSON-lines log), made ``mode`` when new."""
+    _checked_path(p)
+    with _door():
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, mode)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            fh.write(text)
+
+
+@contextlib.contextmanager
+def open_append(p, *, mode: int = 0o600) -> Iterator:
+    """A text stream that adds at the end of the file, for a writer of many lines."""
+    _checked_path(p)
+    with _door():
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, mode)
+        fh = os.fdopen(fd, "a", encoding="utf-8")
+    try:
+        with _door():
+            yield fh
+    finally:
+        with _door():
+            fh.close()
+
+
+def open_write(p, *, mode: int = 0o600, exclusive: bool = False, truncate: bool = True):
+    """A binary stream that writes the file from empty, for bytes that arrive in pieces (a download, a spill, an
+    archive). ``exclusive`` refuses a file that is there (``FileExistsError``); ``truncate=False`` keeps what is there,
+    for parts written at their own offsets (``seek``)."""
+    _checked_path(p)
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_BINARY", 0) | (os.O_EXCL if exclusive else os.O_TRUNC if truncate else 0)
+    with _door():
+        return os.fdopen(os.open(p, flags, mode), "wb")
+
+
+def connect(p, **kwargs):
+    """``sqlite3.connect`` of a database in ``$CICADA_HOME``: the one place such a database is opened, so slice 4 can
+    open it sealed (SQLCipher) behind the same call. The audit hook can't see what SQLite reads; the lint holds it."""
+    import sqlite3
+
+    with _door():
+        return sqlite3.connect(p, **kwargs)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # The tripwire
 
@@ -349,13 +432,33 @@ def rename(src, dst) -> None:
 _EVENTS: dict[str, tuple[int, ...]] = {
     "open": (0,), "os.listdir": (0,), "os.scandir": (0,), "os.rename": (0, 1), "os.remove": (0,), "os.link": (0, 1),
     "os.truncate": (0,), "os.utime": (0,), "shutil.copyfile": (0, 1), "shutil.copytree": (0, 1),
-    "shutil.move": (0, 1), "shutil.rmtree": (0,), "glob.glob": (0,), "glob.glob/2": (0,),
+    "shutil.move": (0, 1), "shutil.rmtree": (0,), "glob.glob": (0,), "glob.glob/2": (0,), "sqlite3.connect": (0,),
 }
 #: Events that read a folder itself (a listing); an open of the folder itself is a lock or a sync, not its contents.
 _LISTS = frozenset({"os.listdir", "os.scandir", "shutil.copytree", "shutil.rmtree", "glob.glob", "glob.glob/2"})
 _SEP = os.sep
 _MARKS = tuple(f"{_SEP}{name}{_SEP}" for name in FOLDERS)
 _ENDS = tuple(f"{_SEP}{name}" for name in FOLDERS)
+_DEFAULT_HOME = os.path.expanduser("~/.cicada")
+_home_cache: tuple[str, str] = ("", "")
+_home_kinds: dict[str, bool] = {}
+_NO_WORDS = (".lock", ".sock")
+
+
+def _home_area(s: str) -> str | None:
+    """The private top-level name of ``$CICADA_HOME`` that ``s`` is in (or is), None when it is in none."""
+    global _home_cache
+    raw = os.environ.get("CICADA_HOME") or _DEFAULT_HOME
+    if _home_cache[0] != raw:
+        _home_cache = (raw, os.path.expanduser(raw).rstrip(_SEP) + _SEP)
+    prefix = _home_cache[1]
+    if not s.startswith(prefix) or s.endswith(_NO_WORDS):   # a lock or a socket holds no words, wherever it is
+        return None
+    top = s[len(prefix):].split(_SEP, 1)[0]
+    private = _home_kinds.get(top)
+    if private is None:
+        private = _home_kinds[top] = home_areas.kind(top) == "private"
+    return top if private else None
 
 _ROOT = str(Path(__file__).resolve().parents[2]) + _SEP
 _CODE = (_ROOT + "api" + _SEP, _ROOT + "mcp" + _SEP)
@@ -372,7 +475,9 @@ _noted: set[str] = set()
 _hits_lock = threading.Lock()
 
 
-def _touches(event: str, args: tuple) -> bool:
+def _touches(event: str, args: tuple) -> str | None:
+    """``"memory"`` when the call reaches a memory's conversations, ``"home"`` when it reaches a private name in
+    ``$CICADA_HOME``, None when neither."""
     for i in _EVENTS[event]:
         if i >= len(args):
             continue
@@ -386,15 +491,18 @@ def _touches(event: str, args: tuple) -> bool:
         if isinstance(s, bytes):
             s = s.decode("utf-8", "surrogateescape")
         if any(m in s for m in _MARKS):
-            return True
+            return "memory"
         if event in _LISTS and s.rstrip(_SEP).endswith(_ENDS):
-            return True
-    return False
+            return "memory"
+        if _home_area(s) is not None:
+            return "home"
+    return None
 
 
-def _site() -> str | None:
+def _site(where: str = "memory") -> str | None:
     """The first frame in Cicada's own code that made the call, as ``api/x.py:123``; None when it is a test's, a
-    file still allowed to go direct, or no code of Cicada's at all."""
+    file still allowed to go direct (to conversations, or to ``$CICADA_HOME``: ``where``), or no code of Cicada's."""
+    allowed = STILL_DIRECT if where == "memory" else HOME_STILL_DIRECT
     f = sys._getframe(2)
     while f is not None:
         name = f.f_code.co_filename
@@ -405,7 +513,7 @@ def _site() -> str | None:
             if rel in _PASS_THROUGH:
                 f = f.f_back
                 continue
-            if rel in STILL_DIRECT:
+            if rel in allowed:
                 return None
             return f"{rel}:{f.f_lineno}"
         f = f.f_back
@@ -416,9 +524,10 @@ def _hook(event: str, args: tuple) -> None:
     if event not in _EVENTS or _mode is None or getattr(_state, "depth", 0):
         return
     try:
-        if not _touches(event, args):
+        where = _touches(event, args)
+        if where is None:
             return
-        site = _site()
+        site = _site(where)
     except Exception:   # a tripwire never breaks the call it watches
         return
     if site is None:
@@ -427,11 +536,12 @@ def _hook(event: str, args: tuple) -> None:
         _hits.append((event, site))
         first = site not in _noted
         _noted.add(site)
+    what = "This conversation is sealed" if where == "memory" else "This file in Cicada's folder is sealed"
     if _mode == "raise":
-        raise PrivateAccessError(
-            f"This conversation is sealed. Read it through private_store ({event} at {site}).")
+        raise PrivateAccessError(f"{what}. Read it through private_store ({event} at {site}).")
     if first:
-        logger.warning("private_store: a conversation was reached directly (%s at %s)", event, site)
+        logger.warning("private_store: %s was reached directly (%s at %s)",
+                       "a conversation" if where == "memory" else "a private file in Cicada's folder", event, site)
 
 
 def install(mode: str) -> None:

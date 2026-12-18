@@ -28,7 +28,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from api.remote import catalog
-from api.services.auth import cicada_home
+from api.services import private_store
 
 _ID_ALPHABET = string.ascii_lowercase + string.digits
 _CLIENT_UNSAFE = re.compile(r"[^A-Za-z0-9 ._()/-]")
@@ -65,7 +65,7 @@ def _hash(secret: str) -> str:
 
 
 def remote_dir() -> Path:
-    path = cicada_home() / "remote"
+    path = private_store.home("remote")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path, 0o700)
     return path
@@ -98,12 +98,12 @@ class ConnectorStore:
         self.path = Path(path) if path is not None else remote_dir() / "connectors.db"
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.path.parent, 0o700)
-        if not self.path.exists():
+        if not private_store.exists(self.path):
             # Created 0600 BEFORE sqlite opens it: SQLite gives the -wal and
             # -shm files the main file's mode, so a chmod after the first
             # connect leaves that connection's sidecars at the umask's 0644
             # (measured). An empty file is a valid empty db.
-            os.close(os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o600))
+            private_store.touch(self.path)
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute(_SCHEMA)
@@ -117,7 +117,7 @@ class ConnectorStore:
 
     @contextmanager
     def _db(self):
-        conn = sqlite3.connect(self.path, timeout=5)
+        conn = private_store.connect(self.path, timeout=5)
         conn.row_factory = sqlite3.Row
         try:
             yield conn
@@ -268,7 +268,7 @@ def settings_path() -> Path:
 
 def load_settings() -> RemoteSettings:
     try:
-        data = json.loads(settings_path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(settings_path()))
         return RemoteSettings(enabled=bool(data.get("enabled")), public_base_url=data.get("public_base_url") or None)
     except (OSError, ValueError, AttributeError):
         return RemoteSettings()
@@ -276,12 +276,7 @@ def load_settings() -> RemoteSettings:
 
 def save_settings(settings: RemoteSettings) -> None:
     path = settings_path()
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(asdict(settings), fh)
-    os.replace(tmp, path)
-    os.chmod(path, 0o600)
+    private_store.write_text(path, json.dumps(asdict(settings)))
 
 
 def normalize_public_url(raw: str | None) -> str | None:

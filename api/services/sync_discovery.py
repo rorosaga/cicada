@@ -44,6 +44,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from api.services import private_store
+
 SERVICE_TYPE = "_cicada._tcp"
 HELLO_DOMAIN = b"cicada-lan-hello-v1\x00"
 NONCE_TTL_S = 120.0
@@ -209,7 +211,7 @@ def preferred_home_base(default: str, memory_path=None) -> str:
         from api.services import home_move
 
         mp = memory_path or get_settings().memory_path
-        if not _path(mp).exists():
+        if not private_store.exists(_path(mp)):
             return default
         rec = home_move.record(mp)
         home_id = rec.to if rec is not None else next(
@@ -228,7 +230,7 @@ def _path(memory_path, create: bool = False) -> Path:
 
 def _load(memory_path) -> dict:
     try:
-        data = json.loads(_path(memory_path).read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_path(memory_path)))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -236,11 +238,7 @@ def _load(memory_path) -> dict:
 
 def _save(memory_path, data: dict) -> None:
     path = _path(memory_path, create=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(data))
 
 
 def address_for(memory_path, device_id: str | None) -> str | None:

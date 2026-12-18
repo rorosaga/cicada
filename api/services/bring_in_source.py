@@ -90,7 +90,7 @@ def _mark() -> dict | None:
     from api.services import home_move
 
     try:
-        data = json.loads((home_move._sync_root() / MARK_FILE).read_text(encoding="utf-8"))   # noqa: SLF001
+        data = json.loads(private_store.read_text(home_move._sync_root() / MARK_FILE))   # noqa: SLF001
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -99,7 +99,7 @@ def _mark() -> dict | None:
 def _clear_mark() -> None:
     from api.services import home_move
 
-    (home_move._sync_root() / MARK_FILE).unlink(missing_ok=True)   # noqa: SLF001
+    private_store.unlink(home_move._sync_root() / MARK_FILE, missing_ok=True)   # noqa: SLF001
 
 
 def sealed_for(memory_path: Path) -> dict | None:
@@ -313,7 +313,7 @@ def restore_home(memory_path: Path, *, restart: bool = True) -> dict:
     registry["active"] = name
     bank_registry.save_registry(root, registry)
     home = runtime_layout.cicada_home()
-    (home / runtime_layout.REPLICA_FILE).unlink(missing_ok=True)
+    private_store.unlink(home / runtime_layout.REPLICA_FILE, missing_ok=True)
     sync_publish.set_enabled(True)
     logger.info("bring_in source: a home again")
     if restart:

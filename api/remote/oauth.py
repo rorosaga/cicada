@@ -61,6 +61,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from api.remote import catalog, signin_page, store as remote_store
+from api.services import private_store
 
 ACCESS_TTL_S = 3600
 CODE_TTL_S = 120
@@ -454,7 +455,7 @@ class OAuthServer:
 
     @contextmanager
     def _db(self):
-        conn = sqlite3.connect(self.path, timeout=5)
+        conn = private_store.connect(self.path, timeout=5)
         conn.row_factory = sqlite3.Row
         try:
             yield conn

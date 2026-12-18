@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from functools import lru_cache
 from api.services import evidence, markdown_parser
+from api.services import private_store
 from api.services.id_utils import bank_file, on_disk
 
 
@@ -38,7 +39,7 @@ def gather_entity_sources(memory_path: Path, entity_id: str, *, mode: str = "chu
 
     episodes = []
     for ep_id in ep_ids:
-        epf = bank_file(memory_path / "episodes", str(ep_id))
+        epf = bank_file(private_store.folder(memory_path), str(ep_id))
         if epf is None or not epf.exists():
             continue
         eppar = markdown_parser.parse(epf)

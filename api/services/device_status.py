@@ -45,13 +45,14 @@ then every active device token the person issued. Ids, names, enums, times and c
 from __future__ import annotations
 
 import json
-import os
 import socket
 import subprocess
 import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+
+from api.services import private_store
 
 #: A machine that keeps a copy polls its home every few seconds, so two minutes of silence is already "not connected".
 COPY_ONLINE_WITHIN_S = 120.0
@@ -122,16 +123,14 @@ def machine_icon_default() -> str:
 
 def _this_machine_path() -> Path:
     """Beside ``devices.db``; reading never makes the folder (``set_this_machine`` does)."""
-    from api.services.auth import cicada_home
-
-    return cicada_home() / "devices" / "this_machine.json"
+    return private_store.home("devices", "this_machine.json")
 
 
 def this_machine() -> dict:
     """The person's own name and picture for this machine (``{"name"?, "icon"?}``), from ``this_machine.json`` beside
     the device registry, outside every bank; ``{}`` when never set or unreadable."""
     try:
-        data = json.loads(_this_machine_path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_this_machine_path()))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -162,11 +161,7 @@ def set_this_machine(*, name: str | None = None, icon: str | None = None, set_ic
             data["icon"] = chosen
     device_tokens.store_dir()
     path = _this_machine_path()
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(data))
     own = device_tokens.store().own()
     if own is not None:
         try:

@@ -1003,12 +1003,12 @@ def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = 
     """Zip one bank's pages and full history into `dest_dir` (inside
     `$CICADA_HOME`; the caller streams and deletes it, R-O20). What travels: :func:`write_zip`."""
     dest = export_path(root, name, dest_dir, now=now)
-    fh = dest.open("xb")
+    fh = private_store.open_write(dest, mode=0o666, exclusive=True)
     try:
         with fh:
             write_zip(root, name, fh)
     except BaseException:
-        dest.unlink(missing_ok=True)   # half an archive is never left (a full disk)
+        private_store.unlink(dest, missing_ok=True)   # half an archive is never left (a full disk)
         raise
     return dest
 
@@ -1023,10 +1023,10 @@ def export_path(root: Path, name: str, dest_dir: Path, *, suffix: str = "", now:
     # cleanup, and every archive is a full copy of a bank: sweep any left over
     # from more than an hour ago before writing a new one.
     cutoff = time.time() - _EXPORT_MAX_AGE_S
-    for stale in dest_dir.glob("cicada-*.zip*"):   # a password-protected one too (`sealed_export`)
+    for stale in private_store.paths(dest_dir, "cicada-*.zip*"):   # a password-protected one too (`sealed_export`)
         try:
             if stale.stat().st_mtime < cutoff:
-                stale.unlink()
+                private_store.unlink(stale)
         except OSError:
             pass
     dest = dest_dir / f"cicada-{name}-{stamp}.zip{suffix}"

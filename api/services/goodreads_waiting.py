@@ -16,9 +16,7 @@ brought it, and a file imported later edits it in place.
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,7 +24,6 @@ from typing import Iterator
 
 from api.services import oslock, private_store
 from api.services import books, episode_staging, goodreads_export
-from api.services.auth import cicada_home
 
 FILENAME = "goodreads_waiting.json"
 #: At most this many books wait for the person's choice, and this many left-out ids are remembered.
@@ -36,7 +33,7 @@ SHELVES = tuple(goodreads_export.SHELVES)
 
 
 def path() -> Path:
-    return cicada_home() / FILENAME
+    return private_store.home(FILENAME)
 
 
 def _bank_key(memory_path: Path) -> str:
@@ -45,7 +42,7 @@ def _bank_key(memory_path: Path) -> str:
 
 def _load() -> dict:
     try:
-        data = json.loads(path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path()))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -54,18 +51,7 @@ def _load() -> dict:
 def _save(data: dict) -> None:
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".goodreads-waiting-", suffix=".tmp", dir=str(target.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(data, sort_keys=True) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    private_store.write_text(target, json.dumps(data, sort_keys=True) + "\n")
 
 
 @contextmanager

@@ -48,6 +48,19 @@ are on `private_direct.STILL_DIRECT`, which only shrinks (`test_private_store_li
 without reading them (a size, a mode) walks it inside `private_store.raw`. Git and SQLite are out of the hook's sight and
 go through one function each as they move.
 
+**The same door for what `~/.cicada` holds** (G281 stage 2, slice 2; `api/services/home_areas.py`). Beside every memory,
+`$CICADA_HOME` keeps much of what it says in other shapes: queues, caches of pages read, sync packs, Recently Deleted,
+logs, contacts and the phone-number vault. Every top-level name Cicada makes there is in one of four lists, each with
+what it holds or why: `PRIVATE` (can hold words: through the door), `PLAIN` (never words: model weights, launchers, the
+release, sizes, switches; and every `*.lock` and `*.sock`), `KEYS` (sign-in keys, tokens, salts: their own door, never copied by a
+backup) and `OUTSIDE` (written by another program: an engine's own home, the app's chat pictures). `test_private_home_lint`
+refuses a name in no list. `private_store.home(...)` names a path there without making it; `write_bytes`/`write_text`
+(atomic, 0600), `append_text`, `open_append` and `connect` (the one SQLite open there) join slice 1's calls, which take
+these paths as they are. Nothing is sealed yet. The tripwire also watches a private name under the current
+`$CICADA_HOME` (a hidden temp file beside one counts as it) and `sqlite3.connect`; files not moved yet are on
+`private_direct_home.HOME_STILL_DIRECT`, kept apart from slice 1's list, and it only shrinks. What the 17 Dec backup
+decision copies sealed after slice 5 (the vault, the delete lists, the settings) is `home_areas.BACKUP`; keys never go.
+
 **The memory folder is the person's alone** (G276, owner 2026-12-10; `api/services/private_folder.py`): folders 700,
 files 600. Made with the system's defaults it was 755 and 644, so any other account on the computer could read it. The top
 folder is shut when a memory is made (`scaffold_bank`, `duplicate_bank`, a copy's `bootstrap_from_bundle_sync`,

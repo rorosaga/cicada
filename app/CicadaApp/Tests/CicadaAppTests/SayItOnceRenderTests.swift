@@ -152,6 +152,7 @@ final class SayItOnceRenderTests: XCTestCase {
             .environment(IntakeRouter())
             .environment(ExportWaitStore())
             .environment(ReadingSitesCache())
+            .environment(RemindersCache(fetch: { _ in Conditional(value: nil, etag: nil, notModified: true) }, tap: { _, _ in }))
             .environment(VideoStateCache())
             .environment(ChannelItemsCache())
             .environment(ExploreCache())

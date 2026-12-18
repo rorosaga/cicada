@@ -104,20 +104,32 @@ def test_a_run_holds_and_its_end_lets_go(monkeypatch):
 
 
 @pytest.mark.skipif(not keep_awake.available(), reason="needs macOS caffeinate")
-def test_a_closed_lid_on_battery_is_let_go_and_the_cap_ends_a_long_hold(monkeypatch):
+def test_a_closed_lid_on_battery_is_let_go_and_the_cap_ends_a_long_wait(monkeypatch):
     power = {"now": _mac()}
     monkeypatch.setattr(machine_power, "read", lambda **_: power["now"])
     assert keep_awake.apply(True, keep_awake.RUN)
     power["now"] = _mac(source=BATTERY, charge=90, lid_closed=True)
     assert not keep_awake.apply(True, keep_awake.RUN) and not keep_awake.holding()
     power["now"] = _mac()
-    assert keep_awake.apply(True, keep_awake.RUN)
+    assert keep_awake.apply(True, keep_awake.DUE)
     monkeypatch.setattr(keep_awake, "_since", keep_awake._since - keep_awake.MAX_HOLD.total_seconds() - 1)
-    assert not keep_awake.apply(True, keep_awake.RUN) and not keep_awake.holding(), "six hours is the cap"
-    assert not keep_awake.apply(True, keep_awake.RUN), "and it stays let go while the same want lasts"
+    assert not keep_awake.apply(True, keep_awake.DUE) and not keep_awake.holding(), "six hours is the cap on waiting"
+    assert not keep_awake.apply(True, keep_awake.DUE), "and it stays let go while the same want lasts"
     assert not keep_awake.apply(True, None)
     assert keep_awake.apply(True, keep_awake.SOON), "a new want starts a new hold"
     assert not keep_awake.apply(False, keep_awake.RUN) and not keep_awake.holding(), "the switch off lets go at once"
+
+
+@pytest.mark.skipif(not keep_awake.available(), reason="needs macOS caffeinate")
+def test_a_reading_run_keeps_its_hold_past_the_cap(monkeypatch):
+    """The 2026-12-14 night: the pre-hold and the run together passed six hours and the run lost its hold."""
+    monkeypatch.setattr(machine_power, "read", lambda **_: _mac())
+    assert keep_awake.apply(True, keep_awake.SOON)
+    monkeypatch.setattr(keep_awake, "_since", keep_awake._since - keep_awake.MAX_HOLD.total_seconds() - 1)
+    assert keep_awake.acquire("r1") and keep_awake.holding("r1")
+    assert keep_awake.apply(True, keep_awake.RUN), "the minute watch renews it, too"
+    keep_awake.release("r1")
+    assert not keep_awake.holding(), "the run's end still lets go"
 
 
 def test_an_unavailable_tool_is_a_false_never_a_raise(monkeypatch):

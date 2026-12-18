@@ -39,7 +39,7 @@ from pathlib import Path
 
 import yaml
 
-from api.services import design_refs, git_service
+from api.services import design_refs, git_service, private_store
 
 GROUPS_DIR = "groups"
 GROUPS_FILE = "groups.yaml"
@@ -143,7 +143,7 @@ def stamp(memory_path) -> str:
 def _read_groups(memory_path) -> list[Group]:
     path = _dir(memory_path) / GROUPS_FILE
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        raw = yaml.safe_load(private_store.read_text(path)) or {}
     except FileNotFoundError:
         return []
     except (OSError, yaml.YAMLError):
@@ -160,7 +160,7 @@ def _read_groups(memory_path) -> list[Group]:
 def _read_ledger(memory_path) -> list[dict]:
     path = _dir(memory_path) / LEDGER_FILE
     try:
-        text = path.read_text(encoding="utf-8")
+        text = private_store.read_text(path)
     except FileNotFoundError:
         return []
     out = []

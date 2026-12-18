@@ -27,6 +27,7 @@ Nothing here reads or logs a body; counters and the last path chosen are kept fo
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -37,6 +38,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from api.services import private_store
 from api.services.sync_routes import Book as _Book
 
 NO_ANSWER = "x-cicada-no-answer"
@@ -66,9 +68,7 @@ RELAY_FILE = "relay.json"
 
 
 def _setting_path() -> Path:
-    from api.services import runtime_layout
-
-    return runtime_layout.cicada_home() / "sync" / RELAY_FILE
+    return private_store.home("sync", RELAY_FILE)
 
 
 def relay_url(environ=os.environ) -> str | None:
@@ -79,7 +79,7 @@ def relay_url(environ=os.environ) -> str | None:
     if raw:
         return None if raw.lower() in ("off", "0", "false") else raw
     try:
-        data = json.loads(_setting_path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_setting_path()))
     except (OSError, ValueError):
         return None
     url = data.get("url") if isinstance(data, dict) else None
@@ -101,15 +101,11 @@ def set_relay_url(url: str | None) -> str | None:
     """Settings → Devices: set or clear the relay (0600, outside every bank). Returns what is set now."""
     path = _setting_path()
     if not url:
-        path.unlink(missing_ok=True)
+        private_store.unlink(path, missing_ok=True)
         return None
     checked = check_relay_url(url)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"url": checked}, fh)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps({"url": checked}))
     return checked
 
 
@@ -127,22 +123,27 @@ def _link():
 
 def direct(base: str, method: str, path: str, *, body: bytes | None = None, headers: dict | None = None,
            timeout: float = 30.0, to_file: Path | None = None):
-    """One HTTP request to ``base`` — phases 1–2's request, unchanged. ``(status, headers, body)``: body is decoded
-    JSON (or the file path for ``to_file``); ``status`` None when nobody answered, with :data:`NO_ANSWER` saying
+    """One HTTP request to ``base`` — phases 1–2's request. ``(status, headers, body)``: body is decoded JSON (or
+    the file path for ``to_file``); ``status`` None when no whole answer came, with :data:`NO_ANSWER` saying
     ``timeout`` (sent, may have landed) or ``unreachable`` (never connected, nothing landed). Never follows a
-    redirect. ``headers`` carry the credential the caller chose."""
+    redirect. ``headers`` carry the credential the caller chose. ``timeout`` is the longest wait for the answer to
+    start; a connection that goes silent ends sooner (``sync_bounds``)."""
+    import http.client
     import urllib.error
     import urllib.request
 
-    from api.services import runtime_layout
+    from api.services import runtime_layout, sync_bounds
 
     req = urllib.request.Request(f"{base}{path}", data=body, method=method, headers=headers or {})
+    answered = False
     try:
-        with runtime_layout.opener().open(req, timeout=timeout) as resp:
-            status, rheaders = resp.status, dict(resp.headers.items())
+        with runtime_layout.opener(*sync_bounds.handlers()).open(req, timeout=timeout) as resp:
+            status, rheaders, answered = resp.status, dict(resp.headers.items()), True
             if to_file is not None:
-                with open(to_file, "wb") as fh:
+                with private_store.open_write(to_file) as fh:
                     shutil.copyfileobj(resp, fh, 1024 * 1024)
+                if resp.length:      # ``read(n)`` answers a cut body with less, never an error
+                    raise ConnectionError("cut short")
                 return status, rheaders, to_file
             raw = resp.read()
     except urllib.error.HTTPError as exc:
@@ -151,10 +152,14 @@ def direct(base: str, method: str, path: str, *, body: bytes | None = None, head
         except Exception:  # noqa: BLE001
             parsed = None
         return exc.code, dict(exc.headers.items()) if exc.headers else {}, parsed
-    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, socket.timeout, TimeoutError, ConnectionError,
+            OSError) as exc:
+        if to_file is not None:
+            with contextlib.suppress(OSError):
+                private_store.unlink(to_file, missing_ok=True)      # never half a bundle
         reason = getattr(exc, "reason", exc)
-        timed_out = isinstance(exc, (socket.timeout, TimeoutError)) or isinstance(reason, (socket.timeout,
-                                                                                            TimeoutError))
+        timed_out = answered or isinstance(exc, (socket.timeout, TimeoutError)) \
+            or isinstance(reason, (socket.timeout, TimeoutError))
         return None, {NO_ANSWER: "timeout" if timed_out else "unreachable"}, None
     if not raw:
         return status, rheaders, None

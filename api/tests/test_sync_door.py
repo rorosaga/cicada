@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
-from api.services import device_proof, sync_door
+from api.services import device_proof, sync_bounds, sync_door
 
 
 class Key:
@@ -373,7 +373,8 @@ def test_a_session_is_reused_and_the_routes_are_learned(live):
         sync_door.request("127.0.0.1", server.port, target, ident, "GET", "/x", pool=pool,
                           on_routes=lambda dev, r: learned.append((dev, r)))
     assert server.counts["accepted"] == 1 and server.counts["requests"] == 3
-    assert learned == [("home1", {"v": 1, "port": server.port, "lan": [], "tailnet": []})]
+    assert learned == [("home1", {"v": 1, "port": server.port, "lan": [], "tailnet": [],
+                                  "ping": sync_bounds.WORK_PING_S})]
 
 
 def test_a_door_that_is_not_the_home_is_unreachable(live):

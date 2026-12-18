@@ -86,6 +86,23 @@ def is_fetchable_url(url: str, *, resolver: Resolver | None = None) -> bool:
     return is_public_ip(host)
 
 
+def is_unresolved(url: str) -> bool:
+    """A web address whose host name resolves to nothing (a domain that is gone, or this Mac is offline): refused like
+    a private one, but it is not one, so a record can say which it was."""
+    try:
+        parsed = urlparse(str(url))
+        host = parsed.hostname
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https") or not host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return not _resolve_host(host)
+    return False
+
+
 async def is_fetchable_url_async(url: str) -> bool:
     """``is_fetchable_url`` for a coroutine — never a blocking DNS lookup on
     the event loop (see the module docstring)."""

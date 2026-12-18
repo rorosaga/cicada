@@ -382,6 +382,22 @@ def test_a_client_time_is_bounded(tmp_path, monkeypatch, at):
     assert (memory / "episodes" / f"{episode_id}.md").read_text() == before
 
 
+@pytest.mark.parametrize("at", ["2099-01-01T00:00:00Z", "2026-10-14T09:30:00", "yesterday"])
+def test_a_save_with_a_time_it_cannot_trust_still_lands(tmp_path, monkeypatch, at):
+    """A phone whose clock runs ahead: its queued save has one body forever, so a 422 would hold the link for good.
+    The time is ignored and the reason is dated by its arrival, the way the save's own `at` already is."""
+    memory = _bank(tmp_path)
+    episode_id = _saved_c(memory)
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    r = _client(memory, monkeypatch).post("/sources/save", json={"url": NEW_C["url"],
+                                                                 "why": {"reasons": ["design"], "at": at}})
+    assert r.status_code == 200, r.text
+    said = datetime.fromisoformat(r.json()["savedWhy"]["at"].replace("Z", "+00:00"))
+    assert before <= said <= datetime.now(timezone.utc)
+    fm = markdown_parser.parse(memory / "episodes" / f"{episode_id}.md").frontmatter
+    assert fm["saved_why"]["reasons"] == ["design"] and fm["saved_why"]["at"] != at
+
+
 # --- G191 v7: the reason bank and its suggestions -------------------------------------------------------------------
 
 _REASONS_FIXTURE = Path(__file__).parent / "fixtures" / "saved_why_reasons.json"

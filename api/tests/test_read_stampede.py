@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from api.services import bank_index, bank_watch, inbox_service, local_writes, markdown_parser, search_index
 from api.services.fresh_flight import FreshFlight
+from test_headless_two_machines import PATIENCE
 
 
 def _together(n: int, fn) -> list:
@@ -36,17 +37,31 @@ def _together(n: int, fn) -> list:
     return out
 
 
+def _until_parked(flight: FreshFlight, key, others: int) -> bool:
+    """From inside a run of ``key``: hold it until ``others`` callers wait behind it. Sharing is then certain however
+    late a busy machine starts a thread; a sleep only made it likely (dev CI 16 Dec: 4 walks for 10 requests)."""
+    deadline = time.monotonic() + 30 * PATIENCE
+    while flight.parked(key) < others:
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.005)
+    return True
+
+
 # --- the rule ------------------------------------------------------------------------------------------------------
 
 
 def test_callers_that_arrive_together_share_one_run():
     flight: FreshFlight = FreshFlight()
+    arrived: list = []
 
     def slow():
-        time.sleep(0.2)
+        if not arrived:
+            arrived.append(_until_parked(flight, "entities", 11))
         return "listing"
 
     results = _together(12, lambda: flight.run("entities", slow)[0])
+    assert arrived == [True], "the others never came to wait behind the first run"
     assert results == ["listing"] * 12
     assert flight.runs <= 2, f"{flight.runs} runs for 12 callers at once"
 
@@ -71,7 +86,7 @@ def test_a_caller_never_gets_a_run_that_started_before_it_arrived():
     second: list = []
     t2 = threading.Thread(target=lambda: second.append(flight.run("k", run)[0]))
     t2.start()
-    time.sleep(0.05)
+    assert _until_parked(flight, "k", 1), "the later caller never came to wait"
     release.set()
     t.join(5)
     t2.join(5)
@@ -101,8 +116,8 @@ def test_a_failed_run_reaches_its_caller_and_the_waiters_try_again():
 
     def flaky():
         calls.append(1)
-        time.sleep(0.1)
         if len(calls) == 1:
+            _until_parked(flight, "k", 3)
             raise OSError("gone")
         return "ok"
 
@@ -135,20 +150,28 @@ def _bank(tmp_path: Path, pages: int = 30) -> Path:
     return bank.resolve()
 
 
-#: How long each counted walk takes. Callers released together share a walk only while it runs, so on a Mac busy with
-#: other runs (threads started tens of ms apart) a test that sends whole requests through the app lengthens it.
-WALK_S = 0.05
+class _Walks(list):
+    """The folders really walked, by name. ``hold(n)``: the next walk of ``entities/`` ends only once ``n`` other callers
+    wait for one, so callers released together are certain to overlap."""
+
+    holding = 0
+    arrived: list
+
+    def hold(self, others: int) -> None:
+        self.holding, self.arrived = others, []
+        self.clear()
 
 
 @pytest.fixture
 def walks(monkeypatch):
-    """Every real walk of a folder, by folder name, each slowed so that callers released together overlap."""
-    seen: list[str] = []
+    seen = _Walks()
     real = bank_index._scan_uncached
 
     def counting(directory):
         seen.append(Path(directory).name)
-        time.sleep(WALK_S)
+        if seen.holding and Path(directory).name == "entities":
+            others, seen.holding = seen.holding, 0
+            seen.arrived.append(_until_parked(bank_index._SCANS, str(directory), others))
         return real(directory)
 
     monkeypatch.setattr(bank_index, "_scan_uncached", counting)
@@ -159,7 +182,9 @@ def walks(monkeypatch):
 
 def test_twelve_fingerprints_at_once_walk_the_folder_at_most_twice(tmp_path, walks):
     bank = _bank(tmp_path)
+    walks.hold(11)
     prints = _together(12, lambda: bank_index.dir_fingerprint(bank / "entities"))
+    assert walks.arrived == [True], "the others never came to wait behind the first walk"
     assert len(set(prints)) == 1
     assert walks.count("entities") <= 2, f"{walks.count('entities')} walks for 12 callers at once"
 
@@ -179,7 +204,6 @@ def test_concurrent_projects_reads_share_their_walks(tmp_path, monkeypatch, walk
     """The regression the live backend hit: `GET /projects` x N walked `entities/` N times or more."""
     from api import config, main
 
-    monkeypatch.setitem(globals(), "WALK_S", 0.5)   # a whole request takes tens of ms to start: the walk outlasts them
     bank = _bank(tmp_path)
     markdown_parser.write(bank / "entities" / "alpha-project.md",
                           {"name": "Alpha Project", "type": "project", "started_by": "person"}, "A project.")
@@ -194,8 +218,9 @@ def test_concurrent_projects_reads_share_their_walks(tmp_path, monkeypatch, walk
         walks.clear()
         assert client.get("/projects").status_code == 200
         alone = walks.count("entities")
-        walks.clear()
+        walks.hold(9)
         statuses = _together(10, lambda: client.get("/projects").status_code)
+        assert walks.arrived == [True], "the other requests never came to wait behind the first walk"
         assert statuses == [200] * 10
         together = walks.count("entities")
         assert together <= max(3, 3 * alone), (
@@ -269,7 +294,8 @@ def test_inbox_reads_that_arrive_together_build_it_once(tmp_path, monkeypatch):
 
     def counting(*a, **k):
         builds.append(1)
-        time.sleep(0.1)
+        if len(builds) == 1:
+            assert _until_parked(inbox_service._READS, (str(bank), False), 7)
         return real(*a, **k)
 
     monkeypatch.setattr(inbox_service, "_build_inbox", counting)

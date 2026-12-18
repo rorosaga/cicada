@@ -115,7 +115,7 @@ def window() -> dict | None:
     if hit is not None and hit[0] == stamp:
         return hit[1]
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path))
     except (OSError, ValueError):
         data = {"mergeId": None}
     data = data if isinstance(data, dict) else {"mergeId": None}
@@ -160,7 +160,7 @@ def _open_window(merge_id: str, bank: Path, name: str, phase: str = CLOSED) -> N
 
 
 def _close_window() -> None:
-    _window_path().unlink(missing_ok=True)
+    private_store.unlink(_window_path(), missing_ok=True)
     _WCACHE.clear()
 
 
@@ -187,7 +187,7 @@ def _folder(merge_id: str, folder: Path | None) -> Path:
 
 def _read(path: Path) -> dict | None:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -843,7 +843,7 @@ def _tidy(f: Path) -> None:
 
     bring_in_choices.tidy(f)
     osproc.rmtree(f / "b")       # only ever the plan's own checkout, never a bank it was given
-    (f / STORES_FILE).unlink(missing_ok=True)
+    private_store.unlink(f / STORES_FILE, missing_ok=True)
 
 
 def _commits(j: dict) -> list[tuple[str, str]]:

@@ -6,14 +6,14 @@
 #
 # It installs the backend, the MCP server and the `cicada` command with their Python environment. The background
 # service is install.sh's (scripts/install-backend-agent.sh on a Mac, scripts/install-backend-service.sh on Linux),
-# run by `cicada-setup`; there is deliberately no `service do` block (see scripts/cicada-setup.sh). The app is not a
-# cask: a release app carries its own backend (scripts/install-release.sh installs it).
+# run by `cicada-setup`; there is deliberately no `service do` block (see scripts/cicada-setup.sh). The app is the
+# cask beside this file (Casks/cicada.rb): a release app carries its own backend.
 #
 # The tag below is VERSION's: scripts/release/release.sh bump stamps it and check_version.py holds it equal.
 class Cicada < Formula
   desc "Memory for your AI agents: a git-versioned markdown knowledge graph"
   homepage "https://github.com/rorosaga/cicada"
-  url "https://github.com/rorosaga/cicada.git", tag: "v0.9.0"
+  url "https://github.com/rorosaga/cicada.git", tag: "v0.9.1"
   license "MIT"
   head "https://github.com/rorosaga/cicada.git", branch: "dev"
 

@@ -42,6 +42,7 @@ struct HomeView: View {
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(InboxViewModel.self) private var inboxVM
+    @Environment(RemindersCache.self) private var remindersCache
     /// Say it once — bumps when Home is clicked again in the rail, so the page scrolls back to its headline.
     @State private var toTop = 0
     private static let topAnchor = "home.top"
@@ -176,6 +177,9 @@ struct HomeView: View {
         // schedule fetch failed is retried here too, or Getting started's
         // schedule question would never be asked (R-IB20).
         .task(id: store.status.value?.lastSleepAt) { await sleepVM.refreshForHome() }
+        // G272: Home's quiet reminders list asks here, on a view that is always drawn; its own block is absent while it
+        // has nothing to list, and a modifier on an absent view never runs.
+        .task(id: store.status.loadedAt) { await remindersCache.refresh() }
     }
 
     /// The worm's mood is the menu bar's, from the same status; the waiting count is already a figure on this page, so
@@ -240,6 +244,9 @@ struct HomeView: View {
                                 startCatchup: { startCatchup($0) },
                                 startAnswer: { startCatchup($0, leadsWithContext: true) })
             }
+        case .reminders:
+            // G272 (ruling 108 amended 2026-12-17): a quiet list, never an alert; hidden when nothing is due this week.
+            RemindersSection()
         case .readingSites:
             ReadingSitesSection()
         case .lastRead:

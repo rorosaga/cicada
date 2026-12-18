@@ -68,6 +68,17 @@ class RelayThread:
         self.thread.join(10)
 
 
+def _hang_up(s: socket.socket) -> None:
+    """Close a socket another thread may be blocked on. On Linux ``close()`` alone neither wakes that ``recv`` nor sends
+    the peer anything, so a "cut" connection stayed half open and a copy's catch-up sat on it for up to its 600 s pack
+    timeout (dev CI 16 Dec, the move over the relay); macOS ends it either way. ``shutdown`` first does, on both."""
+    for end in (lambda: s.shutdown(socket.SHUT_RDWR), s.close):
+        try:
+            end()
+        except OSError:
+            pass
+
+
 class Wire:
     """A TCP forwarder: ``up`` forwards both ways; ``down`` refuses every connection; ``cut_answers`` forwards the
     request to the home and drops its answer (the request may have landed: the client must not apply it twice)."""
@@ -82,6 +93,7 @@ class Wire:
         self.port = self.sock.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}"
         self.live: list[socket.socket] = []
+        self.lock = threading.Lock()                  # a connection being made while the wire goes down is cut too
         self.stopped = False
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -102,8 +114,14 @@ class Wire:
             # The 5 s is for the connect only: left on, it cut every answer that took longer, as a slower home's
             # enrolment does on Windows (the home answered 200 and the copy heard nothing; G187).
             upstream.settimeout(None)
-            self.live += [client, upstream]
-            mode = self.mode
+            with self.lock:
+                mode = self.mode
+                if mode != "down":
+                    self.live += [client, upstream]
+            if mode == "down":
+                _hang_up(client)
+                _hang_up(upstream)
+                continue
             threading.Thread(target=self._pipe, args=(client, upstream, False), daemon=True).start()
             threading.Thread(target=self._pipe, args=(upstream, client, mode == "cut_answers"), daemon=True).start()
 
@@ -120,19 +138,14 @@ class Wire:
             pass
         finally:
             for s in (src, dst):
-                try:
-                    s.close()
-                except OSError:
-                    pass
+                _hang_up(s)
 
     def down(self):
-        self.mode = "down"
-        for s in self.live:
-            try:
-                s.close()
-            except OSError:
-                pass
-        self.live.clear()
+        with self.lock:
+            self.mode = "down"
+            cut, self.live = self.live, []
+        for s in cut:
+            _hang_up(s)
 
     def up(self):
         self.mode = "up"
@@ -140,7 +153,27 @@ class Wire:
     def stop(self):
         self.stopped = True
         self.down()
-        self.sock.close()
+        _hang_up(self.sock)
+
+
+def test_a_cut_wire_ends_the_connections_it_carried():
+    """What every test here means by ``down()``: a request already in flight hears the cut at once, on every OS."""
+    home = socket.create_server(("127.0.0.1", 0))
+    wire = Wire(home.getsockname()[1])
+    try:
+        client = socket.create_connection(("127.0.0.1", wire.port), timeout=30)
+        side, _ = home.accept()
+        client.sendall(b"ask")
+        assert side.recv(3) == b"ask"                 # both directions are piping: the answer's side is in ``recv``
+        wire.down()
+        assert client.recv(1) == b"", "the client still waits for an answer that can no longer come"
+        side.settimeout(30)
+        assert side.recv(1) == b""
+        client.close()
+        side.close()
+    finally:
+        wire.stop()
+        home.close()
 
 
 def _publish(m: Machine) -> None:

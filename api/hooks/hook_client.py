@@ -30,7 +30,6 @@ the machine it lives on, and only what the extractor keeps is sent.
 from __future__ import annotations
 
 import json
-import os
 import socket
 import sys
 import urllib.error
@@ -97,8 +96,10 @@ def raw_replica(environ) -> str:
     if environ is not os.environ and not home:
         return ""
     folder = Path(home).expanduser() if home else Path.home() / ".cicada"
+    if not (folder / "replica_of").is_file():
+        return ""          # the usual machine: nothing to read, so the door is never imported
     try:
-        return (folder / "replica_of").read_bytes().decode("utf-8", "replace").strip()
+        return spool_module().door().read_bytes(folder / "replica_of").decode("utf-8", "replace").strip()
     except OSError:
         return ""
 
@@ -372,20 +373,22 @@ def flush_waiting(home: Path, environ, *, budget: float = FLUSH_AFTER_CALL_S, po
     return sent, left
 
 
+def capture_log(home: Path) -> Path:
+    """The hooks' own log. Private (it names sessions): written through the door (:func:`_log_line`, ``capture._log``)."""
+    return Path(home) / "logs" / "capture.log"
+
+
 def _log_line(home: Path, message: str) -> None:
     """One line in the capture log (``$CICADA_HOME/logs/capture.log``, 0600) — the hook's own log, so every flush is
     read in one place. Never raises; skipped past 1 MB (the hook rotates it)."""
     import time
 
-    path = Path(home) / "logs" / "capture.log"
+    path = capture_log(home)
     try:
+        store = spool_module().door()
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if path.exists() and path.stat().st_size > 1024 * 1024:
+        if store.exists(path) and path.stat().st_size > 1024 * 1024:
             return
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        try:
-            os.write(fd, f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {message}\n".encode("utf-8"))
-        finally:
-            os.close(fd)
+        store.append_text(path, f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {message}\n")
     except OSError:
         pass

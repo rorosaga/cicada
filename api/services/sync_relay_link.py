@@ -40,8 +40,10 @@ import base64
 import contextlib
 import json
 import os
+import re
 import secrets
 import shutil
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -88,6 +90,32 @@ TX_RESEND_S = 6 * 86_400
 ANSWERS_KEPT = 1000
 
 LINK: "Link | None" = None
+
+
+async def wait_while_heard(fut, heard, total: float, quiet: float | None = None):
+    """``fut``'s result, awaited up to ``total`` s while ``heard()`` (a ``time.monotonic()`` of the last arrival) is
+    newer than ``quiet`` s; ``asyncio.TimeoutError`` otherwise. ``fut`` is never cancelled."""
+    quiet = ASLEEP_AFTER_S if quiet is None else quiet
+    end = time.monotonic() + total
+    while True:
+        now = time.monotonic()
+        before = heard()
+        if (await asyncio.wait({fut}, timeout=max(min(end, before + quiet) - now, 0)))[0]:
+            return fut.result()
+        if heard() <= before or time.monotonic() >= end:
+            raise asyncio.TimeoutError()
+
+
+def _ancestors_of(memory_path, have: str, shas: list) -> set:
+    """Which of ``shas`` are ``have`` or behind it in this bank's history; one the bank lacks is neither."""
+    def behind(sha: str) -> bool:
+        return subprocess.run(["git", "merge-base", "--is-ancestor", sha, have], cwd=str(memory_path),
+                              capture_output=True, timeout=30).returncode == 0
+
+    def a_sha(sha) -> bool:         # it came off the wire: never an option or a revision expression for git
+        return isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha) is not None
+
+    return {sha for sha in set(shas) if a_sha(have) and a_sha(sha) and behind(sha)}
 
 
 # --- state -----------------------------------------------------------------------------------------------------------------
@@ -163,6 +191,8 @@ class Link:
         #: When a frame last came from each sender: a peer not heard from lately is asleep, so a read asked of it
         #: waits briefly (its frame still waits in the mailbox; a pushed delta or a later ask gets the answer).
         self._seen: dict[str, float] = {}
+        #: When something of each sender last arrived, by this computer's clock — a part of a long message counts.
+        self._arrived: dict[str, float] = {}
         self._control_waiters: dict[str, asyncio.Future] = {}
         self._control_lock = asyncio.Lock()
         self.pairings: dict[str, "PairingSession"] = {}
@@ -375,10 +405,12 @@ class Link:
                 if msg is None and rseq and self.ep._partial:   # noqa: SLF001 — a part of a longer message
                     for k in self.ep._partial:                   # noqa: SLF001
                         self._open_first.setdefault(k, rseq)
+                        self._arrived[k[0]] = time.monotonic()
             if msg is not None:
                 # When the sender sent it, not when it arrived: the latest status the relay hands over on connect
                 # says how long ago the home was last up.
                 self._seen[msg.sender] = time.monotonic() - max(0.0, time.time() - float(msg.at or 0))
+                self._arrived[msg.sender] = time.monotonic()
                 k = (msg.sender, msg.ctr)
                 self._open_first.pop(k, None)
                 if msg.sender in self.ep.hw:
@@ -604,9 +636,8 @@ class Link:
         path, query = parts.path, parts.query
         if to == "home" and method == "GET" and path == "/sync/pack":
             have = (parse_qs(query).get("have") or [""])[0]
-            got = self._pushed.pop(have, None) if have else None
+            got = await self._held_for(have) if have else None
             if got is not None and os.path.exists(got["file"]):
-                self._save()
                 return self._bundle_answer(got["file"], got["meta"], to_file)
         if to == "home" and method == "GET" and path == "/sync/status":
             cached = self.state.get("status") or {}
@@ -670,7 +701,11 @@ class Link:
             wait = min(wait, ASLEEP_WAIT_S)
         self._awaiting[key] = self._awaiting.get(key, 0) + 1
         try:
-            got = await asyncio.wait_for(asyncio.shield(fut), wait)
+            if first_copy:    # minutes of transfer may be healthy; a home not heard from in that time is not
+                started = time.monotonic()
+                got = await wait_while_heard(fut, lambda: max(started, self._arrived.get(peer, started)), wait)
+            else:
+                got = await asyncio.wait_for(asyncio.shield(fut), wait)
         except (asyncio.TimeoutError, Refused):
             # Not lost: a pack's bundle that comes later waits for the follower, a transaction's answer for the outbox.
             logger.debug(f"relay: no answer yet to {method} {path}")
@@ -686,6 +721,26 @@ class Link:
         if got[0] == "bundle":
             return self._bundle_answer(got[1], got[2], to_file)
         return self._res_answer(got[1], to_file)
+
+    async def _held_for(self, have: str) -> dict | None:
+        """The pushed bundle that brings a copy at ``have`` forward, taken out of what is waiting. What the copy
+        already holds is dropped first: one ``cursor..HEAD`` bundle can overtake deltas that arrive after it, and
+        their bases are never asked for. A bundle whose base is behind ``have`` still applies."""
+        if not self._pushed:
+            return None
+        held = {base: row["meta"].get("head") for base, row in self._pushed.items()}
+        past = await asyncio.to_thread(_ancestors_of, self.memory_path, have, [*held, *held.values()])
+        for base, head in held.items():
+            if head in past:
+                row = self._pushed.pop(base, None)
+                if row is not None:
+                    with contextlib.suppress(OSError):
+                        os.unlink(row["file"])
+        got = self._pushed.pop(have, None) or next(
+            (self._pushed.pop(base) for base in list(self._pushed) if base in past), None)
+        if len(self._pushed) != len(held):
+            self._save()
+        return got
 
     @staticmethod
     def _bundle_answer(file: str, meta: dict, to_file):

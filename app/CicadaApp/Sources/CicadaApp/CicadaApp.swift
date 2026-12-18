@@ -71,6 +71,7 @@ struct CicadaApp: App {
     @State private var exploreCache = ExploreCache()
     /// G166 — the sites Cicada's reader could not read, for Home's one line; app-level for ProjectsCache's reason.
     @State private var readingSitesCache = ReadingSitesCache()
+    @State private var remindersCache = RemindersCache()
     /// G245 — the person's own agent reading (agent switch, acknowledgement, saved lists): one per app, so the Sources
     /// page, a source's card and the notch's Yes reach the same switches and the same first-use hand-off. In memory,
     /// never a Store domain (`ReadingAgentModel`).
@@ -498,6 +499,7 @@ struct CicadaApp: App {
             .environment(videoStateCache)
             .environment(exploreCache)
             .environment(readingSitesCache)
+            .environment(remindersCache)
             .environment(readingAgent)
             .environment(sourceStreams)
             .environment(banksVM)

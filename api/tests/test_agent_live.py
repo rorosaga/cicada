@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from api import config, main
 from api.hooks import registry as hook_registry
 from api.remote import store as remote_store
-from api.services import agent_live, agent_wiring, telemetry
+from api.services import agent_live, agent_wiring, private_store, telemetry
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "agent_catalog.json").read_text())
 REPO = Path("/opt/example-person/code/cicada")
@@ -156,14 +156,14 @@ def test_telemetry_off_leaves_config_and_remote(homes, monkeypatch):
 def test_the_tail_reads_only_what_was_appended(homes, monkeypatch):
     _handshake("2026-09-24T10:00:00.000Z", client="opencode")
     opened: list[str] = []
-    real_open = Path.open
+    real_open = private_store.open_bytes
 
-    def counting_open(self, *a, **k):
-        if self.name.startswith("events-"):
-            opened.append(self.name)
-        return real_open(self, *a, **k)
+    def counting_open(path):
+        if Path(path).name.startswith("events-"):
+            opened.append(Path(path).name)
+        return real_open(path)
 
-    monkeypatch.setattr(Path, "open", counting_open)
+    monkeypatch.setattr(private_store, "open_bytes", counting_open)
     _snapshot(homes)
     assert opened == ["events-2026-09.jsonl"]
     opened.clear()

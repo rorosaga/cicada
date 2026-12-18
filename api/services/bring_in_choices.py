@@ -32,7 +32,7 @@ from pathlib import Path
 import yaml
 from loguru import logger
 
-from api.services import osproc
+from api.services import osproc, private_store
 
 #: What the ``choices`` step may write. Nothing else does while the doors are closed.
 GRAPH_EDGES = "graph_edges.yaml"
@@ -62,11 +62,12 @@ def begin(a: Path, j: dict) -> None:
         return
     keep = Path(j["folder"]) / BEFORE_DIR
     held = []
-    for rel in _dirty(a):
-        if (a / rel).is_file():
-            (keep / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(a / rel, keep / rel)
-        held.append(rel)
+    with private_store.raw("keeps a byte copy of what a step cut short could leave half written"):
+        for rel in _dirty(a):
+            if (a / rel).is_file():
+                (keep / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(a / rel, keep / rel)
+            held.append(rel)
     j[DIRTY_KEY] = held
 
 
@@ -80,7 +81,8 @@ def clear(a: Path, j: dict) -> None:
     for rel, status in _dirty(a).items():
         if rel in held:
             if (keep / rel).is_file():
-                shutil.copy2(keep / rel, a / rel)
+                with private_store.raw("puts a kept byte copy back"):
+                    shutil.copy2(keep / rel, a / rel)
         elif status == "??":
             (a / rel).unlink(missing_ok=True)
         else:
@@ -160,7 +162,7 @@ def _relationships(c: _Carry) -> None:
     if not path.is_file():
         return
     rows = []
-    for row in (markdown_parser.load_yaml(path.read_text(encoding="utf-8")) or {}).get("edges") or []:
+    for row in (markdown_parser.load_yaml(private_store.read_text(path)) or {}).get("edges") or []:
         ends = [c.final.get(row.get(end)) for end in ("source", "target")] if isinstance(row, dict) else [None]
         if all(ends):
             rows.append({**c.at_final.value(row), "source": ends[0], "target": ends[1]})
@@ -193,7 +195,7 @@ def _pictures(c: _Carry) -> None:
     from api.services import entity_picture, markdown_parser
 
     folder = c.b.joinpath(*entity_picture.PICTURES_DIR)
-    for old in sorted({p.stem for p in folder.iterdir()} & set(c.imported)) if folder.is_dir() else []:
+    for old in sorted({p.stem for p in private_store.paths(folder, "*")} & set(c.imported)) if folder.is_dir() else []:
         path, new = c.b / "entities" / f"{old}.md", c.imported[old]
         fm = markdown_parser.parse(path, ledger=False).frontmatter or {}
         if fm.get("picture") and (rel := entity_picture.carry_in(c.a, c.b, old, new, fm)):
@@ -219,11 +221,11 @@ def _backlog(c: _Carry) -> None:
     from api.services import backlog
 
     root = c.b / backlog.BACKLOG_DIR
-    for folder in sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []:
+    for folder in [p for p in private_store.paths(root, "*") if p.is_dir()]:
         project = c.final.get(folder.name)
         if project is None:
             continue
-        items = [i for p in folder.glob("*.md") if backlog.ID_RE.match(p.stem) and (i := backlog._read(p, folder.name))]   # noqa: SLF001
+        items = [i for p in private_store.paths(folder, "*.md") if backlog.ID_RE.match(p.stem) and (i := backlog._read(p, folder.name))]   # noqa: SLF001
         for item in sorted(items, key=lambda i: (int(backlog.ID_RE.match(i.id).group(2)), i.id)):
             item.title, item.description = c.words(item.title), c.words(item.description)
             for note in item.notes:
@@ -247,12 +249,12 @@ def _captures(c: _Carry) -> None:
     from api.services import site_captures, site_map
 
     root = c.b / site_captures.CAPTURES_DIR
-    for folder in sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []:
+    for folder in [p for p in private_store.paths(root, "*") if p.is_dir()]:
         page = c.final.get(folder.name)
         if page is not None:
             paths = site_captures.carry_in(c.a, c.b, folder.name, page, lambda fm, body: c.record(fm, body, c.at_final))
             c.note("captures", paths, sum(p.endswith(".md") for p in paths))
-    for path in sorted((c.b.joinpath(*site_map.DIR)).glob("*.md")):
+    for path in private_store.paths(c.b.joinpath(*site_map.DIR), "*.md"):
         if rel := site_map.carry_in(c.a, c.b, path.stem, lambda smap: c.record(smap, "", c.at_final)[0]):
             c.note("captures", [rel], 0)
 
@@ -291,7 +293,7 @@ def _questions(c: _Carry) -> None:
         return {renamed.get(k, k): ids(x, k) for k, x in v.items()} if isinstance(v, dict) else v
 
     questions = []
-    for path in sorted((c.b / "inbox").glob("inbox-*.md")):
+    for path in private_store.paths(c.b / "inbox", "inbox-*.md"):
         try:
             parsed = markdown_parser.parse(path, ledger=False)
         except Exception as exc:  # noqa: BLE001 - one unreadable question never stops the rest
@@ -317,7 +319,7 @@ def _preferences(c: _Carry) -> None:
         return
     mine = target.read_text(encoding="utf-8") if target.is_file() else ""
     have = {ln.strip() for ln in mine.splitlines()}
-    new = [ln for ln in c.words(source.read_text(encoding="utf-8")).splitlines() if ln.strip() and ln.strip() not in have]
+    new = [ln for ln in c.words(private_store.read_text(source)).splitlines() if ln.strip() and ln.strip() not in have]
     if new:
         target.write_text(mine.rstrip("\n") + "\n\n" + "\n".join(new) + "\n" if mine.strip() else "\n".join(new) + "\n",
                           encoding="utf-8")

@@ -911,7 +911,12 @@ def ingest(memory_path: Path, payload: dict, *, bank: str | None = None) -> dict
         drafts = [sitting_draft(cid, sid, msgs, actor, service, group, None if own else contact, own=own)
                   for sid, msgs in planned]
         staged, recorded = _stage(drafts, episodes_dir, index, deleted=gone, bank=bank)
-    return {"conversation": cid, "messages_seen": counts.seen, "kept": sum(1 for m in incoming if not m.unsent),
+    # G272 slice d: a "remind me" texted to an assistant, filed by the same no-model rule, held by that assistant.
+    from api.services import reminder_heard
+
+    heard = reminder_heard.from_messages(memory_path, conversation=cid, actor=actor, messages=incoming) \
+        if group is None else []
+    return {"reminder_paths": heard, "conversation": cid, "messages_seen": counts.seen, "kept": sum(1 for m in incoming if not m.unsent),
             "reactions": counts.reactions, "reactions_kept": counts.reactions_kept,
             "reactions_orphaned": counts.reactions_orphaned, "replies": counts.replies,
             "events": counts.events, "empty": counts.empty, "unsent": counts.unsent, "edited": counts.edited,

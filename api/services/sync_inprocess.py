@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
 import secrets
 from pathlib import Path
+
+from api.services import private_store
 
 #: Headers a carried request keeps (never ``Authorization``) and an answer brings back.
 REQUEST_HEADERS = ("content-type", "idempotency-key", "x-cicada-bank-id", "accept", "cicada-presence")
@@ -74,7 +75,7 @@ async def run_in_process(app, *, sender: str | None, device_id: str | None, meth
             if out["fh"] is None and spill_to is not None and out["size"] > SPILL_AFTER:
                 path_ = spill_to / f"answer-{secrets.token_hex(8)}.bin"
                 out["file"] = path_
-                out["fh"] = open(os.open(path_, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+                out["fh"] = private_store.open_write(path_, exclusive=True)
                 out["fh"].write(b"".join(out["chunks"]))
                 out["chunks"] = []
             if out["fh"] is not None:
@@ -90,7 +91,7 @@ async def run_in_process(app, *, sender: str | None, device_id: str | None, meth
             out["fh"] = None
         if out["file"] is not None:
             with contextlib.suppress(OSError):
-                os.unlink(out["file"])           # a request that failed part way leaves no spill behind
+                private_store.remove(out["file"])   # a request that failed part way leaves no spill behind
         raise
     finally:
         if out["fh"] is not None:

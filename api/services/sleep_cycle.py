@@ -13,7 +13,7 @@ from loguru import logger
 from api.config import Settings
 from api.services import authorship, bank_index, episode_ids, episode_revision, episode_scrub, evidence, git_service, machine_state, markdown_parser
 from api.services import corrections_record, grouped_save_read, question_steps, sleep_drain, sleep_reserve, sleep_spend, source_edits
-from api.services import claim_reads, tail_reads
+from api.services import claim_reads, private_store, tail_reads
 
 
 @dataclass
@@ -5726,7 +5726,7 @@ def _infer_trigger_for_path(path: str) -> str:
         return "sleep/nudge_generation"
     if path.startswith("clarifications/"):
         return "sleep/extraction"
-    if path.startswith("episodes/"):
+    if path.startswith(private_store.REL_PREFIX):
         return "sleep/extraction"
     if path.startswith("leann/"):
         return "sleep/index_rebuild"

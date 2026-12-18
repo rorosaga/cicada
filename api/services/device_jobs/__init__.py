@@ -23,7 +23,6 @@ the same way. What every kind shares lives here and in :mod:`.sandbox` and :mod:
 from __future__ import annotations
 
 import json
-import os
 import signal
 import threading
 import time
@@ -35,7 +34,7 @@ from typing import Callable
 
 from loguru import logger
 
-from api.services import osproc
+from api.services import osproc, private_store
 
 # --- the never-list (machine_sync's design §4, one constant for every kind) ---------------------------------------
 
@@ -86,7 +85,7 @@ def home() -> Path:
 
 
 def jobs_root() -> Path:
-    return home() / "jobs"
+    return private_store.home("jobs")
 
 
 def _now() -> datetime:
@@ -99,12 +98,12 @@ _LOCK = threading.RLock()
 
 
 def _settings_path() -> Path:
-    return home() / "sync" / SETTINGS_FILE
+    return private_store.home("sync", SETTINGS_FILE)
 
 
 def _read() -> dict:
     try:
-        data = json.loads(_settings_path().read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_settings_path()))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -113,11 +112,7 @@ def _read() -> dict:
 def _write(data: dict) -> None:
     path = _settings_path()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(data))
 
 
 #: Kinds on by default on a paired computer that keeps a copy of the memory, until its person turns them off there
@@ -211,7 +206,7 @@ _TRACE_LOCK = threading.Lock()
 
 
 def trace_path() -> Path:
-    return home() / "sync" / TRACE_FILE
+    return private_store.home("sync", TRACE_FILE)
 
 
 def _device_id() -> str:
@@ -234,16 +229,14 @@ def trace(*, kind: str, op: str, job: str = "", job_kind: str = "", run: str = "
         with _TRACE_LOCK:
             path_.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             _prune(path_)
-            fd = os.open(path_, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(line, ensure_ascii=False) + "\n")
+            private_store.append_text(path_, json.dumps(line, ensure_ascii=False) + "\n")
     except OSError as exc:
         logger.warning("device_jobs trace not written ({})", type(exc).__name__)
 
 
 def _prune(path: Path) -> None:
     try:
-        with path.open(encoding="utf-8") as fh:
+        with private_store.open_text(path) as fh:
             first = fh.readline()
     except FileNotFoundError:
         return
@@ -257,17 +250,13 @@ def _prune(path: Path) -> None:
 
     if not first or when(first) >= cut:
         return
-    kept = [ln for ln in path.read_text(encoding="utf-8").splitlines(keepends=True) if when(ln) >= cut]
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.writelines(kept)
-    os.replace(tmp, path)
+    kept = [ln for ln in private_store.read_text(path).splitlines(keepends=True) if when(ln) >= cut]
+    private_store.write_text(path, "".join(kept))
 
 
 def read_trace(limit: int = 200, *, kind: str | None = None) -> list[dict]:
     try:
-        lines = trace_path().read_text(encoding="utf-8").splitlines()
+        lines = private_store.read_text(trace_path()).splitlines()
     except OSError:
         return []
     rows = []

@@ -77,6 +77,9 @@ class ReminderModel(CamelModel):
     last_done_at: str | None = None
     #: The next occurrences within 48 h (at most 8), for the phone to schedule ahead; empty when it does not alert.
     upcoming: list[str] = []
+    #: Slice e: the thing's own time (a deadline, a renewal) and how long before it each alert comes, in minutes.
+    on: str | None = None
+    lead_minutes: list[int] = []
 
 
 class NoticedModel(CamelModel):
@@ -113,18 +116,28 @@ class LaterRequest(CamelModel):
     due: str = Field(..., max_length=64, description="The new time, ISO 8601 with its offset.")
 
 
+def _asked_in(item: reminders.Reminder) -> str | None:
+    """Where the words were said: the harness's name, Cicada's own app, or a texted agent's name (``client``)."""
+    if item.via == "app":
+        return "Cicada"
+    if item.via == "capture" and item.client:
+        return item.client
+    return agent_name.label(item.harness)
+
+
 def _model(item: reminders.Reminder, held: bool) -> ReminderModel:
     due = reminders.next_alert(item, _now()) if item.state == "open" else item.due
     # A schedule past its end has no next time: listed, never alerted.
     alerts = (item.state == "open" and due is not None and item.holder == reminders.CICADA and not held)
     return ReminderModel(id=item.id, what=item.what, quote=item.quote, due=due, state=item.state,
                          repeat=item.repeat, holder=item.holder, alerts=alerts, held_back=held, via=item.via,
-                         asked_in=agent_name.label(item.harness) if item.via != "app" else "Cicada",
+                         asked_in=_asked_in(item),
                          asked_at=item.created_at or None, session=item.session, closed_at=item.closed_at,
                          updated_at=item.updated_at or None, every_minutes=item.every_minutes, until=item.until,
                          count=item.count, done_count=item.done_count, anchor=reminders.anchor_of(item) if item.repeat
                          else None, ends_on_done=item.ends_on_done, last_done_at=item.last_done_at,
-                         upcoming=reminders.upcoming(item, _now()) if alerts else [])
+                         upcoming=reminders.upcoming(item, _now()) if alerts else [],
+                         on=reminders.current_on(item, _now()), lead_minutes=item.lead_minutes)
 
 
 def _etag(memory_path) -> str:
@@ -148,6 +161,8 @@ def _listing(memory_path) -> ReminderListResponse:
             closed = reminders.parse_when(r.closed_at)
             if closed is None or now - closed > timedelta(days=CLOSED_DAYS):
                 continue
+        elif reminders.lapsed_elsewhere(r, now):
+            continue
         held = False
         if r.via == "hook" and r.state == "open":
             if chats is None:

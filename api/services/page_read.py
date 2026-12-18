@@ -59,6 +59,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from api.services import agent_name
+from api.services import private_store
 from api.services import (
     agentic_write, bank_index, episode_ids, episode_scrub, markdown_parser, media_ingestor, reading_hosts,
 )
@@ -142,7 +143,7 @@ def _write_episode(memory_path: Path, target: Target, body: str, session_fm: dic
     for f in bank_index.files(memory_path, "episodes"):
         if f.frontmatter.get("content_hash") == content_hash and f.frontmatter.get("source") == SOURCE:
             return f.stem, False
-    episodes_dir = memory_path / "episodes"
+    episodes_dir = private_store.folder(memory_path)
     episodes_dir.mkdir(parents=True, exist_ok=True)
     episode_id = episode_ids.next_episode_id(episodes_dir, datetime.now().strftime("%Y-%m-%d"))
     frontmatter = {
@@ -338,13 +339,13 @@ def record(
         text=f"{target.title}: {summary}", session_id=session_id, origin=origin, evidence=cites,
         authored_by=author, recorded_ts=recorded_ts, today=today,
     )
-    paths = [f"episodes/{episode_id}.md"]
+    paths = [private_store.rel(episode_id)]
     if result.get("action") in ("error", "ambiguous_subject", "corrupt_claims_block"):
         if created:
             # Nothing cites this episode and nothing will commit it: left on disk, the next
             # `git add -A` writer would sweep it in under its own author (the G85-class smear).
             try:
-                (memory_path / "episodes" / f"{episode_id}.md").unlink()
+                private_store.unlink(private_store.path(memory_path, episode_id))
             except OSError:
                 pass
             paths = []

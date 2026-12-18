@@ -118,7 +118,7 @@ shell. The tool's own description says the rest; a tool your connection does not
 | `cicada_backlog` | `project`, `status?`, `item?` | not yet |
 | `cicada_add_backlog_item` | `project`, `title`, `description`, `triage?`, `paid?` | not yet |
 | `cicada_add_backlog_note` | `item`, `note`, `status?` | not yet |
-| `cicada_remind` | `what?`, `when?`, `quote?`, `repeat?`, `held_by?`, `close?`, `outcome?`, `move?`, `every?`, `until?`, `count?`, `anchor?`, `ends_on_done?`, `at?` | not yet |
+| `cicada_remind` | `what?`, `when?`, `quote?`, `repeat?`, `held_by?`, `close?`, `outcome?`, `move?`, `every?`, `until?`, `count?`, `anchor?`, `ends_on_done?`, `at?`, `before?` | not yet |
 | `cicada_reminders` | `include?`, `you?` | not yet |
 | `cicada_save_design` | `note`, `url?`, `image_path?`, `image_base64?`, `title?`, `snippets?`, `tags?`, `region?`, `tokens?`, `subject?`, `projects?`, `reading?`, `more_image_paths?`, `more_images_base64?` | not yet |
 | `cicada_design_search` | `query?`, `technique?`, `feels?`, `stance?`, `image_path?`, `image_base64?`, `limit?` | not yet |

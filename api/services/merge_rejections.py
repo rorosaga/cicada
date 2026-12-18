@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from api.services import private_store
+
 FILE = "_merge_rejected.yaml"
 
 
@@ -46,7 +48,7 @@ def _read(memory_path: Path) -> dict:
     if not p.exists():
         return {}
     try:
-        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        data = yaml.safe_load(private_store.read_text(p)) or {}
     except yaml.YAMLError:
         return {}
     return data if isinstance(data, dict) else {}

@@ -29,6 +29,7 @@ from datetime import date
 from pathlib import Path
 
 from api.services import bank_index, book_marks, design_refs, page_citations
+from api.services import private_store
 
 #: The wire's version; it rides the card's ETag, so a new shape revalidates every held card.
 SHAPE = "blocks-8"
@@ -351,7 +352,7 @@ def card_etag(memory_path: Path, entity_id: str, *, extra: str = "") -> str:
     bank = logo_service.bank_name(mp)
     parts = {
         "entities": _dir(entities),
-        "episodes": _dir(mp / "episodes"),
+        "episodes": _dir(private_store.folder(mp)),
         "pageFile": _stat(entities / f"{entity_id}.md"),
         "ledger": _stat(entities / f"{entity_id}.claims.jsonl"),
         "owner": f"{owner}:{_stat(entities / f'{owner}.md')}:{_stat(entities / f'{owner}.claims.jsonl')}"

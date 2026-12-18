@@ -44,6 +44,7 @@ from api.services import (
     telemetry,
     which_one_file,
 )
+from api.services import private_store
 from api.services.fresh_flight import FreshFlight
 from api.services.id_utils import resolve_entity_file, sanitize_id
 from api.services.inbox_generator import _next_inbox_num as fold_next_inbox_num
@@ -809,7 +810,7 @@ def _built_inputs(memory_path: Path, today: str) -> tuple:
         graph_builder.inbox_stamp(mp),
         bank_index.dir_fingerprint(mp / "entities"),
         bank_index.ledger_fingerprint(mp / "entities"),
-        bank_index.dir_fingerprint(mp / "episodes"),
+        bank_index.dir_fingerprint(private_store.folder(mp)),
         inbox_inputs.side_stamps(mp),
     )
 
@@ -1610,7 +1611,7 @@ def _write_relay_episode(memory_path: Path, fm: dict, item_id: str, words: str, 
     processed: Sleep never re-reads it."""
     from datetime import timezone
 
-    from api.services import episode_staging, when as when_mod
+    from api.services import episode_ids, episode_staging, when as when_mod
 
     name = str(fm.get("entity_name") or fm.get("entity_mention") or fm.get("entity_id") or item_id)
     now = datetime.now(timezone.utc)
@@ -1620,10 +1621,10 @@ def _write_relay_episode(memory_path: Path, fm: dict, item_id: str, words: str, 
         extra["session_id"] = session_id
     draft = episode_staging.EpisodeDraft(
         title=f"Answer on {name}, relayed by {relayed_by}", source_id=f"agent-relay:{instant}:{item_id}",
-        timestamp=instant, original_date=now.date().isoformat(), source=RELAY_SOURCE, origin="inbox",
+        timestamp=instant, original_date=episode_ids.id_day(now), source=RELAY_SOURCE, origin="inbox",
         turns=[episode_staging.Turn(text=words, speaker="assistant", ts=instant)], extra=extra,
         queue_for_sleep=False, writer="mcp")
-    result = episode_staging.stage([draft], Path(memory_path) / "episodes", bank=Path(memory_path).name)
+    result = episode_staging.stage([draft], private_store.folder(Path(memory_path)), bank=Path(memory_path).name)
     return result.episode_ids[draft.source_id]
 
 
@@ -1741,7 +1742,7 @@ async def _resolve_admitted(item_id: str, request: InboxResolveRequest, settings
             kind, path, parsed, request, settings, item_id, label, synthesis, before)
     except BaseException:
         if quote_episode:
-            (settings.memory_path / "episodes" / f"{quote_episode}.md").unlink(missing_ok=True)
+            private_store.unlink(private_store.path(settings.memory_path, quote_episode), missing_ok=True)
             bank_index.invalidate()
         raise
     finally:
@@ -1756,12 +1757,12 @@ async def _resolve_admitted(item_id: str, request: InboxResolveRequest, settings
             extra_lines = [*extra_lines,
                            f"{still_questions.FILE}: updated (source: {item_id}, trigger: inbox/conflict/resolved)"]
     if quote_episode and skipped:
-        (settings.memory_path / "episodes" / f"{quote_episode}.md").unlink(missing_ok=True)
+        private_store.unlink(private_store.path(settings.memory_path, quote_episode), missing_ok=True)
         bank_index.invalidate()
         quote_episode = None
     if quote_episode:
         extra_lines = [*extra_lines,
-                       f"episodes/{quote_episode}.md: created (source: {item_id}, trigger: inbox/{kind}/resolved)"]
+                       f"{private_store.rel(quote_episode)}: created (source: {item_id}, trigger: inbox/{kind}/resolved)"]
         emit_extra = {**emit_extra, "extra_refs": {**(emit_extra.get("extra_refs") or {}),
                                                    "answered_in": "conversation"}}
 
@@ -2241,10 +2242,10 @@ async def _resolve_followup(path, parsed, request, settings, item_id: str,
                 evidence=[{"episode": ep, "quote": episode_scrub.scrub(answer)[0]}], day=day, date_basis=basis,
                 **who)
             if result.get("action") in ("error", "not_found"):
-                (memory / "episodes" / f"{ep}.md").unlink(missing_ok=True)
+                private_store.unlink(private_store.path(memory, ep), missing_ok=True)
                 bank_index.invalidate()
             else:
-                extra_paths.append(f"episodes/{ep}.md")
+                extra_paths.append(private_store.rel(ep))
     else:
         end = claim_expiry.stated_end(claim) if predicate == "due" else None
         slug = f"due-{end}" if predicate == "due" else str(claim.object or "")
@@ -3340,7 +3341,7 @@ async def _resolve_decision(path, parsed, request, settings, label: str, before)
     except decisions.DecisionError as exc:
         raise HTTPException(400, str(exc)) from exc
     if quote.get("episode"):
-        paths.append(f"episodes/{quote['episode']}.md")
+        paths.append(private_store.rel(quote['episode']))
     message = git_service.build_commit_message(
         f"Inbox resolution (decision) {date.today().isoformat()}",
         [f"{p}: {'removed' if p.startswith('inbox/inbox-') else 'created'} (trigger: inbox/decision/resolved:{label})"

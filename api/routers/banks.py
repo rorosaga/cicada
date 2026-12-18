@@ -30,7 +30,7 @@ from api.models.schemas import (
     BankTrashResponse,
 )
 from api.routers import intake
-from api.services import bank_index, bank_registry, demo_guard, search_index, sync_service
+from api.services import bank_index, bank_registry, demo_guard, private_store, search_index, sync_service
 from api.services.bank_migrations import run_bank_migrations
 from api.services.graph_builder import file_mtime
 
@@ -276,17 +276,16 @@ async def export_bank(name: str, settings: Settings = Depends(get_settings)):
         path,
         media_type="application/zip",
         filename=path.name,
-        background=BackgroundTask(path.unlink, missing_ok=True),
+        background=BackgroundTask(private_store.unlink, path, missing_ok=True),
     )
 
 
 async def _export_zip(name: str, settings: Settings, password: str | None = None):
     """The export's file, for the length of the response: the zip, or with a password only ever the protected one."""
     from api.services import sealed_export, sleep_cycle
-    from api.services.auth import cicada_home
 
     def make():
-        root, folder = settings.memory_root, cicada_home() / "exports"
+        root, folder = settings.memory_root, private_store.home("exports")
         if password is None:
             return bank_registry.export_zip(root, name, folder)
         out = bank_registry.export_path(root, name, folder, suffix=sealed_export.SUFFIX)
@@ -327,7 +326,7 @@ async def export_bank_sealed(name: str, request: Request, settings: Settings = D
         path,
         media_type="application/octet-stream",
         filename=path.name,
-        background=BackgroundTask(path.unlink, missing_ok=True),
+        background=BackgroundTask(private_store.unlink, path, missing_ok=True),
     )
 
 

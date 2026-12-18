@@ -117,7 +117,19 @@ def test_a_session_start_past_its_budget_still_gets_the_primer(client, monkeypat
     assert "## Contract" in data["additionalContext"] and "## Now" in data["additionalContext"]
 
 
-def test_session_starts_that_got_nothing_are_counted_where_a_person_looks(bank, monkeypatch, tmp_path):  # noqa: F811
+@pytest.fixture
+def behind_utc(monkeypatch):
+    """A zone twelve hours behind UTC, where the local date trails the ledger's UTC day for half of every day."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("time.tzset unavailable on this platform")
+    monkeypatch.setenv("TZ", "Etc/GMT+12")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_session_starts_that_got_nothing_are_counted_where_a_person_looks(bank, monkeypatch, tmp_path, behind_utc):  # noqa: F811
     """G274: 60% of the starts on one machine got nothing for two months and no surface said so. Counts per harness,
     from the ledger's enums; a prompt's row and an install with no bank are no session start."""
     from datetime import date

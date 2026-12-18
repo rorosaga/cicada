@@ -59,6 +59,7 @@ struct ContentView: View {
     @Environment(ProjectsCache.self) private var projectsCache
     @Environment(BacklogCache.self) private var backlogCache
     @Environment(ReadingSitesCache.self) private var readingSitesCache
+    @Environment(RemindersCache.self) private var remindersCache
     @Environment(SourceStreamsModel.self) private var sourceStreams
     @Environment(ChannelItemsCache.self) private var channelItemsCache
     @Environment(SavedItemsModel.self) private var savedItems: SavedItemsModel?
@@ -154,6 +155,7 @@ struct ContentView: View {
             Task { await exploreCache.revalidate() }
             // G166 — the sites list and its icons are per bank.
             readingSitesCache.reset()
+            remindersCache.reset()
             // G245 — a source's streams, counts and health are per bank.
             sourceStreams.reset()
             Task { await SiteIconStore.shared.clear(bank: old) }

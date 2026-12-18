@@ -38,7 +38,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from api.services import oslock
+from api.services import oslock, private_store
 
 EXPIRE_S = 7 * 24 * 3600
 HOLD_RETRY_S = 600.0
@@ -60,9 +60,7 @@ _LOCK = threading.RLock()
 
 
 def folder(home: Path | None = None) -> Path:
-    from api.services import runtime_layout
-
-    path = Path(home or runtime_layout.cicada_home()) / "spool" / "tx"
+    path = Path(home) / "spool" / "tx" if home else private_store.home("spool", "tx")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path, 0o700)
     os.chmod(path.parent, 0o700)
@@ -81,23 +79,19 @@ def _locked(home: Path | None = None):
 
 
 def _write(path: Path, data: dict) -> None:
-    tmp = path.with_name(f".{path.name}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(data))
 
 
 def _read(path: Path) -> dict | None:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(path))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
 
 
 def entries(home: Path | None = None) -> list[Path]:
-    return sorted(p for p in folder(home).glob("tx-*.json"))
+    return private_store.paths(folder(home), "tx-*.json")
 
 
 def tool_entry(tool: str, arguments: dict, *, bank_id: str | None, base_seq: int | None, caller: dict,
@@ -265,11 +259,11 @@ def _flush_locked(send, *, home: Path | None, deadline_s: float, now) -> dict[st
             break
         entry = _read(path)
         if entry is None:
-            path.unlink(missing_ok=True)
+            private_store.unlink(path, missing_ok=True)
             continue
         seen_at = may_have_landed_at(entry)
         if seen_at is not None and now() - seen_at > EXPIRE_S:
-            path.unlink(missing_ok=True)
+            private_store.unlink(path, missing_ok=True)
             _count("expired", home)
             _reject(entry, None, "expired_may_have_landed", home, counted=False)
             decided[entry.get("id", "")] = ("expired", None, {})
@@ -285,14 +279,14 @@ def _flush_locked(send, *, home: Path | None, deadline_s: float, now) -> dict[st
         v = verdict(entry, status, body)
         decided[entry["id"]] = (v, status, body or {})
         if v == "landed":
-            path.unlink(missing_ok=True)
+            private_store.unlink(path, missing_ok=True)
             continue
         if v == "drop":
-            path.unlink(missing_ok=True)
+            private_store.unlink(path, missing_ok=True)
             _count(f"dropped_{status}", home)
             continue
         if v == "rejected":
-            path.unlink(missing_ok=True)
+            private_store.unlink(path, missing_ok=True)
             _reject(entry, status, (body or {}).get("code") if isinstance(body, dict) else None, home)
             continue
         if v == "hold":

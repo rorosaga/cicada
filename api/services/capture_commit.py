@@ -125,7 +125,7 @@ def _load(bank: _Bank) -> None:
         return
     bank.loaded = True
     try:
-        data = json.loads(_records_path(bank.memory_path).read_text(encoding="utf-8"))
+        data = json.loads(private_store.read_text(_records_path(bank.memory_path)))
     except (OSError, ValueError):
         return
     for rel, rec in (data.get("records") or {}).items() if isinstance(data, dict) else ():
@@ -139,15 +139,11 @@ def _load(bank: _Bank) -> None:
 def _save(bank: _Bank) -> None:
     """Called with ``bank.lock`` held. Atomic, 0600."""
     path = _records_path(bank.memory_path)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     payload = {"v": 1, "last_commit_at": bank.last_commit_at,
                "records": {rel: {"hash": r.hash, "at": r.at, "base": r.base, "chain": list(r.chain),
                                  "overflow": r.overflow}
                            for rel, r in bank.records.items()}}
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh)
-    os.replace(tmp, path)
+    private_store.write_text(path, json.dumps(payload))
 
 
 def _episode_rel(rel: str) -> bool:

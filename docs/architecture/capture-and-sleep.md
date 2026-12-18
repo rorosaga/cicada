@@ -434,7 +434,9 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   elsewhere, the `utc_offset_minutes` its hook posts (below). The follow-up (2026-10-22) found four more writers slicing
   a UTC stamp and moved them to `id_day` too: Messages sittings, Wispr Flow meetings and notes, watched folders
   (`original_date`, the day `episode_staging` mints from) and `watch_record`; the companion app's Log note takes
-  `id_day(now)`. Wispr dictation days stay keyed by their UTC day (`wispr:dictation:<day>` is the staging source key:
+  `id_day(now)`. A check under other zones (2026-12-16) found the rest still on the UTC day and moved them too: a
+  `/capture/note` note or file (and a picture's saved day), a relayed inbox answer, a decision's answer, an AI-memory
+  import and a Telegram link's saved date. Wispr dictation days stay keyed by their UTC day (`wispr:dictation:<day>` is the staging source key:
   re-keying would split a day already captured into a second episode). **Relayed turns** take the zone the app sends:
   ChatGPT puts a coarse `openai/userLocation` in each tool call's `_meta`, whose `timezone` (an IANA name — nothing else
   of it is read, stored or logged) `relay_capture.offset_from_meta` turns into the offset; claude.ai sends no zone and a
@@ -1636,7 +1638,11 @@ the folder, and `covers` claims from the title's own words. Recall found the sam
   person's and no `read_asked` lean whatever its read state (never fetched, described or related) and puts the backfill back
   to oldest-imported first. **What a site answered decides whether it is asked again (2026-12-11,
   `link_enrichment.SiteRecord`, read from the pages' own `fetch_status`; both passes):** a page its site refused
-  (`blocked`) is never asked for again (it used to come back after 30 days), and neither is the rest of a site that refused
+  (`blocked`) is never asked for again (it used to come back after 30 days); neither is a page that is gone (404/410) or
+  one that sends a reader without cookies in a redirect circle (2026-12-17, `FINAL_STATUSES`: the nightly failures were
+  these coming back every 30 days), nor a bookmark that is no web page (`chrome-extension:`), which is not fetched at all;
+  a domain that resolves to nothing is recorded as `failed:no_host`, apart from `failed:private_host` (a private address),
+  and waits like any other failure; neither is the rest of a site that refused
   more pages than it let Cicada read; a site whose pages come without words (it draws them in the browser) gets three tries,
   then waits `link_enrich_fetch_retry_days`; "too many requests" ends that site for the run. A page left out takes no slot
   of the cap, so a night goes to the sites that answer. The person's own agent may still read a refused page
@@ -6207,6 +6213,19 @@ three days before its last). The item is filed through `reminders` under `Cicada
 another session's agent typed carries that session's sent mark: the item is held back from every list once the
 sender is captured (`chat_marks`). Measured: on synthetic phrasings every ask found and no look-alike; replayed
 privately over the person's real asks to a texted assistant, 42 of 45 caught (0.93), none outside them.
+
+**Heard where no hook runs (slice d, 2026-12-17).** Most asks never pass a prompt hook: they are texted to an
+assistant over Messages or typed into an AI app whose window Cicada reads. `reminder_heard` runs the same rule, with
+the same schedule reading (`reminder_hook.plan`), over the person's own new lines as their capture route stages them:
+a ticked Messages conversation whose other side is an agent (the person's mark or an identified detection; a chat
+with a person is never read for reminders), and the window reader's live `user` turns (`window_capture.APPS`). The
+time counts from when the line was written. A line older than 6 h is history (a first sync's back-read) and files
+nothing; each line is filed once (`heard`, a hash of where and the line's key, checked across closed items too).
+Items carry `via: capture`, `Cicada-Author: cicada`, trigger `capture/messages` or `capture/<harness>`, committed
+after the conversation. **Who holds it:** a texted assistant answered the ask and brings it back itself, so its item
+is held by it (ruling 108 (5)): kept, listed with its name, never alerted by the phone; one-time held items leave the
+lists 12 h after their time (`reminders.lapsed_elsewhere`; the file stays). A window app does not bring reminders
+back, so Cicada holds the item and the phone alerts; that app's own `cicada_remind` with the same words fills it.
 
 ### Temporal decay
 **A fact fades by its own class (ruling 94, ROR-129):** the page's class is not the fact's (`storage.md`, "Decay classes").

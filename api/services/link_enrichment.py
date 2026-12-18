@@ -47,6 +47,7 @@ engine-independent Sleep tail and on demand; its rulings (R1-R9) are in
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import hashlib
 import json
@@ -384,7 +385,7 @@ def _candidates(memory_path: Path, max_per_cycle: int, *, min_len: int = 120,
             continue
         reuse = _is_substantive(_claim_description(_extract_description_section(parsed.body), min_len), min_len)
         # A reuse page needs no network; a page that would be fetched honours the 30-day backoff.
-        if not reuse and _in_fetch_backoff(fm, date.today(), retry_days):
+        if not reuse and (_not_web(url) or _in_fetch_backoff(fm, date.today(), retry_days)):
             continue
         links[fp] = url
         out.append((_newest_first(fm), fp, reuse))
@@ -853,7 +854,8 @@ async def _stream_html(url: str) -> tuple[str, str, str]:
     from api.services import net_guard  # G135 R-R10
 
     if not await net_guard.is_fetchable_url_async(url):
-        return "failed:private_host", "", ""
+        unresolved = await asyncio.to_thread(net_guard.is_unresolved, url)
+        return "failed:no_host" if unresolved else "failed:private_host", "", ""
     try:
         import httpx
 
@@ -938,13 +940,24 @@ def _saved_sort_key(fm: dict) -> str:
     return str(fm.get("saved_at") or fm.get("created") or media.get("saved_at") or "")
 
 
+#: Answers that asking again without cookies would only repeat: the site refused, the page is gone, or it sends a
+#: reader in a redirect circle. Recorded once on the page and never asked for again (the ToS rail).
+FINAL_STATUSES = frozenset({"blocked", "failed:http_404", "failed:http_410", "failed:TooManyRedirects"})
+
+
+def _not_web(url: str) -> bool:
+    """A bookmark of something that is no web page (``chrome-extension:``, ``file:``, ``place:``): nothing to fetch."""
+    return urlparse(url or "").scheme not in ("http", "https")
+
+
 def _in_fetch_backoff(fm: dict, today: date, retry_days: int) -> bool:
-    """Whether this page is not asked for now: a page whose site refused it is never asked for again (the ToS rail;
-    the person's own agent may still read it, ``reading_walls``), any other failure waits ``retry_days``."""
+    """Whether this page is not asked for now: one whose answer is final (:data:`FINAL_STATUSES`) is never asked for
+    again (the person's own agent may still read a refused one, ``reading_walls``), any other failure waits
+    ``retry_days``."""
     status = str(fm.get("fetch_status") or "")
     if not status or status == "ok":
         return False
-    if status == "blocked":
+    if status in FINAL_STATUSES:
         return True
     try:
         attempted = date.fromisoformat(str(fm.get("fetch_attempted_at") or "")[:10])
@@ -1080,7 +1093,7 @@ def scan_backfill(memory_path: Path, settings, *, today: date | None = None) -> 
             continue  # the corruption guard owns this page; _append_claim would refuse it anyway
         reason = page_reason(memory_path, fm)
         if any(c.predicate == "describes" for c in claims):
-            if needs_reason_read(fm, reason) and not _in_fetch_backoff(fm, today, retry_days):
+            if needs_reason_read(fm, reason) and not _not_web(url) and not _in_fetch_backoff(fm, today, retry_days):
                 episodes = fm.get("source_episodes") or []
                 scan.reason.append(_Candidate(
                     path=fp, media_id=fp.stem, title=title, url=url, episode=str(episodes[0]) if episodes else "",
@@ -1096,6 +1109,8 @@ def scan_backfill(memory_path: Path, settings, *, today: date | None = None) -> 
         )
         if _is_substantive(cand.description, min_len):
             scan.reuse.append(cand)
+        elif _not_web(url):
+            continue
         elif _in_fetch_backoff(fm, today, retry_days):
             scan.backoff += 1
         else:
