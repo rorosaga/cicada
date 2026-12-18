@@ -279,10 +279,9 @@ with systemd, on x86_64 and arm64.
 **Is it a local-first MCP memory server?** Yes. The backend binds to `127.0.0.1`, the MCP server is local, and nothing
 syncs unless you set it up.
 
-More answers: [claude-code-memory](https://cicada.rorosaga.com/claude-code-memory),
-[local-memory-mcp-server](https://cicada.rorosaga.com/local-memory-mcp-server),
-[shared-agent-memory](https://cicada.rorosaga.com/shared-agent-memory),
-[faq](https://cicada.rorosaga.com/faq).
+More answers on [cicada.rorosaga.com](https://cicada.rorosaga.com/): how
+[Sleep](https://cicada.rorosaga.com/#sleep) sorts the day, how [machines](https://cicada.rorosaga.com/#machines) share
+one memory, and what stays [private](https://cicada.rorosaga.com/#privacy).
 
 ## Docs
 
