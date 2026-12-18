@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "release" / "publish.sh"
 FAKE = Path(__file__).resolve().parent / "_release_fake_gh.py"
 REPO = "owner-example/cicada"
-ASSETS = ["Cicada-0.4.0.zip", "Cicada-0.4.0.zip.sig", "latest.json", "Cicada-macos-arm64.zip"]
+ASSETS = ["Cicada-0.4.0.zip", "Cicada-0.4.0.zip.sig", "latest.json", "Cicada-macos-arm64.zip",
+          "Cicada-0.4.0.dmg", "Cicada-macos-arm64.dmg"]
 
 
 def _git(cwd, *args):
@@ -35,7 +36,7 @@ def _git(cwd, *args):
 
 @pytest.fixture
 def env(tmp_path):
-    """dist/ with the four assets; a checkout at the run's commit whose origin (bare) has main there and v0.3.0."""
+    """dist/ with the six assets; a checkout at the run's commit whose origin (bare) has main there and v0.3.0."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     gh = bin_dir / "gh"
@@ -47,6 +48,8 @@ def env(tmp_path):
     (dist / "Cicada-0.4.0.zip.sig").write_text("c2ln\n")
     (dist / "latest.json").write_text(json.dumps({"version": "0.4.0"}))
     (dist / "Cicada-macos-arm64.zip").write_bytes(b"zip bytes")
+    (dist / "Cicada-0.4.0.dmg").write_bytes(b"dmg bytes")
+    (dist / "Cicada-macos-arm64.dmg").write_bytes(b"dmg bytes")
     remote, checkout = tmp_path / "remote.git", tmp_path / "checkout"
     _git(tmp_path, "init", "-q", "--bare", str(remote))
     _git(tmp_path, "init", "-q", "-b", "main", str(checkout))
@@ -138,7 +141,7 @@ def test_a_release_is_drafted_by_id_uploaded_verified_then_published_with_its_ta
     assert sorted(a["name"] for a in release["assets"]) == sorted(ASSETS)
     assert "Apple silicon" in release["body"] and "example change" in release["body"], "header, then generated notes"
     assert _remote_tag(env) == env["sha"], "GitHub created the tag at the run's commit"
-    assert _kinds(env) == ["list", "notes", "create", "upload", "upload", "upload", "upload", "get", "publish", "get"]
+    assert _kinds(env) == ["list", "notes", "create", *["upload"] * len(ASSETS), "get", "publish", "get"]
     [notes] = _state(env)["notes_requests"]
     assert notes == {"tag_name": "v0.4.0", "target_commitish": env["sha"], "previous_tag_name": "v0.3.0"}
     [patch] = _state(env)["patches"]
@@ -279,6 +282,20 @@ def test_the_stable_asset_must_be_the_same_bytes_as_the_versioned_zip(env):
     done = _publish(env)
     assert done.returncode != 0 and "Cicada-macos-arm64.zip" in done.stderr
     assert _calls(env) == [], "nothing is created when the files are wrong"
+
+
+def test_the_stable_dmg_must_be_the_same_bytes_as_the_versioned_dmg(env):
+    (env["dist"] / "Cicada-macos-arm64.dmg").write_bytes(b"other bytes")
+    done = _publish(env)
+    assert done.returncode != 0 and "Cicada-macos-arm64.dmg" in done.stderr
+    assert _calls(env) == [], "nothing is created when the files are wrong"
+
+
+def test_a_release_without_its_dmg_is_never_drafted(env):
+    (env["dist"] / "Cicada-0.4.0.dmg").unlink()
+    done = _publish(env)
+    assert done.returncode != 0 and "Cicada-0.4.0.dmg" in done.stderr
+    assert _calls(env) == []
 
 
 def test_an_already_published_release_is_left_alone_and_the_run_is_green(env):

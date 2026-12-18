@@ -105,6 +105,30 @@ def test_inputs_are_pinned_by_hash():
     assert len(re.findall(r":[0-9a-f]{64}\"?$", inputs, re.M)) == 3
 
 
+def test_the_dmg_builder_is_pinned_by_hash_and_runs_isolated():
+    lock = (RELEASE / "dmg" / "requirements.lock").read_text(encoding="utf-8")
+    pins = re.findall(r"^([a-z-]+)==([0-9.]+) \\\n\s+--hash=sha256:[0-9a-f]{64}$", lock, re.M)
+    assert {name for name, _ in pins} == {"dmgbuild", "ds-store", "mac-alias"}
+    script = (RELEASE / "make-dmg.sh").read_text(encoding="utf-8")
+    assert "--require-hashes --no-deps --only-binary :all:" in script and "python\" -I -m dmgbuild" in script
+    assert "osascript" not in script, "no Finder scripting: nothing may wait on an Automation prompt"
+
+
+def test_the_dmg_window_matches_its_picture():
+    """The picture is 660x400 points with a 2x sibling, and the icons stand where it draws the arrow and the floor."""
+    def png_size(path):
+        head = path.read_bytes()[:24]
+        assert head[:8] == b"\x89PNG\r\n\x1a\n"
+        return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    assert png_size(RELEASE / "dmg" / "background.png") == (660, 400)
+    assert png_size(RELEASE / "dmg" / "background@2x.png") == (1320, 800)
+    settings = (RELEASE / "dmg" / "settings.py").read_text(encoding="utf-8")
+    assert 'icon_locations = {appname: (165, 196), "Applications": (495, 196)}' in settings
+    assert 'symlinks = {"Applications": "/Applications"}' in settings
+    art = (RELEASE / "dmg" / "make_background.py").read_text(encoding="utf-8")
+    assert "(165, 196) and (495, 196)" in art
+
+
 def test_signing_is_inside_out_and_never_deep():
     script = (RELEASE / "sign-app.sh").read_text(encoding="utf-8")
     signing = [l for l in script.splitlines() if l.strip().startswith("codesign") and "--verify" not in l]

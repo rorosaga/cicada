@@ -4804,12 +4804,14 @@ commit count as the build number, the Info.plist version check, `smoke-test.sh`,
 Ed25519 signature (`scripts/release/sign_update.py`, private key in the `CICADA_UPDATE_SIGNING_KEY` secret, verified
 against the committed `update-public-key.txt`), `latest.json` (`latest_json.py`: version, build, versioned asset URL,
 size, sha256, signature, notes URL) and `Cicada-macos-arm64.zip`, the same bytes under a stable name the website links
-as `releases/latest/download/Cicada-macos-arm64.zip` — and a **publish** job, the only one with write access
+as `releases/latest/download/Cicada-macos-arm64.zip`, and from 0.9.2 the DMG people download
+(`scripts/release/make-dmg.sh`: the app and an Applications link over a background, signed, notarized, stapled;
+`Cicada-X.Y.Z.dmg` and `Cicada-macos-arm64.dmg`) — and a **publish** job, the only one with write access
 (`scripts/release/publish.sh`): the version judged again against the live tags (a re-run reuses a stale plan) and the
 commit checked to still be main's tip (only the tip publishes; a superseded run ends green and deletes only its own
 draft, so of two release merges in flight only the newer ships), a draft release at the merged commit created through
 the REST API and owned by the id in its response (never rediscovered through the lagging releases list; two drafts may
-share a tag), all four assets uploaded to that id with notes (`release-notes-header.md` + notes generated since the
+share a tag), all six assets uploaded to that id with notes (`release-notes-header.md` + notes generated since the
 previous tag), the draft read back by id (tag, target, every asset's name and size), main's tip checked again, then
 published by a PATCH that spells out `tag_name` and `target_commitish` (one that omits `tag_name` drops the tag) —
 GitHub creates the tag only then — and marked latest only when it is the highest version; the release must then read

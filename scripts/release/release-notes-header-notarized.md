@@ -1,6 +1,6 @@
 **Runs on** Apple silicon Macs (M1 or later) with macOS 14 Sonoma or later.
 
-**Install:** download `Cicada-macos-arm64.zip` below, unzip it and move Cicada to Applications. Or, in Terminal:
+**Install:** download `Cicada-macos-arm64.dmg` below, open it and drag Cicada onto Applications. Or, in Terminal:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh | bash
