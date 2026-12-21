@@ -2812,6 +2812,9 @@ training-record/<bank id>.db    calls(n, id, at, prompt, body) · prompts(id, bo
 training-record.key             its own key (trace_keys), destroyed by a wipe
 ```
 
+Files are 0600 in a 0700 folder. **Windows keeps no such modes**: there the seal is what protects a record, and its key is in
+Credential Manager, never in a file (`trace_keys.CredentialKeyProvider`, as for the activity traces).
+
 - **What a record holds:** `input` (the messages as the engine was sent them, so after `sensitive_hold`), `output` (content,
   tool calls, its own web searches), `options` (response format, effort, timeout, output cap), `stage`, `shape`, `engine`,
   `connection`, `asked_model`, `model` (the one that wrote the answer), `tokens`, `cost_usd`, `equiv_cost_usd`,
