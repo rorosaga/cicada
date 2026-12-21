@@ -5,7 +5,6 @@ import asyncio
 import json
 import os
 import re
-import stat
 import subprocess
 import time
 from pathlib import Path
@@ -16,6 +15,7 @@ import pytest
 from api.config import Settings
 from api.services import (demo_guard, hard_delete, providers, recently_deleted, sensitive_flags, trace_seal,
                           training_record as tr)
+from api.tests._modes import has_mode
 from api.tests.test_episode_forget import GONE, OTHER, _git, bank  # noqa: F401
 
 SAID = "the violet heron keeps nine ledgers under the stairs"
@@ -77,7 +77,8 @@ def test_a_call_is_kept_whole_and_sealed(bank, on):  # noqa: F811
     assert first["tokens"]["input_tokens"] == 11 and first["duration_ms"] >= 0 and first["cicada"]["version"]
     assert first["prompt"] == second["prompt"]           # the same system text: one prompt version, stored once
     path = tr.bank_file(bank)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(tr.folder().stat().st_mode) == 0o700
+    # Windows keeps no mode bits: there the seal protects it, its key in Credential Manager (`trace_keys.provider`).
+    assert has_mode(path, 0o600) and has_mode(tr.folder(), 0o700)
     raw = path.read_bytes()
     assert b"heron" not in raw and b"owner-a" not in raw and OTHER.encode() not in raw
 
@@ -239,7 +240,7 @@ def test_a_delete_a_restart_cut_short_is_finished(bank, on, monkeypatch):  # noq
     _fill(bank)
     with monkeypatch.context() as m:
         m.setattr(tr, "_start", lambda: None)          # the process ended before the thread got to it
-        m.setattr(tr, "_forgets_waiting", SimpleNamespace(set=lambda: None))
+        m.setattr(tr, "_forgets_waiting", SimpleNamespace(set=lambda: None, is_set=lambda: False))
         recently_deleted.delete(bank, [GONE], forget=True)
     assert tr.private_store.connect(str(tr.bank_file(bank))).execute("SELECT COUNT(*) FROM forgets").fetchone() == (1,)
     tr.finish_if_present()

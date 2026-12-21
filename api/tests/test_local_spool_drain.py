@@ -88,10 +88,10 @@ def test_a_backend_that_starts_sends_the_sessions_its_hooks_kept_with_no_hook_fi
     assert spool.counts(home)["waiting"] == 4                  # what the home would read as "unsent": 4
 
     assert local_spool.start(first_pass_s=0.05, interval_s=0.2)    # the backend came up; nothing else happens
-    assert _wait(lambda: spool.pending(home) == 0), spool.counts(home)
+    # The empty one is counted, as a refusal is: just after its entry is removed, so the count is what to wait for.
+    assert _wait(lambda: spool.counts(home) == {"waiting": 0, "held": 0, "rejected": 1}), spool.counts(home)
 
     assert len(_episodes(env)) == 3                            # one episode per session, the empty one writes none
-    assert spool.counts(home) == {"waiting": 0, "held": 0, "rejected": 1}    # the empty one counted, as a refusal is
     for sid in sids[:3]:
         assert any(sid in p.read_text() for p in _episodes(env))
 
