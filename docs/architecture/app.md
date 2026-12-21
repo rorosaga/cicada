@@ -520,7 +520,7 @@ page's switch on 2026-12-05 and keeps ⌘3, G260 S4) (`RailItem`; a page switch 
 **The Inbox left the rail (ruling 48 (2), owner 2026-10-28):** its questions live on Home and on each page, and the
 full grouped list is Home's sub-view — `AppTab.inbox` stays a destination (⌘K, the menu bar, a notification, Home's
 *All N questions*) but draws no cell (`AppTab.onRail`), Home's cell reads as selected while it shows (`railCell`), its
-eyebrow is the path back ("Home · All questions") and Esc with nothing open returns to Home; ⌘6 is left unused and no
+title is "Questions" (2026-12-21) and Esc with nothing open returns to Home; ⌘6 is left unused and no
 other digit moved (DR-22). The pending count is Home's badge now (Sleep's questions only since 2026-12-05, `InboxViewModel.badgeCount`: an agent's decision is not counted). Looks
 (⌘9 from 2026-10-14) went on 2026-10-20 — its looks live on their pages' cards — and a stored "Looks" selection restores
 to Clusters; Agents took the free ⌘9 on 2026-10-22 (ruling 36 D6). The Feed
@@ -957,7 +957,7 @@ day is parsed once per day (`InboxCreatedDay`) and read once per sort (`InboxCol
 kept per `Store.inboxRevision` (bumped by `didSet` on the snapshot, the hidden and sending ids, the held answer and the
 bank), and `InboxViewModel.derived` / `lines` / `rows` per revision and tab, so a draw reads kept values and the views
 still observe the Store's inputs; `InboxRowWords.namesItsPage` is memoised. The list is a `LazyVStack` with one child per
-line (`InboxListDraw`: kind header, its explainer, page headers, questions — the groups never fold, ruling 48 (17)), so
+line (`InboxListDraw`: kind header, page headers, questions; the explainer only under a kind's own tab since 2026-12-21 — the groups never fold, ruling 48 (17)), so
 the click builds the rows on screen. The held answer's ⌘Z moved off its (possibly unbuilt) Undo row to the list's
 `UndoShortcutKeeper` (R-DI4/R-DI25: one owner, none while a field has focus, none when DR-27 hides the list).
 `FullListSheet` is lazy too (pass a `ForEach` straight in; the settled groups' 895 rows do), as are a page's *Where to
@@ -4394,12 +4394,23 @@ the rows leave the name out). The order the groups draw is the list's walk (`Inb
 question after an answer follow the screen; the narrow columns draw the same order flat. Under a kind's tab the review
 row shows that kind's review only (say it once).
 
+**Answers on the question (owner 2026-12-21, ruling 116 (1); §9 2026-12-21; DR-38, 40, 42, 54, 60).** Home's lead question
+and every row of the full-width list carry the question's own answers as neutral buttons (`Views/Inbox/QuestionAnswers.swift`).
+`InPlaceAnswers.offer` takes them from `CatchupAnswers.chips`, so a tap sends exactly what the card and the chat send, through
+`InboxViewModel.answer` and `Store.hold`: one Undo window, one ⌘Z. It offers nothing for a conflict, a same-person chain, a
+question that wants words, an answer over 48 characters or a kind Cicada only shows; those open, and Home keeps *Answer* for
+them. A row is one line, 36 pt (`InboxRow.wide`): question, page, source, answers. `InPlaceAnswers.row` gives it every answer
+it has room for, else the first three and *More*, else *Answer* (when less than half the question would show); the page's name
+goes first, then the question's tail, never the source. `AnswerSettle` ignores a tap for 0.5 s after the questions move. On Home
+the Undo row sits under the card, and `HomeEmptiness` counts a held answer so the last question's Undo stays on the page. An
+answer whose request fails puts its question back with "Your answer wasn't saved, so the question is back." (`InboxResolve`).
+
 **Inbox v2 (owner 2026-10-26: "fix how dense the inbox looks … I don't really get the confirmation of links … as are
 possible duplicates … When I open the drop-downs, it can be smoother"; DR-35, 38, 39, 40, 42, 43, 52, 59, 60, 61, 62, 65,
 66; §9 2026-10-26).** *Words:* a kind is named in a person's words (`InboxKind.label` — Fading, Conflict, Question,
 Possible duplicate, Disagreement, Wording, …; the wire values never change), a group by its plural (`groupTitle` —
 "Fading pages", "Possible duplicates"), and an open group starts with one plain sentence of what its questions ask and
-what the answers do (`InboxGroupExplainer`, `Copy.Inbox.kindExplainer`). *Density:* the kind's glyph leads its header
+what the answers do (`InboxGroupExplainer`, `Copy.Inbox.kindExplainer`; since 2026-12-21 that sentence is the group title's hover and VoiceOver hint, drawn only under a kind's own tab, which has no title). *Density:* the kind's glyph leads its header
 once and the rows under it leave theirs out (the slot stays, so the questions line up); groups sit `spacingLG` apart;
 *Review one at a time* shows only while its group is open, so a closed inbox is kinds and counts alone. *Motion:* a
 group's body is one block (`InboxListBlock`) that grows out of its header and fades in (`disclosureReveal()`), the

@@ -407,22 +407,44 @@ struct NeedsYouSection: View {
     var startAnswer: ([String]) -> Void = { _ in }
 
     @Environment(Store.self) private var store
-    @Environment(AppRouter.self) private var router
+    @Environment(InboxViewModel.self) private var inboxVM
+    @State private var settle = AnswerSettle()
 
     var body: some View {
+        // The answer just given keeps its Undo under whatever Home asks next (DR-42). ⌘Z is its own here: the blocks show
+        // only while the field is empty, so there is no typing for the key to take back.
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            questions
+            if let held = inboxVM.held, let question = inboxVM.heldQuestion {
+                InboxUndoRow(held: held, item: question, style: .wide, shortcutEnabled: true) {
+                    Instant.run { _ = inboxVM.undo(reopen: false) }
+                }
+                .id(held.token)   // each answer is announced, also when it takes the last one's place
+            }
+        }
+    }
+
+    @ViewBuilder private var questions: some View {
         let items = store.visibleInbox
         // DR-58 — an age is computed when read, never stored.
         let figures = HomeQuestions.figures(items, now: .now)
         if empty {
             HomeBlock(title: Copy.homeNeedsYouCount(figures.total), emptyNote: Copy.homeNeedsYouNothing) { EmptyView() }
         } else if let lead = figures.rows.first {
+            let item = items.first { $0.id == lead.id }
             LeadQuestionCard(row: lead, drawsPicture: HomeQuestions.reservesPicture([lead], store: store),
                              total: figures.total, catchUp: figures.catchUp, pages: figures.catchUpPages,
-                             answerIsPrimary: answerIsPrimary, openPage: openPage, startCatchup: startCatchup,
+                             answerIsPrimary: answerIsPrimary, offer: item.flatMap(InPlaceAnswers.offer),
+                             answer: { resolution in
+                                 guard let item, settle.allows() else { return }
+                                 Instant.run { _ = inboxVM.answer(item, resolution) }
+                             },
+                             openPage: openPage, startCatchup: startCatchup,
                              open: {
                                  // The lead first, then the rest of what Catch me up would ask.
                                  startAnswer([lead.id] + figures.catchUp.filter { $0 != lead.id })
                              })
+                .onChange(of: lead.id) { _, _ in settle.moved() }
         } else {
             // Only the list's own kinds wait (an agent's request, the link review): the list says what they are.
             HomeBlock(title: Copy.homeNeedsYouCount(figures.total), emptyNote: nil) {
@@ -437,7 +459,8 @@ struct NeedsYouSection: View {
 }
 
 /// The lead question (ROR-118, rounds 1, 4 and 5): the page's picture (DR-48: a face, logo or initials, opening the page;
-/// nothing when it has none, never a type glyph), the question in 15 pt medium, and under it the one next act. Round 5:
+/// nothing when it has none, never a type glyph), the question in 15 pt medium, and under it the one next act. Since
+/// 2026-12-21 that is the question's own answers as buttons, with *Answer* only for a question that must be opened. Round 5:
 /// *Answer* is the page's one accent primary (DR-5 (2), DR-40; neutral while Getting started's read pill is up) opening
 /// the question in the Inbox's list, where the rest wait; *Catch me up* is a compact neutral button beside it. The
 /// page's name, its age and "N more on this page" are the question's hover and accessibility hint, not a second line of
@@ -452,6 +475,10 @@ struct LeadQuestionCard: View {
     let catchUp: [String]
     let pages: Int
     var answerIsPrimary = true
+    /// Owner 2026-12-21 — the question's own answers, which take *Answer*'s place; nil keeps *Answer*, for a question that
+    /// has to be read or needs the person's words (`InPlaceAnswers`).
+    var offer: InPlaceAnswers.Offer? = nil
+    var answer: (QuestionResolution) -> Void = { _ in }
     let openPage: (String) -> Void
     let startCatchup: ([String]) -> Void
     let open: () -> Void
@@ -503,8 +530,13 @@ struct LeadQuestionCard: View {
                     }
                 }
 
-                HStack(spacing: CicadaTheme.scaled(12)) {
-                    if answerIsPrimary {
+                HStack(alignment: .top, spacing: CicadaTheme.scaled(12)) {
+                    if let offer {
+                        AskChipFlowLayout(spacing: CicadaTheme.scaled(8)) {
+                            InPlaceAnswerButtons(question: PageLine.plain(row.question, links: store.links), offer: offer,
+                                                 answer: answer, open: open)
+                        }
+                    } else if answerIsPrimary {
                         PrimaryActionButton(title: Copy.Catchup.answer, action: open)
                             .controlSize(.large)
                     } else {
@@ -515,6 +547,7 @@ struct LeadQuestionCard: View {
                                       help: Copy.Catchup.blockLine(questions: catchUp.count, pages: pages)) {
                             startCatchup(catchUp)
                         }
+                        .frame(minHeight: offer == nil ? nil : CicadaTheme.scaled(NeutralButton.Size.compact.height))
                     }
                     Spacer(minLength: 0)
                 }

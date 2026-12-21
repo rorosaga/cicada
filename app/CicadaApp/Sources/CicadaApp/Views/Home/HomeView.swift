@@ -273,7 +273,9 @@ struct HomeView: View {
                              waiting: store.status.value?.episodes.unprocessed,
                              showsWaiting: HomeLayout.showsWaitingInToday(gettingStartedVisible: gettingStartedVisible,
                                                                           hasRunBefore: hasRunBefore),
-                             needsYou: store.visibleInbox.count,
+                             // The answer just given counts until its Undo window closes, or the last question's answer
+                             // would take the block, and the Undo in it, off the page.
+                             needsYou: store.visibleInbox.count + (inboxVM.held == nil ? 0 : 1),
                              inboxLoaded: store.inbox.value != nil,
                              lastReadNever: lastRead == .never)
     }

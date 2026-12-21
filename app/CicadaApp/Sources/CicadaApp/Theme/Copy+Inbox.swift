@@ -7,8 +7,10 @@ import CicadaUI
 extension Copy {
     enum Inbox {
         static let title = "Inbox"
-        /// Ruling 48 (2) — the full list is Home's sub-view: its eyebrow is the path back ("Home · All questions").
-        static let homePath = "Home · All questions"
+        /// The page's title (owner 2026-12-21): the questions, by their own name.
+        static let pageTitle = "Questions"
+        /// After a question's first answers, when it takes others: opens it.
+        static let moreAnswers = "More"
         static let backHome = "Back to Home"
         static func pending(_ n: Int) -> String { "\(UsageFormat.count(n)) pending" }
         static func position(_ i: Int, of n: Int) -> String { "\(UsageFormat.count(i)) of \(UsageFormat.count(n))" }
@@ -19,7 +21,7 @@ extension Copy {
         // The list in groups (owner 2026-10-26): a kind's group, and the page two or more questions are about.
         static let groupOpenHelp = "Show these questions"
         static let groupCloseHelp = "Hide these questions"
-        static func groupSpoken(_ kind: String, _ n: Int) -> String { "\(kind), \(UsageFormat.count(n)) questions" }
+        static func groupSpoken(_ kind: String, _ n: Int) -> String { "\(kind), \(UsageFormat.count(n)) \(n == 1 ? "question" : "questions")" }
         static let groupReview = "Review one at a time"
         /// What a kind's questions ask, in one plain sentence, under its open group (inbox v2, owner 2026-10-26: a
         /// first-time reader should not need to know what "decay" or a "fold" is). Says what each answer does.
@@ -93,6 +95,8 @@ extension Copy {
         static let archived = "Archived"
         static let undo = "Undo"
         /// R-DI3 — another client moved the active bank inside the window.
+        /// The answer was sent and refused, or never arrived: the question is in its place again.
+        static let answerFailed = "Your answer wasn't saved, so the question is back."
         static let answerNotSaved = "Your last answer wasn't saved because the memory bank changed. It's still in the inbox."
 
         // The focus card (Task 3 — DR-41, DR-42, DR-43, DR-54, R-DI12, R-DI15)

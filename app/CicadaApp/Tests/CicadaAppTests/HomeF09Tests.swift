@@ -101,7 +101,8 @@ final class HomeF09Tests: XCTestCase {
         XCTAssertFalse(sections.contains("QuietLink(title: Copy.Catchup.allQuestions(total)"), "round 4 — Answer lands in the list")
         // Round 5 — Answer is the surface's one accent primary (DR-5 (2)); the neutral twin stays for the first week, when
         // Getting started's own read pill is the primary.
-        XCTAssertTrue(sections.contains("PrimaryActionButton(title: Copy.Catchup.answer"), "round 5 — the one obvious next act")
+        XCTAssertTrue(sections.contains("PrimaryActionButton(title: Copy.Catchup.answer"), "round 5 — the next act of a question that has to be opened")
+        XCTAssertTrue(sections.contains("InPlaceAnswerButtons("), "owner 2026-12-21 — a question's own answers take Answer's place")
         XCTAssertTrue(sections.contains("NeutralButton(title: Copy.Catchup.answer"), "round 5 — never two primaries while setup is up")
         XCTAssertTrue(sections.contains("LeadQuestionCard("), "ROR-118 — one question leads, Catch me up in its foot")
         XCTAssertTrue(sections.contains("NeutralButton(title: Copy.Catchup.title"), "ruling 48 (1) — Catch me up stays, a button beside Answer (round 5)")

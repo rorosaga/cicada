@@ -1929,6 +1929,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
 | 114 | Skills are pages like any other type; the Skills page is gone | In force |
 | 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
+| 116 | The Mac app redesign: answers on the question, the answer as a conversation, a sidebar with words | In force |
 
 ### The rulings
 
@@ -4568,6 +4569,21 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    **Built (`fading_close`, `inbox_tend`, `inbox_generator`; my readings, marked as mine).** Every rule is engine-free and runs each night in Sleep's move 2 (`policy_pass`) through the person's own resolvers as Sleep's commit, listed under "Settled by Sleep"; an undo brings the question back as `sleep_settle: undone`, and a rule never settles it again. (2) `fading_archived`: a concept, tool, company **or media** page (my reading: the four kinds the judge used to read, the 140 measured) is archived the night its check is raised (the old `one_off` rule keeps its own reason where it applied; ruling 86 (e)'s `unanswered` too). **What brings it back:** a later mention does. Stage 2 still resolves a name to an archived page (only `dropped` is left out), and the mention's recovery sets it `active` at 0.6 at least (`conflict_resolver`, G66 §1.6). Until then the conversations that named it are still found by recall. (1) `fading_closed`: any other page's check closes 30 days after it was raised, with nothing written. My readings: an evergreen page, the owner's own and a page the person once kept (`kept_on`) are never archived by a rule and close this way too, whatever their kind; ruling 86 (e)'s two unanswered offers close such a page's check at once instead of archiving it ("the page stays as it is"). "Fades further" is 0.1 below where it stood when its check closed (the closed record's `priority`); a conversation naming it after the close starts a new fade, asked as any page (`fading_close.held`, read by both decay writers). (3) `name_quiet`: a clarification with no `asks`, no relation and not asked on purpose (G239), about a name no page holds, raised 30 days ago or more in a dated conversation, that no conversation has named for 30 days, is dismissed as the person's own dismiss would be: nothing written, the name left in its conversations and the pending store; Stage 2 raises a new question when a conversation names it. My reading: "since October" became "30 days", so the class holds every night. (4) `decay` left `JUDGED_KINDS` and the decay judge was removed.
    **Measured on a copy of the owner's bank (7 Dec; real values redacted):** of 220 open fading checks, **140 archived** on the first night (56 concepts, 48 tools, 36 companies), **19 closed** (10 skills, 4 people, 3 places, 2 projects) and 61 left to wait out their 30 days; of 71 clarifications, **43 dropped** (35 from October, 8 from early November), each said in its own conversation, so recall still finds it; 3 more whose name its conversation never says (a label made for it) stay, since nothing would find them once dropped. The judge's freed reads: about 24 a night of about 700 input tokens each, now spent on "same as?" and conflicts, so one pass over what it can close takes about 5 nights instead of 10.
    *Revisit when:* the person says a page they wanted was archived without asking, a closed check should have come back sooner, or a dropped name was one they wanted asked about.
+116. **The Mac app redesign he picked from pictures: answers on the question, an answer as a conversation, a sidebar with words (owner, 2026-12-21 ~19:50, via main and the orchestrator; G115, G224).**
+   His words: "i like the proposals go ahead and implement them. tho for the sidebar make sure its possible to collapse it to just the icons." He had seen Home, an answer and the Questions page, light and dark. Each piece lands in
+   its own PR and says here what it changed.
+   **(1) Answers on the question.** A question's own answers are buttons where the question is read: on Home's lead question
+   and in each row of the Questions page. One tap is the same held answer and the same Undo as everywhere (DR-42). It amends
+   2026-10-26 (Inbox v2: the group's sentence is its title's hover and VoiceOver hint) and 2026-11-06 (Home, round 5: *Answer*
+   stays only for a question that must be opened). **My readings, marked as mine:** a conflict, a same-person chain, an answer
+   over 48 characters and a question that wants words still open; and for half a second after a question leaves, a tap answers
+   nothing, because the next question has just taken its place under the pointer.
+   **One line per question** (his yes, 2026-12-21 ~20:50, from ui_b's picture, via the orchestrator): the question, its page,
+   its source, then its answers, 36 pt a row. When it is tight the page's name goes first, then the question's tail, never the
+   source or the answers; the whole question is the tooltip and VoiceOver's label. *Mine:* a row that could show less than half
+   its question offers *Answer* instead, so nobody answers a question they could not read.
+   *Mine too:* Undo puts a question back where it was answered: a row comes back as a row, a card as its open card.
+   *Revisit when:* he undoes in-place answers often, or a kind that opens today turns out to need no reading.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
    have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model

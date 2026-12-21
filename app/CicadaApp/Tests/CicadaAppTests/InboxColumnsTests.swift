@@ -79,6 +79,22 @@ final class InboxColumnsTests: XCTestCase {
         XCTAssertNil(cols.kindFilter)
     }
 
+    /// Ruling 116 — answered on its row, a question comes back as a row; answered on its card, as its card.
+    func testUndoPutsAQuestionBackWhereItWasAnswered() throws {
+        let a = try item("a"), b = try item("b")
+        var cols = InboxColumns()
+        cols.afterAnswer("a", remaining: [b])
+        XCTAssertFalse(cols.undo(a))
+        XCTAssertNil(cols.openId, "its row is back; nothing opens")
+        XCTAssertTrue(cols.undo(a), "only the answer given on the row")
+
+        cols = InboxColumns()
+        _ = cols.select(a, in: [a], readerEpisode: nil)
+        cols.afterAnswer("a", remaining: [])
+        XCTAssertTrue(cols.undo(a))
+        XCTAssertEqual(cols.openId, "a")
+    }
+
     /// A question answered elsewhere (MCP, an organic Sleep resolve) hands the column to its neighbour.
     func testAVanishedQuestionHandsOverToItsNeighbourAndAnEmptiedTabReturnsToAll() throws {
         let a = try item("a"), b = try item("b"), c = try item("c")
@@ -159,20 +175,12 @@ final class InboxColumnsTests: XCTestCase {
         XCTAssertEqual(InboxRows.entries(visible: [a, c], held: heldLast, snapshot: [a, c, last], filter: nil).map(\.id), ["a", "c", "z"])
     }
 
-    /// R-DI26 / DR-31 — a one-line row's fixed slots go before they would overflow the column.
-    func testAWideRowDropsItsSlotsBeforeItOverflows() {
-        XCTAssertEqual(InboxRowSlots.of(listUnits: 1384), .init(entity: true, source: true))
-        XCTAssertEqual(InboxRowSlots.of(listUnits: 680), .init(entity: true, source: true))
-        XCTAssertEqual(InboxRowSlots.of(listUnits: 632), .init(entity: false, source: true), "1200 labelled + Reader")
-        XCTAssertEqual(InboxRowSlots.of(listUnits: 441), .init(entity: false, source: false), "1.4× beside a Reader")
-    }
-
-    /// DR-25 — "Inbox", whatever is open: the tabs carry the counts and the card its kind (say it once, 2026-10-19).
+    /// DR-25 — "Questions", whatever is open: the tabs carry the counts and the card its kind (say it once, 2026-10-19).
     func testTheEyebrowAndTheTabs() throws {
         let a = try item("a"), b = try item("b"), d = try item("d", kind: "decay", priority: 0.1)
-        XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: nil), "Home · All questions")
-        XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: "b"), "Home · All questions")
-        XCTAssertEqual(InboxEyebrow.text(visible: [], openId: nil), "Home · All questions")
+        XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: nil), "Questions")
+        XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: "b"), "Questions")
+        XCTAssertEqual(InboxEyebrow.text(visible: [], openId: nil), "Questions")
         let tabs = InboxTabs.tabs([a, b, d])
         XCTAssertEqual(tabs.map(\.label), ["All", "Fading", "Conflict"], "present kinds, in the stable order")
         XCTAssertEqual(tabs.map(\.count), [3, 1, 2])
