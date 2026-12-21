@@ -195,8 +195,8 @@ class _Save:
     episode: str
     origin: str
     folder: str
-    own: datetime | None         # the source's own moment, or a feed item's published one
-    day: str | None              # the day of ``own``
+    dated: datetime | None       # the source's own moment, or a feed item's published one
+    day: str | None              # the day of ``dated``
     received: datetime | None
     posted: datetime | None
     posted_day: str | None
@@ -260,7 +260,7 @@ def _saves(memory_path: Path, pages: dict, eps: dict, of_page: dict) -> list[_Sa
         parsed = episode_ids.parse_episode_id(episode)
         out.append(_Save(
             page=page, episode=episode, origin=str(fm.get("origin") or ep.get("origin") or "").strip(),
-            folder=str(ep.get("folder") or fm.get("folder") or ""), own=_moment(own), day=_utc_day(shown),
+            folder=str(ep.get("folder") or fm.get("folder") or ""), dated=_moment(own), day=_utc_day(shown),
             received=_moment(entry.get("saved_at") or ep.get(episode_ids.RECEIVED_KEY) or media.get("saved_at")
                              or fm.get("created")),
             posted=inside or _moment(said),
@@ -283,7 +283,7 @@ def _reads(saves: list[_Save]) -> dict[str, _Read]:
     """The :class:`_Read` of every save with no moment of its own, by page."""
     by_origin: dict[str, list[_Save]] = {}
     for s in saves:
-        if s.own is None and s.received is not None:
+        if s.dated is None and s.received is not None:
             by_origin.setdefault(s.origin, []).append(s)
     out: dict[str, _Read] = {}
     for origin, rows in by_origin.items():
@@ -314,7 +314,7 @@ def _build(memory_path: Path, pages: dict, eps: dict, of_page: dict, lists: dict
     def backlog(s: _Save) -> bool:
         """Was it on its list before Cicada read that list for the first time?"""
         came = reads.get(s.page)
-        if s.own is not None or came is None or came.size <= history_index.BULK_ITEMS:
+        if s.dated is not None or came is None or came.size <= history_index.BULK_ITEMS:
             return False
         since = caught.get(key_of.get((s.origin, s.folder), ""))
         return since is None or s.received <= since + timedelta(seconds=1)   # the read's stamp holds no fraction
@@ -328,20 +328,20 @@ def _build(memory_path: Path, pages: dict, eps: dict, of_page: dict, lists: dict
         floor: float | None = None
         for i in range(len(rows) - 1, -1, -1):
             s = rows[i]
-            known = s.own or s.posted     # never the read: it says "by then", not "since"
+            known = s.dated or s.posted     # never the read: it says "by then", not "since"
             if known is not None:
                 floor = max(known.timestamp(), floor) if floor is not None else known.timestamp()
-            if s.own is None and i > first:
+            if s.dated is None and i > first:
                 old.add(s.page)           # below a save that was already there, so it was there too
-            if s.own is None:
+            if s.dated is None:
                 at = (floor if floor is not None else UNDATED) - i * _STEP
                 placed[s.page] = max(at, placed.get(s.page, at))
     out: dict[str, When] = {}
     for s in saves:
         came = reads.get(s.page)
         day = None
-        if s.own is not None:
-            sort, day = s.own.timestamp(), s.day
+        if s.dated is not None:
+            sort, day = s.dated.timestamp(), s.day
         elif s.page in old:
             sort = placed.get(s.page, (s.posted.timestamp() if s.posted else UNDATED)
                               - (came.place if came else 0) * _STEP)

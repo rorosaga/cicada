@@ -383,7 +383,9 @@ def test_a_post_kept_before_its_list_showed_a_day_gains_it_once_in_place(reading
 # --- the folder pass -------------------------------------------------------------------------------------------------
 
 
-def test_one_pass_is_the_all_page_then_its_folders_and_counts_once(reading):
+def test_one_pass_is_the_all_page_then_its_folders_and_counts_once(reading, monkeypatch):
+    # The list pages are written by a timer 3 s after a read; on a busy machine that landed inside this test.
+    monkeypatch.setattr("api.services.list_pages.start_sync", lambda *_a, **_kw: False)
     server, memory = reading
     _on("x")
     out = _record(server, "x", items=[{"url": POST_A}, {"url": POST_B}], folder_names=["Reading", "Cooking"])
