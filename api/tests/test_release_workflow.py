@@ -131,6 +131,15 @@ def test_the_build_job_builds_signs_and_checks_every_stamp():
     assert "fetch-depth: 0" in text, "the build number is the commit count"
 
 
+def test_only_publishing_waits_for_the_owner_s_approval():
+    """Ruling 19, amended 2026-12-21: the environment `release` gates the publish job. Any other job naming it would make
+    a dry run wait for a person; a job after publish would wait too, unseen."""
+    wf, _ = _workflow()
+    assert {n for n, j in wf["jobs"].items() if "environment" in j} == {"publish"}
+    assert wf["jobs"]["publish"]["environment"] == "release"
+    assert not [n for n, j in wf["jobs"].items() if "publish" in j.get("needs", [])]
+
+
 def test_only_the_publish_job_advertises_and_only_from_main():
     wf, _ = _workflow()
     job = wf["jobs"]["publish"]

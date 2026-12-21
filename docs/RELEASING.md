@@ -6,8 +6,8 @@ How a version of Cicada gets from `dev` to a tester's Mac (G182). Plan and rulin
 **Two channels.** `dev` is the developer channel: the owner's Mac follows it through `scripts/dev/auto-update.sh`, and
 every build from a checkout (`make dev`, `make install-app`) is a *developer build* that never updates itself. `main`
 holds only releases (TODO ruling 19): **a release is a pull request from `dev` to `main`, and merging it is the
-release.** CI then tags `vX.Y.Z` at the merge commit, builds, verifies and publishes the GitHub Release. Nobody tags by
-hand. Installed release apps update themselves from it.
+release.** CI then builds and verifies it, waits for the owner's approval, tags `vX.Y.Z` at the merge commit and
+publishes the GitHub Release. Nobody tags by hand. Installed release apps update themselves from it.
 
 **`VERSION` is the one version.** It is plain semver (`0.4.0`), and everything that stamps a version must equal it:
 `api/pyproject.toml`, uv.lock's `cicada-api` entry, the Homebrew formula's tag (`Formula/cicada.rb`'s
@@ -45,7 +45,14 @@ CI, the release PR check and `make release` all ask it — and any disagreement 
 4. **Merge it with *Create a merge commit*.** That is the release. (A squash or rebase would give `main` commits `dev`
    does not have, and the next release PR would carry them back.)
 5. **Watch CI:** `gh run watch $(gh run list --workflow=release.yml -L1 --json databaseId -q '.[0].databaseId')`.
-   About 10 minutes, plus Apple's notary wait. Then check what a visitor gets: once the website's button is live, push
+   About 10 minutes, plus Apple's notary wait.
+6. **Approve the release** (the owner, nobody else and no agent). When the build is green the run stops at *publish*,
+   "Waiting for review": open the run (Actions → Release; GitHub also sends a notification) → **Review deployments** →
+   tick `release` → **Approve and deploy**. Nothing is public before that; *publish* then takes about a minute.
+   **Reject** fails the run and publishes nothing. **If nobody answers,** the version stays unpublished and testers keep
+   the one they have; GitHub fails the job after 30 days. Approve within 14 days, though: the built files are kept that
+   long, and after it *publish* has nothing to download, so use *Re-run all jobs*, which builds again and asks again.
+7. **After it is public,** check what a visitor gets: once the website's button is live, push
    any commit to `ci/published-check`; the same first-launch workflow downloads the build through the website's own
    link (it must be the latest release's zip), checks Gatekeeper, opens it, and has an older signed build's own
    checker find the release on GitHub and download it. Then send testers the install line (next section). Installed apps pick the release up within six
@@ -74,7 +81,10 @@ step below keeps that safe.
    layout into `.DS_Store` itself, so no Finder scripting and no prompt), signed with the same identity, notarized and
    stapled on its own (`notarize.sh` takes a `.dmg`), as `Cicada-X.Y.Z.dmg` and `Cicada-macos-arm64.dmg`. The zip stays
    the updater's and the cask's file. Uploaded as a run artifact.
-3. **Publish** (ubuntu, the only job with write access; `scripts/release/publish.sh`): judges `VERSION` again against
+3. **Publish** (ubuntu, the only job with write access; `scripts/release/publish.sh`): first waits for the owner's
+   approval. The job names the GitHub environment `release`, whose settings hold the gate: required reviewer `rorosaga`,
+   *Prevent self-review* off (releases are merged from the same account), deployments from `main` only. The environment
+   holds no secrets, and the job uses only the run's own token. Plan, build and every dry run never enter it. Then it judges `VERSION` again against
    the live tags (a re-run reuses the plan job's answer, and a newer release may exist by then), and checks that its
    commit is still **main's tip** — only the commit at main's tip may publish. Then it creates the GitHub Release as a
    **draft** at the merged commit, titled `Cicada X.Y.Z`, and owns it by the id GitHub returns (never by looking it up
@@ -84,7 +94,7 @@ step below keeps that safe.
    draft back (tag, target, every asset's name and size), checks main's tip once more, and only then publishes it,
    spelling out the tag and the commit — which is when GitHub creates the tag. Finally the release must read back
    public under `vX.Y.Z`, and the repo's real `vX.Y.Z` tag must point at the merged commit.
-   A run whose commit was superseded on `main` publishes nothing, deletes only the draft it made, and ends green
+   A run whose commit was superseded on `main`, while it waited for approval too, publishes nothing, deletes only the draft it made, and ends green
    ("superseded by <sha> — that run releases main").
 
 **Only the newest release merge ships.** If two release merges land on `main` before the first one publishes, the
@@ -99,7 +109,7 @@ either.
 **The other install lines follow the release with no edit either (G181).** `scripts/install-server.sh` (Linux,
 `curl … | bash`) installs the newest `vX.Y.Z` tag, and the tap (`brew tap rorosaga/cicada
 https://github.com/rorosaga/cicada`) reads `Formula/cicada.rb` from `main`, whose tag the bump stamped. Between the
-merge and CI publishing the tag (~10 minutes) `brew install rorosaga/cicada/cicada` cannot fetch it yet. The website's own
+merge and the approved publish `brew install rorosaga/cicada/cicada` cannot fetch it yet, so approve soon after the build. The website's own
 `install.sh` (a separate repo) should hand off by platform: on macOS to
 `https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh`, on Linux to
 `https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-server.sh` — never to a copy of either.

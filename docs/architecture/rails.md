@@ -10,7 +10,8 @@ Moved here word for word from CLAUDE.md on 2026-12-04 (text audit: an ablation s
 - `dev`: active development branch — all work goes here first
 
 PRs open against `dev`. **A release is a PR from `dev` to `main`, and merging it is the release** (TODO ruling 19,
-2026-10-06): CI tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
+2026-10-06): CI builds it, waits for the owner's approval (the GitHub environment `release`; no agent approves it), then
+tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
 
 ## Backlog and handoff (`docs/goals/`)
 

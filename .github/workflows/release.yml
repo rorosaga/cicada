@@ -6,7 +6,7 @@
 # (with the Developer ID once its secrets and CICADA_TEAM_ID exist, else ad hoc: scripts/release/ci-signing.sh),
 # smoke-tests it in a temp folder, has Apple notarize it, puts it in a DMG (notarized too) for the browser download,
 # zips it and signs the zip with Ed25519 (the updater's and the cask's file), and the publish job
-# (scripts/release/publish.sh) judges the version again against the live tags, drafts the GitHub Release at the
+# (scripts/release/publish.sh), once the owner approves it (the environment `release`), judges the version again against the live tags, drafts the GitHub Release at the
 # merged commit, checks every asset, and only then publishes it — which is when GitHub creates the tag. Only the
 # commit at main's tip may publish: if two release merges land before the first publishes, only the newer ships.
 # Nobody tags by hand, and a failed run advertises nothing.
@@ -247,8 +247,11 @@ jobs:
   publish:
     needs: [plan, build]
     if: needs.plan.outputs.publish == 'true'
+    # Waits for the owner's approval (docs/RELEASING.md, "Approve the release"). On this job only: a dry run skips the
+    # job, so it never waits. The reviewer and "main only" live in the repository's settings, not here.
+    environment: release
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 30   # counted from the approval
     permissions:
       contents: write
     steps:

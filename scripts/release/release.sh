@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Open the two pull requests a Cicada release takes (G182, TODO ruling 19). Merging the second is the release:
-# CI on main tags vX.Y.Z at the merge, builds, verifies and publishes the GitHub Release. This script only opens PRs —
+# CI on main builds and verifies it, waits for the owner's approval, tags vX.Y.Z at the merge and publishes the GitHub Release. This script only opens PRs —
 # it never pushes main, never tags and never force-pushes.
 #
 #   release.sh bump X.Y.Z [--dry-run] [--yes]   (make release VERSION=X.Y.Z)
@@ -142,7 +142,7 @@ if [ -n "$open_pr" ]; then
   echo "Merging it releases $TAG."
   exit 0
 fi
-BODY="Merging this PR releases Cicada $DEV_VERSION (G182, TODO ruling 19): CI on main tags $TAG at the merge commit, builds, verifies and publishes the GitHub Release.
+BODY="Merging this PR releases Cicada $DEV_VERSION (G182, TODO ruling 19): CI on main builds and verifies it, waits for the owner's approval, then tags $TAG at the merge commit and publishes the GitHub Release.
 
 Merge it with **Create a merge commit** — a squash or rebase would give main commits dev does not have."
 echo "Release $TAG — step 2 of 2"
