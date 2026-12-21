@@ -78,6 +78,12 @@ class ClarificationManager:
             _DUPLICATE_PREFIX
         )
         kind = "merge_suggestion" if is_duplicate else "clarification"
+        if is_duplicate and same_title:
+            # 2026-12-21: Stage 2 finds a title's pages whatever their status (a name said again may bring one back), but a
+            # question never offers one nobody sees any more.
+            from api.services import which_one
+
+            same_title, target_id = which_one.offerable(self.memory_path, same_title, target_id)
         # §2.2 dedup key: (entity_id, uncertainty_type) for a clarification,
         # the sorted entity pair for a merge suggestion. A collision is a
         # RE-ASK of the same question — bump `updated_date` and write nothing.

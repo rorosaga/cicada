@@ -185,3 +185,66 @@ def test_a_page_of_its_own_keeps_the_clean_title_under_a_distinct_id():
     assert er._another_id("Alpha", {"alpha"}, {}) == "alpha-2"
     assert er._another_id("Alpha", {"alpha", "alpha-2"}, {"alpha-3": {}}) == "alpha-4"
     assert not hasattr(er, "_another_title")
+
+
+# --------------------------------------------------------------------------- a page that has faded is never offered
+
+def _fade(bank, *ids):
+    for pid in ids:
+        path = bank / "entities" / f"{pid}.md"
+        parsed = markdown_parser.parse(path)
+        markdown_parser.write(path, {**parsed.frontmatter, "status": "archived"}, parsed.body)
+    bank_index.invalidate()
+    same_name.invalidate()
+
+
+def test_an_open_question_stops_offering_a_page_archived_since(picked_bank):
+    _page(picked_bank, "alex-3", "Alex", "person")
+    _pick_question(picked_bank, ids=("alex", "alex-2", "alex-3"))
+    _fade(picked_bank, "alex-2")
+    item = _served(picked_bank)
+    assert [o.key for o in item.options] == ["page:alex", "page:alex-3", "another"]
+    assert item.same_title == ["alex", "alex-3"]
+    lookup = same_name_pick.bank_lookup(picked_bank)
+    fm = markdown_parser.parse(picked_bank / "inbox" / "inbox-002.md").frontmatter
+    assert same_name_pick.picked(fm, "page:alex-2", lookup) is None, "a page it does not offer cannot be picked"
+    from api.services import mcp_tools
+
+    asked, _cause, _rec = mcp_tools._agent_question(picked_bank, fm, "2026-10-29")
+    assert "alex-2" not in mcp_tools._format_inbox_blurb(asked, ""), "nor is it named to an agent"
+    assert "alex-2" in same_name_pick.rejected_ids(fm), "Another one still keeps the mention apart from every page"
+
+
+def _ask(bank, ids, target):
+    from api.services.clarification_manager import ClarificationManager
+
+    item = ClarificationManager(bank).create(
+        entity_name="Orbit", source_episode=EP1, uncertainty_type="Possible duplicate of Orbit",
+        suggested_classification="project — x", suggested_confidence=0.6, source_context="", same_title=ids, target_id=target)
+    return markdown_parser.parse(bank / "inbox" / f"{item}.md").frontmatter if item else None
+
+
+def test_a_new_which_one_question_is_born_without_archived_pages(bank):
+    for pid, kind in (("orbit", "company"), ("orbit-2", "person"), ("orbit-3", "tool")):
+        _page(bank, pid, "Orbit", kind)
+    _fade(bank, "orbit-2")
+    fm = _ask(bank, ["orbit-2", "orbit", "orbit-3"], "orbit-2")
+    assert fm["same_title"] == ["orbit", "orbit-3"] and fm["merge_target_hint"] == "orbit"
+    assert fm["title"] == "Which Orbit is this?"
+
+
+def test_one_live_page_left_is_a_yes_or_no_about_that_page(bank):
+    _page(bank, "orbit", "Orbit", "company")
+    _page(bank, "orbit-2", "Orbit", "person")
+    _fade(bank, "orbit-2")
+    fm = _ask(bank, ["orbit-2", "orbit"], "orbit-2")
+    assert fm["same_title"] == ["orbit"] and fm["merge_target_hint"] == "orbit"
+    assert fm["title"].startswith("Is this ")
+
+
+def test_a_name_only_archived_pages_hold_is_asked_about_one_page_never_as_which_one(bank):
+    _page(bank, "orbit", "Orbit", "company")
+    _page(bank, "orbit-2", "Orbit", "tool")
+    _fade(bank, "orbit", "orbit-2")
+    fm = _ask(bank, ["orbit", "orbit-2"], "orbit-2")
+    assert fm["same_title"] == ["orbit-2"] and fm["merge_target_hint"] == "orbit-2"

@@ -95,7 +95,7 @@ from typing import Any
 from loguru import logger
 
 from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
-from api.services import private_store
+from api.services import name_or_thing, private_store
 
 GROUP = "sleep"
 #: ``claim_reconciler.SAID_LATER``.
@@ -2137,7 +2137,8 @@ def answer_supported(memory_path: Path, fm: dict, request: dict, quote: str, *, 
         if not wanted:
             return False   # an answer of fillers alone ("the") says nothing
         if str(fm.get("asks") or "") == "name":
-            return _phrase_in(" ".join(wanted), said) and written_as_name(request.get("answer"), quote)
+            return (_phrase_in(" ".join(wanted), said) and written_as_name(request.get("answer"), quote)
+                    and not name_or_thing.names_a_thing(memory_path, str(request.get("answer") or ""), quote))
         return all(w in words for w in wanted)
     if action != "resolve":
         return True
@@ -2193,6 +2194,8 @@ def _answer_decision(memory_path: Path, path: Path, fm: dict, reply: dict, choic
     answer = " ".join(str(reply.get("answer") or "").split())[:MAX_ANSWER_CHARS]
     if not answer:
         return None, "no_answer"
+    if str(fm.get("asks") or "") == "name" and name_or_thing.names_a_thing(memory_path, answer, quote):
+        return None, "names_a_thing"   # a company's or a product's name is nobody's: the question stays open
     if str(fm.get("asks") or "") == "name" and answer_supported(
             memory_path, {**fm, "asks": ""}, {"action": "answer", "answer": answer}, quote) and (
             reply.get("nickname") is True or not written_as_name(answer, quote)):
@@ -2233,6 +2236,8 @@ async def _confirmed(llm_fn, fm: dict, d: Decision | None, why: str) -> tuple[De
         f"Proposed answer: {d.answer}\n\n"
         "Does that line, by itself, plainly state the answer to the question: what or who it is, in the line's own "
         "terms? A line that only mentions the subject, or from which the answer would have to be guessed, does not. "
+        + ("The question asks for a person's own name: the name of a company, a product, a project or a place, or of "
+           "somebody else in the line, does not answer it. " if str(fm.get("asks") or "") == "name" else "") +
         "Reply JSON {\"states\": true|false}."
     )
     reply, _model = await _ask(llm_fn, prompt)

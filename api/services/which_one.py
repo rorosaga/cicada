@@ -66,6 +66,27 @@ def _live(fm: dict) -> bool:
     return str((fm or {}).get("status") or "") not in _DEAD and str((fm or {}).get("type") or "") != "media"
 
 
+def faded(fm: dict | None) -> bool:
+    """A page nobody sees any more (archived, dropped): never an answer a question offers."""
+    return str((fm or {}).get("status") or "") in _DEAD
+
+
+def offerable(memory_path, ids: list[str], target: str | None = None) -> tuple[list[str], str | None]:
+    """The pages of one title a new question may offer, and the one its yes acts on: the faded ones are left out, and a
+    faded ``target`` gives way to the first page left. When every one has faded there is no "which one?" to ask: the one
+    page ``target`` names (else the first) is asked about alone, as a name said again after its page faded always was."""
+    ids = [str(i) for i in ids]
+    left = []
+    for pid in ids:
+        entry = bank_index.file(Path(memory_path), "entities", f"{pid}.md")
+        if entry is None or not faded(entry.frontmatter):
+            left.append(pid)
+    if not left:
+        one = target or (ids[0] if ids else None)
+        return ([one] if one else []), one
+    return left, target if target is None or target in left else left[0]
+
+
 def _is_person(fm: dict) -> bool:
     return str((fm or {}).get("type") or "").lower() == "person"
 

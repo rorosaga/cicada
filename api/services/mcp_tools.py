@@ -7693,6 +7693,11 @@ def _agent_question(
         # G61 phase 2 S0: the same derived hint the app is served (served_hint).
         page = ctx.entity(entity_id)
         fm["hint"] = fact_sources.served_hint(fm, page.frontmatter.get("sources") if page is not None else None)
+        if fm.get("same_title"):
+            from api.services import same_name_pick
+
+            # The pages it still offers: one archived since the question was raised is never named to an agent either.
+            fm["same_title"] = (same_name_pick.offered(fm, same_name_pick.bank_lookup(memory_path)) or fm["same_title"])
         options = inbox_questions.normalize_options(fm.get("options"))
         if str(fm.get("kind") or "") == "decay" and not options:
             question = inbox_questions.decay_question(
