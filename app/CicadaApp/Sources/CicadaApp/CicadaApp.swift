@@ -635,10 +635,13 @@ struct CicadaApp: App {
                 return .openedPage
             }
             let result = await connector.connect(target)
-            // What the Yes turned on shows on the page and the card now (the same truth, read again).
-            await readingAgent.load()
-            await store.refresh([.channels, .sources, .sourcesOverview, .status])
-            await sourceStreams.refresh()
+            // What the Yes turned on shows on the page and the card now (the same truth, read again), behind the
+            // notch's own answer: it is connected already.
+            Task {
+                await readingAgent.load()
+                await store.refresh([.channels, .sources, .sourcesOverview, .status])
+                await sourceStreams.refresh()
+            }
             return result
         }
         connectSuggest.openSetting = { permission in NSWorkspace.shared.open(permission.settingsURL()) }

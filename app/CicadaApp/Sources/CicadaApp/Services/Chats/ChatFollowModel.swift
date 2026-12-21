@@ -90,6 +90,12 @@ final class ChatFollowModel {
     @ObservationIgnored private var loop: Task<Void, Never>?
     /// What `chatPicture` found per request this run (a found nothing is remembered too).
     @ObservationIgnored private var pictures: [String: Data?] = [:]
+    @ObservationIgnored private var finding: Task<Void, Never>?
+    /// Each source's chat list as last read, or being read: the offer's picture reads it moments before the answer needs it.
+    @ObservationIgnored private var lists: [String: (at: ContinuousClock.Instant, task: Task<ListResult, Never>)] = [:]
+    /// How long a list stands for the next question about it. A name it does not hold is always looked for in a new one.
+    nonisolated static let listLife: Duration = .seconds(120)
+    typealias ListResult = Result<[ChatFollowCandidate], ChatFollowUnavailable>
 
     init(api: any ChatFollowAPI = APIClient.shared, sources: [String: any ChatFollowSource] = [:],
          bank: @escaping @MainActor () -> String = { "default" }, minimumInterval: Duration = .seconds(180),
@@ -132,21 +138,27 @@ final class ChatFollowModel {
         lastTried = [:]
         lastLooked = [:]
         pictures = [:]
+        lists = [:]
         await refresh(gap: .zero)
     }
 
-    /// The person's answer to a `chat_follow` question, from the Inbox card or the notch: posted as theirs, and a Yes goes
-    /// straight to finding the chat (the request is `approved` on the backend the moment it is answered). False when the
-    /// backend did not take it; the question stays in the Inbox.
+    /// The person's answer to a `chat_follow` question, from the Inbox card or the notch: posted as theirs, and done once
+    /// the backend holds it. Finding the chat goes on behind it (21 Dec 2026: the notch said "Saving your answer…" for a
+    /// minute while every chat's name was looked up). Nothing is lost if it fails or the app quits: the request stays
+    /// `approved` on the backend, so launch and every look after it find it again, and the row says what went wrong.
+    /// False when the backend did not take the answer; the question stays in the Inbox.
     func answerQuestion(id: String, optionKey: String, until: String? = nil) async -> Bool {
         do {
             try await api.answerChatFollow(id: id, optionKey: optionKey, until: until)
         } catch {
             return false
         }
-        await refresh(gap: .zero)
+        finding = Task { [weak self] in await self?.refresh(gap: .zero) }
         return true
     }
+
+    /// Tests: wait for the search the last answer started.
+    func settle() async { await finding?.value }
 
     /// The picture of the chat a request is about, for the notch's offer: the chat list is read (names and pictures only,
     /// never a message — owner 2026-11-05) and the request's names matched the way the follow itself matches them, and
@@ -156,7 +168,7 @@ final class ChatFollowModel {
         if let known = pictures[key] { return known }
         let answer = (try? await api.fetchChatFollow())
         guard let row = answer?.follows.first(where: { $0.key == key }), let source = sources[row.source],
-              let chats = try? await source.followCandidates() else { return nil }
+              case .success(let chats) = await list(of: source, key: row.source).result else { return nil }
         guard case .one(let chat) = ChatFollowMatcher.match(names: row.names, among: chats) else {
             pictures[key] = .some(nil)
             return nil
@@ -207,12 +219,11 @@ final class ChatFollowModel {
     private func pass(bank: String) async {
         guard let answer = try? await api.fetchChatFollow(), self.bank() == bank else { return }
         await apply(answer)
-        var lists: [String: Result<[ChatFollowCandidate], ChatFollowUnavailable>] = [:]
         var moved = false
         for row in answer.noticed + answer.follows.filter(isDueALook) {
             guard let source = sources[row.source] else { continue }
-            if lists[row.source] == nil { lists[row.source] = await candidates(of: source, key: row.source) }
-            guard self.bank() == bank, case .success(let chats)? = lists[row.source] else { continue }
+            guard case .success(let chats) = await candidates(of: source, key: row.source).result, self.bank() == bank
+            else { continue }
             let live = ChatFollowMatcher.isLive(names: row.names, among: chats,
                                                 since: clock().addingTimeInterval(-Double(Self.readBackDays) * 86_400))
             lastLooked[row.key] = now()
@@ -222,17 +233,17 @@ final class ChatFollowModel {
             moved = true
         }
         if moved { await offered() }
+        var readAgain: Set<String> = []
         for row in follows where isWaiting(row) {
             guard let source = sources[row.source] else { continue }
-            let list: Result<[ChatFollowCandidate], ChatFollowUnavailable>
-            if let known = lists[row.source] {
-                list = known
-            } else {
-                list = await candidates(of: source, key: row.source)
-                lists[row.source] = list
+            let list = await candidates(of: source, key: row.source)
+            var outcome = Self.match(row, list.result)
+            // Only a list read just now says a chat is not there, or that there are several.
+            if case .one? = outcome {} else if list.reused, readAgain.insert(row.source).inserted {
+                outcome = Self.match(row, await candidates(of: source, key: row.source, fresh: true).result)
             }
-            guard self.bank() == bank, case .success(let chats) = list else { continue }
-            switch ChatFollowMatcher.match(names: row.names, among: chats) {
+            guard self.bank() == bank, let outcome else { continue }
+            switch outcome {
             case .one(let chat): await follow(row, chat)
             case .none, .several:
                 if row.state == "approved" { await markUnmatched(row) }
@@ -257,20 +268,36 @@ final class ChatFollowModel {
         }
     }
 
-    private func candidates(of source: any ChatFollowSource, key: String)
-        async -> Result<[ChatFollowCandidate], ChatFollowUnavailable> {
-        do {
-            let chats = try await source.followCandidates()
-            unavailable[key] = nil
-            return .success(chats)
-        } catch let error as ChatFollowUnavailable {
-            unavailable[key] = error.words
-            return .failure(error)
-        } catch {
-            let words = Copy.ChatFollow.cannotRead(Self.label(key))
-            unavailable[key] = words
-            return .failure(ChatFollowUnavailable(words: words))
+    /// Nil when the list could not be read (nothing is said about the chat then).
+    private static func match(_ row: ChatFollowRow, _ list: ListResult) -> ChatFollowOutcome? {
+        guard case .success(let chats) = list else { return nil }
+        return ChatFollowMatcher.match(names: row.names, among: chats)
+    }
+
+    /// One source's chats, from the list read or being read in the last `listLife` unless `fresh`; and whether it was.
+    private func list(of source: any ChatFollowSource, key: String, fresh: Bool = false)
+        async -> (result: ListResult, reused: Bool) {
+        if !fresh, let held = lists[key], now() - held.at < Self.listLife { return (await held.task.value, true) }
+        let task = Task { @MainActor () -> ListResult in
+            do {
+                return .success(try await source.followCandidates())
+            } catch {
+                return .failure(error as? ChatFollowUnavailable
+                                ?? ChatFollowUnavailable(words: Copy.ChatFollow.cannotRead(Self.label(key))))
+            }
         }
+        lists[key] = (now(), task)
+        let result = await task.value
+        // A list that could not be read is not kept: the next look tries again.
+        if case .failure = result, lists[key]?.task == task { lists[key] = nil }
+        return (result, false)
+    }
+
+    private func candidates(of source: any ChatFollowSource, key: String, fresh: Bool = false)
+        async -> (result: ListResult, reused: Bool) {
+        let read = await list(of: source, key: key, fresh: fresh)
+        if case .failure(let error) = read.result { unavailable[key] = error.words } else { unavailable[key] = nil }
+        return read
     }
 
     private func markUnmatched(_ row: ChatFollowRow) async {
@@ -348,7 +375,7 @@ final class ChatFollowModel {
         guard let source = sources[row.source] else {
             return .failure(ChatFollowUnavailable(words: Copy.ChatFollow.cannotRead(row.label)))
         }
-        switch await candidates(of: source, key: row.source) {
+        switch await candidates(of: source, key: row.source, fresh: true).result {
         case .success(let chats): return .success(ChatFollowMatcher.pickList(names: row.names, among: chats))
         case .failure(let error): return .failure(error)
         }
