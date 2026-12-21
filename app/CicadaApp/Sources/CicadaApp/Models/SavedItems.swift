@@ -250,19 +250,25 @@ enum SavedGrid {
         return parts.joined(separator: " · ")
     }
 
-    /// A tile's line of who posted it and which of his folders it is in; empty when neither is known. What the filter or
-    /// the title already says is not said again (DR-38).
-    static func whoLine(_ save: SavedItem, filter: SavedFilter) -> String {
-        var parts: [String] = []
+    /// Who posted a save and which of his folders it is in; either is nil when unknown. What the filter or the title
+    /// already says is not said again (DR-38).
+    struct Who: Equatable {
+        var author: String?
+        var folder: String?
+        var line: String { [author, folder].compactMap { $0 }.joined(separator: " · ") }
+    }
+
+    static func who(_ save: SavedItem, filter: SavedFilter) -> Who {
+        var who = Who()
         if let author = save.item.author, !author.isEmpty, filter.author == nil,
-           save.item.title.range(of: author, options: .caseInsensitive) == nil { parts.append(author) }
+           save.item.title.range(of: author, options: .caseInsensitive) == nil { who.author = author }
         let folders = (save.item.folders ?? []).filter { name in
             filter.folder.map { $0.caseInsensitiveCompare(name) != .orderedSame } ?? true
         }
         if let first = folders.first {
-            parts.append(folders.count == 1 ? first : Copy.Saved.andMore(first, folders.count - 1))
+            who.folder = folders.count == 1 ? first : Copy.Saved.andMore(first, folders.count - 1)
         }
-        return parts.joined(separator: " · ")
+        return who
     }
 }
 

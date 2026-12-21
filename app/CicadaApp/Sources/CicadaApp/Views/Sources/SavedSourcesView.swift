@@ -350,7 +350,7 @@ struct SavedGridColumn: View {
             ForEach(page.items) { save in
                 let from = save.source.flatMap { sources[$0] }
                 SavedTile(save: save, mark: from?.mark, line: SavedGrid.tileLine(save, source: showsSource ? from : nil, today: today),
-                          who: SavedGrid.whoLine(save, filter: model.filter),
+                          who: SavedGrid.who(save, filter: model.filter),
                           selected: model.selected == save.id, picked: model.selecting?.has(save.id)) {
                     Instant.run { press(save.id) }
                 }
@@ -402,8 +402,7 @@ struct SavedTile: View {
     let save: SavedItem
     let mark: String?
     let line: String
-    /// Who posted it and the folder it is in; empty when neither is known.
-    var who = ""
+    var who = SavedGrid.Who()
     let selected: Bool
     /// Whether it is picked; nil while nothing is being picked.
     var picked: Bool? = nil
@@ -421,12 +420,18 @@ struct SavedTile: View {
                         .foregroundStyle(CicadaTheme.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if !who.isEmpty {
-                        Text(who)
-                            .font(CicadaTheme.metaFont)
-                            .foregroundStyle(CicadaTheme.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                    if !who.line.isEmpty {
+                        // A long account gives way; the folder stays readable.
+                        HStack(spacing: 0) {
+                            if let author = who.author { Text(author) }
+                            if let folder = who.folder {
+                                Text(who.author == nil ? folder : " · " + folder).layoutPriority(1)
+                            }
+                        }
+                        .font(CicadaTheme.metaFont)
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     }
                     if !line.isEmpty {
                         Text(line)
@@ -442,8 +447,8 @@ struct SavedTile: View {
         }
         .buttonStyle(.cicadaPlain)
         .onHover { hovering = $0 }
-        .help([save.item.title, who].filter { !$0.isEmpty }.joined(separator: "\n"))
-        .accessibilityLabel([save.item.title, who, line].filter { !$0.isEmpty }.joined(separator: ", "))
+        .help([save.item.title, who.line].filter { !$0.isEmpty }.joined(separator: "\n"))
+        .accessibilityLabel([save.item.title, who.line, line].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(selected || picked == true ? .isSelected : [])
     }
 

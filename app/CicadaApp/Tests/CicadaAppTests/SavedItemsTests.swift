@@ -201,11 +201,11 @@ final class SavedItemsTests: XCTestCase {
 
     func testACardNamesItsAccountAndFolderAndNotWhatTheFilterSays() {
         let s = posted(folders: ["Kitchen", "Studio", "Type"], author: "@studio-example")
-        XCTAssertEqual(SavedGrid.whoLine(s, filter: SavedFilter()), "@studio-example · Kitchen +2")
-        XCTAssertEqual(SavedGrid.whoLine(s, filter: SavedFilter(source: "instagram", folder: "kitchen")),
+        XCTAssertEqual(SavedGrid.who(s, filter: SavedFilter()).line, "@studio-example · Kitchen +2")
+        XCTAssertEqual(SavedGrid.who(s, filter: SavedFilter(source: "instagram", folder: "kitchen")).line,
                        "@studio-example · Studio +1")
-        XCTAssertEqual(SavedGrid.whoLine(s, filter: SavedFilter(source: "instagram", author: "@studio-example")), "Kitchen +2")
-        XCTAssertEqual(SavedGrid.whoLine(posted(), filter: SavedFilter()), "")
+        XCTAssertEqual(SavedGrid.who(s, filter: SavedFilter(source: "instagram", author: "@studio-example")).line, "Kitchen +2")
+        XCTAssertEqual(SavedGrid.who(posted(), filter: SavedFilter()).line, "")
     }
 
     func testAPageSaysWhoWhereAndOneDay() {
