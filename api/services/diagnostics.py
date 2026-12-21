@@ -60,7 +60,7 @@ WITHHELD = "[message withheld]"
 #: Cicada's own files, named the same in every bank: never personal, kept so a report can say which one failed.
 OWN_FILES = frozenset({
     "settings.yaml", "banks.yaml", "_state.md", "_index.md", "_bank.yaml", "predicates.yaml", "owner.json",
-    "pending_entities.jsonl", "telemetry.jsonl",
+    "pending_entities.jsonl", "pending_facts.jsonl", "telemetry.jsonl",
 })
 
 _URL = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s\"'<>]+")

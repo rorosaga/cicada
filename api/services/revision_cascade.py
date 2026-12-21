@@ -99,6 +99,7 @@ class Report:
                                                 "claims_withdrawn": 0, "prose_dropped": 0})
     questions: list[dict] = field(default_factory=list)
     paths: list[str] = field(default_factory=list)
+    failed: int = 0        # parts that raised: what a removed text left behind may still stand (said by Sleep, G286)
 
     def counts(self) -> dict:
         return {"revised": len(self.revised), "pages_archived": len(self.pages_archived),
@@ -475,14 +476,17 @@ def run(memory_path: Path, revisions: dict[str, Revision], *, revised_out: dict[
         _pages(memory_path, effective, revised_out, set(new_pages or ()), today, report)
     except Exception as exc:  # noqa: BLE001 - a cascade is never worth the batch
         logger.warning(f"Revision cascade pages failed: {type(exc).__name__}")
+        report.failed += 1
     try:
         _held(memory_path, effective, report)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"Revision cascade held names failed: {type(exc).__name__}")
+        report.failed += 1
     try:
         _questions(memory_path, effective, revised_out, report, today)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"Revision cascade questions failed: {type(exc).__name__}")
+        report.failed += 1
     return report
 
 
