@@ -1,3 +1,4 @@
+import CicadaUI
 import XCTest
 @testable import CicadaApp
 
