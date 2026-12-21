@@ -1513,6 +1513,10 @@ class EpisodeTurn(CamelModel):
     speaker: Optional[str] = None
     ts: Optional[str] = None
     t: Optional[int] = None
+    # G253: a `user:` line another agent typed (`who_typed`). `role` is then `assistant` though this conversation's own
+    # agent did not write it; `sender` is the harness that sent it, when its record names one.
+    typed_by_agent: bool = False
+    sender: Optional[str] = None
     # Round 4 C4: an agent turn's model and reasoning effort, from the episode's
     # `turns` sidecar entry at exactly this turn's start; null otherwise.
     model: Optional[str] = None

@@ -432,6 +432,9 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   not an agent's, already held: their words, passed on. The pass looks only at sessions Sleep has not read and that carry
   the key; no transcript is read again, for anyone. A claim whose stored evidence says `user` inside a turn marked later
   is served as the agent's (`evidence.kind_now`); the file keeps what it said.
+  The Reader is told which turns those are and who sent them: `GET /episodes/{id}/text` turns carry `typedByAgent` and
+  `sender`, the harness of the one session that had sent that whole text by then (`who_typed.sent_from`: worked out on
+  read, never stored; null when no session's record matches or two harnesses' do).
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the
