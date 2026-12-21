@@ -115,7 +115,7 @@ def test_the_dmg_builder_is_pinned_by_hash_and_runs_isolated():
 
 
 def test_the_dmg_window_matches_its_picture():
-    """The picture is 660x400 points with a 2x sibling, and the icons stand where it draws the arrow and the floor."""
+    """The picture is 660x400 points with a 2x sibling, and the icons stand where it draws the light, the arrow and the names."""
     def png_size(path):
         head = path.read_bytes()[:24]
         assert head[:8] == b"\x89PNG\r\n\x1a\n"
@@ -123,10 +123,11 @@ def test_the_dmg_window_matches_its_picture():
     assert png_size(RELEASE / "dmg" / "background.png") == (660, 400)
     assert png_size(RELEASE / "dmg" / "background@2x.png") == (1320, 800)
     settings = (RELEASE / "dmg" / "settings.py").read_text(encoding="utf-8")
-    assert 'icon_locations = {appname: (165, 196), "Applications": (495, 196)}' in settings
+    assert 'icon_locations = {appname: (165, 184), "Applications": (495, 184)}' in settings
+    assert "icon_size = 128\n" in settings and "text_size = 13\n" in settings   # both move Finder's own names
     assert 'symlinks = {"Applications": "/Applications"}' in settings
     art = (RELEASE / "dmg" / "make_background.py").read_text(encoding="utf-8")
-    assert "(165, 196) and (495, 196)" in art
+    assert "APP, FOLDER = (165, 184), (495, 184)" in art
 
 
 def test_signing_is_inside_out_and_never_deep():
