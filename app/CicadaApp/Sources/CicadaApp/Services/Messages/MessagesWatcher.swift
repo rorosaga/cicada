@@ -41,6 +41,13 @@ final class MessagesWatcher: ChatFollowSource {
     /// for the bubbles and posted to the backend (2026-10-16), which draws it at the chat's page everywhere.
     private(set) var sharedPhotos: [String: Data] = [:]
     private(set) var tickedIds: Set<String> = []
+    /// What the last pass did with each ticked conversation (`ChatRead`).
+    private(set) var reads: [String: ChatRead] = [:]
+    /// The ticks the running pass took, and whether a follow moved a cursor back under it.
+    @ObservationIgnored private var passTicks: Set<String> = []
+    @ObservationIgnored private var rewound = false
+    /// The backend did not say which conversations are ticked (it was down or restarting).
+    @ObservationIgnored private var ticksUnknown = false
     private(set) var listing = false
     /// The detectors' suggestions (G188) — on unless the person turned them off for this memory.
     private(set) var suggestAgents = true
@@ -125,6 +132,7 @@ final class MessagesWatcher: ChatFollowSource {
     /// sync_watch (9 Dec, #1318) — a message FSEvents never reported is read on the next beat: only with a chat ticked,
     /// nothing in flight, and the database moved since the last good pass (a stat; nothing is opened).
     func catchUp() async {
+        if ticksUnknown { return await bankChanged() }
         guard !tickedIds.isEmpty, running == nil else { return }
         guard FileStatSignature.sqlite(reader.database) != readSignature else { return }
         await run(force: false)
@@ -151,6 +159,8 @@ final class MessagesWatcher: ChatFollowSource {
 
     func bankChanged() async {
         let ticks = try? await api.fetchMessagesSettings().tickedIds
+        ticksUnknown = ticks == nil   // the backend was restarting: asked again on the next beat, never taken for "none"
+        reads = reads.filter { ticks?.contains($0.key) ?? false }
         tickedIds = ticks ?? []
         // Chat images (2026-11-04): thumbnails of a chat unticked elsewhere go once the ticks are known.
         if let ticks { ChatMediaCache.keepOnly(.messages, ticked: ticks) }
@@ -305,6 +315,7 @@ final class MessagesWatcher: ChatFollowSource {
         } else {
             // The backend drops the chat's posted photo with the untick (`messages_photos.forget`).
             tickedIds.remove(conversation.id)
+            reads[conversation.id] = nil
             sharedPhotos[conversation.id] = nil
             sharedCheckedAt[conversation.id] = nil
             sharedPosted[conversation.id] = nil
@@ -356,6 +367,8 @@ final class MessagesWatcher: ChatFollowSource {
 
     func isTicked(_ chatId: String) -> Bool { tickedIds.contains(chatId) }
 
+    func chatRead(_ chatId: String) -> ChatRead? { reads[chatId] }
+
     /// The Contacts card's photo (`followCandidates` just looked the card up); Messages keeps none of its own.
     func followPicture(chatId: String) async -> Data? { cards[chatId]?.thumbnail }
 
@@ -374,6 +387,7 @@ final class MessagesWatcher: ChatFollowSource {
                let start = ChatFollowMatcher.startCursor(existing: stored?.rowid, target: target, tickedBefore: false) {
                 save(MessagesCursor(rowid: start, edits: stored?.edits ?? [:]), bank: bank, id: chatId)
             }
+            rewound = running != nil
         }
         await bankChanged()
     }
@@ -418,6 +432,8 @@ final class MessagesWatcher: ChatFollowSource {
         }
         running = task
         runningBank = bank
+        passTicks = tickedIds
+        rewound = false
         lastStarted = .now
         activity?.began(Self.channel, detail: Copy.Messages.reading, cancel: { [weak self] in self?.cancel() })
         status = .syncing
@@ -437,11 +453,17 @@ final class MessagesWatcher: ChatFollowSource {
             readSignature = nil
         case .failure(let error as BrowserFileError):
             status = Self.status(for: error)
+            for id in passTicks { reads[id] = .failed(Copy.ChatFollow.cannotRead("Messages")) }
             // A refused or missing database is tried again when it moves, not on every beat.
             readSignature = FileStatSignature.sqlite(reader.database)
         case .failure(let error):
             status = .failed(Self.failureMessage(error))
             readSignature = nil
+        }
+        if rewound || !tickedIds.isSubset(of: passTicks) {
+            // 21 Dec 2026: a chat ticked or followed while this pass ran joined it, after it had taken its list.
+            readSignature = nil
+            changed()
         }
         publish()
         return result
@@ -451,54 +473,81 @@ final class MessagesWatcher: ChatFollowSource {
     /// the most recent chats — so a ticked chat syncs whatever its rank.
     private func perform(bank: String) async throws -> String {
         let reader = self.reader
-        let ticked = tickedIds
+        let ticked = passTicks
         let signature = FileStatSignature.sqlite(reader.database)   // before the read: a later write runs the next beat
         var complete = true
         passesStarted += 1
-        let read = try await Task.detached(priority: .utility) { try reader.conversations(ids: ticked) }.value
+        let read: [MessagesConversation]
+        do {
+            read = try await Task.detached(priority: .utility) { try reader.conversations(ids: ticked) }.value
+        } catch {
+            if !SyncCancellation.isCancellation(error) { for id in ticked { reads[id] = .failed(Self.failureMessage(error)) } }
+            throw error
+        }
+        for id in ticked.subtracting(read.map(\.id)) { reads[id] = .notFound }
         passNewest = read.compactMap(\.lastActivity).max()
         for fresh in read {
             if let at = conversations.firstIndex(where: { $0.id == fresh.id }) { conversations[at] = fresh }
         }
         var posted = 0
+        var failure: Error?
         for conversation in read {
-            var cursor = self.cursor(bank: bank, id: conversation.id)
-            if conversation.isGroup, conversation.members.contains(where: { memberCards[$0] == nil }) {
-                let found = await lookUp(conversation.members.filter { !lookedUp.contains($0) })
-                for (handle, card) in found { memberCards[handle] = card }
+            // One conversation that cannot be read or sent never keeps the others from being read.
+            do {
+                let (count, reachedEnd) = try await send(conversation, bank: bank)
+                posted += count
+                if !reachedEnd { complete = false }
+                reads[conversation.id] = .read(newest: conversation.lastActivity)
+            } catch where SyncCancellation.isCancellation(error) {
+                throw error
+            } catch {
+                reads[conversation.id] = .failed(Self.failureMessage(error))
+                failure = failure ?? error
             }
-            if !conversation.isGroup, cards[conversation.id] == nil, !lookedUp.contains(conversation.handle) {
-                // B3: a one-to-one chat looks its other side up too, so a launch pass never posts a card it never read.
-                if let card = await lookUp([conversation.handle])[conversation.handle] { cards[conversation.id] = card }
-            }
-            let name = self.postedName(of: conversation)
-            let members = self.memberPayloads(of: conversation)
-            // A one-to-one chat's other side, by their one address-book card (never the handle).
-            let contact = conversation.isGroup ? nil
-                : Self.postedCard(cards[conversation.id], looked: lookedUp.contains(conversation.handle))
-            var reachedEnd = false
-            for _ in 0..<20 {   // bounded catch-up: at most 20 batches per pass
-                let since = cursor
-                let pass = try await Task.detached(priority: .utility) {
-                    try reader.read(conversation, name: name, members: members, contact: contact, since: since)
-                }.value
-                try Task.checkCancellation()
-                if pass.count == 0 { reachedEnd = true; break }
-                activity?.progressed(Self.channel, detail: Copy.Messages.sending(pass.count))
-                _ = try await api.postMessages(pass.json)
-                try Task.checkCancellation()
-                cursor = pass.cursor
-                save(cursor, bank: bank, id: conversation.id)
-                posted += pass.count
-                if !pass.hasMore { reachedEnd = true; break }
-            }
-            if !reachedEnd { complete = false }
         }
+        if let failure { throw failure }
         // sync_watch: a pass that stopped at its batch bound left words unread, so the next beat reads on.
         readSignature = complete ? signature : nil
         if posted > 0 { await refreshWaiting() }
         await refreshSharedPhotos(read)
         return posted > 0 ? Copy.Messages.synced(posted) : Copy.Messages.upToDate
+    }
+
+    /// Read one ticked conversation past its cursor and post it; how many messages, and whether its end was reached.
+    private func send(_ conversation: MessagesConversation, bank: String) async throws -> (Int, Bool) {
+        let reader = self.reader
+        var posted = 0
+        var cursor = self.cursor(bank: bank, id: conversation.id)
+        if conversation.isGroup, conversation.members.contains(where: { memberCards[$0] == nil }) {
+            let found = await lookUp(conversation.members.filter { !lookedUp.contains($0) })
+            for (handle, card) in found { memberCards[handle] = card }
+        }
+        if !conversation.isGroup, cards[conversation.id] == nil, !lookedUp.contains(conversation.handle) {
+            // B3: a one-to-one chat looks its other side up too, so a launch pass never posts a card it never read.
+            if let card = await lookUp([conversation.handle])[conversation.handle] { cards[conversation.id] = card }
+        }
+        let name = self.postedName(of: conversation)
+        let members = self.memberPayloads(of: conversation)
+        // A one-to-one chat's other side, by their one address-book card (never the handle).
+        let contact = conversation.isGroup ? nil
+            : Self.postedCard(cards[conversation.id], looked: lookedUp.contains(conversation.handle))
+        var reachedEnd = false
+        for _ in 0..<20 {   // bounded catch-up: at most 20 batches per pass
+            let since = cursor
+            let pass = try await Task.detached(priority: .utility) {
+                try reader.read(conversation, name: name, members: members, contact: contact, since: since)
+            }.value
+            try Task.checkCancellation()
+            if pass.count == 0 { reachedEnd = true; break }
+            activity?.progressed(Self.channel, detail: Copy.Messages.sending(pass.count))
+            _ = try await api.postMessages(pass.json)
+            try Task.checkCancellation()
+            cursor = pass.cursor
+            save(cursor, bank: bank, id: conversation.id)
+            posted += pass.count
+            if !pass.hasMore { reachedEnd = true; break }
+        }
+        return (posted, reachedEnd)
     }
 
     /// The bubbles' numbers. A failure keeps the last known list (never blank).

@@ -322,3 +322,25 @@ enum ChatFollowText {
         return mine.filter { live.contains($0.state) } + mine.filter { !live.contains($0.state) }
     }
 }
+
+/// A line under a chat that explains its silence; `attention` when something is wrong, not merely quiet.
+struct ChatReadNote: Equatable {
+    let text: String
+    let attention: Bool
+}
+
+enum ChatReadText {
+    static func note(_ read: ChatRead, app: String, readsFrom: Date?, messages: Int, now: Date = .now,
+                     calendar: Calendar = .current) -> ChatReadNote? {
+        switch read {
+        case .failed(let words): return ChatReadNote(text: words, attention: true)
+        case .notFound: return ChatReadNote(text: Copy.ChatFollow.chatNotFound(app), attention: true)
+        case .read(let newest):
+            // Only a window with nothing in it is explained; messages on their way need no line.
+            guard messages == 0, let readsFrom, newest.map({ $0 < readsFrom }) ?? true,
+                  let from = MessagesRowText.lastActivity(readsFrom, now: now, calendar: calendar) else { return nil }
+            let last = MessagesRowText.lastActivity(newest, now: now, calendar: calendar)
+            return ChatReadNote(text: Copy.ChatFollow.nothingSince(from, newest: last, app: app), attention: false)
+        }
+    }
+}

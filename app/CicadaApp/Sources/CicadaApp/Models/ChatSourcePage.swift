@@ -86,10 +86,16 @@ enum ChatSourcePage {
 
     /// The row's second line: a ticked chat is synced (the green dot) and says when Cicada last stored its words or,
     /// for a reader on this Mac, last checked it (`check`), whichever is later; any other chat Cicada holds is not
-    /// syncing (a grey dot) — it was unticked, and its stored words stay in memory.
-    static func syncLine(_ item: ChannelItem, check: Date?, now: Date,
+    /// syncing (a grey dot) — it was unticked, and its stored words stay in memory. A ticked chat the last pass could not
+    /// read, or did not find, says so instead of looking synced (21 Dec 2026).
+    static func syncLine(_ item: ChannelItem, check: Date?, read: ChatRead? = nil, now: Date,
                          locale: Locale = .autoupdatingCurrent) -> (text: String, synced: Bool) {
         guard item.ticked == true else { return (Copy.ChatPage.notSyncing, false) }
+        switch read {
+        case .failed: return (Copy.ChatPage.couldntRead, false)
+        case .notFound: return (Copy.ChatPage.notFound, false)
+        case .read, nil: break
+        }
         let at = [instant(item.syncedAt), check].compactMap { $0 }.max()
         guard let at else { return (Copy.ChatPage.synced, true) }
         return (Copy.ChatPage.lastSynced(SourceCatalog.ago(min(at, now), now: now, locale: locale)), true)

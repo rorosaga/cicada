@@ -12,6 +12,8 @@ extension Copy {
         public static let synced = "Synced"
         public static func lastSynced(_ ago: String) -> String { "Last synced \(ago)" }
         public static let notSyncing = "Not syncing"
+        public static let couldntRead = "Couldn't read this chat"
+        public static let notFound = "Not found on this Mac"
         public static let pin = "Pin to Top"
         public static let unpin = "Unpin"
         public static let pinned = "Pinned"

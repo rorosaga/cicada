@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G251](memory-evolution.md#g251) | A followed or ticked WhatsApp chat is read under both ids WhatsApp keeps a person under (phone and linked), and a chat that sends nothing says why on its row; WhatsApp and Messages read a chat ticked during a pass when it ends | merged | #1513 | 2026-12-21 |
 | [G287](memory-evolution.md#g287) | An index of the rulings above them in `TODO.md` (#1506). The area docs are being split one per PR: `<area>.md` becomes a short index over topic files a worker can read, text moved and none of it changed, with a size and link check in CI. `headless.md`, `features.md` and `network.md` are done. | building | #1506, #1508, #1511 | 2026-12-21 |
 | [G283](memory-evolution.md#g283) | The training record, slice 1 (ruling 115): every model call Cicada makes is kept whole and sealed on this computer once its switch is on (off by default; `python -m api.scripts.training_record on`), outside every bank, git, sync and backup; every delete reaches it at once; it stops at 2 GB and says so | merged | #1502 | 2026-12-21 |
 | [G132](memory-evolution.md#g132) | A copy no longer waits ten minutes on a connection that died with no word: every sync wait is bounded by silence, a cut pack is never taken as whole, and a delta the home’s coalesced bundle overtook stops waiting | merged | #1484 | 2026-12-17 |
