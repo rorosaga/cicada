@@ -76,7 +76,7 @@ step below keeps that safe.
    `/healthz` must report `VERSION` too) → zip → Ed25519 signature (checked against the committed public key) →
    `latest.json` (checked against `VERSION`) → `Cicada-macos-arm64.zip`, the same bytes under a name that never
    changes. Beside it, the **DMG** people download from the website (`scripts/release/make-dmg.sh`, from 0.9.2):
-   the stapled app and a link to `/Applications` over a background picture of the bookworm's room, built with
+   the stapled app and a link to `/Applications` over a background picture (the website's green light behind Cicada), built with
    dmgbuild (pinned by hash in `scripts/release/dmg/requirements.lock`, run in a throwaway venv; it writes the window's
    layout into `.DS_Store` itself, so no Finder scripting and no prompt), signed with the same identity, notarized and
    stapled on its own (`notarize.sh` takes a `.dmg`), as `Cicada-X.Y.Z.dmg` and `Cicada-macos-arm64.dmg`. The zip stays
@@ -144,6 +144,9 @@ tags say. `ci/first-launch` then also checks the DMG: Gatekeeper accepts it as a
 (`spctl -t open --context context:primary-signature`), its ticket validates, and mounted it holds the zip's very app
 (notarized) beside the Applications link over its background; `first-launch-evidence` keeps a screenshot of the
 window. To redraw the picture: `uv run --no-project --with pillow==11.3.0 python scripts/release/dmg/make_background.py`.
+Finder always draws icon names black over a picture (a custom background pins the icon view to the light appearance), so
+the picture carries the white names itself; check the mounted window in both modes after changing icon size, text size
+or positions.
 
 ## The rules on `dev` and `main`
 

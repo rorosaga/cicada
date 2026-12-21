@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Put a built (and, for a release, stapled) Cicada.app into the DMG people download (G182): the app, a link to
-# /Applications to drag it onto, and the bookworm's room behind them (dmg/background.png, drawn by
+# /Applications to drag it onto, and the website's green light behind them (dmg/background.png, drawn by
 # dmg/make_background.py). The updater and the Homebrew cask keep using the zip; this is the browser download.
 #
 #   make-dmg.sh <Cicada.app> <out.dmg>

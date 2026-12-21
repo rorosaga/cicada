@@ -178,7 +178,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/notary"
           scripts/release/notarize.sh "$APP"
 
-      # The browser download: the stapled app and an Applications link over the bookworm's room, signed with the same
+      # The browser download: the stapled app and an Applications link over the website's green light, signed with the same
       # identity (unsigned for an ad hoc build), then notarized and stapled on its own. The zip stays the updater's.
       - name: Make the DMG
         run: scripts/release/make-dmg.sh "$APP" "$RUNNER_TEMP/dmg/Cicada.dmg"
