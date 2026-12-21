@@ -22,6 +22,15 @@ final class UpdateServiceTests: XCTestCase {
     final class Fakes {
         var checkResult: Result<UpdateCheckResult, Error> = .success(.upToDate)
         var stageResult: Result<Void, Error> = .success(())
+        /// One result per try, before `stageResult`; each with the bytes on disk after it.
+        var tries: [(Error, Int64)] = []
+        var kept: Int64 = 0
+        final class Net: @unchecked Sendable {
+            var online = true
+            var waits: [Duration] = []
+            var onWait: (@Sendable () async -> Void)?
+        }
+        let net = Net()
         var handOffError: Error?
         var sleepWriting = false
         var failure: UpdateFailureRecord?
@@ -50,6 +59,11 @@ final class UpdateServiceTests: XCTestCase {
                 check: { [self] in checks += 1; return try checkResult.get() },
                 stage: { [self] manifest, progress in
                     stages += 1
+                    if !tries.isEmpty {
+                        let (error, bytes) = tries.removeFirst()
+                        kept = bytes
+                        throw error
+                    }
                     progress(0.5)
                     try stageResult.get()
                     return StagedUpdate(manifest: manifest, stagedApp: URL(fileURLWithPath: "/Applications/.Cicada.app.update"),
@@ -68,6 +82,12 @@ final class UpdateServiceTests: XCTestCase {
                 probeSleep: { [probe] _ in probe.answer },
                 noteBackendLook: { [self] _ in backendHung },
                 repairService: { [self] in repairs += 1; return repairResult },
+                kept: { [self] in kept > 0 ? UpdatePartial.Kept(manifest: UpdateServiceTests.manifest, bytes: kept) : nil },
+                isOnline: { [net] in net.online },
+                retryWait: { [net] delay, _ in
+                    net.waits.append(delay)
+                    await net.onWait?()
+                },
                 // The schedule never really waits in a test: the first sleep suspends until cancelled.
                 sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
                 now: { [self] in now })
@@ -385,10 +405,10 @@ final class UpdateServiceTests: XCTestCase {
 
     func testFailuresBecomeOneLine() async {
         let fakes = Fakes()
-        fakes.checkResult = .failure(UpdateChecker.Failure.offline)
+        fakes.checkResult = .failure(UpdateChecker.Failure.network(.offline))
         let s = service(fakes)
         await s.check(userInitiated: true)
-        XCTAssertEqual(s.state, .failed("Couldn't check for updates: this Mac seems to be offline."))
+        XCTAssertEqual(s.state, .failed("Couldn't check for updates: there's no internet connection."))
 
         fakes.checkResult = .success(.available(Self.manifest))
         fakes.stageResult = .failure(UpdateInstaller.Failure.verify(.badSignature))
@@ -402,6 +422,129 @@ final class UpdateServiceTests: XCTestCase {
         XCTAssertEqual(fakes.terminations, 0, "an app whose helper didn't start doesn't quit")
         guard case .failed(let line) = s.state else { return XCTFail("\(s.state)") }
         XCTAssertTrue(line.hasPrefix("Couldn't start the update: the installer couldn't start"), line)
+    }
+
+    // MARK: A download that drops
+
+    private static func drop(_ problem: UpdateNetworkProblem = .dropped, retryAfter: Duration? = nil) -> Error {
+        UpdateInstaller.Failure.network(problem, retryAfter: retryAfter)
+    }
+
+    func testADroppedDownloadWaitsSaysHowFarItGotAndGoesOn() async {
+        let fakes = Fakes()
+        fakes.checkResult = .success(.available(Self.manifest))
+        fakes.tries = [(Self.drop(), 4), (Self.drop(.server(503)), 4)]
+        let s = service(fakes)
+        var lines: [String?] = []
+        fakes.net.onWait = { await MainActor.run { lines.append(Copy.Updates.statusLine(s.state, now: Date())) } }
+        await s.check(userInitiated: false)
+        XCTAssertEqual(s.state, .ready(Self.manifest))
+        XCTAssertEqual(fakes.stages, 3)
+        XCTAssertEqual(fakes.net.waits, [.seconds(5), .seconds(30)], "further apart each time")
+        XCTAssertEqual(lines, [
+            "The connection dropped. The download of version 0.3.1 continues from 40% by itself.",
+            "The update server has a problem (error 503). The download of version 0.3.1 continues from 40% by itself.",
+        ])
+    }
+
+    func testTriesEndAndTheLineSaysWhatIsKept() async {
+        for automatic in [true, false] {
+            let fakes = Fakes()
+            fakes.checkResult = .success(.available(Self.manifest))
+            fakes.tries = Array(repeating: (Self.drop(.noAnswer), 4), count: 20)
+            let s = service(fakes, automatic: automatic)
+            await s.check(userInitiated: true)
+            if !automatic { await s.download() }
+            XCTAssertEqual(fakes.stages, UpdateBackoff.delays.count + 1)
+            XCTAssertEqual(s.state, .failed("The update server didn't answer. 40% of version 0.3.1 is downloaded. "
+                + (automatic ? "Cicada will continue from there at its next check."
+                    : "Choose Check for Updates… in the Cicada menu to continue from there.")))
+        }
+    }
+
+    func testOfflineIsWhatMacOSSaysAndUsesUpNoTry() async {
+        let fakes = Fakes()
+        fakes.checkResult = .success(.available(Self.manifest))
+        fakes.tries = Array(repeating: (Self.drop(), 0), count: 20)
+        fakes.net.online = false
+        let s = service(fakes)
+        var line: String?
+        fakes.net.onWait = { await MainActor.run { line = Copy.Updates.statusLine(s.state, now: Date()) } }
+        await s.check(userInitiated: false)
+        XCTAssertEqual(fakes.stages, 21)
+        XCTAssertEqual(s.state, .ready(Self.manifest))
+        XCTAssertEqual(line, "There's no internet connection. The download of version 0.3.1 starts again when you're back online.")
+    }
+
+    func testTheWaitGrowsRespectsTheServerAndStartsAgainAfterARealGain() {
+        var b = UpdateBackoff()
+        XCTAssertEqual((0..<6).map { _ in b.next(after: .dropped, online: true) }, UpdateBackoff.delays + [nil])
+        XCTAssertEqual(b.next(after: .dropped, online: true, gained: 1_000_000), .seconds(5))
+        XCTAssertEqual(b.next(after: .refused(429), online: true), .seconds(120), "never seconds after a refusal")
+        XCTAssertEqual(b.next(after: .refused(429), online: true, retryAfter: .seconds(900)), .seconds(900))
+        XCTAssertEqual(b.next(after: .refused(429), online: true, retryAfter: .seconds(90_000)), .seconds(3600))
+    }
+
+    func testTurningTheSwitchOffEndsTheAppsOwnRetriesButNotThePersonsDownload() async {
+        for asked in [false, true] {
+            let fakes = Fakes()
+            fakes.checkResult = .success(.available(Self.manifest))
+            fakes.tries = [(Self.drop(), 4)]
+            let s = service(fakes, automatic: !asked)
+            fakes.net.onWait = { await MainActor.run { s.automatic = false } }
+            await s.check(userInitiated: asked)
+            if asked { await s.download() }
+            XCTAssertEqual(s.state, asked ? .ready(Self.manifest) : .available(Self.manifest))
+            XCTAssertEqual(fakes.stages, asked ? 2 : 1)
+        }
+    }
+
+    func testCheckForUpdatesEndsTheWait() async {
+        let fakes = Fakes()
+        fakes.checkResult = .success(.available(Self.manifest))
+        fakes.tries = [(Self.drop(), 4)]
+        let s = service(fakes)
+        fakes.net.onWait = {
+            await s.check(userInitiated: true)
+            XCTAssertTrue(Task.isCancelled, "the menu item ends the wait")
+        }
+        await s.check(userInitiated: false)
+        XCTAssertEqual(s.state, .ready(Self.manifest))
+        XCTAssertEqual(fakes.checks, 1, "it goes on with the download rather than checking again")
+    }
+
+    /// Reopened before the Wi-Fi is up, with part of an update on disk: it doesn't wait six hours for the next check.
+    func testAfterARelaunchOfflineTheCheckIsTriedAgainWhenPartOfAnUpdateWaits() async {
+        let fakes = Fakes()
+        fakes.kept = 4
+        fakes.net.online = false
+        fakes.checkResult = .failure(UpdateChecker.Failure.network(.noAnswer))
+        let s = service(fakes)
+        var line: String?
+        fakes.net.onWait = {
+            await MainActor.run {
+                line = Copy.Updates.statusLine(s.state, now: Date())
+                fakes.net.online = true
+                fakes.checkResult = .success(.available(Self.manifest))
+            }
+        }
+        await s.scheduledTick()
+        XCTAssertEqual(line, "Couldn't check for updates: there's no internet connection.")
+        XCTAssertEqual(s.state, .ready(Self.manifest))
+
+        let nothingKept = Fakes()
+        nothingKept.checkResult = .failure(UpdateChecker.Failure.network(.noAnswer))
+        await service(nothingKept).scheduledTick()
+        XCTAssertEqual(nothingKept.checks, 1, "with nothing on disk the next check is the next one")
+    }
+
+    func testWhatCountsAsPassing() {
+        XCTAssertEqual(Copy.Updates.stopped("0.3.1", percent: 0, .dropped, automatic: true),
+                       "The connection dropped. Cicada will try again at its next check.")
+        XCTAssertEqual(UpdateNetworkProblem(URLError(.timedOut), answered: true), .dropped)
+        XCTAssertEqual(UpdateNetworkProblem(URLError(.timedOut)), .noAnswer)
+        XCTAssertNil(UpdateNetworkProblem(status: 404))
+        XCTAssertNil(UpdateNetworkProblem(URLError(.serverCertificateUntrusted)), "waiting won't mend a bad certificate")
     }
 
     func testANewerReleaseThisMacCantRunIsSaid() async {
@@ -450,6 +593,7 @@ final class UpdateServiceTests: XCTestCase {
     func testUpdaterCopyIsProviderNeutral() {
         let lines = [Copy.Updates.autoDetail(automatic: true), Copy.Updates.autoDetail(automatic: false),
                      Copy.Updates.reasonNoRelease, Copy.Updates.reasonHTTP(500), Copy.Updates.reasonUnreachable,
+                     Copy.Updates.reasonRefused(403), Copy.Updates.reasonServer(503), Copy.Updates.reasonDropped,
                      Copy.Updates.reasonNoManifest, Copy.Updates.restartAnyway, Copy.Updates.whatsNewHelp]
         for line in lines {
             for name in ["github", "claude", "chatgpt", "openai", "anthropic", "ollama"] {

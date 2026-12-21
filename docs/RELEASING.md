@@ -156,11 +156,11 @@ System Settings → Privacy & Security → Open Anyway.)
 **Where things live on a tester's Mac:** the app in `~/Applications/Cicada.app`; memory in `~/cicada/memory`; Cicada's
 own files in `~/.cicada` (the launchers in `~/.cicada/bin`, logs in `~/.cicada/logs` — `backend.log`, `update.log` —,
 the bytecode cache in `cache/pycache`, the optional larger search model's runtime in `extras/` and weights in
-`models/`, and the updater's one-shot notes `update-failed.json` / `update-deferred.json`). Agents and hooks run `~/.cicada/bin/cicada-*` (and agents with a shell, `~/.cicada/bin/cicada`, G180), which the app re-points at
+`models/`, the updater's one-shot notes `update-failed.json` / `update-deferred.json`, and an update still downloading in `updates/`). Agents and hooks run `~/.cicada/bin/cicada-*` (and agents with a shell, `~/.cicada/bin/cicada`, G180), which the app re-points at
 itself each time it opens, so moving or updating the app never breaks them.
 
 **Updates.** A release app checks GitHub's latest release on launch and every six hours while Settings → General →
-*Install updates automatically* is on (the default). It downloads the new zip, verifies its sha256 and its Ed25519
+*Install updates automatically* is on (the default). It downloads the new zip (a dropped download goes on from where it stopped), verifies its sha256 and its Ed25519
 signature against the key built into the app, and installs it when you quit (or at once with *Restart to update*):
 the old copy goes to the Trash, the background service is restarted on the new copy. While Sleep is reading, or the
 backend answers too slowly to say, a quit waits for the next quit and the button says what restarting now costs (at most

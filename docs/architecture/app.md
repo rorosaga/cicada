@@ -4864,13 +4864,28 @@ not-yet-notarized app), checks its sha256 and `codesign --verify`, installs into
 `UpdateService` runs only in a release (`CicadaRuntime.isRelease` and a stable path; a developer build never checks):
 20 s after launch and every 6 hours while Settings → General → *Install updates automatically* is on (default), and
 from Cicada → Check for Updates…, it reads GitHub's latest release and its `latest.json` (`UpdateChecker`; newer by
-semver, refusing a release that needs a newer macOS), downloads the zip, and `UpdateInstaller.stage` verifies size,
+semver, refusing a release that needs a newer macOS), downloads the zip, and `UpdateInstaller.stage` verifies the whole file's size,
 sha256 and the Ed25519 signature against `CicadaUpdatePublicKey` (`UpdateVerifier`, CryptoKit) before unzipping,
 checks the bundle id, distribution and version, `codesign --verify` and the Apple team, and copies it beside the installed
 app. **The team (2026-12-10, `AppleTeam`)** is read from the running app's own signature, not from a setting: a copy signed
 with a Developer ID takes only an update signed with a Developer ID of the same team, at staging and again when a staged copy is
 adopted at launch; a copy that cannot read its own signature takes none; a copy with no team (ad hoc, self-signed) has
-nothing to compare and relies on the key, as before. `auto-update.sh` (a developer checkout) never comes through here. It
+nothing to compare and relies on the key, as before. **A dropped download goes on (2026-12-21, `UpdatePartial`,
+`UpdateDownloader`):** the bytes go straight to `~/.cicada/updates/Cicada.zip` (folder 0700, files 0600, out of Time
+Machine) with a note of the manifest and the server's ETag, and the next try, in the same session or after a relaunch or a
+force quit, asks for the rest with HTTP Range. Every try starts at GitHub's own address, because the signed one it
+redirects to expires; a 403 behind the redirect asks for a fresh link once. GitHub's storage answers 206 whatever
+`If-Range` says (measured), so the app compares the ETag, start and total itself: a changed file, an ignored Range, a
+416 or an answer with no ETag or date starts over from nothing. The size, hash, signature and team are always checked on
+the whole file; one that fails after going on is deleted and fetched once from zero, then reported. Retries
+(`UpdateBackoff`): 5 s, 30 s, 2, 10 and 30 min, counted again after a megabyte gained, at least 2 min (or the server's
+`Retry-After`, up to an hour) after a 403 or 429; `NWPathMonitor` ends the wait when a lost connection is back, and while
+macOS says offline no try is counted. *Check for Updates…* ends a wait at once; turning the switch off ends the app's own.
+After the last try the bytes stay for the next check. The line says which it was: the connection dropped, no connection
+(only when macOS says so), the server refusing, failing or not answering, and how far the download got. A full disk is
+said before a byte is asked for. The part is removed once unzipped, when it fails its check, when there is nothing newer,
+and at launch when it is for a version already passed or two weeks old. `auto-update.sh` (a developer checkout) never comes
+through here. It
 installs when the person quits — or at once with *Restart to update* — never while Sleep is writing. **A slow answer
 is busy (owner 2026-11-05, ruling 66):** only nothing listening counts as idle; a timeout, a dropped or unreadable
 answer defers. `BackendSilence` is what keeps a hung backend updatable: three looks ten minutes apart with no real

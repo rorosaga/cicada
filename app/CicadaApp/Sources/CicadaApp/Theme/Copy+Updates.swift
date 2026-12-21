@@ -30,6 +30,19 @@ extension Copy {
         static func downloading(_ version: String, percent: Int) -> String {
             "Downloading version \(version)… \(percent)%"
         }
+        /// A download that stopped and goes on by itself: what happened, and how far it got.
+        static func waiting(_ version: String, percent: Int, _ problem: UpdateNetworkProblem) -> String {
+            let when = problem == .offline ? "when you're back online" : "by itself"
+            let next = percent > 0 ? "continues from \(percent)%" : "starts again"
+            return "\(sentence(problem.message)). The download of version \(version) \(next) \(when)."
+        }
+        /// The tries are used up. What was downloaded stays for the next check.
+        static func stopped(_ version: String, percent: Int, _ problem: UpdateNetworkProblem, automatic: Bool) -> String {
+            let have = percent > 0 ? "\(percent)% of version \(version) is downloaded. " : ""
+            let verb = percent > 0 ? "continue from there" : "try again"
+            return "\(sentence(problem.message)). \(have)" + (automatic ? "Cicada will \(verb) at its next check."
+                : "Choose \(menuItem) in the Cicada menu to \(verb).")
+        }
         static func ready(_ version: String) -> String { "Version \(version) is ready. It installs when you quit Cicada." }
         /// The helper found Sleep writing when it looked, so nothing moved; the staged copy waits for the next quit.
         static func readyAfterDeferral(_ version: String) -> String {
@@ -68,6 +81,12 @@ extension Copy {
             return s.isEmpty ? "something went wrong" : s
         }
 
+        /// A reason as the start of a sentence.
+        static func sentence(_ reason: String) -> String {
+            let s = phrase(reason)
+            return s.prefix(1).uppercased() + s.dropFirst()
+        }
+
         // Reasons — checking.
         static let reasonNoRepo = "this copy of Cicada doesn't say where its updates come from"
         static let reasonNoRelease = "no version has been published yet"
@@ -77,7 +96,12 @@ extension Copy {
         static let reasonBadVersion = "this copy of Cicada doesn't know its own version"
         static let reasonInsecure = "the update address isn't a secure one"
         static let reasonForeignURL = "the update address isn't one of the release's own files"
-        static let reasonOffline = "this Mac seems to be offline"
+        static let reasonOffline = "there's no internet connection"
+        static let reasonDropped = "the connection dropped"
+        static func reasonRefused(_ code: Int) -> String {
+            "the update server is turning requests away for now (error \(code))"
+        }
+        static func reasonServer(_ code: Int) -> String { "the update server has a problem (error \(code))" }
         static let reasonUnreachable = "the update server didn't answer"
 
         // Reasons — getting it ready.
@@ -90,6 +114,10 @@ extension Copy {
             "this account can't change the folder Cicada is in (\(folder)). Move Cicada to a folder you can change, "
                 + "such as Applications in your home folder"
         }
+        static func reasonDiskFull(_ needed: Int64) -> String {
+            "the disk is too full. It needs about \(ByteCountFormatter.string(fromByteCount: needed, countStyle: .file)) more"
+        }
+        static let reasonCannotWrite = "the download couldn't be saved"
         static let reasonUnzip = "the download couldn't be opened"
         static let reasonNoApp = "the download has no Cicada inside"
         static let reasonWrongApp = "the download is a different app"
@@ -109,6 +137,8 @@ extension Copy {
         static let helperMoveAside = "the installed copy couldn't be moved aside"
         static let helperMoveIn = "the new copy couldn't be moved into place"
         static let helperServiceDidNotStart = "the background service didn't start again"
+
+        static func percent(_ progress: Double) -> Int { Int((min(max(progress, 0), 1) * 100).rounded(.down)) }
 
         /// The line under *Install updates automatically*, computed when read (DR-58): "checked 2 hours ago" is true
         /// at the moment the row renders. nil before the first check.
@@ -131,7 +161,9 @@ extension Copy {
             case .available(let m): return available(m.version)
             case .needsNewerMacOS(let m, let minimum): return needsNewerMacOS(m.version, minimum: minimum)
             case .downloading(let m, let progress):
-                return downloading(m.version, percent: Int((min(max(progress, 0), 1) * 100).rounded(.down)))
+                return downloading(m.version, percent: percent(progress))
+            case .waiting(let m, let progress, let problem):
+                return waiting(m.version, percent: percent(progress), problem)
             case .ready(let m):
                 if sleepRefused { return readyButSleeping(m.version) }
                 if deferredVersion == m.version { return readyAfterDeferral(m.version) }
