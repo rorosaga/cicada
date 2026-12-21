@@ -3136,17 +3136,21 @@ Dry run: `scripts/harness_agent_dry_run.py --memory <bank> [--work N] [--attende
   with no end gets "ask the person now how long it runs" in the reply: the missing fact is asked in the moment, never
   left to Sleep. The reply
   is the sentence to say back ("Set R1 for Thu 10 Dec, 15:00 (Europe/Madrid)"). Refused in a demo bank and while
-  Sleep writes (`write_admission`).
+  Sleep writes (`write_admission`). `about` (2026-12-21) names what their words point at when they leave it open ("hop
+  back into this"), on a new one or with `move=<id>` alone; it is kept as the assistant's words, and the quote stays.
 - **`cicada_reminders`** (read-only, engine-free; the **`reminders`** scope remotely, off by default, which reaches
   this tool and the handshake alone; CLI `cicada reminders`; `/v1/reminders`): due today or overdue, with ids, local
   times, who delivers each, where it was asked and the asking words. `include=upcoming` adds 7 days, `open` all. An
   always-on assistant reads it beside its own memory; a connector given only this scope reads nothing else. The
-  asking words ride under this scope (ruling 108's reading of "`sources` gates every verbatim word").
+  asking words ride under this scope (ruling 108's reading of "`sources` gates every verbatim word"). A row says what it
+  was about and whose words that is: `about` with who named it, else the conversation's title, which is the person's own
+  first message and so needs `sources`.
 - **The prompt hook** files an ask the person typed (`reminder_hook`, below the recall note, never inside its
   budget) and adds one line to the note so the agent says the time back. The rule reads a schedule too, with no model
   ("every 8 hours", "three times a day", "every 7pm", "for 7 days", "until Friday", "until I tell you I've done
   it"), from the ask's sentence or the one just before it; an interval with no time said starts one interval from
-  now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs".
+  now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs". The note also asks the
+  agent to name what the words point at when they won't say it later, and to ask rather than guess.
 - **Long-term (slice e, 2026-12-17).** `cicada_remind(repeat="monthly"|"yearly")` keeps the calendar day (a 31st is
   each month's last day, the hour holds across a clock change). `before="1 month, 1 week"` (also `30d`, `2h`, `0` for
   the moment itself; at most 4, each up to a year) makes `when` the thing's own time and alerts that long before it;

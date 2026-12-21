@@ -4949,10 +4949,10 @@ def _asked_words(memory_path: Path, item, tz: str) -> str:
 
 def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held_by=None, close=None, outcome=None,
            move=None, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
-           before=None) -> str:
+           before=None, about=None) -> str:
     """``cicada_remind`` (G272): the person asked to be reminded. Files the item with their words, or with ``close``
     marks one done or dropped on their word, or with ``move`` gives one a new time. The author is the harness; the
-    words are the person's, quoted. No model runs: an assistant resolves the time, or the rule does."""
+    words are the person's, quoted; ``about`` is the assistant's own naming of what they point at, kept as its. No model runs: an assistant resolves the time, or the rule does."""
     from api.services import reminders as store
 
     memory_path = ctx.memory_path()
@@ -4963,7 +4963,7 @@ def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held
             return Reply(REMINDER_SLEEPING, code="sleep_writing")
         return _remind_admitted(ctx, memory_path, what, when, quote, repeat, held_by, close, outcome, move,
                                 every=every, until=until, count=count, anchor=anchor, ends_on_done=ends_on_done,
-                                at=at, before=before)
+                                at=at, before=before, about=about)
 
 
 REMINDER_SLEEPING = "Sleep is consolidating memory right now. Try again in a minute. Nothing was written."
@@ -5037,10 +5037,11 @@ def _course_words(it, tz: str) -> str:
 
 def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, repeat, held_by, close, outcome,
                      move, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
-                     before=None) -> str:
+                     before=None, about=None) -> str:
     from api.services import reminders as store
 
     tz = _reminder_tz()
+    about = str(about or "").strip() or None
     if close:
         outcome = str(outcome or "done").strip().lower()
         if outcome not in store.OUTCOMES:
@@ -5087,18 +5088,23 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
             return Reply(problem, code="invalid_arguments")
         if leaded:
             new_due = None    # it is the thing's own time (``sched.on``); the alert is worked out from it
-        if new_due is None and sched == store.Schedule():
-            return Reply("Give the new time as when, or a schedule change (until, count, every).",
+        naming = new_due is None and sched == store.Schedule()
+        if naming and about is None:
+            return Reply("Give the new time as when, a schedule change (until, count, every), or about.",
                          code="invalid_arguments")
-        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched)
+        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched, about=about)
         if got.get("action") == "not_found":
             return Reply(f"No reminder {move}.", code="not_found")
+        if got.get("action") == "unchanged" and naming:
+            return f"{got['item'].id} already says that; nothing was written."
         if got.get("action") == "unchanged":
             return f"{got['item'].id} is already set for {store.local_when(got['item'], tz)}; nothing was written."
         if got.get("action") != "updated":
             return Reply(f"Not moved: {got.get('error')}.", code=_store_code(got))
         it = got["item"]
-        _commit_reminder(ctx, memory_path, got["paths"], "moved", it)
+        _commit_reminder(ctx, memory_path, got["paths"], "named" if naming else "moved", it)
+        if naming:
+            return f"{it.id} ({it.what}) now says what it is about: {it.about}. Their own words are unchanged."
         return (f"Moved {it.id} ({it.what}) to {store.local_when(it, tz)} ({tz}){_course_words(it, tz)}. Say it back "
                 "to the person.")
     if not str(quote or "").strip():
@@ -5119,7 +5125,7 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
     holder = str(held_by or "").strip()[:80] or store.CICADA
     got = store.add(memory_path, what=str(what or ""), quote=str(quote), due=first, tz=tz, made_by=ctx.author,
                     via="tool", holder=holder, harness=ctx.harness, session=ctx.session_id or None,
-                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched)
+                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched, about=about)
     action = got.get("action")
     if action not in ("added", "filled", "unchanged"):
         return Reply(f"Not set: {got.get('error') or 'unknown error'}.", code=_store_code(got))
@@ -5203,7 +5209,10 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
         if r.last_done_at:
             last = store.parse_when(r.last_done_at).astimezone(store.zone(tz))
             rep += f" · last done {last.strftime('%a %d %b, %H:%M').replace(' 0', ' ')}"
-        lines.append(f"- {r.id} · {when_words}{rep} · {r.what} · {_holder_words(r, you=you)} · "
+        # A conversation is titled by the person's own first words, so its title sits behind `sources` like them.
+        title = store.conversation_title(memory_path, r) if not r.about and ctx.can("cicada_sources") else None
+        lines.append(f"- {r.id} · {when_words}{rep} · {r.what}{store.context_words(r, title)} · "
+                     f"{_holder_words(r, you=you)} · "
                      f"{_asked_words(memory_path, r, tz)}. Asked: \"{r.quote}\"")
     if len(shown) > REMINDER_ROWS:
         lines.append(f"...and {len(shown) - REMINDER_ROWS} more.")

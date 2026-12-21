@@ -298,7 +298,8 @@ work, update both.
   words start one (the hook's rule reads only what they typed; an agent's words never do); no model when it is made
   or due; only the phone app alerts; one held by an assistant is never alerted by Cicada (`storage.md`). Amended
   2026-12-15: one line in the prompt hook's note for one made in that harness that is due and not done, once per
-  occurrence (`mcp.md`).
+  occurrence (`mcp.md`). What "this" was is context, always marked as not the person's words: named by the assistant
+  they asked, else the conversation's title read live (`storage.md`).
 - **Save groups (G260 S5):** his groups of saves are files in the bank (`groups/groups.yaml` plus an append-only
   `groups/placements.jsonl`), one writer (`saved_groups`), never an entity page or a project; his placement always wins
   over Sleep's; undo appends, no ledger line is dropped; no group sits under an ingredient's name, and one resolver

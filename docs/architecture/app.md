@@ -861,7 +861,8 @@ and it never animates. Below it, in one 760 pt column, blocks **ordered by the p
 offer →) Getting started → Today → Needs you → Reminders → Needs your browser → Last time Cicada read; otherwise Needs you leads (→
 Reminders → Needs your browser → Today → Last read) and setup is the last line. **Reminders** (G272, ruling 108 amended
 2026-12-17; `RemindersSection`, `RemindersCache`, `HomeReminders`, `HomeRemindersTests`) is a quiet list of the
-person's own reminders due today, overdue or within the week (at most 5, soonest first), read from the phone's
+person's own reminders due today, overdue or within the week (at most 5, soonest first; each with what it was about after
+its words, "Claude Code: …" when the assistant named it, else "in “<conversation>”"), read from the phone's
 `GET /reminders` with its ETag (the `ReadingSitesCache` pattern: never blank, emptied on a bank switch). Each row leads
 with a Done circle, then its words and when, then "before <day>" for an alert that comes ahead of its thing and
 "<assistant> reminds you" for one another assistant delivers; In an hour and Drop show on the row's hover. A tap hides

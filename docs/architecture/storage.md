@@ -2261,6 +2261,12 @@ item per ask: the hook's item and the same conversation's tool call quoting the 
 repeating one marked done moves to its next time. Provenance is read back, never stored: the quote located as a span
 of the person's turn in the session's stored conversation, else relayed, else not yet stored.
 
+**What "this" was (2026-12-21).** `about` (at most 120 characters, scrubbed) and `about_by`: what the asking words
+point at, named by the assistant they were said to. `quote` never changes for it. With no `about`, every surface falls
+back to the conversation's title (`reminders.conversation_title`), read live and never written into the item, so a
+renamed conversation shows its new name and a deleted one takes its title along. It is null when it would add nothing:
+not captured yet, a stand-in such as "Claude Code session", or the asking words themselves.
+
 **Schedules (ruling 108, amended 2026-12-15).** `repeat` is also `every`, with `every_minutes` (1 hour to 7 days): a
 course of doses. Its end is `until` (inclusive) or `count`; `ends_on_done` makes a repeat stop on the first done ("until
 I tell you I've done it"). `anchor` says what the next time follows: `taken` (an interval's default) counts from
