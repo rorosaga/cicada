@@ -38,7 +38,7 @@ def test_every_topic_file_is_listed_in_its_index():
 def _anchors(path: Path) -> set[str]:
     found, seen, fence = set(), {}, False
     for line in path.read_text(encoding="utf-8").split("\n"):
-        if line.lstrip().startswith("```"):
+        if re.match(r"\s*```[^`]*$", line):  # a fence, not backticks quoted in wrapped prose
             fence = not fence
             continue
         found.update(re.findall(r'<a id="([^"]+)"', line))
