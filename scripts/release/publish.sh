@@ -4,7 +4,8 @@
 #   publish.sh X.Y.Z <commit-sha> <dist-dir>        env: GH_TOKEN, GH_REPO=owner/repo; run from a checkout of the repo
 #
 # dist-dir holds Cicada-X.Y.Z.zip, its .sig, latest.json and Cicada-macos-arm64.zip (the same bytes under a name that
-# never changes, so .../releases/latest/download/Cicada-macos-arm64.zip always resolves).
+# never changes, so .../releases/latest/download/Cicada-macos-arm64.zip always resolves), and the DMG people download
+# from the website: Cicada-X.Y.Z.dmg and the same bytes as Cicada-macos-arm64.dmg.
 #
 # 1. A published release for vX.Y.Z → nothing to do, exit 0.
 # 2. The version is judged against the remote's live tags (check_version.py plan), not taken from the plan job:
@@ -37,10 +38,12 @@ TAG="v$VERSION"
 API="repos/$GH_REPO/releases"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STABLE="Cicada-macos-arm64.zip"
+STABLE_DMG="Cicada-macos-arm64.dmg"
 HEADER="$HERE/release-notes-header.md"
 [ "${CICADA_SIGN_MODE:-}" != "developer-id" ] || HEADER="$HERE/release-notes-header-notarized.md"
 NOTES_FILE="${CICADA_RELEASE_NOTES_DIR:-$HERE/../../docs/releases}/$VERSION.md"
-FILES=("$DIST/Cicada-$VERSION.zip" "$DIST/Cicada-$VERSION.zip.sig" "$DIST/latest.json" "$DIST/$STABLE")
+FILES=("$DIST/Cicada-$VERSION.zip" "$DIST/Cicada-$VERSION.zip.sig" "$DIST/latest.json" "$DIST/$STABLE"
+       "$DIST/Cicada-$VERSION.dmg" "$DIST/$STABLE_DMG")
 
 die() { echo "✗ $*" >&2; exit 1; }
 
@@ -48,6 +51,7 @@ die() { echo "✗ $*" >&2; exit 1; }
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "not a full commit sha: $SHA"
 for f in "${FILES[@]}"; do [ -s "$f" ] || die "missing or empty: $f"; done
 cmp -s "$DIST/Cicada-$VERSION.zip" "$DIST/$STABLE" || die "$STABLE is not the same bytes as Cicada-$VERSION.zip"
+cmp -s "$DIST/Cicada-$VERSION.dmg" "$DIST/$STABLE_DMG" || die "$STABLE_DMG is not the same bytes as Cicada-$VERSION.dmg"
 
 WORK="$(mktemp -d)"
 ID=""            # the release this run created, from the create response; the only one it may delete

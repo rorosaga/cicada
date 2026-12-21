@@ -4,7 +4,8 @@
 # stamp agrees and reads the remote's v* tags — already tagged: nothing to publish, the run is green; not greater
 # than the latest tag: the run fails. Otherwise the build job builds the app with its backend, signs it inside out
 # (with the Developer ID once its secrets and CICADA_TEAM_ID exist, else ad hoc: scripts/release/ci-signing.sh),
-# smoke-tests it in a temp folder, has Apple notarize it, zips it and signs the zip with Ed25519, and the publish job
+# smoke-tests it in a temp folder, has Apple notarize it, puts it in a DMG (notarized too) for the browser download,
+# zips it and signs the zip with Ed25519 (the updater's and the cask's file), and the publish job
 # (scripts/release/publish.sh) judges the version again against the live tags, drafts the GitHub Release at the
 # merged commit, checks every asset, and only then publishes it — which is when GitHub creates the tag. Only the
 # commit at main's tip may publish: if two release merges land before the first publishes, only the newer ships.
@@ -177,12 +178,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/notary"
           scripts/release/notarize.sh "$APP"
 
+      # The browser download: the stapled app and an Applications link over the bookworm's room, signed with the same
+      # identity (unsigned for an ad hoc build), then notarized and stapled on its own. The zip stays the updater's.
+      - name: Make the DMG
+        run: scripts/release/make-dmg.sh "$APP" "$RUNNER_TEMP/dmg/Cicada.dmg"
+
+      - name: Notarize and staple the DMG
+        if: env.CICADA_SIGN_MODE == 'developer-id'
+        env:
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          NOTARY_LOG: ${{ runner.temp }}/notary/notary-log-dmg.json
+        run: |
+          mkdir -p "$RUNNER_TEMP/notary"
+          scripts/release/notarize.sh "$RUNNER_TEMP/dmg/Cicada.dmg"
+
       # A refused or slow submission keeps its build, so the log can be read and `notarize.sh --resume` can finish it.
       - name: Keep the build Apple did not finish
         if: failure() && env.CICADA_SIGN_MODE == 'developer-id'
         run: |
           mkdir -p "$RUNNER_TEMP/notary"
           if [ -d "$APP" ]; then ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notary/Cicada-not-notarized.zip"; fi
+          if [ -f "$RUNNER_TEMP/dmg/Cicada.dmg" ]; then cp "$RUNNER_TEMP/dmg/Cicada.dmg" "$RUNNER_TEMP/notary/Cicada-not-notarized.dmg"; fi
       - uses: actions/upload-artifact@v4
         if: always() && env.CICADA_SIGN_MODE == 'developer-id'
         with:
@@ -213,6 +231,9 @@ jobs:
           python3 scripts/release/check_version.py agree --latest-json dist/latest.json
           # The same bytes under a name that never changes: .../releases/latest/download/Cicada-macos-arm64.zip.
           cp "$zip" dist/Cicada-macos-arm64.zip
+          # The DMG the website links, under both names too (.../latest/download/Cicada-macos-arm64.dmg).
+          cp "$RUNNER_TEMP/dmg/Cicada.dmg" "dist/Cicada-$VERSION.dmg"
+          cp "$RUNNER_TEMP/dmg/Cicada.dmg" dist/Cicada-macos-arm64.dmg
           cat dist/latest.json
           ls -la dist
 

@@ -118,7 +118,13 @@ def test_the_build_job_builds_signs_and_checks_every_stamp():
     assert "--info-plist app/CicadaApp/.build/release/Cicada.app/Contents/Info.plist" in steps["The app's version agrees"]["run"]
     package = steps["Package and sign the update"]["run"]
     assert "check_version.py agree --latest-json dist/latest.json" in package
-    assert 'cp "$zip" dist/Cicada-macos-arm64.zip' in package, "the stable name the website links"
+    assert 'cp "$zip" dist/Cicada-macos-arm64.zip' in package, "the stable name the updater's cask links"
+    assert 'dist/Cicada-$VERSION.dmg' in package and "dist/Cicada-macos-arm64.dmg" in package, "the website's DMG"
+    names = list(steps)
+    assert names.index("Notarize and staple") < names.index("Make the DMG") < names.index("Notarize and staple the DMG") \
+        < names.index("Delete the signing keychain") < names.index("Package and sign the update"), \
+        "the DMG carries the stapled app and is signed while the keychain exists"
+    assert "notarize.sh \"$RUNNER_TEMP/dmg/Cicada.dmg\"" in steps["Notarize and staple the DMG"]["run"]
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "--with-backend" in text and "smoke-test.sh" in text and "ditto -c -k --keepParent" in text
     assert "secrets.CICADA_UPDATE_SIGNING_KEY" in text

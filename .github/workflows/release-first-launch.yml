@@ -6,11 +6,14 @@
 #    "Notarized Developer ID" of CICADA_TEAM_ID, and `stapler validate` must pass, so it opens offline;
 # 2. opens it the first time and waits for its own backend's /healthz to report the version;
 # 3. runs the updater's own code on the two real builds (UpdateRealBuildTests): the installed one stages the newer
-#    one of its team, and refuses the same build re-signed by nobody.
+#    one of its team, and refuses the same build re-signed by nobody;
+# 4. checks the DMG the website offers: quarantined, Gatekeeper accepts it as a notarized download to open, its ticket
+#    is stapled, and mounted it shows Cicada.app (the zip's very code, notarized) beside the Applications link over
+#    its background; a screenshot of the window is kept as evidence.
 # The dry runs must have been notarized (the Developer ID secrets set); a rehearsal build fails step 1.
 #
 # A push to `ci/published-check` checks the PUBLISHED release instead: the build to ship is downloaded from the live
-# website's own "Download for macOS" link (it must be the same bytes as the latest release's zip), the installed copy
+# website's own "Download for macOS" link (it must be the same bytes as the latest release's zip or DMG), the installed copy
 # is the newest dry run of an older version, and the updater test runs live: that copy's own checker asks GitHub, is
 # offered the latest release and downloads it.
 name: Release first launch
@@ -49,14 +52,20 @@ jobs:
             # The build to ship, as a visitor gets it: the website's own link, then the latest release's files.
             mkdir -p "$RUNNER_TEMP/to"
             curl -fsSL -o "$RUNNER_TEMP/site.html" "$SITE"
-            link="$(grep -oE 'href="[^"]*Cicada-macos-arm64\.zip"' "$RUNNER_TEMP/site.html" | sed -n '1s/^href="\(.*\)"$/\1/p' || true)"
+            # The zip until the website's button moves to the DMG (from 0.9.2), then the DMG.
+            link="$(grep -oE 'href="[^"]*Cicada-macos-arm64\.(zip|dmg)"' "$RUNNER_TEMP/site.html" | sed -n '1s/^href="\(.*\)"$/\1/p' || true)"
             [ -n "$link" ] || { echo "✗ the website has no Download for macOS link"; exit 1; }
             echo "website link: $link"
-            curl -fsSL -o "$RUNNER_TEMP/to/Cicada-macos-arm64.zip" "$link"
+            curl -fsSL -o "$RUNNER_TEMP/site-download" "$link"
             gh release download -R "$GITHUB_REPOSITORY" -p latest.json -p 'Cicada-[0-9]*.zip' -D "$RUNNER_TEMP/to"
+            gh release download -R "$GITHUB_REPOSITORY" -p 'Cicada-[0-9]*.dmg' -D "$RUNNER_TEMP/to" || true
             to_v="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$RUNNER_TEMP/to/latest.json")"
-            cmp "$RUNNER_TEMP/to/Cicada-macos-arm64.zip" "$RUNNER_TEMP/to/Cicada-$to_v.zip" \
-              || { echo "✗ the website's download is not the latest release's zip"; exit 1; }
+            cp "$RUNNER_TEMP/to/Cicada-$to_v.zip" "$RUNNER_TEMP/to/Cicada-macos-arm64.zip"
+            # Releases before 0.9.2 carry no DMG; from then on the DMG step requires it.
+            [ ! -f "$RUNNER_TEMP/to/Cicada-$to_v.dmg" ] || cp "$RUNNER_TEMP/to/Cicada-$to_v.dmg" "$RUNNER_TEMP/to/Cicada-macos-arm64.dmg"
+            case "$link" in *.dmg) ext=dmg ;; *) ext=zip ;; esac
+            cmp "$RUNNER_TEMP/site-download" "$RUNNER_TEMP/to/Cicada-$to_v.$ext" \
+              || { echo "✗ the website's download is not the latest release's $ext"; exit 1; }
             echo "UPDATE_LIVE=1" >> "$GITHUB_ENV"
             to_id=published; to_name="the published Cicada $to_v"
           fi
@@ -132,6 +141,37 @@ jobs:
           CICADA_UPDATE_TEST_FROM="$RUNNER_TEMP/from/app/Cicada.app" CICADA_UPDATE_TEST_TO="$RUNNER_TEMP/to" \
             swift test --filter UpdateRealBuildTests 2>&1 | tail -30
           exit "${PIPESTATUS[0]}"
+
+      - name: The DMG opens as a notarized download and offers the drag
+        run: |
+          set -euo pipefail
+          dmg="$RUNNER_TEMP/to/Cicada-macos-arm64.dmg"
+          if [ ! -f "$dmg" ]; then
+            older() { python3 -c 'import sys; a, b = (tuple(map(int, v.split("."))) for v in sys.argv[1:]); sys.exit(a >= b)' "$1" "$2"; }
+            if older "$SHIP_VERSION" 0.9.2; then echo "no DMG: $SHIP_VERSION was built before the DMG existed"; exit 0; fi
+            echo "✗ no Cicada-macos-arm64.dmg beside the zip"; exit 1
+          fi
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$dmg"
+          out="$(spctl -a -vv -t open --context context:primary-signature "$dmg" 2>&1)"; echo "$out"
+          grep -q "^$dmg: accepted" <<<"$out" || { echo "✗ Gatekeeper refused the DMG"; exit 1; }
+          grep -q "source=Notarized Developer ID" <<<"$out" || { echo "✗ the DMG is not notarized"; exit 1; }
+          grep -q "($CICADA_TEAM_ID)\$" <<<"$out" || { echo "✗ the DMG is not signed by the release team"; exit 1; }
+          xcrun stapler validate "$dmg"
+          codesign --verify --strict "$dmg"
+          mnt="$(hdiutil attach -readonly -noautoopen "$dmg" | awk -F'\t' 'END { print $NF }')"
+          echo "mounted at $mnt"; ls -la "$mnt"
+          [ "$(readlink "$mnt/Applications")" = /Applications ] || { echo "✗ no Applications link"; exit 1; }
+          ls "$mnt"/.background.* > /dev/null || { echo "✗ no background picture"; exit 1; }
+          app="$mnt/Cicada.app"
+          out="$(spctl -a -vv -t exec "$app" 2>&1)"; echo "$out"
+          grep -q "source=Notarized Developer ID" <<<"$out" || { echo "✗ the app in the DMG is not notarized"; exit 1; }
+          xcrun stapler validate "$app"
+          cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
+          [ "$(cdhash "$app")" = "$(cdhash "$RUNNER_TEMP/to/app/Cicada.app")" ] || { echo "✗ the DMG's app is not the zip's"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/evidence"
+          open "$mnt"; sleep 6
+          screencapture -x "$RUNNER_TEMP/evidence/dmg-window.png" || true
+          hdiutil detach -force "$mnt"   # Finder still shows its window; no Finder scripting (it could wait on a prompt)
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Have Apple notarize a signed Cicada.app, staple the ticket to it and check the result (G182, docs/RELEASING.md).
+# Have Apple notarize a signed Cicada.app, or the signed DMG that carries it, staple the ticket to it and check the
+# result (G182, docs/RELEASING.md).
 #
-#   notarize.sh <Cicada.app>                          submit, wait, read the log, staple, check
-#   notarize.sh <Cicada.app> --resume <submission>    the same, for a submission already made of this very build
+#   notarize.sh <Cicada.app|Cicada.dmg>                          submit, wait, read the log, staple, check
+#   notarize.sh <Cicada.app|Cicada.dmg> --resume <submission>    the same, for a submission already made of this build
+#
+# An app is zipped to be submitted and must then be accepted by Gatekeeper as an app (spctl -t exec); a DMG is
+# submitted as it is and must be accepted as a download to open (spctl -t open --context context:primary-signature).
 #
 # Credentials, one of:
 #   NOTARY_PROFILE                                    a keychain profile on a Mac ("cicada-notary")
@@ -20,7 +24,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 XCRUN="${XCRUN:-xcrun}"
 SPCTL="${SPCTL:-spctl}"
 
-APP="${1:?usage: notarize.sh <Cicada.app> [--resume <submission id>]}"
+APP="${1:?usage: notarize.sh <Cicada.app|Cicada.dmg> [--resume <submission id>]}"
 APP="${APP%/}"
 ID=""
 if [ "${2:-}" = "--resume" ]; then ID="${3:?--resume needs the submission id}"; fi
@@ -28,7 +32,10 @@ TIMEOUT="${NOTARY_TIMEOUT:-240m}"
 LOG="${NOTARY_LOG:-$(dirname "$APP")/notary-log.json}"
 
 die() { echo "✗ $*" >&2; exit 1; }
-[ -d "$APP/Contents/MacOS" ] || die "not an app bundle: $APP"
+case "$APP" in
+  *.dmg) KIND=dmg; [ -f "$APP" ] || die "no such disk image: $APP" ;;
+  *) KIND=app; [ -d "$APP/Contents/MacOS" ] || die "not an app bundle: $APP" ;;
+esac
 cicada_require_team || exit 1
 
 WORK="$(mktemp -d)"; chmod 700 "$WORK"
@@ -45,9 +52,9 @@ fi
 json() { /usr/bin/env python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$1" "$2"; }
 
 if [ -z "$ID" ]; then
-  ditto -c -k --keepParent "$APP" "$WORK/Cicada.zip"
+  if [ "$KIND" = app ]; then upload="$WORK/Cicada.zip"; ditto -c -k --keepParent "$APP" "$upload"; else upload="$APP"; fi
   # Submitted without --wait, so the id is known, and printed, before the long part.
-  "$XCRUN" notarytool submit "$WORK/Cicada.zip" "${auth[@]}" --no-wait --output-format json > "$WORK/submit.json" \
+  "$XCRUN" notarytool submit "$upload" "${auth[@]}" --no-wait --output-format json > "$WORK/submit.json" \
     || { cat "$WORK/submit.json" >&2; die "Apple did not take the submission (a 401 or 403 is the key, its role or an agreement waiting to be accepted)"; }
   ID="$(json "$WORK/submit.json" id)"
   [ -n "$ID" ] || { cat "$WORK/submit.json" >&2; die "no submission id in Apple's answer"; }
@@ -58,7 +65,7 @@ echo "  submission $ID, waiting up to $TIMEOUT"
   || { tail -5 "$WORK/wait.txt" >&2; die "could not read submission $ID; try again with --resume $ID"; }
 STATUS="$(json "$WORK/info.json" status)"
 if [ "$STATUS" = "In Progress" ]; then
-  echo "✗ Apple is still working on $ID. Keep this build and run: notarize.sh <this Cicada.app> --resume $ID" >&2
+  echo "✗ Apple is still working on $ID. Keep this build and run: notarize.sh <this $(basename "$APP")> --resume $ID" >&2
   exit 75
 fi
 
@@ -81,6 +88,7 @@ for attempt in 1 2 3 4 5; do
   sleep "${NOTARY_STAPLE_DELAY:-15}"
 done
 "$XCRUN" stapler validate -q "$APP" || die "the stapled ticket does not validate"
-"$SPCTL" -a -vv -t exec "$APP" > "$WORK/spctl.txt" 2>&1 || { sed '/^origin=/d' "$WORK/spctl.txt" >&2; die "Gatekeeper refuses the notarized app"; }
+if [ "$KIND" = app ]; then assess=(-t exec); else assess=(-t open --context context:primary-signature); fi
+"$SPCTL" -a -vv "${assess[@]}" "$APP" > "$WORK/spctl.txt" 2>&1 || { sed '/^origin=/d' "$WORK/spctl.txt" >&2; die "Gatekeeper refuses the notarized $KIND"; }
 grep -q '^source=Notarized Developer ID$' "$WORK/spctl.txt" || { sed '/^origin=/d' "$WORK/spctl.txt" >&2; die "Gatekeeper does not call it notarized"; }
 echo "  ✓ notarized, stapled, and Gatekeeper accepts it (Notarized Developer ID)"

@@ -181,9 +181,9 @@ def notary(tmp_path):
     _stubs.program(bindir / "ditto", "import sys; open(sys.argv[-1], 'w').write('zip')\n")
     xcrun, spctl = _stubs.program(tmp_path / "xcrun", _stubs.NAME + XCRUN), _stubs.program(tmp_path / "spctl", _stubs.NAME + SPCTL)
 
-    def run(*args, **env):
+    def run(*args, target=None, **env):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("NOTARY", "CICADA_TEAM"))}
-        done = subprocess.run(["bash", str(RELEASE / "notarize.sh"), str(app), *args], capture_output=True, text=True, env={
+        done = subprocess.run(["bash", str(RELEASE / "notarize.sh"), str(target or app), *args], capture_output=True, text=True, env={
             **clean, "PATH": f"{bindir}:{os.environ['PATH']}", "XCRUN": str(xcrun), "SPCTL": str(spctl), "FAKE_STATUS": "Accepted",
             "FAKE_LOG": str(tmp_path / "log"), "CICADA_TEAM_ID": TEAM, "NOTARY_PROFILE": "cicada-notary", "NOTARY_STAPLE_DELAY": "0", **env})
         log = tmp_path / "log"
@@ -210,6 +210,17 @@ def test_a_slow_answer_says_how_to_finish_the_same_build(notary):
     assert done.returncode == 75 and "--resume sub-1" in done.stderr
     again, calls = notary("--resume", "sub-1")
     assert again.returncode == 0 and len([c for c in calls if c[1] == "submit"]) == 1, "never a second submission"
+
+
+def test_a_dmg_is_submitted_as_it_is_and_judged_as_a_download_to_open(notary, tmp_path):
+    dmg = tmp_path / "Cicada-macos-arm64.dmg"
+    dmg.write_bytes(b"dmg")
+    done, calls = notary(target=dmg)
+    assert done.returncode == 0, done.stderr
+    submit = next(c for c in calls if c[:2] == ["notarytool", "submit"])
+    assert submit[2] == str(dmg), "the image itself, never a zip of it"
+    assert [c[1:] for c in calls if c[0] == "stapler"] == [["staple", "-q", str(dmg)], ["validate", "-q", str(dmg)]]
+    assert not (tmp_path / "Cicada.zip").exists()
 
 
 def test_gatekeeper_has_the_last_word(notary):

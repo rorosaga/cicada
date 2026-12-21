@@ -44,7 +44,7 @@ def rows(releases: list[dict], now: datetime) -> list[dict]:
             "checks": checks,
             # Under one day a rate says more than was measured.
             "checks_per_day": checks / days if checks is not None and days >= 1 else None,
-            "downloads": sum(n for name, n in assets.items() if name.endswith(".zip")),
+            "downloads": sum(n for name, n in assets.items() if name.endswith((".zip", ".dmg"))),
         })
     return out[::-1]
 

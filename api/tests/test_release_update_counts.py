@@ -38,6 +38,13 @@ def test_downloads_are_the_zips_never_the_signature():
     assert [r["downloads"] for r in update_counts.rows(RELEASES, NOW)] == [5, 1]
 
 
+def test_downloads_count_the_dmg_beside_the_zips():
+    [row] = update_counts.rows([_release("v1.2.0", "2026-01-11T00:00:00Z", {
+        "Cicada-1.2.0.zip": 2, "Cicada-macos-arm64.zip": 1, "Cicada-1.2.0.dmg": 4, "Cicada-macos-arm64.dmg": 30,
+        "Cicada-1.2.0.zip.sig": 9})], NOW)
+    assert row["downloads"] == 37
+
+
 def test_no_manifest_and_a_release_hours_old_say_nothing_rather_than_a_number():
     releases = [_release("v1.0.0", "2026-01-20T12:00:00Z", {"latest.json": 7}),
                 _release("v0.9.0", "2026-01-01T00:00:00Z", {})]

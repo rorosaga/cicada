@@ -68,13 +68,18 @@ step below keeps that safe.
    number → the app's `CFBundleShortVersionString` checked against `VERSION` → `smoke-test.sh` in a temp folder (its
    `/healthz` must report `VERSION` too) → zip → Ed25519 signature (checked against the committed public key) →
    `latest.json` (checked against `VERSION`) → `Cicada-macos-arm64.zip`, the same bytes under a name that never
-   changes. Uploaded as a run artifact.
+   changes. Beside it, the **DMG** people download from the website (`scripts/release/make-dmg.sh`, from 0.9.2):
+   the stapled app and a link to `/Applications` over a background picture of the bookworm's room, built with
+   dmgbuild (pinned by hash in `scripts/release/dmg/requirements.lock`, run in a throwaway venv; it writes the window's
+   layout into `.DS_Store` itself, so no Finder scripting and no prompt), signed with the same identity, notarized and
+   stapled on its own (`notarize.sh` takes a `.dmg`), as `Cicada-X.Y.Z.dmg` and `Cicada-macos-arm64.dmg`. The zip stays
+   the updater's and the cask's file. Uploaded as a run artifact.
 3. **Publish** (ubuntu, the only job with write access; `scripts/release/publish.sh`): judges `VERSION` again against
    the live tags (a re-run reuses the plan job's answer, and a newer release may exist by then), and checks that its
    commit is still **main's tip** — only the commit at main's tip may publish. Then it creates the GitHub Release as a
    **draft** at the merged commit, titled `Cicada X.Y.Z`, and owns it by the id GitHub returns (never by looking it up
-   again: the releases list lags). It uploads `Cicada-X.Y.Z.zip`, its `.sig`, `latest.json` and
-   `Cicada-macos-arm64.zip` to that id; notes are a fixed header (Apple silicon, macOS 14+, the install line, and
+   again: the releases list lags). It uploads `Cicada-X.Y.Z.zip`, its `.sig`, `latest.json`,
+   `Cicada-macos-arm64.zip`, `Cicada-X.Y.Z.dmg` and `Cicada-macos-arm64.dmg` to that id; notes are a fixed header (Apple silicon, macOS 14+, the install line, and
    whether Apple notarized the build) followed by notes generated from the PRs merged since the previous tag. It reads the
    draft back (tag, target, every asset's name and size), checks main's tip once more, and only then publishes it,
    spelling out the tag and the commit — which is when GitHub creates the tag. Finally the release must read back
@@ -86,8 +91,10 @@ step below keeps that safe.
 first run finds itself superseded and publishes nothing; the newer commit's run releases its `VERSION`. Should the two
 carry different versions, the older version is never published — its changes ship inside the newer one.
 
-**The website's download link** is `https://github.com/rorosaga/cicada/releases/latest/download/Cicada-macos-arm64.zip`:
-it always resolves to the newest release, so no release needs a website edit.
+**The website's download link** is `https://github.com/rorosaga/cicada/releases/latest/download/Cicada-macos-arm64.dmg`
+from 0.9.2 on (`Cicada-macos-arm64.zip` before it): it always resolves to the newest release, so no release needs a
+website edit. The button moves only after the first release carrying the DMG is public; `ci/published-check` accepts
+either.
 
 **The other install lines follow the release with no edit either (G181).** `scripts/install-server.sh` (Linux,
 `curl … | bash`) installs the newest `vX.Y.Z` tag, and the tap (`brew tap rorosaga/cicada
@@ -122,7 +129,11 @@ dry run and publish it by hand with `gh release create … --latest=false` (an o
 
 **Dry run without releasing:** push any commit to `ci/release-dry-run` (`git push -f origin HEAD:ci/release-dry-run`)
 or run the workflow from the Actions tab on any branch but `main`. It builds, smoke-tests and signs, and uploads the
-zip, `.sig`, `latest.json` and the stable-name zip as an artifact — nothing is published, whatever the tags say.
+zip, `.sig`, `latest.json`, the stable-name zip and both DMGs as an artifact — nothing is published, whatever the
+tags say. `ci/first-launch` then also checks the DMG: Gatekeeper accepts it as a notarized download to open
+(`spctl -t open --context context:primary-signature`), its ticket validates, and mounted it holds the zip's very app
+(notarized) beside the Applications link over its background; `first-launch-evidence` keeps a screenshot of the
+window. To redraw the picture: `uv run --no-project --with pillow==11.3.0 python scripts/release/dmg/make_background.py`.
 
 ## What testers run
 
@@ -136,8 +147,8 @@ It finds the latest release, downloads the zip with `curl`, checks its sha256 ag
 with `codesign --verify`, puts Cicada.app in `~/Applications` (or `/Applications`), moves an older copy to the Trash,
 and opens it.
 
-**From the browser instead:** download `Cicada-macos-arm64.zip` (or `Cicada-x.y.z.zip`, the same file) from the Releases
-page, unzip it, drag Cicada into Applications and open it. macOS asks once whether to open an app from the internet.
+**From the browser instead:** download `Cicada-macos-arm64.dmg` from the Releases page (0.9.2 on; before that,
+`Cicada-macos-arm64.zip`, unzipped), open it, drag Cicada onto Applications and open it from there. macOS asks once whether to open an app from the internet.
 **With Homebrew:** `brew tap rorosaga/cicada https://github.com/rorosaga/cicada`, then
 `brew install --cask rorosaga/cicada/cicada`. (Up to 0.8.2 the app was not notarized, and a browser download needed
 System Settings → Privacy & Security → Open Anyway.)
@@ -322,7 +333,8 @@ teams that must never sign Cicada (kept as hashes), and picks the certificate of
    validates, and needs `spctl` to say "Notarized Developer ID". Refused: exit 1 with the reasons. Still in progress:
    exit 75; the build and the log are kept as the run's `notary-…` artifact, and
    `notarize.sh <that app> --resume <submission id>` finishes it without building again.
-6. The **stapled** app is zipped; the Ed25519 signature, `latest.json` and publishing are unchanged. The notes open with
+6. The **stapled** app is zipped, and put in the DMG, which is signed, notarized and stapled in turn; the Ed25519
+   signature, `latest.json` and publishing are unchanged. The notes open with
    `release-notes-header-notarized.md` for a notarized build, `release-notes-header.md` otherwise.
 
 **The rehearsal.** A push to `ci/release-dry-run` with no secrets set does all of this but step 5 with a certificate made
@@ -464,7 +476,7 @@ Without a Developer ID, builds are signed ad hoc — inside out, never with `--d
 6. **If notarization objects to code under `Contents/Resources`,** move `backend/` to `Contents/Frameworks/` (or
    `Contents/Helpers/`) and update `CicadaRuntime.bundledBin` and the launcher target; the layout is otherwise the
    same. Python apps built with Briefcase and py2app notarize with signed code under `Resources`, so try as is first.
-7. Optionally a `.dmg` (`hdiutil create`, signed and notarized too) and a Homebrew cask — both only after signing,
+7. A `.dmg` (built since 0.9.2, see step 2 above) and a Homebrew cask — both only after signing,
    since Homebrew quarantines every cask download. The plan, in order (a backlog item; nothing is built until Apple
    confirms the Developer ID):
    1. **A cask in our own tap**, `Casks/cicada.rb` beside `Formula/cicada.rb` in this repo, so
