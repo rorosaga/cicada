@@ -13,6 +13,8 @@ enum UpdateState: Equatable {
     /// Newer, but this Mac's macOS is older than the release needs.
     case needsNewerMacOS(UpdateManifest, minimum: String)
     case downloading(UpdateManifest, progress: Double)
+    /// The download stopped partway for a reason that can pass; it goes on by itself from `progress`.
+    case waiting(UpdateManifest, progress: Double, UpdateNetworkProblem)
     /// Downloaded, verified and staged beside the installed app; installs when the person quits, or now on
     /// "Restart to update".
     case ready(UpdateManifest)
@@ -32,6 +34,10 @@ enum UpdateState: Equatable {
 /// network call the app starts on its own: the check ~20 s after launch, one every 6 hours, and the background
 /// download that follows a find. With it off, only the app menu's *Check for Updates…* looks, and a found update waits
 /// for the person's Download.
+///
+/// **A dropped download goes on by itself (2026-12-21)** from the bytes it has (`UpdatePartial`): after a wait that
+/// grows (`UpdateBackoff`), as soon as the connection is back, and after a relaunch, where the first check finds the
+/// same version again. Turning the switch off ends the waits of a download the app started.
 ///
 /// **Never while Sleep writes.** Installing stops the background service (the helper boots it out to swap the
 /// bundle it runs from), which would cut a cycle mid-stage — the G85 smear. Three looks, freshest last: the Store's
@@ -78,6 +84,11 @@ final class UpdateService {
         var noteBackendLook: @MainActor (SleepProbe.Answer) -> Bool = { _ in false }
         /// `BackendAgentService.reinstallIfStopped`: true when the service runs afterwards.
         var repairService: @MainActor () async -> Bool = { true }
+        /// The part of an update already on disk.
+        var kept: @MainActor () -> UpdatePartial.Kept? = { nil }
+        var isOnline: @Sendable () async -> Bool = { true }
+        /// Waits before a retry; the Bool ends the wait as soon as a lost connection is back.
+        var retryWait: @Sendable (Duration, Bool) async -> Void = { delay, _ in try? await Task.sleep(for: delay) }
         var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         var now: @MainActor () -> Date = { Date() }
     }
@@ -106,6 +117,10 @@ final class UpdateService {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var staged: StagedUpdate?
     @ObservationIgnored private var scheduler: Task<Void, Never>?
+    /// The wait before the next try; *Check for Updates…* ends it early.
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    /// Why the last check failed, when it may pass by itself.
+    @ObservationIgnored private var checkProblem: UpdateNetworkProblem?
     @ObservationIgnored private var terminateObserver: NSObjectProtocol?
     @ObservationIgnored private var powerOffObserver: NSObjectProtocol?
     @ObservationIgnored private var handedOff = false
@@ -186,19 +201,43 @@ final class UpdateService {
         if case .ready = state, staged != nil { _ = deps.noteBackendLook(await deps.probeSleep(Self.handOffProbeTimeout)) }
         guard automatic else { return }
         await check(userInitiated: false)
+        // Cicada opened before the Wi-Fi was up: with part of an update on disk, the check is tried again too, or the
+        // rest would wait six hours.
+        var backoff = UpdateBackoff()
+        while automatic, deps.kept() != nil, case .failed = state, let problem = checkProblem {
+            let online = await deps.isOnline()
+            guard let delay = backoff.next(after: problem, online: online) else { return }
+            await wait(delay, after: problem)
+            guard case .failed = state else { return }
+            await check(userInitiated: false)
+        }
+    }
+
+    private func wait(_ delay: Duration, after problem: UpdateNetworkProblem) async {
+        let deps = deps
+        // A server that turned the request away wants the whole wait, whatever the connection does.
+        let endsOnReconnect = if case .refused = problem { false } else { true }
+        let task = Task { await deps.retryWait(delay, endsOnReconnect) }
+        retry = task
+        await task.value
+        retry = nil
     }
 
     // MARK: Check, download, install
 
     /// `userInitiated` is the app menu's item: it checks whatever the switch says. A check never interrupts a
-    /// download, a staged update or an install.
+    /// download, a staged update or an install; asked for while a download waits, it goes on at once.
     func check(userInitiated: Bool) async {
         guard isActive, userInitiated || automatic else { return }
         switch state {
         case .checking, .downloading, .ready, .installing: return
+        case .waiting:
+            if userInitiated { retry?.cancel() }
+            return
         default: break
         }
         state = .checking
+        checkProblem = nil
         do {
             switch try await deps.check() {
             case .upToDate:
@@ -207,34 +246,75 @@ final class UpdateService {
                 state = .needsNewerMacOS(manifest, minimum: minimum)
             case .available(let manifest):
                 state = .available(manifest)
-                if automatic { await download() }
+                if automatic { await fetch(manifest, startedByApp: true) }
             }
         } catch {
-            state = .failed(Copy.Updates.checkFailed(UpdateChecker.Failure.from(error).message))
+            var failure = UpdateChecker.Failure.from(error)
+            if case .network(let problem) = failure {
+                let named = await deps.isOnline() ? problem : .offline
+                failure = .network(named)
+                checkProblem = named
+            }
+            state = .failed(Copy.Updates.checkFailed(failure.message))
         }
     }
 
-    /// Download, verify and stage the found version (the switch's background step, or the person's Download).
+    /// The person's Download.
     func download() async {
         guard isActive, case .available(let manifest) = state else { return }
-        state = .downloading(manifest, progress: 0)
-        do {
-            let result = try await deps.stage(manifest) { [weak self] fraction in
-                Task { @MainActor in self?.progressed(manifest, fraction) }
+        await fetch(manifest, startedByApp: false)
+    }
+
+    /// Download, verify and stage the found version, going on after a drop until it is done or the tries are used up.
+    private func fetch(_ manifest: UpdateManifest, startedByApp: Bool) async {
+        var backoff = UpdateBackoff()
+        while true {
+            let before = bytes(of: manifest)
+            state = .downloading(manifest, progress: fraction(before, of: manifest))
+            do {
+                staged = try await deps.stage(manifest) { [weak self] fraction in
+                    Task { @MainActor in self?.progressed(manifest, fraction) }
+                }
+                state = .ready(manifest)
+                return
+            } catch UpdateInstaller.Failure.network(let problem, let retryAfter) {
+                let online = await deps.isOnline()
+                let named = online ? problem : .offline
+                let have = bytes(of: manifest)
+                let progress = fraction(have, of: manifest)
+                guard let delay = backoff.next(after: named, online: online, gained: have - before,
+                                               retryAfter: retryAfter) else {
+                    state = .failed(Copy.Updates.stopped(manifest.version, percent: Copy.Updates.percent(progress), named,
+                                                         automatic: automatic))
+                    return
+                }
+                state = .waiting(manifest, progress: progress, named)
+                await wait(delay, after: named)
+                if startedByApp, !automatic {
+                    state = .available(manifest)
+                    return
+                }
+            } catch {
+                let reason = (error as? UpdateInstaller.Failure)?.message ?? error.localizedDescription
+                state = .failed(Copy.Updates.downloadFailed(reason))
+                return
             }
-            staged = result
-            state = .ready(manifest)
-        } catch {
-            let reason = (error as? UpdateInstaller.Failure)?.message ?? error.localizedDescription
-            state = .failed(Copy.Updates.downloadFailed(reason))
         }
     }
 
-    /// Whole percents only, so a 150 MB download repaints the row a hundred times, not thousands.
+    private func bytes(of manifest: UpdateManifest) -> Int64 {
+        deps.kept().map { $0.manifest.sha256 == manifest.sha256 ? $0.bytes : 0 } ?? 0
+    }
+
+    private func fraction(_ bytes: Int64, of manifest: UpdateManifest) -> Double {
+        Double(bytes) / Double(max(manifest.size, 1))
+    }
+
+    /// Forward by whole percents, or back to nothing when the file starts over.
     private func progressed(_ manifest: UpdateManifest, _ fraction: Double) {
         guard case .downloading(let current, let shown) = state, current == manifest else { return }
         let next = min(max(fraction, 0), 1)
-        if (next * 100).rounded(.down) > (shown * 100).rounded(.down) { state = .downloading(manifest, progress: next) }
+        if next == 0 || Copy.Updates.percent(next) > Copy.Updates.percent(shown) { state = .downloading(manifest, progress: next) }
     }
 
     /// "Restart to update": ask the backend fresh, hand off with relaunch, then quit through the normal flow (a held
@@ -318,7 +398,11 @@ final class UpdateService {
             publicKeyBase64: info(UpdateVerifier.publicKeyInfoKey) as? String,
             cicadaHome: runtime.cicadaHome, port: runtime.port)
         let deps = Dependencies(
-            check: { try await checker.check() },
+            check: {
+                let result = try await checker.check()
+                if result == .upToDate { installer.partial.discard() }
+                return result
+            },
             stage: { manifest, progress in try await installer.stage(manifest, progress: progress) },
             handOff: { staged, relaunch, gate in
                 try installer.handOff(staged, relaunch: relaunch, currentVersion: version, sleepGate: gate)
@@ -327,14 +411,16 @@ final class UpdateService {
             consumeFailure: { UpdateFailureMarker.consume(home: runtime.cicadaHome) },
             consumeDeferral: { UpdateFailureMarker.consumeDeferral(home: runtime.cicadaHome) },
             recoverStaged: {
-                UpdateInstaller.recoverStaged(installedApp: installer.installedApp, helperPIDFile: installer.helperPIDFile,
+                installer.partial.tidy(currentVersion: version)
+                return UpdateInstaller.recoverStaged(installedApp: installer.installedApp, helperPIDFile: installer.helperPIDFile,
                                               bundleIdentifier: bundleIdentifier, currentVersion: version,
                                               signer: installer.signer, signedByTeam: installer.signedByTeam)
             },
             isSleepWriting: isSleepWriting,
             probeSleep: SleepProbe.live(port: runtime.port, tokenFile: installer.tokenFile),
             noteBackendLook: { BackendSilence.note($0, home: runtime.cicadaHome) },
-            repairService: repairService)
+            repairService: repairService, kept: { installer.partial.kept }, isOnline: UpdateNetwork.isOnline,
+            retryWait: UpdateNetwork.wait)
         return UpdateService(runtime: runtime, repoConfigured: UpdateChecker.isValidRepo(repo), currentVersion: version,
                              dependencies: deps)
     }

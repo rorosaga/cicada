@@ -88,11 +88,14 @@ final class UpdateInstallerTests: XCTestCase {
             publicKeyBase64: key, cicadaHome: dir.appendingPathComponent("home"), uid: 501, pid: 4242,
             launchAgentPlist: dir.appendingPathComponent("LaunchAgents/com.cicada.backend.plist"),
             trashDir: dir.appendingPathComponent("Trash"), workRoot: dir.appendingPathComponent("work"),
-            download: { _, destination, progress in
-                downloads?.names.append(destination.lastPathComponent)
+            download: { manifest, partial, progress in
+                downloads?.names.append(partial.file.lastPathComponent)
                 progress(0.5)
-                try zipBytes.write(to: destination)
+                let handle = try partial.begin(manifest, validator: nil)
+                try handle.write(contentsOf: zipBytes)
+                try handle.close()
                 progress(1)
+                return false
             },
             runner: tools, spawn: spawned.spawn, signer: signer, signedByTeam: signedByTeam)
     }

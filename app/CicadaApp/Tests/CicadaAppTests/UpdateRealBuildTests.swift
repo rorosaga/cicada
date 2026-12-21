@@ -10,6 +10,8 @@ import XCTest
 /// refused. Skipped unless both are set; `.github/workflows/release-first-launch.yml` sets them on a clean runner.
 /// With `CICADA_UPDATE_TEST_LIVE=1` (after publishing) nothing is faked: the installed app's own checker asks GitHub for
 /// the latest release, must be offered the version in the dist folder, and the real downloader fetches it.
+/// `CICADA_UPDATE_TEST_PROXY` (a port on 127.0.0.1, live only) sends that download through a proxy that may cut it; each
+/// drop is then followed by a new installer, as after a relaunch, which must go on from the bytes on disk.
 final class UpdateRealBuildTests: XCTestCase {
     func testAnInstalledReleaseStagesTheNextBuildOfItsOwnTeamOnly() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -54,18 +56,43 @@ final class UpdateRealBuildTests: XCTestCase {
             offered = fromGitHub
         }
 
-        let installer = UpdateInstaller(
+        let proxy = env["CICADA_UPDATE_TEST_PROXY"].flatMap(Int.init)
+        let download = UpdateDownloader.download(configuration: {
+            let config = UpdateDownloader.configuration()
+            if let proxy {
+                config.connectionProxyDictionary = [kCFNetworkProxiesHTTPSEnable as String: 1,
+                                                    kCFNetworkProxiesHTTPSProxy as String: "127.0.0.1",
+                                                    kCFNetworkProxiesHTTPSPort as String: proxy]
+            }
+            return config
+        })
+        func installer() -> UpdateInstaller { UpdateInstaller(
             installedApp: installed, bundleIdentifier: info["CFBundleIdentifier"] as? String,
             publicKeyBase64: info["CicadaUpdatePublicKey"] as? String, cicadaHome: dir.appendingPathComponent("home"),
             launchAgentPlist: dir.appendingPathComponent("LaunchAgents/none.plist"),
             trashDir: dir.appendingPathComponent("Trash"), workRoot: dir.appendingPathComponent("work"),
-            download: live ? UpdateDownloader.download : { _, destination, progress in
-                try FileManager.default.copyItem(at: zip, to: destination)
+            download: live ? download : { @Sendable manifest, partial, progress in
+                try partial.begin(manifest, validator: nil).close()
+                try FileManager.default.removeItem(at: partial.file)
+                try FileManager.default.copyItem(at: zip, to: partial.file)
                 progress(1)
+                return false
             },
             spawn: { _ in XCTFail("staging never spawns") },
-            signer: signer)
-        let staged = try await installer.stage(offered) { _ in }
+            signer: signer) }
+        var done: StagedUpdate?
+        while done == nil {
+            let before = installer().partial.bytes(of: offered)
+            do {
+                done = try await installer().stage(offered) { _ in }
+            } catch UpdateInstaller.Failure.network(let problem, _) where proxy != nil {
+                let kept = installer().partial.bytes(of: offered)
+                print("live: \(problem.message) with \(kept) of \(offered.size) bytes on disk (\(before) before)")
+                XCTAssertGreaterThan(kept, before, "each try goes on from the last")
+                guard kept > before else { return }
+            }
+        }
+        let staged = try XCTUnwrap(done)
         XCTAssertTrue(fm.fileExists(atPath: staged.stagedApp.appendingPathComponent("Contents/Info.plist").path))
         XCTAssertTrue(AppleTeam.signed(staged.stagedApp, by: team))
 
