@@ -1935,7 +1935,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     Ruling 78 as amended 2026-11-24: **a list is read to its end once.** Until a call says ``reached_end`` (the list's
     own page stopped growing; a folder's page never counts), the pass may take ``saved_lists.WHOLE_PASS_CALLS`` calls
     and the reply never says to stop at posts already in memory."""
-    from api.services import (folder_pass, media_ingestor, reading_settings, save_folders, saved_at, saved_lists,
+    from api.services import (folder_pass, media_ingestor, reading_settings, save_dates, save_folders, saved_at, saved_lists,
                               site_saves, unsaved_lists)
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
@@ -1975,7 +1975,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # The end of the list's own page, never of one folder's.
     at_end = _truthy(reached_end) and not folder_name
     was_whole = saved_lists.whole(memory_path, key)
-    before = {name: saved_lists.last(memory_path, key).get(name) for name in ("whole", "tiles")}   # G262: a held end
+    before = {name: saved_lists.last(memory_path, key).get(name) for name in ("whole", "tiles", "read_at")}   # G262: a held end
     if outcome in saved_lists.PAUSING:
         saved_lists.note(memory_path, key, outcome, **who)
         _ask_sign_in_for_list(ctx, memory_path, p)
@@ -2096,7 +2096,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             author = "@" + author
         title = (_one_line(text, SAVED_TITLE_MAX) if text
                  else f"Post by {author}" if author else media_ingestor._fallback_title(url))
-        posted = saved_at.posted_day(row.get("posted"))
+        # The day the page showed, else the one inside the post's own id (`save_dates`): most lists show no day at all.
+        posted = saved_at.posted_day(row.get("posted")) or save_dates.posted_day(url)
         # The list's own origin and folder: no note, no reason of the person's — the post's words are the post's, never
         # the person's; Sleep reads it (ruling 80) as the author's.
         # Who posted it is kept as the save's channel (a LinkedIn link names nobody, and the words rarely do): the
@@ -2170,6 +2171,9 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     paths += [path for path in unsaved_now if path not in paths]
     if folder_name:
         saved_lists.stamp_folder(memory_path, key, folder_name)
+    ordered = _note_list_order(memory_path, key, p, folder=folder_name, before=before, whole=at_end and not end_held)
+    if ordered:
+        paths.append(save_dates.FILE)
     if paths:
         lines = ([f"sources/url_index.json: updated (trigger: {ctx.trigger})"] if index_changed else []) + (
             [f"{created} saved {p.name} post(s) (trigger: {ctx.trigger})"] if created else []) + (
@@ -2177,6 +2181,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             [f"{refiled} saved post(s) filed in more folders (trigger: {ctx.trigger})"] if refiled else []) + (
             [f"{dated} saved post(s) given the day they were posted (trigger: {ctx.trigger})"] if dated else []) + (
             [f"{named} saved post(s) given who posted them (trigger: {ctx.trigger})"] if named else []) + (
+            [f"{save_dates.FILE}: the list's own order (trigger: {ctx.trigger})"] if ordered else []) + (
             ["a save named by its words given its link (trigger: {})".format(ctx.trigger)] if linked else []) + (
             [f"{len(unsaved_now)} saved post(s) no longer on the list (trigger: {ctx.trigger})"] if unsaved_now else []) + (
             [f"{resaved} saved post(s) on the list again (trigger: {ctx.trigger})"] if resaved else [])
@@ -2218,6 +2223,30 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     return (f"Recorded the person's {p.name} {p.label}. {created} new post(s) saved; {duplicates} already in memory"
             + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.recorded_posts()}"
             f"{more}{stop}{left}{folders_said()}{started}{extra}{unkept}")
+
+
+def _note_list_order(memory_path: Path, key: str, p, *, folder: str | None, before: dict, whole: bool) -> bool:
+    """G245 (owner 2026-12-21): keep the order this read's own page showed its saves in, newest saved first
+    (``save_dates.note_order``), so "Newest" is the site's and never the read's. Only a pass that began at the top of the
+    list's page: a folder's page and a timeline (by when a post was shared, not saved) are other orders. Returns
+    whether the file changed. Never raises."""
+    from api.services import save_dates, saved_lists, unsaved_lists
+
+    if folder or p.bounded or key not in unsaved_lists.ORDERED | {"x-likes", "instagram-likes", "reddit-upvoted"}:
+        return False
+    try:
+        seen = saved_lists.pass_seen(memory_path, key)
+        if not seen.get("from_top") or seen.get("shown_cut"):
+            return False
+        # Held whole before this read: what a read finds from here on is new. A first whole read: from its end on.
+        since = before.get("read_at") if before.get("whole") is True else seen.get("at") if whole else None
+        return save_dates.note_order(memory_path, key, list(seen.get("shown") or ()), reached_end=whole,
+                                     caught_up_at=since)
+    except Exception as exc:  # noqa: BLE001 — an order not kept now is kept by the next read; this read goes on
+        from loguru import logger
+
+        logger.warning(f"saved list: the list's order was not kept ({type(exc).__name__})")
+        return False
 
 
 def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dict) -> tuple[list[str], int, bool]:

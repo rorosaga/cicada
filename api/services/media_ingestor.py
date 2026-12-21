@@ -2198,7 +2198,7 @@ def compute_relevance(fm: dict, *, now: datetime | None = None) -> float:
 def _episode_body(
     meta: MediaMeta,
     url: str,
-    saved_date: str,
+    saved_date: str | None,
     note: str | None,
     folder: str | None = None,
     reason: str | None = None,
@@ -2217,7 +2217,8 @@ def _episode_body(
         lines.append(f"**Channel:** {meta.channel}")
     if folder:
         lines.append(f"**Folder:** {folder}")
-    lines.append(f"**Saved:** {saved_date}")
+    if saved_date:
+        lines.append(f"**Saved:** {saved_date}")
     # G99d — the source export's own recovered save date, when it differs
     # from the ingest date above. Never shown when equal/absent so the common
     # case (saved and imported the same day) doesn't grow a redundant line.
@@ -2362,16 +2363,18 @@ def write_media_episode(
             ep_date = min(episode_ids.id_day(published_moment), datetime.now().strftime("%Y-%m-%d"))
         else:
             published = None
+    from api.services import episode_staging, save_dates
+
     episode_id = episode_ids.next_episode_id(episodes_dir, ep_date)
 
     body = episode_scrub.scrub_body(_episode_body(
-        meta, item.url, saved_date, item.note, folder=item.folder, reason=item.reason,
+        # G245 (2026-12-21): a post read off a list with no date of its own says no day: today is when the list was read.
+        meta, item.url, saved_date if saved_moment or not save_dates.listed(item.origin or "") else None, item.note,
+        folder=item.folder, reason=item.reason,
         content_saved_at=validated_added,
         # G140 Q-R10 — a save carrying a session id came from an agent.
         note_by_agent=bool((item.session_id or "").strip()),
     ), writer="media", bank=episodes_dir.parent.name)
-    from api.services import episode_staging
-
     content_hash = episode_staging.content_hash(normalize_url(item.url))
 
     frontmatter = {
@@ -2397,7 +2400,7 @@ def write_media_episode(
         frontmatter["added_at"] = validated_instant
     if published:
         frontmatter[episode_time.PUBLISHED_KEY] = published
-    if posted := saved_at.posted_day(item.posted):
+    if posted := saved_at.posted_day(item.posted) or save_dates.posted_day(item.url):
         frontmatter["posted"] = posted
     if item.origin:
         frontmatter["origin"] = item.origin

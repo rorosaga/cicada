@@ -667,6 +667,21 @@ the stamp away; since ruling 80 a save that was waiting stays waiting (it is rea
 save or one with nothing to read is queued by the reason (`save_folders.reconcile_fm`). Tests:
 `api/tests/test_save_folders.py`.
 
+**When a save was saved (G245, owner 2026-12-21: "looks like newest saved is just a bunch of hella old saved instagram
+posts"; `api/services/save_dates.py`).** The moment a list was read never stands in for when something on it was saved, for
+any list read in bulk (a site's saved list, a browser's bookmarks, a file). Every reader that orders or dates saves asks
+the one module: the source's own date is the day; a save made singly outside a list was saved when Cicada took it in; what
+a later read finds on top of a list already held whole is ordered by that read, with no day claimed; everything else was
+there before the first read, so it has **no day** and its place in the list orders it, bounded by dates that are real (a
+post is saved no earlier than it was published, and no earlier than what sits below it). A save with no date anywhere goes
+last, in its list's order, oldest first or newest first. **`sources/list_order.json`** (`{"version": 1, "lists": {<list
+key>: {"caught_up_at", "ids"}}}`: episode ids, newest saved first, never a title or a link) has one writer,
+`save_dates.note_order`, called by `cicada_record_saved_list` inside its own commit, only for a pass that began at the top
+of the list's own page. **The day a post was published** (`posted`) is what the page showed, else the moment inside the
+post's own id (X, Instagram, TikTok, LinkedIn: no request; Reddit's and Pinterest's ids hold none). A new save read off a
+list with no date writes no `**Saved:**` line. Sleep's pile and its order of saves follow the same rule. Tests:
+`api/tests/test_save_dates_g245.py`.
+
 **Past roles (2026-10-27, G121):** a person's whole current state has a past tense, not only a job — the seed's
 endings cover `works-on` (endings only — "previously worked on", "no longer works on"…; never "worked on" as a past
 tense: "I worked on alpha-project today" reports ongoing work), `lives-in` ("lived in", "lived at"; over: "moved out

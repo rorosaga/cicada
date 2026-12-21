@@ -688,7 +688,7 @@ def take_turns(memory_path: Path, *, skip: frozenset[str] = frozenset(), today: 
     talked about (``saved_order``). A pile save that holds nothing to read is stamped :data:`NO_WORDS_BY` and costs no
     turn. A file dirty in git (``skip``), a save removed from its source and a record are left. Pure files under the
     episode lock, re-checked; the caller commits ``paths``. A no-op under ``SAVES_READ = False``."""
-    from api.services import bank_index, episode_ids, markdown_parser
+    from api.services import bank_index, episode_ids, markdown_parser, save_dates
 
     memory_path = Path(memory_path)
     out = Turns()
@@ -711,7 +711,8 @@ def take_turns(memory_path: Path, *, skip: frozenset[str] = frozenset(), today: 
     pile = [f for f in pile if (f.frontmatter or {}).get(TURN_KEY) != day]
     if out.budget <= 0 or not pile:
         return out
-    pile.sort(key=lambda f: (_saved_day(f.frontmatter or {}), str((f.frontmatter or {}).get("id") or f.stem)), reverse=True)
+    pile.sort(key=lambda f: save_dates.rank(memory_path, f.frontmatter, str((f.frontmatter or {}).get("id") or f.stem)),
+              reverse=True)
     episodes_dir = private_store.folder(memory_path)
     left = out.budget
     for f in pile:
@@ -766,7 +767,7 @@ def pile_report(memory_path: Path, *, today: str | None = None) -> dict:
     writes nothing. For ``api.scripts.history_index_dry_run``."""
     import math
 
-    from api.services import bank_index, link_enrichment, saved_reading
+    from api.services import bank_index, link_enrichment, save_dates, saved_reading
 
     day = today or _local_today()
     files = bank_index.files(Path(memory_path), "episodes")
@@ -782,7 +783,8 @@ def pile_report(memory_path: Path, *, today: str | None = None) -> dict:
             states[st] += 1
         if st == "pile":
             pile.append(f)
-    pile.sort(key=lambda f: (_saved_day(f.frontmatter or {}), str((f.frontmatter or {}).get("id") or f.stem)), reverse=True)
+    pile.sort(key=lambda f: save_dates.rank(memory_path, f.frontmatter, str((f.frontmatter or {}).get("id") or f.stem)),
+              reverse=True)
     budget = max(0, SAVES_PER_DAY - spent)
     readable = Counter()
     nothing = Counter()

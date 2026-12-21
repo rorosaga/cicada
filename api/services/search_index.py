@@ -63,7 +63,7 @@ from api.services import (authorship, bank_index, bank_registry, episode_ids, ev
 from api.services import private_store
 from api.services.claims import is_event, is_record, parse_claims, strip_claims_block
 from api.services.graph_builder import summarize
-from api.services import sensitive_titles
+from api.services import save_dates, sensitive_titles
 
 DB_FILE = "search_index.db"
 # "2": withdrawal records (G140 Q-R5) are no longer indexed as claims. A bump
@@ -522,7 +522,7 @@ def _index_entity(conn, doc_key: str, f, fm: dict, body: str) -> None:
             channel=channel,
             media_type=str(media.get("media_type") or ""),
             origin=str(fm.get("origin") or ""),
-            saved_at=str(fm.get("saved_at") or media.get("saved_at") or ""),
+            saved_at=save_dates.page_day(fm) or "",
             authors=authors[:6],
             paper=bool(paper) or str(media.get("kind") or "") == "paper",
         )

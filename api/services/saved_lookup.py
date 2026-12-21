@@ -19,7 +19,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import bank_index, history_index, saved_words, search_index, text_fold
+from api.services import bank_index, history_index, save_dates, saved_words, search_index, text_fold
 
 LIVE_STATUSES = frozenset({"active", "decaying"})
 #: The message's own subject words read, from its end (the question closes a message).
@@ -109,7 +109,7 @@ def page_hit(memory_path: Path, ref: str) -> Hit | None:
     return Hit(
         id=ref, title=str(fm.get("name") or ref), url=str(media.get("url") or "") or None,
         site=str(media.get("site") or "") or None,
-        day=_local_day(fm.get("saved_at") or media.get("saved_at") or fm.get("created")),
+        day=_local_day(save_dates.page_day(fm)),   # none for a list's save: the day the list was read is not it
         about=_about(entry.body()), page=ref, episode=episodes[0] if episodes else None,
         reason=_reason(memory_path, fm),
         # Ruling 80: a save is read once Sleep or an agent read it; waiting for tonight, waiting its turn or holding

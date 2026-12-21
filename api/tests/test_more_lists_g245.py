@@ -355,8 +355,9 @@ def test_a_row_may_carry_the_day_the_post_was_posted_and_only_a_real_day_is_kept
     _record(server, "x", items=[{"url": POST_A, "posted": "2026-11-20"}, {"url": POST_B, "posted": "3 days ago"},
                                 {"url": POST_C, "posted": "2026-02-30"}, {"url": POST_D}])
     assert _episode(memory, POST_A).frontmatter["posted"] == "2026-11-20"
+    # A phrase or an impossible day is never kept: the post's own id says when it was posted (2026-12-21).
     for url in (POST_B, POST_C, POST_D):
-        assert "posted" not in _episode(memory, url).frontmatter, url
+        assert _episode(memory, url).frontmatter["posted"] == "2018-05-25", url
     assert porcelain(memory) == ""
 
 
@@ -365,6 +366,10 @@ def test_a_post_kept_before_its_list_showed_a_day_gains_it_once_in_place(reading
     _on("x")
     _seed(memory, POST_A, origin="x-bookmarks", folder="Bookmarks")
     before = _entry(memory, POST_A)["episode_id"]
+    # A save written before its post's id was read for the day (2026-12-21).
+    held = _episode(memory, POST_A)
+    markdown_parser.write(memory / "episodes" / f"{before}.md",
+                          {k: v for k, v in held.frontmatter.items() if k != "posted"}, held.body)
     out = _record(server, "x", items=[{"url": POST_A, "posted": "2026-11-20"}])
     assert "0 new post(s) saved; 1 already in memory" in out
     assert _entry(memory, POST_A)["episode_id"] == before

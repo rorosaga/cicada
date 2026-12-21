@@ -39,7 +39,7 @@ from typing import Callable, Iterable
 from loguru import logger
 
 from api.models.schemas import SearchHit, SearchResponse
-from api.services import (bank_index, evidence, inbox_questions, inbox_service, markdown_parser, page_use, search_index,
+from api.services import (bank_index, evidence, inbox_questions, inbox_service, markdown_parser, page_use, save_dates, search_index,
                           text_fold)
 from api.services.claims import EVENT_PREDICATES, is_current, is_record, parse_claims, read_valid_to
 
@@ -420,7 +420,7 @@ def _page_hit(page: _Page, tokens: list[str], score: float, snippet_src: str, ki
         snippet_offsets=offsets,
         matched_field=page.label,
         origin=meta.get("origin") or None,
-        timestamp=meta.get("saved_at") or None,
+        timestamp=save_dates.said_stamp(meta.get("origin"), meta.get("saved_at")),
     )
 
 
@@ -1001,7 +1001,7 @@ def _fm_meta(stem: str, fm: dict) -> dict:
         "site": str(media.get("site") or ""),
         "channel": str(media.get("channel") or ""),
         "origin": str(fm.get("origin") or ""),
-        "saved_at": str(fm.get("saved_at") or media.get("saved_at") or ""),
+        "saved_at": save_dates.page_day(fm) or "",
     }
 
 
