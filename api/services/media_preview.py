@@ -299,6 +299,11 @@ def _meta_path(bank: str, entity_id: str) -> Path | None:
     return _inside(_root(bank), f"{entity_id}.json")
 
 
+def meta_file(memory_path, entity_id: str) -> Path | None:
+    """The file that says which picture is stored for a page: what a page's change check stats."""
+    return _meta_path(logo_service.bank_name(Path(memory_path)), entity_id)
+
+
 def read_meta(bank: str, entity_id: str) -> dict:
     path = _meta_path(bank, entity_id)
     if path is None:

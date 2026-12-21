@@ -228,3 +228,26 @@ def test_a_saves_page_says_its_folder_its_account_and_no_day_it_cannot_know(tmp_
     assert media["folders"] == ["Studio"] and media["channel"] == "bob_example"
     assert media["savedDay"] is None and media["posted"]          # the list gave no day; the post's id holds its own
     assert client.get(f"/entities/{ids[1]}").json()["media"]["folders"] == []
+
+
+def test_a_saves_page_shows_the_picture_its_tile_shows(tmp_path, monkeypatch):
+    from api.services import markdown_parser as md, media_preview
+    from api.tests.test_bank_binding import PNG
+    from api.tests.test_saved_why import _bank as bank_of, _client as client_of
+    from api.tests.test_saves_remove_many_g245 import _seed
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    memory = bank_of(tmp_path, git=True)
+    save = _seed(memory, 1)[0]
+    client = client_of(memory, monkeypatch)
+    before = client.get(f"/entities/{save}")
+    assert before.json()["media"]["preview"] is None
+    assert media_preview.store_posted(memory, save, PNG) == "stored"            # the tile a list read sends
+    page = client.get(f"/entities/{save}", headers={"If-None-Match": before.headers["etag"]})
+    tile = client.get("/saved/items", params={"source": "instagram"}).json()["items"][0]["preview"]
+    assert page.status_code == 200 and page.json()["media"]["preview"] == tile  # a card opened before asks again and gets it
+    path = memory / "entities" / f"{save}.md"
+    parsed = md.parse(path)
+    md.write(path, {**parsed.frontmatter, "picture": {"kind": "initials"}}, parsed.body)
+    bank_index.invalidate()
+    assert client.get(f"/entities/{save}").json()["media"]["preview"] is None   # his own choice of no picture holds

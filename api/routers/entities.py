@@ -602,7 +602,12 @@ def _saved_facts(memory_path: Path, entity_id: str, fm: dict, block: EntityMedia
     held = source_streams.episodes(memory_path).folders_of
     names = [n for ep in fm.get("source_episodes") or [] for n in held.get(str(ep), ())]
     when = save_dates.of(memory_path, entity_id)
-    return block.model_copy(update={"folders": list(dict.fromkeys(names)), "posted": when.posted, "saved_day": when.day})
+    # The grid's own picture: the tile a list read brought stands in for a page with none, unless the person chose initials.
+    preview = block.preview
+    if preview is None and entity_picture.inputs_for(fm).choice != "initials":
+        preview = media_preview.served_path(memory_path, entity_id, fm)
+    return block.model_copy(update={"folders": list(dict.fromkeys(names)), "posted": when.posted, "saved_day": when.day,
+                                    "preview": preview})
 
 
 def _build_media_block(frontmatter: dict, body: str, *, entity_id: str | None = None) -> EntityMedia | None:
