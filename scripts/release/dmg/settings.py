@@ -25,7 +25,7 @@ include_icon_view_settings = True
 include_list_view_settings = False
 
 icon_size = 128
-text_size = 13
+text_size = 10             # the smallest Finder allows: its own names, black on near-black, are not meant to show
 label_pos = "bottom"
 arrange_by = None
 icon_locations = {appname: (165, 184), "Applications": (495, 184)}

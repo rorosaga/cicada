@@ -124,7 +124,7 @@ def test_the_dmg_window_matches_its_picture():
     assert png_size(RELEASE / "dmg" / "background@2x.png") == (1320, 800)
     settings = (RELEASE / "dmg" / "settings.py").read_text(encoding="utf-8")
     assert 'icon_locations = {appname: (165, 184), "Applications": (495, 184)}' in settings
-    assert "icon_size = 128\n" in settings and "text_size = 13\n" in settings   # both move Finder's own names
+    assert "icon_size = 128\n" in settings and "text_size = 10 " in settings   # both move Finder's own names
     assert 'symlinks = {"Applications": "/Applications"}' in settings
     art = (RELEASE / "dmg" / "make_background.py").read_text(encoding="utf-8")
     assert "APP, FOLDER = (165, 184), (495, 184)" in art

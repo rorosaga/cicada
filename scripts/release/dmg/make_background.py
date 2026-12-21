@@ -9,8 +9,9 @@ the cicada's head on cicada.rorosaga.com, app/sections/dither.ts and assistants-
 
 The names. Finder draws every icon's name itself, and over a picture it always draws it black: a custom background pins
 the icon view to the light appearance, in Dark Mode too, and no window setting changes that. So the white names are
-drawn here, in the band between each icon and Finder's own name (which starts LABEL_TOP below the icon's centre), and
-under Finder's name the picture sinks to pure black, one level at a time, so black on black shows nothing.
+drawn here, in the band between each icon and Finder's own name (FINDER_NAME, at the smallest size Finder allows). The
+light leaves a gap just around the two. The ground under Finder's names is darker, so its black letters do not show, and
+returns to the site's so slowly that on a bright screen the darker ground does not show either.
 There is no caption: the arrow and the two names already say it.
 """
 
@@ -37,9 +38,14 @@ BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 RADIUS = 136                             # the light; the site's is 112 behind a head two thirds the icon's width
 ALPHA = 0.85                             # as on the site
 
-NAME_BASELINE = 72                       # below the icon's centre; Finder's own name starts at LABEL_TOP
-LABEL_TOP, LABEL_BOTTOM = 76, 94
-NAME_SIZE = 13
+# What each icon has under it, from the icon's centre: half its width, top and bottom (measured on the real window).
+NAME_SIZE, NAME_BASELINE = 13, 72
+NAMES = {APP: "Cicada", FOLDER: "Applications"}
+WHITE_NAME = {APP: (22, 62, 73), FOLDER: (39, 62, 76)}
+FINDER_NAME = {APP: (17, 78, 87), FOLDER: (31, 78, 88)}   # at text_size 10 (settings.py)
+# The ground under Finder's names, as a share of BG, and how far around it runs back up. Among the light's dots black
+# does not show, so Cicada's goes all the way; on the open ground Applications' stops short and takes longer.
+GROUND = {APP: (0.0, 14), FOLDER: (0.1, 70)}
 # Geist, the site's sans (SIL OFL 1.1), fetched only to redraw the picture.
 FONT_URL = "https://cdn.jsdelivr.net/npm/geist@1.9.2/dist/fonts/geist-sans/Geist-Medium.ttf"
 FONT_SHA256 = "e9099e006d4934cae4a8c7d14a1ca2ea724ee2f69f9bdd5b2ffe715baf5524fc"
@@ -54,8 +60,9 @@ def smooth(t: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-def box_distance(x: float, y: float, cx: float, cy: float, half_w: float, half_h: float) -> float:
-    return math.hypot(max(0.0, abs(x - cx) - half_w), max(0.0, abs(y - cy) - half_h))
+def box_distance(x: float, y: float, box) -> float:
+    half, top, bottom = box
+    return math.hypot(max(0.0, abs(x) - half), max(0.0, top - y, y - bottom))
 
 
 def light_cells():
@@ -68,7 +75,8 @@ def light_cells():
             if d >= 1:
                 continue
             cover = 1.15 * (1 - d)                     # the site's straight falloff, let run down to nothing
-            cover *= smooth((box_distance(x, y, 0, 80, 20, 8) - 6) / 30)   # and thinning out around the name
+            gap = min(box_distance(x, y, WHITE_NAME[APP]), box_distance(x, y, FINDER_NAME[APP]))
+            cover *= smooth((gap - 1) / 8)             # and leaving the names room to be read
             if cover > (BAYER[(j % 4) * 4 + i % 4] + 0.5) / 16:
                 yield APP[0] + i * CELL, APP[1] + j * CELL
 
@@ -86,14 +94,14 @@ def arrow_cells():
 
 
 def shade(px, scale: int) -> None:
-    """Sink the ground towards black under Finder's own names, a level at a time over a wide oval, so neither shows."""
-    for cx, cy in (APP, FOLDER):
-        mid = cy + (LABEL_TOP + LABEL_BOTTOM) / 2
-        for y in range(int((mid - 70) * scale), min(H * scale, int((mid + 70) * scale))):
-            for x in range((cx - 130) * scale, (cx + 130) * scale):
-                t = math.hypot(((x + 0.5) / scale - cx) / 130, ((y + 0.5) / scale - mid) / 70)
-                if t < 1:
-                    px[x, y] = tuple(round(c * smooth((t - 0.32) / 0.68)) for c in BG)
+    """Darken the ground a little under Finder's names. The few levels are dithered, so the ramp has no steps to see."""
+    for centre, box in FINDER_NAME.items():
+        low, reach = GROUND[centre]
+        for y in range((centre[1] + 5) * scale, min(H, centre[1] + 160) * scale):
+            for x in range((centre[0] - 105) * scale, (centre[0] + 105) * scale):
+                t = smooth(box_distance((x + 0.5) / scale - centre[0], (y + 0.5) / scale - centre[1], box) / reach)
+                threshold = (BAYER[(y % 4) * 4 + x % 4] + 0.5) / 16
+                px[x, y] = tuple(int(c * (low + (1 - low) * t) + threshold) for c in BG)
 
 
 def font_file() -> bytes:
@@ -117,7 +125,7 @@ def draw(scale: int, font: bytes) -> Image.Image:
     for x, y in arrow_cells():
         cell(x, y, GREEN)
     face = ImageFont.truetype(io.BytesIO(font), NAME_SIZE * scale)
-    for (cx, cy), name in ((APP, "Cicada"), (FOLDER, "Applications")):
+    for (cx, cy), name in NAMES.items():
         d.text((cx * scale, (cy + NAME_BASELINE) * scale), name, font=face, fill=WHITE, anchor="ms")
     return img
 
