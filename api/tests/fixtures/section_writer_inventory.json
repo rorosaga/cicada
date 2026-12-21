@@ -2352,5 +2352,19 @@
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
     }
+  ],
+  "services/late_words.py": [
+    {
+      "function": "_fill_episode",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_fill_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
   ]
 }
