@@ -91,10 +91,10 @@ step below keeps that safe.
 first run finds itself superseded and publishes nothing; the newer commit's run releases its `VERSION`. Should the two
 carry different versions, the older version is never published — its changes ship inside the newer one.
 
-**The website's download link** is `https://github.com/rorosaga/cicada/releases/latest/download/Cicada-macos-arm64.zip`:
-it always resolves to the newest release, so no release needs a website edit. Once a published release carries the
-DMG (0.9.2 on), the link becomes `.../latest/download/Cicada-macos-arm64.dmg`: change the website's button only after
-that release is public, and the `ci/published-check` pattern with it.
+**The website's download link** is `https://github.com/rorosaga/cicada/releases/latest/download/Cicada-macos-arm64.dmg`
+from 0.9.2 on (`Cicada-macos-arm64.zip` before it): it always resolves to the newest release, so no release needs a
+website edit. The button moves only after the first release carrying the DMG is public; `ci/published-check` accepts
+either.
 
 **The other install lines follow the release with no edit either (G181).** `scripts/install-server.sh` (Linux,
 `curl … | bash`) installs the newest `vX.Y.Z` tag, and the tap (`brew tap rorosaga/cicada
