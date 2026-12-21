@@ -1130,6 +1130,7 @@ async def _session(memory_path: Path, settings, path: Path, fm: dict, compartmen
                                           expected_tools=ha.COMPARTMENT_TOOLS[compartment], compartment=compartment,
                                           folders=grant.roots, copies_dir=files_dir)
         session.compartment = compartment
+        ha.keep_for_training(memory_path, session, brief.prompt, question=path.stem)
         if setup is not None:
             session.daemon = browse.daemon if browse is not None else ""
             session.opened = hb.opened_addresses(setup.state)      # the helper's own record of what it opened, in order

@@ -449,7 +449,7 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
     """Every store of Cicada's own outside the bank (and the derived indexes inside it), cleaned. Never raises: a store
     that cannot be cleaned is counted, and the run goes on."""
     from api.services import (continuity, continuity_sessions, derived_store, diagnostics, org_sites, page_reads,
-                              search_index, sleep_local, sync_publish, vector_index)
+                              search_index, sleep_local, sync_publish, training_record, vector_index)
     from api.services.auth import cicada_home
 
     memory_path = Path(memory_path)
@@ -503,6 +503,11 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
 
         working_rules.forget(memory_path, episodes)
 
+    def asked() -> None:
+        # G283: the person's Delete already took these; this takes a call made since that named them.
+        training_record.forget(episodes=episodes, pages=pages, names=names)
+        training_record.finish_forgets()
+
     def caches() -> None:
         # Sleep's per-commit answers are keyed by commit ids that no longer exist: derived, so they go whole.
         shutil.rmtree(sleep_local.bank_dir(memory_path, create=False) / "changes", ignore_errors=True)
@@ -543,6 +548,7 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
         attempt("logs", logs)
         attempt("telemetry", telemetry)
     attempt("page reads", reads)
+    attempt("training record", asked)
     attempt("caches", caches)
     attempt("commit ids", ids)
     return out

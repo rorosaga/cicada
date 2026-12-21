@@ -844,6 +844,8 @@ def remove_episode(memory_path: Path, episode_id: str, touched: list[str] | None
     leave with its frame. **The body goes last:** when a write raises, the value is still findable in it, the row still
     stands, and what was already written (in ``touched``, when given) is whole, since each file is replaced atomically and
     doing it again changes nothing."""
+    from api.services import training_record
+
     memory_path = Path(memory_path)
     written = touched if touched is not None else []
     reach = reach or _reach(memory_path, episode_id)
@@ -868,6 +870,7 @@ def remove_episode(memory_path: Path, episode_id: str, touched: list[str] | None
             marks.update(now)
             markdown_parser.write(path, new_fm, new_body)
             written.append(path.relative_to(memory_path).as_posix())
+    training_record.forget(values=marks)       # G283: a value an unsure hit let an engine read is in the calls that read it
     (memory_path / ".awake" / f"{episode_id}.json").unlink(missing_ok=True)
     for echo in reach.echoes:
         (memory_path / ".awake" / f"{echo.stem}.json").unlink(missing_ok=True)

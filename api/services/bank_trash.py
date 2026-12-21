@@ -175,12 +175,13 @@ def trash(root: Path, name: str) -> Path:
     headers derived from it go. Called by ``DELETE /banks/{name}`` and by a computer's own kept memory once it was
     brought into another one (G132); each refuses in its own words."""
     from api.services import (fading_offers, header_snapshot, lazy_articles, page_reads, people_directory,
-                              phone_numbers, saved_posts, source_edits)
+                              phone_numbers, saved_posts, source_edits, training_record)
 
     # The bank's id, read first: the trash drops its registry record, and its read counter (`page_reads`, outside every
     # bank, ruling 70) is named by it.
     counter_id = bank_registry.bank_id(root, name)
     held_path = bank_registry.bank_dir(root, name)
+    training_record.forget_bank(held_path)    # G283: what Cicada asked its models about it goes with it
     dst = bank_registry.trash_bank(root, name)
     phone_numbers.park_for_trash(name, dst)
     # Kept LinkedIn connections and Contacts' waiting cards live outside every bank: names never outlive their bank.

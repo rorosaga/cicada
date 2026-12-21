@@ -446,6 +446,10 @@ async def lifespan(app: FastAPI):
     from api.services import keep_awake
 
     keep_awake.register(scheduler, settings)
+    # G283 — a delete the training record had not finished when the backend stopped. Nothing where there is no record.
+    from api.services import training_record
+
+    asyncio.get_running_loop().run_in_executor(None, training_record.finish_if_present)
     # G218 — activity traces' retention (30 days for the timeline, 7 for screenshots) holds even while traces are off
     # and nothing syncs: once now, then hourly. Creates nothing when traces were never on; never raises.
     from api.services import trace_store

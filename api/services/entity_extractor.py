@@ -31,7 +31,7 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from api.config import Settings
-from api.services import (act_object, agent_labels, coined_names, meeting_speakers, note_conversation, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
+from api.services import (training_record, act_object, agent_labels, coined_names, meeting_speakers, note_conversation, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
                           episode_revision, evidence, fact_policy, grouped_save_read, participation, phone_numbers, project_birth, promotion, saved_reading, section_provenance,
                           sensitive_flags, source_dates)
 from api.services.json_parse import parse_json_object
@@ -1056,18 +1056,19 @@ async def _extract_chunk(
             # Stage 1's answer is what this call parses: it states it (the engines force it only for a caller that does)
             shape=stage if stage in engine_schemas.SHAPES else None,
         )
-        response = await llm_fn(
-            messages=[
-                {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT + owner_block(owner)},
-                # Cicada's notes first (the gap, then the date — G194 A1), the conversation last. The model sees
-                # this message only; evidence is verified against the stored body, so offsets never move.
-                {"role": "user", "content": (gap_note or "") + (date_note or "") + (source_note or "")
-                 + ((MEMORY_SOURCE_NOTE + chunk) if source == "claude_memory" else chunk)},
-            ],
-            response_format={"type": "json_object"},
-            extra_body=EXTRACTION_EXTRA_BODY,
-            timeout=EXTRACTION_TIMEOUT_S,
-        )
+        with training_record.about(episodes=[ep_id]):
+            response = await llm_fn(
+                messages=[
+                    {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT + owner_block(owner)},
+                    # Cicada's notes first (the gap, then the date — G194 A1), the conversation last. The model sees
+                    # this message only; evidence is verified against the stored body, so offsets never move.
+                    {"role": "user", "content": (gap_note or "") + (date_note or "") + (source_note or "")
+                     + ((MEMORY_SOURCE_NOTE + chunk) if source == "claude_memory" else chunk)},
+                ],
+                response_format={"type": "json_object"},
+                extra_body=EXTRACTION_EXTRA_BODY,
+                timeout=EXTRACTION_TIMEOUT_S,
+            )
         raw = response.choices[0].message.content
         return _parse_json_lenient(raw)
     except engine_errors.EngineRefused:
@@ -1283,7 +1284,8 @@ async def extract(
                 return grouped_save_read.Outcome(skipped="cancel")
             if stop_check is not None and stop_check():
                 return grouped_save_read.Outcome(skipped="stop")
-            aligned = await _extract_group([text for _i, text in members], settings, owner=owner, stage=stage)
+            with training_record.about(episodes=[str(episodes[i].get("id") or "") for i, _t in members]):
+                aligned = await _extract_group([text for _i, text in members], settings, owner=owner, stage=stage)
         if aligned is None:
             logger.info(f"  grouped read of {len(members)} saves did not line up: reading each alone")
             return grouped_save_read.Outcome()

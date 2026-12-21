@@ -168,11 +168,18 @@ def _names(memory_path: Path, page_id: str) -> tuple[str, ...]:
     return tuple(revision_cascade._names_of(markdown_parser.header(path)[0]))  # noqa: SLF001
 
 
+def _words_of(memory_path: Path, episode: str) -> str:
+    from api.services import markdown_parser
+
+    parsed = markdown_parser.parse(private_store.path(memory_path, episode))
+    return f"{parsed.frontmatter.get('title') or ''}\n{parsed.body}"
+
+
 def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "person",
            entry_id: str | None = None, masked_before: list[str] = ()) -> dict:
     """The person's Delete, plain or forgetting, recorded in Recently Deleted. The caller holds write admission.
     Raises ``episode_delete.DeleteRefused`` when the older version could not be kept (nothing changed then)."""
-    from api.services import delete_tombstone, episode_delete, episode_forget
+    from api.services import delete_tombstone, episode_delete, episode_forget, training_record
 
     memory_path = Path(memory_path)
     eps = [e for e in dict.fromkeys(episodes) if private_store.exists(private_store.path(memory_path, e))]
@@ -185,8 +192,10 @@ def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "p
         delete_tombstone.remove(memory_path, entry_id)
         delete_tombstone.add(memory_path, entry_id, names=_tombstone_names(memory_path, plan.pages, eps),
                              ids=[*eps, *plan.pages])
+    said = [_words_of(memory_path, e) for e in eps]
     out = episode_delete.delete(memory_path, eps, by=by)
     commits = [c for c in dict.fromkeys(_last_commit(memory_path, DELETE_TRIGGER, private_store.rel(e)) for e in eps) if c]
+    forgot = 0
     if plan is not None:
         forgotten = episode_forget.apply(memory_path, plan)
         paths = forgotten.pop("paths", [])
@@ -194,11 +203,17 @@ def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "p
             sha = _last_commit(memory_path, episode_forget.TRIGGER, paths[0])
             if sha:
                 commits.append(sha)
+                forgot = 1
         out["forgotten"] = forgotten
     out["masked"] = len(masked)
     if not out.get("deleted"):
         delete_tombstone.remove(memory_path, entry_id)
         return out
+    # G283: at once, not in 30 days. Restoring the conversation does not bring these records back.
+    training_record.forget(
+        episodes=eps, pages=plan.pages if plan is not None else (), facts=plan.claims if plan is not None else (),
+        names=[n for page in (plan.pages.values() if plan is not None else ()) for n in page],
+        texts=[*said, *training_record.removed_lines(memory_path, commits[len(commits) - forgot:])])
     now = _now()
     entry = {"id": entry_id, "kind": "forget" if forget else "delete", "state": "deleted",
              "at": now.isoformat(timespec="seconds"), "expires": (now.date() + timedelta(days=DAYS)).isoformat(),

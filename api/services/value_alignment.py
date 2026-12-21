@@ -41,7 +41,7 @@ from typing import Callable
 from loguru import logger
 
 from api.services import claim_reconciler as reconciler
-from api.services import judge_log
+from api.services import judge_log, training_record
 from api.services.claims import VALUE_PREFIX, is_value_claim, same_value_attribute
 
 STAGE = "value_match"
@@ -371,7 +371,8 @@ def _log_read(memory_path, ask: Ask, reading: str, proposed: list[tuple[Line, Li
 
 def _checked(new: Line, other: Line, ask: Ask, judge: Callable[[str], dict], memory_path, reading: str) -> bool:
     """:func:`confirmed`, its answer logged."""
-    yes = confirmed(new, other, ask, judge)
+    with training_record.about(pages=[ask.subject]):
+        yes = confirmed(new, other, ask, judge)
     judge_log.note_values(memory_path, ask.subject, reading, [(_sentence(new), [_sentence(other)], yes)])
     return yes
 
@@ -396,7 +397,8 @@ def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict
         for ask in questions(incoming, existing_by_subject, Words(memory_path) if memory_path else None):
             asked += 1
             kept = []
-            proposed = proposals(judge(prompt(ask)), ask)
+            with training_record.about(pages=[ask.subject]):
+                proposed = proposals(judge(prompt(ask)), ask)
             _log_read(memory_path, ask, "first", proposed)
             for new, other in proposed:
                 if checked >= MAX_CHECKS:
@@ -412,7 +414,8 @@ def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict
                 continue
             reread_asks += 1
             kept = []
-            proposed = proposals(reread(prompt(second, REREAD)), second)
+            with training_record.about(pages=[second.subject]):
+                proposed = proposals(reread(prompt(second, REREAD)), second)
             _log_read(memory_path, second, "second", proposed)
             for new, other in proposed:
                 if reread_checked >= MAX_REREAD_CHECKS:

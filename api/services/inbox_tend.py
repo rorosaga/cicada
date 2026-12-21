@@ -95,7 +95,7 @@ from typing import Any
 from loguru import logger
 
 from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
-from api.services import name_or_thing, private_store
+from api.services import name_or_thing, private_store, training_record
 
 GROUP = "sleep"
 #: ``claim_reconciler.SAID_LATER``.
@@ -3149,7 +3149,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                 judged += 1
                 report.judged += 1
                 try:
-                    d, why = await _off_loop(judge_item, memory_path, path, fm, body, call_fn)
+                    with training_record.about(questions=[path.stem]):
+                        d, why = await _off_loop(judge_item, memory_path, path, fm, body, call_fn)
                 except Exception as exc:  # noqa: BLE001
                     paused = _plan_paused(exc)
                     if paused:
@@ -3165,7 +3166,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                 report.stopped = "sleep_running"
                 break
             try:
-                found, rwhy = await _off_loop(read_record_answer, memory_path, path, fm, call_fn)
+                with training_record.about(questions=[path.stem]):
+                    found, rwhy = await _off_loop(read_record_answer, memory_path, path, fm, call_fn)
             except Exception as exc:  # noqa: BLE001
                 paused = _plan_paused(exc)
                 if paused:
@@ -3217,7 +3219,8 @@ async def conversation_pass(memory_path: Path, settings, episodes: list[dict], r
         report.read += 1
         try:
             fingerprint = path.read_bytes()
-            d, why = await _off_loop(read_answer, memory_path, path, fm, eid, lines, llm_fn)
+            with training_record.about(questions=[path.stem], episodes=[eid]):
+                d, why = await _off_loop(read_answer, memory_path, path, fm, eid, lines, llm_fn)
         except Exception as exc:  # noqa: BLE001
             paused = _plan_paused(exc)
             if paused:
