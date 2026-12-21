@@ -218,6 +218,7 @@ class Turn:
     model: str | None = None
     effort: str | None = None
     reply_gap: dict | None = None  # offsets within cleaned turn text, not raw transcript
+    origin: str | None = None  # a person-role turn's `chat_marks.origin_of`, when the harness records one (`who_typed`)
 
 
 @dataclass
@@ -249,6 +250,7 @@ class Conversation:
     prompt_sources: dict = field(default_factory=dict)
     prompt_marks: list = field(default_factory=list)
     sent_marks: list = field(default_factory=list)
+    sent_whole: list = field(default_factory=list)   # `chat_marks.whole` of the same texts (`who_typed`)
     # G118 slice 3: every Cicada tool call seen, oldest first (``Call``); ids and enums, never words.
     calls: list = field(default_factory=list)
     # G264: the name the session was given (Claude Code's `-n` / `/rename`), an agent's own label: never a page.
@@ -332,6 +334,7 @@ class _Builder:
         self.prompt_sources: Counter = Counter()
         self.prompt_marks: list[str] = []
         self.sent_marks: dict[str, None] = {}
+        self.sent_whole: dict[str, None] = {}
         # G118 slice 3: what began the agent turn now running, and the Cicada calls made in it.
         self.asked: tuple[Turn | None, str] = (None, "unknown")
         self.calls: list[Call] = []
@@ -350,11 +353,14 @@ class _Builder:
         self._add("user", text, ts)
         if len(self.turns) > kept_before:
             self.asked = (self.turns[-1], origin or "typed")
-        if origin and len(self.turns) > kept_before:
+            self.turns[-1].origin = origin
             from api.services import chat_marks
 
-            self.prompt_sources[origin] += 1
-            if origin == "typed" and len(self.prompt_marks) < chat_marks.PROMPT_CAP:
+            if origin:
+                self.prompt_sources[origin] += 1
+            # A harness that records no origin (Codex, Antigravity) is marked too: the sender's transcript is the only
+            # sign that an agent typed the turn (`who_typed`).
+            if origin in (None, "typed") and len(self.prompt_marks) < chat_marks.PROMPT_CAP:
                 if (m := chat_marks.mark(text, self.salt)) is not None:
                     self.prompt_marks.append(m)
 
@@ -386,10 +392,13 @@ class _Builder:
             return
         for text in chat_marks.sent_texts(tool, payload):
             if (m := chat_marks.mark(text, self.salt)) is not None:
+                w = chat_marks.whole(text, self.salt)
                 self.sent_marks.pop(m, None)
-                self.sent_marks[m] = None
-        while len(self.sent_marks) > chat_marks.SENT_CAP:
-            self.sent_marks.pop(next(iter(self.sent_marks)))
+                self.sent_whole.pop(w, None)
+                self.sent_marks[m] = self.sent_whole[w] = None
+        for kept in (self.sent_marks, self.sent_whole):
+            while len(kept) > chat_marks.SENT_CAP:
+                kept.pop(next(iter(kept)))
 
     def assistant_text(self, text: str, ts: str | None, model=None, effort=None) -> None:
         if text and text.strip():
@@ -510,6 +519,7 @@ class _Builder:
             prompt_sources=dict(self.prompt_sources),
             prompt_marks=list(self.prompt_marks),
             sent_marks=list(self.sent_marks),
+            sent_whole=list(self.sent_whole),
             calls=list(self.calls),
             session_name=self.session_name,
             summary={

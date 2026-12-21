@@ -228,6 +228,27 @@ _UNWRITABLE = re.compile(r'''[^\x21-\x7e]|["<>`{}]''')
 _SPELLED = re.compile(r'''[%\s"<>`{}]''')
 
 
+#: A run of escapes that may hold non-ASCII text.
+_ESCAPED_TEXT = re.compile(r"(?:%[89A-F][0-9A-F])+")
+
+
+def _composed(escaped: str) -> str:
+    """An escaped path with its non-ASCII text composed (NFC), so an accent written as its own character and the letter
+    that holds it are one link. The letter before a combining accent is ASCII and unescaped, so the whole text is read
+    back, composed and escaped again; escapes that are no UTF-8 text stay as they are."""
+    if not _ESCAPED_TEXT.search(escaped):
+        return escaped
+
+    def read(found) -> str:
+        try:
+            return bytes.fromhex(found[0].replace("%", "")).decode("utf-8")
+        except UnicodeDecodeError:
+            return found[0]
+
+    text = unicodedata.normalize("NFC", _ESCAPED_TEXT.sub(read, escaped))
+    return "".join(c if c.isascii() else "".join(f"%{b:02X}" for b in c.encode("utf-8")) for c in text)
+
+
 def _one_path(path: str) -> str:
     """One spelling of a path (RFC 3986 §6.2.2): an escape's hex in capitals, a needless escape read back, and what
     cannot be written raw escaped as UTF-8, so a page's ``/café`` and a stored ``/caf%c3%a9`` are one link."""
@@ -237,6 +258,11 @@ def _one_path(path: str) -> str:
 
     return _UNWRITABLE.sub(lambda c: "".join(f"%{b:02X}" for b in c[0].encode("utf-8", "surrogatepass")),
                            _ESCAPE.sub(escape, path))
+
+
+def _spelled(url: str) -> bool:
+    """Whether this link has, or may take, a second spelling."""
+    return not url.isascii() or bool(_SPELLED.search(url))
 
 
 def _one_host(host: str) -> str:
@@ -250,11 +276,13 @@ def _one_host(host: str) -> str:
                     for label in unicodedata.normalize("NFC", host).split("."))
 
 
-def normalize_url(url: str, *, as_written: bool = False) -> str:
+def normalize_url(url: str, *, as_written: bool = False, composed: bool = True) -> str:
     """Lowercase scheme+host, strip fragment + tracking params, collapse trailing slash, and give the host and path
-    their one spelling (:func:`_one_host`, :func:`_one_path`; the query is decoded already). This is a link's identity:
-    what "already saved" and "still on the list" both compare. ``as_written`` skips the spelling step — the identity
-    before 2026-12-08, only for matching a hash stored then (:func:`legacy_url_hash`).
+    their one spelling (:func:`_one_host`, :func:`_one_path`; the query is decoded already), composed and decomposed
+    Unicode being one (:func:`_composed`). This is a link's identity, decided here and nowhere else: what "already saved",
+    "still on the list" and "remove it" all compare. ``as_written`` skips the spelling step (the identity before
+    2026-12-08) and ``composed=False`` the last one (before 2026-12-21), only for matching a hash stored then
+    (:func:`earlier_hashes`).
 
     YouTube links canonicalize to ``https://www.youtube.com/watch?v=<id>`` so
     ``youtu.be/<id>``, ``/shorts/<id>`` and ``&t=``/``&list=`` variants dedup
@@ -289,6 +317,8 @@ def normalize_url(url: str, *, as_written: bool = False) -> str:
     path = parsed.path.rstrip("/") or ""
     if not as_written:
         host, path = _one_host(host), _one_path(path)
+        if composed:
+            path, query = _composed(path), unicodedata.normalize("NFC", query)
     scheme = (parsed.scheme or "https").lower()
     out = f"{scheme}://{host}{path}"
     if query:
@@ -303,6 +333,13 @@ def url_hash(url: str) -> str:
 def legacy_url_hash(url: str) -> str:
     """:func:`url_hash` as it was for the link's own spelling, for a hash a file stored before there was one identity."""
     return hashlib.sha256(normalize_url(url, as_written=True).encode("utf-8", "surrogatepass")).hexdigest()[:12]
+
+
+def earlier_hashes(url: str) -> set[str]:
+    """The hashes this link's own spelling was filed under before today's identity, today's left out: for a set of hashes
+    stored then (a browser's seen-set), which holds no link to read again."""
+    before = hashlib.sha256(normalize_url(url, composed=False).encode("utf-8", "surrogatepass")).hexdigest()[:12]
+    return {legacy_url_hash(url), before} - {url_hash(url)}
 
 
 def _classify(url: str, from_bookmark_file: bool = False) -> str:
@@ -2579,13 +2616,28 @@ def _file_by_identity(idx: dict) -> None:
     added: dict[str, dict] = {}
     for key, entry in idx.items():
         url = entry.get("url") if isinstance(entry, dict) else None
-        if not isinstance(url, str) or (url.isascii() and not _SPELLED.search(url)):
+        if not isinstance(url, str) or not _spelled(url):
             continue
         h = url_hash(url)
         if h not in idx:
             added.setdefault(h, {"media_entity_id": entry.get("media_entity_id", ""), "url": url,
                                  "alias_of": entry.get("alias_of") or key})
     idx.update(added)
+
+
+def copies(idx: dict, url: str) -> list[dict]:
+    """Every page row that is this link: the one a lookup finds, then any other filed under an older spelling. A link saved
+    again before its two spellings were one identity has two pages; they stay two, a save finds the newest and makes no
+    third, and what the person does to the link (remove it, save it again) reaches each of them."""
+    h = url_hash(url)
+    found = _primary(idx, h) if h in idx else None
+    out = [found] if found else []
+    if _spelled(url):
+        for key, entry in idx.items():
+            link = entry.get("url") if isinstance(entry, dict) and not entry.get("alias_of") else None
+            if key not in out and isinstance(link, str) and _spelled(link) and url_hash(link) == h:
+                out.append(key)
+    return [idx[key] for key in out if isinstance(idx.get(key), dict)]
 
 
 def index_entry(idx: dict, h: str) -> dict | None:

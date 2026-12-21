@@ -10,7 +10,8 @@ Moved here word for word from CLAUDE.md on 2026-12-04 (text audit: an ablation s
 - `dev`: active development branch — all work goes here first
 
 PRs open against `dev`. **A release is a PR from `dev` to `main`, and merging it is the release** (TODO ruling 19,
-2026-10-06): CI tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
+2026-10-06): CI builds it, waits for the owner's approval (the GitHub environment `release`; no agent approves it), then
+tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
 
 ## Backlog and handoff (`docs/goals/`)
 
@@ -119,7 +120,7 @@ work, update both.
   flagged body and keeps only a count; what it kept leaves `episodes/` for one file no engine or agent door reads (only the person's review and Remove, no model), destruction the person's call; what Sleep
   already derived from it stays until they decide; a pin (ROR-15) is `Z_PK` of unlocked rows alone, never `ZICNOTEDATA` (`capture-and-sleep.md`).
 - **Messages are read only for conversations the person ticked (G179) or follows (G251)**: the app reads them, the backend refuses any
-  other; a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
+  other; a `user:` turn an agent typed is marked at capture or before Sleep reads it and is never the person's (`who_typed`; doubt leaves it theirs); a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
   as are a harness session's or a chat export's assistant's (`external:<harness|app>`, 2026-10-27; relayed apps keep
   their own rail); an explanation is never written as the person's act, and a claim carries its episode's session.
   **Ruling 50 (2026-10-29):** so is a note an agent saved (`cicada_save_episode` by any door, `cicada save` from

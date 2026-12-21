@@ -184,13 +184,20 @@ struct EpisodeTurn: Codable, Hashable, Identifiable {
     /// says what a missing name is — `group` (a track of several people) or `unknown`. Nil on every other turn and
     /// against an older backend.
     var speakerKind: String? = nil
+    /// G253 — a `user:` line another agent typed: its role is `assistant`, but this conversation's own agent did not write
+    /// it. `sender` is the harness that sent it, nil when no record names one. False against an older backend.
+    var typedByAgent = false
+    var sender: String? = nil
 
     var id: Int { index }
 
     init(index: Int, start: Int, contentStart: Int, end: Int, role: String = "user",
          marker: String? = nil, speaker: String? = nil, ts: String? = nil,
          model: String? = nil, effort: String? = nil, t: Int? = nil, fidelity: VideoFidelity? = nil,
-         extras: EpisodeTurnExtras? = nil, speakerKind: String? = nil) {
+         extras: EpisodeTurnExtras? = nil, speakerKind: String? = nil,
+         typedByAgent: Bool = false, sender: String? = nil) {
+        self.typedByAgent = typedByAgent
+        self.sender = sender
         self.extras = extras
         self.speakerKind = speakerKind
         self.index = index
@@ -209,6 +216,7 @@ struct EpisodeTurn: Codable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case index, start, contentStart, end, role, marker, speaker, ts, model, effort, t, fidelity, extras, speakerKind
+        case typedByAgent, sender
     }
 
     init(from decoder: Decoder) throws {
@@ -227,6 +235,8 @@ struct EpisodeTurn: Codable, Hashable, Identifiable {
         fidelity = ((try? c.decodeIfPresent(String.self, forKey: .fidelity)) ?? nil).flatMap(VideoFidelity.init(rawValue:))
         extras = (try? c.decodeIfPresent(EpisodeTurnExtras.self, forKey: .extras)) ?? nil
         speakerKind = (try? c.decodeIfPresent(String.self, forKey: .speakerKind)) ?? nil
+        typedByAgent = ((try? c.decodeIfPresent(Bool.self, forKey: .typedByAgent)) ?? nil) ?? false
+        sender = (try? c.decodeIfPresent(String.self, forKey: .sender)) ?? nil
     }
 }
 

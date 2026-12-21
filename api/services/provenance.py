@@ -79,6 +79,7 @@ from api.services import (
     turn_authorship,
     turn_extras,
     video_state,
+    who_typed,
 )
 from api.services.claims import Claim, Evidence, is_current, is_event, is_record, parse_claims, served_prose
 from api.services.id_utils import resolve_entity_file
@@ -204,9 +205,12 @@ def episode_document(
     meeting = fm.get("meeting") if is_episode and meeting_transcripts.is_meeting(fm) else None
     summary_turn = next((t.index for t in spans[:1] if meeting is not None and t.role == "assistant"
                          and meeting_transcripts.is_summary_turn(text[t.content_start:t.end])), None)
+    typed = set(who_typed.stored(fm)) if is_episode else set()
+    senders = who_typed.sent_from(memory_path, doc_id) if typed else {}
     turn_models: list[EpisodeTurn] = []
     for t in spans:
-        s = agents.get(t.start) if t.role == "assistant" else None
+        by_agent = t.start in typed and t.marker is not None and t.role == "assistant"
+        s = agents.get(t.start) if t.role == "assistant" and not by_agent else None
         fields = asdict(t)
         if meeting is not None and t.role == "speaker":
             # ROR-142: the one place a placeholder label becomes words, derived on read (never the stored marker).
@@ -215,6 +219,7 @@ def episode_document(
             speaker_kind = None
         turn_models.append(EpisodeTurn(**fields, speaker_kind=speaker_kind, model=s.model if s else None,
                                        effort=s.effort if s else None,
+                                       typed_by_agent=by_agent, sender=senders.get(t.start) if by_agent else None,
                                        fidelity=watch.fidelity if watch is not None and t.role == "media" else None,
                                        extras=_extras(extras_at.get(t.start), index_at)))
 
@@ -409,6 +414,13 @@ class _Episodes:
         indexed = self.meta(ep_id) if evidence.is_episode_id(ep_id) else None
         return indexed is not None and source_spans.removed_at(indexed.frontmatter) is not None
 
+    def kind(self, ev: Evidence) -> str:
+        """Whose words a stored span holds, as its conversation's record says today (`evidence.kind_now`)."""
+        indexed, text = self.meta(ev.episode), self._bodies.get(ev.episode)
+        if ev.kind != "user" or indexed is None or text is None:
+            return ev.kind
+        return evidence.kind_now(ev.kind, text, ev.start, authorship.of(indexed.frontmatter or {}))
+
     def held(self, ep_id: str) -> tuple:
         """Where this document holds what may not be drawn (G235, ROR-16); `source_spans` keeps it per body."""
         if ep_id not in self._held:
@@ -482,7 +494,7 @@ def _best_span(docs: _Episodes, episode_ids: list[str],
         if status == evidence.SPAN_STALE or ev.end > len(text):
             stale = stale or (text, ev)
             continue
-        return _span_model(text, ev.episode, ev.start, ev.end, hash=ev.hash, kind=ev.kind,
+        return _span_model(text, ev.episode, ev.start, ev.end, hash=ev.hash, kind=docs.kind(ev),
                            grown=status == evidence.SPAN_GROWN, held=docs.held(ev.episode))
     for ep in reversed(episode_ids):
         text = docs.body(ep)
@@ -731,7 +743,7 @@ def _section_evidence(ev: Evidence, docs: _Episodes, allowed: set[str]) -> Secti
         row.status = evidence.SPAN_STALE
         row.span = _stale_model(text, ev, held=docs.held(ev.episode))
     else:
-        row.span = _span_model(text, ev.episode, ev.start, ev.end, hash=ev.hash, kind=ev.kind,
+        row.span = _span_model(text, ev.episode, ev.start, ev.end, hash=ev.hash, kind=docs.kind(ev),
                                grown=row.status == evidence.SPAN_GROWN, held=docs.held(ev.episode))
     if row.span is not None:
         row.span.source_removed = row.source_removed
@@ -874,9 +886,10 @@ def episode_citations(memory_path: Path, doc_id: str) -> EpisodeCitations | None
             mine = [ev for ev in claim.evidence if ev.episode == doc_id]
             spans = [ev for ev in mine if ev.is_span()]
             for ev in spans:
-                span = source.span(ev.start, ev.end, ev.hash, ev.kind, claim_id=claim.id, current=base["current"])
+                kind = evidence.kind_now(ev.kind, source.text, ev.start, source.override)
+                span = source.span(ev.start, ev.end, ev.hash, kind, claim_id=claim.id, current=base["current"])
                 rows.append(EpisodeCitation(
-                    **base, evidence=turn_authorship.evidence_model(ev, turns), kind=ev.kind,
+                    **base, evidence=turn_authorship.evidence_model(ev, turns), kind=kind,
                     start=span.at.start if span.at else None, end=span.at.end if span.at else None,
                     stale=span.status == source_spans.STALE, grown=span.status == source_spans.GROWN,
                     fidelity=media_fidelity if ev.kind == "media" else None, span=span,

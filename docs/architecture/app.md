@@ -4636,7 +4636,8 @@ in the same `LazyVStack`, over the very `ReaderLayout.blocks` the document view 
 and both rotors address the same `ReaderBlock.Key`s. The person's turns sit right in a `chatBubbleFill` bubble, the
 other party's left in a `chatBubbleOtherFill` bubble with the resting ring (owner 2026-10-20: both sides bubbled; each
 bubble hugs its words and leaves 48 pt on its far side; a long message's pieces read as one bubble, its ring drawn open
-where they meet) — the side read from each turn's written marker, not its role, because a relayed
+where they meet) — the side read from each turn's written marker, not its role (a turn another agent typed,
+`typedByAgent`, is on the left all the same, headed "From Claude Code" or "From another agent", G253), because a relayed
 conversation (ruling 32) forces every role to `assistant`: `/episodes/{id}/text` carries `relay: {app, label}` until an
 export upgrades the episode, and then the person's side reads "Relayed by ChatGPT" (never "You"; so does each later turn of a chat
 that went on after its import, by its own `relayed [ChatGPT]` marker, ruling 58) and the capture line

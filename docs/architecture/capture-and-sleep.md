@@ -235,7 +235,11 @@ Seven rails hold across all of them:
   when there are several) and `lastSavedAt` (the newest moment of saving the record knows). **Remove (G191 v3):**
   `POST /sources/bookmarks/remove` archives the media page and tombstones the episode (`bookmark_forget`), never an
   unlink; the person's answers stay. The browser's copy is the app's to remove (Chrome through Apple Events on the
-  person's click; Safari cannot be edited by another app).
+  person's click; Safari cannot be edited by another app). **One link, one identity (2026-12-21):** `media_ingestor.normalize_url`
+  alone decides what is the same link, percent-encoded or not, composed or decomposed Unicode; every save, import and
+  remove asks it. A link saved twice before its spellings were one keeps its two pages: a save finds the newest and makes
+  no third, and a remove, or saving it again, reaches every copy (`media_ingestor.copies`). A hash stored under an
+  earlier identity is still recognised (`earlier_hashes`).
   **Left the browser (G191 v4, owner 2026-10-15: "I'd like to know that Cicada has the status, like it's not linked, or
   is no longer a bookmark saved in Chrome").** A link that drops out of a channel's file is kept — its page, episode and
   reasons untouched — and marked in the seen-set's `left` map `{url_hash: at}` with the sync instant that first saw it
@@ -411,6 +415,26 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   session's sent marks, or when it has only headless or peer turns. Sessions captured earlier are marked once per bank
   from their transcripts (`chat_marks.backfill`, on the first `GET /chats`, committed as `cicada`); a session another
   computer posts carries no marks.
+- **Which `user:` turns an agent typed (`who_typed`, 2026-12-21).** A brief one agent types into another's session is
+  recorded as a person typing, and one settled a question as the person's own answer. A capture now marks such a turn when
+  the harness says a peer sent it (`turnOrigin: peer`) or when the turn introduces an agent ("I am Claude, working for
+  …", unless that is the owner's own name). `typed_by_agent: [{offset}]` is a `META_KEYS` entry: the body and
+  `content_hash` stay. `authorship.of` returns it as `evidence.AgentTurns`, so every reader gives one answer: those turns
+  are `assistant`, the rest stay the person's. They settle nothing, answer no name, back no claim as the person's words,
+  and never make a tool call one the person asked for; Stage 1 reads the line as `peer:` (as long as `user:`, so spans
+  hold) and is told what it means. A headless run is not a sign (an app hosting Claude Code records the person's typing
+  that way), a session is never marked whole, and doubt leaves a turn the person's. A session first captured before this has no such key and
+  capture never adds one to it: a new version changes nothing already stored. **A text sent into another session's
+  terminal** says none of that, so the sender's capture keeps a salted hash of each text its agent sent, all of it
+  (`sent_whole`, beside `sent_marks`, which cover only the opening), and at the start of a Sleep, before anything is read,
+  `who_typed.mark` marks the turns that are such a text whole (spacing aside: a terminal splits one mid-word), sent by a
+  session that had it first. A turn with other words in it stays the person's, and so does a text that an earlier turn,
+  not an agent's, already held: their words, passed on. The pass looks only at sessions Sleep has not read and that carry
+  the key; no transcript is read again, for anyone. A claim whose stored evidence says `user` inside a turn marked later
+  is served as the agent's (`evidence.kind_now`); the file keeps what it said.
+  The Reader is told which turns those are and who sent them: `GET /episodes/{id}/text` turns carry `typedByAgent` and
+  `sender`, the harness of the one session that had sent that whole text by then (`who_typed.sent_from`: worked out on
+  read, never stored; null when no session's record matches or two harnesses' do).
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the

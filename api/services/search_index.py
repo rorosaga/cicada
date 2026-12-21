@@ -598,6 +598,15 @@ def claim_payload(claim) -> dict:
     }
 
 
+def words_of_meta(fm: dict) -> dict:
+    """Whose words an episode holds, as its index row keeps it: the declared kind, a save's or an agent's note's, and the
+    turns another agent typed as a list (`evidence.AgentTurns` says which only as an object)."""
+    override = authorship.of(fm)
+    if isinstance(override, evidence.AgentTurns):
+        return {"evidence_kind": "", "typed_by_agent": sorted(override.starts)}
+    return {"evidence_kind": override or ""}
+
+
 def _index_episode(conn, doc_key: str, f, fm: dict, body: str) -> None:
     if fm.get(evidence.LOCKED_NOTE_KEY):
         return   # G234: a retired locked note is in no index
@@ -618,7 +627,7 @@ def _index_episode(conn, doc_key: str, f, fm: dict, body: str) -> None:
         "hash": evidence.body_hash(body),
         # R-LS7: a folder file's declared authorship (or a saved item's, `authorship.of`), so a hit's kind is the
         # same `evidence.kind_for` answer a stored span carries.
-        "evidence_kind": authorship.of(fm) or "",
+        **words_of_meta(fm),
     }
     if not fm.get("processed") and not history_index.is_index_only(fm):
         meta["unread"] = True   # G207: waiting for Sleep, `Reader.unread_episodes`

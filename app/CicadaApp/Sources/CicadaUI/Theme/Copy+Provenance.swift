@@ -62,6 +62,8 @@ extension Copy {
         public static let retry = "Try again"
 
         public static let theAgent = "The agent"
+        /// A message another agent sent into this conversation (G253): the sender by name where a record says who.
+        public static func fromAgent(_ name: String?) -> String { "From \(name ?? "another agent")" }
         public static let setupMessage = "Setup message"
         public static let unlabelledMessage = "Unlabelled message"
         public static let someoneElse = "Someone else"

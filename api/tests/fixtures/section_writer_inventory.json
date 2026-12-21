@@ -1567,9 +1567,17 @@
   ],
   "services/bookmark_forget.py": [
     {
-      "function": "forget",
+      "function": "_forget_one",
       "method": "write",
       "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/who_typed.py": [
+    {
+      "function": "mark",
+      "method": "write",
+      "frontmatter": "transcript_capture.with_meta(dict(parsed.frontmatter), {KEY: rows(offsets)})",
       "disposition": "preserve_frontmatter_guarded"
     }
   ],

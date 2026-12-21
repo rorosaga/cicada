@@ -217,9 +217,11 @@ TAIL_TURNS = 8
 #: index reads them from an episode's head.
 META_KEYS = ("last_turn_at", "turn_count", "capture_gap", "capture_flags", "reply_gaps", "tail_turns",
              # G253 (ruling 92, `chat_marks`): who is talking — counts and salted hashes, never words.
-             "prompt_sources", "prompt_marks", "sent_marks",
+             "prompt_sources", "prompt_marks", "sent_marks", "sent_whole",
              # G118 slice 3: each Cicada tool call and the offset of the person turn that began it — ids, enums, offsets.
              "agent_calls",
+             # `who_typed`: the offsets of the `user:` lines another agent typed.
+             "typed_by_agent",
              # G264: the session's own name (`claude -n`, `/rename`): an agent's label, which Stage 1 never makes a page.
              "session_name")
 
@@ -267,6 +269,7 @@ def capture_meta(conv: Conversation, body: str) -> dict:
         meta["prompt_marks"] = list(conv.prompt_marks)
     if conv.sent_marks:
         meta["sent_marks"] = list(conv.sent_marks)
+        meta["sent_whole"] = list(conv.sent_whole)
     if calls := _calls_meta(conv, offsets):
         meta["agent_calls"] = calls
     if conv.session_name:
@@ -899,6 +902,13 @@ def write_session(memory_path: Path, *, harness: str, session_id: str, conv: Con
     content_hash = episode_staging.content_hash(body)
     now = episode_ids.utc_now_iso()
     meta = capture_meta(conv, body)
+    from api.services import who_typed
+
+    # A session first captured before the mark existed has no record of it, and capture never starts one there: its earlier
+    # turns are the person's until they say otherwise. A new session carries the key from birth, empty when nothing is marked.
+    held = (stored if stored is not None else markdown_parser.parse(existing)).frontmatter if existing is not None else None
+    if held is None or who_typed.KEY in held:
+        meta[who_typed.KEY] = who_typed.rows(who_typed.at_capture(conv, _turn_offsets(conv), held, memory_path))
     continues = _continues(memory_path, harness, session_id, bank_paths)
 
     if existing is None:

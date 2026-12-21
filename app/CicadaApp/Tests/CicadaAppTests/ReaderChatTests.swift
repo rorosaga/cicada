@@ -247,6 +247,46 @@ final class ReaderChatTests: XCTestCase {
 
     // MARK: Relayed conversations (ruling 32)
 
+    // MARK: A message another agent sent (G253)
+
+    /// Written `user:`, but never on the person's side; named by who sent it, never by the app that received it.
+    func testAnotherAgentsMessageLeavesThePersonsSideAndNamesItsSender() {
+        func doc(sender: String?) -> EpisodeText {
+            let doc = Self.conversation([
+                Line(marker: "user", text: "Second opinion wanted: is Tool A a harness?", ts: "2026-10-19T09:00:00+00:00"),
+                Line(marker: "assistant", text: "It is a harness.", ts: "2026-10-19T09:01:00+00:00"),
+                Line(marker: "user", text: "Thanks. I prefer Tool A.", ts: "2026-10-19T09:02:00+00:00"),
+            ], harness: "cursor", origin: "cursor", captureKind: "transcript")
+            let turns = doc.turns.map { t in
+                t.index > 1 ? t : EpisodeTurn(index: t.index, start: t.start, contentStart: t.contentStart, end: t.end,
+                                              role: "assistant", marker: "user", ts: t.ts, typedByAgent: true, sender: sender)
+            }
+            return EpisodeText(episode: doc.episode, text: doc.text, title: doc.title, timestamp: doc.timestamp,
+                               harness: doc.harness, origin: doc.origin, captureKind: doc.captureKind, turns: turns)
+        }
+        let known = messages(rows(doc(sender: "claude-code")).rows)
+        XCTAssertEqual(known.map(\.side), [.other, .other, .person])
+        XCTAssertEqual(known[0].header?.name, "From Claude Code")
+        XCTAssertEqual(known[0].header?.avatar, .mark("claude-code"))
+        XCTAssertEqual(known[1].header?.name, "Cursor", "the receiving agent's own reply says so after another agent spoke")
+        XCTAssertEqual(known[1].header?.avatar, .mark("cursor"))
+        XCTAssertEqual(known[2].speaker, Copy.you)
+
+        let unknown = messages(rows(doc(sender: nil)).rows)
+        XCTAssertEqual(unknown.map(\.side), [.other, .other, .person])
+        XCTAssertEqual(unknown[0].header?.name, "From another agent")
+        XCTAssertEqual(unknown[0].header?.avatar, ReaderChat.Avatar.none, "never the receiving agent's mark")
+    }
+
+    func testATurnsSenderDecodesAndAnOlderBackendSendsNone() throws {
+        let new = try JSONDecoder().decode(EpisodeTurn.self, from: Data(#"{"index":1,"role":"assistant","marker":"user","typedByAgent":true,"sender":"codex"}"#.utf8))
+        XCTAssertTrue(new.typedByAgent)
+        XCTAssertEqual(new.sender, "codex")
+        let old = try JSONDecoder().decode(EpisodeTurn.self, from: Data(#"{"index":1,"role":"user"}"#.utf8))
+        XCTAssertFalse(old.typedByAgent)
+        XCTAssertNil(old.sender)
+    }
+
     /// Ruling 58 — a chat that went on after its import: the imported part is "You", a later turn says who relayed it.
     func testAChatThatWentOnAfterItsImportNamesTheRelayTurnByTurn() {
         let doc = Self.conversation([

@@ -386,7 +386,7 @@ RELAY_UPGRADES = {"claude": "claude", "chatgpt": "chatgpt"}
 #: How far apart a relayed conversation's start and the export's may be and still be one conversation.
 RELAY_WINDOW_S = 2 * 86400
 #: Writer-owned keys of a relayed episode that describe the relayed body, dropped when an export replaces it.
-_RELAY_BODY_KEYS = ("evidence_kind", "hook_turns", "capture_gap", "capture_flags", "tail_turns")
+_RELAY_BODY_KEYS = ("evidence_kind", "hook_turns", "capture_gap", "capture_flags", "tail_turns", "typed_by_agent")
 
 
 def relay_candidates(episodes_dir: Path) -> dict[tuple[str, str], list[IndexEntry]]:

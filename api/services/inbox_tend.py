@@ -881,7 +881,7 @@ def said_later_decision(memory_path: Path, item_id: str, fm: dict) -> Decision |
     def where(value: str) -> list[Evidence]:
         found = evidence._pattern(value, whole_word=True, flags=re.IGNORECASE).finditer(text) if value else ()
         return [Evidence(episode=episode, start=m.start(), end=m.end(), hash="",
-                         kind=evidence.kind_for(episode, text, m.start(), override=ep_fm.get("evidence_kind"), gaps=gaps))
+                         kind=evidence.kind_for(episode, text, m.start(), override=authorship.of(ep_fm), gaps=gaps))
                 for m in found]
 
     hits = where(label)
