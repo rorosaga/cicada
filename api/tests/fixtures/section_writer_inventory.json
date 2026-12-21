@@ -1573,6 +1573,14 @@
       "disposition": "preserve_frontmatter_guarded"
     }
   ],
+  "services/who_typed.py": [
+    {
+      "function": "mark",
+      "method": "write",
+      "frontmatter": "transcript_capture.with_meta(dict(parsed.frontmatter), {KEY: rows(offsets)})",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
   "services/wrong_aliases.py": [
     {
       "function": "remember_kept",

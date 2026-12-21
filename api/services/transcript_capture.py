@@ -217,7 +217,7 @@ TAIL_TURNS = 8
 #: index reads them from an episode's head.
 META_KEYS = ("last_turn_at", "turn_count", "capture_gap", "capture_flags", "reply_gaps", "tail_turns",
              # G253 (ruling 92, `chat_marks`): who is talking — counts and salted hashes, never words.
-             "prompt_sources", "prompt_marks", "sent_marks",
+             "prompt_sources", "prompt_marks", "sent_marks", "sent_whole",
              # G118 slice 3: each Cicada tool call and the offset of the person turn that began it — ids, enums, offsets.
              "agent_calls",
              # `who_typed`: the offsets of the `user:` lines another agent typed.
@@ -269,6 +269,7 @@ def capture_meta(conv: Conversation, body: str) -> dict:
         meta["prompt_marks"] = list(conv.prompt_marks)
     if conv.sent_marks:
         meta["sent_marks"] = list(conv.sent_marks)
+        meta["sent_whole"] = list(conv.sent_whole)
     if calls := _calls_meta(conv, offsets):
         meta["agent_calls"] = calls
     if conv.session_name:
