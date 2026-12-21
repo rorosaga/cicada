@@ -25,6 +25,38 @@ extension Copy {
         public static let moreFolders = "More lists and folders"
         public static func openSourcePage(_ source: String) -> String { "Open \(source)" }
         public static let openSourceHelp = "Open this source's own page: connect, streams, pause"
+        // G245 (2026-12-21): who and where on a card, the account filter, and acting on many.
+        public static func andMore(_ folder: String, _ more: Int) -> String { "\(folder) +\(more)" }
+        public static let account = "Account"
+        public static let allAccounts = "All accounts"
+        public static let accountHelp = "Show one account's saves"
+        public static let postedBy = "Posted by"
+        public static let postedOn = "Posted"
+        public static let savedOn = "Saved"
+        public static func inFolders(_ n: Int) -> String { n == 1 ? "Folder" : "Folders" }
+        public static func saves(_ n: String, one: Bool) -> String { one ? "\(n) save" : "\(n) saves" }
+        public static let select = "Select"
+        public static let selectHelp = "Pick saves to remove together"
+        public static func selected(_ n: String) -> String { "\(n) selected" }
+        public static func selectAll(_ n: String) -> String { "Select all \(n)" }
+        public static let clearSelection = "Clear"
+        public static let done = "Done"
+        public static let remove = "Remove…"
+        public static let removing = "Removing…"
+        public static let removeHelp = "Remove the selected saves from Cicada"
+        public static let pickFirst = "Pick at least one save"
+        public static let narrowFirst = "Pick a folder, an account or a find first"
+        public static let dismiss = "Dismiss"
+        public static func removeTitle(_ saves: String) -> String { "Remove \(saves) from Cicada?" }
+        public static func removeMessage(_ source: String?) -> String {
+            source.map { "They stay saved on \($0). You can undo this right after." }
+                ?? "They stay saved where you saved them. You can undo this right after."
+        }
+        public static func removeConfirm(_ saves: String) -> String { "Remove \(saves)" }
+        public static func removed(_ saves: String) -> String { "Removed \(saves)." }
+        public static let undo = "Undo"
+        public static let removeFailed = "Couldn't remove them. Nothing changed."
+        public static let undoFailed = "Couldn't put them back. Try again."
     }
 }
 

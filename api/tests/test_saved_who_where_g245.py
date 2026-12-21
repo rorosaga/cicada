@@ -214,3 +214,17 @@ def test_saves_are_filtered_and_found_by_account(listed):
     assert saved_items.read(memory, SavedFilter(q="alice_example"))["total"] == 2
     with pytest.raises(saved_items.UnknownFilter):
         saved_items.read(memory, SavedFilter(author="alice_example"))
+
+
+def test_a_saves_page_says_its_folder_its_account_and_no_day_it_cannot_know(tmp_path, monkeypatch):
+    from api.tests.test_saved_why import _bank as bank_of, _client as client_of
+    from api.tests.test_saves_remove_many_g245 import _seed
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+    memory = bank_of(tmp_path, git=True)
+    ids = _seed(memory, 2, folder=("Studio", 1))
+    client = client_of(memory, monkeypatch)
+    media = client.get(f"/entities/{ids[0]}").json()["media"]
+    assert media["folders"] == ["Studio"] and media["channel"] == "bob_example"
+    assert media["savedDay"] is None and media["posted"]          # the list gave no day; the post's id holds its own
+    assert client.get(f"/entities/{ids[1]}").json()["media"]["folders"] == []

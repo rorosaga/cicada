@@ -987,6 +987,8 @@ link), in one admission, committed as the person 500 paths a commit, and `remove
 `POST /sources/saves/restore` `{ids}`, its Undo (only what Cicada removed comes back). The site the post was saved on is
 not touched, and a removed save still on its list stays removed when the list is read again. 409 while Sleep holds the
 pages or in a demo bank; both `FORWARD` on a replica.
+With a filter, `except` lists the saves taken out of it ("select all", less a few). A page's `media` block (`GET /entities/{id}`)
+carries `folders`, `posted` and `savedDay` for a save: null when nobody can know the day, never the day a list was read.
 **Look-alikes (G260 S3).** `GET /sources/saved/{media_entity_id}/like?k=` (1–24, default 8): the saves from every
 source that look like this one, best first, `{of, basis, items: [{id, title, url, site, picture, score}]}`. `basis` is
 `picture` (its picture against every other save's, the local picture index) or `words` (its page's words, when it has no

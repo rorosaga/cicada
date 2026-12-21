@@ -34,6 +34,8 @@ struct SavedFilter: Hashable, Sendable {
     var query = ""
     /// G260 S5: one of his groups (`SavedGroup.id`), `other`, or `none` (not in a group yet); nil is any.
     var group: String?
+    /// G245: the account that posted it, within one source.
+    var author: String?
 
     /// The words the route is asked with: trimmed and cut like a source page's one search.
     var words: String { SourceSearch.normalized(query) }
@@ -44,7 +46,21 @@ struct SavedFilter: Hashable, Sendable {
         next.source = source
         next.stream = nil
         next.folder = nil
+        next.author = nil
         return next
+    }
+
+    /// Whether it names less than a whole source: what "Select all" may take (the route refuses more).
+    var isNarrow: Bool {
+        source != nil && (stream != nil || folder != nil || author != nil || group != nil || !words.isEmpty)
+    }
+
+    /// The same saves whatever their order: what a selection belongs to.
+    func sameSaves(as other: SavedFilter) -> Bool {
+        var a = self, b = other
+        a.order = .newest
+        b.order = .newest
+        return a == b
     }
 
     /// The source's own page's "All N" (`SourceListKey.make(channel, stream:, folder:)`): the same list, here.
@@ -65,6 +81,7 @@ struct SavedFilter: Hashable, Sendable {
         if order != .newest { path += "&order=" + order.rawValue }
         if !words.isEmpty { path += "&q=" + encoded(words) }
         if let group, !group.isEmpty { path += "&group=" + encoded(group) }
+        if let author, !author.isEmpty { path += "&author=" + encoded(author) }
         return path
     }
 }
@@ -129,12 +146,15 @@ struct SavedItem: Codable, Hashable, Identifiable, Sendable {
 struct SavedItemsPage: Decodable, Hashable, Sendable {
     struct Stream: Decodable, Hashable, Sendable { let id: String; let label: String; let count: Int }
     struct Folder: Decodable, Hashable, Sendable { let name: String; let count: Int }
+    typealias Author = Folder
 
     var sources: [SavedSourceRow] = []
     /// Every save, each once.
     var all = 0
     var streams: [Stream] = []
     var folders: [Folder] = []
+    /// G245: the accounts the source's saves were posted by, most saves first (before the account filter).
+    var authors: [Author] = []
     /// G260 S5: his groups with their counts under the filter (before the group and the find), then Other and none.
     var groups: [SavedGroupCount] = []
     /// What the filter and the find keep.
@@ -145,7 +165,7 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
     var offset = 0
     var items: [SavedItem] = []
 
-    enum CodingKeys: String, CodingKey { case sources, all, streams, folders, groups, total, within, latest, offset, items }
+    enum CodingKeys: String, CodingKey { case sources, all, streams, folders, authors, groups, total, within, latest, offset, items }
 
     init(sources: [SavedSourceRow] = [], all: Int = 0, streams: [Stream] = [], folders: [Folder] = [], total: Int = 0,
          within: Int = 0, latest: String? = nil, offset: Int = 0, items: [SavedItem] = []) {
@@ -159,6 +179,7 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
         all = (try? c.decodeIfPresent(Int.self, forKey: .all)) ?? 0
         streams = (try? c.decodeIfPresent([Stream].self, forKey: .streams)) ?? []
         folders = (try? c.decodeIfPresent([Folder].self, forKey: .folders)) ?? []
+        authors = (try? c.decodeIfPresent([Author].self, forKey: .authors)) ?? []
         groups = (try? c.decodeIfPresent([SavedGroupCount].self, forKey: .groups)) ?? []
         total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
         within = (try? c.decodeIfPresent(Int.self, forKey: .within)) ?? total
@@ -194,6 +215,7 @@ enum SavedGrid {
         var next = filter
         next.stream = chip?.kind == .stream ? chip?.value : nil
         next.folder = chip?.kind == .folder ? chip?.value : nil
+        next.author = nil
         return next
     }
 
@@ -212,16 +234,72 @@ enum SavedGrid {
     /// A tile's picture: its stored preview, else a saved video's still (`GET /sources/saved/{id}/still`).
     static func picture(_ save: SavedItem) -> String? { save.preview ?? SavedItemText.stillPath(save.item) }
 
-    /// A tile's line under its title: the source when the grid holds every source, then one day.
+    /// A tile's last line: the source when the grid holds every source, then one day. The day it was saved when that is
+    /// known, else the day it was posted, said so; with neither, none (G245, owner 2026-12-21: a day the list was read
+    /// is not a day it was saved).
     static func tileLine(_ save: SavedItem, source: SavedSourceRow?, today: ISODay,
                         locale: Locale = .autoupdatingCurrent) -> String {
         var parts: [String] = []
         if let source { parts.append(source.label) }
-        if let posted = ISODay(save.item.posted) {
-            parts.append(RelativeDay.phrase(posted, today: today, locale: locale))
-        } else if let day = ISODay(save.item.day) {
+        if let day = ISODay(save.item.day) {
             parts.append(RelativeDay.phrase(day, today: today, locale: locale))
+        } else if let posted = ISODay(save.item.posted) {
+            parts.append(Copy.Streams.posted(RelativeDay.phrase(posted, today: today, locale: locale)))
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// A tile's line of who posted it and which of his folders it is in; empty when neither is known. What the filter or
+    /// the title already says is not said again (DR-38).
+    static func whoLine(_ save: SavedItem, filter: SavedFilter) -> String {
+        var parts: [String] = []
+        if let author = save.item.author, !author.isEmpty, filter.author == nil,
+           save.item.title.range(of: author, options: .caseInsensitive) == nil { parts.append(author) }
+        let folders = (save.item.folders ?? []).filter { name in
+            filter.folder.map { $0.caseInsensitiveCompare(name) != .orderedSame } ?? true
+        }
+        if let first = folders.first {
+            parts.append(folders.count == 1 ? first : Copy.Saved.andMore(first, folders.count - 1))
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// The saves picked for one act (G245, "act on many"): some by hand, or everything the filter keeps less a few taken out.
+struct SavedSelection: Equatable, Sendable {
+    private(set) var ids: Set<String> = []
+    private(set) var everything = false
+    /// Taken out of "everything".
+    private(set) var except: Set<String> = []
+
+    func has(_ id: String) -> Bool { everything ? !except.contains(id) : ids.contains(id) }
+
+    func count(total: Int) -> Int { everything ? max(0, total - except.count) : ids.count }
+
+    mutating func toggle(_ id: String) {
+        if everything { except.formSymmetricDifference([id]) } else { ids.formSymmetricDifference([id]) }
+    }
+
+    mutating func pickEverything() { self = SavedSelection(); everything = true }
+    mutating func clear() { self = SavedSelection() }
+
+    /// The route's body: the ids, or the filter with what was taken out of it.
+    func body(filter: SavedFilter, expect: Int?) -> [String: Any] {
+        var body: [String: Any] = [:]
+        if everything {
+            var narrow: [String: Any] = [:]
+            narrow["source"] = filter.source
+            narrow["stream"] = filter.stream
+            narrow["folder"] = filter.folder
+            narrow["author"] = filter.author
+            narrow["group"] = filter.group
+            if !filter.words.isEmpty { narrow["q"] = filter.words }
+            body["filter"] = narrow
+            if !except.isEmpty { body["except"] = except.sorted() }
+        } else {
+            body["ids"] = ids.sorted()
+        }
+        if let expect { body["expect"] = expect }
+        return body
     }
 }

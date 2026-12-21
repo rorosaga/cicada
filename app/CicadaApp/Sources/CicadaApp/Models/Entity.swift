@@ -649,10 +649,14 @@ struct MediaBlock: Codable, Equatable {
     /// plays or shows and draws its words by, and the item's own date. nil for every other media page.
     var fileId: String?
     var recordedAt: String?
+    /// G245 — the site's own folders the save is in, the day it was posted, and the day it was saved when that is known.
+    var folders: [String] = []
+    var posted: String?
+    var savedDay: String?
 
     enum CodingKeys: String, CodingKey {
         case url, mediaType, site, channel, thumbnail, preview, savedAt, urlHash
-        case provider, durationS, kind, fileId, recordedAt
+        case provider, durationS, kind, fileId, recordedAt, folders, posted, savedDay
     }
 
     init(
@@ -696,6 +700,9 @@ struct MediaBlock: Codable, Equatable {
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
         fileId = try? c.decodeIfPresent(String.self, forKey: .fileId)
         recordedAt = try? c.decodeIfPresent(String.self, forKey: .recordedAt)
+        folders = (try? c.decodeIfPresent([String].self, forKey: .folders)) ?? []
+        posted = try? c.decodeIfPresent(String.self, forKey: .posted)
+        savedDay = try? c.decodeIfPresent(String.self, forKey: .savedDay)
     }
 
     var isPaper: Bool { kind == "paper" }

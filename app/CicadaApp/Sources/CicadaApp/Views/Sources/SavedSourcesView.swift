@@ -102,10 +102,12 @@ struct SavedSourcesBrowser<Kinds: View>: View {
         return true
     }
 
-    /// DR-28: the card first, then the find's words, then the source filter.
+    /// DR-28: the picking first, then the card, then the find's words, then the source filter.
     private func escape() {
         Instant.run {
-            if model.selected != nil {
+            if model.selecting != nil {
+                model.stopSelecting()
+            } else if model.selected != nil {
                 model.selected = nil
             } else if model.pictureFind != .none {
                 model.clearPictureFind()
@@ -225,6 +227,7 @@ struct SavedGridColumn: View {
         }
         .opacity(model.isStale ? 0.6 : 1)
         .pictureInput { model.find(picture: $0) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { SavedPickBar(model: model, page: page, source: source) }
     }
 
     private func header(page: SavedItemsPage?, source: SavedSourceRow?) -> some View {
@@ -261,7 +264,16 @@ struct SavedGridColumn: View {
             if showsGroupMenu, let page = model.shown, page.groups.count > 2 || model.filter.group != nil {
                 SavedGroupFilterMenu(model: model, counts: page.groups)
             }
+            // G245: one account, under the chosen source.
+            if model.filter.source != nil, let page = model.shown, page.authors.count > 1 || model.filter.author != nil {
+                SavedAccountMenu(model: model, accounts: page.authors)
+            }
             SavedOrderMenu(model: model)
+            if model.selecting == nil, model.shown?.items.isEmpty == false {
+                TextButton(title: Copy.Saved.select, help: Copy.Saved.selectHelp, inline: true) {
+                    Instant.run { model.startSelecting() }
+                }
+            }
         }
     }
 
@@ -317,13 +329,28 @@ struct SavedGridColumn: View {
             ForEach(page.items) { save in
                 let from = save.source.flatMap { sources[$0] }
                 SavedTile(save: save, mark: from?.mark, line: SavedGrid.tileLine(save, source: showsSource ? from : nil, today: today),
-                          selected: model.selected == save.id) {
-                    Instant.run { model.selected = model.selected == save.id ? nil : save.id }
+                          who: SavedGrid.whoLine(save, filter: model.filter),
+                          selected: model.selected == save.id, picked: model.selecting?.has(save.id)) {
+                    Instant.run { press(save.id) }
                 }
                 .contextMenu {
+                    if model.selecting == nil {
+                        Button(Copy.Saved.select) { Instant.run { model.startSelecting(save.id) } }
+                    }
                     Menu(Copy.SavedGroups.moveTo) { SavedMoveItems(saves: [save.id], current: save.group) }
                 }
             }
+        }
+    }
+
+    /// A press opens the save; while picking, or with ⌘ held, it picks it.
+    private func press(_ id: String) {
+        if model.selecting != nil {
+            model.toggle(id)
+        } else if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
+            model.startSelecting(id)
+        } else {
+            model.selected = model.selected == id ? nil : id
         }
     }
 
@@ -354,7 +381,11 @@ struct SavedTile: View {
     let save: SavedItem
     let mark: String?
     let line: String
+    /// Who posted it and the folder it is in; empty when neither is known.
+    var who = ""
     let selected: Bool
+    /// Whether it is picked; nil while nothing is being picked.
+    var picked: Bool? = nil
     let open: () -> Void
 
     @State private var hovering = false
@@ -369,6 +400,13 @@ struct SavedTile: View {
                         .foregroundStyle(CicadaTheme.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    if !who.isEmpty {
+                        Text(who)
+                            .font(CicadaTheme.metaFont)
+                            .foregroundStyle(CicadaTheme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
                     if !line.isEmpty {
                         Text(line)
                             .font(CicadaTheme.metaFont)
@@ -383,9 +421,9 @@ struct SavedTile: View {
         }
         .buttonStyle(.cicadaPlain)
         .onHover { hovering = $0 }
-        .help(save.item.title)
-        .accessibilityLabel([save.item.title, line].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help([save.item.title, who].filter { !$0.isEmpty }.joined(separator: "\n"))
+        .accessibilityLabel([save.item.title, who, line].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityAddTraits(selected || picked == true ? .isSelected : [])
     }
 
     private var picture: some View {
@@ -402,10 +440,152 @@ struct SavedTile: View {
             }
             .clipShape(shape)
             .overlay {
-                shape.strokeBorder(selected ? CicadaTheme.textSecondary : CicadaTheme.ring(hovering ? .strong : .resting),
-                                   lineWidth: selected ? 2 : 1)
+                let on = selected || picked == true
+                shape.strokeBorder(on ? CicadaTheme.textSecondary : CicadaTheme.ring(hovering ? .strong : .resting),
+                                   lineWidth: on ? 2 : 1)
+            }
+            .overlay(alignment: .topTrailing) {
+                if let picked { pickMark(picked).padding(CicadaTheme.spacingSM) }
             }
     }
+
+    /// The pick's mark, on its own plate so it reads over any picture: a check in the text ink, never the accent (DR-5).
+    private func pickMark(_ on: Bool) -> some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+            .font(CicadaTheme.font(size: 18))
+            .foregroundStyle(on ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
+            .background(Circle().fill(CicadaTheme.bgBase))
+            .accessibilityHidden(true)
+    }
+}
+
+/// G245: one account's saves, within the chosen source (the accounts with most saves; the find reads the rest).
+struct SavedAccountMenu: View {
+    let model: SavedItemsModel
+    let accounts: [SavedItemsPage.Author]
+
+    var body: some View {
+        Menu {
+            choice(Copy.Saved.allAccounts, nil)
+            Divider()
+            ForEach(accounts, id: \.name) { choice("\($0.name)  \(UsageFormat.count($0.count))", $0.name) }
+        } label: {
+            Text(model.filter.author ?? Copy.Saved.allAccounts)
+                .font(CicadaTheme.metaMediumFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(Copy.Saved.accountHelp)
+        .accessibilityLabel(Copy.Saved.account)
+        .accessibilityValue(model.filter.author ?? Copy.Saved.allAccounts)
+    }
+
+    private func choice(_ label: String, _ author: String?) -> some View {
+        Button {
+            Instant.run {
+                model.filter.author = author
+                model.selected = nil
+            }
+        } label: {
+            if model.filter.author == author { Label(label, systemImage: "checkmark") } else { Text(label) }
+        }
+    }
+}
+
+/// G245, "act on many": the bar under the grid while saves are being picked (how many, all of them, Remove), and after a
+/// removal what went, with its Undo. Pinned, so it is there however far the grid is scrolled.
+struct SavedPickBar: View {
+    let model: SavedItemsModel
+    let page: SavedItemsPage?
+    let source: SavedSourceRow?
+
+    @Environment(Store.self) private var store: Store?
+
+    var body: some View {
+        Group {
+            if let selection = model.selecting {
+                bar { picking(selection) }
+            } else if !model.removed.isEmpty {
+                bar { gone }
+            }
+        }
+        .confirmationDialog(model.asking.map { Copy.Saved.removeTitle(Self.saves($0)) } ?? "",
+                            isPresented: Binding(get: { model.asking != nil }, set: { if !$0 { model.cancelRemoval() } }),
+                            presenting: model.asking) { count in
+            Button(Copy.Saved.removeConfirm(Self.saves(count)), role: .destructive) {
+                Task {
+                    await model.confirmRemoval(count)
+                    await refreshLists()
+                }
+            }
+            Button(Copy.cancelAction, role: .cancel) {}
+        } message: { _ in
+            Text(Copy.Saved.removeMessage(source?.label))
+        }
+    }
+
+    @ViewBuilder
+    private func picking(_ selection: SavedSelection) -> some View {
+        let total = page?.total ?? 0
+        let count = selection.count(total: total)
+        words(model.isRemoving ? Copy.Saved.removing : Copy.Saved.selected(UsageFormat.count(count)))
+        Spacer(minLength: CicadaTheme.spacingSM)
+        if count > 0 { TextButton(title: Copy.Saved.clearSelection, inline: true) { Instant.run { model.clearSelection() } } }
+        NeutralButton(title: Copy.Saved.selectAll(UsageFormat.count(total)), size: .compact,
+                      isDisabled: !model.filter.isNarrow || model.isStale || model.isRemoving,
+                      disabledHelp: model.filter.isNarrow ? nil : Copy.Saved.narrowFirst, quiet: true) {
+            Instant.run { model.selectEverything() }
+        }
+        NeutralButton(title: Copy.Saved.remove, size: .compact, isDisabled: count == 0 || model.isStale || model.isRemoving,
+                      help: Copy.Saved.removeHelp, disabledHelp: count == 0 ? Copy.Saved.pickFirst : nil, danger: true) {
+            Task { await model.askToRemove() }
+        }
+        NeutralButton(title: Copy.Saved.done, size: .compact, isDisabled: model.isRemoving) {
+            Instant.run { model.stopSelecting() }
+        }
+    }
+
+    @ViewBuilder
+    private var gone: some View {
+        words(Copy.Saved.removed(Self.saves(model.removed.count)))
+        Spacer(minLength: CicadaTheme.spacingSM)
+        NeutralButton(title: Copy.Saved.undo, size: .compact, isDisabled: model.isRemoving) {
+            Task {
+                await model.undoRemoval()
+                await refreshLists()
+            }
+        }
+        TextButton(title: Copy.Saved.dismiss, inline: true) { Instant.run { model.dismissRemoval() } }
+    }
+
+    private func words(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+            Text(text).font(CicadaTheme.metaMediumFont).monospacedDigit().foregroundStyle(CicadaTheme.textPrimary)
+            if let problem = model.removeProblem {
+                Text(problem).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func bar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(alignment: .center, spacing: CicadaTheme.spacingSM) { content() }
+            .padding(.horizontal, CicadaTheme.spacingLG)
+            .padding(.vertical, CicadaTheme.spacingSM)
+            .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
+            .overlay(CicadaTheme.shape(CicadaTheme.cornerRadius).strokeBorder(CicadaTheme.ring(.resting), lineWidth: 1))
+            .padding(.horizontal, CicadaTheme.spacingXL)
+            .padding(.bottom, CicadaTheme.spacingLG)
+    }
+
+    /// The other lists of saves (the Sources page, the Sleep page's Saved tab) read again.
+    private func refreshLists() async {
+        await store?.refresh([.sources, .sourcesOverview, .channels])
+    }
+
+    static func saves(_ n: Int) -> String { Copy.Saved.saves(UsageFormat.count(n), one: n == 1) }
 }
 
 /// The saves' order (Newest, Oldest, By look): one filter, so Sources › Saved and Graph › Grid share it.

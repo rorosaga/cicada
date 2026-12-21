@@ -301,6 +301,11 @@ struct MediaFeedItem: Codable, Identifiable {
     /// Owner 2026-10-20 — the key the item's own site mark is drawn under (the backend's `reading_hosts.mark_key`: a
     /// walled family's name, else the registrable domain). Nil from an older backend: the row keeps its old mark.
     var siteKey: String? = nil
+    /// G245 (2026-12-21) — the day it was saved, nil when nobody can know it (a list read in bulk says only that it is on
+    /// the list); the post's own day; and the server's order, bigger is newer. All nil from an older backend.
+    var day: String? = nil
+    var posted: String? = nil
+    var savedSort: Double? = nil
 
     /// Every answer, oldest first (the history when there are several, else the one answer).
     var savedWhyAnswers: [SavedWhyRecord] {
@@ -329,7 +334,26 @@ struct MediaFeedItem: Codable, Identifiable {
     /// three-shape tolerance (fractional-seconds ISO8601, plain ISO8601,
     /// bare `yyyy-MM-dd`).
     var recencyDate: Date {
-        Self.parseRecencyInstant(contentSavedAt) ?? Self.parseRecencyInstant(savedAt) ?? .distantPast
+        if let savedSort { return Date(timeIntervalSince1970: savedSort) }
+        return Self.parseRecencyInstant(contentSavedAt) ?? Self.parseRecencyInstant(savedAt) ?? .distantPast
+    }
+
+    /// The moment to show as its save date, nil when none is known: never the moment a list was read.
+    var savedDate: Date? {
+        guard savedSort != nil else { return Self.shownMoment(contentSavedAt) ?? Self.shownMoment(savedAt) }
+        guard let day else { return nil }
+        // The server's day, with the clock time when one of the stored moments is of that day.
+        return Self.shownMoment([contentSavedAt, savedAt].compactMap { $0 }.first { $0.count > 10 && $0.hasPrefix(day) } ?? day)
+    }
+
+    /// A stored moment as it is shown: a bare day is that day here too, so it is read at noon on this Mac's clock (at
+    /// midnight UTC it is the day before everywhere west of Greenwich).
+    private static func shownMoment(_ value: String?) -> Date? {
+        guard let value, value.count == 10, ISODay(value) != nil else { return parseRecencyInstant(value) }
+        let noon = DateFormatter()
+        noon.locale = Locale(identifier: "en_US_POSIX")
+        noon.dateFormat = "yyyy-MM-dd HH:mm"
+        return noon.date(from: value + " 12:00")
     }
 
     private static func parseRecencyInstant(_ value: String?) -> Date? {
@@ -360,6 +384,7 @@ struct MediaFeedItem: Codable, Identifiable {
         case unsavedAt
         case device
         case siteKey
+        case day, posted, savedSort
     }
 
     init(from decoder: Decoder) throws {
@@ -396,6 +421,9 @@ struct MediaFeedItem: Codable, Identifiable {
         unsavedAt = (try? c.decodeIfPresent(String.self, forKey: .unsavedAt)) ?? nil
         device = (try? c.decodeIfPresent(String.self, forKey: .device)) ?? nil
         siteKey = (try? c.decodeIfPresent(String.self, forKey: .siteKey)) ?? nil
+        day = (try? c.decodeIfPresent(String.self, forKey: .day)) ?? nil
+        posted = (try? c.decodeIfPresent(String.self, forKey: .posted)) ?? nil
+        savedSort = (try? c.decodeIfPresent(Double.self, forKey: .savedSort)) ?? nil
     }
 
     var isPaper: Bool { kind == "paper" }
@@ -692,6 +720,11 @@ struct SavedWhyReply: Codable, Equatable, Sendable {
     var savedWhy: SavedWhyRecord
     var history: [SavedWhyRecord]? = nil
 }
+
+/// G245 — `POST /sources/saves/restore`'s answer.
+struct SavesRestored: Decodable { let restored: Int }
+
+extension APIClient: SavesRemovalAPI {}
 
 /// G191 v3 — `POST /sources/bookmarks/remove`'s answer.
 struct BookmarkRemoveReply: Codable, Equatable, Sendable {
@@ -3143,6 +3176,16 @@ actor APIClient {
     /// G246 — the same click for a row of a list, which holds no link: by the row's own page id (`entity`).
     func keepAsPage(entity: String, kept: Bool) async throws -> KeepAsPageReply {
         try await post("/sources/keep-as-page", body: ["entity": entity, "kept": kept])
+    }
+
+    /// G245 — remove many saves on one confirm (`POST /sources/saves/remove`). Thousands take tens of seconds.
+    func removeSaves(_ selection: SavedSelection, filter: SavedFilter, expect: Int?) async throws -> SavesRemoval {
+        try await post("/sources/saves/remove", body: selection.body(filter: filter, expect: expect), timeout: 180)
+    }
+
+    /// G245 — its Undo.
+    func restoreSaves(_ ids: [String]) async throws {
+        let _: SavesRestored = try await post("/sources/saves/restore", body: ["ids": ids], timeout: 180)
     }
 
     /// G191 v3 — forget a bookmark in Cicada (`POST /sources/bookmarks/remove`): the page archived, never deleted.

@@ -541,6 +541,11 @@ class EntityMedia(CamelModel):
     # and draws its words by this) and the item's own date. It has no link, so `url` is empty.
     file_id: Optional[str] = None
     recorded_at: Optional[str] = None
+    # G245 (2026-12-21) — the site's own folders the save is in (a collection, a bookmark folder), the post's own day, and
+    # the day it was saved when that is known (`save_dates`), never the day a list was read.
+    folders: list[str] = Field(default_factory=list)
+    posted: Optional[str] = None
+    saved_day: Optional[str] = None
 
 
 class EntityDecay(CamelModel):
@@ -5979,6 +5984,8 @@ class SavesRemoveRequest(CamelModel):
     model_config = ConfigDict(extra="forbid")
     ids: list[str] | None = Field(None, max_length=10_000)
     filter: SavesFilter | None = None
+    #: With ``filter``: the saves the person took out of "select all".
+    except_ids: list[str] = Field(default_factory=list, max_length=10_000, alias="except")
     expect: int | None = Field(None, ge=1)
 
 

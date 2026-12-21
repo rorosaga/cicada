@@ -62,8 +62,8 @@ struct SavedViewsPage: View {
             await saved.refresh()
         }
         .onKeyPress(.escape) {
-            guard isVisible, saved.selected != nil || saved.pictureFind != .none else { return .ignored }
-            if saved.selected == nil { saved.clearPictureFind() } else { escape() }
+            guard isVisible, saved.selecting != nil || saved.selected != nil || saved.pictureFind != .none else { return .ignored }
+            if saved.selecting != nil { Instant.run { saved.stopSelecting() } } else if saved.selected == nil { saved.clearPictureFind() } else { escape() }
             return .handled
         }
         .onRailReselect(.graph, router: router) {
