@@ -475,7 +475,7 @@ def propose(memory_path: Path, today, *, budget, skip: frozenset[str] = frozense
     :data:`MAX_OPEN`. An ordinary ``merge_suggestion`` (so the card's one-tap merge, the page's own question list and
     every undo already work), marked ``detected: person_duplicate`` with its signals. The less-used page is the one
     asked about. Files only."""
-    from api.services import inbox_service, markdown_parser, page_use, pair_evidence
+    from api.services import inbox_service, markdown_parser, page_use, pair_evidence, silence_close
 
     memory_path = Path(memory_path)
     report = Report()
@@ -486,6 +486,9 @@ def propose(memory_path: Path, today, *, budget, skip: frozenset[str] = frozense
     for pair in candidates(memory_path, floor=ASK_FLOOR):
         if pair.asked:
             report.skip("question_open")
+            continue
+        if silence_close.asked_and_quiet(memory_path, pair.a, pair.b):
+            report.skip("not_answered")
             continue
         if set(pair.signals) <= {"sound", "spelling"} and not pair.together and _one_name(memory_path, pair):
             # Owner 2026-11-24 (ruling 74c): one name written two ways is a plain misspelling to be assumed or held, never

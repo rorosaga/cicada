@@ -955,6 +955,9 @@ person could see what was said and when, never "Cicada concluded this because ..
 `{why, by, at, rule?, engine?, what?, ref?}` — `why` one line (≤ 240 characters, scrubbed), the deciding model's own
 words or an engine-free rule's sentence; `by` the model id, or `cicada` for a rule — is kept **beside what it explains,
 by the writer that already decides, in the same commit**; no new file, no new writer:
+- `Claim.unsure` (omitted when unset): the day silence kept this value over another (`silence_close`, ruling 105 amended).
+  Current claims only: a close drops it, and so do the person's pick, "Still true" and their saying it again
+  (`claim_reconciler._reinforce`). `claims.unsure_note` is the one wording every door uses.
 - `Claim.closed_why` (omitted when unset): a claim a Sleep settle closed (`inbox_actor.stamp_close`, from the
   conflict, clarification and follow-up resolvers when `inbox_actor.is_sleep()`) or a web check closed (`web_settle`).
   It names THAT close, like `closed_by_revision`: any later write to `valid_to`/`superseded_by` drops it, an open claim

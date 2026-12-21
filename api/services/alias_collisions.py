@@ -626,8 +626,10 @@ def ask_sync(memory_path: Path, pair: Pair, today: str) -> str | None:
     """The ONE question for a pair read as one thing under two names (``alias_collision``, ``fold_page``): an open "same
     as?" about the pair is rewritten into it, else it is written new; committed as Cicada's own file. ``None`` when a
     question of this kind is already open or nothing needed writing."""
-    from api.services import (bank_index, git_service, inbox_service, markdown_parser, page_lock, page_use)
+    from api.services import (bank_index, git_service, inbox_service, markdown_parser, page_lock, page_use, silence_close)
 
+    if silence_close.asked_and_quiet(memory_path, pair.a, pair.b):
+        return None
     if person_holds(memory_path, pair, today):
         return None   # the person took one back or put it off: never a second question beside it
     questions = open_questions(memory_path, pair, today)

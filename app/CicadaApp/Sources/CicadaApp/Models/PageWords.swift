@@ -157,13 +157,17 @@ enum PageWords {
     // MARK: Belief sentences (DR-80)
 
     /// A belief as a sentence: an inference is worded as one ("It seems that …"), and what ended says until when
-    /// ("… (until March 2025)") — never a list, never an Earlier section.
+    /// ("… (until March 2025)"), and a value nobody confirmed says so — never a list, never an Earlier section.
     static func sentence(_ belief: PageBlocks.Citations.Belief, locale: Locale = .autoupdatingCurrent) -> String {
         var text = belief.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if belief.inferred {
             let first = text.split(separator: " ", maxSplits: 1).first.map(String.init) ?? ""
             let lowered = commonOpeners.contains(first.lowercased()) ? text.lowercasedFirst : text
             text = "\(Copy.Pages.itSeems) \(lowered)"
+        }
+        if belief.unsure {
+            let body = text.hasSuffix(".") ? String(text.dropLast()) : text
+            text = "\(body) (\(Copy.Pages.notConfirmed))."
         }
         if let until = ISODay(belief.until) {
             let month = RelativeDay.fullMonthYear(until, locale: locale)

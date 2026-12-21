@@ -233,10 +233,11 @@ def ask_pair(memory_path: Path, a: str, b: str, *, today: date, link: tuple[str,
     person only: yes folds one into the other (``fold_page``), no keeps the two apart for good. ``link``: the one fact
     the read found on both sides, in each side's words, said in the question (never acted on). Files only; ``None``
     when either page is gone, the pair is already settled, or a question about the two is already open."""
-    from api.services import bank_index, inbox_service, markdown_parser, merge_rejections, page_use
+    from api.services import bank_index, inbox_service, markdown_parser, merge_rejections, page_use, silence_close
 
     memory_path = Path(memory_path)
-    if merge_rejections.is_rejected(memory_path, a, b) or merge_rejections.is_split(memory_path, a, b):
+    if (merge_rejections.is_rejected(memory_path, a, b) or merge_rejections.is_split(memory_path, a, b)
+            or silence_close.asked_and_quiet(memory_path, a, b)):
         return None
     fa, fb = bank_index.file(memory_path, "entities", f"{a}.md"), bank_index.file(memory_path, "entities", f"{b}.md")
     if fa is None or fb is None or question_open(memory_path, a, b):
