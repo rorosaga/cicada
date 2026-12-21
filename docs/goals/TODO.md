@@ -2299,6 +2299,8 @@ A whole row moves to DONE only after its remaining implementation and required a
     **Why.** The owner's delivery priority for 2026-10-06 (G182): releases must exist, and the released version,
     `main` and the website must never drift. Before this, 0.3.0 was built and dry-run four times but never published,
     and `main` trailed `dev` by 88 commits.
+    **Amended 2026-12-21 (owner):** the merge still starts the release, but publishing waits for the owner's approval of
+    the GitHub environment `release`. That approval is the owner's own step; no agent gives it.
     Revisit on the owner's word (e.g. a release-candidate channel or an older-line hotfix branch).
 
 20. **G110 continuity rulings (owner, 2026-10-07): A — flush yes; B — head and tail; C — strip only what the harness marks.**
