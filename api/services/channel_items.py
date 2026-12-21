@@ -402,6 +402,12 @@ def _episode_index(memory_path: Path) -> _EpisodeIndex:
     return bank_index.derived(memory_path, "episodes", "channel_items", _EpisodeIndex)
 
 
+def source_author(fm: dict | None) -> str | None:
+    """Who posted a saved link, as its page keeps it (``media.channel``: a video's channel, a list row's author)."""
+    media = (fm or {}).get("media")
+    return (" ".join(str(media.get("channel") or "").split())[:60] or None) if isinstance(media, dict) else None
+
+
 class _MediaPages:
     """The media pages (``pages``: id -> frontmatter, in the folder's order) and their ids by stamped origin."""
 
@@ -499,7 +505,8 @@ class _Media:
         title = entry.get("title") or fm.get("name") or entry.get("url") or entity_id
         # G245 (owner 2026-12-21): the day it was saved or none, never the day a list was read (`save_dates`).
         row = {**_row("media", entity_id, _title(title), when.day, None), "_sort": when.sort,
-               "_came": _day(entry.get("saved_at") or fm.get("created")), "_posted_day": when.posted}
+               "_came": _day(entry.get("saved_at") or fm.get("created")), "_posted_day": when.posted,
+               "_author": source_author(fm)}
         # Ruling 39: the url index's `saved_at` is when Cicada took the link in; shown only beside an own date.
         _with_received(row, episode_time.received_after(own, entry.get("saved_at")) if own else None)
         # Read only for the page served (`items`): the site and the why are per-row file reads at thousands of rows.
@@ -1442,7 +1449,7 @@ def _haystack(row: dict) -> str:
     host of a saved link (never the URL's path or query)."""
     chat = row.get("chat") if isinstance(row.get("chat"), dict) else {}
     host = reading_hosts.display_host(reading_hosts.host_of(str(row.get("_url") or ""))) if row.get("_url") else ""
-    return " ".join(str(x) for x in (row.get("title"), chat.get("label"), host) if x)
+    return " ".join(str(x) for x in (row.get("title"), chat.get("label"), host, row.get("_author")) if x)
 
 
 def _search(memory_path: Path, rows: list[dict], q: str) -> list[dict]:

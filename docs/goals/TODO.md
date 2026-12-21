@@ -4622,7 +4622,10 @@ A whole row moves to DONE only after its remaining implementation and required a
    their one line. **A post's line never reads as the episode's markup:** a line starting `#` (`## Saved because` is
    the person's reason) or a header field (`**Folder:**`, a filing label) is stored escaped with a backslash, and the
    post card shows it as written (`post_card._MARKUP_ESCAPE`). The title and the held-save match (`_link_held_saves`)
-   keep the one-line form. `test_saved_post_lines.py` holds it. **Revisit** if a door other than the list read (the
+   keep the one-line form. `test_saved_post_lines.py` holds it. **Beside it (G245, 2026-12-21, on the owner's "nice to know from what bookmark folder
+   this posts are"):** a save kept with a title and a link only holds no words to rewrite, so the first list read that
+   shows its words adds them (`late_words`), once, at the end of the episode, and it is read in its turn; a save with any
+   words of its post, one a model has read, and one the person removed are left as they are. **Revisit** if a door other than the list read (the
    notch, an export) is found folding a post's lines: the same function, same rule.
 
 89. **Cicada's agent may read the person's other computers, whole and read-only, on by default (owner, 2026-11-30, via the

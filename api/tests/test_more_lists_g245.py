@@ -249,7 +249,7 @@ def test_the_queue_says_which_page_and_what_to_read_for_each_new_list(reading):
     assert "bookmark folders" not in out                                          # likes has no folders
     reading_settings.update(saved_lists_={"x-likes": False, "instagram-likes": True})
     out = _queue(server)
-    assert "your_activity/interactions/likes" in out and "send the link and author only" in out
+    assert "your_activity/interactions/likes" in out and "never by opening the post" in out
     reading_settings.update(saved_lists_={"instagram-likes": False, "reddit-upvoted": True})
     assert "https://www.reddit.com/user/me/upvoted/" in _queue(server)
 
