@@ -158,6 +158,31 @@ class _Side:
     turn: int = -1      # where the message holding it starts
 
 
+def _pasted(text: str, start: int, opened: list[int]) -> bool:
+    """Is ``start`` inside something pasted into its message? What the person pasted is someone else's words."""
+    from api.services import who_typed
+
+    begin = max((at for at in opened if at <= start), default=0)
+    end = min((at for at in opened if at > start), default=len(text))
+    return any(m.start() <= start - begin < m.end() for m in who_typed._PASTE.finditer(text[begin:end]))
+
+
+def _theirs(memory_path: Path, claim) -> bool:
+    """`inbox_tend.persons_words`, less a claim whose every span of theirs lies in something they pasted."""
+    from api.services import evidence, inbox_tend
+    from api.services.claim_reconciler import is_human
+
+    if not inbox_tend.persons_words(claim) or is_human(claim):
+        return inbox_tend.persons_words(claim)
+    for ev in claim.evidence or []:
+        if ev.kind != "user" or not ev.is_span():
+            continue
+        doc = evidence.source_document(memory_path, ev.episode)
+        if doc is None or not _pasted(doc[1], ev.start, [ln[0] for ln in evidence._marker_lines(doc[1])]):
+            return True
+    return False
+
+
 def _hits(memory_path: Path, episode: str, value: str) -> list[tuple[int, int, str, str, int]]:
     """Every place a conversation says ``value`` (whole words, exact but for case and the space before a unit: people type
     "25.8mm"): ``(start, end, whose words, turn time, where its message starts)``, in the order said."""
@@ -176,7 +201,10 @@ def _hits(memory_path: Path, episode: str, value: str) -> list[tuple[int, int, s
     found = [m for v in spellings for m in evidence._pattern(v, whole_word=True, flags=re.IGNORECASE).finditer(text)]
     for m in sorted(found, key=lambda m: m.start()):
         ts = next((when for at, when in reversed(turns) if at <= m.start()), "")
-        out.append((m.start(), m.end(), evidence.kind_for(episode, text, m.start(), override=override, gaps=gaps), ts,
+        kind = evidence.kind_for(episode, text, m.start(), override=override, gaps=gaps)
+        if kind == "user" and _pasted(text, m.start(), opened):
+            kind = "pasted"
+        out.append((m.start(), m.end(), kind, ts,
                     max((at for at in opened if at <= m.start()), default=0)))
     return out
 
@@ -187,7 +215,7 @@ def _side(memory_path: Path, fm: dict, option: dict, claim) -> _Side:
     label = str(option.get("label") or "").strip()
     if claim is not None:
         episodes = [ev.episode for ev in claim.evidence or [] if ev.is_span()] or list(claim.source_episodes or [])
-        side = _Side(option, claim, inbox_tend.persons_words(claim), inbox_tend._said(claim))
+        side = _Side(option, claim, _theirs(memory_path, claim), inbox_tend._said(claim))
     else:
         episodes = inbox_service._option_episodes(option, fm)
         side = _Side(option, None, False, str(option.get("last_referenced") or option.get("observed_at") or "")[:10])
@@ -342,8 +370,8 @@ class Pass:
             reason="" if unsure else "Not answered in 30 days; what you said yourself is kept"), ""
 
     def named_unread(self, fm: dict) -> bool:
-        """Does a conversation Sleep has not read name what the question is about? It may hold the answer."""
-        from api.services import evidence, history_index, inbox_tend
+        """Does the person name what the question is about in a conversation Sleep has not read? It may hold their answer."""
+        from api.services import authorship, evidence, history_index, inbox_tend, who_typed
 
         if self._unread is None:
             self._unread = []
@@ -352,7 +380,9 @@ class Pass:
                 if not ep.get("processed") and not history_index.is_index_only(ep):
                     doc = evidence.source_document(self.memory_path, f.path.stem)
                     if doc is not None:
-                        self._unread.append(inbox_tend._fold_name(doc[1]))
+                        said = inbox_tend.person_turns({"content": doc[1], authorship.KEY: authorship.of(doc[0]),
+                                                        "gaps": evidence.gap_ranges(*doc), "source": doc[0].get("source")})
+                        self._unread += [inbox_tend._fold_name(who_typed._PASTE.sub(" ", t)) for t in said]
         names = {inbox_tend._fold_name(fm.get("entity_name") or fm.get("entity_mention"))}
         page = inbox_tend._page(self.memory_path, str(fm.get("entity_id") or ""))
         if page is not None:

@@ -4172,8 +4172,8 @@ find it.
 **Conflicts, "same as?" and page edits nobody answered (ruling 105 amended, owner 2026-12-21, `silence_close`).** The last
 step of move (2), for a question no rule, judge or record search closed (one the judge has not reached or failed on
 waits). `Pass.decide` counts 30 days from `since`: the latest of the day it was raised, the day a "later" ran out, the last
-night it was not served (its page gone or quiet) and, for a conflict, the day its last value was said. A question an unread
-conversation names waits. *Conflict* (`silence_newest`): the sides the person said compete alone when there are any; the
+night it was not served (its page gone or quiet) and, for a conflict, the day its last value was said. A question whose
+subject the person names in a conversation Sleep has not read waits. *Conflict* (`silence_newest`): the sides the person said compete alone when there are any; the
 last said wins (day, then message in one conversation, then turn time), else (both in one message too) it stays open. `inbox_service._conflict_plan`
 keeps it without raising its confidence or bumping the page, stamps `Claim.unsure` (not on the person's own word kept over
 another's) and writes the other as history. *"Same as?"* (`silence_apart`) and *page edit* (`silence_dropped`) are retired

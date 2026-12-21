@@ -312,6 +312,23 @@ def test_a_question_an_unread_conversation_names_waits_for_sleep_to_read_it(memo
     _say(memory, f"ep_{ago(1)}_001", "user: Alpha Project moved again.", processed=False)
     bank_index.invalidate(memory)
     assert _decide(memory) == (None, "unread")
+    _say(memory, f"ep_{ago(1)}_001", "user: Go on.\n\nassistant: Alpha Project moved again.", processed=False)
+    bank_index.invalidate(memory)
+    assert _decide(memory)[0] is not None, "only the person's own words can hold their answer"
+
+
+def test_what_the_person_pasted_is_not_their_word(memory):
+    _conflict(memory, b_by="assistant")
+    text = 'user: look\n<pasted_content id="1a">\nAlpha Project launches in Spring.\n</pasted_content id="1a">\nthanks'
+    _say(memory, EP_A, text)
+    path = memory / "entities" / "alpha-project.md"
+    parsed = markdown_parser.parse(path)
+    claim = parse_claims(parsed.body)[0]
+    claim.source_trust, at = "agent_extracted", text.index("Alpha")
+    claim.evidence = [Evidence(episode=EP_A, start=at, end=at + 31, kind="user")]
+    markdown_parser.write(path, parsed.frontmatter, write_claims(parsed.body, [claim]))
+    d, _ = _decide(memory)
+    assert (d.request["option_key"], d.unsure) == ("b", True)
 
 
 # --------------------------------------------------------------------------- the first run is held
