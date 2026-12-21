@@ -422,3 +422,6 @@ test_backup.py::test_a_device_token_may_not_choose_the_backup_or_restore_but_the
 
 ## Rulings: every one has its row in the index (docs/goals/TODO.md)
 test_rulings_index.py
+
+## Docs a worker is told to read stay short enough to read, and their links resolve (G287)
+test_area_docs.py
