@@ -6199,6 +6199,16 @@ extension APIClient: ChatFollowAPI {
         try await post(Self.provenancePath("/sources/chat-follow", key, "/unmatched"))
     }
 
+    /// `POST /sources/chat-follow/{key}/live` — whether the chat a conversation named had a message lately. A yes or no.
+    func followLive(key: String, live: Bool) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/live"), body: ["live": live])
+    }
+
+    /// `POST /sources/chat-follow/{key}/earlier` — a followed chat opened back to its first message.
+    func followEarlier(key: String) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/earlier"))
+    }
+
     /// `POST /sources/chat-follow/{key}/stop` — the person's Stop. What was read stays.
     func stopFollow(key: String) async throws -> ChatFollowAnswer {
         try await post(Self.provenancePath("/sources/chat-follow", key, "/stop"))

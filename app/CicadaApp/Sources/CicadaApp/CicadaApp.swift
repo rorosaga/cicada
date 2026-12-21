@@ -714,6 +714,7 @@ struct CicadaApp: App {
         chatFollowOffer.answer = { [chatFollow] id, key, until in
             await chatFollow.answerQuestion(id: id, optionKey: key, until: until)
         }
+        chatFollow.offered = { [store] in await store.refresh([.inbox]) }
         chatFollowOffer.answered = { [store] _, _ in await store.refresh([.inbox]) }
         // The title says the first name when no other person's page begins with it (the notch has little room).
         chatFollowOffer.firstName = { [store] item in

@@ -470,8 +470,9 @@ final class ChatFollowReadBackTests: XCTestCase {
         let since = MessagesRowText.lastActivity(from, now: now)!
         let old = Date(timeIntervalSinceReferenceDate: day(1))
         XCTAssertEqual(note(.read(newest: old)), ChatReadNote(
-            text: "No messages since \(since). The newest in WhatsApp on this Mac is from \(MessagesRowText.lastActivity(old, now: now)!)",
-            attention: false))
+            text: "The newest message is from \(MessagesRowText.lastActivity(old, now: now)!), before \(since), where Cicada started reading",
+            attention: false, earlier: true))
+        XCTAssertEqual(note(.read(newest: nil))?.earlier, false, "nothing before the window to read")
         XCTAssertEqual(note(.read(newest: nil))?.text, "WhatsApp on this Mac has no messages in this chat")
         XCTAssertNil(note(.read(newest: Date(timeIntervalSinceReferenceDate: day(20)))))
         XCTAssertNil(note(.read(newest: old), messages: 3))
@@ -597,6 +598,25 @@ private final class FakeFollowAPI: ChatFollowAPI {
         return answer
     }
 
+    func followLive(key: String, live: Bool) async throws -> ChatFollowAnswer {
+        calls.append("live:\(key):\(live)")
+        if let at = answer.noticed.firstIndex(where: { $0.key == key }) {
+            var row = answer.noticed.remove(at: at)
+            row.state = answer.allowAll[row.source] == true ? "approved" : "asked"
+            if live { answer.follows.append(row) }
+        } else if !live {
+            answer.follows.removeAll { $0.key == key }
+        }
+        return answer
+    }
+
+    func followEarlier(key: String) async throws -> ChatFollowAnswer {
+        if let refuseChat { throw refuseChat }
+        calls.append("earlier:\(key)")
+        change(key) { $0.readsFrom = "1970-01-01T00:00:00+00:00" }
+        return answer
+    }
+
     func stopFollow(key: String) async throws -> ChatFollowAnswer {
         calls.append("stop:\(key)")
         change(key) { $0.state = "stopped"; $0.stoppedWhy = "person" }
@@ -647,12 +667,98 @@ private final class FakeFollowSource: ChatFollowSource {
     func isTicked(_ chatId: String) -> Bool { ticked.contains(chatId) }
     func beginFollow(chatId: String, readsFrom: Date, tickedBefore: Bool) async { begun.append((chatId, readsFrom, tickedBefore)) }
     func ticksChanged() async { ticksChangedCount += 1 }
+    private(set) var earlier: [String] = []
+    func readEarlier(chatId: String) async { earlier.append(chatId) }
+    var read: ChatRead?
+    func chatRead(_ chatId: String) -> ChatRead? { read }
 }
 
 @MainActor
 final class ChatFollowModelTests: XCTestCase {
-    private func person(_ id: String, _ name: String) -> ChatFollowCandidate {
-        ChatFollowCandidate(id: id, name: name, shown: name)
+    private func person(_ id: String, _ name: String, last: Date? = nil) -> ChatFollowCandidate {
+        ChatFollowCandidate(id: id, name: name, shown: name, lastActivity: last)
+    }
+
+    /// Owner 2026-12-21: a sentence about something said once, long ago, offered to follow a silent chat. Only a chat
+    /// with a message in the last two weeks is offered; a list that cannot be read says nothing either way.
+    func testOnlyAChatWithARecentMessageIsOffered() async {
+        let recent = Date().addingTimeInterval(-3 * 86_400), old = Date().addingTimeInterval(-15 * 86_400)
+        let cases: [([ChatFollowCandidate], Bool)] = [
+            ([person("c1", "Bob Example", last: recent)], true),
+            ([person("c1", "Bob Example", last: old)], false),
+            ([person("c1", "Bob Example")], false),
+            ([person("c2", "Carol Example", last: recent)], false),                                     // no such chat
+            ([person("c1", "Bob Example", last: old), person("c3", "Bobby", last: recent)], true),       // either name
+        ]
+        for (chats, live) in cases {
+            let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+            api.answer = ChatFollowAnswer(noticed: [request("noticed")])
+            whatsApp.chats = chats
+            let model = model(api, ["whatsapp": whatsApp])
+            var offered = 0
+            model.offered = { offered += 1 }
+            await model.refresh(gap: .zero)
+            XCTAssertEqual(api.calls, ["live:whatsapp:bob-example:\(live)"])
+            XCTAssertEqual(model.follows.map(\.state), live ? ["asked"] : [])
+            XCTAssertEqual(offered, 1, "the Inbox is read again")
+            XCTAssertTrue(whatsApp.begun.isEmpty, "nothing is read before the person's yes")
+        }
+        let api = FakeFollowAPI(), closed = FakeFollowSource()
+        api.answer = ChatFollowAnswer(noticed: [request("noticed")])
+        closed.unavailable = ChatFollowUnavailable(words: "no access")
+        await model(api, ["whatsapp": closed]).refresh(gap: .zero)
+        XCTAssertEqual(api.calls, [])
+    }
+
+    /// An open question goes when its chat goes quiet, and its chat is looked at now and then, not on every pass. Under
+    /// "allow all" a live chat is followed in the same pass and a quiet one never is.
+    func testAnOpenQuestionGoesWithItsChatAndAllowAllFollowsOnlyALiveOne() async {
+        let recent = Date().addingTimeInterval(-86_400)
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("asked")])
+        whatsApp.chats = [person("c1", "Bob Example", last: recent)]
+        let first = model(api, ["whatsapp": whatsApp])
+        await first.refresh(gap: .zero)
+        await first.refresh(gap: .zero)
+        XCTAssertEqual(api.calls, [], "live: the question stands")
+        XCTAssertEqual(whatsApp.loads, 1)
+        whatsApp.chats = [person("c1", "Bob Example", last: .distantPast)]
+        await model(api, ["whatsapp": whatsApp]).refresh(gap: .zero)
+        XCTAssertEqual(api.calls, ["live:whatsapp:bob-example:false"])
+        XCTAssertEqual(api.answer.follows, [])
+
+        let open = FakeFollowAPI(), chats = FakeFollowSource()
+        open.answer = ChatFollowAnswer(allowAll: ["whatsapp": true], noticed: [request("noticed")])
+        chats.chats = [person("c1", "Bob Example", last: recent)]
+        await model(open, ["whatsapp": chats]).refresh(gap: .zero)
+        XCTAssertEqual(chats.begun.map(\.id), ["c1"])
+    }
+
+    /// A followed chat with nothing in its window says when its newest message was and offers what came before; the ask
+    /// opens it at the backend first, then reads from the start.
+    func testAQuietFollowedChatOffersItsEarlierMessages() async throws {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        var row = request("following")
+        row.conversation = "c1"
+        row.messages = 0
+        row.readsFrom = api.readsFrom
+        api.answer = ChatFollowAnswer(follows: [row])
+        whatsApp.read = .read(newest: ChatFollowText.date("2026-10-01T10:00:00+00:00"))
+        let model = model(api, ["whatsapp": whatsApp])
+        await model.refresh(gap: .zero)
+        let shown = try XCTUnwrap(model.following("whatsapp", chat: "c1"))
+        XCTAssertNil(model.following("imessage", chat: "c1"))
+        XCTAssertEqual(model.readNote(for: shown)?.earlier, true)
+        XCTAssertFalse(ChatFollowText.detail(shown, explained: true)?.contains(Copy.ChatFollow.nothingRead) ?? false)
+        api.refuseChat = URLError(.cannotConnectToHost)
+        await model.readEarlier(shown)
+        XCTAssertEqual(whatsApp.earlier, [], "never read past the window before the backend opened it")
+        XCTAssertNotNil(model.errors[shown.key])
+        api.refuseChat = nil
+        await model.readEarlier(shown)
+        XCTAssertEqual(api.calls, ["earlier:whatsapp:bob-example"])
+        XCTAssertEqual(whatsApp.earlier, ["c1"])
+        XCTAssertNil(model.readNote(for: try XCTUnwrap(model.follows.first)), "the window is the whole chat now")
     }
     private func request(_ state: String, source: String = "whatsapp", page: String = "bob-example",
                          names: [String] = ["Bob Example", "Bobby"]) -> ChatFollowRow {
