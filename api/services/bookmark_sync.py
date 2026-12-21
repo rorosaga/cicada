@@ -536,8 +536,7 @@ def _by_identity(entry: dict | None, items: list[RawItem]) -> dict | None:
     before a link had one identity holds its spelling's own hash, which would read as a removed bookmark."""
     if not isinstance(entry, dict):
         return entry
-    renamed = {old: new for old, new in ((media_ingestor.legacy_url_hash(i.url), media_ingestor.url_hash(i.url))
-                                         for i in items if i.url) if old != new}
+    renamed = {old: media_ingestor.url_hash(i.url) for i in items if i.url for old in media_ingestor.earlier_hashes(i.url)}
     if not renamed:
         return entry
     out = {**entry, "hashes": sorted({renamed.get(str(h), str(h)) for h in entry.get("hashes") or ()})}
@@ -655,8 +654,15 @@ def _revive(memory_path: Path, resaved: list[dict[str, Any]]) -> list[str]:
     page) comes back: the media page is active again and its episode loses the removal stamp. Returns the
     memory-relative paths written, for the sync's own scoped commit."""
     written: list[str] = []
-    for item in resaved:
+    idx = media_ingestor.load_url_index(memory_path) if resaved else {}
+    # Every copy of the link comes back, as every copy went (`media_ingestor.copies`).
+    again = [row for item in resaved for row in (item, *media_ingestor.copies(idx, str(item.get("url") or "")))]
+    done: set[tuple[str, str]] = set()
+    for item in again:
         entity_id = str(item.get("media_entity_id") or "")
+        if (copy := (entity_id, str(item.get("episode_id") or ""))) in done:
+            continue
+        done.add(copy)
         path = memory_path / "entities" / f"{entity_id}.md"
         if entity_id and path.is_file():
             try:
@@ -696,7 +702,7 @@ def _settle_unsaved(memory_path: Path) -> list[str]:
 
     def in_a_browser(fm: dict) -> bool:
         url = str(fm.get("url") or "")
-        return bool({media_ingestor.url_hash(url), media_ingestor.legacy_url_hash(url)} & present)
+        return bool({media_ingestor.url_hash(url), *media_ingestor.earlier_hashes(url)} & present)
 
     for h, marks in left.items():
         row = idx.get(h)

@@ -1567,7 +1567,7 @@
   ],
   "services/bookmark_forget.py": [
     {
-      "function": "forget",
+      "function": "_forget_one",
       "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "preserve_frontmatter_guarded"
