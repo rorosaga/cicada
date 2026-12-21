@@ -415,6 +415,16 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   session's sent marks, or when it has only headless or peer turns. Sessions captured earlier are marked once per bank
   from their transcripts (`chat_marks.backfill`, on the first `GET /chats`, committed as `cicada`); a session another
   computer posts carries no marks.
+- **Which `user:` turns an agent typed (`who_typed`, 2026-12-21).** A brief one agent types into another's session is
+  recorded as a person typing, and one settled a question as the person's own answer. A capture now marks such a turn when
+  the harness says a peer sent it (`turnOrigin: peer`) or when the turn introduces an agent ("I am Claude, working for
+  …", unless that is the owner's own name). `typed_by_agent: [{offset}]` is a `META_KEYS` entry: the body and
+  `content_hash` stay. `authorship.of` returns it as `evidence.AgentTurns`, so every reader gives one answer: those turns
+  are `assistant`, the rest stay the person's. They settle nothing, answer no name, back no claim as the person's words,
+  and never make a tool call one the person asked for; Stage 1 reads the line as `peer:` (as long as `user:`, so spans
+  hold) and is told what it means. A headless run is not a sign (an app hosting Claude Code records the person's typing
+  that way), a session is never marked whole, and doubt leaves a turn the person's. A session first captured before this has no such key and
+  capture never adds one to it: a new version changes nothing already stored.
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the

@@ -800,6 +800,8 @@ def _episode_hit(ctx: _Ctx, ep: _Episode, score: float, chunk: str = "") -> Sear
             kind = override
         elif override == evidence.AGENT_KIND:
             kind = evidence.agent_words(kind)   # ruling 50: an agent's saved note is never the person's words
+        elif meta.get("typed_by_agent"):        # turns another agent typed (`who_typed`)
+            kind = evidence.kind_for(ep.doc.ref, text, start, evidence.AgentTurns.of(meta["typed_by_agent"]), gaps)
     snippet, offsets = snippet_window(src, words)
     return SearchHit(
         id=ep.doc.ref,

@@ -513,6 +513,14 @@ def episode_ids_for(memory_path: Path, kind: str, fm: dict) -> list[str]:
     return seen
 
 
+def copy_text(fm: dict, body: str) -> str:
+    """A conversation as a copy says it: a turn another agent typed (`who_typed`) opens ``assistant:``, since the copy is
+    all a session and :func:`_in_person_turn` have to tell whose words a line is."""
+    from api.services import authorship, evidence
+
+    return evidence.relabel_agent_turns(body, authorship.of(fm), "assistant")
+
+
 def copies_for(memory_path: Path, kind: str, fm: dict) -> dict[str, str]:
     """``{conversation id: its text as an engine would read it}``: masked by value (`sensitive_hold`), only the conversations
     that bear on the question, never an index-only record, a locked note, a saved page or an agent's note; never a page of
@@ -531,7 +539,7 @@ def copies_for(memory_path: Path, kind: str, fm: dict) -> dict[str, str]:
             continue
         if not _eligible(dict(parsed.frontmatter)):
             continue
-        text = parsed.body[:MAX_COPY_CHARS]
+        text = copy_text(dict(parsed.frontmatter), parsed.body)[:MAX_COPY_CHARS]
         held = sensitive_hold.hold_back([{"role": "user", "content": text}], Path(memory_path))
         text = str((held[0] if held else {}).get("content") or text)
         out[eid] = text
