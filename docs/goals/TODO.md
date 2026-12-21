@@ -1918,7 +1918,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 102 | A paired phone may write a listed set of things, each one exact route stamped with the phone | In force |
 | 103 | The phone connects an app: the provider's own sign-in in the phone's browser, approved by the code typed into the Cicada phone app after Face ID | In force |
 | 104 | The phone connects a source: the vendor's own sign-in in an authentication session on the phone, the code caught on the phone's own loopback and handed to the Mac, which alone holds the verifier, any secret and the tokens; GitHub by its device code | In force |
-| 105 | Silence closes what words cannot: fading checks and quiet names settle by rule, and the judge reads no fading check | In force |
+| 105 | Silence closes what words cannot: fading checks and quiet names settle by rule, and the judge reads no fading check; since 2026-12-21 also conflicts, "same as?" and page edits after 30 days | In force |
 | 106 | Cicada names the agent: a past conversation or a write from an agent is said by the harness or app it came from, never "an agent" | In force |
 | 107 | A private log of what Sleep's small judges answered, on the owner's Mac; thresholds may be set from it | In force |
 | 108 | A reminder the person asks for is kept with their words and alerts only from the Cicada phone app; always-on assistants read today's list | In force |
