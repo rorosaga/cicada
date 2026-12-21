@@ -408,8 +408,21 @@ struct NeedsYouSection: View {
 
     @Environment(Store.self) private var store
     @Environment(AppRouter.self) private var router
+    @Environment(InboxViewModel.self) private var inboxVM
 
     var body: some View {
+        // The answer just given keeps its Undo above whatever Home asks next (DR-42).
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            questions
+            if let held = inboxVM.held, let question = inboxVM.heldQuestion {
+                InboxUndoRow(held: held, item: question, style: .titles, shortcutEnabled: true) {
+                    Instant.run { _ = inboxVM.undo(reopen: false) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var questions: some View {
         let items = store.visibleInbox
         // DR-58 — an age is computed when read, never stored.
         let figures = HomeQuestions.figures(items, now: .now)
@@ -418,7 +431,10 @@ struct NeedsYouSection: View {
         } else if let lead = figures.rows.first {
             LeadQuestionCard(row: lead, drawsPicture: HomeQuestions.reservesPicture([lead], store: store),
                              total: figures.total, catchUp: figures.catchUp, pages: figures.catchUpPages,
-                             answerIsPrimary: answerIsPrimary, openPage: openPage, startCatchup: startCatchup,
+                             answerIsPrimary: answerIsPrimary,
+                             item: items.first { $0.id == lead.id }, openItems: items,
+                             answer: { item, resolution in Instant.run { _ = inboxVM.answer(item, resolution) } },
+                             openPage: openPage, startCatchup: startCatchup,
                              open: {
                                  // The lead first, then the rest of what Catch me up would ask.
                                  startAnswer([lead.id] + figures.catchUp.filter { $0 != lead.id })
@@ -452,6 +468,11 @@ struct LeadQuestionCard: View {
     let catchUp: [String]
     let pages: Int
     var answerIsPrimary = true
+    /// UI proposal A — the question itself, so its answers are buttons on the card; *Answer* (the chat) stays for one
+    /// that needs the person's words.
+    var item: InboxItem? = nil
+    var openItems: [InboxItem] = []
+    var answer: (InboxItem, QuestionResolution) -> Void = { _, _ in }
     let openPage: (String) -> Void
     let startCatchup: ([String]) -> Void
     let open: () -> Void
@@ -503,8 +524,13 @@ struct LeadQuestionCard: View {
                     }
                 }
 
-                HStack(spacing: CicadaTheme.scaled(12)) {
-                    if answerIsPrimary {
+                let chips = item.map { InPlaceAnswers.chips($0, open: openItems) } ?? []
+                HStack(alignment: .top, spacing: CicadaTheme.scaled(12)) {
+                    if let item, !chips.isEmpty {
+                        AskChipFlowLayout(spacing: CicadaTheme.scaled(8)) {
+                            InPlaceAnswerButtons(item: item, chips: chips, open: openItems, answer: answer)
+                        }
+                    } else if answerIsPrimary {
                         PrimaryActionButton(title: Copy.Catchup.answer, action: open)
                             .controlSize(.large)
                     } else {

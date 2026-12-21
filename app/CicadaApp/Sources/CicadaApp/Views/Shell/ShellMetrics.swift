@@ -7,13 +7,21 @@ import CicadaUI
 enum ShellMetrics {
     /// R-DS15 — rail or labelled sidebar, per viewer. A convenience, so `UserDefaults`.
     static let labelledKey = "cicada.shell.labelledSidebar"
+    /// UI proposal A (2026-12-21): the sidebar opens labelled, as Mail, Notes and Finder do; the 56 pt rail is the
+    /// narrower choice, one toggle away (⌃⌘S). The one default every reader of `labelledKey` takes.
+    static let labelledDefault = true
     static let railWidth: CGFloat = 56
-    static let sidebarWidth: CGFloat = 208
+    /// Wide enough for a project's name under the pages' (UI proposal A; it was 208).
+    static let sidebarWidth: CGFloat = 224
     static let railCell: CGFloat = 36          // at a 40 pt pitch (a 4 pt gap)
     /// Owner 2026-11-23 ("sure", the sidebar wears the soft-card look): taller rows with air between them (was 32).
     static let sidebarRow: CGFloat = 40
     /// The extra space between two groups of pages, never a line (DR-11): the groups sit this far apart.
     static let groupGap: CGFloat = 12
+    /// A project under the Projects row: a shorter row, its name on the page names' edge.
+    static let projectRow: CGFloat = 30
+    /// At most this many projects under the row; the page holds the rest.
+    static let projectLimit = 6
     static let railInset: CGFloat = 10         // (56 − 36) / 2
     /// Owner 2026-11-24 — the icon tile each page wears, in the sidebar and in the rail's 36 pt cell (`NavTilePalette`).
     static let navTile: CGFloat = 24
@@ -26,13 +34,13 @@ enum ShellMetrics {
         CicadaTheme.scaled(labelled ? sidebarWidth : railWidth)
     }
 
-    /// The pages grouped by space, in the rail's own (⌘) order: each group is a contiguous run of `AppTab.allCases`, so
-    /// grouping never moves a page or a digit (DR-22) — what you look at (Home, Graph, Clusters), what feeds and tends
-    /// memory (Sleep, Sources), what acts on it (Projects, Agents, Traces). A hidden page leaves its group
-    /// shorter; a group left empty draws no gap.
+    /// The pages grouped by space: what you come back to (Home, Questions, Graph), what feeds and tends memory (Sleep,
+    /// Sources, Agents, Traces), and Projects last, because the person's own projects are listed under it. Grouping
+    /// never moves a ⌘ digit (DR-22): the digits are `AppTab.allCases`' order, whatever row a page sits on. A hidden
+    /// page leaves its group shorter; a group left empty draws no gap.
     static func navGroups(_ shown: [AppTab]) -> [[AppTab]] {
-        let groups: [[AppTab]] = [[.home, .graph, .clusters], [.sleep, .sources], [.projects, .agents, .traces, .chats]]
-        return groups.map { group in shown.filter { group.contains($0) } }.filter { !$0.isEmpty }
+        let groups: [[AppTab]] = [[.home, .inbox, .graph, .clusters], [.sleep, .sources, .agents, .traces, .chats], [.projects]]
+        return groups.map { group in group.filter { shown.contains($0) } }.filter { !$0.isEmpty }
     }
 }
 

@@ -8,7 +8,9 @@ extension Copy {
     enum Inbox {
         static let title = "Inbox"
         /// Ruling 48 (2) — the full list is Home's sub-view: its eyebrow is the path back ("Home · All questions").
-        static let homePath = "Home · All questions"
+        /// After a row's first answers, when the question has others: opens it.
+        static let moreAnswers = "More"
+        static let homePath = "Questions"
         static let backHome = "Back to Home"
         static func pending(_ n: Int) -> String { "\(UsageFormat.count(n)) pending" }
         static func position(_ i: Int, of n: Int) -> String { "\(UsageFormat.count(i)) of \(UsageFormat.count(n))" }
@@ -19,7 +21,7 @@ extension Copy {
         // The list in groups (owner 2026-10-26): a kind's group, and the page two or more questions are about.
         static let groupOpenHelp = "Show these questions"
         static let groupCloseHelp = "Hide these questions"
-        static func groupSpoken(_ kind: String, _ n: Int) -> String { "\(kind), \(UsageFormat.count(n)) questions" }
+        static func groupSpoken(_ kind: String, _ n: Int) -> String { "\(kind), \(UsageFormat.count(n)) \(n == 1 ? "question" : "questions")" }
         static let groupReview = "Review one at a time"
         /// What a kind's questions ask, in one plain sentence, under its open group (inbox v2, owner 2026-10-26: a
         /// first-time reader should not need to know what "decay" or a "fold" is). Says what each answer does.

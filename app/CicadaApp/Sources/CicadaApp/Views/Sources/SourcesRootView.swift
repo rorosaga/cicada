@@ -10,7 +10,10 @@ import CicadaUI
 /// The root's one column: capped like the Sleep page, left-aligned under the header, which is capped to the same edge so
 /// its button sits over the cards' right edge, not at the window's.
 enum SourcesRootLayout {
-    static var columnWidth: CGFloat { CicadaTheme.scaled(SleepLayout.pageWidth) }
+    /// Wide enough for three sources across, so at an ordinary window the root and the Saved tab share both edges.
+    static var columnWidth: CGFloat { CicadaTheme.scaled(1_160) }
+    /// The narrowest a source not connected yet can be in the grid: its mark, its name and *Connect*.
+    static let tileMin: CGFloat = 300
     static func headerWidth(gutter: CGFloat) -> CGFloat { columnWidth + 2 * gutter }
 }
 
@@ -69,7 +72,8 @@ struct SourceRootCard: View {
                             .font(CicadaTheme.rowFont)
                             .foregroundStyle(CicadaTheme.textPrimary)
                             .lineLimit(1)
-                        if let line = card.line {
+                        // Say it once: "Contacts" under Contacts adds nothing.
+                        if let line = card.line, line.text() != card.row.entry.title {
                             Text(line.text())
                                 .font(CicadaTheme.metaFont)
                                 .monospacedDigit()
@@ -200,6 +204,21 @@ struct SourcesRootList: View {
         CicadaTheme.spacingMD + CicadaTheme.scaled(2) + CicadaTheme.scaled(36) + CicadaTheme.scaled(14)
     }
 
+    private func root(_ card: SourcesRoot.Card, lit: String?) -> some View {
+        SourceRootCard(card: card, highlighted: card.id == lit, now: now,
+                       open: { open(.entry(card.id)) }, act: { act(card) }, busy: busy.contains(card.id))
+    }
+
+    /// UI proposal A — what is not connected yet is a shelf to pick from, not a list to read: the same card, three
+    /// across, so every kind's sources fit about one window. The arrows still walk it in reading order.
+    private func grid(_ cards: [SourcesRoot.Card], lit: String?) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: CicadaTheme.scaled(SourcesRootLayout.tileMin)),
+                                     spacing: CicadaTheme.spacingMD, alignment: .top)],
+                  alignment: .leading, spacing: CicadaTheme.spacingMD) {
+            ForEach(cards) { card in root(card, lit: lit).softCardGroup() }
+        }
+    }
+
     private func column(_ shown: [SourcesRoot.Card]) -> some View {
         let groups = SourcesRoot.sections(shown, searching: state.searching)
         let lit = state.lit(cards)
@@ -208,15 +227,17 @@ struct SourcesRootList: View {
                 VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                     if let label = group.label { SectionLabel(label).padding(.leading, CicadaTheme.spacingXS) }
                     // D6 (owner 2026-12-03): the section is one grouped list, a hairline between its rows.
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(group.cards.enumerated()), id: \.element.id) { index, card in
-                            if index > 0 { SoftGroupDivider(leading: Self.dividerInset) }
-                            SourceRootCard(card: card, highlighted: card.id == lit, now: now,
-                                           open: { open(.entry(card.id)) }, act: { act(card) },
-                                           busy: busy.contains(card.id))
+                    if !group.cards.isEmpty, group.cards.allSatisfy({ $0.group == .notConnected }) {
+                        grid(group.cards, lit: lit)
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(group.cards.enumerated()), id: \.element.id) { index, card in
+                                if index > 0 { SoftGroupDivider(leading: Self.dividerInset) }
+                                root(card, lit: lit)
+                            }
                         }
+                        .softCardGroup()
                     }
-                    .softCardGroup()
                 }
             }
         }

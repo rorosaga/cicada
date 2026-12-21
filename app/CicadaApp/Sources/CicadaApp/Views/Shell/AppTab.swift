@@ -75,7 +75,7 @@ enum AppTab: String, CaseIterable {
         case .graph: "point.3.connected.trianglepath.dotted"
         case .clusters: "circle.grid.2x2"
         case .sleep: "moon"
-        case .inbox: "tray.full"
+        case .inbox: "questionmark.bubble"
         case .sources: "tray"   // ROR-46: one inbox, not two trays; `.inbox` keeps `tray.full`, ⌘K's word for it
         case .projects: "point.topleft.down.to.point.bottomright.curvepath"
         case .skills: "puzzlepiece.extension"
@@ -88,7 +88,9 @@ enum AppTab: String, CaseIterable {
 
     /// The label the user sees. Identical to `rawValue` since G68 — the two
     /// renamed pages (Plans & keys, Agents) are Settings tabs now, not rows.
-    var title: String { rawValue }
+    ///
+    /// UI proposal A: the Inbox reads *Questions*, what is in it; its raw value never moves.
+    var title: String { self == .inbox ? "Questions" : rawValue }
 }
 
 extension AppTab {
@@ -111,8 +113,9 @@ enum PageSwitches {
     /// redesign (ruling 45, 2026-10-27): the list is the person's own, everything detected is suggested.
     static let projectsPage = true
     /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail (its questions live on Home and on each page). DR-73's
-    /// flag for this screen: `true` brings its cell and ⌘6 back; nothing else reads it.
-    static let inboxOnRail = false
+    /// flag for this screen: `true` brings its cell and ⌘6 back; nothing else reads it. On in UI proposal A
+    /// (2026-12-21): as *Questions*, with the count Home's cell carried.
+    static let inboxOnRail = true
     /// Owner 2026-12-03: "also id hide the chats page for now, i dont want it loading in the app right now, maybe keep
     /// the code but lets not use it". Off: no rail cell, no ⌘K row, and a stored selection or hand-off lands on Home
     /// (`AppTab.landing`), so `ChatsPage` is never built and `GET /chats` is never asked. Capture is untouched; Delete

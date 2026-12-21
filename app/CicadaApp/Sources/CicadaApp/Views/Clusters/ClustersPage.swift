@@ -13,7 +13,7 @@ struct ClustersPage: View {
     @Environment(AppRouter.self) private var router
     @Environment(Store.self) private var store
     @Environment(ProvenanceRouter.self) private var provenance
-    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
+    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = ShellMetrics.labelledDefault
     @AppStorage(ClustersModel.expandAllKey) private var expandAll = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

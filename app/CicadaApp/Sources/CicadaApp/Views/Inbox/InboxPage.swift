@@ -16,7 +16,7 @@ struct InboxPage: View {
     @Environment(AppRouter.self) private var router
     @Environment(ProvenanceRouter.self) private var provenance
     @Environment(Store.self) private var store
-    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
+    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = ShellMetrics.labelledDefault
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Focus: Hashable { case list, question, reader }
@@ -129,7 +129,8 @@ struct InboxPage: View {
                               }),
                               lines: viewModel.lines,
                               toggleGroup: { viewModel.toggleGroup($0) },
-                              startReview: { startReview($0) })
+                              startReview: { startReview($0) },
+                              answer: { item, resolution in Instant.run { _ = viewModel.answer(item, resolution) } })
                 .focused($focus, equals: .list)
                 .tourAnchor(.inbox)
         } detail: { plan in
@@ -269,7 +270,8 @@ struct InboxPage: View {
                 viewModel.columns.close()
                 focus = .list
             case .none:
-                // Ruling 48 (2): the list is Home's sub-view — Esc with nothing open goes back to Home.
+                // A page of its own has nowhere to go back to; as Home's sub-view (ruling 48 (2)) Esc returns to Home.
+                guard !AppTab.inbox.onRail else { return }
                 router.pendingTabByKey = true
                 router.pendingTab = .home
             }

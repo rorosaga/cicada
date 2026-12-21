@@ -24,7 +24,7 @@ final class NavRailTests: XCTestCase {
     func testTheRailIsAppTabInItsCommandOrder() {
         XCTAssertEqual(AppTab.allCases.map(RailItem.digit(for:)), Array(1...AppTab.allCases.count))
         XCTAssertEqual(RailItem.shortcut(for: .home), "⌘1")
-        XCTAssertEqual(RailItem.shortcut(for: .inbox), "", "ruling 48 (2): the Inbox left the rail; ⌘6 is unused")
+        XCTAssertEqual(RailItem.shortcut(for: .inbox), "⌘6", "UI proposal A: Questions is a page again, on the digit it left")
         XCTAssertEqual(RailItem.shortcut(for: .sources), "⌘7")
         XCTAssertEqual(RailItem.shortcut(for: .projects), "⌘8", "the eighth page, after Sources — no shortcut moved")
         XCTAssertEqual(RailItem.key(for: .graph), KeyEquivalent("2"))
@@ -37,22 +37,22 @@ final class NavRailTests: XCTestCase {
     }
 
     func testTooltipsAndLabelsSayWhatTheCellIsDoing() {
-        XCTAssertEqual(RailItem.tooltipTitle(.inbox, busy: false), "Inbox")
+        XCTAssertEqual(RailItem.tooltipTitle(.inbox, busy: false), "Questions")
         XCTAssertEqual(RailItem.tooltipTitle(.sleep, busy: true), "Sleep · reading")
-        XCTAssertEqual(RailItem.accessibilityLabel(.home, count: 6, busy: false), "Home, 6 pending",
-                       "ruling 48 (2): the pending count moved to Home")
+        XCTAssertEqual(RailItem.accessibilityLabel(.inbox, count: 6, busy: false), "Questions, 6 pending",
+                       "UI proposal A: the count sits on the row that opens the questions")
         XCTAssertEqual(RailItem.accessibilityLabel(.sleep, count: 0, busy: true), "Sleep, reading")
         XCTAssertEqual(RailItem.accessibilityLabel(.graph, count: 0, busy: false), "Graph")
     }
 
-    /// Ruling 48 (2) — the Inbox is Home's sub-view: no cell of its own, Home's cell reads as selected while it shows.
-    func testTheInboxIsHomesSubViewOnTheRail() {
-        XCTAssertFalse(PageSwitches.inboxOnRail, "DR-73's flag for this screen exists and is off")
-        XCTAssertFalse(AppTab.inbox.onRail)
-        XCTAssertEqual(AppTab.inbox.railCell, .home)
+    /// UI proposal A (against ruling 48 (2)) — Questions has its own cell again.
+    func testQuestionsHasItsOwnCell() {
+        XCTAssertTrue(PageSwitches.inboxOnRail)
+        XCTAssertTrue(AppTab.inbox.onRail)
+        XCTAssertEqual(AppTab.inbox.rawValue, "Inbox", "the stored selection still restores")
+        XCTAssertEqual(AppTab.inbox.railCell, .inbox)
         XCTAssertEqual(AppTab.sources.railCell, .sources)
-        XCTAssertFalse(AppTab.shown(tracesPage: true).contains(.inbox))
-        XCTAssertNil(RailItem.key(for: .inbox))
+        XCTAssertTrue(AppTab.shown(tracesPage: true).contains(.inbox))
         XCTAssertEqual(AppTab.inbox.landing(tracesPage: false), .inbox, "⌘K, the menu bar and Home still land on it")
     }
 
@@ -71,10 +71,10 @@ final class NavRailTests: XCTestCase {
     func testWidthsScaleWithUiScale() {
         CicadaTheme.uiScale = 1.0
         XCTAssertEqual(ShellMetrics.navWidth(labelled: false), 56)
-        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 208)
+        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 224)
         CicadaTheme.uiScale = 1.4
         XCTAssertEqual(ShellMetrics.navWidth(labelled: false), 78.4, accuracy: 0.05)
-        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 291.2, accuracy: 0.05)
+        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 313.6, accuracy: 0.05)
         XCTAssertEqual(ShellMetrics.labelledKey, "cicada.shell.labelledSidebar")
     }
 

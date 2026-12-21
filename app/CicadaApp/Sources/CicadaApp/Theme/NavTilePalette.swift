@@ -62,9 +62,9 @@ enum NavTilePalette {
 
     static func pair(for tab: AppTab) -> Pair {
         switch tab {
-        case .home, .inbox: home
+        case .home: home
         case .graph: graph
-        case .clusters: clusters
+        case .clusters, .inbox: clusters   // Questions wears the amber Clusters left (it is a view of Graph, with no cell)
         case .skills: skills
         case .sleep: sleep
         case .sources: sources

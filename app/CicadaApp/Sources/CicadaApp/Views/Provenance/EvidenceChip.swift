@@ -18,6 +18,9 @@ struct EvidenceChip: View {
     @Environment(ProvenanceRouter.self) private var router: ProvenanceRouter?
     @Environment(AppRouter.self) private var appRouter: AppRouter?
     @Environment(\.evidenceDocIndex) private var index
+    /// UI proposal A — in a list of sources the day is the whole label: the row names the page, and who spoke is on the
+    /// hover and in VoiceOver's label, as before.
+    @Environment(\.evidenceChipShowsDayOnly) private var dayOnly
     @State private var chipHovered = false
     @State private var previewHovered = false
     @State private var showPreview = false
@@ -60,7 +63,24 @@ struct EvidenceChip: View {
             .onDisappear { hoverTask?.cancel() }
     }
 
-    private var label: some View {
+    @ViewBuilder private var label: some View {
+        if dayOnly, let day = ReaderTime.day(timestamp: nil, episode: model.episode, withYear: false) {
+            Text(day)
+                .font(CicadaTheme.metaFont)
+                .monospacedDigit()
+                .foregroundStyle(chipHovered ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
+                .lineLimit(1)
+                .padding(.horizontal, CicadaTheme.scaled(6))
+                .frame(minHeight: CicadaTheme.scaled(28))
+                .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
+                    .fill(chipHovered ? CicadaTheme.bgSelected : Color.clear))
+                .contentShape(Rectangle())
+        } else {
+            fullLabel
+        }
+    }
+
+    private var fullLabel: some View {
         HStack(spacing: CicadaTheme.spacingXS) {
             mark
             Text(EvidenceLabel.chipText(model, meta: meta))
@@ -316,5 +336,17 @@ struct EvidenceChipRun: View {
             .font(CicadaTheme.font(size: 10, weight: .medium))
             .foregroundStyle(CicadaTheme.accent)
         }
+    }
+}
+
+private struct EvidenceChipShowsDayOnlyKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// A list of sources draws each evidence chip as its day alone (`AskPanel`'s source rows).
+    var evidenceChipShowsDayOnly: Bool {
+        get { self[EvidenceChipShowsDayOnlyKey.self] }
+        set { self[EvidenceChipShowsDayOnlyKey.self] = newValue }
     }
 }

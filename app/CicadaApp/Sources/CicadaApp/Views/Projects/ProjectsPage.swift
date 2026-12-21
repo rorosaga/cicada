@@ -14,7 +14,7 @@ struct ProjectsPage: View {
     @Environment(BacklogCache.self) private var backlogCache
     @Environment(AppRouter.self) private var router
     @Environment(ProvenanceRouter.self) private var provenance
-    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
+    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = ShellMetrics.labelledDefault
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var columns = ListColumns<String>()
@@ -150,6 +150,8 @@ struct ProjectsPage: View {
         .onRailReselect(.projects, router: router) { popToRoot() }
         .task { await cache.refreshList() }
         .onAppear { openPendingProject(); arrive() }
+        .onChange(of: columns.openId, initial: true) { _, id in cache.openId = id }   // the sidebar's selected row
+        .onDisappear { cache.openId = nil }
         .onChange(of: router.pendingProject) { _, _ in openPendingProject() }
         .onChange(of: cache.list?.projects.map(\.id)) { _, ids in
             guard let ids else { return }

@@ -12,15 +12,18 @@ final class SoftCardTests: XCTestCase {
         return try String(contentsOf: file, encoding: .utf8)
     }
 
-    /// Grouping is by space and never moves a page: read in order, the groups are the rail's own (⌘) order.
-    func testTheSidebarGroupsKeepTheCommandOrder() {
+    /// Grouping is by space and drops no page. UI proposal A: Questions sits under Home and Projects closes the pages, so
+    /// the rows no longer read in ⌘ order; the digits themselves do not move (`NavRailTests`).
+    func testTheSidebarGroupsHoldEveryPageOnce() {
         let shown = AppTab.shown(tracesPage: true)
         let groups = ShellMetrics.navGroups(shown)
-        XCTAssertEqual(groups.flatMap { $0 }, shown)
+        XCTAssertEqual(groups.flatMap { $0 }.count, shown.count)
+        XCTAssertEqual(Set(groups.flatMap { $0 }), Set(shown))
+        XCTAssertEqual(groups.last, [.projects], "the person's projects are listed under it")
         XCTAssertEqual(groups.count, 3)
         // Hidden pages leave a group shorter, an empty one draws no gap.
         let noTraces = ShellMetrics.navGroups(AppTab.shown(tracesPage: false))
-        XCTAssertEqual(noTraces.flatMap { $0 }, AppTab.shown(tracesPage: false))
+        XCTAssertEqual(Set(noTraces.flatMap { $0 }), Set(AppTab.shown(tracesPage: false)))
         XCTAssertTrue(noTraces.allSatisfy { !$0.isEmpty })
         XCTAssertEqual(ShellMetrics.navGroups([.home]), [[.home]])
     }

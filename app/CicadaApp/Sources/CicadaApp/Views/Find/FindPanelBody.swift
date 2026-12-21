@@ -36,24 +36,36 @@ struct FindPanelBody: View {
         placement == .palette || mode == .ask || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// UI proposal A — on Home, once something was asked, Ask is a conversation: the answers stand on the window and the
+    /// field is the composer under them.
+    static func isConversation(placement: Placement, model: FindPaletteModel) -> Bool {
+        placement == .page && model.mode == .ask && !model.ask.turns.isEmpty
+    }
+
+    private var conversation: Bool { Self.isConversation(placement: placement, model: model) }
+
     var body: some View {
-        VStack(spacing: 0) {
-            field
+        // The field keeps its one place in the tree at either edge, so it never loses the keys as the first question
+        // sends it to the foot.
+        FieldEdgeLayout(fieldAtFoot: conversation) {
+            field.modifier(HomeLeadField(isOn: conversation))
+            VStack(spacing: 0) {
             if Self.showsBody(placement: placement, query: model.query, mode: model.mode) {
                 // Design §3.6 / DR-43 (round 3, 2026-10-20): while the server tier is out the footer says so in words
                 // ("Searching conversations…", the live region) — no indeterminate bar over the divider, which was the
                 // palette's own spinner. Nothing shown moves (§3.2): the rows already standing stay put.
-                Divider().background(CicadaTheme.border)
+                if !conversation { Divider().background(CicadaTheme.border) }
                 Group {
                     if model.mode == .ask {
-                        AskPanel(onSelectEntity: { run(.entity(id: $0)) }, hostedViewModel: model.ask)
+                        AskPanel(onSelectEntity: { run(.entity(id: $0)) }, hostedViewModel: model.ask, conversation: conversation)
                     } else {
                         rows
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(CicadaTheme.surface)   // R-SU17: opaque content, no glass on glass
-                footer
+                .background(conversation ? Color.clear : CicadaTheme.surface)   // R-SU17: opaque content, no glass on glass
+                if !conversation { footer }
+            }
             }
         }
         .onExitCommand { if model.escape() { close() } }
@@ -73,7 +85,8 @@ struct FindPanelBody: View {
                 .font(CicadaTheme.font(size: fieldSize))
                 .foregroundStyle(CicadaTheme.textTertiary)
                 .accessibilityHidden(true)
-            TextField(model.mode == .find ? (prompt ?? "Search your memory") : "Ask your memory",
+            TextField(model.mode == .find ? (prompt ?? "Search your memory")
+                        : (model.ask.turns.isEmpty ? "Ask your memory" : Copy.AskWords.askAnother),
                       text: Binding(get: { model.fieldText }, set: { model.setFieldText($0) }))
                 .textFieldStyle(.plain)
                 .font(CicadaTheme.font(size: fieldSize))
@@ -249,6 +262,33 @@ struct FindPanelBody: View {
     private func run(_ destination: FindDestination) {
         open(destination)
         if placement == .palette { close() }
+    }
+}
+
+/// The field and what it found, the field at the top or, for a conversation, at the foot. A layout and not an `if`, so
+/// moving it never rebuilds the text field and drops its focus.
+struct FieldEdgeLayout: Layout {
+    var fieldAtFoot: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let field = subviews.first else { return .zero }
+        let own = field.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let width = proposal.width ?? own.width
+        guard subviews.count > 1 else { return CGSize(width: width, height: own.height) }
+        let rest = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: proposal.height.map { max(0, $0 - own.height) }))
+        return CGSize(width: width, height: own.height + rest.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let field = subviews.first else { return }
+        let height = field.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        let rest = max(0, bounds.height - height)
+        field.place(at: CGPoint(x: bounds.minX, y: fieldAtFoot ? bounds.maxY - height : bounds.minY),
+                    proposal: ProposedViewSize(width: bounds.width, height: height))
+        if subviews.count > 1 {
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: fieldAtFoot ? bounds.minY : bounds.minY + height),
+                              proposal: ProposedViewSize(width: bounds.width, height: rest))
+        }
     }
 }
 

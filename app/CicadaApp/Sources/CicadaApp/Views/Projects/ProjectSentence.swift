@@ -203,6 +203,7 @@ struct OwnerChip: View {
             .padding(.trailing, CicadaTheme.scaled(4))
             .frame(height: CicadaTheme.scaled(22))
             .background(Capsule().fill(CicadaTheme.bgSelected))
+            .fixedSize()   // the name and its tag stay whole; the sentence wraps around them ("you" read "y…")
             .help(Copy.Projects.youHelp(participant.name))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Copy.Projects.youHelp(participant.name))

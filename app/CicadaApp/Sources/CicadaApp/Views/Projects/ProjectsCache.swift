@@ -24,6 +24,8 @@ final class ProjectsCache {
     static let timelineCapacity = 12
 
     private(set) var list: ProjectsResponse?
+    /// The project the page has open, so the sidebar's row for it reads as selected. Set by the page alone.
+    var openId: String?
     private(set) var listPhase: Phase = .idle
     private(set) var timelines: [String: ProjectTimeline] = [:]
     private(set) var timelinePhases: [String: Phase] = [:]
