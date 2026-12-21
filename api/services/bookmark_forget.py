@@ -19,6 +19,8 @@ from api.services import episode_ids, episode_staging, markdown_parser, saved_wh
 
 #: The commit trigger.
 TRIGGER = "user/bookmark_remove"
+#: The Undo of a removal of many.
+RESTORE_TRIGGER = "user/saves_restore"
 #: The stamp on the episode (``episode_staging``'s tombstone key) and on the archived page.
 TOMBSTONE = "source_deleted_at"
 
@@ -54,6 +56,96 @@ def _forget_one(memory_path: Path, episode_id: str, media_entity_id: str, path: 
 def _tombstone(path: Path, at: str) -> bool:
     """Stamp ``source_deleted_at`` unless the episode already carries one (``episode_staging.mark_removed``)."""
     return episode_staging.mark_removed(path, at)
+
+
+def _by_page(memory_path: Path) -> tuple[dict[str, list[dict]], dict[str, list[dict]]]:
+    """The url index read once: its rows by page, and by the link they are (every spelling of one link together), so a
+    removal of thousands finds each save's copies without walking the index for each."""
+    from api.services import media_ingestor
+
+    pages: dict[str, list[dict]] = {}
+    links: dict[str, list[dict]] = {}
+    for entry in media_ingestor.load_url_index(memory_path).values():
+        if not isinstance(entry, dict) or entry.get("alias_of") or not entry.get("media_entity_id"):
+            continue
+        pages.setdefault(str(entry["media_entity_id"]), []).append(entry)
+        if entry.get("url"):
+            links.setdefault(media_ingestor.url_hash(str(entry["url"])), []).append(entry)
+    return pages, links
+
+
+def _copies_of(entity_ids, pages: dict, links: dict) -> list[dict]:
+    """The index rows of ``entity_ids`` and of every other copy of the same links, each once."""
+    from api.services import media_ingestor
+
+    out: dict[tuple[str, str], dict] = {}
+    for entity_id in entity_ids:
+        for entry in pages.get(str(entity_id), ()):
+            for copy in (entry, *links.get(media_ingestor.url_hash(str(entry.get("url") or "")), ())):
+                out.setdefault((str(copy["media_entity_id"]), str(copy.get("episode_id") or "")), copy)
+    return list(out.values())
+
+
+def held(memory_path: Path, entity_ids) -> list[str]:
+    """Which of ``entity_ids`` are saves Cicada holds and has not removed, each once, in the order given."""
+    from api.services import bank_index
+
+    pages, _links = _by_page(Path(memory_path))
+    out = []
+    for entity_id in dict.fromkeys(str(i) for i in entity_ids):
+        entry = bank_index.file(Path(memory_path), "entities", f"{entity_id}.md") if entity_id in pages else None
+        if entry is not None and str((entry.frontmatter or {}).get("status") or "active") not in ("archived", "dropped"):
+            out.append(entity_id)
+    return out
+
+
+def forget_many(memory_path: Path, entity_ids: list[str]) -> list[str]:
+    """:func:`forget` for many saves at once (G245, owner 2026-12-21: the saves of one account or one folder in one step).
+    The same removal, one by one: pages archived, episodes tombstoned, every copy of each link. Returns the paths."""
+    memory_path = Path(memory_path)
+    pages, links = _by_page(memory_path)
+    now = episode_ids.utc_now_seconds()
+    paths: list[str] = []
+    for entry in _copies_of(entity_ids, pages, links):
+        episode_id = str(entry.get("episode_id") or "")
+        path = private_store.path(memory_path, episode_id) if episode_id and "/" not in episode_id else None
+        if path is None or not private_store.exists(path):
+            continue
+        paths += _forget_one(memory_path, episode_id, str(entry["media_entity_id"]), path, now)
+    return list(dict.fromkeys(paths))
+
+
+def restore_many(memory_path: Path, entity_ids: list[str]) -> list[str]:
+    """Take back a removal of :func:`forget_many` (its Undo): the pages are active again and their episodes lose the
+    stamp, on every copy. Only a page this module archived (``removed_at``) comes back. Returns the paths."""
+    memory_path = Path(memory_path)
+    pages, links = _by_page(memory_path)
+    paths: list[str] = []
+    for entry in _copies_of(entity_ids, pages, links):
+        page = memory_path / "entities" / f"{entry['media_entity_id']}.md"
+        parsed = markdown_parser.parse(page) if page.is_file() else None
+        if parsed is None or parsed.frontmatter.get("status") != "archived" or not parsed.frontmatter.get("removed_at"):
+            continue
+        fm = {k: v for k, v in parsed.frontmatter.items() if k != "removed_at"} | {"status": "active"}
+        markdown_parser.write(page, fm, parsed.body)
+        paths.append(f"entities/{entry['media_entity_id']}.md")
+        episode_id = str(entry.get("episode_id") or "")
+        path = private_store.path(memory_path, episode_id) if episode_id and "/" not in episode_id else None
+        if path is not None and private_store.exists(path) and clear_removed(path):
+            paths.append(private_store.rel(episode_id))
+    return list(dict.fromkeys(paths))
+
+
+def commit_many(memory_path: Path, paths: list[str], *, restored: bool = False) -> None:
+    """Commit a bulk removal (or its undo) as the person, ``history_index.COMMIT_STEP`` paths to a commit. Synchronous:
+    the caller is inside its write admission, off the event loop."""
+    from api.services import git_service, history_index
+
+    trigger, subject = (RESTORE_TRIGGER, "Put saves back") if restored else (TRIGGER, "Removed saves")
+    for i in range(0, len(paths), history_index.COMMIT_STEP):
+        part = paths[i:i + history_index.COMMIT_STEP]
+        git_service.commit_paths_sync(memory_path, git_service.build_commit_message(
+            subject, [f"{p}: updated (trigger: {trigger})" for p in part], authors=[git_service.USER_AUTHOR]), part)
 
 
 def clear_removed(path: Path) -> bool:

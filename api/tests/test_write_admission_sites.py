@@ -486,6 +486,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /sources/save-folder-reason": (ADMITTED, None),
     "DELETE /sources/save-folder-reason": (ADMITTED, None),
     "POST /sources/bookmarks/remove": (ADMITTED, None),   # G191 v3: the page archived, the episode tombstoned
+    "POST /sources/saves/remove": (ADMITTED, None),       # G245: the same for many, one admission
+    "POST /sources/saves/restore": (ADMITTED, None),      # G245: its Undo
     "POST /sources/upload": (INTAKE, None),
     "POST /sources/rss": (INTAKE, None),
     "POST /sources/sync-bookmarks": (INTAKE, None),
