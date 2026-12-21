@@ -10,7 +10,7 @@ enum DemoMode {
     /// flashes the banner over a real bank.
     static func isActive(_ roster: BanksResponse?) -> Bool {
         guard let roster, let active = roster.active else { return false }
-        return roster.banks.first { $0.name == active }?.demo == true
+        return roster.banks.first { $0.name == active }?.demo == true || active == "demo"
     }
 
     /// True once the demo is the bank the whole app SHOWS: the roster names it active AND `Store.bank` has caught up.
