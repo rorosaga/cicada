@@ -158,13 +158,18 @@ class _Side:
     turn: int = -1      # where the message holding it starts
 
 
-def _pasted(text: str, start: int, opened: list[int]) -> bool:
+def _turn_of(turns: list, start: int):
+    """The message ``start`` lies in."""
+    return next((t for t in reversed(turns) if t.start <= start), None)
+
+
+def _pasted(text: str, start: int, turns: list) -> bool:
     """Is ``start`` inside something pasted into its message? What the person pasted is someone else's words."""
     from api.services import who_typed
 
-    begin = max((at for at in opened if at <= start), default=0)
-    end = min((at for at in opened if at > start), default=len(text))
-    return any(m.start() <= start - begin < m.end() for m in who_typed._PASTE.finditer(text[begin:end]))
+    turn = _turn_of(turns, start)
+    return turn is not None and any(m.start() <= start - turn.start < m.end()
+                                    for m in who_typed._PASTE.finditer(text[turn.start:turn.end]))
 
 
 def _theirs(memory_path: Path, claim) -> bool:
@@ -178,7 +183,7 @@ def _theirs(memory_path: Path, claim) -> bool:
         if ev.kind != "user" or not ev.is_span():
             continue
         doc = evidence.source_document(memory_path, ev.episode)
-        if doc is None or not _pasted(doc[1], ev.start, [ln[0] for ln in evidence._marker_lines(doc[1])]):
+        if doc is None or not _pasted(doc[1], ev.start, evidence.turns(doc[1])):
             return True
     return False
 
@@ -193,19 +198,16 @@ def _hits(memory_path: Path, episode: str, value: str) -> list[tuple[int, int, s
         return []
     ep_fm, text = doc
     gaps, override = evidence.gap_ranges(ep_fm, text), authorship.of(ep_fm)
-    turns = sorted((int(t["offset"]), str(t.get("ts") or "")) for t in ep_fm.get("turns") or []
-                   if isinstance(t, dict) and isinstance(t.get("offset"), int))
+    turns = evidence.turns(text, stamps=evidence.turn_stamps(ep_fm), gaps=gaps)
     out = []
-    opened = [line[0] for line in evidence._marker_lines(text, gaps)]
     spellings = dict.fromkeys((value, _UNIT_GAP.sub("", value)))
     found = [m for v in spellings for m in evidence._pattern(v, whole_word=True, flags=re.IGNORECASE).finditer(text)]
     for m in sorted(found, key=lambda m: m.start()):
-        ts = next((when for at, when in reversed(turns) if at <= m.start()), "")
+        turn = _turn_of(turns, m.start())
         kind = evidence.kind_for(episode, text, m.start(), override=override, gaps=gaps)
-        if kind == "user" and _pasted(text, m.start(), opened):
+        if kind == "user" and _pasted(text, m.start(), turns):
             kind = "pasted"
-        out.append((m.start(), m.end(), kind, ts,
-                    max((at for at in opened if at <= m.start()), default=0)))
+        out.append((m.start(), m.end(), kind, (turn.ts if turn else None) or "", turn.start if turn else 0))
     return out
 
 

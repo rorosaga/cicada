@@ -148,6 +148,11 @@ def test_values_of_one_day_go_by_where_they_were_said_or_stay_open(memory):
     assert _decide(memory) == (None, "no_newest"), "one message holding both is no change of mind"
     _conflict(memory, b_ep=f"ep_{ago(50)}_002")
     assert _decide(memory) == (None, "no_newest"), "two conversations of a day with no times: nothing says which"
+    for ep, hour in ((EP_A, "15"), (f"ep_{ago(50)}_002", "11")):
+        value = "Spring" if ep == EP_A else "Autumn"
+        _say(memory, ep, f"user: Alpha Project launches in {value}.",
+             turns=[{"offset": 0, "ts": f"{ago(50)}T{hour}:00:00+00:00"}])
+    assert _decide(memory)[0].request["option_key"] == "a", "with times: the one said later that day"
 
 
 def test_a_question_about_one_fact_or_with_labels_only_is_left(memory):
