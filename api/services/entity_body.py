@@ -1077,7 +1077,7 @@ def _collapsed_section(title: str, content: str, shown: str) -> tuple[str, str]:
     return "\n".join(kept).strip(), shown + "\n" + content
 
 
-def summarize_for_recall(body: str, *, max_chars: int = 3200, collapse: bool = False) -> str:
+def summarize_for_recall(body: str, *, max_chars: int = 3200, collapse: bool = False, facts_folded: bool = False) -> str:
     """Section-aware truncation that always leads with Summary + Key Facts.
 
     Byte-offset truncation can cut Key Facts (where specific figures live). This
@@ -1087,6 +1087,8 @@ def summarize_for_recall(body: str, *, max_chars: int = 3200, collapse: bool = F
     sections in priority order until the char budget is reached. The result is
     bounded by about ``max_chars`` whatever the page holds. ``collapse`` (recall, 2026-10-27) folds bullets that only
     repeat what is already shown (:func:`collapse_repeats`), saying how many in one line; the page is never edited.
+    ``facts_folded``: the Key Facts were picked for a question and folded there, best first (``mcp_tools.pick_lines``);
+    a second fold in page order would drop the picked fact for the weaker ones above it.
     """
     from api.services.claims import strip_claims_block
     sections = parse_sections(strip_claims_block(body))
@@ -1096,7 +1098,9 @@ def summarize_for_recall(body: str, *, max_chars: int = 3200, collapse: bool = F
     summary = sections.get("Summary", "").strip()
     facts = sections.get("Key Facts", "").strip()
     shown = summary
-    if collapse and facts:
+    if collapse and facts and facts_folded:
+        shown = summary + "\n" + facts
+    elif collapse and facts:
         # Lean reads (2026-10-27): a key fact that only repeats the Summary or an earlier fact is folded at render.
         facts, shown = _collapsed_section("Key Facts", facts, shown)
     floor = max_chars // 3
