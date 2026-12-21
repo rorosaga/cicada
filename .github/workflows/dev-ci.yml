@@ -1,7 +1,7 @@
 # The backend's crucial tier (docs/goals/working-method.md, "Test tiers") on every PR into dev and every push to it, on
 # Linux and Windows; the whole suite in six shards on a push to dev only, `slow` tests included, on both too. The
 # crucial job is the same command as `make test-crucial-backend`: `api/tests/crucial.txt` names the tests that guard CLAUDE.md's rails, and it
-# answers first. On a PR, the app's Swift lint tests run too, on a hosted macOS runner (`swift-lint`); the rest of the Swift tier needs the owner's Mac.
+# answers first. On a PR, the app's Swift lint tests and its crucial tier run too, on a hosted macOS runner (`swift-lint`); the rest of the Swift suite needs the owner's Mac.
 # Cost: the repo is public, so standard GitHub-hosted runners, macOS included, are free.
 name: Dev CI
 
@@ -229,9 +229,10 @@ jobs:
           "$PY" -m pytest -m "not bench and windows_pending" -q -p no:cacheprovider -n 4 --timeout=300 --tb=no --junitxml=pending.xml $("$PY" api/tests/_ci_shard.py ${{ matrix.shard }}/6 | tr -d '\r') || true
           if [ -f pending.xml ]; then "$PY" api/tests/_windows_pending.py pending.xml; fi
 
-  # The app's lint tier: static checks over the Swift sources (design rules, motion, copy, provenance ids), which #517
-  # merged past when only the backend ran here. `swift test --filter Lint` builds the package and runs only the
-  # `*Lint*` test classes: no signing, no app bundle, no window. The macOS 26 image is the one the release build uses
+  # The app's two quick tiers. Lint: static checks over the Swift sources (design rules, motion, copy, provenance ids),
+  # which #517 merged past when only the backend ran here; `swift test --filter Lint` builds the package and runs only the
+  # `*Lint*` test classes. Crucial: the tests that guard CLAUDE.md's rails in the app (`make test-crucial-swift`). No
+  # signing, no app bundle. The job keeps its name: dev's ruleset requires `swift-lint`. The macOS 26 image is the one the release build uses
   # (the app needs its SDK). SwiftPM's `.build` is cached on the package's sources, so a PR rebuilds only what moved.
   swift-lint:
     if: github.event_name == 'pull_request'
