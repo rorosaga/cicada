@@ -2,7 +2,8 @@
 
 - (a) a **conflict** keeps the value said last, marked unsure (:data:`NEWEST`, ``Claim.unsure``);
 - (b) a **"same as?"** keeps the pages apart (:data:`APART`): nothing joined, nothing written, what was held stays held;
-- (c) a **page edit suggestion** is dropped (:data:`DROPPED`): the page stays as it is.
+- (c) a **page edit suggestion** is dropped (:data:`DROPPED`): the page stays as it is. One that quotes the person's own words
+  waits for them.
 
 Engine-free, undoable, listed under "Settled by Sleep" like every settle (`inbox_tend`), which calls :class:`Pass` last,
 for a question no rule, judge or record search could close. This module holds what is silence's own:
@@ -11,8 +12,8 @@ for a question no rule, judge or record search could close. This module holds wh
   gone or quiet), does not count, nor does the time before the last value on it was said.
 * **The person's own words beat silence** (:func:`newest`): a side they said is never closed by one they did not, whatever is
   newer; a value they picked is never closed at all; and a question an unread conversation names waits for Sleep to read it.
-* **No guess at an order.** Two values of one day are ordered by where each was last said (one conversation) or when (two). With
-  neither, there is no newest and the question stays.
+* **No guess at an order.** Two values of one day are ordered by the message each was last said in (one conversation) or when (two).
+  With neither, or both in one message, there is no newest and the question stays.
 * **Not asked again the next night** (:func:`asked_and_quiet`, :func:`dropped_edit`): every writer that raises a "same as?" or
   Cicada's own page edit asks here first. A conversation on or after the close raises it anew, with 30 new days.
 * **The first run is held** (:meth:`Pass.start`): a memory that already holds a question older than 30 days settles none of them
@@ -139,6 +140,10 @@ def since(fm: dict, hidden_on: str | None = None) -> str:
 # --------------------------------------------------------------------------- (a) which value was said last
 
 
+#: The space between a number and its unit.
+_UNIT_GAP = re.compile(r"(?<=\d)\s+(?=[A-Za-z%°])")
+
+
 @dataclass
 class _Side:
     option: dict
@@ -150,10 +155,12 @@ class _Side:
     end: int = -1
     kind: str = ""
     ts: str = ""
+    turn: int = -1      # where the message holding it starts
 
 
-def _hits(memory_path: Path, episode: str, value: str) -> list[tuple[int, int, str, str]]:
-    """Every place a conversation says ``value`` (whole words, exact but for case): ``(start, end, whose words, turn time)``."""
+def _hits(memory_path: Path, episode: str, value: str) -> list[tuple[int, int, str, str, int]]:
+    """Every place a conversation says ``value`` (whole words, exact but for case and the space before a unit: people type
+    "25.8mm"): ``(start, end, whose words, turn time, where its message starts)``, in the order said."""
     from api.services import authorship, evidence
 
     doc = evidence.source_document(memory_path, episode) if episode and value else None
@@ -164,9 +171,13 @@ def _hits(memory_path: Path, episode: str, value: str) -> list[tuple[int, int, s
     turns = sorted((int(t["offset"]), str(t.get("ts") or "")) for t in ep_fm.get("turns") or []
                    if isinstance(t, dict) and isinstance(t.get("offset"), int))
     out = []
-    for m in evidence._pattern(value, whole_word=True, flags=re.IGNORECASE).finditer(text):
+    opened = [line[0] for line in evidence._marker_lines(text, gaps)]
+    spellings = dict.fromkeys((value, _UNIT_GAP.sub("", value)))
+    found = [m for v in spellings for m in evidence._pattern(v, whole_word=True, flags=re.IGNORECASE).finditer(text)]
+    for m in sorted(found, key=lambda m: m.start()):
         ts = next((when for at, when in reversed(turns) if at <= m.start()), "")
-        out.append((m.start(), m.end(), evidence.kind_for(episode, text, m.start(), override=override, gaps=gaps), ts))
+        out.append((m.start(), m.end(), evidence.kind_for(episode, text, m.start(), override=override, gaps=gaps), ts,
+                    max((at for at in opened if at <= m.start()), default=0)))
     return out
 
 
@@ -184,14 +195,14 @@ def _side(memory_path: Path, fm: dict, option: dict, claim) -> _Side:
 
     for episode in dict.fromkeys(str(e) for e in episodes):
         hits = _hits(memory_path, episode, label)
-        side.mine = side.mine or any(kind == "user" for *_rest, kind, _ts in hits)
+        side.mine = side.mine or any(h[2] == "user" for h in hits)
         parsed = episode_ids.parse_episode_id(episode)
         if not hits or parsed is None or str(parsed[0]) != side.day:
             continue
         # Their own last word for it, when they said it: an assistant repeating a value later says nothing new.
-        start, end, kind, ts = ([h for h in hits if h[2] == "user"] or hits)[-1]
+        start, end, kind, ts, turn = ([h for h in hits if h[2] == "user"] or hits)[-1]
         if (ts, episode, start) > (side.ts, side.episode, side.start):
-            side.episode, side.start, side.end, side.kind, side.ts = episode, start, end, kind, ts
+            side.episode, side.start, side.end, side.kind, side.ts, side.turn = episode, start, end, kind, ts, turn
     return side
 
 
@@ -216,7 +227,7 @@ def _last(sides: list[_Side]) -> _Side | None:
     if any(s.start < 0 for s in tied):
         return None
     if len({s.episode for s in tied}) == 1:
-        order = [(s.start, s) for s in tied]
+        order = [(s.turn, s) for s in tied]   # by message: two values in one message are no change of mind
     else:
         order = [(_instant(s.ts), s) for s in tied]
         if any(at is None for at, _s in order):
@@ -312,6 +323,8 @@ class Pass:
             return None, "waiting"
         entity, target = str(fm.get("entity_id") or ""), str(fm.get("merge_target_hint") or "")
         if kind == "page_edit":
+            if any(isinstance(ev, dict) and ev.get("kind") == "user" for ev in fm.get("evidence") or []):
+                return None, "persons_words"   # it carries what they said to the page: silence never beats their words
             return inbox_tend.Decision(path.stem, kind, DROPPED, None, answer="Left the page as it is"), ""
         if self.named_unread(fm):
             return None, "unread"

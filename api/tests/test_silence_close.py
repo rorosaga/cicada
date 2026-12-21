@@ -144,6 +144,8 @@ def test_a_value_the_person_picked_is_never_closed_by_silence(memory):
 def test_values_of_one_day_go_by_where_they_were_said_or_stay_open(memory):
     _conflict(memory, b_ep=EP_A)
     assert _decide(memory)[0].request["option_key"] == "b", "one conversation: the one said later in it"
+    _say(memory, EP_A, "user: Alpha Project launches in Spring, and its sequel in Autumn.")
+    assert _decide(memory) == (None, "no_newest"), "one message holding both is no change of mind"
     _conflict(memory, b_ep=f"ep_{ago(50)}_002")
     assert _decide(memory) == (None, "no_newest"), "two conversations of a day with no times: nothing says which"
 
@@ -252,6 +254,21 @@ def test_a_page_edit_is_dropped_and_not_suggested_again(memory):
     assert any(r["id"] == "inbox-001" for r in web_settle.list_settled(memory))
     inbox_tend.undo(memory, "inbox-001")
     assert _open(memory) == {"inbox-001"}
+
+
+def test_a_page_edit_that_quotes_the_person_waits_for_them(memory):
+    _edit(memory)
+    fm = markdown_parser.parse(_path(memory)).frontmatter
+    said = {"episode": EP_A, "start": 0, "end": 9, "hash": "x"}
+    ti._item(memory, "inbox-001", **{**fm, "evidence": [{**said, "kind": "assistant"}]})
+    assert _decide(memory)[0].rule == silence_close.DROPPED
+    ti._item(memory, "inbox-001", **{**fm, "evidence": [{**said, "kind": "user"}]})
+    assert _decide(memory) == (None, "persons_words")
+
+
+def test_a_value_typed_without_the_space_before_its_unit_is_still_the_persons(memory):
+    _say(memory, EP_A, "user: the shelf is 25.8mm tall.\n\nassistant: The shelf is 25.8 mm tall.")
+    assert [h[2] for h in silence_close._hits(memory, EP_A, "25.8 mm")] == ["user", "assistant"]
 
 
 @pytest.mark.parametrize("kind", ["sensitive", "chat_follow", "decision"])
