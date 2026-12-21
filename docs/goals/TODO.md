@@ -1800,6 +1800,138 @@ A whole row moves to DONE only after its remaining implementation and required a
 
 ## Rulings that cost real work to derive — do not re-litigate without reading them
 
+### Index of rulings
+
+One row per ruling, by number. The ruling itself, below, is what binds; a later one that amends it wins where they disagree.
+A new ruling adds its row here (`api/tests/test_rulings_index.py`).
+
+| Ruling | In one line | Status |
+|---|---|---|
+| 1 | Decay charges once, and never for an outage | In force |
+| 2 | No relational tier | In force |
+| 3 | Markdown+git is the only source of truth | In force |
+| 4 | Scheduled cycles cannot spend plan quota — Claude or ChatGPT | In force; amended by 4b, 4c, 15, 63 |
+| 5 | Raw storage does not replace Sleep | In force |
+| 6 | Capture is agent-judgment and that is a measured problem | In force |
+| 7 | The Stop hook, not SessionEnd, is the capture trigger | In force; amended by 20 |
+| 8 | The Sleep page shows the ACTIVE stage, and there is one translation | In force |
+| 9 | Pixel art beside the worm is checked against the real worm, per weather | In force |
+| 10 | The Sleep page's sky band is off | In force |
+| 11 | An agent's model and reasoning effort are recorded per turn — G49's reservation is lifted for harness writes | In force; amended by 35 |
+| 12 | Plan usage and model prices show on the Sleep page's Past reads run detail and its engine menu — and nowhere else yet | In force; amended by 51 |
+| 13 | Consolidate reads everything — a person-started run drains the whole queue, in batches | In force; amended by 16, 80 |
+| 14 | Reading with the person's own agent — Cicada asks, the agent reads, the backend holds no session | In force |
+| 15 | Continue after a plan reset — an opt-in switch, a narrow amendment to ruling 4 | In force |
+| 16 | A scheduled cycle reads everything waiting too — ruling 4 untouched | In force; amended by 63, 80 |
+| 17 | Video: the watch run is the person's own agent's work, the queue lives outside the bank, and copy names no provider | In force |
+| 18 | The study room is animated pixel art on the owner's own bookworm — state art may move, and it still shows only real state | In force |
+| 19 | A release is a merge to `main`, and a merge to `main` is a release | In force |
+| 20 | G110 continuity rulings | In force; amended by 100 |
+| 21 | G180 CLI rulings | In force; amended by 28 |
+| 22 | G110 slice 1b rulings | In force |
+| 23 | Memory-quality rulings | In force |
+| 24 | Pages, age, pictures and the CLI | In force; amended by 70 |
+| 25 | Exploring saved sites | In force |
+| 26 | Tracked sources: update, dated; the newest evidence wins | In force |
+| 27 | A web lookup settles questions about public things | In force; amended by 44, 54 |
+| 28 | Headless clients | In force; amended by 51 |
+| 29 | Sleep tends the inbox: questions get answered as conversations come in, the small stuff is assumed | In force; amended by 37, 74, 74b, 74c, 79, 82, 90 |
+| 30 | Watch history and export saves are indexed, not consolidated | In force; amended by 78, 80 |
+| 31 | Plan-first engines: never a metered key by itself | In force; amended by 36, 46 |
+| 32 | Phone and web apps sign in, and conversations there are captured as they happen | In force; amended by 51, 57, 103, 104 |
+| 33 | Contacts as a seed, and imported-only pages that stay quiet | In force |
+| 34 | The video queue's lease findings, and which day an episode id carries | In force |
+| 35 | The skill lifecycle: candidates in Cicada, a small proven set in the harness, retired when the model catches up | In force |
+| 36 | The redesign: three nouns, the person's own engine, a quick read after each conversation, more doors for agents | In force; amended by 40, 45, 53, 56, 90 |
+| 37 | The new user's inbox and saved items | In force |
+| 38 | The follow-ups: one API generated from the tool table, a capture-only phone, one-way syncs, traces with screenshots | In force; amended by 48, 51, 95, 102 |
+| 39 | Both dates recorded for everything; trace watch history stays on; app wording to the coordinator | In force; amended by 48 |
+| 40 | An organisation's own website is found during consolidation, and trusted when Cicada is sure | In force; amended by 44, 90 |
+| 41 | Nicknames count as nicknames, unless there is no name — then a nickname is the name until a name is found | In force; amended by 74, 83 |
+| 41a | A person known only by a description is asked their name on the second conversation, not the first; and a thing mentioned once is still found | In force |
+| 42 | An event, program or application the person acted on gets its own page from one conversation, and the application lives there | In force |
+| 43 | Cicada may read an agent's own memory notes | In force |
+| 44 | The internet adds context to public things, and every page says why it matters to the person | In force; amended by 54 |
+| 45 | The Projects list is the person's; everything detected is suggested, never archived | In force; amended by 53, 56 |
+| 46 | Auto's ladder reaches Cursor and OpenCode after the two plans; Grok stays out | In force; amended by 46a |
+| 46a | Cursor on Auto and on a schedule runs only Cursor's own models | In force |
+| 47 | Two ways in for what the person consumes: their own browser and Mac by default, an official API for specific high-value sources | In force; amended by 72 |
+| 48 | The redesign is accepted; the rulings live in DESIGN_RULES | In force |
+| 49 | Telegram is never read from the Mac's own store; connecting is "link a device" | In force |
+| 50 | An agent's saved note is the agent's words, not the person's | In force |
+| 51 | One memory on every device: one home orders every write, every computer holds a replica, the phone is a full device, and the devices meet at an end-to-end-encrypted relay | In force |
+| 52 | Meetings are consolidated in memory | In force |
+| 53 | GitHub connects with a code, and every repository the person owns is a page on sync; a project lists its repositories | In force |
+| 54 | The settling step: a question worked the way an agent would, with what leaves held in code | In force; amended by 84 |
+| 55 | A number the person gives for someone consolidates onto that person's page as a token; the digits stay in a vault on this Mac, outside every bank | In force |
+| 56 | A project starts only from the person or an agent on their ask; things link to the projects that exist by context | In force |
+| 57 | Capture for apps without hooks defaults to the tool their model calls as they talk | In force |
+| 58 | Exports are one-time | In force |
+| 59 | One click may open the connector's own port to the internet | In force |
+| 60 | A confident sensitive hit is held back from the engine; an unsure one is reported | In force |
+| 61 | A chat can change a book's status, and books have covers | In force; amended by 71 |
+| 62 | A save with no reason gets a lean pass: indexed, findable, read once when the person talks about it | Withdrawn by 80 |
+| 63 | A Claude key is served by Anthropic's own SDK, and the next provider's SDK slots in the same way | In force |
+| 64 | What the person marked in a book is their own record: kept word for word, read for what it shares, and it lights the page | In force; amended by 71 |
+| 65 | A question rests on the model's stated stake; any skill takes 2+ conversations | In force; amended by 83 |
+| 66 | A slow answer is busy; a hung backend still updates | In force |
+| 67 | One book is one page whichever door it came in by; the Mac adds books by number or camera | In force |
+| 68 | An item the person added is a page; its words stay outside every bank | In force |
+| 69 | A rename at the source renames the thing in Cicada, for every source | In force |
+| 70 | The inbox is ordered by the expected change in what gets read, on real reads | In force; amended by 92 |
+| 71 | A book the person added may be read for what it is, and found by its title | In force |
+| 72 | A site's terms do not decide whether the person's own agent reads their own list in their own browser | In force |
+| 73 | Questions Sleep may assume, and none loses a value | In force |
+| 74 | Sleep joins two people pages when two independent signals agree | In force; amended by 74a, 74b, 74c, 79, 82, 83 |
+| 74a | Sleep joins two people it holds in doubt itself, reads again where a read buys accuracy, and asks less | In force; amended by 74c |
+| 74b | Sleep joins a name held in full to its short-name page when the person's own words name both as one | In force |
+| 74c | A plain misspelling is assumed, not asked: Sleep joins it on the record or holds it quietly; and a question the record already answers is closed | In force |
+| 75 | A correction reaches everything it touched, and nothing past independent support | In force |
+| 76 | An agent's edit of a source is a contribution, recorded by a hook, with its model and harness | In force |
+| 77 | A save made inside a site is noticed from the control the person clicked, through Accessibility, with no word matched | In force; amended by 80, 87 |
+| 78 | A source has streams, and the Sources page says what each one reads | In force; amended by 79, 80 |
+| 79 | The six answers to ruling 78's open questions | In force; amended by 80 |
+| 80 | Every save is read: saving is the reason | In force; amended by 81, 87 |
+| 81 | A short post is a row under its list, a list of posts has a small page, and a work keeps its page | In force; amended by 81a |
+| 81a | Every saved thing keeps its page; every kind of list gets one; the graph draws a list as one bubble | In force |
+| 82 | Sleep looks at open questions again and closes the ones the record answers | In force |
+| 83 | A mention that could be several known pages is asked the way a person would ask it, and so is everything else | In force |
+| 84 | Cicada's own agent works open questions with the computer, the browser and the harness | In force; amended by 89 |
+| 85 | A Sleep has four roles, and the person chooses what runs each | In force |
+| 85a | The Writer's light tier is on: a page only saves touched is written by the engine's light model, checked by code, and written again by the main model when the light answer is invalid or fails the check | In force |
+| 86 | A question comes up in conversation when it matters and its subject has gone quiet; open questions are not capped | In force; amended by 105 |
+| 87 | An unsave is captured: before Sleep read the save it is withdrawn, after it is kept and marked | In force |
+| 88 | A saved post keeps its line breaks, for a new save only | In force |
+| 89 | Cicada's agent may read the person's other computers, whole and read-only, on by default | In force |
+| 90 | Cicada picks its own "Where to check" links; nobody approves them | In force |
+| 91 | Antigravity is a Sleep engine the person chooses; Google's terms now allow it | In force |
+| 92 | Agents' open decisions lead, agent-first; Sleep's questions are not capped and do not badge | In force; amended by 112 |
+| 93 | A memory another AI app gives when prompted is that app's contribution, weighed like a memory export entry | In force |
+| 94 | A fact has its own relevance, apart from its page | In force |
+| 95 | A paired phone reads every page, read-only | In force; amended by 102, 104 |
+| 96 | Cicada may read chat text by Accessibility, only in the AI chat apps, opt-in and read-only | In force |
+| 97 | The person deletes a conversation: on a Chats row, and on a conversation waiting in Sleep's queue | In force; amended by 98 |
+| 98 | Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never feeds memory | In force |
+| 99 | Agents use the person's computer and browser only by their choice; the browser on a separate profile by default | In force |
+| 100 | A captured session is kept whole up to 1M characters; Sleep is its compaction | In force |
+| 101 | The phone shows every waiting item by title, and opens behind Face ID | In force |
+| 102 | A paired phone may write a listed set of things, each one exact route stamped with the phone | In force |
+| 103 | The phone connects an app: the provider's own sign-in in the phone's browser, approved by the code typed into the Cicada phone app after Face ID | In force |
+| 104 | The phone connects a source: the vendor's own sign-in in an authentication session on the phone, the code caught on the phone's own loopback and handed to the Mac, which alone holds the verifier, any secret and the tokens; GitHub by its device code | In force |
+| 105 | Silence closes what words cannot: fading checks and quiet names settle by rule, and the judge reads no fading check | In force |
+| 106 | Cicada names the agent: a past conversation or a write from an agent is said by the harness or app it came from, never "an agent" | In force |
+| 107 | A private log of what Sleep's small judges answered, on the owner's Mac; thresholds may be set from it | In force |
+| 108 | A reminder the person asks for is kept with their words and alerts only from the Cicada phone app; always-on assistants read today's list | In force |
+| 109 | A second home's memory may be brought into the home once, reviewed and undoable, written by the home alone; its history stays on a kept ref | In force |
+| 110 | Cicada aims for 10x on two goals, measured as means over several runs with same-day controls | In force |
+| 111 | A lock on the window, a phone whose access is said and bounded, and the memory sealed in stages | In force |
+| 112 | An agent's decision comes up in a chat only when the chat is about it | In force |
+| 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
+| 114 | Skills are pages like any other type; the Skills page is gone | In force |
+| 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
+
+### The rulings
+
 1. **Decay charges once, and never for an outage.** Decay used to re-subtract the whole elapsed
    interval every run (proven: `octo.md` 0.85 → 0.4714 → 0.0928 in three commits *on one day*).
    Fixed with a `decayed_through` watermark + a per-cycle cap, plus a one-shot migration because
