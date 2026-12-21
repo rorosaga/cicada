@@ -57,6 +57,11 @@ def env(tmp_path, monkeypatch):
     config.get_settings.cache_clear()
     hook_recall.reset()
     continuity.reset()
+    # The tests on this fixture hold what a session-start note says, never how fast it comes: a loaded runner misses the
+    # route's 800 ms and answers without its pointer. The budget has its own tests (`test_hook_continuity.py`,
+    # `test_continuity_route_latency.py`), so it is lifted here. It stays under 10 s: a test below sets
+    # ``CONTINUES_MIN_S`` to that to stand for a start with no time left to record what it continues.
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 5.0)
     token = tmp_path / "token"
     token.write_text("synthetic-token")
     yield {"home": home, "memory": memory, "roots": roots, "token": token, "server": server,
