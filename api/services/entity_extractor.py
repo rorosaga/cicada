@@ -635,7 +635,10 @@ def agent_session_note(episode: dict) -> str | None:
     from api.services.episode_title import PRODUCT
 
     name = PRODUCT.get(harness, harness)
-    return (f'[Source: a {name} session. Lines starting "user:" are the person\'s own messages; lines starting '
+    peers = ('Lines starting "peer:" are messages another AI agent typed into this session: that agent\'s words, never '
+             'the person\'s, and its "I" is the agent. ') if isinstance(
+                 authorship.of_episode(episode), evidence.AgentTurns) else ""
+    return (f'[Source: a {name} session. {peers}Lines starting "user:" are the person\'s own messages; lines starting '
             f'"assistant:" are {name}, an AI agent working for the person in their tools. What {name} says it did '
             f"(filled in a form, wrote or sent something, booked) is {name}'s act, never the person's; a step it left "
             "to the person (submit, send, pay, confirm) is not done.]\n\n")
@@ -1375,6 +1378,8 @@ async def extract(
         # G110 gate B2: blank the episode's own gap range on the WHOLE body, then slice.
         gaps = tuple(episode.get("gaps") or ())
         masked = evidence.mask_gaps(content, gaps)
+        # `who_typed`: a turn another agent typed is shown under its own word, as long as "user", so offsets hold.
+        masked = evidence.relabel_agent_turns(masked, authorship.of_episode(episode))
         if book:
             masked = book_marks.mask_status(masked)   # already records: Stage 1 never restates them
         # G235: what these windows hold that is likely sensitive, found with no model before any is sent. Ruling 60: the

@@ -218,6 +218,7 @@ class Turn:
     model: str | None = None
     effort: str | None = None
     reply_gap: dict | None = None  # offsets within cleaned turn text, not raw transcript
+    origin: str | None = None  # a person-role turn's `chat_marks.origin_of`, when the harness records one (`who_typed`)
 
 
 @dataclass
@@ -350,11 +351,14 @@ class _Builder:
         self._add("user", text, ts)
         if len(self.turns) > kept_before:
             self.asked = (self.turns[-1], origin or "typed")
-        if origin and len(self.turns) > kept_before:
+            self.turns[-1].origin = origin
             from api.services import chat_marks
 
-            self.prompt_sources[origin] += 1
-            if origin == "typed" and len(self.prompt_marks) < chat_marks.PROMPT_CAP:
+            if origin:
+                self.prompt_sources[origin] += 1
+            # A harness that records no origin (Codex, Antigravity) is marked too: the sender's transcript is the only
+            # sign that an agent typed the turn (`who_typed`).
+            if origin in (None, "typed") and len(self.prompt_marks) < chat_marks.PROMPT_CAP:
                 if (m := chat_marks.mark(text, self.salt)) is not None:
                     self.prompt_marks.append(m)
 
