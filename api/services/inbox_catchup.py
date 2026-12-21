@@ -43,7 +43,7 @@ from loguru import logger
 
 from api.services import (bank_index, episode_time, inbox_wording, markdown_parser, page_use, question_order,
                           same_name)
-from api.services import private_store
+from api.services import private_store, same_name_pick
 
 LIMIT = 3
 CURSOR_HOURS = 12
@@ -444,8 +444,8 @@ def spoken_for(memory_path: Path, entry: Entry, fm: dict, today: str) -> inbox_w
 
     same = same_name.qualifiers(memory_path)
     titled = []
-    for pid in fm.get("same_title") or []:
-        if isinstance(pid, str) and (p := page(pid)) is not None:
+    for pid in same_name_pick.offered(fm, page):
+        if (p := page(pid)) is not None:
             titled.append({"id": pid, "name": str(p.get("name") or pid), "type": str(p.get("type") or ""),
                            "qualifier": same.get(pid), "roles": p.get("owner_roles")})
     owner_id = everyday_names.owner_id(memory_path)

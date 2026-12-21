@@ -418,6 +418,15 @@ def _where_it_came_up(fm: dict, context: "inbox_context.InboxContext") -> str | 
     return title or None
 
 
+def _page_lookup(context: "inbox_context.InboxContext"):
+    """`same_name_pick`'s lookup over the request's own page cache."""
+    def lookup(pid: str) -> dict | None:
+        page = context.entity(pid)
+        return (page.frontmatter or {}) if page is not None else None
+
+    return lookup
+
+
 def _same_name_fields(fm: dict, entity_id: str, context: "inbox_context.InboxContext") -> dict:
     """G227: ``entity_display_name`` / ``merge_target_display_name`` when that page's title is shared, and
     ``same_title`` — the pages a question about a shared name names (stored by Stage 2, only ids still on disk)."""
@@ -428,7 +437,7 @@ def _same_name_fields(fm: dict, entity_id: str, context: "inbox_context.InboxCon
     if not same:
         # Ruling 83: a question about a mention that could be several pages (a nickname, a short name) names them whether
         # or not any two share a title.
-        titled = [pid for pid in fm.get("same_title") or [] if isinstance(pid, str) and context.entity(pid) is not None]
+        titled = same_name_pick.offered(fm, _page_lookup(context))
         if titled and str(fm.get("kind") or "") == "merge_suggestion":
             out["same_title"] = titled
         return out
@@ -446,7 +455,7 @@ def _same_name_fields(fm: dict, entity_id: str, context: "inbox_context.InboxCon
         out["entity_display_name"] = shown
     if shown := named(fm.get("merge_target_hint")):
         out["merge_target_display_name"] = shown
-    titled = [pid for pid in fm.get("same_title") or [] if isinstance(pid, str) and context.entity(pid) is not None]
+    titled = same_name_pick.offered(fm, _page_lookup(context))
     if len(titled) >= 1 and str(fm.get("kind") or "") == "merge_suggestion":
         out["same_title"] = titled
     return out
@@ -458,8 +467,8 @@ def _titled_pages(fm: dict, context: "inbox_context.InboxContext") -> list[dict]
     from api.services import same_name
 
     out = []
-    for pid in fm.get("same_title") or []:
-        page = context.entity(str(pid)) if isinstance(pid, str) else None
+    for pid in same_name_pick.offered(fm, _page_lookup(context)):
+        page = context.entity(pid)
         if page is None:
             continue
         fmp = page.frontmatter or {}

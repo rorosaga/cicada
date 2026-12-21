@@ -169,6 +169,7 @@ work, update both.
   **74a (2026-11-23):** a same-name pair Sleep holds in doubt it joins itself on a located link read twice, undoable; one that reads like two is not asked.
   **74b (2026-11-24):** a name held in full joins its short-name page on the person's own located words naming both as one, read twice; an undo keeps them apart.
   **74c (2026-11-24):** a plain misspelling is assumed, not asked: joined on one located same-fact line per side, read twice, else held quietly (`typo_join`); a question the record already answers is closed (`answered_questions`).
+  **A person's name (2026-12-21):** words, or a page, that say a name is a company's, a product's or a place's never name a person (`name_or_thing`); the question stays open.
   **Ruling 82:** the main model re-reads open questions against the record (`question_revisit`): located, read twice, undoable.
   **Ruling 105 (2026-12-07):** silence settles what words cannot: a fading concept, tool, company or media page is archived
   without asking (a mention brings it back); any other page's fading check closes after 30 days unanswered, the page as it
@@ -367,7 +368,7 @@ work, update both.
   long ago scores lower (age from when it was said, never `last_referenced`; merges and name questions never fade, but what came up lately lifts); the owner's page never dilutes its facts; at most one question of a type in a row; every queue uses this one order, never the stored priority (a gate test)
   (`features.md`, "The order is the expected change in what gets read"; `storage.md`, "Page-read counter").
 - **Questions come up naturally (2026-10-14):** only about their subject (`inbox_ask_gate`), in the agent's words; an
-  answer only with the person's words, never guessed; the whole inbox on request.
+  answer only with the person's words, never guessed; the whole inbox on request. A choice of pages never offers an archived one (`which_one.offerable`).
   **Rulings 92, 112:** an agent's decision comes up only where the person is talking about it, and expires; any door answers; Home does not draw them and its badge does not count them: it counts Sleep's questions (2026-12-05).
 - **The CLI (G180, ruling 21)** is a second door onto the same bodies: in-process from one bootstrap that reads no
   `.env` (`--bank` asserts, never selects), names from one
