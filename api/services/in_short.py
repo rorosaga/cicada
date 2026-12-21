@@ -252,7 +252,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn:
                    skip: frozenset[str] = frozenset(), report: Report | None = None) -> Report:
     """Write tonight's In short lines. Never raises; the caller commits ``report.paths`` (and on a failed commit calls
     ``web_lookup.restore(memory_path, report)``). No qualifying page: no engine is resolved and nothing is sent."""
-    from api.services import engine_errors, web_lookup
+    from api.services import engine_errors, training_record, web_lookup
 
     report = report if report is not None else Report()
     memory_path = Path(memory_path)
@@ -274,7 +274,8 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn:
     for c in todo:
         report.looked += 1
         try:
-            resp = await asyncio.to_thread(fn, messages=build_messages(c), timeout=TIMEOUT_S)
+            with training_record.about(pages=[c.entity_id]):
+                resp = await asyncio.to_thread(fn, messages=build_messages(c), timeout=TIMEOUT_S)
         except (engine_errors.EngineThrottled, engine_errors.EngineExhausted, engine_errors.EngineOverage):
             report.skip("plan_limit")
             break   # a plan limit is a pause: the rest waits for the next run

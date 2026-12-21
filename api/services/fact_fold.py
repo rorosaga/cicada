@@ -571,9 +571,12 @@ def _path(keep: str, drop: str, ask: Ask) -> str:
 
 def decide(ask: Ask, judge: Callable[[str], dict]) -> dict[str, str]:
     """One page: the ask, then the check; ``{dropped text: holder}``. A failed or unreadable call decides nothing."""
+    from api.services import training_record
+
     try:
-        wanted = orient(proposals(judge(prompt(ask)), ask), ask)
-        return folds(checks(wanted, ask, judge), ask)
+        with training_record.about(pages=[ask.page_id]):
+            wanted = orient(proposals(judge(prompt(ask)), ask), ask)
+            return folds(checks(wanted, ask, judge), ask)
     except Exception as exc:  # noqa: BLE001 - no judge answer means the page keeps what the writer did before
         logger.info(f"fact fold: a call failed ({type(exc).__name__}); the page keeps its facts as the writer has them")
         return {}

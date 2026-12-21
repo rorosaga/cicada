@@ -2847,6 +2847,14 @@ Credential Manager, never in a file (`trace_keys.CredentialKeyProvider`, as for 
 - **Limits, said plainly:** a paraphrase that repeats no six words and was made by a call that names neither the
   conversation nor its page stays. A reply already sent to a provider is theirs. Time Machine is asked to skip the folder; a
   copy the person makes themselves is theirs, and without the key it is noise.
+- **What became of an answer** (`training_outcomes`, slice 2) is **derived when asked for and stored nowhere**, so it cannot
+  go stale and a delete has nothing more to reach. `Outcomes(memory_path, records).of(record)` answers
+  `[{of, ref, outcome, by, at}]`: `kept`, `corrected`, `undone`, `retracted`, `answered_differently`, plus `changed` (a later
+  statement replaced it; it was right when said) and `answered` (no choice to compare). `by` is `person`, `sleep`, `agent` or
+  nothing: **`kept` by nobody only means no one has objected**. Read from: the claims ledger (an extraction's sentences are
+  matched by their words and conversation; a value check names its claims), the feedback rows (G113) for a question, the
+  person's same and different answers for a pair, and git for a page's text (`edited` lines and `Undoes:`), judged only
+  until the same step wrote the page again. No label: Ask, skills, a call with no id, a question while telemetry is off.
 - **No backfill.** No past prompt exists. What could be rebuilt: Stage 1's inputs (the conversations, cut as today's code
   cuts them) and, from the bank's git history, the pages before and after each Sleep commit with the model in its trailer.
   Not the exact prompts, the judges' answers, or anything Ask said.
