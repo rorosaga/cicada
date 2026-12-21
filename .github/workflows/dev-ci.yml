@@ -251,3 +251,7 @@ jobs:
 
       - name: The lint tests
         run: cd app/CicadaApp && swift test --filter Lint
+
+      # The app's crucial tier (`app/CicadaApp/Tests/crucial-tests.txt`), on the build the step above made.
+      - name: The app's crucial tests
+        run: make test-crucial-swift
