@@ -19,10 +19,13 @@ protocol ChatFollowSource: AnyObject {
     /// The picture of one chat from `followCandidates` (a Contacts photo, WhatsApp's profile picture, Telegram's chat
     /// photo): only what this source already holds for its chat list, never a message. Nil when it has none.
     func followPicture(chatId: String) async -> Data?
+    /// What the last pass did with this chat; nil before one ran, or where the backend does the reading (Telegram).
+    func chatRead(_ chatId: String) -> ChatRead?
 }
 
 extension ChatFollowSource {
     func followPicture(chatId: String) async -> Data? { nil }
+    func chatRead(_ chatId: String) -> ChatRead? { nil }
 }
 
 /// A chat list that cannot be read now, said in words for the Followed row.
@@ -153,6 +156,14 @@ final class ChatFollowModel {
     func rows(for source: String) -> [ChatFollowRow] { ChatFollowText.listed(follows, source: source) }
 
     func isOn(_ source: String) -> Bool { allowAll[source] ?? false }
+
+    /// Why a followed chat has sent nothing, in words: a failed read, a chat gone from the app, or an empty window.
+    func readNote(for row: ChatFollowRow) -> ChatReadNote? {
+        guard row.state == "following", let chat = row.conversation, let read = sources[row.source]?.chatRead(chat)
+        else { return nil }
+        return ChatReadText.note(read, app: Self.label(row.source), readsFrom: ChatFollowText.date(row.readsFrom),
+                                 messages: row.messages ?? 0)
+    }
 
     // MARK: Reading the list and finding the chats
 

@@ -2,6 +2,13 @@ import CryptoKit
 import Foundation
 import CicadaUI
 
+/// One session WhatsApp keeps a chat's messages under: its row and its JID (app-side only, never posted).
+struct WhatsAppSession: Equatable, Sendable {
+    let pk: Int64
+    let jid: String
+    var id: String { WhatsAppReader.chatId(jid: jid) }
+}
+
 /// One WhatsApp chat as the tick list shows it. App-side only: `jid` (it carries the phone number) is used to find the
 /// contact's name and photo on this Mac and is never posted; the backend knows the chat by `id`, a hash of the JID.
 struct WhatsAppChat: Identifiable, Equatable, Sendable {
@@ -20,6 +27,12 @@ struct WhatsAppChat: Identifiable, Equatable, Sendable {
     var lidPicturePath: String? = nil
     /// ROR-110 — WhatsApp's own Archived flag. App-side only (never posted): it only places the row in the picker.
     var archived = false
+    /// 21 Dec 2026 — every session WhatsApp keeps this chat under, the most recent first. WhatsApp files one person under
+    /// their phone JID and under their linked id (`@lid`), and moves a chat from the first to the second, so a chat is
+    /// the person's, not the session's. Empty means `sessionPk` alone.
+    var sessions: [WhatsAppSession] = []
+
+    var allSessions: [WhatsAppSession] { sessions.isEmpty ? [WhatsAppSession(pk: sessionPk, jid: jid)] : sessions }
 
     /// What the picker's search matches beyond the name: the digits of a one-to-one chat's number (app-side only).
     var searchDigits: String { phoneHandle.map { $0.filter(\.isNumber) } ?? "" }
@@ -158,9 +171,15 @@ struct WhatsAppReader: Sendable {
 
     // MARK: The list
 
-    /// `lids` is `lidAccounts`: the caller holds it, read once per list load.
-    func chats(ids: Set<String>? = nil, lids: [String: String] = [:]) throws -> [WhatsAppChat] {
+    /// `lids` is `lidAccounts`: the caller holds it, read again when WhatsApp's address book moves.
+    ///
+    /// **One person, one chat (21 Dec 2026).** The sessions of one person (a phone JID and the `@lid` that `lids` ties to
+    /// it, or the person's own two) are one chat. Its id is the one the person ticked (`ids`, `ticked`), else the phone
+    /// session's, so a tick made under either id reads both. With both ids ticked they stay two chats, each its own.
+    func chats(ids: Set<String>? = nil, lids: [String: String] = [:], ticked: Set<String> = []) throws -> [WhatsAppChat] {
         let own = ownAccounts()
+        let phones = Self.phonesByLid(lids)
+        let known = ids ?? ticked
         return try withCopy { db in
             let have = try Self.columns("ZWACHATSESSION", db)
             guard have.contains("ZCONTACTJID") else { throw WhatsAppReadError.unreadable }
@@ -181,28 +200,75 @@ struct WhatsAppReader: Sendable {
                 FROM ZWACHATSESSION s ORDER BY COALESCE(newest, last) DESC
                 """
             let now = self.now()
-            var out: [WhatsAppChat] = []
+            // Each person's sessions, in the order of their most recent one.
+            var order: [String] = []
+            var people: [String: [WhatsAppChat]] = [:]
             for row in try db.query(sql, binds: []) {
                 guard let pk = Self.int(row["pk"]), let jid = row["jid"] as? String, Self.isListed(jid: jid) else { continue }
-                let id = Self.chatId(jid: jid)
-                if let ids, !ids.contains(id) { continue }
                 let group = jid.hasSuffix("@g.us")
-                var chat = WhatsAppChat(id: id, sessionPk: pk, jid: jid, partnerName: (row["name"] as? String) ?? "",
-                                        group: group,
+                let account = Self.account(jid: jid)
+                let isSelf = !group && own.contains(account)
+                let phone = jid.hasSuffix("@lid") ? phones[account].map { $0 + "@s.whatsapp.net" } : nil
+                let person = isSelf ? "self" : (phone ?? jid)
+                let chat = WhatsAppChat(id: Self.chatId(jid: jid), sessionPk: pk, jid: phone ?? jid,
+                                        partnerName: (row["name"] as? String) ?? "", group: group,
                                         lastActivity: ChatDates.whatsAppLastActivity(
                                             session: (row["last"] as? NSNumber)?.doubleValue,
                                             newest: (row["newest"] as? NSNumber)?.doubleValue, now: now),
-                                        isSelf: !group && own.contains(Self.account(jid: jid)),
-                                        picturePath: pictures[jid],
-                                        archived: (Self.int(row["archived"]) ?? 0) != 0)
-                if chat.phoneHandle != nil, let lid = lids[Self.account(jid: jid)] {
-                    chat.lidPicturePath = pictures[lid + "@lid"]
+                                        isSelf: isSelf, picturePath: pictures[jid],
+                                        archived: (Self.int(row["archived"]) ?? 0) != 0,
+                                        sessions: [WhatsAppSession(pk: pk, jid: jid)])
+                if people[person] == nil { order.append(person) }
+                people[person, default: []].append(chat)
+            }
+            var out: [WhatsAppChat] = []
+            for person in order {
+                for var chat in Self.joined(people[person] ?? [], known: known) {
+                    if let ids, !ids.contains(chat.id) { continue }
+                    if chat.phoneHandle != nil, let lid = lids[Self.account(jid: chat.jid)] {
+                        chat.lidPicturePath = pictures[lid + "@lid"]
+                    }
+                    out.append(chat)
                 }
-                out.append(chat)
                 if ids == nil && out.count >= listLimit { break }
             }
             return out
         }
+    }
+
+    /// `lidAccounts` read the other way: a linked id's phone account. One that two numbers claim is left out, so a chat is
+    /// never joined to the wrong person's.
+    static func phonesByLid(_ lids: [String: String]) -> [String: String] {
+        Dictionary(lids.map { ($0.value, [$0.key]) }, uniquingKeysWith: +).compactMapValues { $0.count == 1 ? $0[0] : nil }
+    }
+
+    /// One person's sessions (most recent first) as one chat, or as several when the person ticked more than one id.
+    /// `known` holds the ticked ids.
+    private static func joined(_ sessions: [WhatsAppChat], known: Set<String>) -> [WhatsAppChat] {
+        guard let newest = sessions.first else { return [] }
+        let phoneFirst = sessions.first { $0.sessions[0].jid.hasSuffix("@s.whatsapp.net") } ?? newest
+        // A chat ticked under its phone id keeps that id when WhatsApp holds only the linked session now.
+        let phoneId = newest.phoneHandle == nil ? nil : chatId(jid: newest.jid)
+        var ids = sessions.map(\.id).filter(known.contains)
+        if let phoneId, known.contains(phoneId), !ids.contains(phoneId) { ids.append(phoneId) }
+        if ids.isEmpty { ids = [phoneFirst.id] }
+        return ids.enumerated().compactMap { index, id in
+            // The first takes every session no other ticked id names.
+            let mine = sessions.filter { $0.id == id || (index == 0 && !ids.contains($0.id)) }
+            guard let first = mine.first else { return nil }
+            let lead = mine.first { $0.id == phoneFirst.id } ?? first
+            let name = lead.partnerName.isEmpty ? mine.map(\.partnerName).first { !$0.isEmpty } ?? "" : lead.partnerName
+            return WhatsAppChat(id: id, sessionPk: (mine.first { $0.id == id } ?? first).sessionPk, jid: lead.jid,
+                                partnerName: name, group: lead.group,
+                                lastActivity: mine.compactMap(\.lastActivity).max(), isSelf: lead.isSelf,
+                                picturePath: lead.picturePath ?? mine.compactMap(\.picturePath).first,
+                                archived: first.archived, sessions: mine.flatMap(\.sessions))
+        }
+    }
+
+    /// WhatsApp's address book as a file: when it moves, `lidAccounts` is read again.
+    func addressBookSignature() -> [Double] {
+        FileStatSignature.sqlite(containerFolder.appendingPathComponent("ContactsV2.sqlite"))
     }
 
     /// `ZWAPROFILEPICTUREITEM`, which names each picture's owner exactly: the JID to the file's path in the container
@@ -325,8 +391,10 @@ struct WhatsAppReader: Sendable {
     /// `contact` is a one-to-one chat's card as posted, `memberCards` each group member's by JID (`postedCard`:
     /// the ONE card's Contacts id, `""` when looked up and none or several hold the handle, absent when not looked up).
     func read(_ chat: WhatsAppChat, name: String, memberNames: [String: String], since cursor: Int64,
-              recheck: Bool = true, contact: String? = nil, memberCards: [String: String] = [:]) throws -> WhatsAppPass {
-        try withCopy { db in
+              recheck: Bool = true, contact: String? = nil, memberCards: [String: String] = [:],
+              session: WhatsAppSession? = nil) throws -> WhatsAppPass {
+        let sessionPk = session?.pk ?? chat.sessionPk
+        return try withCopy { db in
             let msg = try Self.columns("ZWAMESSAGE", db)
             let media = try Self.columns("ZWAMEDIAITEM", db)
             let member = try Self.columns("ZWAGROUPMEMBER", db)
@@ -350,11 +418,11 @@ struct WhatsAppReader: Sendable {
                 \(joinMember ? "LEFT JOIN ZWAGROUPMEMBER g ON g.Z_PK = m.ZGROUPMEMBER" : "")
                 """
             let fresh = try db.query(select + " WHERE m.ZCHATSESSION = ?1 AND m.Z_PK > ?2 ORDER BY m.Z_PK LIMIT \(batchLimit)",
-                                     binds: [.int(chat.sessionPk), .int(cursor)], base64Blobs: ["metadata"])
+                                     binds: [.int(sessionPk), .int(cursor)], base64Blobs: ["metadata"])
             let again = recheck && cursor > 0
                 ? try db.query(select + " WHERE m.ZCHATSESSION = ?1 AND m.Z_PK <= ?2 AND m.ZMESSAGEDATE >= ?3"
                                + " ORDER BY m.Z_PK DESC LIMIT \(recheckLimit)",
-                               binds: [.int(chat.sessionPk), .int(cursor), .real(threshold)], base64Blobs: ["metadata"])
+                               binds: [.int(sessionPk), .int(cursor), .real(threshold)], base64Blobs: ["metadata"])
                 : []
             let rows = again.reversed() + fresh
             // The cursor moves past every fresh row seen, readable or not, so it can never stall on one.
@@ -413,11 +481,11 @@ struct WhatsAppReader: Sendable {
         }
     }
 
-    /// The newest row of a chat — where a live-only tick starts.
-    func newest(_ chat: WhatsAppChat) throws -> Int64 {
+    /// The newest row of one of a chat's sessions — where a live-only tick starts.
+    func newest(_ session: WhatsAppSession) throws -> Int64 {
         try withCopy { db in
             try db.query("SELECT COALESCE(MAX(Z_PK), 0) AS top FROM ZWAMESSAGE WHERE ZCHATSESSION = ?1",
-                         binds: [.int(chat.sessionPk)]).first.flatMap { Self.int($0["top"]) } ?? 0
+                         binds: [.int(session.pk)]).first.flatMap { Self.int($0["top"]) } ?? 0
         }
     }
 
@@ -425,16 +493,17 @@ struct WhatsAppReader: Sendable {
     /// (`ZMESSAGEDATE`), so the read takes up the window's rows and no older. A chat with no row that recent starts at
     /// its newest row, as a live tick does. Row ids are not date-ordered after a history sync, so the first row is the
     /// lowest id among the recent ones: nothing recent can sit below it.
-    func cursor(before date: Date, in chat: WhatsAppChat) throws -> Int64 {
-        try withCopy { db in
+    func cursor(before date: Date, in chat: WhatsAppChat, session: WhatsAppSession? = nil) throws -> Int64 {
+        let sessionPk = session?.pk ?? chat.sessionPk
+        return try withCopy { db in
             let msg = try Self.columns("ZWAMESSAGE", db)
             guard msg.contains("ZCHATSESSION"), msg.contains("ZMESSAGEDATE") else { throw WhatsAppReadError.unreadable }
             let recent = try db.query("""
                 SELECT MIN(Z_PK) AS first FROM ZWAMESSAGE WHERE ZCHATSESSION = ?1 AND ZMESSAGEDATE >= ?2
-                """, binds: [.int(chat.sessionPk), .real(date.timeIntervalSinceReferenceDate)])
+                """, binds: [.int(sessionPk), .real(date.timeIntervalSinceReferenceDate)])
             if let first = recent.first.flatMap({ Self.int($0["first"]) }) { return max(0, first - 1) }
             return try db.query("SELECT COALESCE(MAX(Z_PK), 0) AS top FROM ZWAMESSAGE WHERE ZCHATSESSION = ?1",
-                                binds: [.int(chat.sessionPk)]).first.flatMap { Self.int($0["top"]) } ?? 0
+                                binds: [.int(sessionPk)]).first.flatMap { Self.int($0["top"]) } ?? 0
         }
     }
 

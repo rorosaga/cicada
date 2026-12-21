@@ -1506,7 +1506,17 @@ give the cursor just before the lowest row id dated at or after `readsFrom` (ids
 or the newest row when nothing is that recent; a chat the person had ticked keeps its own cursor, never moved, and a stale
 cursor from a past tick is brought back to the window, never forward past it (`ChatFollowMatcher.startCursor`). Telegram needs
 nothing in the app: the backend reads its history. A follow the backend ended (its time ran out, unticked) makes its reader look at the
-ticks again. **The Followed section** (`ChatFollowSection`, on the WhatsApp, Messages and Telegram pages above the chats;
+ticks again. **One person, one WhatsApp chat (2026-12-21):** WhatsApp files a person under a phone JID and under a linked id (`@lid`), and
+moves chats from the first to the second. `WhatsAppReader.chats` joins the sessions its address book (`ContactsV2.sqlite`)
+ties one to one; the chat keeps the id that was ticked, else the phone session's, and each session keeps its own cursor
+(`WhatsAppWatcher.cursorId`), a session it gains later starting at the backend's `readsFrom`. An id two numbers claim joins
+nothing. Before this a follow matched the stale phone session and posted nothing, and a chat ticked earlier went silent when
+it moved. **A chat that sends nothing says why:** a pass keeps a `ChatRead` per ticked chat (read, failed, not found); the
+Followed row says a failure, a chat gone from the app, or "No messages since <day>" (`ChatReadText`), and the chat list's row
+says "Couldn't read this chat" or "Not found on this Mac" instead of looking synced. One chat's failure no longer stops the
+others, a chat ticked or followed while a pass runs is read when it ends, and ticks the backend could not give at launch are
+asked for again on the next beat (WhatsApp and Messages alike). **Still open:** Messages keeps a number's iMessage and SMS
+threads as separate chats, so a follow of one does not read the other. **The Followed section** (`ChatFollowSection`, on the WhatsApp, Messages and Telegram pages above the chats;
 DR-81, DR-34, DR-40, DR-47, DR-59, DR-7, DR-9): one row per request that is not *never* — going-on first — with the person,
 the state in words, why (said, pasted or an agent's reason, plus "See the conversation" opening the Reader on the episode),
 since when, messages read and the newest, **Stop** while following, waiting or unmatched, and **Pick the chat** when unmatched
