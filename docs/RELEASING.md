@@ -145,6 +145,26 @@ tags say. `ci/first-launch` then also checks the DMG: Gatekeeper accepts it as a
 (notarized) beside the Applications link over its background; `first-launch-evidence` keeps a screenshot of the
 window. To redraw the picture: `uv run --no-project --with pillow==11.3.0 python scripts/release/dmg/make_background.py`.
 
+## The rules on `dev` and `main`
+
+Two repository rulesets (Settings → Rules → Rulesets), with nobody on their bypass list, the owner included:
+
+| | `dev` | `main` |
+|---|---|---|
+| Force push, deletion | refused | refused |
+| A change arrives by | a pull request, squash-merged | the release pull request, *Create a merge commit* |
+| Approving reviews | none (one account) | none; the approval comes at *publish* |
+| Checks that must be green | `crucial-backend`, `crucial-windows`, `web-ui-windows`, `tailnet-node`, `swift-lint` | the same without `swift-lint`, which runs on pull requests to `dev` only, plus `release-pr` |
+
+Only checks that report on every pull request are required; a skipped job counts as passing. **Never require a job whose
+workflow has a `paths` filter** (`desktop.yml`): where it doesn't start it never reports, and the pull request waits
+forever. **Renaming or removing a required job** needs the ruleset changed with it, or every pull request waits for the
+old name. A pull request opened before a required job existed needs a new push. On the release pull request the `dev`
+checks are the ones `dev`'s own last push ran, so wait for that run. `ci/*` and feature branches have no rules.
+
+**If CI itself is broken** and the fix can't go green: the owner opens the branch's ruleset, sets *Enforcement status* to
+Disabled, merges the fix, and sets it back to Active. No agent does this.
+
 ## What testers run
 
 Apple silicon (M1 or later), macOS 14 or later. In Terminal:
