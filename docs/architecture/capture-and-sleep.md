@@ -235,7 +235,11 @@ Seven rails hold across all of them:
   when there are several) and `lastSavedAt` (the newest moment of saving the record knows). **Remove (G191 v3):**
   `POST /sources/bookmarks/remove` archives the media page and tombstones the episode (`bookmark_forget`), never an
   unlink; the person's answers stay. The browser's copy is the app's to remove (Chrome through Apple Events on the
-  person's click; Safari cannot be edited by another app).
+  person's click; Safari cannot be edited by another app). **One link, one identity (2026-12-21):** `media_ingestor.normalize_url`
+  alone decides what is the same link, percent-encoded or not, composed or decomposed Unicode; every save, import and
+  remove asks it. A link saved twice before its spellings were one keeps its two pages: a save finds the newest and makes
+  no third, and a remove, or saving it again, reaches every copy (`media_ingestor.copies`). A hash stored under an
+  earlier identity is still recognised (`earlier_hashes`).
   **Left the browser (G191 v4, owner 2026-10-15: "I'd like to know that Cicada has the status, like it's not linked, or
   is no longer a bookmark saved in Chrome").** A link that drops out of a channel's file is kept — its page, episode and
   reasons untouched — and marked in the seen-set's `left` map `{url_hash: at}` with the sync instant that first saw it
