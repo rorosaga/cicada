@@ -320,7 +320,7 @@ struct WhatsAppReader: Sendable {
 
     /// A phone number's `@lid` account, by the number's account (ROR-110): WhatsApp files profile pictures under the
     /// linked id, and `ContactsV2.sqlite` is what ties the two. Only `ZWHATSAPPID` and `ZLID` are read, from a copy, for
-    /// this app's memory alone. A number holding two different ids is left out, so a chat never wears a wrong face.
+    /// this app's memory alone. A number holding two different ids is left out, so a chat never wears a wrong face or joins another person's.
     /// Anything missing or unreadable is no bridge: never an error, never a prompt.
     func lidAccounts() -> [String: String] {
         let fm = FileManager.default
@@ -345,6 +345,7 @@ struct WhatsAppReader: Sendable {
         else { return [:] }
         var out: [String: String] = [:]
         var torn: Set<String> = []
+        var claims: [String: Set<String>] = [:]
         for row in rows {
             guard let phone = row["phone"] as? String, let lid = row["lid"] as? String, lid.hasSuffix("@lid") else { continue }
             let number = phone.hasSuffix("@s.whatsapp.net") ? Self.account(jid: phone) : phone
@@ -352,7 +353,10 @@ struct WhatsAppReader: Sendable {
             guard !number.isEmpty, number.allSatisfy(\.isNumber), !account.isEmpty else { continue }
             if let seen = out[number], seen != account { torn.insert(number) }
             out[number] = account
+            claims[account, default: []].insert(number)
         }
+        // An id a left-out number also claims ties nobody: with that number gone it would look like one person's.
+        for numbers in claims.values where numbers.count > 1 && !numbers.isDisjoint(with: torn) { torn.formUnion(numbers) }
         for number in torn { out[number] = nil }
         return out
     }

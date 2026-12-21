@@ -312,7 +312,7 @@ final class ChatFollowReadBackTests: XCTestCase {
                         }, lookUpContactsAllowed: { true })
     }
 
-    /// 21 Dec 2026 — the owner's case: WhatsApp keeps the same person's chat twice, an old session under the phone id
+    /// 21 Dec 2026 — found on a made-up store: WhatsApp keeps the same person's chat twice, an old session under the phone id
     /// and the live one under the linked id (`@lid`), whose name is not the Contacts card's. The follow matched the old
     /// one, whose newest row is weeks old, and never posted a message or said so.
     @MainActor
@@ -376,6 +376,28 @@ final class ChatFollowReadBackTests: XCTestCase {
         let both = try reader().chats(ids: [one.id, lidId], lids: lids)
         XCTAssertEqual(Set(both.map(\.id)), [one.id, lidId])
         XCTAssertEqual(both.map(\.sessions.count), [1, 1], "both ticked: each reads its own, nothing twice")
+    }
+
+    /// Two people are never one chat: every shape in which the address book is not one number to one id joins nothing.
+    func testTwoPeopleNeverJoinWhateverTheAddressBookHolds() throws {
+        let other = "15550000007@s.whatsapp.net", otherLid = "900000000000007@lid"
+        for jid in [friendJid, other, friendLid, otherLid] { whatsApp.session(jid, name: "Same Name") }
+        let books: [([(String, String)], Int)] = [
+            ([], 4),                                                                    // nothing ties them, not even a name
+            ([(friendJid, friendLid), (other, friendLid)], 4),                           // two numbers, one id
+            ([(friendJid, friendLid), (friendJid, otherLid)], 4),                        // one number, two ids
+            ([(friendJid, friendLid), (other, friendLid), (other, otherLid)], 4),        // one id, and one of its numbers torn
+            ([(friendJid, friendLid), (other, otherLid)], 2),                            // two people, each their own two ids
+        ]
+        for (rows, count) in books {
+            try? FileManager.default.removeItem(at: whatsApp.dir.appendingPathComponent("ContactsV2.sqlite"))
+            whatsApp.addressBook(rows)
+            let chats = try reader().chats(lids: reader().lidAccounts())
+            XCTAssertEqual(chats.count, count, "\(rows.count) rows")
+            for chat in chats where chat.sessions.count > 1 {
+                XCTAssertEqual(Set(chat.sessions.map { $0.jid.split(separator: "@")[0].suffix(1) }).count, 1)
+            }
+        }
     }
 
     /// A follow accepted while a pass runs joined that pass, which had already taken its list: the chat was not read

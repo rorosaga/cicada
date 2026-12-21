@@ -1509,9 +1509,9 @@ nothing in the app: the backend reads its history. A follow the backend ended (i
 ticks again. **One person, one WhatsApp chat (2026-12-21):** WhatsApp files a person under a phone JID and under a linked id (`@lid`), and
 moves chats from the first to the second. `WhatsAppReader.chats` joins the sessions its address book (`ContactsV2.sqlite`)
 ties one to one; the chat keeps the id that was ticked, else the phone session's, and each session keeps its own cursor
-(`WhatsAppWatcher.cursorId`), a session it gains later starting at the backend's `readsFrom`. An id two numbers claim joins
-nothing. Before this a follow matched the stale phone session and posted nothing, and a chat ticked earlier went silent when
-it moved. **A chat that sends nothing says why:** a pass keeps a `ChatRead` per ticked chat (read, failed, not found); the
+(`WhatsAppWatcher.cursorId`), a session it gains later starting at the backend's `readsFrom`. An id two numbers claim, or a
+number with two ids, joins nothing. Found on a made-up store: before this a follow could match the stale phone session and
+post nothing, and a chat ticked earlier went silent when it moved. **A chat that sends nothing says why:** a pass keeps a `ChatRead` per ticked chat (read, failed, not found); the
 Followed row says a failure, a chat gone from the app, or "No messages since <day>" (`ChatReadText`), and the chat list's row
 says "Couldn't read this chat" or "Not found on this Mac" instead of looking synced. One chat's failure no longer stops the
 others, a chat ticked or followed while a pass runs is read when it ends, and ticks the backend could not give at launch are
