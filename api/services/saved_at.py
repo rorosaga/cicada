@@ -41,6 +41,9 @@ the DISTINCT name ``content_saved_at`` (`MediaSourceItem.content_saved_at` /
 Swift ``MediaFeedItem.contentSavedAt`` / ``url_index.json``'s
 ``content_saved_at`` key) specifically so it never collides with #1/#2's
 established, differently-scoped meaning.
+
+Which of these says when a save was saved, and what to do when none does, is ``save_dates``' to answer (G245,
+2026-12-21): #1 and #2 are when Cicada took it in, which for a list read in bulk is no save date at all.
 """
 
 from __future__ import annotations

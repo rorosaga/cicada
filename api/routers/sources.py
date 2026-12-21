@@ -79,6 +79,7 @@ from api.services import (
     reading_walls,
     reader_catch_up,
     safari_tabs,
+    save_dates,
     saved_at as saved_at_service,
     saved_groups,
     saved_items,
@@ -1571,7 +1572,8 @@ def _capture_thumbs(memory_path: Path) -> dict[str, str]:
 #: link's own host, not its registrable domain (owner 2026-11-23); `save-folders-1` added `saveFolders` and
 #: `folderWhy` (G221: the site's folders a save is filed in and the reasons they carry).
 #: `unsaved-1` added `unsavedAt` (ruling 87) and halves an unsaved save's `relevance`.
-SHAPE = "site-key-2+save-folders-1+unsaved-1"
+#: `day-1` (G245, 2026-12-21) added `day`, `posted` and `savedSort` (`save_dates`), and orders by the last.
+SHAPE = "site-key-2+save-folders-1+unsaved-1+day-1"
 
 
 def _device_of(fm: dict) -> str | None:
@@ -1629,6 +1631,7 @@ async def list_sources(
         capture_thumbs = _capture_thumbs(memory_path)
         # G191 v4: the links that left a browser ride the bookmark seen-set (`sources/`, already an input of the ETag).
         left_by_hash = bookmark_seen.left_by_hash(memory_path)
+        dates = save_dates.every(memory_path)
 
         items = []
         for raw_key, entry in idx.items():
@@ -1748,6 +1751,8 @@ async def list_sources(
                 # unless it is a wall an agent can be asked to read, or an agent already read it —
                 # the person can find it, ask for it, or see what the agent brought back.
                 continue
+            when = dates.get(entity_id) or save_dates.When(
+                saved_at_service.sort_instant(entry.get("content_saved_at") or entry.get("saved_at")).timestamp())
             _folders = _save_folders_of(memory_path, episode_fm.get(str(entry.get("episode_id") or "")) or {})
             items.append(
                 MediaSourceItem(
@@ -1762,6 +1767,9 @@ async def list_sources(
                     preview=preview,
                     saved_at=entry.get("saved_at", ""),
                     content_saved_at=entry.get("content_saved_at"),
+                    day=when.day,
+                    posted=when.posted,
+                    saved_sort=when.sort,
                     saved_why=_saved_why_of(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     saved_why_history=_saved_why_history_of(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     last_saved_at=saved_why.last_saved(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
@@ -1792,20 +1800,12 @@ async def list_sources(
                 )
             )
 
-        # G99d — recency prefers the recovered true save date, falling back to
-        # the ingest timestamp only when no source date was recoverable. This
-        # deliberately reorders the Feed relative to the old ingest-only sort.
-        # Parsed to a real instant (review finding) rather than compared as raw
-        # strings — a bare content_saved_at date and a full saved_at timestamp
-        # otherwise mix formats and tie-break by string length, not by time. See
-        # `saved_at.sort_instant`'s docstring for the exact same-day rule.
-        def _recency_key(i: MediaSourceItem) -> datetime:
-            return saved_at_service.sort_instant(i.content_saved_at or i.saved_at)
-
+        # G245 (owner 2026-12-21): newest means newest saved. Where no date says when, the save's place in its own list
+        # does, never the moment the list was read (`save_dates`).
         if sort == "relevance":
-            items.sort(key=lambda i: (i.relevance, _recency_key(i)), reverse=True)
+            items.sort(key=lambda i: (i.relevance, i.saved_sort), reverse=True)
         else:
-            items.sort(key=_recency_key, reverse=True)
+            items.sort(key=lambda i: i.saved_sort, reverse=True)
         return SourceListResponse(items=items, total=len(items))
 
     # Speed 2026-11-06 (ROR snappy): the build reads and parses every saved page (~2 s at 4,400 links) and was an

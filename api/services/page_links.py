@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from api.services import design_refs, entity_body, entity_picture, link_views, markdown_parser, reading_hosts
+from api.services import design_refs, entity_body, entity_picture, link_views, markdown_parser, reading_hosts, save_dates
 from api.services.claims import served_prose
 
 SHAPE = "page-links-1"
@@ -153,7 +153,7 @@ def facts(memory_path: Path, page: Path, *, icon_allowed: set[str] | None = None
                 "page_id": page_id,
                 "title": str(fm.get("name") or "").strip() or None,
                 "description": _description(body),
-                "saved_at": str(fm.get("saved_at") or media.get("saved_at") or "") or None,
+                "saved_at": save_dates.page_day(fm),
                 "read_at": str(fm.get("read_at") or read.get("at") or "") or None,
                 "preview": entity_picture.media_picture(page_id, fm),
             })

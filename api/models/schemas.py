@@ -5630,6 +5630,12 @@ class MediaSourceItem(CamelModel):
     # (GET /sources ?sort=recent, the app's Recent toggle) should prefer this
     # and fall back to `saved_at`.
     content_saved_at: Optional[str] = None
+    # G245 (2026-12-21) — the day it was saved, only when that is known (null for a save a list held before Cicada first
+    # read it), the day the post itself was published, and where "newest saved" puts it (seconds, bigger is newer; a
+    # number to order by, never a date to show). A client that shows one day shows `day`, else `posted` as such, else none.
+    day: Optional[str] = None
+    posted: Optional[str] = None
+    saved_sort: float = 0.0
     # G191 — the person's answer to "What made you save this?", read from the link's episode (the one record of it),
     # with when they said it and when the browser says the bookmark was made. `None` when nobody was asked or the
     # person dismissed the question. Additive and defaulted: an older client is unaffected.

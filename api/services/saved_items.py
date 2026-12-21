@@ -17,11 +17,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from api.services import (channel_items, id_utils, media_preview, saved_groups, source_overview, source_streams,
+from api.services import (channel_items, id_utils, media_preview, save_dates, saved_groups, source_overview, source_streams,
                           text_fold)
 
 #: Folded into the route's ETag; bump it when the body changes for the same bank files.
-SHAPE = "saved-items-2"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
+#: v3 (G245, 2026-12-21): `latest` is the newest day something was saved, or null; saves nobody can date go last.
+SHAPE = "saved-items-3"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
 #: How the grid is ordered. "look" (G260 S4): the saves with a picture by ``image_index.look_order`` (like next to
 #: like), then the rest newest first.
 ORDERS = ("newest", "oldest", "look")
@@ -117,6 +118,11 @@ def _folder_facets(memory_path: Path, spec, rows: list[dict]) -> list[dict]:
     return [{"name": shown[k], "count": counts[k]} for k in ordered[:FOLDERS_MAX]]
 
 
+def _newest(rows: list[dict]) -> str | None:
+    """The newest day one of ``rows`` was saved; ``None`` when no day is known. Never the day a list was read."""
+    return max((r["day"] for r in rows if r.get("day")), default=None)
+
+
 def order_stamp(memory_path: Path, order: str, q: str | None = None) -> str:
     """What else an answer rides, for the routes' ETags: the picture space for "look" and for a find (G260 S8: a find
     also matches what the saves look like), nothing for a day order with no find."""
@@ -128,8 +134,8 @@ def order_stamp(memory_path: Path, order: str, q: str | None = None) -> str:
 
 
 def _sort(memory_path: Path, rows: list[dict], order: str) -> list[dict]:
-    if order == "oldest":
-        return sorted(rows, key=lambda r: (r["_sort"], r["title"].casefold(), r["id"]))
+    if order == "oldest":   # a save with no date at all is not the oldest one: it goes last either way
+        return sorted(rows, key=lambda r: (save_dates.undated(r["_sort"]), r["_sort"], r["title"].casefold(), r["id"]))
     if order == "look":
         from api.services import image_index
 
@@ -148,15 +154,17 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
     listed = _sources(memory_path)
 
     sources = []
+    newest: dict[str, float] = {}
     union: dict[str, tuple[str, dict]] = {}
     for spec, rows in listed:
         if not rows:
             continue
         sources.append({"id": spec.id, "label": spec.label, "mark": spec.mark, "channel": _channel(spec),
-                        "count": len(rows), "latest": channel_items.latest(rows)})
+                        "count": len(rows), "latest": _newest(rows)})
+        newest[spec.id] = max(r["_sort"] for r in rows)
         for row in rows:
             union.setdefault(row["id"], (spec.id, row))
-    sources.sort(key=lambda s: (s["latest"] or "", s["count"]), reverse=True)   # a source with no day goes last
+    sources.sort(key=lambda s: (newest[s["id"]], s["count"]), reverse=True)   # a source with no date goes last
 
     streams: list[dict] = []
     folders: list[dict] = []
@@ -191,7 +199,7 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
         tagged = [(sid, row) for sid, row in tagged if _group_key(placed, row["id"]) == flt.group]
 
     kept = [row for _, row in tagged]
-    latest = channel_items.latest(kept)
+    latest = _newest(kept)
     kept = _find(memory_path, kept, flt.q)
     kept = _sort(memory_path, kept, flt.order)
     return {"sources": sources, "all": len(union), "streams": streams, "folders": folders, "within": len(tagged),

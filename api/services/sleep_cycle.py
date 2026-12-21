@@ -13,7 +13,7 @@ from loguru import logger
 from api.config import Settings
 from api.services import authorship, bank_index, episode_ids, episode_revision, episode_scrub, evidence, git_service, machine_state, markdown_parser
 from api.services import corrections_record, grouped_save_read, question_steps, sleep_drain, sleep_reserve, sleep_spend, source_edits
-from api.services import claim_reads, private_store, tail_reads
+from api.services import claim_reads, private_store, save_dates, tail_reads
 
 
 @dataclass
@@ -5070,7 +5070,7 @@ def _get_unprocessed_episodes(
             **({"published_at": str(fm["published_at"])} if fm.get("published_at") else {}),
             # G245: a saved item's own post day (when a list showed one) and its link — what a model reading it is told
             # it was posted, and whose site it is (`saved_reading`); the save's own day stays `timestamp`.
-            **({"posted": str(fm["posted"])} if fm.get("posted") else {}),
+            **({"posted": day} if (day := str(fm.get("posted") or "") or save_dates.posted_day(fm.get("url"))) else {}),
             **({"url": str(fm["url"])} if fm.get("url") else {}),
             # Ruling 80 (G245): the marks of the person's own words on a save (a reason, a why-answer, a note, a folder
             # reason) — a save with none is no mention and one source for the 2+ rule (`saved_reading.no_words_of_his`).
