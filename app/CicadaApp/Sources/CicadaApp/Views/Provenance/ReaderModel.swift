@@ -90,6 +90,8 @@ enum EvidenceSpeaker {
 
     static func turnSpeaker(_ turn: EpisodeTurn, harness: String?, origin: String?, source: String? = nil,
                             correspondent: String? = nil) -> String {
+        // G253 — another agent's message into this conversation: its sender, never the app that received it.
+        if turn.typedByAgent { return Copy.Provenance.fromAgent(AgentName.label(turn.sender)) }
         switch turn.role {
         case "assistant":
             // R-FA14 — the turn's own model when capture recorded one (C4).
@@ -313,7 +315,8 @@ enum ReaderLayout {
                                                      correspondent: doc.correspondent)
             let speaker = SpanSourceKind.isOwnDocument(doc.sourceKind) && spoken == Copy.you ? "" : spoken
             // A feed's or a calendar's turn wears its source's mark beside "From the feed" (DR-52, DR-57).
-            let mark = turn.role == "assistant"
+            let mark = turn.typedByAgent ? EvidenceSpeaker.agentOrigin(harness: turn.sender, origin: nil)
+                : turn.role == "assistant"
                 ? EvidenceSpeaker.agentOrigin(harness: doc.harness, origin: doc.origin)
                 : (speaker == EvidenceSpeaker.sourceSpeaker(doc.origin) ? doc.origin : nil)
             let time = ReaderTime.label(turn.ts, locale: locale, timeZone: timeZone)

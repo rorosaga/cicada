@@ -79,6 +79,7 @@ from api.services import (
     turn_authorship,
     turn_extras,
     video_state,
+    who_typed,
 )
 from api.services.claims import Claim, Evidence, is_current, is_event, is_record, parse_claims, served_prose
 from api.services.id_utils import resolve_entity_file
@@ -204,9 +205,12 @@ def episode_document(
     meeting = fm.get("meeting") if is_episode and meeting_transcripts.is_meeting(fm) else None
     summary_turn = next((t.index for t in spans[:1] if meeting is not None and t.role == "assistant"
                          and meeting_transcripts.is_summary_turn(text[t.content_start:t.end])), None)
+    typed = set(who_typed.stored(fm)) if is_episode else set()
+    senders = who_typed.sent_from(memory_path, doc_id) if typed else {}
     turn_models: list[EpisodeTurn] = []
     for t in spans:
-        s = agents.get(t.start) if t.role == "assistant" else None
+        by_agent = t.start in typed and t.marker is not None and t.role == "assistant"
+        s = agents.get(t.start) if t.role == "assistant" and not by_agent else None
         fields = asdict(t)
         if meeting is not None and t.role == "speaker":
             # ROR-142: the one place a placeholder label becomes words, derived on read (never the stored marker).
@@ -215,6 +219,7 @@ def episode_document(
             speaker_kind = None
         turn_models.append(EpisodeTurn(**fields, speaker_kind=speaker_kind, model=s.model if s else None,
                                        effort=s.effort if s else None,
+                                       typed_by_agent=by_agent, sender=senders.get(t.start) if by_agent else None,
                                        fidelity=watch.fidelity if watch is not None and t.role == "media" else None,
                                        extras=_extras(extras_at.get(t.start), index_at)))
 

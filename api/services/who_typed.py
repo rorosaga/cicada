@@ -158,12 +158,14 @@ class _Senders:
         self.began: dict[str, datetime] = {}
         self.got: dict[tuple[str, str], list] = {}
         self.holding: dict[str, dict[str, list]] = {}
+        self.harness: dict[str, str] = {}
         self._turns: dict[Path, list] = {}
         for f in files:
             fm = f.frontmatter or {}
             sid = str(fm.get("session_id") or "")
             if not sid:
                 continue
+            self.harness.setdefault(sid, str(fm.get("harness") or "").strip())
             start = _when(fm.get("timestamp"))
             if start is not None and (sid not in self.began or start < self.began[sid]):
                 self.began[sid] = start
@@ -179,6 +181,10 @@ class _Senders:
         return self.by_mark.get(mark, set()) - {session}
 
     def sent_first(self, text: str, session: str, at: datetime | None, salt: str | None) -> bool:
+        return next(self.sent_by(text, session, at, salt), None) is not None
+
+    def sent_by(self, text: str, session: str, at: datetime | None, salt: str | None):
+        """The sessions that had this whole text before ``at``, and passed it on."""
         for sender in {s for proof in _proofs(text, salt) for s in self.others(proof, session)}:
             began = self.began.get(sender)
             if at is not None and began is not None and began > at:
@@ -186,8 +192,7 @@ class _Senders:
             handed = min((h for m in _marks(text, salt) if (h := self._handed(sender, m, salt))), default=None)
             if at is not None and handed is not None and handed > at:
                 continue
-            return True
-        return False
+            yield sender
 
     def his_first(self, text: str, path: Path, offset: int, at: datetime, salt: str | None, agents: set) -> bool:
         """Whether a turn that holds all of these words, in any session, came before this one (or at no known time) and is
@@ -274,6 +279,35 @@ def find(memory_path: Path, *, skip: frozenset[str] = frozenset()) -> list[tuple
             agents.add((path, offset))
     return [(path, private_store.rel(path.stem), dict(sorted({**{at: "stored" for at in known[path]}, **new}.items())))
             for path, new in sorted(found.items())]
+
+
+def sent_from(memory_path: Path, episode: str) -> dict[int, str]:
+    """``{offset: harness}`` of the marked turns of one episode whose sender the sent texts name, for a reader that says
+    who wrote them. Worked out on read and never stored: a turn nobody's record matches, or two harnesses' do, is absent.
+    Reads only the metadata of the other sessions, and the turns of those that sent one of these texts."""
+    from api.services import bank_index, chat_marks
+
+    memory_path = Path(memory_path)
+    held = bank_index.file(memory_path, "episodes", f"{episode}.md")
+    starts = set(stored(held.frontmatter)) if held is not None else set()
+    salt = chat_marks._salt(create=False) if starts else None
+    if not salt:
+        return {}
+    session = str(held.frontmatter.get("session_id") or "")
+    turns = [(offset, at, text) for offset, at, text in _user_turns(held.path)
+             if offset in starts and at is not None and len(chat_marks.fold(text)) >= _MIN_SENT_CHARS]
+    wanted = {proof for _o, _at, text in turns for proof in _proofs(text, salt)}
+    if not wanted:
+        return {}
+    senders = _Senders(f for f in bank_index.files(memory_path, "episodes") if any(
+        m in wanted for key in ("sent_whole", "sent_marks") for m in (f.frontmatter or {}).get(key) or []
+        if isinstance(m, str)))
+    out = {}
+    for offset, at, text in turns:
+        by = {senders.harness.get(s) for s in senders.sent_by(text, session, at, salt)} - {None, ""}
+        if len(by) == 1:
+            out[offset] = by.pop()
+    return out
 
 
 def mark(memory_path: Path, *, skip: frozenset[str] = frozenset()) -> list[str]:

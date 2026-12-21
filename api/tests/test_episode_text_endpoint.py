@@ -112,7 +112,9 @@ def test_a_legacy_episode_without_markers_is_one_block(memory):
                               # G162: additive, set only on a `media` turn of a watch episode.
                               "fidelity": None, "extras": None,
                               # A meeting speaker's line only (`meeting_transcripts.speaker_display`).
-                              "speakerKind": None}]
+                              "speakerKind": None,
+                              # G253: set only on a line another agent typed.
+                              "typedByAgent": False, "sender": None}]
 
 
 def test_a_page_is_one_page_block_with_the_claims_fence_excluded(memory):
