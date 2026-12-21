@@ -5118,6 +5118,22 @@ class AgentFoldersResponse(CamelModel):
     folders: list[AgentFolder] = Field(default_factory=list)
 
 
+class TrainingRecordStatus(CamelModel):
+    """``GET /settings/training-record`` (G283, ruling 115): counts and sizes, never a word of a record."""
+    on: bool = False
+    records: int = 0
+    since: str | None = None
+    bytes: int = 0
+    max_bytes: int = 0
+    #: ``full``, ``disk`` or ``key`` when nothing new is kept although it is on.
+    stopped: str | None = None
+    missed: int = 0
+
+
+class TrainingRecordUpdate(CamelModel):
+    on: bool
+
+
 class AgentFolderChange(CamelModel):
     folder: str = Field(..., max_length=1024)
     on: bool = True

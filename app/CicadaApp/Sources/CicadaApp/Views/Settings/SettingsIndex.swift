@@ -79,7 +79,7 @@ enum SettingsIndex {
         .appLock, .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
         .outboundAll, .outboundLookups, .outboundAgent, .outboundFeeds, .outboundLogos, .outboundPeople, .outboundProfiles,
         .outboundMaps, .outboundWeather, .outboundUpdates, .outboundSkills, .telemetry, .credentials, .sealKeys, .remoteAccess, .transcripts,
-        .agentNotes, .agentReadFolders, .permissions,
+        .agentNotes, .trainingRecord, .agentReadFolders, .permissions,
         .storageTotal, .storageRecentlyDeleted,
     ]
 
@@ -239,6 +239,8 @@ enum SettingsIndex {
         SettingsEntry(.remoteAccess, .privacy, Copy.remoteAccessTitle, keywords: ["remote", "outside", "from anywhere"]),
         SettingsEntry(.transcripts, .privacy, Copy.transcriptsTitle, keywords: ["transcripts", "conversations", "claude code"]),
         SettingsEntry(.agentNotes, .privacy, Copy.agentNotesTitle, keywords: ["memory notes", "agent notes", "claude code"]),
+        SettingsEntry(.trainingRecord, .privacy, Copy.TrainingRecord.title,
+                      keywords: ["training", "train", "traces", "prompts", "local model", "record"]),
         SettingsEntry(.agentReadFolders, .privacy, Copy.AgentReadFolders.groupHeader,
                       keywords: ["folders", "files", "documents", "notes", "vault", "agent", "read", "look up"]),
         SettingsEntry(.permissions, .privacy, Copy.MacPermissions.settingsTitle,

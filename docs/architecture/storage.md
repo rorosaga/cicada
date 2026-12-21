@@ -2819,7 +2819,8 @@ decay, never a page or a claim: the older, higher values are charged again from 
 
 `api/services/training_record.py` is the **one reader and writer** of `$CICADA_HOME/training-record/`, so that local models
 can be trained on Cicada's own work later. Off by default; `training-record-on` in `$CICADA_HOME` is this computer's switch
-(`python -m api.scripts.training_record on|off|status|wipe`). Four stores look alike and are not: the **activity traces**
+(Settings → Privacy & data, `GET`/`PUT`/`DELETE /settings/training-record`, the server's own token only; or
+`python -m api.scripts.training_record on|off|status|wipe`). Four stores look alike and are not: the **activity traces**
 (G218) are what the person did on their Mac, the **judge log** (ruling 107) is ids and bands, **telemetry** is ids and enums
 and stays so.
 

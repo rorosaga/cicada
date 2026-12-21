@@ -19,6 +19,7 @@ ROUTES = (("GET", "/settings/owner"), ("PUT", "/settings/owner"), ("GET", "/slee
 NEIGHBOURS = (("GET", "/connections"), ("PUT", "/connections/anthropic"), ("GET", "/devices/abc"),
               ("DELETE", "/devices/abc"), ("GET", "/storage"), ("GET", "/storage/usage"),
               ("GET", "/settings/editors"), ("PUT", "/settings/editors"), ("GET", "/settings/agent-folders"),
+              ("GET", "/settings/training-record"), ("PUT", "/settings/training-record"),
               ("POST", "/sleep/engine/models/refresh"), ("GET", "/status"),
               ("GET", "/sleep/status"), ("POST", "/capture/privacy"), ("PUT", "/capture/privacy"),
               ("PUT", "/providers"), ("GET", "/settings/owner/x"), ("POST", "/settings/owner"))

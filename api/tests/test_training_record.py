@@ -290,3 +290,21 @@ def test_no_route_tool_backup_or_report_reads_a_record():
     from api.services import home_areas
 
     assert not any("training" in name for name in home_areas.BACKUP)
+
+
+def test_the_settings_route_switches_counts_and_deletes_and_is_this_computers_alone(bank):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+    from api.services import auth
+
+    client = TestClient(app, headers={"Authorization": f"Bearer {auth.get_token()}"})
+    assert client.get("/settings/training-record").json()["on"] is False
+    assert client.put("/settings/training-record", json={"on": True}).json()["on"] is True
+    _call(bank, SAID)
+    tr.flush()
+    got = client.get("/settings/training-record")
+    assert got.json()["records"] == 1 and got.json()["maxBytes"] == tr.MAX_BYTES and "heron" not in got.text
+    gone = client.delete("/settings/training-record").json()
+    assert (gone["on"], gone["records"], tr.folder().exists()) == (False, 0, False)
+    assert "/settings/training-record" in auth.MASTER_ONLY_PREFIXES

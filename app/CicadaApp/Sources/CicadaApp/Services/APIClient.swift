@@ -3294,6 +3294,17 @@ actor APIClient {
         try await put("/connections/sealed-keys", body: ["on": on])
     }
 
+    /// G283, ruling 115: `/settings/training-record`. Counts and sizes only; no route answers a record.
+    func fetchTrainingRecord() async throws -> TrainingRecordState { try await get("/settings/training-record") }
+
+    func setTrainingRecord(on: Bool) async throws -> TrainingRecordState {
+        try await put("/settings/training-record", body: ["on": on])
+    }
+
+    func deleteTrainingRecord() async throws -> TrainingRecordState {
+        try JSONDecoder().decode(TrainingRecordState.self, from: await delete("/settings/training-record"))
+    }
+
     func fetchAgentMemorySettings() async throws -> AgentMemorySettings {
         try await get("/capture/agent-memory/settings")
     }
