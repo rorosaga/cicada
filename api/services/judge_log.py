@@ -31,6 +31,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import training_record
+
 SWITCH = "judge-log-on"
 LOG_FILE = "judge-shadow.jsonl"
 #: A full file takes no more rows (about 100 nights at the measured 500 calls a day).
@@ -127,7 +129,8 @@ def sides(memory_path, mention_id: str, page_ids):
     here = (Path(memory_path), str(mention_id), tuple(str(p) for p in page_ids)) if memory_path else None
     token = _SIDES.set(here)
     try:
-        yield
+        with training_record.about(mention=[mention_id], pages=page_ids):
+            yield
     finally:
         _SIDES.reset(token)
 

@@ -13,6 +13,7 @@ from tqdm import tqdm
 from api.config import Settings
 from api.models.schemas import DecayClass
 from api.services import (
+    training_record,
     alias_policy, decay_held, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
     episode_time, fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
     lazy_articles, prose_owed, role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
@@ -809,25 +810,26 @@ async def _decide_page(job: dict, settings: Settings, cycle_day: str, *, stage: 
     entity_id = job["change"]["id"]
     synthesized = None
     try:
-        if job.get("article"):
-            synthesized = await _write_article(job, settings, stage=stage)
-        elif job.get("no_rewrite"):
-            synthesized = None   # an article page or a stub: the deterministic merge
-        else:
-            synthesized = await _synthesize_entity_update(
-                entity_name=job["entity_name"],
-                entity_type=job["entity_type"],
-                existing_body=job["existing_body"],
-                new_description=job["new_desc"],
-                new_history_entries=job["new_history"],
-                source_reference_date=job["source_reference_date"],
-                settings=settings,
-                page_last_referenced=job["page_said"],
-                source_dates_seen=job["change_days"],
-                today=cycle_day,
-                new_fields=job["new_entity"] if job["section_aware"] else None,
-                stage=stage,
-            )
+        with training_record.about(pages=[entity_id], episodes=_change_source_episodes(job["change"])):
+            if job.get("article"):
+                synthesized = await _write_article(job, settings, stage=stage)
+            elif job.get("no_rewrite"):
+                synthesized = None   # an article page or a stub: the deterministic merge
+            else:
+                synthesized = await _synthesize_entity_update(
+                    entity_name=job["entity_name"],
+                    entity_type=job["entity_type"],
+                    existing_body=job["existing_body"],
+                    new_description=job["new_desc"],
+                    new_history_entries=job["new_history"],
+                    source_reference_date=job["source_reference_date"],
+                    settings=settings,
+                    page_last_referenced=job["page_said"],
+                    source_dates_seen=job["change_days"],
+                    today=cycle_day,
+                    new_fields=job["new_entity"] if job["section_aware"] else None,
+                    stage=stage,
+                )
     except engine_errors.EngineError:
         # G74(a), M2: an ENGINE failure is not "nothing to synthesize" —
         # flattening it here let a partial throttle silently skip

@@ -321,6 +321,12 @@ work, update both.
   a mention; only the person's switches promote (what is watched and read on any site, index-only — 39b generalised,
   2026-10-28; behind "Learn from my day", off, a counted day digest with no title or address, the one thing a model may
   read, removable from memory as one undoable commit) (`storage.md`, `capture-and-sleep.md`).
+- **Training record (G283, ruling 115):** what Cicada asked its models and what they answered, whole, to train a local
+  model on later. Off by default, this computer's own switch; sealed under its own key in `$CICADA_HOME`, outside every
+  bank and git, never on a route, a tool, a sync, a backup or a bug report. It never costs a call anything: a failed, slow or
+  full write drops the record, never the call. Every delete reaches it at once (`training_record.forget`): the person's
+  Delete, a forget, a hard delete, a removed sensitive value, a trashed bank. Telemetry stays ids and enums
+  (`training_record`, `storage.md`).
 - **Design references (2026-10-14):** one markdown file plus its screenshot per look, in the bank, one writer
   (`design_refs`), never an entity page; palette and vectors are computed here; the index is derived
   and disposable (`storage.md`).

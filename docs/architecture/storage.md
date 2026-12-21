@@ -2799,6 +2799,57 @@ is never held (one entry per id cannot carry two lines' values). Both files are 
 the decay commit under `cicada`; a held page gets no manifest line, the file gets one. Losing either costs a little
 decay, never a page or a claim: the older, higher values are charged again from their older watermark.
 
+### Training record — what Cicada asked its models (G283, ruling 115, 2026-12-21)
+
+`api/services/training_record.py` is the **one reader and writer** of `$CICADA_HOME/training-record/`, so that local models
+can be trained on Cicada's own work later. Off by default; `training-record-on` in `$CICADA_HOME` is this computer's switch
+(`python -m api.scripts.training_record on|off|status|wipe`). Four stores look alike and are not: the **activity traces**
+(G218) are what the person did on their Mac, the **judge log** (ruling 107) is ids and bands, **telemetry** is ids and enums
+and stays so.
+
+```
+training-record/<bank id>.db    calls(n, id, at, prompt, body) · prompts(id, body) · forgets(id, body); every body sealed
+training-record.key             its own key (trace_keys), destroyed by a wipe
+```
+
+- **What a record holds:** `input` (the messages as the engine was sent them, so after `sensitive_hold`), `output` (content,
+  tool calls, its own web searches), `options` (response format, effort, timeout, output cap), `stage`, `shape`, `engine`,
+  `connection`, `asked_model`, `model` (the one that wrote the answer), `tokens`, `cost_usd`, `equiv_cost_usd`,
+  `duration_ms`, `run` (`cycle_id`, `drain_id`), `about` (ids: `episodes`, `pages`, `questions`, `mention`, named by the
+  caller with `training_record.about`), `cicada` (version and commit) and `prompt`: the id of its system text, stored once
+  for the thousands of calls that share it, which is the prompt's version. A failed call keeps its facts and no words.
+  Embeddings are not recorded: they answer no words.
+- **Where it is taken:** `providers.resolve_llm_fn`, the one door (`test_sensitive_hold` fails on any other way to a model),
+  for every engine: a key, a plan, a command line tool, a local model; each attempt is a record. The one session outside that
+  door, Cicada's own agent (`harness_agent`), keeps its brief, the calls it chose and its answer, **never what a call
+  returned**.
+- **It never costs a call anything.** The seam hands over references; one thread packs, seals (AES-256-GCM, bound to the
+  record's id) and writes. A failure is swallowed and counted (`missed`); 256 calls or 64 MB waiting is the most it holds.
+- **Full:** 2 GB for the folder, or under 2 GB of free disk. It stops, keeps what it has and `status()` says `full` or
+  `disk`. It never drops the oldest by itself.
+- **Measured** (2026-12-21, a scratch bank, 14 made-up conversations of four short turns, one real Sleep on the Claude plan
+  at haiku): 126 calls, 340 KB, about 2.7 KB a call; four Asks, 11 calls, 53 KB, about 13 KB an Ask. A call reading a real
+  chunk of 3,000 different words takes 16 KB. At the owner's 1,000 calls on a usual day that is an estimate of 3 to 6 MB a
+  day, so the limit is about a year; a day of 3,000 calls, three times that. The call itself is not slower: 13 ms at the seam
+  with it on and with it off (the check for what may be sensitive). The thread spends 13 ms of processor time on a call,
+  1.6 s of that Sleep's 622. A delete over 440 records took 0.3 s.
+- **Deletes reach it at once**, not after the 30 days of Recently Deleted (`forget`; a restore does not bring records back).
+  Callers: `recently_deleted.delete` (the conversation's words, and every line a forget took out of the bank, read from its
+  own commit), `hard_delete.outside`, `sensitive_flags.remove_episode` (the values taken out), `bank_trash.trash` and a copy
+  whose home emptied Recently Deleted (the bank's whole file). A record goes whole when it names a removed conversation,
+  page or fact, holds a removed value, or repeats six words in a row of removed text, or a whole shorter line with a number in
+  it. Six words that stand in Cicada's own source do not count, so a prompt pasted into a chat does not empty the record. The
+  job is stored sealed beside the records before the Delete answers and done by the thread; a restart finishes it, a read
+  finishes it first, and a call that was open during the Delete is checked when it ends. With the key gone, the file goes.
+- **Limits, said plainly:** a paraphrase that repeats no six words and was made by a call that names neither the
+  conversation nor its page stays. A reply already sent to a provider is theirs. Time Machine is asked to skip the folder; a
+  copy the person makes themselves is theirs, and without the key it is noise.
+- **No backfill.** No past prompt exists. What could be rebuilt: Stage 1's inputs (the conversations, cut as today's code
+  cuts them) and, from the bank's git history, the pages before and after each Sleep commit with the model in its trailer.
+  Not the exact prompts, the judges' answers, or anything Ask said.
+- **Terms.** Some providers restrict training a model on what their models wrote. `model` and `engine` are on every record so
+  that an export can leave a provider out; whether one should is not decided here.
+
 ### Live state + handshake (G53 / G75)
 
 **`<bank>/_state.md` is a *cursor* into the graph, never a copy of it** — YAML frontmatter plus a

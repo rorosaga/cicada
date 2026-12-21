@@ -49,7 +49,8 @@ ROLE_BY_STAGE: dict[str, str] = {
 }
 
 #: Model calls the person starts by asking something: never a Sleep role, never in a run's cost by role.
-OUTSIDE = frozenset({"ask", "catchup"})
+#: ``harness_agent`` is Cicada's own agent working a question in a harness's session: named in the training record (G283) only.
+OUTSIDE = frozenset({"ask", "catchup", "harness_agent"})
 
 #: The model slot each role reads under today's two-slot choice: ``main`` (the engine's model) or ``small`` (its
 #: "disambiguation" model). A statement of what the code does now, pinned by the test against the ledger's own split; a

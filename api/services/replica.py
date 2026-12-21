@@ -680,10 +680,11 @@ def _copy_again_if_purged(mp: Path) -> dict | None:
     marker = read_marker(mp) or {}
     if home_gen <= int(marker.get("purged") or 0):
         return None
-    from api.services import replica_guard, sleep_local
+    from api.services import replica_guard, sleep_local, training_record
 
     with MODE_LOCK, replica_guard.applying():
         _still_a_copy()
+        training_record.forget_bank(mp)     # this copy was never told what went: its own calls go whole (G283)
         shutil.rmtree(mp, ignore_errors=True)
         with private_store.raw("drops the last copy's Sleep change records"):
             shutil.rmtree(sleep_local.bank_dir(mp, create=False) / "changes", ignore_errors=True)

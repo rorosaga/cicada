@@ -265,6 +265,21 @@ class Session:
         return [c for c in self.calls if c.denied]
 
 
+def keep_for_training(memory_path, session: Session, prompt: str, *, question: str) -> None:
+    """G283: the session's brief, the calls it chose and its answer. **Never what a call returned**: that is the text of
+    the person's own files or of a page they are signed in to, which no delete of Cicada's could find again."""
+    from api.services import training_record
+
+    with training_record.about(questions=[question]):
+        training_record.note(
+            memory_path, sent={"messages": [{"role": "user", "content": prompt}], "options": {"compartment": session.compartment}},
+            resp={"choices": [{"message": {"content": json.dumps(session.answer, ensure_ascii=False)}}], "tool_uses": session.audit}
+            if session.answer is not None else None,
+            error=session.stopped or None, stage="harness_agent", engine="claude-cli", connection="claude-plan",
+            billing="subscription", model=session.model or None, equiv_cost_usd=session.cost,
+            duration_ms=int(session.seconds * 1000))
+
+
 #: What a stop is, in words (the dry run, the battery and the log say these; nothing is ever raised into Sleep).
 STOPPED_WORDS = {"timeout": "took too long", "too_many_calls": "made too many calls", "no_binary": "the tool is not installed",
                  "failed": "the session failed", "unexpected_tools": "the session held tools it was not given",

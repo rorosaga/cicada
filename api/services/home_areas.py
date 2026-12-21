@@ -95,6 +95,7 @@ PRIVATE: dict[str, str] = {
     "logs": "what Cicada's processes log",
     "telemetry": "usage counts, by ids that name pages",
     "traces": "activity traces (already sealed: trace_store)",
+    "training-record": "what Cicada asked its models and their answers (already sealed: training_record)",
     # people and media
     "people": "contacts, phone numbers (the vault), arrival joins",
     "pictures": "people's photos, chat pictures",
@@ -143,6 +144,7 @@ PLAIN: dict[str, str] = {
     "models.json": "which models are installed",
     "keep_awake_manual.json": "an on/off switch and a time",
     "judge-log-on": "an on/off switch",
+    "training-record-on": "an on/off switch",
     "update-helper.pid": "a process id",
 }
 
@@ -158,6 +160,7 @@ KEYS: dict[str, str] = {
     "chat-mark-salt": "the salt chat marks are hashed with (chat_marks)",
     "remote-salt": "the salt the hook hashes remotes with",
     "traces.key": "the traces' key (trace_keys)",
+    "training-record.key": "the training record's key (trace_keys)",
     "google-books.json": "a Google Books key",
     "connectors": "connectors' sign-in tokens",
     "tailnet": "the tailnet node's keys (written by the tailnet helper)",
