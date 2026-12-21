@@ -562,6 +562,22 @@ def media_time(text: str, start: int, override: str | None = None) -> int | None
     return _seconds(found[3])
 
 
+def kind_now(kind: str, text: str, start: int, override) -> str:
+    """The kind of a STORED span as its conversation's record says it today: ``user`` words a later look found another
+    agent had typed (`who_typed`) are ``assistant``. Any other stored kind stands; nothing is written."""
+    if kind != "user" or not isinstance(override, AgentTurns):
+        return kind
+    opened = [s for s in _marker_starts(text, start)]
+    return "assistant" if opened and opened[-1] in override.starts else kind
+
+
+def _marker_starts(text: str, until: int) -> list[int]:
+    """Where each turn line up to and including the one ``until`` stands in starts."""
+    line_end = text.find("\n", max(int(until), 0))
+    return [ln[0] for ln in _marker_lines(text if line_end == -1 else text[:line_end], ()) if ln[2] is not None
+            and ln[1] != GAP_KIND]
+
+
 def kind_for(doc_id: str, text: str, start: int, override: str | None = None, gaps: Gaps = ()) -> str:
     """The one evidence-kind decision (R-LS7): ``page`` for an entity document;
     for an episode, its declared ``evidence_kind`` when it is one of

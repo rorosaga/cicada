@@ -172,7 +172,7 @@ def focus_terms(texts: list[str]) -> list[str]:
 def said_in_conversations(memory_path: Path, entity_id: str) -> list[str]:
     """The person's own words about a saved page from their conversations: the current claims on its page whose
     evidence is the person's turn, or that the person stated. Read-only; [] when the page has none or is unreadable."""
-    from api.services import claims, markdown_parser
+    from api.services import claims, markdown_parser, who_typed
 
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,120}", str(entity_id or "")):
         return []
@@ -189,7 +189,8 @@ def said_in_conversations(memory_path: Path, entity_id: str) -> list[str]:
         # Current beliefs only, and never an event (a dated happening says what was done, not why it was saved).
         if claims.is_event(claim) or not claims.is_current(claim):
             continue
-        persons = claim.source_trust == "user_stated" or any(e.kind == "user" for e in claim.evidence or [])
+        persons = claim.source_trust == "user_stated" or any(
+            e.kind == "user" and not who_typed.typed_span(memory_path, e.episode, e.start) for e in claim.evidence or [])
         if persons and str(claim.text or "").strip():
             out.append(" ".join(str(claim.text).split())[:400])
     return out[:MAX_SAID]

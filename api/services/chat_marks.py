@@ -92,6 +92,18 @@ def mark(text: str, salt: str | None) -> str | None:
     return hashlib.sha256(f"cicada-chat-mark\0{salt}\0{folded[:MARK_CHARS]}".encode("utf-8")).hexdigest()[:16]
 
 
+def packed(text: str) -> str:
+    """All of a text, its spacing aside: a terminal splits one sent message in the middle of a word."""
+    return _SPACE.sub("", _WRAP.sub("", str(text or ""))).casefold()
+
+
+def whole(text: str, salt: str | None) -> str | None:
+    """A mark of ALL of a text (:func:`packed`), where :func:`mark` covers only its opening."""
+    if salt is None or len(fold(text)) < MIN_CHARS:
+        return None
+    return hashlib.sha256(f"cicada-chat-whole\0{salt}\0{packed(text)}".encode("utf-8")).hexdigest()[:16]
+
+
 def sent_texts(tool: str, payload) -> list[str]:
     """The texts a tool call passes on: a shell command's quoted arguments and heredoc bodies, any other tool's string
     inputs. Read to be hashed at once, never kept."""

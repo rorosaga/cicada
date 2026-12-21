@@ -2493,6 +2493,7 @@ async def _index_without_model_safely(memory_path: Path, *, tail_only: bool = Fa
     # BEFORE anything else this run writes, so HEAD holds the healed body and no later wake reads it as a revision.
     # Off (`connector_text.REPAIR`): it counts, logs and changes nothing.
     await _heal_connector_text_safely(memory_path, skip, has_git)
+    await _mark_agent_turns_safely(memory_path, skip, has_git)
     try:
         retired = await asyncio.to_thread(history_index.retire, memory_path, skip=skip)
         months = await asyncio.to_thread(watch_history.rollup, memory_path, bank=memory_path.name)
@@ -2619,6 +2620,36 @@ async def _heal_connector_text_safely(memory_path: Path, skip: frozenset[str], h
         except Exception as exc:  # noqa: BLE001
             rest = [p for c in chunks[n - 1:] for p in c]
             logger.warning(f"Connector text commit failed, restoring {len(rest)} file(s): {type(exc).__name__}")
+            await asyncio.to_thread(history_index.restore, memory_path, rest)
+            return
+
+
+async def _mark_agent_turns_safely(memory_path: Path, skip: frozenset[str], has_git: bool) -> None:
+    """``who_typed.mark`` and its own commit, before anything is read: a turn another agent typed is never the person's
+    words. Never raises; a failed commit restores the files."""
+    from api.services import history_index, who_typed
+
+    try:
+        changed = await asyncio.to_thread(who_typed.mark, memory_path, skip=skip)
+    except Exception as exc:  # noqa: BLE001 - the run goes on; what was marked before stays marked
+        logger.warning(f"Marking the turns agents typed failed: {type(exc).__name__}")
+        return
+    if not changed:
+        return
+    logger.info(f"Turns another agent typed: marked in {len(changed)} session(s)")
+    if not has_git:
+        return
+    today = date.today().isoformat()
+    step = max(1, history_index.COMMIT_STEP)
+    chunks = [changed[i:i + step] for i in range(0, len(changed), step)]
+    for n, chunk in enumerate(chunks, start=1):
+        try:
+            async with _lock:
+                await git_service.commit_paths(
+                    memory_path, who_typed.commit_message(chunk, today, part=n, parts=len(chunks)), chunk)
+        except Exception as exc:  # noqa: BLE001
+            rest = [p for c in chunks[n - 1:] for p in c]
+            logger.warning(f"Agent-turn marks not committed, restoring {len(rest)} file(s): {type(exc).__name__}")
             await asyncio.to_thread(history_index.restore, memory_path, rest)
             return
 

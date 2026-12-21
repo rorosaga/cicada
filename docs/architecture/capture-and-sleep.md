@@ -424,7 +424,14 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   and never make a tool call one the person asked for; Stage 1 reads the line as `peer:` (as long as `user:`, so spans
   hold) and is told what it means. A headless run is not a sign (an app hosting Claude Code records the person's typing
   that way), a session is never marked whole, and doubt leaves a turn the person's. A session first captured before this has no such key and
-  capture never adds one to it: a new version changes nothing already stored.
+  capture never adds one to it: a new version changes nothing already stored. **A text sent into another session's
+  terminal** says none of that, so the sender's capture keeps a salted hash of each text its agent sent, all of it
+  (`sent_whole`, beside `sent_marks`, which cover only the opening), and at the start of a Sleep, before anything is read,
+  `who_typed.mark` marks the turns that are such a text whole (spacing aside: a terminal splits one mid-word), sent by a
+  session that had it first. A turn with other words in it stays the person's, and so does a text that an earlier turn,
+  not an agent's, already held: their words, passed on. The pass looks only at sessions Sleep has not read and that carry
+  the key; no transcript is read again, for anyone. A claim whose stored evidence says `user` inside a turn marked later
+  is served as the agent's (`evidence.kind_now`); the file keeps what it said.
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the
