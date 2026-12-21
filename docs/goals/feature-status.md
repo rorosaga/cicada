@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G286](memory-evolution.md#g286) | A conversation is never marked read while its facts are lost: what a batch read is saved before it is written, a failed step is written by the next run with no model, each fact once, and the Sleep page says what is owed | merged | #1505 | 2026-12-21 |
 | [G283](memory-evolution.md#g283) | The training record, slice 2: what became of each answer (kept, corrected, undone, retracted, answered differently; by the person, Sleep, an agent or nobody), derived from the bank when asked for and stored nowhere (`training_outcomes`) | merged | #1510 | 2026-12-21 |
 | [G251](memory-evolution.md#g251) | A followed or ticked WhatsApp chat is read under both ids WhatsApp keeps a person under (phone and linked), and a chat that sends nothing says why on its row; WhatsApp and Messages read a chat ticked during a pass when it ends | merged | #1513 | 2026-12-21 |
 | [G287](memory-evolution.md#g287) | An index of the rulings above them in `TODO.md` (#1506). The area docs are being split one per PR: `<area>.md` becomes a short index over topic files a worker can read, text moved and none of it changed, with a size and link check in CI. `headless.md`, `features.md` and `network.md` are done. | building | #1506, #1508, #1511 | 2026-12-21 |
