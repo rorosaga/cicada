@@ -244,7 +244,8 @@ enum SavedGrid {
         if let day = ISODay(save.item.day) {
             parts.append(RelativeDay.phrase(day, today: today, locale: locale))
         } else if let posted = ISODay(save.item.posted) {
-            parts.append(Copy.Streams.posted(RelativeDay.phrase(posted, today: today, locale: locale)))
+            let said = Copy.Streams.posted(RelativeDay.phrase(posted, today: today, locale: locale))
+            parts.append(parts.isEmpty ? said.prefix(1).uppercased() + said.dropFirst() : said)   // it starts the line
         }
         return parts.joined(separator: " · ")
     }

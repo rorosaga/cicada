@@ -40,14 +40,14 @@ final class SavedSourcesRenderTests: XCTestCase {
             return SavedItem(item: item, source: source ?? marks[n % marks.count])
         }
         let chosen = source != nil
-        return SavedItemsPage(sources: sources(), all: 1_956,
+        var page = SavedItemsPage(sources: sources(), all: 1_956,
                               streams: chosen ? [.init(id: "instagram.saved", label: "Saved", count: 169)] : [],
                               folders: chosen ? [.init(name: "Kitchen", count: 22), .init(name: "Studio", count: 31),
                                                  .init(name: "Type", count: 18)] : [],
-                              authors: chosen ? [.init(name: "studio.example", count: 74),
-                                                 .init(name: "lamp.archive.example", count: 39)] : [],
                               total: chosen ? 169 : 1_956, within: chosen ? 169 : 1_956, latest: "2026-11-28",
                               items: items)
+        if chosen { page.authors = [.init(name: "studio.example", count: 74), .init(name: "lamp.archive.example", count: 39)] }
+        return page
     }
 
     private func model(_ filter: SavedFilter) async -> SavedItemsModel {

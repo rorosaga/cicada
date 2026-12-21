@@ -230,8 +230,26 @@ struct SavedGridColumn: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { SavedPickBar(model: model, page: page, source: source) }
     }
 
+    /// The title and its controls on one line, or on two when the title would be cut (the save's card is open).
     private func header(page: SavedItemsPage?, source: SavedSourceRow?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                headerTitle(page: page, source: source)
+                Spacer(minLength: CicadaTheme.spacingSM)
+                headerControls(source: source)
+            }
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                    headerTitle(page: page, source: source)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) { headerControls(source: source) }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: CicadaTheme.scaled(RowMetrics.oneLine), alignment: .leading)
+    }
+
+    private func headerTitle(page: SavedItemsPage?, source: SavedSourceRow?) -> some View {
+        Group {
             if let source {
                 SourceLogoTile(origin: source.mark, size: .dense).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             }
@@ -247,7 +265,11 @@ struct SavedGridColumn: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .lineLimit(1)
             }
-            Spacer(minLength: CicadaTheme.spacingSM)
+        }
+    }
+
+    private func headerControls(source: SavedSourceRow?) -> some View {
+        Group {
             if let source, let openSource {
                 TextButton(title: Copy.Saved.openSourcePage(source.label), help: Copy.Saved.openSourceHelp, inline: true) {
                     openSource(source)
@@ -255,7 +277,6 @@ struct SavedGridColumn: View {
             }
             orderMenu
         }
-        .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
     }
 
     private var orderMenu: some View {
@@ -454,7 +475,8 @@ struct SavedTile: View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle")
             .font(CicadaTheme.font(size: 18))
             .foregroundStyle(on ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
-            .background(Circle().fill(CicadaTheme.bgBase))
+            // See-through while unpicked: a solid disc reads as chosen.
+            .background(Circle().fill(CicadaTheme.bgBase.opacity(on ? 1 : 0.45)))
             .accessibilityHidden(true)
     }
 }

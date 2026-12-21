@@ -194,7 +194,8 @@ final class SavedItemsTests: XCTestCase {
         let line = { SavedGrid.tileLine($0, source: nil, today: today, locale: en) }
         let day = RelativeDay.phrase(ISODay(year: 2026, month: 11, day: 20), today: today, locale: en)
         XCTAssertEqual(line(posted("2026-11-20", posted: "2026-01-02")), day)
-        XCTAssertEqual(line(posted(posted: "2026-11-20")), Copy.Streams.posted(day))   // never a bare day that isn't the save's
+        XCTAssertEqual(line(posted(posted: "2026-11-20")).lowercased(), Copy.Streams.posted(day).lowercased())
+        XCTAssertTrue(line(posted(posted: "2026-11-20")).hasPrefix("P"))   // said, never a bare day that isn't the save's
         XCTAssertEqual(line(posted()), "")
     }
 
