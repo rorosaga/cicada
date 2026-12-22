@@ -52,7 +52,7 @@ extension Copy {
         }
         public static let restoreFailed = "It couldn't be restored."
         public static let actionFailed = "That didn't work. Try again."
-        public static let footnote = "Deleting here removes it from Cicada, its history and your other devices. It can't reach the original export or chat app, Time Machine, or anything already sent to a model provider."
+        public static let footnote = "Deleting here removes it from Cicada, its history and your other devices. It can't reach the original export or chat app, Time Machine, or anything already sent to a model provider. An iPhone keeps the pages opened on it until it next connects, or for 30 days."
 
         /// "30 days", "1 day", "Today": what is left before it goes for good, as Photos shows it.
         public static func daysLeft(_ n: Int?) -> String? {

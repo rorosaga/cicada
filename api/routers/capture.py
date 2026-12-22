@@ -1232,33 +1232,57 @@ async def phone_page(entity_id: str, request: Request, whole: bool = False, sett
     return found
 
 
-#: How many opened pages a phone keeps, so how many it may ask about at once (ruling 117).
+#: How many opened pages a phone keeps, so how many it may name at once, and how many of them it may have compared in one
+#: request (ruling 117). A big page takes up to half a second to compare, and a phone waits 15 seconds.
 KEPT_PAGES_MAX = 60
+KEPT_COMPARED_MAX = 5
+_checking: set[str] = set()
 
 
 class KeptPagesRequest(BaseModel):
-    """``pages``: page id -> the ``version`` the phone holds."""
+    """``held``: every page the phone keeps, by id. ``pages``: a few of them, id -> the ``version`` it holds."""
 
-    pages: dict[str, str] = Field(default_factory=dict, max_length=KEPT_PAGES_MAX)
+    held: list[str] = Field(default_factory=list, max_length=KEPT_PAGES_MAX)
+    pages: dict[str, str] = Field(default_factory=dict, max_length=KEPT_COMPARED_MAX)
+
+
+def _phone_page_stands(memory_path: Path, page_id: str) -> bool:
+    """Whether the page is there under this id, by looking for its file alone (a merged one answers under another)."""
+    from api.services.id_utils import resolve_entity_file
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,200}", page_id or "") or page_id.startswith("."):
+        return False
+    page = resolve_entity_file(memory_path, page_id)
+    return page is not None and page.exists() and page.stem == page_id
 
 
 @router.post("/capture/pages/check")
-async def phone_pages_check(req: KeptPagesRequest, settings: Settings = Depends(get_settings)):
+async def phone_pages_check(req: KeptPagesRequest, request: Request, settings: Settings = Depends(get_settings)):
     """Which of the pages a phone keeps are no longer what this memory holds (ruling 117): ``gone`` (removed, or merged
-    into another) and ``changed``. The phone drops both and reads the changed ones again, so words deleted here leave the
-    phone the next time it reaches this Mac. Reads only, and says nothing about a page the phone did not name."""
+    into another) and ``changed``. The phone sends every id as ``held`` first, which is quick and gets the deleted ones
+    off it, then a few ``pages`` at a time by version, dropping after each answer, so a slow one never keeps deleted words
+    there. One at a time per phone (429). Reads only, and says nothing about a page the phone did not name."""
     memory_path = Path(settings.memory_path)
+    device = getattr(request.state, "device", None)
+    who = device.id if device is not None else "this computer"
+    if who in _checking:
+        raise HTTPException(status_code=429, detail="The last check is still running.")
 
     def check() -> dict:
         out: dict[str, list[str]] = {"gone": [], "changed": []}
-        for page_id, version in req.pages.items():
-            now = _phone_page(memory_path, page_id, True)
-            if now is None or now["id"] != page_id:
-                out["gone"].append(page_id)
-            elif now["version"] != version:
-                out["changed"].append(page_id)
-        return out
+        try:
+            for page_id in dict.fromkeys([*req.held, *req.pages]):
+                if not _phone_page_stands(memory_path, page_id):
+                    out["gone"].append(page_id)
+            for page_id, version in req.pages.items():
+                now = None if page_id in out["gone"] else _phone_page(memory_path, page_id, True)
+                if now is not None and now["version"] != version:
+                    out["changed"].append(page_id)
+            return out
+        finally:
+            _checking.discard(who)   # when the work ends, not when the phone stops waiting
 
+    _checking.add(who)
     return await asyncio.to_thread(check)
 
 

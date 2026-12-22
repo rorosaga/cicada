@@ -1911,7 +1911,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 95 | A paired phone reads every page, read-only | In force; amended by 102, 104, 117 |
 | 96 | Cicada may read chat text by Accessibility, only in the AI chat apps, opt-in and read-only | In force |
 | 97 | The person deletes a conversation: on a Chats row, and on a conversation waiting in Sleep's queue | In force; amended by 98 |
-| 98 | Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never feeds memory | In force |
+| 98 | Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never feeds memory | In force; amended by 117 |
 | 99 | Agents use the person's computer and browser only by their choice; the browser on a separate profile by default | In force |
 | 100 | A captured session is kept whole up to 1M characters; Sleep is its compaction | In force |
 | 101 | The phone shows every waiting item by title, and opens behind Face ID | In force; amended by 117 |
@@ -4579,20 +4579,22 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    page names, conversation titles with their day, and what Ask wrote; never a conversation's text, a snippet, a span or an
    episode id. Ask reads the person's own words on the Mac, as it does there, so an answer may repeat some of them. **Kept
    small:** question and answer live in the backend's memory for 15 minutes after the answer, never in a log or in
-   telemetry, and on disk only in the training record while that is on (ruling 115), as for the Mac's own Ask; two at once and 40 an
-   hour per phone, since each spends the person's plan or key (the times it asked, never the words, are kept on disk so a
-   restart does not start the hour again); a token not tied to the
+   telemetry, and on disk only in the training record while that is on (ruling 115), as for the Mac's own Ask; two at once, 40 an
+   hour and 200 a day per phone, since each spends the person's plan or key (the times it asked, never the words, are kept on disk so a
+   restart does not start them again); a token not tied to the
    phone's key reaches none of it, and removing the phone ends it at the next request. The phone app opens behind its Face
    ID lock (ruling 101), which is what stands before asking. **Built, kept pages** (amends ruling 95's "never kept" and
    ruling 111, which left the phone's storage to later): a page he opened stays on the iPhone, sealed by the key that seals
    the outbox, at most 60 and 30 days since the Mac last answered for it, shown at once and while the Mac sleeps, with the
    time it is from. Page names in Memory, search results and answers are never kept. A page changed, merged or removed on
-   the Mac leaves the phone the next time it reaches it (`POST /capture/pages/check`), before the changed ones are read
-   again; removing the phone wipes them with its key. An Android phone, which has no such store, keeps none. **Built, saving without
+   the Mac leaves the phone the next time it reaches it (`POST /capture/pages/check`), the removed ones first, before the
+   changed ones are read again. **The limit, plainly:** a phone out of reach keeps its copies, also of words hard-deleted
+   on the Mac (ruling 98) and also after it was removed, until it next reaches the Mac or for 30 days by its own clock.
+   Until then Face ID and the phone's passcode are what protect them. An Android phone, which has no such store, keeps none. **Built, saving without
    Face ID** (amends ruling 101): "Talk to Cicada", one action for the Action button, Siri and Shortcuts, opens the phone
    app listening; while it is locked, the lock screen takes the words and saves them, showing nothing from the memory, and
    asking raises Face ID first. Only the action can start the microphone, never a link. **Revisit** if follow-up questions are built (they need the
-   conversation kept somewhere), or if 40 an hour stops him.
+   conversation kept somewhere), or if 40 an hour or 200 a day stops him.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
    have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model

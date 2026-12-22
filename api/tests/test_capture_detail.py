@@ -204,25 +204,35 @@ def test_a_phone_reads_the_save_sheets_choices_and_nothing_wider(server):
     assert client.get("/sources/saved-why/options", headers=_auth(token)).status_code == 403
 
 
-def test_a_page_a_phone_keeps_is_called_changed_or_gone(server):
+def test_a_page_a_phone_keeps_is_called_changed_or_gone(server, monkeypatch):
+    from api.routers import capture
+
     client, master, memory = server
     assert auth.capture_route("POST", "/capture/pages/check") and ("POST", "/capture/pages/check") not in auth.UNBOUND_PHONE_ROUTES
-    _, token = _pair(client, master, "Phone A")
+    phone, token = _pair(client, master, "Phone A")
     _alpha_page(memory)
     held = {p: client.get(f"/capture/pages/{p}?whole=1", headers=_auth(token)).json()["version"]
             for p in ("alpha-project", "beta-team")}
 
-    def check(pages):
-        return client.post("/capture/pages/check", json={"pages": pages}, headers=_auth(token)).json()
+    def send(body):
+        return client.post("/capture/pages/check", json=body, headers=_auth(token))
 
-    assert check(held) == {"gone": [], "changed": []}
+    assert send({"held": list(held), "pages": held}).json() == {"gone": [], "changed": []}
     page = markdown_parser.parse(memory / "entities" / "beta-team.md")
     markdown_parser.write(memory / "entities" / "beta-team.md", page.frontmatter, page.body + "\nOne more line.\n")
     (memory / "entities" / "alpha-project.md").unlink()
     bank_index.invalidate()
-    assert check({**held, "../secrets": "x"}) == {"gone": ["alpha-project", "../secrets"], "changed": ["beta-team"]}
-    too_many = client.post("/capture/pages/check", json={"pages": {f"p{i}": "x" for i in range(61)}}, headers=_auth(token))
-    assert too_many.status_code == 422
+    assert send({"pages": {**held, "../secrets": "x"}}).json() == {"gone": ["alpha-project", "../secrets"], "changed": ["beta-team"]}
+    # Every kept page by id alone: the deleted ones, with no page read to find them.
+    with monkeypatch.context() as m:
+        m.setattr(capture, "_phone_page", lambda *a: pytest.fail("read a page to say what is gone"))
+        assert send({"held": list(held)}).json() == {"gone": ["alpha-project"], "changed": []}
+    assert send({"held": [f"p{i}" for i in range(61)]}).status_code == 422
+    assert send({"pages": {f"p{i}": "x" for i in range(6)}}).status_code == 422
+    capture._checking.add(phone["id"])
+    assert send({"held": list(held)}).status_code == 429
+    capture._checking.discard(phone["id"])
+    assert send({"held": list(held)}).status_code == 200
 
 
 def test_a_run_of_brackets_that_never_closes_is_read_quickly():
