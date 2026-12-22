@@ -121,5 +121,24 @@ def git_log(memory: Path, n: int = 1) -> str:
 
 
 def porcelain(memory: Path) -> str:
+    settled(memory)
     return subprocess.run(["git", "-C", str(memory), "status", "--porcelain"], capture_output=True, text=True,
                           check=True).stdout
+
+
+def settled(memory: Path) -> None:
+    """Wait out the list pages' own background run, and hold back one that has not begun: due a moment after a read, it writes, then commits by itself, so a
+    ``git status`` taken in between shows it halfway (Windows CI, 22 Dec)."""
+    import threading
+
+    from api.services import list_pages
+
+    runner = list_pages._RUNNERS.get(str(Path(memory).resolve()))
+    if runner is None:
+        return
+    if isinstance(runner.timer, threading.Timer) and runner.timer.is_alive():
+        runner.timer.cancel()             # not begun: nothing written, and its commit stays out of the test's log
+        runner.timer.join(timeout=30)
+    if isinstance(runner.thread, threading.Thread):
+        runner.thread.join(timeout=60)
+        assert not runner.thread.is_alive(), "the list pages' run did not end"

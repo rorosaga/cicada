@@ -21,6 +21,11 @@ background stopped loading, so a list of hundreds "ended" after a few rows): a w
 not show are marked when that read was asked for the whole list and went at least as far as the held one. A save
 marked wrongly loses its mark, and goes back where it waited, the next time a read shows it. Pure file reads here; the
 caller marks, under its own write admission, and commits.
+
+**Another account's list** (22 Dec: the browser was signed in to another account of the person's, whose whole list was two
+posts). Two such reads agree with each other, so :func:`same_list` asks first whether the pass showed the list Cicada holds.
+The first one leaves its own posts in memory, so the question is put to the saves held before the doubt began
+(``saved_lists.strange_since``), never to what the doubtful reads brought.
 """
 from __future__ import annotations
 
@@ -48,6 +53,29 @@ def cap(held: int) -> int:
     """How many saves one read may take as off a list holding ``held`` of them: a person takes a handful off between
     two reads; a page that stopped loading loses most of the list. Past this, the read is the doubt, not the saves."""
     return min(MAX_MANY, max(MAX_GONE, int(MAX_SHARE * held)))
+
+
+#: Saves held from before that a read of a list's top must show to be that list: the run that counts as known ground.
+KNOWN_ROWS = 3
+
+
+def same_list(memory_path: Path, *, origin: str, seen: dict, whole: bool, folder: str | None = None,
+              since: str | None = None, other_name: bool = False) -> bool:
+    """Is what this pass showed the list Cicada holds, or another account's? Of the saves held before the pass (before
+    ``since``, when an earlier pass was in doubt), a read of the top shows a few (:data:`KNOWN_ROWS`, or all it showed);
+    a whole read shows at least half of its rows, or of the held ones when those are fewer. A list of at most
+    :data:`MAX_GONE` saves is too short to tell by its rows. ``other_name``: the page named another account than the last
+    time; its rows must then say as much as a whole read's, and a short list must show one of its own."""
+    before = _moment(since) or _moment(seen.get("started"))
+    if not origin or before is None:
+        return True
+    held = {eid for eid, fm in _held(memory_path, origin, folder)
+            if not history_index.unsaved_at(fm) and (at := _received(fm)) is not None and at <= before - MARGIN}
+    shown = {str(i) for i in seen.get("shown") or ()}
+    if len(held) <= MAX_GONE:
+        return not (other_name and held) or bool(shown & held)
+    enough = min(len(shown), len(held)) / 2 if whole or other_name else min(KNOWN_ROWS, len(shown))
+    return bool(shown) and len(shown & held) >= enough
 
 
 @dataclass(frozen=True)
@@ -149,6 +177,8 @@ def look(memory_path: Path, *, key: str, origin: str, seen: dict, whole: bool, f
         if key in ORDERED and clicked is not None and clicked <= started - MARGIN \
                 and sum(1 for at in older if at < clicked - MARGIN) >= OLDER_ROWS:
             out.append(eid)
+    if whole and out and shown and not any(eid in shown and (_received(fm) or started) <= started - MARGIN for eid, fm in held):
+        return Look()   # it shares nothing with what was held: a short list is not emptied by a page that is not it
     settled = False
     confirmed: list[str] = []
     if whole and pending and pending.get("ids"):

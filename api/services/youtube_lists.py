@@ -238,6 +238,17 @@ def note_folders(memory_path: Path, name: str, listed: folder_pass.Named) -> tup
         return folder_pass.note_listed(entry, listed)
 
 
+def note_strange(memory_path: Path, strange: bool) -> None:
+    """The index just read is another account's (it lists none of the playlists held), or the person's own again."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault("playlists", {})
+        if strange:
+            entry["strange"] = True
+            entry.pop("folder_counts", None)
+        else:
+            entry.pop("strange", None)
+
+
 def playlists_gone(memory_path: Path, names) -> list[str]:
     """Of the playlists Cicada holds videos in that this index left out, those the index before left out too
     (:func:`folder_pass.missing_twice`)."""

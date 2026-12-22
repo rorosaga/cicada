@@ -281,6 +281,27 @@ def test_a_resync_updates_in_place_keeps_your_words_and_deletes_nothing(bank):
     assert [r["full_name"] for r in github_repos.owned(bank)] == ["bob-example/alpha-project"]
 
 
+def test_another_account_unstars_and_deletes_nothing_of_the_first(bank):
+    """G245: an account is part of what a list is. Connected in place of the first one, however often it syncs."""
+    _connect()
+    _sync(bank, FakeGitHub())
+    first = {n: p["fm"]["github"].get("starred") for n, p in _pages(bank).items()}
+    other = FakeGitHub()
+    other.fix["user"]["login"] = "carol-example"
+    repo = copy.deepcopy(other.fix["starred"][0])
+    repo["repo"].update(id=90001, name="other-kit", full_name="dave-example/other-kit",
+                        html_url="https://github.com/dave-example/other-kit", owner={"login": "dave-example"})
+    mine = copy.deepcopy(other.fix["owned"][0])
+    mine.update(id=90002, name="carols", full_name="carol-example/carols", html_url="https://github.com/carol-example/carols",
+                owner={"login": "carol-example"})
+    other.fix["starred"], other.fix["owned"] = [repo], [mine]
+    for _ in range(3):
+        assert _sync(bank, other)["status"] == "ok"
+    pages = _pages(bank)
+    assert {n: pages[n]["fm"]["github"].get("starred") for n in first} == first and "dave-example/other-kit" in pages
+    assert not any(e.get("source_deleted_at") for e in _episodes(bank))
+
+
 def test_a_list_cut_short_tombstones_nothing(bank, monkeypatch):
     _connect()
     _sync(bank, FakeGitHub())

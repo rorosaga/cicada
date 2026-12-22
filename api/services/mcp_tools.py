@@ -2006,7 +2006,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # The end of the list's own page, never of one folder's.
     at_end = _truthy(reached_end) and not folder_name
     was_whole = saved_lists.whole(memory_path, key)
-    before = {name: saved_lists.last(memory_path, key).get(name) for name in ("whole", "tiles", "read_at", "whole_asked_at")}   # G262: a held end
+    last = saved_lists.last(memory_path, key)   # G262: what a held end goes back to, and whose list it was
+    before = {name: last.get(name) for name in ("whole", "tiles", "read_at", "whole_asked_at", "handle", "profile_url")}
     if outcome in saved_lists.PAUSING:
         saved_lists.note(memory_path, key, outcome, **who)
         _ask_sign_in_for_list(ctx, memory_path, p)
@@ -2055,6 +2056,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         kept = unsaved_lists.on_list(memory_path, origin=p.origin, folder=p.folder) if p.origin else 0
         saved_lists.note(memory_path, key, "read", items=0, new=0, continues=continuing,
                          reached_end=not folder_name and kept <= unsaved_lists.cap(kept), **who)
+        if not folder_name:
+            _same_account(memory_path, key, p, whole=False, before=before, handle=who["handle"])
         moved_out = ""
         if folder_name:
             if ctx.sleep_answer:
@@ -2232,6 +2235,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                      continues=continuing, reached_end=at_end, shown=shown_ids, from_top=not wants_more, **who)
     # Ruling 87: a save this list should have shown and did not is off the list (taken off on a phone, another
     # browser, a page the notch does not see). Never from a folder's own page or a bounded timeline.
+    if not folder_name:
+        _same_account(memory_path, key, p, whole=at_end, before=before, handle=who["handle"])
     unsaved_now, unsaved_doubt, end_held = ([], 0, False) if (folder_name or p.bounded) else _mark_gone_saves(
         memory_path, key, p, whole=at_end, before=before)
     paths += [path for path in unsaved_now if path not in paths]
@@ -2242,7 +2247,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         out_paths, out_lines, moved_out = _folder_as_shown(ctx, memory_path, key, p, folder_name, shown_ids,
                                                            at_end=_truthy(reached_end), opens=not continuing)
         paths += [path for path in out_paths if path not in paths]
-    ordered = _note_list_order(memory_path, key, p, folder=folder_name, before=before, whole=at_end and not end_held)
+    ordered = not saved_lists.strange_since(memory_path, key) and _note_list_order(
+        memory_path, key, p, folder=folder_name, before=before, whole=at_end and not end_held)
     if ordered:
         paths.append(save_dates.FILE)
     if paths:
@@ -2274,6 +2280,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     elif p.bounded and not was_whole:
         stop = (f" Keep within {p.max_screens} screens, and set `reached_end=true` on the last call to say you went that "
                 "deep.")
+    elif end_held and saved_lists.strange_since(memory_path, key):
+        stop = OTHER_ACCOUNT_WORDS
     elif end_held:
         stop = (f" {unsaved_doubt} saved post(s) memory holds for this list were not among the rows, too many to be "
                 "taken off it since the last read, so this is not taken as the end of the list and nothing was marked. "
@@ -2323,6 +2331,28 @@ def _removed_by_him(memory_path: Path, idx: dict, item) -> bool:
     return fm is not None and bool((fm.frontmatter or {}).get("source_deleted_at"))
 
 
+#: What a read is told when its rows are not the list Cicada holds.
+OTHER_ACCOUNT_WORDS = (" Almost none of the posts memory holds for this list were among the rows, as when the browser is signed "
+                       "in to another account: nothing was taken off the list or out of a folder. If this is not the account "
+                       "the list was read from before, stop here and tell the person which one is open; never switch it.")
+
+
+def _same_account(memory_path: Path, key: str, p, *, whole: bool, before: dict, handle: str | None) -> None:
+    """Keep whether the open pass shows the list Cicada holds (``unsaved_lists.same_list``): while it does not, nothing leaves
+    the list or its folders. ``handle``: the account the page named, against the one it named ``before``. Never raises; a doubt that cannot be settled stands."""
+    from api.services import saved_lists, unsaved_lists
+
+    try:
+        saved_lists.note_strange(memory_path, key, not unsaved_lists.same_list(
+            memory_path, origin=p.origin, folder=p.folder, whole=whole, seen=saved_lists.pass_seen(memory_path, key),
+            since=saved_lists.strange_since(memory_path, key),
+            other_name=bool(handle and before.get("handle") and handle.casefold() != str(before["handle"]).casefold())), before)
+    except Exception as exc:  # noqa: BLE001 — the read itself goes on
+        from loguru import logger
+
+        logger.warning(f"saved list: whose list this is was not checked ({type(exc).__name__})")
+
+
 def _folder_as_shown(ctx: ToolContext, memory_path: Path, key: str, p, folder: str, shown: list[str], *, at_end: bool,
                      opens: bool) -> tuple[list[str], list[str], str]:
     """G245 (owner 2026-12-21: his folders "as they are now"): one call of a folder's own page. At its end, the saves
@@ -2332,7 +2362,7 @@ def _folder_as_shown(ctx: ToolContext, memory_path: Path, key: str, p, folder: s
     from api.services import folder_pass, save_folders, saved_lists
 
     read = saved_lists.folder_read(memory_path, key, folder, shown, opens=opens)
-    if not at_end:
+    if not at_end or saved_lists.strange_since(memory_path, key):
         return [], [], ""
     paths: list[str] = []
     lines: list[str] = []
@@ -2367,6 +2397,8 @@ def _folders_as_listed(ctx: ToolContext, memory_path: Path, key: str, p, listed)
 
     if listed is None or not p.folders:
         return ""
+    if saved_lists.strange_since(memory_path, key):
+        return OTHER_ACCOUNT_WORDS
     changed, renamed = saved_lists.note_folders(memory_path, key, listed)
     if not listed.names:
         return ""
@@ -2411,7 +2443,16 @@ def _playlists_as_listed(ctx: ToolContext, memory_path: Path, listed) -> str:
     page (``youtube_playlists``). An empty index, or one as long as Cicada takes, takes nothing away."""
     from api.services import folder_pass, save_folders, youtube_lists, youtube_playlists
 
-    before = youtube_lists.last(memory_path, "playlists").get("folder_set") or ()
+    index = youtube_lists.last(memory_path, "playlists")
+    before = index.get("folder_set") or ()
+    if listed.names and len(youtube_playlists.held_in(memory_path, before)) > 1:
+        # None of the playlists listed before, by name or by id: another account's index, which says nothing about these.
+        strange = not ({folder_pass.folder_hash(n) for n in listed.names} & set(before)
+                       or {folder_pass.folder_hash(i) for i in listed.ids.values()} & set(index.get("folder_ids") or {}))
+        youtube_lists.note_strange(memory_path, strange)
+        if strange:
+            return (" None of the playlists memory holds were on this page, as when the browser is signed in to another account: "
+                    "nothing was taken out of them. If it is not the person's usual one, stop here and tell them.")
     _changed, renamed = youtube_lists.note_folders(memory_path, "playlists", listed)
     if not listed.names:
         return ""
@@ -2446,7 +2487,7 @@ def _playlist_as_shown(ctx: ToolContext, memory_path: Path, playlist: str, shown
     from api.services import folder_pass, save_folders, youtube_lists, youtube_playlists
 
     read = youtube_lists.playlist_read(memory_path, playlist, shown, done=at_end)
-    if not at_end:
+    if not at_end or youtube_lists.last(memory_path, "playlists").get("strange"):
         return [], [], ""
     held = next((ids for n, ids in youtube_playlists.held_in(memory_path, [folder_pass.folder_hash(playlist)]).items()
                  if save_folders.same(n, playlist)), [])
@@ -2500,6 +2541,13 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
     try:
         seen = saved_lists.pass_seen(memory_path, key)
         pending = saved_lists.pending_gone(memory_path, key) if whole else {}
+        if saved_lists.strange_since(memory_path, key):
+            # Another account's list says nothing about this one, however often it is read: an end it claims is not this
+            # list's, and an open check stays as it was.
+            if whole:
+                saved_lists.hold_end(memory_path, key, pending.get("ids") or [], before=before,
+                                     shown=int(pending.get("shown") or 0), pass_id=pending.get("pass"))
+            return paths, 0, whole
         found = unsaved_lists.look(memory_path, key=key, origin=p.origin, seen=seen, whole=whole, folder=p.folder,
                                    pending=pending)
         at = episode_ids.utc_now_seconds()
@@ -2635,6 +2683,9 @@ def _record_follows(memory_path: Path, rows: list, p, *, continuing: bool, wants
                 "open), so nothing is marked as no longer followed from it. Start the next read from the top.")
     elif at_end and out.first_whole:
         stop = " The whole list is kept. Later reads read all of it again; nothing is judged from this first one."
+    elif at_end and out.strange:
+        stop = (" Almost none of the accounts kept before were in this read, as when the browser is signed in to another "
+                "account: nothing is marked as no longer followed. If it is not the person's usual one, stop here and tell them.")
     elif at_end and out.short:
         stop = (" The whole list is kept, but it is much smaller than the last whole read, so nothing is marked as no "
                 "longer followed from it.")
