@@ -188,20 +188,21 @@ final class SettingsDefaultsPassTwoTests: XCTestCase {
         XCTAssertTrue(try source("Sources/CicadaApp/Views/Settings/DevicesSettingsView.swift")
             .contains("SettingsHelpLink(url: Copy.SettingsHelp.serverFixed)"))
         XCTAssertTrue(try source("Sources/CicadaApp/Views/Settings/PrivacyView.swift")
-            .contains("SettingsHelpLink(url: Copy.SettingsHelp.usageLedger"))
+            .contains("SettingsHelpLink(url: Copy.SettingsHelp.usageLedger)"))
+        XCTAssertTrue(try source("Sources/CicadaApp/Views/Settings/OutboundGroup.swift")
+            .contains("SettingsHelpLink(url: Copy.SettingsHelp.onlineFixed)"))
         let doc = try String(contentsOf: repoRoot.appendingPathComponent("docs/settings-outside-the-app.md"), encoding: .utf8)
         // GitHub's anchor for each heading the links name.
         let anchors = doc.components(separatedBy: .newlines).filter { $0.hasPrefix("## ") }.map {
             "#" + $0.dropFirst(3).lowercased().replacingOccurrences(of: " ", with: "-")
         }
-        for url in [Copy.SettingsHelp.engineFixed, Copy.SettingsHelp.serverFixed, Copy.SettingsHelp.usageLedger] {
+        for url in [Copy.SettingsHelp.engineFixed, Copy.SettingsHelp.serverFixed, Copy.SettingsHelp.usageLedger,
+                    Copy.SettingsHelp.onlineFixed] {
             XCTAssertEqual(url.scheme, "https")
             XCTAssertTrue(url.absoluteString.hasPrefix(Copy.SettingsHelp.page))
             XCTAssertTrue(anchors.contains("#" + (url.fragment ?? "")), "\(url) names no heading in the docs page")
         }
         XCTAssertTrue(Copy.SettingsHelp.page.hasSuffix("docs/settings-outside-the-app.md"))
-        XCTAssertEqual(Copy.SettingsHelp.usageLedgerLink(off: false), "How to turn it off")
-        XCTAssertEqual(Copy.SettingsHelp.usageLedgerLink(off: true), "How to turn it on")
     }
 
     // MARK: A fresh memory is not "set up on another Mac" (B-model)

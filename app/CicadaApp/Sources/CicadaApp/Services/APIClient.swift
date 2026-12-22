@@ -4589,6 +4589,14 @@ actor APIClient {
         try await put("/settings/editors", body: ["trusted": [harness: trusted]])
     }
 
+    /// `GET /settings/outbound`: each switch for what the backend asks public services for on its own, as its gate reads it.
+    func fetchOutbound() async throws -> OutboundResponse { try await get("/settings/outbound") }
+
+    /// `PUT /settings/outbound`: one switch or several in one write.
+    func saveOutbound(_ changes: [String: Bool]) async throws -> OutboundResponse {
+        try await put("/settings/outbound", body: ["switches": changes])
+    }
+
     /// Ruling 84 (2026-11-26) — `GET /settings/agent-folders`: the folders Cicada's own agent may read, each with its state and
     /// the reason in words. Per device, outside every bank; not a Store domain.
     func fetchAgentReadFolders() async throws -> AgentReadFoldersResponse { try await get("/settings/agent-folders", timeout: 60) }

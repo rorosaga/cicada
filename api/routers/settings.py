@@ -11,10 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.config import Settings, get_settings
 from api.models.schemas import (
-    AgentFolderAdd, AgentFolderChange, AgentFolderRemove, AgentFoldersResponse, OwnerSettingsResponse, OwnerUpdateRequest,
-    PageEditorsResponse, PageEditorsUpdate,
+    AgentFolderAdd, AgentFolderChange, AgentFolderRemove, AgentFoldersResponse, OutboundResponse, OutboundUpdate,
+    OwnerSettingsResponse, OwnerUpdateRequest, PageEditorsResponse, PageEditorsUpdate,
 )
-from api.services import agent_folders, auth, git_service, owner_identity, page_editors, write_admission
+from api.services import agent_folders, auth, git_service, outbound, owner_identity, page_editors, write_admission
 from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter(prefix="/settings")
@@ -86,6 +86,26 @@ async def put_editors(update: PageEditorsUpdate) -> PageEditorsResponse:
     try:
         return PageEditorsResponse(**page_editors.update(update.trusted))
     except page_editors.EditorsError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+# --- what Cicada asks public services for on its own, and the person's Off for each -------------------------------------
+
+
+@router.get("/outbound", response_model=OutboundResponse)
+def get_outbound() -> OutboundResponse:
+    """Each switch as its own gate reads it now (``outbound``), the usage ledger's included. Ids and booleans only."""
+    return OutboundResponse(switches=[vars(s) for s in outbound.states()])
+
+
+@router.put("/outbound", response_model=OutboundResponse)
+def put_outbound(update: OutboundUpdate) -> OutboundResponse:
+    """A patch ``{switches: {id: bool}}``, one or all in one write to ``$CICADA_HOME/outbound.json``, nothing in the
+    bank. True for the next thing any part of Cicada would ask. Only the app's Settings calls this; no MCP tool or
+    agent-shell command can."""
+    try:
+        return OutboundResponse(switches=[vars(s) for s in outbound.update(update.switches)])
+    except outbound.OutboundError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 

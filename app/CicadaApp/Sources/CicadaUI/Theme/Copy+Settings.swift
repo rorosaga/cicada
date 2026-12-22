@@ -290,16 +290,6 @@ extension Copy {
         "\u{201C}\(name)\u{201D} moves to the .trash folder inside your memory folder. Nothing is erased yet. You can move it back by hand."
     }
     public static func bankDeleteTypeToConfirm(_ name: String) -> String { "Type \(name) to confirm" }
-    public static let telemetryTitle = "Usage ledger"
-    public static let telemetryOn = "On: ids and counts only, never your words."
-    public static let telemetryOff = "Off."
-    public static let reachingTheInternet = "Reaching the internet"
-    public static let outboundConnectorsTitle = "Nightly connector check"
-    public static let outboundConnectorsDetail = "Checks your connected apps for new saves while Sleep runs."
-    public static let outboundFeedsTitle = "Feeds and calendars"
-    public static let outboundFeedsDetail = "Checks your RSS feeds and calendar links."
-    public static let outboundLogosTitle = "Logos"
-    public static let outboundLogosDetail = "Fetches a logo for a page that names a website."
     public static let credentialsTitle = "API keys"
     /// In words, never the file's path (settings defaults, owner 2026-10-22; Hyrum B-paths: a fixed `~/.cicada` was
     /// wrong whenever `CICADA_HOME` pointed elsewhere).
@@ -471,6 +461,6 @@ extension Copy {
         public static let engineFixed = URL(string: page + "#the-engine-is-fixed")!
         public static let serverFixed = URL(string: page + "#where-your-memory-lives-is-fixed")!
         public static let usageLedger = URL(string: page + "#the-usage-ledger")!
-        public static func usageLedgerLink(off: Bool) -> String { off ? "How to turn it on" : "How to turn it off" }
+        public static let onlineFixed = URL(string: page + "#what-cicada-asks-for-online")!
     }
 }

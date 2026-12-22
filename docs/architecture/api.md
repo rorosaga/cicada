@@ -1605,9 +1605,14 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   Code also every switched-on plugin's skills) and `descriptionTokens`, an estimate — the characters of each loaded
   skill's name and description divided by 4 (a `userOnly` skill loads no description). No cap is enforced (ruling 35
   §6's ask past 12 is slice (d)).
+- `GET`/`PUT /settings/outbound` (2026-12-22, `services/outbound.py`): `{switches: [{id, on, fixed, offWith}]}`, what
+  Cicada asks public services for on its own and the usage ledger, each as its gate reads it now. `PUT {switches: {id:
+  bool}}` patches one or several in one write (400 for an unknown id). `fixed`: a variable holds it off. Refused to a
+  phone. Stable: the ids, `on`, `fixed`.
 - `POST /skills/check {auto}` — fetches upstream: a repo-folder skill's newest commits that touched its folder
   (against the commit recorded at install) or a tool's/tag's newer releases, each with its `changes` (≤ 20, titles and
-  cut notes) and a compare or release link. `auto` (the page opening) only past an hour; a click past a minute.
+  cut notes) and a compare or release link. `auto` (the page opening) only past an hour, and never while the person's
+  *Skill updates* switch is off (`skipped: true`); a click past a minute.
 - `POST /skills/preview {source, choose?}` → `{planId, name, description, skillMd, files, scripts, repo}` or
   `{choices}`; `POST /skills/install {planId | suggestion, agents, requestId?}` installs exactly the preview's files at
   its commit (a plan lives 30 min in memory), or a catalog suggestion at its reviewed pin (a tool: a job). A copied

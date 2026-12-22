@@ -162,7 +162,10 @@ class UsageEvent:
 
 
 def enabled() -> bool:
-    return os.environ.get("CICADA_TELEMETRY", "on").strip().lower() not in {"off", "0", "false"}
+    """``CICADA_TELEMETRY`` and the person's switch for the usage ledger in Settings → Privacy & data (``outbound``)."""
+    from api.services import outbound
+
+    return outbound.allowed(outbound.USAGE)
 
 
 def telemetry_dir() -> Path:

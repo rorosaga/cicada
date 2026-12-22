@@ -373,17 +373,21 @@ async def _portrait_file(item: str, get: WikidataGet) -> tuple[str | None, bool]
 
 
 def fetch_allowed() -> bool:
-    """Both gates: the logo gate covers every picture fetch, this one people only. On by default (the owner allowed
-    it, 2026-10-09); the test suite turns both off."""
-    own = os.environ.get(GATE_ENV, "on").strip().lower() not in {"off", "0", "false"}
-    return own and logo_service.fetch_allowed()
+    """Both variables (the logo gate's closes every picture fetch, this one people only) and the person's switch for
+    photos of people, which is apart from the one for logos (``outbound``). On by default (the owner allowed it,
+    2026-10-09); the test suite turns both variables off."""
+    from api.services import outbound
+
+    return outbound.allowed(outbound.PEOPLE)
 
 
 def proxy_allowed() -> bool:
     """The X/Instagram/LinkedIn proxy: its own gate, ON by default since ruling 36 D5 (owner 2026-10-22: "photo gate
-    ON"; it was off from 2026-10-09) — ``off`` still turns it off — and never past the other two."""
-    own = os.environ.get(PROXY_GATE_ENV, "on").strip().lower() not in {"off", "0", "false"}
-    return own and fetch_allowed()
+    ON"; it was off from 2026-10-09) — ``off`` still turns it off, as does the person's switch (``outbound``) — and
+    never past the gate for photos of people."""
+    from api.services import outbound
+
+    return outbound.allowed(outbound.PROFILES)
 
 
 def budget_path() -> Path:

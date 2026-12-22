@@ -110,7 +110,7 @@ extension Copy {
         public static func eyebrow(_ on: Int) -> String { "\(on) on" }
         /// `channel_registry.FEED_FETCH_OFF`, for a poll the person asked for.
         public static let feedsNotChecked =
-            "Feeds and calendar links aren't being checked: turn on Keep memory working in Settings → General."
+            "Feeds and calendar links aren't being checked: turn on Feeds and calendars in Settings → Privacy & data."
         /// The one action beside it: the row that holds that switch.
         public static let feedsTurnOn = "Open setting"
 
