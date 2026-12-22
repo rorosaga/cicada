@@ -1261,7 +1261,7 @@ async def phone_pages_check(req: KeptPagesRequest, request: Request, settings: S
     """Which of the pages a phone keeps are no longer what this memory holds (ruling 117): ``gone`` (removed, or merged
     into another) and ``changed``. The phone sends every id as ``held`` first, which is quick and gets the deleted ones
     off it, then a few ``pages`` at a time by version, dropping after each answer, so a slow one never keeps deleted words
-    there. One at a time per phone (429). Reads only, and says nothing about a page the phone did not name."""
+    there. A page that can't be read counts as ``changed``. One at a time per phone (429). Reads only, and says nothing about a page the phone did not name."""
     memory_path = Path(settings.memory_path)
     device = getattr(request.state, "device", None)
     who = device.id if device is not None else "this computer"
@@ -1275,7 +1275,14 @@ async def phone_pages_check(req: KeptPagesRequest, request: Request, settings: S
                 if not _phone_page_stands(memory_path, page_id):
                     out["gone"].append(page_id)
             for page_id, version in req.pages.items():
-                now = None if page_id in out["gone"] else _phone_page(memory_path, page_id, True)
+                if page_id in out["gone"]:
+                    continue
+                try:
+                    now = _phone_page(memory_path, page_id, True)
+                except Exception as exc:  # noqa: BLE001 — one page this can't read says nothing about the others
+                    logger.warning(f"phone_pages_check: a page can't be read ({type(exc).__name__})")
+                    out["changed"].append(page_id)   # what the phone holds can't be vouched for, so it leaves
+                    continue
                 if now is not None and now["version"] != version:
                     out["changed"].append(page_id)
             return out

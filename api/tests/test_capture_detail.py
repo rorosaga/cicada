@@ -235,6 +235,21 @@ def test_a_page_a_phone_keeps_is_called_changed_or_gone(server, monkeypatch):
     assert send({"held": list(held)}).status_code == 200
 
 
+@pytest.mark.parametrize("broken", [b"---\nname: [never closed\n---\nText.\n", b"---\n- a\n- list\n---\nText.\n",
+                                    b"---\nname: Beta\nrelated: 5\n---\nText.\n", b"---\nname: Beta\n---\n\xff\xfe not text\n"])
+def test_one_unreadable_page_is_changed_and_the_rest_of_its_batch_is_still_answered(server, broken):
+    """A page the Mac can't read stopped every page after it from being compared, at every check (ruling 117)."""
+    client, master, memory = server
+    _phone, token = _pair(client, master, "Phone A")
+    _alpha_page(memory)
+    (memory / "entities" / "beta-team.md").write_bytes(broken)
+    bank_index.invalidate()
+    alpha = client.get("/capture/pages/alpha-project?whole=1", headers=_auth(token)).json()["version"]
+    held = {"beta-team": "as it was", "alpha-project": alpha}
+    got = client.post("/capture/pages/check", json={"pages": held}, headers=_auth(token))
+    assert got.status_code == 200 and got.json() == {"gone": [], "changed": ["beta-team"]}
+
+
 def test_a_run_of_brackets_that_never_closes_is_read_quickly():
     import time
 
