@@ -4581,7 +4581,12 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    small:** question and answer live in the backend's memory for 15 minutes after the answer, never in a log or in
    telemetry, and on disk only in the training record while that is on (ruling 115), as for the Mac's own Ask; two at once and 40 an hour per phone, since each spends the person's plan or key; a token not tied to the
    phone's key reaches none of it, and removing the phone ends it at the next request. The phone app opens behind its Face
-   ID lock (ruling 101), which is what stands before asking. **Revisit** if follow-up questions are built (they need the
+   ID lock (ruling 101), which is what stands before asking. **Built, kept pages** (amends ruling 95's "never kept" and
+   ruling 111, which left the phone's storage to later): a page he opened stays on the iPhone, sealed by the key that seals
+   the outbox, at most 60 and 30 days since the Mac last answered for it, shown at once and while the Mac sleeps, with the
+   time it is from. Page names in Memory, search results and answers are never kept. A page changed, merged or removed on
+   the Mac leaves the phone the next time it reaches it (`POST /capture/pages/check`), before the changed ones are read
+   again; removing the phone wipes them with its key. An Android phone, which has no such store, keeps none. **Revisit** if follow-up questions are built (they need the
    conversation kept somewhere), or if 40 an hour stops him.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
