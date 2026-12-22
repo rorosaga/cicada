@@ -129,6 +129,10 @@ def _normalize_folders(folders: list[str] | None) -> list[str] | None:
     return sorted(set(folders))
 
 
+#: Up to this many bookmarks may all change between two syncs; more than this never do.
+SHORT = 5
+
+
 def diff_removed(
     previous: dict[str, Any] | None,
     current_hashes: list[str],
@@ -141,7 +145,8 @@ def diff_removed(
     Pure. Returns ``None`` (refuse — Rail 1/2) when there is no previous seen
     entry to diff against (nothing synced before; not an error, R6) or when
     the current sync's folder scope differs from the previous sync's (Rail 1
-    — a real scope change, worth recording as a reason). Otherwise returns the
+    — a real scope change, worth recording as a reason), or when the two sets
+    share nothing (another account's bookmarks). Otherwise returns the
     sorted list of hashes that dropped out — possibly empty.
     """
     if previous is None:
@@ -150,6 +155,8 @@ def diff_removed(
         return None
     prev_hashes = set(previous.get("hashes") or [])
     current = set(current_hashes)
+    if len(prev_hashes) > SHORT and not prev_hashes & current:
+        return None   # nothing in common: another profile's bookmarks, or a file not filled yet, not a clear-out
     return sorted(prev_hashes - current)
 
 
