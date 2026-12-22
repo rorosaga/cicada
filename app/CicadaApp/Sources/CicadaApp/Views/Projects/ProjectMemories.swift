@@ -65,7 +65,8 @@ enum ProjectMemories {
             let said = p.rolePhrase == "this project uses" ? words.usedHere
                 : p.rolePhrase.contains(" ") && !p.rolePhrase.hasPrefix("this project ") ? p.rolePhrase : p.fact
             let last = full ? day.map { words.last(RelativeDay.absolute($0, today: today, locale: locale)) } : nil
-            return [from, said.nilIfEmpty, last].compactMap { $0 }.joined(separator: ", ").nilIfEmpty
+            let line = [from, said, last].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+            return line.isEmpty ? nil : line
         }
     }
 }
