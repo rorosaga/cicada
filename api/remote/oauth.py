@@ -402,6 +402,8 @@ class PendingRequest:
     scopes_asked: list[str]
     created_at: str
     expires_at: str
+    #: This return address's live connections, which the person may end with their yes.
+    earlier: tuple[catalog.Connector, ...] = ()
 
 
 class OAuthError(Exception):
@@ -665,6 +667,19 @@ class OAuthServer:
         found = [r for r in rows if r["user_code"] and hmac.compare_digest(r["user_code"], code)]
         return found[0] if len(found) == 1 else None
 
+    def _earlier(self, redirect_uri: str) -> list[catalog.Connector]:
+        """The live connections of apps that registered this exact return address. What the person may replace, never a
+        proof of who is asking: anyone can register any address. A program on a device (loopback) has none, as every
+        program there returns to the same place."""
+        if _netloc_host(urlparse(redirect_uri)) in LOOPBACK_HOSTS:
+            return []
+        with self._db() as db:
+            rows = db.execute("SELECT DISTINCT t.connector_id AS id, c.redirect_uris AS uris FROM oauth_tokens t "
+                              "JOIN oauth_clients c ON c.client_id = t.client_id").fetchall()
+        ids = {r["id"] for r in rows if redirect_uri in json.loads(r["uris"])}
+        return [c for c in self.connectors.list()
+                if c.id in ids and c.auth == "oauth" and c.state(self.clock()) == "active"]
+
     def match(self, user_code) -> PendingRequest | None:
         """The waiting sign-in whose page shows this code, as the app shows it before the person's yes."""
         row = self._row_by_code(user_code)
@@ -680,20 +695,25 @@ class OAuthServer:
             redirect_host=host, loopback=host in LOOPBACK_HOSTS,
             app=guess_app(row["client_id"], row["redirect_uri"], kind),
             scopes_asked=[s for s in (row["scopes_asked"] or "").split(",") if s],
-            created_at=row["created_at"], expires_at=row["expires_at"])
+            created_at=row["created_at"], expires_at=row["expires_at"],
+            earlier=tuple(self._earlier(row["redirect_uri"])))
 
     def approve(self, user_code, *, scopes, expires_in_days: int, label: str | None = None,
-                app: str | None = None, device: str | None = None) -> catalog.Connector:
+                app: str | None = None, device: str | None = None, replaces=()) -> catalog.Connector:
         """The person's yes, from the app, for the sign-in whose page shows ``user_code`` — the code only the person's
         own browser shows them. A connector with the scopes and expiry they chose. ``app`` is the person's own word for
         an unverified client (one of ``PERSON_NAMES``; a verified client keeps the app its document named, and the
         default label becomes that app's name). ``KeyError`` when no waiting request shows that code; ``ValueError``
         for scopes, an expiry or an app the store refuses. ``device``: the paired phone that approved it (ruling 103),
-        recorded on the connector."""
+        recorded on the connector. ``replaces``: ids of this return address's live connections (``match``'s
+        ``earlier``, nothing else) the person ends with this yes, once the new one stands."""
         now = self.clock()
         row = self._row_by_code(user_code)
         if row is None:
             raise KeyError("code")
+        replaces = set(replaces or ())
+        if replaces - {c.id for c in self._earlier(row["redirect_uri"])}:
+            raise ValueError("only an earlier connection from the same address can be replaced")
         kind = row["client_kind"] or "dcr"
         app_named = guess_app(row["client_id"], row["redirect_uri"], kind)
         if app and app not in PERSON_NAMES:
@@ -711,6 +731,8 @@ class OAuthServer:
         if moved != 1:
             self.connectors.revoke(connector.id)
             raise KeyError("code")
+        for old in replaces:
+            self.connectors.revoke(old, now=now)
         return connector
 
     def deny(self, ref: str) -> None:

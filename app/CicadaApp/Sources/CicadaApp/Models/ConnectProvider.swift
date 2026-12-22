@@ -1,3 +1,4 @@
+import CicadaUI
 import Foundation
 
 /// The apps a person connects to their memory from Settings → Devices → Connected apps, the notch's suggestion on the
@@ -11,7 +12,7 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
     case chatgpt
     /// The Gemini app on the web (Google: personal accounts in the US, added on the web, then on the phone too).
     case gemini
-    /// Muse, the agent app on the phone: it is asked in chat to add the address, so there is no page to open.
+    /// Muse, on the web and the phone: it has no field for an address, so it is asked in a chat (`openURL`).
     case muse
     case custom
 
@@ -49,7 +50,8 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
         case .claude: ["claude.ai"]
         case .chatgpt: ["chatgpt.com", "chat.openai.com"]
         case .gemini: ["gemini.google.com"]
-        case .muse, .custom: []
+        case .muse: ["muse.ai"]
+        case .custom: []
         }
     }
 
@@ -63,8 +65,23 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// What Open opens. Muse takes a message instead of an address: a new chat with the request filled in, never sent
+    /// (muse.ai's own `prompt` parameter, seen working on the web 2026-12-21). Its phone app claims `/thread/*`, so the
+    /// same link opens there; the message is copied too, for an app that opens without filling it in.
+    func openURL(serverURL: String?) -> URL? {
+        guard self == .muse else { return addConnectorURL }
+        guard let serverURL, var link = URLComponents(string: "https://muse.ai/thread/new") else { return nil }
+        link.queryItems = [URLQueryItem(name: "prompt", value: copyText(serverURL: serverURL))]
+        return link.url
+    }
+
+    /// What Copy copies: the address, or for Muse the whole message that asks it to connect.
+    func copyText(serverURL: String) -> String {
+        self == .muse ? Copy.ConnectApps.museMessage(serverURL) : serverURL
+    }
+
     /// Its sign-in publishes who it is (a metadata document Cicada fetched from its own site), so the approval shows
-    /// its name. Gemini registers itself instead, so the person names it when they type its code.
+    /// its name. Gemini and Muse register themselves instead, so the person names them when they type the code.
     var verifiesItself: Bool { self == .claude || self == .chatgpt }
 
     /// The provider whose site this is: the host itself or any subdomain of one of its hosts. Never `custom`.

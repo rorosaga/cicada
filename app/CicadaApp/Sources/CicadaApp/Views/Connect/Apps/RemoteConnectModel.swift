@@ -28,6 +28,9 @@ final class RemoteConnectModel {
     /// The last link connector a Rotate made: shown once.
     var rotated: RemoteConnectorCreated?
 
+    /// A sign-in approved in the notch while a Connect sheet waited for it: the sheet shows it as done.
+    var approvedInNotch: RemoteConnector?
+
     private var finishTask: Task<Void, Never>?
 
     // MARK: Derived

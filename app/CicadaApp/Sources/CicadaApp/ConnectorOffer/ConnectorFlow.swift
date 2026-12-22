@@ -143,8 +143,8 @@ final class ConnectorFlowCenter {
         step = next
         Self.logger.info("step \(self.provider?.rawValue ?? "-", privacy: .public) \(next.logName, privacy: .public)")
         // The address goes to the clipboard once, as the step that needs it shows: the Yes was the person's own act.
-        if case .addIt(let address) = next, !copied {
-            copy(address)
+        if case .addIt(let address) = next, !copied, let provider {
+            copy(provider.copyText(serverURL: address))
             copied = true
         }
         presenter?.refit()
@@ -155,14 +155,14 @@ final class ConnectorFlowCenter {
 
     /// Copy again (the person copied something else meanwhile).
     func copyAgain() {
-        guard case .addIt(let address) = step else { return }
-        copy(address)
+        guard case .addIt(let address) = step, let provider else { return }
+        copy(provider.copyText(serverURL: address))
         copied = true
     }
 
-    /// The provider's own page where a connector is added.
+    /// The provider's own page where a connector is added (for Muse, a new chat with the request filled in).
     func openProvider() {
-        guard let url = provider?.addConnectorURL else { return }
+        guard case .addIt(let address) = step, let url = provider?.openURL(serverURL: address) else { return }
         open(url)
     }
 

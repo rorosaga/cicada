@@ -34,7 +34,9 @@ final class CicadaAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificati
     let reminderTaps = ReminderTapQueue()
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        opens.receive(urls)
+        // The sign-in page's button only opens the box for its code; any other `cicada:` link is nothing to import.
+        if urls.contains(where: SignInLink.opensTheBox) { SignInPromptCenter.shared.open() }
+        opens.receive(urls.filter { !SignInLink.isScheme($0) })
     }
 
     /// DR-42 (R-DI3) — set by `CicadaApp` once the Store exists.
