@@ -146,14 +146,12 @@ struct ChatFollowRowView: View {
                         .foregroundStyle(CicadaTheme.textTertiary).lineLimit(1).help(detail)
                 }
                 if let note {
-                    HStack(spacing: CicadaTheme.spacingSM) {
-                        Text(note.text).font(CicadaTheme.captionFont).monospacedDigit()
-                            .foregroundStyle(note.attention ? CicadaTheme.warning : CicadaTheme.textSecondary)
-                            .lineLimit(2).help(note.text)
-                        if note.earlier, !busy {
-                            TextButton(title: Copy.ChatFollow.readEarlier, help: Copy.ChatFollow.readEarlierHelp,
-                                       inline: true, action: onEarlier)
-                        }
+                    Text(note.text).font(CicadaTheme.captionFont).monospacedDigit()
+                        .foregroundStyle(note.attention ? CicadaTheme.warning : CicadaTheme.textSecondary)
+                        .lineLimit(2).help(note.text)
+                    if note.earlier, !busy {
+                        TextButton(title: Copy.ChatFollow.readEarlier, help: Copy.ChatFollow.readEarlierHelp,
+                                   inline: true, action: onEarlier)
                     }
                 }
                 if let error {
