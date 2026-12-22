@@ -21,7 +21,7 @@ enum SafariSections {
 
     static func groups(_ items: [MediaFeedItem]) -> [Group] {
         // "Recently saved" is Safari's own `DateAdded` (the backend's `content_saved_at`), so `recencyDate` orders it.
-        let reading = items.filter { root($0.folder) == readingListRoot }.sorted { $0.recencyDate > $1.recencyDate }
+        let reading = MediaFeedItem.newestFirst(items.filter { root($0.folder) == readingListRoot })
         let favorites = items.filter { root($0.folder) == favoritesRoot }
         let rest = items.filter { ![readingListRoot, favoritesRoot].contains(root($0.folder)) }
         return [Group(title: Copy.safariRecentlySaved, items: reading),

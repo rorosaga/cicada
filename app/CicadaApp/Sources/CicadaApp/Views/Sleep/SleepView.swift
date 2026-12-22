@@ -489,7 +489,6 @@ struct SleepView: View {
                     // Reader narrows it — and the lazy stack then kept the old room under that id beside the new one:
                     // the top block drew twice, both copies live.
                     Color.clear.frame(height: 0).id(Self.topAnchor)
-                    devicesRow(gutter: plan.gutter)
                     if !SleepLayout.roomBeside(columnWidth: columnWidth) {
                         eyebrowRow(page, gutter: plan.gutter)
                             .id("sleep.title")
@@ -503,6 +502,9 @@ struct SleepView: View {
                         // R-A12: `.saturation` is UNCONDITIONAL, at the identity 1.0 while live — an `if` around it
                         // would change the room's structural identity and rebuild it every time the connection flaps.
                         .saturation(liveness.saturation)
+                    // Owner 2026-12-21 — the page opens on its title and its one action; the machines come after them.
+                    devicesRow(gutter: plan.gutter)
+                        .padding(.bottom, CicadaTheme.spacingLG)
                     Color.clear.frame(height: 0).id(Self.tabsAnchor)
                     Section {
                         listContent(page, tab: tab, plan: plan)
@@ -549,7 +551,6 @@ struct SleepView: View {
                          openGitHub: { appRouter.routeToSourceDetail("github") },
                          openKeysSettings: { _ = appRouter.openSettings(.sleep, row: .plansAndKeys) })
             .padding(.horizontal, gutter)
-            .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding))
             .sheet(isPresented: $pairingDevice) {
                 PairDeviceSheet { _ in pairingDevice = false; Task { await sleepVM.loadMachines() } }
             }
