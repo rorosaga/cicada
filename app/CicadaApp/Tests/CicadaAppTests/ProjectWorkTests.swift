@@ -69,7 +69,7 @@ final class ProjectWorkTests: XCTestCase {
         XCTAssertEqual(try square(-2).mark, .late)
         XCTAssertEqual(try square(-5).mark, .met, "a reached goal stands on the day it was reached")
         XCTAssertEqual(try square(3).mark, .none)
-        XCTAssertEqual(try square(8).spoken, "Oct 1, First grasp")
+        XCTAssertEqual(try square(8).spoken, "Oct 1st, First grasp")
         XCTAssertEqual(try square(-1).spoken, "Yesterday, 3 in Work")
         XCTAssertEqual(layout.later, 1)
         XCTAssertTrue(layout.labels.contains { $0.isToday && $0.text == "Today" })
@@ -96,8 +96,8 @@ final class ProjectWorkTests: XCTestCase {
         let told = text(.init(id: "a", day: "2026-09-22", text: "The demo is on \(year)-10-05", app: "telegram"))
         XCTAssertFalse(told.contains("\(year)-10-05"), told)
         XCTAssertTrue(text(.init(id: "a", day: "2026-09-22", text: "The demo is on \(year)-10-05", said: "person")).contains("\(year)-10-05"))
-        XCTAssertEqual(ProjectWhen.goalDay(ISODay(year: 2027, month: 1, day: 31), today: today, locale: us), "Jan 31, 2027")
-        XCTAssertEqual(ProjectWhen.goalDay(ISODay(year: 2026, month: 10, day: 5), today: today, locale: us), "Oct 5")
+        XCTAssertEqual(ProjectWhen.goalDay(ISODay(year: 2027, month: 1, day: 31), today: today, locale: us), "Jan 31st, 2027")
+        XCTAssertEqual(ProjectWhen.goalDay(ISODay(year: 2026, month: 10, day: 5), today: today, locale: us), "Oct 5th")
     }
 
     func testARowSaysTheAppAndTheOneThingThatTellsItApart() {
@@ -115,8 +115,8 @@ final class ProjectWorkTests: XCTestCase {
 
     func testAMovedGoalIsWordedForTheReader() {
         func words(_ g: ProjectWorkGoal) -> String { ProjectWorkWords.goal(g, today: today, locale: us) }
-        XCTAssertEqual(words(.init(name: "First grasp", target: "2026-10-01", was: "2026-09-08")), "Moved First grasp from Sep 8 to Oct 1")
-        XCTAssertEqual(words(.init(name: "First grasp", target: "2026-10-01")), "Set First grasp for Oct 1")
+        XCTAssertEqual(words(.init(name: "First grasp", target: "2026-10-01", was: "2026-09-08")), "Moved First grasp from Sep 8th to Oct 1st")
+        XCTAssertEqual(words(.init(name: "First grasp", target: "2026-10-01")), "Set First grasp for Oct 1st")
         XCTAssertEqual(words(.init(name: "First grasp")), "Added First grasp")
         XCTAssertEqual(words(.init(name: "First grasp", status: "done")), "Reached First grasp")
         XCTAssertEqual(ProjectWorkWords.text(.init(id: "a", kind: "line", day: "2026-09-22", text: "it slips", said: "person"),
@@ -127,7 +127,7 @@ final class ProjectWorkTests: XCTestCase {
         XCTAssertEqual(ProjectWorkWords.meta(.init(id: "a", kind: "line", day: "2026-09-22", text: "Calibrating", said: "person", settled: "dropped")),
                        Copy.Projects.stopped)
         XCTAssertEqual(ProjectWhen.inSentence(today.adding(-1), today: today, locale: us), "yesterday")
-        XCTAssertEqual(ProjectWhen.inSentence(today.adding(-20), today: today, locale: us), "on Sep 3")
+        XCTAssertEqual(ProjectWhen.inSentence(today.adding(-20), today: today, locale: us), "on Sep 3rd")
     }
 
     func testNowShowsWholeDaysUnlessOneIsVeryLong() {
