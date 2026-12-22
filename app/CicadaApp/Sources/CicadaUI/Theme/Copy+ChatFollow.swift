@@ -59,7 +59,7 @@ extension Copy {
         public static func chatNotFound(_ source: String) -> String { "Cicada can't find this chat in \(source) on this Mac" }
         public static func nothingSince(_ day: String, newest: String?, app: String) -> String {
             guard let newest else { return "\(app) on this Mac has no messages in this chat" }
-            return "The newest message is from \(newest), before \(day), where Cicada started reading"
+            return "Its newest message is from \(newest). Cicada reads from \(day)."
         }
         public static let readEarlier = "Read earlier messages"
         public static let readEarlierHelp = "Read this chat back to its first message on this Mac"

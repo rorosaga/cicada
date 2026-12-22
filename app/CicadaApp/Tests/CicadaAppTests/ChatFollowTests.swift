@@ -471,7 +471,7 @@ final class ChatFollowReadBackTests: XCTestCase {
         let since = MessagesRowText.lastActivity(from, now: now)!
         let old = Date(timeIntervalSinceReferenceDate: day(1))
         XCTAssertEqual(note(.read(newest: old)), ChatReadNote(
-            text: "The newest message is from \(MessagesRowText.lastActivity(old, now: now)!), before \(since), where Cicada started reading",
+            text: "Its newest message is from \(MessagesRowText.lastActivity(old, now: now)!). Cicada reads from \(since).",
             attention: false, earlier: true))
         XCTAssertEqual(note(.read(newest: nil))?.earlier, false, "nothing before the window to read")
         XCTAssertEqual(note(.read(newest: nil))?.text, "WhatsApp on this Mac has no messages in this chat")

@@ -1528,7 +1528,7 @@ ties one to one; the chat keeps the id that was ticked, else the phone session's
 (`WhatsAppWatcher.cursorId`), a session it gains later starting at the backend's `readsFrom`. An id two numbers claim, or a
 number with two ids, joins nothing. Found on a made-up store: before this a follow could match the stale phone session and
 post nothing, and a chat ticked earlier went silent when it moved. **A chat that sends nothing says why:** a pass keeps a `ChatRead` per ticked chat (read, failed, not found); the
-Followed row and the chat's panel say a failure, a chat gone from the app, or "The newest message is from <day>, before <day>, where Cicada started reading" with **Read earlier messages** (`ChatReadText`; `POST …/earlier` opens the chat, then `ChatFollowSource.readEarlier` reads it from its first row; WhatsApp and Messages, Telegram has Read history in its own list), and the chat list's row
+Followed row and the chat's panel say a failure, a chat gone from the app, or "Its newest message is from <day>. Cicada reads from <day>." with **Read earlier messages** (`ChatReadText`; `POST …/earlier` opens the chat, then `ChatFollowSource.readEarlier` reads it from its first row; WhatsApp and Messages, Telegram has Read history in its own list), and the chat list's row
 says "Couldn't read this chat" or "Not found on this Mac" instead of looking synced. One chat's failure no longer stops the
 others, a chat ticked or followed while a pass runs is read when it ends, and ticks the backend could not give at launch are
 asked for again on the next beat (WhatsApp and Messages alike). **Still open:** Messages keeps a number's iMessage and SMS
