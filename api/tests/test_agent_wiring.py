@@ -362,27 +362,6 @@ def test_the_three_new_agents_are_read_only_rows(tmp_path):
         assert row.get("autorecall", "n/a") == "n/a"
 
 
-def test_every_installed_agent_fits_the_response(tmp_path, monkeypatch):
-    """2026-12-22: Antigravity's step was named `plugin`, which the response did not list, so with it installed and
-    not yet connected the whole answer failed and the app listed no agent. Every agent installed, none wired; then with
-    every row's parts reported on, so the turn-off steps are there too."""
-    from api.hooks import antigravity_plugin, cursor_registry
-    from api.models.schemas import AgentWiringResponse
-    for folder in (".cursor", ".gemini/config", ".config/opencode"):
-        (tmp_path / folder).mkdir(parents=True)
-
-    def steps() -> set[str]:
-        data = AgentWiringResponse(**_probe(tmp_path, resolve=lambda name: f"/opt/homebrew/bin/{name}"))
-        assert all(row.installed for row in data.agents)
-        return {step.step for row in data.agents
-                for part in (row.connect, row.autorecall_on, row.autorecall_off) for step in part}
-
-    assert {"mcp", "hook", "plugin"} <= steps()
-    monkeypatch.setattr(cursor_registry, "status", lambda *a, **k: "present")
-    monkeypatch.setattr(antigravity_plugin, "status", lambda **k: {"capture": "absent", "recall": "present", "mcp": "on"})
-    assert {"autorecall-off", "plugin", "plugin-off"} <= steps()
-
-
 def test_the_row_order_keeps_gemini_where_it_was(tmp_path):
     ids = [row["id"] for row in _probe(tmp_path)["agents"]]
     assert ids == ["claude-code", "codex", "gemini-cli", "opencode", "hermes", "openclaw", "cursor", "antigravity"]
@@ -398,7 +377,7 @@ def test_no_config_probe_reaches_library_or_anything_of_claude_code_s():
 
 @pytest.mark.parametrize("state", ["present", "absent", "stale", "invalid"])
 def test_every_adapters_steps_fit_the_answer_the_route_gives(tmp_path, monkeypatch, state):
-    """A step the model does not name used to fail the WHOLE answer: with Antigravity connected, ``GET
+    """A step the model does not name used to fail the WHOLE answer: with Antigravity installed, ``GET
     /agents/wiring`` was a 500 and the Agents page had no rows at all (2026-12-22)."""
     from api.hooks import antigravity_plugin, cursor_registry
     from api.models.schemas import AgentWiringResponse
@@ -424,3 +403,16 @@ def test_codex_is_connected_when_the_persons_own_config_says_so(tmp_path):
     (tmp_path / ".codex/config.toml").write_text('[mcp_servers.cicada]\ncommand = "x"\n')
     row = _row(_probe(tmp_path, rc=1), "codex")
     assert row["recall"] == "on" and "mcp" not in [step["step"] for step in row["connect"]]
+
+
+def test_every_agent_installed_and_none_connected_fits_the_answer(tmp_path):
+    """The first launch's own case, with nothing stubbed: every agent on one computer, no hook, no plugin, no server
+    entry yet. The test above holds the hook states; its `_probe` finds only Claude Code and Codex, and its Antigravity
+    always has a server."""
+    from api.models.schemas import AgentWiringResponse
+
+    for folder in (".cursor", ".gemini/config", ".config/opencode"):
+        (tmp_path / folder).mkdir(parents=True)
+    data = AgentWiringResponse(**_probe(tmp_path, resolve=lambda name: f"/B/{name}"))
+    assert all(row.installed for row in data.agents)
+    assert {"mcp", "hook", "plugin"} <= {s.step for row in data.agents for s in (*row.connect, *row.autorecall_on)}
