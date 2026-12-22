@@ -289,9 +289,9 @@ a refusal that can only be checked once the page exists, such as a `part-of` cla
 failure while attaching removes the new page and restores each back-link, `project_ownership.create_with_pages`; the
 description is scrubbed on every door, `clean_description`, its count ledgered as `project`), `POST /projects/{id}/accept` {name?} ("Add to my projects": a fallback page is retyped in place; a `g-p-` id is a 404
 since ruling 56), `POST /projects/{id}/dismiss` ("Remove from my projects"), `PATCH /projects/{id}` {name?, description?, finished?},
-`POST /projects/{id}/pages` {entity, remove?} (Pages in this project; a repository page is one of its repositories,
+`POST /projects/{id}/pages` {entity, remove?, undo?} (`undo` takes the person's own removal back, exactly; Pages in this project; a repository page is one of its repositories,
 ruling 53, and its removal unlinks it — remembered — and says "Not part of it"; `project_ownership.attach`),
-`POST /projects/{id}/conversations` {episode, remove?} (the whole conversation — every episode of its session or source
+`POST /projects/{id}/conversations` {episode, remove?, undo?} (the whole conversation — every episode of its session or source
 id — in one page write), `POST /projects/{id}/influences` {url? | what? | entity?, how?,
 note?} and `POST /projects/{id}/influences/withdraw` {claimId, page?} | {ref, predicate?}. `GET
 /projects/{id}/conversations?offset&limit` (≤ 200) answers {project, total, counts: {repo, named, claims, added, provider,
@@ -302,7 +302,10 @@ missing}]}, the picker's list, from the last sync's own record (it asks macOS fo
 ticked ones, so sending the list before undoes it (400 for an id no sync named, at most 50; `project_ownership.set_calendars`,
 person only). The timeline (`g141-11`) carries `calendars`, the ticked ones, and `events: [{id, title, day, endDay, at,
 calendar, series}]` from yesterday on, soonest first, at most 600; its ETag folds `project_calendars.token`, so a calendar
-that goes with no event moving still reaches an open page.
+that goes with no event moving still reaches an open page. Since `g141-13` a row of `pages` has its `group` (people, pages,
+files, saves), a save its `origin`, and the files of a watched folder given to the project (`project_id`) are rows too, with
+`episodeId`, `folder`, and `by`, the agent whose recorded edit its words are; taken out through `/conversations`. The ETag
+folds `project_pages.folders_token`.
 `GET /projects/{id}/work?day&before` (ruling 119) is what happened in a project, day by day: {project, total,
 conversations, days: [{day, n}], rows: [{id, kind: conversation | line | happening, day, at, kept, text, said, app,
 chat, conversations, lines, minutes, conversation, claimId, goal, settled}], nextBefore, working: [{app, since, conversation?}], resume, proposed,

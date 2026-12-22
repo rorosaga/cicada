@@ -106,6 +106,19 @@ extension Copy {
         // MARK: Memories
         static let people = "People"
         static let pages = "Pages"
+        static let files = "Files"
+        static let saves = "Saves"
+        static let everyMemory = "All memories"
+        static func from(_ app: String) -> String { "From \(app)" }
+        /// A file of the project's folder: whose edit its words are, else when it changed.
+        static func wrote(_ harness: String, _ when: String?) -> String {
+            ["\(AgentName.cap(AgentName.name(harness: harness))) wrote it", when].compactMap { $0 }.joined(separator: " ")
+        }
+        static func changed(_ when: String?, in folder: String) -> String {
+            when.map { "In \(folder), changed \($0)" } ?? "In \(folder)"
+        }
+        static func takenOut(_ name: String) -> String { "\(name), taken out" }
+        static let undoTakeOutHelp = "Put it back in the project"
         static let usedHere = "used here"
         static func addedBy(_ by: String?, reason: String?, person: Bool) -> String {
             let who = "\(AgentName.cap(AgentName.name(harness: by))) added \(person ? "them" : "it")"
