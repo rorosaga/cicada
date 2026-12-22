@@ -33,8 +33,13 @@ struct InboxQuestionList: View {
     var lines: [InboxListLine]? = nil
     var toggleGroup: (InboxKind) -> Void = { _ in }
     var startReview: (ReviewKind) -> Void = { _ in }
+    /// Owner 2026-12-21 — one tap answers in the row (`InPlaceAnswers`). Nil keeps rows that only open.
+    var answer: ((InboxItem, QuestionResolution) -> Void)? = nil
 
+    @State private var settle = AnswerSettle()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var units: CGFloat { width / CGFloat(CicadaTheme.uiScale) }
 
     private var padding: EdgeInsets {
         switch style {
@@ -52,7 +57,6 @@ struct InboxQuestionList: View {
     var body: some View {
         // DR-58 — an age is computed when read, never stored.
         let now = Date.now
-        let slots = InboxRowSlots.of(listUnits: width / CGFloat(CicadaTheme.uiScale))
         ScrollViewReader { proxy in
             ScrollView {
                 // Inbox freeze (owner 2026-10-29): lazy, so "All 465 questions" builds the rows on screen, not every
@@ -65,8 +69,8 @@ struct InboxQuestionList: View {
                         ForEach(InboxListDraw.items(lines)) { item in
                             switch item {
                             case .line(let line, let leadsAGroup):
-                                self.line(line, slots: slots, now: now)
-                                    .padding(.top, leadsAGroup ? CicadaTheme.spacingLG : 0)
+                                self.line(line, now: now)
+                                    .padding(.top, leadsAGroup ? CicadaTheme.spacingSM : 0)
                                     .id(line.id)
                             case .explainer(let kind):
                                 InboxGroupExplainer(kind: kind)
@@ -74,7 +78,7 @@ struct InboxQuestionList: View {
                         }
                     } else {
                         ForEach(entries) { entry in
-                            Group { row(entry, slots: slots, now: now) }
+                            Group { row(entry, now: now) }
                                 .id(entry.id)
                         }
                     }
@@ -85,6 +89,7 @@ struct InboxQuestionList: View {
                 // id, so the tap itself changes no id and never animates (DR-61).
                 .animation(CicadaMotion.rowLeave(reduceMotion: reduceMotion), value: entries.map(\.id))
             }
+            .onChange(of: entries.map(\.id)) { _, _ in settle.moved() }
             .onChange(of: landingToken) { _, _ in
                 guard let openId else { return }
                 Instant.run { proxy.scrollTo(openId, anchor: .center) }
@@ -112,7 +117,7 @@ struct InboxQuestionList: View {
 
     /// One line of the grouped list (owner 2026-10-26). A header is a disclosure, never an answer: opening or closing a
     /// group sends nothing, and the group's one action is its quick review, which still asks one question at a time.
-    @ViewBuilder private func line(_ line: InboxListLine, slots: InboxRowSlots, now: Date) -> some View {
+    @ViewBuilder private func line(_ line: InboxListLine, now: Date) -> some View {
         switch line {
         case .kind(let kind, let count, let isOpen, let review):
             InboxGroupHeader(kind: kind, count: count, isOpen: isOpen, review: review,
@@ -121,17 +126,21 @@ struct InboxQuestionList: View {
             InboxPageHeader(name: name, count: count)
         case .entry(let entry, let nested):
             // Inbox v2: inside a group the kind is said once, by its header, so the row leaves its glyph out.
-            row(entry, slots: slots, now: now, nested: nested, grouped: true)
+            row(entry, now: now, nested: nested, grouped: true)
         }
     }
 
     /// One entry's row — split out of `body`, which sat near the type checker's release-build budget.
-    @ViewBuilder private func row(_ entry: InboxRowEntry, slots: InboxRowSlots, now: Date,
+    @ViewBuilder private func row(_ entry: InboxRowEntry, now: Date,
                                   nested: Bool = false, grouped: Bool = false) -> some View {
         switch entry {
         case .item(let item):
-            InboxRow(item: item, style: style, slots: slots, selected: item.id == openId,
-                     now: now, nested: nested, showsGlyph: !grouped) { open(item) }
+            InboxRow(item: item, style: style, selected: item.id == openId,
+                     now: now, nested: nested, showsGlyph: !grouped,
+                     offer: style == .wide && answer != nil ? InPlaceAnswers.row(item, units: units) : nil,
+                     answer: { resolution in
+                         if settle.allows() { answer?(item, resolution) }
+                     }) { open(item) }
         case .undo(let held, let item):
             // Its ⌘Z is the list's `UndoShortcutKeeper`: a lazy row scrolled away is not built, and its key with it.
             InboxUndoRow(held: held, item: item, style: style, shortcutEnabled: false, onUndo: undo)
@@ -162,9 +171,9 @@ struct UndoShortcutKeeper: View {
 }
 
 /// The grouped list's lines as the lazy stack draws them, one child per line (inbox freeze, 2026-10-29): a kind's
-/// header (spaced from the group above it), the kind's one-sentence explainer under it, then its page headers and
-/// questions. A kind's tab has no header; its explainer leads. The ids are the lines' own, so a landing still scrolls
-/// to its row.
+/// header (spaced from the group above it), then its page headers and questions. The kind's one-sentence explainer is
+/// its header's hover and VoiceOver hint (owner 2026-12-21); a kind's tab has no header, so there the sentence leads.
+/// The ids are the lines' own, so a landing still scrolls to its row.
 enum InboxListDraw: Identifiable {
     case line(InboxListLine, leadsAGroup: Bool)
     case explainer(InboxKind)
@@ -182,7 +191,7 @@ enum InboxListDraw: Identifiable {
         for block in InboxListBlock.blocks(lines) {
             if let header = block.header { out.append(.line(header, leadsAGroup: !block.isFirst)) }
             guard !block.body.isEmpty else { continue }
-            if let kind = block.kind { out.append(.explainer(kind)) }
+            if block.header == nil, let kind = block.kind { out.append(.explainer(kind)) }
             out += block.body.map { .line($0, leadsAGroup: false) }
         }
         return out
@@ -195,22 +204,23 @@ enum InboxListDraw: Identifiable {
 struct InboxRow: View {
     let item: InboxItem
     let style: ColumnPlan.ListStyle
-    var slots = InboxRowSlots(entity: true, source: true)
     let selected: Bool
     let now: Date
     /// Under its page's header (owner 2026-10-26): the page is said once, there, so the row leaves its name out.
     var nested = false
-    /// F-09's Needs you draws the row alone — the row already opens the question (R-HO12).
-    var showsOpenButton = true
     /// Inbox v2 (2026-10-26): under its kind's header the glyph would say the kind a second time on every row
     /// (DR-38); the slot stays empty so the questions still line up with the header's title.
     var showsGlyph = true
+    /// Owner 2026-12-21 — the answers this row can take, at its end; nil draws *Answer*, which opens the question.
+    var offer: InPlaceAnswers.Offer? = nil
+    var answer: (QuestionResolution) -> Void = { _ in }
     let open: () -> Void
 
     @State private var hovering = false
     @Environment(Store.self) private var store: Store?
 
-    private var questionColor: Color { selected ? CicadaTheme.textPrimary : CicadaTheme.textSecondary }
+    /// At full width the question is what the page is for, so it is the primary ink; beside an open one, only that one is.
+    private var questionColor: Color { selected || style == .wide ? CicadaTheme.textPrimary : CicadaTheme.textSecondary }
     private var metaColor: Color { selected ? CicadaTheme.textTertiaryOnFill : CicadaTheme.textTertiary }
     private var questionFont: Font { CicadaTheme.font(size: 13, weight: selected ? .medium : .regular) }
 
@@ -226,7 +236,7 @@ struct InboxRow: View {
         HStack(spacing: CicadaTheme.spacingSM) {
             Button(action: open) {
                 content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: CicadaTheme.scaled(height), alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.cicadaPlain)
@@ -234,10 +244,14 @@ struct InboxRow: View {
                                                              question: PageLine.plain(item.askText, links: store.links),
                                                              open: selected))
             .accessibilityAddTraits(selected ? .isSelected : [])
-            if style == .wide && showsOpenButton {
-                // Beside the row's button, never inside it: a button nested in a button is two
-                // targets for one click. VoiceOver already has the row.
-                IconButton(systemName: "chevron.right", help: Copy.Inbox.openQuestion, action: open)
+            if let offer {
+                InPlaceAnswerButtons(question: PageLine.plain(item.askText, links: store.links), offer: offer,
+                                     answer: answer, open: open)
+            } else if style == .wide {
+                // It wants words or a longer look. Beside the row's button, never inside it: a button nested in a button
+                // is two targets for one click. VoiceOver already has the row.
+                NeutralButton(title: Copy.Catchup.answer, size: .compact, help: Copy.Inbox.openQuestion, action: open)
+                    .fixedSize()
                     .accessibilityHidden(true)
             }
         }
@@ -269,6 +283,7 @@ struct InboxRow: View {
             .monospacedDigit()
             .foregroundStyle(metaColor)
             .lineLimit(1)
+            .fixedSize()   // the words beside it give way: "today" once printed "tod…" (QA 2026-10-16)
             .help(age.help)
     }
 
@@ -287,8 +302,9 @@ struct InboxRow: View {
         .help(InboxSourceLine.help(item) ?? "")
     }
 
-    /// STATE 0 — one line: glyph, question, entity, source, age. The fixed slots drop before they
-    /// would overflow the column (R-DI26); the question always keeps the rest.
+    /// STATE 0 (owner 2026-12-21) — one line: the question, then its page and where it came from, right after the words they
+    /// explain, and the answers at the row's end. When it is tight the page's name goes first, then the question's tail;
+    /// the source and the answers stay. The whole question is the tooltip and VoiceOver's label.
     private var wide: some View {
         HStack(spacing: CicadaTheme.spacingMD) {
             if showsGlyph {
@@ -300,22 +316,34 @@ struct InboxRow: View {
                                   height: 1)
                     .accessibilityHidden(true)
             }
-            question.frame(maxWidth: CicadaTheme.scaled(ColumnLayout.textMaxWidth), alignment: .leading)
+            ViewThatFits(in: .horizontal) {
+                if namesPage { line(page: true).fixedSize() }
+                line(page: false).fixedSize()
+                line(page: false)
+            }
             Spacer(minLength: 0)
-            if slots.entity {
-                // Say it once — a question that already names its page ("Still tracking Beta Project?") leaves the
-                // column blank; the slot keeps its width so the columns still line up.
-                Text(nested || InboxRowWords.namesItsPage(item) ? "" : item.displayName)
-                    .font(CicadaTheme.metaFont)
-                    .foregroundStyle(metaColor)
-                    .lineLimit(1)
-                    .frame(width: CicadaTheme.scaled(180), alignment: .leading)
-            }
-            if slots.source {
-                source.frame(width: CicadaTheme.scaled(220), alignment: .leading)
-            }
-            age.frame(width: CicadaTheme.scaled(InboxRowAge.slotWidth), alignment: .trailing)
         }
+    }
+
+    /// Say it once — a question that already names its page, or stands under the page's header, leaves the name out.
+    private var namesPage: Bool { !nested && !item.displayName.isEmpty && !InboxRowWords.namesItsPage(item) }
+
+    private func line(page: Bool) -> some View {
+        HStack(spacing: CicadaTheme.spacingMD) {
+            question.pageHelp(item.askText)
+            HStack(spacing: CicadaTheme.scaled(6)) {
+                if page {
+                    Text(item.displayName).font(CicadaTheme.metaFont).foregroundStyle(metaColor).lineLimit(1)
+                    dot
+                }
+                source
+            }
+            .fixedSize()
+        }
+    }
+
+    private var dot: some View {
+        Text(Copy.Inbox.dot).font(CicadaTheme.metaFont).foregroundStyle(metaColor)
     }
 
     /// STATE 1 — two lines, nothing at a fixed width: the column can be 280 units wide.
@@ -499,8 +527,8 @@ struct InboxGroupHeader: View {
             HStack(spacing: CicadaTheme.scaled(6)) {
                 KindGlyph(kind: kind).accessibilityHidden(true)
                 Text(kind.groupTitle)
-                    .font(CicadaTheme.rowFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
+                    .font(CicadaTheme.metaMediumFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
                 Text(UsageFormat.count(count))
                     .font(CicadaTheme.metaFont)
                     .monospacedDigit()
@@ -509,6 +537,8 @@ struct InboxGroupHeader: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Copy.Inbox.groupSpoken(kind.groupTitle, count))
             .accessibilityAddTraits(.isHeader)
+            .accessibilityHint(Copy.Inbox.kindExplainer(kind))
+            .help(Copy.Inbox.kindExplainer(kind))
             Spacer(minLength: CicadaTheme.spacingSM)
             if let review {
                 TextButton(title: Copy.Inbox.groupReview, help: Copy.Inbox.Review.entryHelp(review.kind)) {
@@ -522,8 +552,8 @@ struct InboxGroupHeader: View {
     }
 }
 
-/// Under an open group, what its questions ask and what the answers do, in one plain sentence (inbox v2): the
-/// first-time reader's "what is this?", said once per group rather than on every row.
+/// What a kind's questions ask and what the answers do, in one plain sentence (inbox v2), drawn under a kind's own tab,
+/// which has no group header to carry it as a hover (owner 2026-12-21).
 struct InboxGroupExplainer: View {
     let kind: InboxKind
 

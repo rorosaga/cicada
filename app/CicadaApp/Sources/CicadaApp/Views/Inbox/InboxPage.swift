@@ -129,7 +129,8 @@ struct InboxPage: View {
                               }),
                               lines: viewModel.lines,
                               toggleGroup: { viewModel.toggleGroup($0) },
-                              startReview: { startReview($0) })
+                              startReview: { startReview($0) },
+                              answer: { item, resolution in Instant.run { _ = viewModel.answer(item, resolution) } })
                 .focused($focus, equals: .list)
                 .tourAnchor(.inbox)
         } detail: { plan in
@@ -255,6 +256,7 @@ struct InboxPage: View {
     private func undo() {
         Instant.run {
             guard let item = viewModel.undo() else { return }
+            guard viewModel.columns.openId == item.id else { return focus = .list }   // answered on its row
             apply(InboxColumns.readerEffect(for: item, readerEpisode: readerEpisode))
             focus = .question
         }
