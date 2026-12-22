@@ -11,7 +11,8 @@ final class BookmarksPerBankTests: XCTestCase {
     private var dir: URL!
     private var defaults: UserDefaults!
     private var store: Store!
-    private let suite = "cicada.bookmarks-per-bank.tests"
+    /// One suite per test: two tests of this class once shared it.
+    private let suite = "cicada.bookmarks-per-bank.tests.\(UUID().uuidString)"
 
     override func setUp() async throws {
         dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cicada-bpb-\(UUID().uuidString)")

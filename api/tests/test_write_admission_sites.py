@@ -122,13 +122,17 @@ PROBE_SITES = {
 }
 
 
-def _sources():
+def _sources(word: str):
+    """Every backend source that holds ``word``, parsed: a file without it cannot name it, and parsing all of them for
+    each of these tests cost seconds before every push (`scripts/dev/pre-push`)."""
     for base in ("api", "mcp"):
         for path in sorted((ROOT / base).rglob("*.py")):
             rel = path.relative_to(ROOT).as_posix()
             if "/tests/" in rel or "/.venv/" in rel or rel.startswith("api/.venv"):
                 continue
-            yield rel, ast.parse(path.read_text(), filename=rel)
+            text = path.read_text(encoding="utf-8")
+            if word in text:
+                yield rel, ast.parse(text, filename=rel)
 
 
 def _attribute_uses(tree, name: str):
@@ -140,14 +144,14 @@ def _attribute_uses(tree, name: str):
 
 
 def test_only_the_admission_reads_the_sleep_predicate():
-    offenders = sorted({rel for rel, tree in _sources()
+    offenders = sorted({rel for rel, tree in _sources("is_writing")
                         if any(_attribute_uses(tree, "is_writing")) and rel not in IS_WRITING_HOMES})
     assert offenders == [], ("a writer must ask through write_admission.admitted()/shared() + holding(), "
                              f"held through its commit (G183): {offenders}")
 
 
 def test_the_stale_probe_is_used_only_where_no_page_rides_on_it():
-    sites = sorted({rel for rel, tree in _sources()
+    sites = sorted({rel for rel, tree in _sources("probe")
                     if any(isinstance(n, ast.Attribute) and n.attr == "probe"
                            and isinstance(n.value, ast.Name) and n.value.id == "write_admission"
                            for n in ast.walk(tree))})
@@ -1001,7 +1005,7 @@ def test_every_mcp_tool_is_classified_and_admitted_tools_take_admission():
 
 
 def test_holding_is_asked_only_where_a_hold_is_taken():
-    sites = sorted({rel for rel, tree in _sources()
+    sites = sorted({rel for rel, tree in _sources("holding")
                     if any(isinstance(n, ast.Attribute) and n.attr == "holding"
                            and isinstance(n.value, ast.Name) and n.value.id == "write_admission"
                            for n in ast.walk(tree))})

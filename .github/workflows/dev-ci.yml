@@ -189,11 +189,12 @@ jobs:
   # The whole suite on Windows (G187), in the same six shards, on a push to dev only, as `backend-shard`. Each shard
   # runs its files without the ones `windows-pending.txt` names and must pass (a file that failed passes when run again
   # alone), then those apart: a pending file with no failing test left fails the shard, so its line leaves the list.
-  # A shard takes 11 to 19 minutes at -n 4.
+  # A shard takes about 20 minutes at -n 4, up to 34 on a slow runner (270 shards, 21-22 Dec), and a file run again
+  # adds a few: the job's limit is above that. What catches a hang is each test's own 300 s.
   backend-windows:
     if: github.event_name == 'push'
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       PYTHONUTF8: "1"
     strategy:

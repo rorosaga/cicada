@@ -28,6 +28,10 @@ def bank(tmp_path, monkeypatch):
     monkeypatch.setenv("CICADA_MEMORY_PATH", str(memory))
     config.get_settings.cache_clear()
     hook_recall.reset()
+    # What is said is tested here, not how fast: a loaded Windows runner passed the prompt's 300 ms and the note came
+    # back empty (dev CI, 21 Dec). `test_hook_context_route.py` holds the budget.
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 10.0)
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", 10.0)
     yield memory
     config.get_settings.cache_clear()
     hook_recall.reset()
@@ -123,6 +127,7 @@ def test_no_room_waits_and_a_late_note_still_carries_it(bank, monkeypatch):
         time.sleep(0.5)
         return full
 
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 0.3)     # the product's own: this one is about running late
     monkeypatch.setattr(hook_recall, "prompt_context", slow)
     assert ask()[0] == "rule", "the page note ran out of time; the rule was ready"
 
