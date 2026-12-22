@@ -77,6 +77,21 @@ final class SavedSourcesRenderTests: XCTestCase {
         XCTAssertGreaterThan(height(words, author: "studio.example"), two)
     }
 
+    /// With a page open in a narrow window the sources step aside, so a tile keeps its full width; closed, they are back.
+    func testInANarrowWindowTheSourcesStepAsideForAnOpenPage() {
+        let held = CicadaTheme.uiScale
+        defer { CicadaTheme.uiScale = held }
+        XCTAssertTrue(SavedLayout.showsSources(pageOpen: false, fitsAll: false), "nothing open: the sources stay")
+        XCTAssertTrue(SavedLayout.showsSources(pageOpen: true, fitsAll: true))
+        XCTAssertFalse(SavedLayout.showsSources(pageOpen: true, fitsAll: false))
+        CicadaTheme.uiScale = 1.0
+        let plain = SavedLayout.leastForAll
+        XCTAssertGreaterThan(plain, 738, "an 800-point window beside the icon sidebar is too narrow for all three")
+        XCTAssertLessThan(plain, 1_200, "a 1440-point window beside the open sidebar is not")
+        CicadaTheme.uiScale = 1.4
+        XCTAssertGreaterThan(SavedLayout.leastForAll, plain, "larger text needs more room")
+    }
+
     func testRenderTheSavedTab() async throws {
         guard let dir = ProcessInfo.processInfo.environment["SAVED_SOURCES_RENDER_DIR"], !dir.isEmpty else {
             throw XCTSkip("set SAVED_SOURCES_RENDER_DIR to render Sources › Saved")
@@ -91,11 +106,12 @@ final class SavedSourcesRenderTests: XCTestCase {
                     TextTab<String>(id: "m", label: "Media", count: 3)]
         let one = SavedFilter(source: "instagram"), folder = SavedFilter(source: "instagram", folder: "Kitchen")
         for (name, filter) in [("all", SavedFilter()), ("instagram", one), ("folder", folder), ("picking", one), ("picking-all", folder),
-                               ("removed", folder)] {
+                               ("removed", folder), ("narrow-open", SavedFilter())] {
             let model = await model(filter)
             if name == "picking" { model.startSelecting("save-1"); model.toggle("save-4") }
             if name == "picking-all" { model.startSelecting(); model.selectEverything(); model.toggle("save-2") }
             if name == "removed" { model.startSelecting("save-1"); await model.askToRemove() }
+            if name == "narrow-open" { model.selected = "save-1" }
             for dark in [true, false] {
                 CicadaTheme.mode = dark ? .dark : .light
                 let view = SavedSourcesBrowser(gutter: CicadaTheme.spacingGutter, openSource: { _ in }) {
@@ -103,7 +119,7 @@ final class SavedSourcesRenderTests: XCTestCase {
                 }
                 .environment(model)
                 .environment(SavedGroupsModel())
-                try write(view, size: CGSize(width: 1_400, height: 900), dark: dark,
+                try write(view, size: CGSize(width: name == "narrow-open" ? 738 : 1_400, height: 900), dark: dark,
                           to: base.appendingPathComponent("saved-\(name)-\(dark ? "dark" : "light").png"))
             }
         }
@@ -117,6 +133,11 @@ final class SavedSourcesRenderTests: XCTestCase {
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(CicadaTheme.bgBase)
             .environment(store)
+            .environment(GraphViewModel(store: store))
+            .environment(ProvenanceRouter())
+            .environment(ProvenanceCache())
+            .environment(ProjectsCache())
+            .environment(IntakeRouter())
             .environment(AppRouter())
             .environment(\.colorScheme, dark ? .dark : .light)
         let host = NSHostingView(rootView: root)
