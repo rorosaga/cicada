@@ -230,6 +230,8 @@ work, update both.
   A speaker's self-reference ("the user", "me", "yo"…) is the owner's page, never a page of its own (G169).
   **"Same person?" (2026-11-04):** never the owner's page without the person's own words naming themselves so;
   two people only on a conversation naming both, its evidence, and names sharing nothing only on a line that suggests one person (ruling 65); the guess ≤ 0.8 (`pair_evidence`, `capture-and-sleep.md`).
+  **Two people a name tells apart are never put to a model (G209, 2026-12-22):** one surname and first names that cannot be one
+  name ("Vera Alsen" / "Teodor Alsen") is two people, in code (`given_names.apart`); only what could be one name is judged.
   A person known only by a relation to the owner is titled by the relation, never the owner's name, and asked their
   name on a second mention (41a); merged only on their answer or recorded evidence (`role_people`, `capture-and-sleep.md`).
   Sleep folds one by rule only on the person's own words naming the one holder (`already_named`, G274).
