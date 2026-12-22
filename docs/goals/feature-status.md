@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G91](memory-evolution.md#g91) | A page on the phone reads to its end, and its links carry the names of the pages they open (`GET /capture/pages/{page}`: `?whole=1`, `links`) | merged | #1527 | 2026-12-22 |
 | [G286](memory-evolution.md#g286) | A conversation is never marked read while its facts are lost: what a batch read is saved before it is written, a failed step is written by the next run with no model, each fact once, and the Sleep page says what is owed | merged | #1505 | 2026-12-21 |
 | [G283](memory-evolution.md#g283) | The training record, slice 2: what became of each answer (kept, corrected, undone, retracted, answered differently; by the person, Sleep, an agent or nobody), derived from the bank when asked for and stored nowhere (`training_outcomes`) | merged | #1510 | 2026-12-21 |
 | [G283](memory-evolution.md#g283) | The training record, slice 4: a local export, training pairs per step split by time, filtered by the model that wrote them, by step and by outcome, with an OpenTelemetry-style trace file (`api.scripts.export_training_record`) | merged | #1519 | 2026-12-21 |
