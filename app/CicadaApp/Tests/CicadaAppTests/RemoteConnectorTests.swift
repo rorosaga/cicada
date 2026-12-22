@@ -118,7 +118,7 @@ final class RemoteConnectorTests: XCTestCase {
     func testTheHonestLimitsAreSaid() {
         XCTAssertTrue(RemoteApp.chatgpt.note?.contains("Phone support") ?? false)
         XCTAssertTrue(RemoteApp.claude.steps(link: link, mcpURL: mcpURL, token: token).map(\.text).joined().contains("phone"))
-        XCTAssertTrue(Copy.remoteGeminiApp.contains("Connected apps"))
+        XCTAssertTrue(Copy.remoteGeminiApp.contains("Agents page"))
         XCTAssertEqual(RemoteExpiry.allCases.map(\.days), [7, 30, 90])  // every connector expires (R-R3)
     }
 

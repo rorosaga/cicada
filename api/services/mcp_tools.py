@@ -45,8 +45,8 @@ from api.services import book_marks, entity_relations, episode_actor, page_block
 from api.services import sleep_probe
 from api.services import history_index, media_pages, page_use, saved_lookup, saved_words, search_service
 # One fence rule for every frontmatter reader (L final review, finding 2).
-from api.services import (bank_index, entity_bands, link_views, markdown_parser, page_lock, same_name, search_index,
-                          write_admission)
+from api.services import (bank_index, entity_bands, link_views, markdown_parser, page_lock, page_redirects, same_name,
+                          search_index, write_admission)
 # One header and pair of markers for text the caller did not write (R-R29, G200 A9), re-exported for the bodies here.
 from api.services.tool_contract import (  # noqa: F401
     FENCE_CLOSE,
@@ -2948,7 +2948,7 @@ def record_profile(ctx: ToolContext, entity_id: str, url: str, outcome: str, com
         return refusal
     if not reading_settings.agent_enabled():
         return _READING_OFF
-    entity_id = str(entity_id or "").strip()
+    entity_id = page_redirects.current(memory_path, str(entity_id or "").strip())
     path = memory_path / "entities" / f"{entity_id}.md"
     fm = markdown_parser.parse(path).frontmatter if entity_id and path.exists() else {}
     if fm.get("type") != "person" or fm.get("status") == "dropped":
@@ -7712,7 +7712,11 @@ def _entity_id_for_name(entities_dir: Path, name: str) -> str | None:
     stems = [by_stem[w] for w in wanted if w in by_stem]
     if stems:
         return min(stems)
-    return by_name.get(target)
+    if target in by_name:
+        return by_name[target]
+    # A merged-away or renamed page's old id reads the page it became (G227 follow-up), as every other door does.
+    return page_redirects.resolve(entities_dir.parent, raw) or \
+        page_redirects.resolve(entities_dir.parent, _mcp_sanitize_id(raw))
 
 
 def _same_name_choices(memory_path: Path, ref: str) -> str | None:

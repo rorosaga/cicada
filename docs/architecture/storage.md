@@ -353,8 +353,9 @@ be separated if they were joined". One module, three moves, each **one commit** 
 - **Redirects** (`page_redirects`, `<bank>/_redirects.yaml`, `{redirects: {old_id: new_id}}`): **every** merge and
   rename leaves one — `merge_entities` and `rename_references` write it, so the inbox's merges, the dedup sweep and
   `role_people`'s retitle do too, and each commits it with its change (in its footprint). A page that exists always
-  wins over a redirect; a chain is followed (≤ 8 hops, never a loop). `id_utils.resolve_entity_file` falls back on it
-  (so every MCP tool and the CLI resolve an old id), and `GET /entities/{old}` answers the page it became with
+  wins over a redirect; a chain is followed (≤ 8 hops, never a loop). `id_utils.resolve_entity_file` and
+  `mcp_tools._entity_id_for_name` fall back on it, and a door that reads `entities/<id>.md` itself asks
+  `page_redirects.current` first (so every MCP tool and the CLI resolve an old id), and `GET /entities/{old}` answers the page it became with
   `X-Cicada-Redirected-From`. Cached on the file's stat: a name miss costs one more `stat` (measured below).
 - **Split** (`page_join.split_plan`, `page_join.split`): the person picks sentences (numbered exactly as
   `same_name_split.sentences` numbers them, so its judge's proposal is the starting selection, pre-ticked, never

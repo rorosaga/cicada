@@ -92,7 +92,19 @@ def test_a_source_offers_its_streams_and_folders(bank):
     assert _ids(out) == ["ig-calm", "ig-riso", "ig-shelf"]
     assert {s["id"]: s["count"] for s in out["streams"]}.get("instagram.saved") == 3
     # Folders fold case ("Kitchen" and "kitchen" are one), the biggest first; the stream's own list is no folder.
-    assert out["folders"] == [{"name": "Kitchen", "count": 2}, {"name": "Studio", "count": 1}]
+    assert [(f["name"], f["count"]) for f in out["folders"]] == [("Kitchen", 2), ("Studio", 1)]
+
+
+def test_a_folder_shows_its_newest_pictures_and_none_is_fine(bank, monkeypatch):
+    has = {"ig-calm", "ig-shelf"}
+    monkeypatch.setattr(saved_items.media_preview, "served_path", lambda memory, save, fm: f"/p/{save}" if save in has else None)
+
+    def covers():
+        return {f["name"]: f["covers"] for f in saved_items.read(bank, SavedFilter(source="instagram"))["folders"]}
+
+    assert covers() == {"Kitchen": ["/p/ig-calm", "/p/ig-shelf"], "Studio": []}
+    monkeypatch.setattr(saved_items, "COVERS", 1)
+    assert covers()["Kitchen"] == ["/p/ig-calm"]
 
 
 def test_a_folder_and_a_stream_narrow_the_grid(bank):

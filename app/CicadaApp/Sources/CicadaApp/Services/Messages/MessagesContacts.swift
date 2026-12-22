@@ -33,7 +33,8 @@ enum MessagesContacts {
 
     private static func systemCards(for handles: [String]) async -> [String: MessagesContactCard] {
         guard !handles.isEmpty else { return [:] }
-        return await Task.detached(priority: .utility) { () -> [String: MessagesContactCard] in
+        // One question to Contacts per handle: at the asker's own priority, so a search the person started is not starved.
+        return await Task.detached(priority: Task.currentPriority) { () -> [String: MessagesContactCard] in
             let store = CNContactStore()
             let keys: [CNKeyDescriptor] = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
                                            CNContactThumbnailImageDataKey as CNKeyDescriptor]

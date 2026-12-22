@@ -26,11 +26,12 @@ final class SettingsAuditMovesTests: XCTestCase {
                       "on a server, General's Keep memory working leads to the choice")
     }
 
-    /// D6: Devices lists the machines first, then where the memory lives, then the folded remote connector.
+    /// D6: Devices lists the machines first, then where the memory lives, then the pointer to the
+    /// connected apps, which moved to the Agents page (owner 2026-12-21, ruling 116).
     func testDevicesListsTheMachinesThenWhereTheMemoryLives() throws {
         let devices = try source("Views/Settings/DevicesSettingsView.swift")
         let marks = [".settingsRow(.devicesList)", "MemoryHomeSetting()", "SettingsRow(.devicesConnection,",
-                     ".settingsRow(.fromAnywhere)"]
+                     "SettingsRow(.fromAnywhere,"]
         let body = try XCTUnwrap(devices.range(of: "struct DevicesSettingsView")).lowerBound
         let positions = try marks.map { try XCTUnwrap(devices.range(of: $0, range: body..<devices.endIndex), $0).lowerBound }
         XCTAssertEqual(positions, positions.sorted())

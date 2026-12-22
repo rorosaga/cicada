@@ -21,8 +21,11 @@ extension Copy {
         public static let nothingYetMessage = "Saves from your sources show here as they come in."
         public static let railLabel = "Sources with saves"
         public static let railHint = "Open a source's own page (connect, streams, pause) with ⏎ or its name."
-        public static let chipsLabel = "Lists and folders"
-        public static let moreFolders = "More lists and folders"
+        public static let chipsLabel = "Lists"
+        public static let allFolders = "All folders"
+        public static let showAllFolders = "Show all"
+        public static let fewerFolders = "Show fewer"
+        public static let moreFolders = "More lists"
         public static func openSourcePage(_ source: String) -> String { "Open \(source)" }
         public static let openSourceHelp = "Open this source's own page: connect, streams, pause"
         // G245 (2026-12-21): who and where on a card, the account filter, and acting on many.

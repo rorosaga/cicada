@@ -636,10 +636,13 @@ struct CicadaApp: App {
                 return .openedPage
             }
             let result = await connector.connect(target)
-            // What the Yes turned on shows on the page and the card now (the same truth, read again).
-            await readingAgent.load()
-            await store.refresh([.channels, .sources, .sourcesOverview, .status])
-            await sourceStreams.refresh()
+            // What the Yes turned on shows on the page and the card now (the same truth, read again), behind the
+            // notch's own answer: it is connected already.
+            Task {
+                await readingAgent.load()
+                await store.refresh([.channels, .sources, .sourcesOverview, .status])
+                await sourceStreams.refresh()
+            }
             return result
         }
         connectSuggest.openSetting = { permission in NSWorkspace.shared.open(permission.settingsURL()) }
@@ -682,8 +685,8 @@ struct CicadaApp: App {
         }
         connectorFlow.openSettings = { [appRouter] provider in
             appRouter.showMainWindow()
-            // The provider's own row in Connected apps; landing there opens its Connect sheet.
-            appRouter.openSettings(.devices, row: .connectApp(provider))
+            // The provider's own row on the Agents page; landing there opens its Connect sheet.
+            appRouter.routeToConnectedApps(.connectApp(provider))
         }
         connectorFlow.onConnected = { [connectorPresence] _ in Task { await connectorPresence.refresh() } }
         // Owner 2026-12-21: a waiting sign-in comes to the person, in the same notch and never over another voice there.

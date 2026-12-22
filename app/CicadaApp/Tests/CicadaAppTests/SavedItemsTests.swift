@@ -70,14 +70,30 @@ final class SavedItemsTests: XCTestCase {
         let f = SavedFilter(source: "x", stream: "x.bookmarks", folder: "Type", query: "chair")
         let moved = f.choosing(source: "instagram")
         XCTAssertEqual(moved, SavedFilter(source: "instagram", query: "chair"))
-        let folder = SavedChip(kind: .folder, value: "Kitchen", label: "Kitchen", count: 2)
-        let stream = SavedChip(kind: .stream, value: "instagram.saved", label: "Saved", count: 3)
-        let inFolder = SavedGrid.choosing(folder, in: moved)
-        XCTAssertTrue(SavedGrid.isOn(folder, in: inFolder))
+        let stream = SavedChip(value: "instagram.saved", label: "Saved", count: 3)
+        let inFolder = SavedGrid.opening(folder: "Kitchen", in: moved)
         XCTAssertFalse(SavedGrid.isOn(stream, in: inFolder))
-        XCTAssertEqual(SavedGrid.choosing(stream, in: inFolder).folder, nil)
+        let chosen = SavedGrid.choosing(stream, in: inFolder)
+        XCTAssertTrue(SavedGrid.isOn(stream, in: chosen))
+        XCTAssertNil(chosen.folder)
         XCTAssertEqual(SavedGrid.choosing(nil, in: inFolder), moved)
-        XCTAssertTrue(SavedGrid.isOn(folder, in: SavedFilter(folder: "kitchen")))   // a folder's case never matters
+    }
+
+    func testFoldersAreCardsUntilOneIsOpenOrTheListIsNarrowed() {
+        let page = SavedItemsPage(folders: [.init(name: "Kitchen", count: 5, covers: ["/a", "/b", "/c", "/d", "/e"]),
+                                            .init(name: "Studio", count: 2, covers: ["/a", "/b"]), .init(name: "Type", count: 1)])
+        let source = SavedFilter(source: "instagram", stream: "instagram.saved")
+        XCTAssertEqual(SavedGrid.folderCards(page, filter: source).map(\.name), ["Kitchen", "Studio", "Type"])
+        let open = SavedGrid.opening(folder: "Kitchen", in: source)
+        XCTAssertEqual(open.folder, "Kitchen")
+        for narrowed in [open, SavedFilter(), SavedFilter(source: "instagram", query: "chair"),
+                         SavedFilter(source: "instagram", group: "g"), SavedFilter(source: "instagram", author: "a")] {
+            XCTAssertEqual(SavedGrid.folderCards(page, filter: narrowed), [])
+        }
+        XCTAssertEqual(SavedGrid.opening(folder: nil, in: open), source)   // the way back keeps the stream
+        XCTAssertEqual(page.folders.map(SavedGrid.covers), [["/a", "/b", "/c", "/d"], ["/a"], []])
+        XCTAssertEqual(SavedFolderCards.perRow(600, min: 140, spacing: 12), 4)
+        XCTAssertEqual(SavedFolderCards.perRow(20, min: 140, spacing: 12), 1)
     }
 
     // MARK: The wire
@@ -96,8 +112,9 @@ final class SavedItemsTests: XCTestCase {
         XCTAssertEqual(page.items.first?.item.title, "A thread")
         XCTAssertEqual(SavedGrid.picture(page.items[0]), "/entities/x-thread/preview?v=1")
         XCTAssertEqual(page.within, 2)   // an older body with no `within` reads as its total
-        XCTAssertEqual(page.chips(sourceCount: 3).map(\.label), ["Bookmarks", "Type"])
-        XCTAssertEqual(page.chips(sourceCount: 2).map(\.label), ["Type"])   // the only stream, holding all: All again
+        XCTAssertEqual(page.chips(sourceCount: 3).map(\.label), ["Bookmarks"])
+        XCTAssertEqual(page.folders, [.init(name: "Type", count: 1)])   // an older body names no covers
+        XCTAssertEqual(page.chips(sourceCount: 2).map(\.label), [])   // the only stream, holding all: All again
         XCTAssertEqual(try JSONDecoder().decode(SavedItemsPage.self, from: Data("{}".utf8)), SavedItemsPage())
     }
 

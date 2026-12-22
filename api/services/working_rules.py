@@ -527,7 +527,7 @@ def said_since(memory_path: Path, items: list[dict], settings=None) -> list[dict
         text, day = " ".join(c.text.split()), str(c.valid_from or "")[:10]
         if not text or not day or claims_mod.current_window(c)[0]:
             continue
-        if any(day > since[n] for n in _names(text, own) if n in since) and inbox_tend.persons_words(c):
+        if any(day > since[n] for n in _names(text, own) if n in since) and inbox_tend.persons_words(c, memory_path):
             out[text] = day
     rows = sorted(({"day": d, "text": t} for t, d in out.items()), key=lambda r: (r["day"], r["text"]), reverse=True)
     return rows[:SAID_MAX]

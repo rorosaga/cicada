@@ -621,7 +621,7 @@ def _decay_rule(memory_path: Path, item_id: str, fm: dict, today: str | None = N
         except MalformedClaimsBlockError:
             claims = None
         if claims is not None and not (cls.value == "durable" or decay_policy.conversations(pfm.get("source_episodes")) > 1
-                                       or any(persons_words(c) for c in claims)):
+                                       or any(persons_words(c, memory_path) for c in claims)):
             return Decision(item_id, "decay", "one_off", {"action": "archive"}, answer="Archived", guard=guard), ""
         # Ruling 105 (2): never asked; a later mention brings the page back (`conflict_resolver`'s recovery).
         return Decision(item_id, "decay", fading_close.ARCHIVED, {"action": "archive"}, answer="Archived",
@@ -632,22 +632,26 @@ def _decay_rule(memory_path: Path, item_id: str, fm: dict, today: str | None = N
     return None, "needs_person"
 
 
-def persons_words(claim) -> bool:
+def persons_words(claim, memory_path: Path | None) -> bool:
     """Does the claim rest on the person's own words — their inbox answer (``is_human``), or a span in one of their
-    own turns (evidence kind ``user``)? Such a claim is closed only by another that does too (review 2026-10-17)."""
+    own turns? Such a claim is closed only by another that does too (review 2026-10-17). Whose turn it is, is judged now
+    (`evidence.whose_now`), never read off the claim: the label there is from the night it was written. ``memory_path`` is
+    required so no caller forgets it; ``None`` is a caller with no bank, for which the label is all there is."""
+    from api.services import evidence
     from api.services.claim_reconciler import is_human
 
-    return is_human(claim) or any(getattr(ev, "kind", "") == "user" and ev.is_span() for ev in claim.evidence or [])
+    return is_human(claim) or any(ev.kind == "user" and ev.is_span() and evidence.whose_now(memory_path, ev) == "user"
+                                  for ev in claim.evidence or [])
 
 
-def may_close(winner, losers) -> bool:
+def may_close(winner, losers, memory_path: Path | None) -> bool:
     """The owner's-words rail: the winner may close the others only when no loser rests on the person's own words,
     or the winner does too, or it is a tracked source's dated re-check (ruling 26: the newest evidence wins)."""
     from api.services import source_refresh
 
-    if persons_words(winner) or str(winner.origin or "") == source_refresh.ORIGIN:
+    if persons_words(winner, memory_path) or str(winner.origin or "") == source_refresh.ORIGIN:
         return True
-    return not any(persons_words(c) for c in losers)
+    return not any(persons_words(c, memory_path) for c in losers)
 
 
 def _said(claim) -> str:
@@ -808,7 +812,7 @@ def _conflict_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision 
     newest, rest = picked[0], picked[1:]
     if any(said >= newest[2] for _, _, said in rest):
         return None, "needs_judge"
-    if not may_close(newest[1], [c for _, c, _ in rest]):
+    if not may_close(newest[1], [c for _, c, _ in rest], memory_path):
         return None, "needs_judge"    # the judge may still keep the person's own words; nothing closes them
     return Decision(item_id, "conflict", "newest_evidence",
                     {"action": "resolve", "option_key": str(newest[0].get("key"))},
@@ -838,7 +842,7 @@ def _value_rule(memory_path: Path, item_id: str, fm: dict, predicate: str, page)
     if not value_words.same_value(labels):
         return None
     mine = next((o for o in options if on_page[str(o["key"])] is not None
-                 and persons_words(on_page[str(o["key"])])), None)
+                 and persons_words(on_page[str(o["key"])], memory_path)), None)
     kept = mine or max(options, key=lambda o: (len(value_words.fold(o["label"])), on_page[str(o["key"])] is not None))
     return Decision(item_id, "conflict", "same_value", {"action": "resolve", "option_key": str(kept["key"])},
                     answer=str(kept["label"]), guard=_guard(memory_path, page[0].stem))
@@ -1767,7 +1771,7 @@ def _evidence_lines(memory_path: Path, claim, limit: int = MAX_EVIDENCE_LINES) -
         text = evidence.source_text(Path(memory_path), ev.episode) or ""
         line = " ".join(text[ev.start:ev.end].split())[:240]
         if line:
-            out.append(f"{ev.kind or 'text'} said: {line}")
+            out.append(f"{evidence.whose_now(Path(memory_path), ev) or 'text'} said: {line}")
     return out
 
 
@@ -1805,7 +1809,7 @@ async def judge_conflict(memory_path: Path, path: Path, fm: dict, llm_fn) -> tup
     for key, label, found in rows:
         if not label_only:
             claim = found[0]
-            who = "the person's own words" if persons_words(claim) else "read from elsewhere"
+            who = "the person's own words" if persons_words(claim, memory_path) else "read from elsewhere"
             lines.append(f"- option {key}: {label} (first said {claim.valid_from or 'unknown'}, last said "
                          f"{_said(claim) or 'unknown'}; {who})")
             lines += [f"    {ln}" for ln in _evidence_lines(memory_path, claim)]
@@ -1814,7 +1818,7 @@ async def judge_conflict(memory_path: Path, path: Path, fm: dict, llm_fn) -> tup
         if not found:
             lines.append("    (no belief on the record states this option)")
         for claim in found[:MAX_EVIDENCE_LINES]:
-            who = "the person's own words" if persons_words(claim) else "read from elsewhere"
+            who = "the person's own words" if persons_words(claim, memory_path) else "read from elsewhere"
             lines.append(f"    belief: {' '.join(str(claim.text or claim.object or '').split())[:240]} (first said "
                          f"{claim.valid_from or 'unknown'}, last said {_said(claim) or 'unknown'}; {who})")
             lines += [f"      {ln}" for ln in _evidence_lines(memory_path, claim)]
@@ -1850,7 +1854,7 @@ async def judge_conflict(memory_path: Path, path: Path, fm: dict, llm_fn) -> tup
     if not chosen[2] and quote is None:
         return None, "unsure"     # a side nothing on the record states is never picked
     losers = [c for k, _, found in rows if k != chosen[0] for c in found]
-    if quote is None and not any(may_close(w, losers) for w in chosen[2]):
+    if quote is None and not any(may_close(w, losers, memory_path) for w in chosen[2]):
         return None, "person"     # nothing but the person's own words overrules the person's own words
     return Decision(path.stem, "conflict", "judged_conflict", {"action": "resolve", "option_key": chosen[0]},
                     answer=chosen[1], quote=quote, model=model, guard=guard, reason=_reason(verdict)), ""

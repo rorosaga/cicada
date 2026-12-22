@@ -129,7 +129,7 @@ carry hashed ids, sizes, counts and timings, never a body, a key, an address or 
 
 ### The connector's public address through the relay (G132 phase 4 — built on localhost, not deployed)
 
-Owner 2026-12-01: Tailscale Funnel first (Settings → Devices → Connected apps), and the relay as the fallback for
+Owner 2026-12-01: Tailscale Funnel first (the Agents page's connected apps), and the relay as the fallback for
 people without Tailscale, built and tested locally, nothing deployed. Hosting, the domain and any spend stay the owner's.
 
 - **Blind by construction.** The relay's public TLS port (`passthrough.py`, off while `RELAY_PASSTHROUGH_DOMAIN` is

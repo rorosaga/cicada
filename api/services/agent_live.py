@@ -195,7 +195,10 @@ def row(agent_id: str, *, config: str | None, mcp_ts: str | None, remote_ts: str
     # page reads it to say Connected only on current evidence (2026-12-01: an old or unnamed sighting is not a
     # connection).
     return {"id": agent_id, "connected": connected, "last_seen_at": last_seen, "via": via,
-            "configured": config == "on"}
+            "configured": config == "on",
+            # The same local sighting ``connected`` counts, kept apart from a connector's: an agent used both ways is
+            # listed on the person's computers and among the apps reached over the internet (2026-12-22).
+            "last_local_at": mcp_ts if mcp_counts else None}
 
 
 def _registry_seen() -> tuple[dict[str, str], dict[str, str]]:
