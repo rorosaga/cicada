@@ -24,10 +24,11 @@ final class ContributorCalendarTests: XCTestCase {
     }
 
     func testHeatmapTooltipNeverMentionsTokens() {
+        let now = ISO8601DateFormatter().date(from: "2026-09-01T12:00:00Z")!, uk = Locale(identifier: "en_GB")
         let writesOnly = CalendarCell(date: "2026-08-28", level: 4, memoryWrites: 1, events: 0, tokens: 99_000)
-        XCTAssertEqual(HeatmapView.tooltip(writesOnly), "2026-08-28 · 1 memory write")
+        XCTAssertEqual(HeatmapView.tooltip(writesOnly, now: now, locale: uk), "28 Aug · 1 memory write")
         let both = CalendarCell(date: "2026-08-29", level: 2, memoryWrites: 2, events: 3, tokens: 99_000)
-        XCTAssertEqual(HeatmapView.tooltip(both), "2026-08-29 · 2 memory writes · 3 events")
+        XCTAssertEqual(HeatmapView.tooltip(both, now: now, locale: uk), "29 Aug · 2 memory writes · 3 events")
         XCTAssertFalse(HeatmapView.tooltip(both).lowercased().contains("token"))
     }
 

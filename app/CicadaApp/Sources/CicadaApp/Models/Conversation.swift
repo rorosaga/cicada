@@ -1,3 +1,4 @@
+import CicadaUI
 import Foundation
 
 /// One conversation that wrote to memory (G48 §3) — a live MCP session or an
@@ -28,7 +29,7 @@ struct ConversationSummary: Identifiable, Codable, Hashable {
     var hiddenEntityCount: Int { max(0, entityCount - entityIds.count) }
 
     /// A name for the row when the backend had no episode title to offer.
-    var displayTitle: String { title.isEmpty ? "Untitled conversation" : title }
+    var displayTitle: String { title.isEmpty ? "Untitled conversation" : DayWords.inText(title) }
 
     init(
         conversationId: String,

@@ -59,27 +59,21 @@ enum ChatSourcePage {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         calendar.locale = locale
-        func style(_ s: Date.FormatStyle) -> Date.FormatStyle {
-            var s = s
-            s.locale = locale
-            s.timeZone = timeZone
-            s.calendar = calendar
-            return s
+        func words(_ template: String) -> String {
+            DayWords.string(at, template: template, locale: locale, timeZone: timeZone)
         }
-        let help = at.formatted(style(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute()))
+        let help = words("EEEEyMMMMdjmm")
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: at),
                                            to: calendar.startOfDay(for: now)).day ?? 0
         let text: String
         if days <= 0 {
-            text = item.lastAt == nil ? Copy.ChatPage.today : at.formatted(style(.dateTime.hour().minute()))
+            text = item.lastAt == nil ? Copy.ChatPage.today : words("jmm")
         } else if days == 1 {
             text = Copy.ChatPage.yesterday
         } else if days < 7 {
-            text = at.formatted(style(.dateTime.weekday(.wide)))
-        } else if calendar.component(.year, from: at) == calendar.component(.year, from: now) {
-            text = at.formatted(style(.dateTime.day().month(.abbreviated)))
+            text = words("EEEE")
         } else {
-            text = at.formatted(style(.dateTime.day().month(.abbreviated).year()))
+            text = DayWords.day(at, now: now, locale: locale, timeZone: timeZone)
         }
         return (text, help)
     }

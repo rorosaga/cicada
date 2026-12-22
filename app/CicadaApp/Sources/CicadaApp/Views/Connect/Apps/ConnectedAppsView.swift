@@ -161,7 +161,7 @@ struct ConnectedAppsView<Between: View>: View {
 
     private func connectDetail(_ provider: ConnectProvider) -> String? {
         if let ended = provider.expired(in: model.connectors) {
-            return Copy.ConnectApps.expired(ended.formatted(.dateTime.month(.abbreviated).day()))
+            return Copy.ConnectApps.expired(DayWords.day(ended))
         }
         return provider == .gemini ? Copy.ConnectApps.geminiWhere : nil
     }
@@ -362,7 +362,7 @@ struct ConnectionRow: View {
     /// When it was added, to tell two connections of one app apart ("Added Dec 2").
     static func added(_ c: RemoteConnector) -> String {
         guard let date = RemoteConnectorText.date(c.createdAt) else { return "" }
-        return Copy.ConnectApps.added(date.formatted(.dateTime.month(.abbreviated).day()))
+        return Copy.ConnectApps.added(DayWords.day(date))
     }
 
     static func usage(_ c: RemoteConnector, rowName: String? = nil) -> String {

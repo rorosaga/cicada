@@ -269,11 +269,8 @@ enum CycleUsageText {
     /// "3:40 PM" within a day, "Fri 3:40 PM" beyond it — derived from the absolute time at read (DR-58).
     static func resetText(_ resetsAt: Int, now: Date, locale: Locale, timeZone: TimeZone) -> String {
         let date = Date(timeIntervalSince1970: TimeInterval(resetsAt))
-        let f = DateFormatter()
-        f.locale = locale
-        f.timeZone = timeZone
-        f.setLocalizedDateFormatFromTemplate(date.timeIntervalSince(now) > 24 * 3600 ? "EEE jmm" : "jmm")
-        return f.string(from: date)
+        return DayWords.string(date, template: date.timeIntervalSince(now) > 24 * 3600 ? "EEEjmm" : "jmm",
+                               locale: locale, timeZone: timeZone)
     }
 
     static func relative(_ date: Date, now: Date, locale: Locale) -> String {

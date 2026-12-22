@@ -292,10 +292,7 @@ enum DevicesText {
     }
 
     static func day(_ date: Date, locale: Locale) -> String {
-        let f = DateFormatter()
-        f.locale = locale
-        f.setLocalizedDateFormatFromTemplate("d MMM yyyy")
-        return f.string(from: date)
+        DayWords.day(date, locale: locale)
     }
 }
 

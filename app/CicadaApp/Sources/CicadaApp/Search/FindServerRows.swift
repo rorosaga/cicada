@@ -270,12 +270,6 @@ enum FindDates {
     static func short(_ iso: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
                       calendar: Calendar = .current) -> String? {
         guard let date = parse(iso) else { return nil }
-        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.setLocalizedDateFormatFromTemplate(sameYear ? "dMMM" : "dMMMyyyy")
-        return formatter.string(from: date)
+        return DayWords.day(date, now: now, locale: locale, timeZone: calendar.timeZone)
     }
 }

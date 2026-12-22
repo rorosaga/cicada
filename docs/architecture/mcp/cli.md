@@ -165,6 +165,10 @@ the CLI.
     mismatch, 4 demo bank, 5 sandbox denied (also a permission denial during bootstrap), 6 the app's backend is not
     running or did not answer (only for a command that acts on it), 70 internal or bootstrap. The outcome types live
     in `api/cli_types.py`, shared by `api/cli.py` (run as `__main__`) and `api/cli_app.py`.
+  - Dates (2026-12-22): on a terminal, text says a day as a person would, in the shell locale's order ("17 May", "today
+    14:02"; `day_words.for_terminal`, in `cli._emit` alone). A pipe, a file and `--json` get the exact text, byte for
+    byte, and so does a command that prints a stored text or an agent's instructions (`_AS_STORED`: `get`, `continue`,
+    `handshake`).
   - Help with JSON selected is an envelope too: `command: "help"`, `data: {topic}`, with the usage text in `text`.
   - An internal error carries the exception's class name only, never its message.
   - The envelope is additive-only within `cicada.cli/1`.

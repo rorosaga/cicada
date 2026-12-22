@@ -56,12 +56,8 @@ enum SourceDeltaText {
             return "+\(UsageFormat.count(sum, locale: locale)) captured in \(points.count) days"
         }
         guard let lastActivity else { return "Nothing captured yet" }
-        let month = DateFormatter()
-        month.locale = locale
-        month.dateFormat = "LLLL"
         // UTC because `activity`'s keys are UTC calendar days (R-A16); a local
         // time zone would name the wrong month for an activity near midnight.
-        month.timeZone = TimeZone(identifier: "UTC")
-        return "Nothing new since \(month.string(from: lastActivity))"
+        return "Nothing new since \(DayWords.string(lastActivity, template: "LLLL", locale: locale, timeZone: .gmt))"
     }
 }

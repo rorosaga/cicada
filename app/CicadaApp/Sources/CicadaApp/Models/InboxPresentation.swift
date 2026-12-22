@@ -159,7 +159,7 @@ enum InboxRowAge {
         }
         let days = max(0, Int(now.timeIntervalSince(then) / 86_400))
         let day = ReaderTime.day(timestamp: cause.timestamp, episode: cause.episodeId ?? "",
-                                 locale: locale, timeZone: timeZone) ?? ""
+                                 locale: locale, timeZone: timeZone, now: now) ?? ""
         return (InboxAge.compact(days: days), day)
     }
 }
@@ -188,12 +188,12 @@ enum InboxSourceLine {
 
     private static func day(_ cause: InboxCause, _ locale: Locale, _ timeZone: TimeZone) -> String? {
         ReaderTime.day(timestamp: cause.timestamp, episode: cause.episodeId ?? "", locale: locale,
-                       timeZone: timeZone, withYear: false)
+                       timeZone: timeZone)
     }
 
     private static func title(_ cause: InboxCause) -> String? {
         let t = cause.conversationTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return t.isEmpty ? nil : t
+        return t.isEmpty ? nil : DayWords.inText(t)
     }
 
     /// The card's line: "Claude Code · Index choice · Aug 25" / "a Claude Code conversation · Aug 25".

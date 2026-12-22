@@ -103,13 +103,13 @@ final class BackupModel {
         parser.timeZone = TimeZone(identifier: "UTC")
         parser.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         guard let date = parser.date(from: stamp) else { return stamp }
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = DayWords.time(date)
         let calendar = Calendar.current
         if calendar.isDate(date, inSameDayAs: now) { return "today \(time)" }
         if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) {
             return "yesterday \(time)"
         }
-        return date.formatted(.dateTime.day().month(.abbreviated)) + " " + time
+        return "\(DayWords.day(date, now: now)) \(time)"
     }
 
     /// The ISO time the backend reports, as `when` shows it.

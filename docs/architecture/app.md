@@ -4248,7 +4248,7 @@ sources stay, and it is not pushed to Recent; a request that failed shows a sent
 (`AskViewModel.describe`), and `APIClient.ask` waits 600 s, not URLSession's 60 s idle default. **An answer is a conversation
 (owner 2026-12-21, ruling 116; §9 2026-12-21).** `AskViewModel.turns` holds what was asked since the app opened, per
 memory (another memory's turns never show, and an answer that lands after a switch is kept by neither); each question is
-sent alone. A turn is the question's bubble, then the answer (its days in words when drawn, `AskDays`; stored as written), its gaps ("Not in your memory") and one list
+sent alone. A turn is the question's bubble, then the answer (its days in words when drawn, `DayWords.inText`; stored as written), its gaps ("Not in your memory") and one list
 (`AskSources`): a line saying how sure and what it rests on, then `AskResponse.sourceRows`, the pages (one row per page,
 one day per conversation, each day an `EvidenceChip`) and then the conversations no page cites (`POST /ask`
 `conversations`, 2026-10-19). Five show; *All N* opens `FullListSheet`, which steps aside when a day opens the Reader. A
@@ -5075,3 +5075,20 @@ whole decision, with macOS behind one seam (`AppLockSystem`), so `AppLockTests` 
 - **Verify copies never prompt.** Under a `com.rorosaga.cicada.verify.*` bundle id the answer is
   `defaults write <id> cicada.verify.lockAnswer ok|noLock` (anything else refuses) and `cicada.verify.lockIdle <seconds>`
   shortens the wait, so no password panel appears over the person's work.
+
+## Dates a person reads (G136, DR-58, 2026-12-22)
+
+`DayWords` (`CicadaUI/Common`) is the one place the app spells a day. `day(_:)` takes an instant or a stored `YYYY-MM-DD`
+(a calendar day: no time zone moves it), with a length (`short`, `long`, `weekday`, `full`), the reader's order from the
+locale and the year only when it is not this one. `RelativeDay` adds "Today", "Yesterday" and the weekdays and spells
+nothing itself. Formatters are cached by template, locale, clock and zone under one lock, because lists format every row
+on every pass.
+
+- **Stored prose.** `DayWords.inText` says each whole day of a text in words and leaves what `day_words.py` leaves: quoted
+  words, `>` lines, code, links, page links, file names, ids and stamps. It runs where text is drawn (`PageLine`,
+  `WikiInline.attributed`, `MarkdownBody.inlineAttributed`, `renderWikilinks`, and a conversation's title). `PageLine` maps
+  the ranges, so evidence and search highlights still land on the words they mark. An excerpt is never converted.
+- **Digits stay** in what is stored, sent, copied or used as an id, and in a page's source view.
+- **`DayWordsLintTests`** fails on a formatter that says a month, weekday or year outside `DayWords`, a `YYYY-MM-DD` inside
+  a string, and a stored day field put straight into a `Text`, a tooltip or a VoiceOver label.
+- A test pins `now:` and `locale:`; one that relies on the real year breaks each January.

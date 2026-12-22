@@ -233,7 +233,7 @@ struct MemoryImportFlow: View {
             ForEach(section.fresh, id: \.self) { item in
                 let left = item.inferred && !model.includeGuesses
                 HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingXS) {
-                    Text(item.text).font(CicadaTheme.captionFont)
+                    Text(DayWords.inText(item.text)).font(CicadaTheme.captionFont)
                         .foregroundStyle(item.inferred ? CicadaTheme.textSecondary : CicadaTheme.textPrimary)
                         .strikethrough(left)
                         .fixedSize(horizontal: false, vertical: true)
@@ -241,8 +241,8 @@ struct MemoryImportFlow: View {
                         Text(Copy.MemoryImport.guess).font(CicadaTheme.font(size: 10))
                             .foregroundStyle(CicadaTheme.textTertiary)
                     }
-                    if let date = item.date {
-                        Text(date).font(CicadaTheme.font(size: 10).monospacedDigit())
+                    if let day = DayWords.day(iso: item.date) {
+                        Text(day).font(CicadaTheme.font(size: 10).monospacedDigit())
                             .foregroundStyle(CicadaTheme.textTertiary)
                     }
                 }

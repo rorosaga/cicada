@@ -135,7 +135,7 @@ struct QueueItemRow: View {
             .font(CicadaTheme.icon(.inline))
             .frame(width: CicadaTheme.scaled(14))
             .accessibilityHidden(true)
-            Text(item.title ?? Copy.SleepDetailsWords.untitled)
+            Text(DayWords.inText(item.title ?? Copy.SleepDetailsWords.untitled))
                 .font(CicadaTheme.bodyFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .lineLimit(1)

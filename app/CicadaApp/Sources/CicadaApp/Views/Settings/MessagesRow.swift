@@ -85,8 +85,7 @@ enum MessagesRowText {
     /// (`ChatDates.plausible`) — "3 Nov 8026" was a sort key, not a date.
     static func lastActivity(_ date: Date?, now: Date = .now, calendar: Calendar = .current) -> String? {
         guard let date = ChatDates.plausible(date, now: now) else { return nil }
-        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        return date.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+        return DayWords.day(date, now: now, timeZone: calendar.timeZone)
     }
 }
 

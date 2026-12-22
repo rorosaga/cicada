@@ -212,7 +212,7 @@ enum AskConversationRow {
     /// The row's title; a conversation stored without one reads "A conversation" (the day ends the row).
     static func title(_ conversation: AskConversation) -> String {
         let trimmed = conversation.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? Copy.AskWords.untitledConversation : trimmed
+        return trimmed.isEmpty ? Copy.AskWords.untitledConversation : DayWords.inText(trimmed)
     }
 
     /// "Oct 3", with the year only when it is not this year; empty for a day that does not parse, so the row never
@@ -220,13 +220,7 @@ enum AskConversationRow {
     static func day(_ raw: String, now: Date = Date(), calendar: Calendar = .current,
                     locale: Locale = .autoupdatingCurrent) -> String {
         guard let date = parse(raw, calendar: calendar) else { return "" }
-        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        let format = DateFormatter()
-        format.locale = locale
-        format.calendar = calendar
-        format.timeZone = calendar.timeZone
-        format.setLocalizedDateFormatFromTemplate(sameYear ? "MMM d" : "MMM d yyyy")
-        return format.string(from: date)
+        return DayWords.day(date, now: now, locale: locale, timeZone: calendar.timeZone)
     }
 
     /// What a click does and the episode id (DR-54: reachable in `.help`, never on the row).

@@ -85,8 +85,8 @@ enum LinkCardModel {
     /// The one date line a card carries — the date of what is shown (design §4): "Read Oct 2" when Cicada read the
     /// site's words, else "Saved Oct 2", else nothing (a link never read says "Not read yet" in its card instead).
     static func dateLine(_ fact: LinkFact, locale: Locale = .autoupdatingCurrent) -> String? {
-        if let read = EntityDates.shortDay(fact.readAt, locale: locale) { return Copy.Links.read(read) }
-        if let saved = EntityDates.shortDay(fact.savedAt, locale: locale) { return Copy.Links.saved(saved) }
+        if let read = EntityDates.day(fact.readAt, locale: locale) { return Copy.Links.read(read) }
+        if let saved = EntityDates.day(fact.savedAt, locale: locale) { return Copy.Links.saved(saved) }
         return nil
     }
 
@@ -139,14 +139,10 @@ enum LinkCardModel {
     /// "Captured Oct 14, 2026 · 3 months ago" — the year dropped in the current year, the age computed now.
     static func capturedLine(_ shot: Shot, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
                              calendar: Calendar = .current) -> String {
-        let sameYear = InboxAge.date(shot.day).map {
-            calendar.component(.year, from: $0) == calendar.component(.year, from: now)
-        } ?? true
-        let day = (sameYear ? EntityDates.shortDay(shot.day, locale: locale)
-                            : EntityDates.day(shot.day, locale: locale)) ?? shot.day
+        let day = EntityDates.day(shot.day, now: now, locale: locale) ?? shot.day
         let age = InboxAge.phrase(days: InboxAge.days(since: shot.day, now: now))
         let head = shot.fromLook ? Copy.Links.savedToLooks(day) : Copy.Links.captured(day)
-        if let asked = shot.asked, let askedDay = EntityDates.shortDay(asked, locale: locale) {
+        if let asked = shot.asked, let askedDay = EntityDates.day(asked, now: now, locale: locale) {
             return Copy.Links.nearest(head, asked: askedDay)
         }
         return "\(head) · \(age)"

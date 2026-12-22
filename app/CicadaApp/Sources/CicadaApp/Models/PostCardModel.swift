@@ -139,26 +139,26 @@ enum PostCardText {
         return source.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased() } ?? "•"
     }
 
-    /// "Nov 27, 2026" for the post's own day; nil when the record has none (never a guess).
-    static func postedDay(_ raw: String?) -> String? {
-        guard let raw, let date = day.date(from: String(raw.prefix(10))) else { return nil }
-        return shown.string(from: date)
+    /// "Nov 27" for the post's own day, with the year when it is another one; nil when the record has none (never a guess).
+    static func postedDay(_ raw: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
+        DayWords.day(iso: raw, now: now, locale: locale)
     }
 
-    /// The quiet footer: "Saved Nov 30, 2026 · Saved Items" — the save's own facts, never the body.
-    static func footer(_ post: EpisodePost) -> String {
+    /// The quiet footer: "Saved Nov 30 · Saved Items" — the save's own facts, never the body.
+    static func footer(_ post: EpisodePost, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
         var parts: [String] = []
-        if let saved = postedDay(post.saved) { parts.append(Copy.PostCard.savedOn(saved)) }
+        if let saved = postedDay(post.saved, now: now, locale: locale) { parts.append(Copy.PostCard.savedOn(saved)) }
         if let folder = post.folder { parts.append(folder) }
         return parts.joined(separator: " · ")
     }
 
     /// notch_posts' `unsavedAt` as the badge's words: "Unsaved Nov 30"; nil while still saved.
-    static func unsaved(_ raw: String?) -> String? {
+    static func unsaved(_ raw: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
-        let date = iso.date(from: raw) ?? isoFraction.date(from: raw) ?? day.date(from: String(raw.prefix(10)))
-        guard let date else { return Copy.PostCard.unsaved }
-        return Copy.PostCard.unsavedOn(short.string(from: date))
+        let instant = iso.date(from: raw) ?? isoFraction.date(from: raw)
+        guard let day = instant.map({ DayWords.day($0, now: now, locale: locale) }) ?? DayWords.day(iso: raw, now: now, locale: locale)
+        else { return Copy.PostCard.unsaved }
+        return Copy.PostCard.unsavedOn(day)
     }
 
     /// The link the button opens: only a real http(s) address, never the placeholder.
@@ -169,24 +169,6 @@ enum PostCardText {
         return url
     }
 
-    private static let day: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-    private static let shown: DateFormatter = {
-        let f = DateFormatter()
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "MMM d, yyyy"
-        return f
-    }()
-    private static let short: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "MMM d"
-        return f
-    }()
     private static let iso: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]

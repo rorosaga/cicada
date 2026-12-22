@@ -212,12 +212,6 @@ enum SourceItemsRules {
     static func byMonth(_ items: [ChannelItem], today: ISODay,
                         locale: Locale = .autoupdatingCurrent) -> [(title: String?, items: [ChannelItem])] {
         var groups: [(key: String?, title: String?, items: [ChannelItem])] = []
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
         for item in items {
             let day = ISODay(item.day)
             let key = day.map { "\($0.civil.year)-\($0.civil.month)" }
@@ -225,10 +219,9 @@ enum SourceItemsRules {
                 groups[groups.count - 1].items.append(item)
                 continue
             }
-            var title: String?
-            if let day {
-                formatter.setLocalizedDateFormatFromTemplate(day.civil.year == today.civil.year ? "LLLL" : "LLLL yyyy")
-                title = formatter.string(from: day.date(in: calendar))
+            let title = day.map {
+                $0.civil.year == today.civil.year ? RelativeDay.fullMonth($0, locale: locale)
+                                                  : RelativeDay.fullMonthYear($0, locale: locale)
             }
             groups.append((key, title, [item]))
         }

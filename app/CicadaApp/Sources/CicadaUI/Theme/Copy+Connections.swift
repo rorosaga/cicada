@@ -89,7 +89,7 @@ extension Copy {
         public static let keyBound = "Key-bound"
         public static let notKeyBound = "Not yet key-bound"
         public static func keyBoundSince(_ date: Date) -> String {
-            "Key-bound since \(date.formatted(.dateTime.month(.abbreviated).day()))"
+            "Key-bound since \(DayWords.day(date))"
         }
         /// Review 2026-10-29: a device just paired under a name an older, still-active row carries.
         public static func olderTwin(_ name: String) -> String { "An older \u{201C}\(name)\u{201D} is still paired." }
@@ -290,7 +290,7 @@ extension Copy {
         }
         /// "last seen Oct 21" — the day, for a row that is set up but not connected now.
         public static func lastSeen(_ date: Date) -> String {
-            "last seen \(date.formatted(.dateTime.month(.abbreviated).day()))"
+            "last seen \(DayWords.day(date))"
         }
         public static func connectsWord(_ raw: String) -> String? {
             switch raw {

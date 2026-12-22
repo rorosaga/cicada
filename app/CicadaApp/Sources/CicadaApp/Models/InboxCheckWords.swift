@@ -25,7 +25,7 @@ enum InboxCheckWords {
 
     static func line(_ finding: InboxCheckFinding, options: [InboxOption], locale: Locale = .autoupdatingCurrent) -> Line {
         let who = finding.checkerKind == "remote" ? Copy.Inbox.checkedByApp : Copy.Inbox.checkedByAgent
-        let day = EntityDates.shortDay(finding.at, locale: locale)
+        let day = EntityDates.day(finding.at, locale: locale)
         let host = finding.host.isEmpty ? Copy.Inbox.checkedASource : finding.host
         let heading = day.map { Copy.Inbox.checkedHeading(who: who, host: host, day: $0) }
             ?? Copy.Inbox.checkedHeadingNoDay(who: who, host: host)

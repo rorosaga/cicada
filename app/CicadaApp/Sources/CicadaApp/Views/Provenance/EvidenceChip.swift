@@ -66,7 +66,7 @@ struct EvidenceChip: View {
     }
 
     @ViewBuilder private var label: some View {
-        if dayOnly, let day = ReaderTime.day(timestamp: nil, episode: model.episode, withYear: false) {
+        if dayOnly, let day = ReaderTime.day(timestamp: nil, episode: model.episode) {
             Text(day)
                 .font(CicadaTheme.metaFont)
                 .monospacedDigit()
@@ -236,7 +236,7 @@ struct EvidencePreview: View {
     private var headerLine: String {
         var parts = [speakerLine]
         if let title = (meta ?? fetched)?.title, !title.isEmpty { parts.append(title) }
-        if let day = ReaderTime.day(timestamp: nil, episode: model.episode, withYear: false) { parts.append(day) }
+        if let day = ReaderTime.day(timestamp: nil, episode: model.episode) { parts.append(day) }
         return parts.joined(separator: " · ")
     }
 
