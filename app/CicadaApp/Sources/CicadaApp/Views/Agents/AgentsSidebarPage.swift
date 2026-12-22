@@ -2,11 +2,13 @@ import AppKit
 import SwiftUI
 import CicadaUI
 
-/// The Agents page (ruling 36 D6, G217; ⌘9, appended so no shortcut moved — DR-22): every agent that reads and writes
-/// Cicada, one row per provider umbrella from `GET /providers` — `LogoTile` · name · where · last seen · its
-/// conversations · a dot and one word (`/agents/live`, polled every 3 s while the page shows). A row opens its detail
+/// The Agents page (ruling 36 D6, G217; ⌘9, appended so no shortcut moved — DR-22): everything that can read or write
+/// the memory, by where it runs (owner 2026-12-21). *On your computers*: one row per provider umbrella from
+/// `GET /providers` with the products seen here, when, and their conversations (`/agents/live`, polled every 3 s while
+/// the page shows). *Over the internet*: the connected apps (`ConnectedAppsView`), which were in Settings → Devices.
+/// *By token*: the agent tokens. Below them, what can be connected, then every other agent. An agent's row opens its detail
 /// (DR-74): the products under the umbrella and how each connects, its chat export's import, whether its page edits
-/// write at once or propose (G198's trust list), *Copy setup prompt*, and — for a harness with hooks — *Remembers
+/// write at once or propose (G198's trust list), *Copy setup prompt*, how to disconnect it, and — for a harness with hooks — *Remembers
 /// automatically*. *Add an agent token* (DR-75) makes a G213 token for a personal agent that cannot use MCP and shows
 /// its one paragraph once. It replaced the Agents page; that page's anchors land here (`SettingsSection.retired`).
 ///
@@ -22,6 +24,10 @@ struct AgentsSidebarPage: View {
     @State private var tokens: [AgentToken] = []
     @State private var selected: String?
     @State private var adding = false
+    /// The connected apps' landings on this page. Kept past the page, so a landing already acted on is never repeated
+    /// when the person comes back. Only that part of the page sees it: a pointer into Settings elsewhere on the page
+    /// must open Settings.
+    @MainActor private static let landing = SettingsFocus()
 
     private var umbrellas: [ProviderUmbrella] { directory.agents }
     private var open: ProviderUmbrella? { selected.flatMap { id in umbrellas.first { $0.id == id } } }
@@ -37,8 +43,8 @@ struct AgentsSidebarPage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } detail: { plan in
             if let umbrella = open {
-                AgentDetailColumn(umbrella: umbrella, summary: AgentSummary.of(umbrella, live: live,
-                                                                               sources: store.sourcesOverview.value ?? []),
+                AgentDetailColumn(umbrella: umbrella, summary: AgentSummary.local(umbrella, live: live,
+                                                                                  sources: store.sourcesOverview.value ?? []),
                                   live: live,
                                   backLabel: plan.listHidden ? Copy.AgentsPage.back : nil,
                                   onClose: { selected = nil })
@@ -47,6 +53,8 @@ struct AgentsSidebarPage: View {
             }
         } trailing: { _ in EmptyView() }
             .background(CicadaTheme.bgBase)
+            .onAppear(perform: land)
+            .onChange(of: router?.pendingConnectedApps) { _, _ in land() }
             .task { await directory.load() }
             .task { await pollLive() }
             .task { await loadTokens() }
@@ -58,63 +66,54 @@ struct AgentsSidebarPage: View {
             }
     }
 
-    /// 2026-12-01 (owner: "keep the UI minimal"): two groups, each named once — what is connected now, then every other
-    /// agent the table names — so no row repeats "Not connected" and a stale sighting never reads as Connected.
+    /// A link to the connected apps, from anywhere in the app: the group in view, and a provider's Connect sheet.
+    private func land() {
+        guard let row = router?.consumeConnectedApps() else { return }
+        selected = nil
+        Self.landing.land(on: row, announcing: Copy.ConnectApps.header, reduceMotion: reduceMotion)
+    }
+
+    /// What can reach the memory first, by where it runs; then what could. No row repeats its group's words, and a
+    /// stale sighting is never listed as able to reach it (2026-12-01).
     private func list(narrow: Bool) -> some View {
         let now = Date()
         let sources = store.sourcesOverview.value ?? []
-        let groups = AgentSummary.groups(umbrellas, live: live, sources: sources, now: now)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-                ForEach(groups, id: \.title) { group in
-                    VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                        SectionLabel(group.title).padding(.horizontal, CicadaTheme.spacingXS)
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(group.rows.enumerated()), id: \.element.umbrella.id) { index, row in
-                                if index > 0 { SettingsDivider() }
-                                umbrellaRow(row.umbrella, line: row.summary.line(now: now))
-                            }
-                        }
-                        .settingsCardSurface()
+        let split = AgentSummary.split(umbrellas, live: live, sources: sources, now: now)
+        let active = tokens.filter { $0.state == "active" }
+        return SettingsScroll {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingXL) {
+                if !split.here.isEmpty {
+                    AccessGroup(title: Copy.AgentsPage.here, symbol: "laptopcomputer", caption: Copy.AgentsPage.hereCaption) {
+                        rows(split.here, now: now)
                     }
                 }
-                if !tokens.isEmpty {
+                ConnectedAppsView(compact: narrow) {
+                    if !active.isEmpty { tokenGroup(active) }
+                }
+                .environment(Self.landing)
+                if !split.others.isEmpty {
                     VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                        SectionLabel(Copy.AgentsPage.tokens).padding(.horizontal, CicadaTheme.spacingXS)
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(tokens.enumerated()), id: \.element.id) { index, token in
-                                if index > 0 { SettingsDivider() }
-                                ConnectionLine(logo: nil, name: token.name, systemFallback: "key",
-                                               detail: AgentSummary.tokenLine(token),
-                                               status: (token.state == "active" ? Copy.Status.active : Copy.Status.off,
-                                                        token.state == "active")) {
-                                    if token.state == "active" {
-                                        TextButton(title: Copy.AgentsPage.revoke, inline: true) {
-                                            Task {
-                                                try? await APIClient.shared.revokeAgentToken(token.id)
-                                                await loadTokens()
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        .settingsCardSurface()
+                        SectionLabel(Copy.AgentsPage.others).padding(.horizontal, CicadaTheme.spacingXS)
+                        rows(split.others, now: now)
                     }
                 }
                 // G92: *Let agents use your computer / browser*, the same choices as onboarding's; the agent browser's
                 // card now sits under the browser's separate profile.
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                    SectionLabel(Copy.AgentHarness.sectionTitle).padding(.horizontal, CicadaTheme.spacingXS)
-                    AgentHarnessChoices(place: .settings, permissionPlace: .settings)
+                // Beside an open agent the list is what to pick from: these settings would be cut to a few letters there.
+                if open == nil {
+                    VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                        SectionLabel(Copy.AgentHarness.sectionTitle).padding(.horizontal, CicadaTheme.spacingXS)
+                        AgentHarnessChoices(place: .settings, permissionPlace: .settings)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        CommandLineToolSetting()
+                        SettingsDivider()
+                        AgentSkillSetting()
+                    }
+                    .settingsCardSurface()
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    CommandLineToolSetting()
-                    SettingsDivider()
-                    AgentSkillSetting()
-                }
-                .settingsCardSurface()
             }
+            .environment(nil as SettingsFocus?)
             // The list starts under the eyebrow like every list page's (looks pass: a 40 pt top inset left a hole).
             .padding(narrow ? ListInsets.of(.triage)
                             : EdgeInsets(top: 0, leading: CicadaTheme.spacingGutter, bottom: CicadaTheme.spacingGutter,
@@ -122,12 +121,52 @@ struct AgentsSidebarPage: View {
             .padding(.top, CicadaTheme.spacingSM)
             .frame(maxWidth: CicadaTheme.scaled(760), alignment: .leading)
         }
+        .environment(Self.landing)
+    }
+
+    private func rows(_ rows: [AgentSummary.Row], now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.umbrella.id) { index, row in
+                if index > 0 { SettingsDivider() }
+                umbrellaRow(row.umbrella, line: row.summary.line(now: now, umbrella: row.umbrella.label))
+            }
+        }
+        // The open row's fill keeps to the card's corners.
+        .clipShape(CicadaTheme.shape(CicadaTheme.cornerRadius))
+        .settingsCardSurface()
+    }
+
+    private func tokenGroup(_ tokens: [AgentToken]) -> some View {
+        AccessGroup(title: Copy.AgentsPage.tokens, symbol: "key", caption: Copy.AgentsPage.tokensCaption) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(tokens.enumerated()), id: \.element.id) { index, token in
+                    if index > 0 { SettingsDivider() }
+                    ConnectionLine(logo: nil, name: token.name, systemFallback: "key",
+                                   detail: AgentSummary.tokenLine(token)) {
+                        TextButton(title: Copy.AgentsPage.revoke, inline: true) {
+                            Task {
+                                try? await APIClient.shared.revokeAgentToken(token.id)
+                                await loadTokens()
+                            }
+                        }
+                        .accessibilityLabel("\(Copy.AgentsPage.revoke) \(token.name)")
+                    }
+                }
+            }
+            .settingsCardSurface()
+        }
     }
 
     private func umbrellaRow(_ umbrella: ProviderUmbrella, line: String) -> some View {
         Button { selected = umbrella.id } label: {
             ConnectionLine(logo: umbrella.logo, name: umbrella.label, systemFallback: "sparkles",
-                           detail: line.isEmpty ? nil : line, detailLines: 1) { EmptyView() }
+                           detail: line.isEmpty ? nil : line, detailLines: 1) {
+                // It opens: what it may do, its page edits and how to disconnect it.
+                Image(systemName: "chevron.right")
+                    .font(CicadaTheme.icon(.disclosure))
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .accessibilityHidden(true)
+            }
                 .background(selected == umbrella.id ? CicadaTheme.bgSelected : Color.clear)
                 .contentShape(Rectangle())
         }
@@ -156,40 +195,14 @@ struct AgentSummary: Equatable {
     var configured = false
     /// The latest evidence it reached Cicada: a sighting, or a conversation it brought in.
     var lastSeen: Date?
-    var via: String?
     var conversations = 0
-    var connects: [String] = []
+    /// The ways with current evidence on the person's computers, in the table's order.
+    var hereIds: [String] = []
+    var here: [String] = []
 
     /// How long a sighting alone keeps an agent Connected (2026-12-01: T3 Code's month-old hook sighting and an
     /// unnamed client read Connected forever). Past it the row says when it was last seen, under Not connected.
     static let currentFor: TimeInterval = 30 * 86_400
-
-    static func of(_ umbrella: ProviderUmbrella, live: [AgentLiveRow], sources: [SourceOverview]) -> AgentSummary {
-        let ids = Set(umbrella.ways.map(\.id))
-        let rows = live.filter { ids.contains($0.id) }
-        var out = AgentSummary()
-        out.connected = rows.contains { $0.connected }
-        out.configured = rows.contains { $0.configured }
-        // "Another agent" is no one in particular: a bare `initialize` from an unnamed client (a probe, a wiring check)
-        // is no connection, so only a tool call — an agent asking Cicada something — counts as its sighting.
-        let seen = rows.compactMap { row in
-            (row.id == AgentSummary.otherId ? row.lastCalledAt : row.lastSeenAt).flatMap(ISODate.parse).map { (row, $0) }
-        }.max { $0.1 < $1.1 }
-        out.lastSeen = seen?.1
-        out.via = seen?.0.via
-        let mine = sources.filter { source in
-            ids.contains(source.harness ?? "") || ids.contains(source.id) || !ids.isDisjoint(with: source.origins)
-        }
-        out.conversations = mine.reduce(0) { $0 + $1.conversations }
-        if let captured = mine.compactMap({ $0.lastActivityAt.flatMap(ISODate.parse) }).max(),
-           captured > (out.lastSeen ?? .distantPast) {
-            out.lastSeen = captured
-        }
-        var connects: [String] = []
-        for way in umbrella.ways { for c in way.connects where !connects.contains(c) { connects.append(c) } }
-        out.connects = connects
-        return out
-    }
 
     static let otherId = "other"
 
@@ -203,34 +216,65 @@ struct AgentSummary: Equatable {
         return .notConnected
     }
 
-    struct Group: Equatable {
-        struct Row: Equatable {
-            let umbrella: ProviderUmbrella
-            let summary: AgentSummary
+    struct Row: Equatable {
+        let umbrella: ProviderUmbrella
+        let summary: AgentSummary
+    }
+
+    /// What a way uses to run on the person's own computers. A connector, an export or a texted chat is none of these.
+    private static let localConnects: Set<String> = ["stdio", "hooks"]
+
+    /// The umbrella as seen on the person's computers only: never a use through the connector (that connection has its
+    /// own row), and never an import or a chat Cicada reads, which gives nobody access.
+    static func local(_ umbrella: ProviderUmbrella, live: [AgentLiveRow], sources: [SourceOverview],
+                      now: Date = Date()) -> AgentSummary {
+        var out = AgentSummary()
+        for way in umbrella.ways where !localConnects.isDisjoint(with: way.connects) {
+            let row = live.first { $0.id == way.id }
+            // An older backend sends no `lastLocalAt`: its latest sighting counts when it was not the connector's.
+            let sighted = row.flatMap { $0.lastLocalAt ?? ($0.via == "remote" ? nil : $0.lastSeenAt) }
+            // "Another agent" is no one in particular: only a tool call is its sighting (see `of`).
+            var seen = (way.id == otherId ? sighted.flatMap { _ in row?.lastCalledAt } : sighted).flatMap(ISODate.parse)
+            if way.connects.contains("hooks") {
+                let mine = sources.filter { $0.harness == way.id || $0.id == way.id || $0.origins.contains(way.id) }
+                out.conversations += mine.reduce(0) { $0 + $1.conversations }
+                if let captured = mine.compactMap({ $0.lastActivityAt.flatMap(ISODate.parse) }).max(),
+                   captured > (seen ?? .distantPast) { seen = captured }
+            }
+            let configured = row?.configured == true
+            if let seen, seen > (out.lastSeen ?? .distantPast) { out.lastSeen = seen }
+            guard configured || seen.map({ now.timeIntervalSince($0) <= currentFor }) == true else { continue }
+            out.configured = out.configured || configured
+            out.connected = true
+            out.hereIds.append(way.id)
+            out.here.append(way.label)
         }
-        let title: String
-        let rows: [Row]
+        return out
     }
 
-    /// The list's two groups, in the table's order: Connected, then every other agent. An empty group is not drawn.
-    static func groups(_ umbrellas: [ProviderUmbrella], live: [AgentLiveRow], sources: [SourceOverview],
-                       now: Date) -> [Group] {
-        let rows = umbrellas.map { Group.Row(umbrella: $0, summary: of($0, live: live, sources: sources)) }
-        let on = rows.filter { $0.summary.presence(now: now).on }
-        let off = rows.filter { !$0.summary.presence(now: now).on }
-        return [Group(title: Copy.Status.connected, rows: on), Group(title: Copy.Status.notConnected, rows: off)]
-            .filter { !$0.rows.isEmpty }
+    /// The page's two lists of agents, in the table's order: on the person's computers now, and every other one. An
+    /// agent that only connects over the internet and has its own row among the apps to connect is not said again.
+    static func split(_ umbrellas: [ProviderUmbrella], live: [AgentLiveRow], sources: [SourceOverview],
+                      now: Date) -> (here: [Row], others: [Row]) {
+        let rows = umbrellas.map { Row(umbrella: $0, summary: local($0, live: live, sources: sources, now: now)) }
+        let apps = Set(ConnectProvider.named.map(\.rawValue))
+        return (rows.filter { !$0.summary.hereIds.isEmpty },
+                rows.filter { row in
+                    row.summary.hereIds.isEmpty
+                        && !row.umbrella.ways.allSatisfy { way in
+                            apps.contains(way.id) && localConnects.isDisjoint(with: way.connects)
+                        }
+                })
     }
 
-    /// "on this machine · 3 min ago · 12 conversations", or "… · last seen Oct 21 · …" — each part only when known.
-    /// Where it was seen, never where it could connect: a row nothing has seen says nothing (ruling 39 — "on this
-    /// machine" stood under nearly every row; the detail's Products say how each one connects).
-    func line(now: Date) -> String {
+    /// "Claude Code, Claude Desktop · 3 min ago · 12 conversations", or "last seen Oct 21 · …": each part only when
+    /// known. Which products, never where: the group says that. A product named as its umbrella is not said twice.
+    func line(now: Date, umbrella: String = "") -> String {
         var parts: [String] = []
-        let whereWord = via.flatMap { $0 == "remote" ? Copy.AgentsPage.connectsWord("remote") : Copy.AgentsPage.connectsWord("stdio") }
-        if let whereWord { parts.append(whereWord) }
+        if here != [umbrella], !here.isEmpty { parts.append(here.joined(separator: ", ")) }
         if let lastSeen {
-            parts.append(presence(now: now) == .connected ? Copy.AgentsPage.seen(lastSeen, now: now)
+            // Within a day the time says more than the date.
+            parts.append(now.timeIntervalSince(lastSeen) < 86_400 ? Copy.AgentsPage.seen(lastSeen, now: now)
                                                           : Copy.AgentsPage.lastSeen(lastSeen))
         }
         if conversations > 0 { parts.append(Copy.AgentsPage.conversations(conversations)) }
@@ -241,8 +285,10 @@ struct AgentSummary: Equatable {
     static func mark(_ id: String) -> String? { LogoImage.exists(name: id) ? id : nil }
 
     static func tokenLine(_ token: AgentToken) -> String {
-        var parts: [String] = [token.scopes.joined(separator: ", ")]
-        if let used = token.lastUsedAt.flatMap(ISODate.parse) { parts.append(Copy.AgentsPage.seen(used)) }
+        // The connected apps' own words and order: "Search, read, record".
+        let parts: [String] = [RemoteScope.short(token.scopes.compactMap(RemoteScope.init(rawValue:))),
+                               token.lastUsedAt.flatMap(ISODate.parse).map { Copy.AgentsPage.seen($0) }
+                                   ?? Copy.AgentsPage.neverUsed]
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -291,6 +337,58 @@ enum AgentProducts {
     }
 }
 
+/// How each product on this Mac stops reaching the memory, pure (tested). The person runs it: the app removes nothing
+/// from another program's settings itself. The commands are `install.sh --uninstall`'s own for that one agent.
+struct AgentStop: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let how: String
+    var command: String? = nil
+
+    static func steps(for ways: [ProviderWay], viaPlugin: Bool, runtime: CicadaRuntime,
+                      home: String = NSHomeDirectory()) -> [AgentStop] {
+        func line(_ argv: [String]) -> String { argv.map(quoted).joined(separator: " ") }
+        func hooks(_ file: String) -> String { line(runtime.registryArgv + ["uninstall", "--settings", home + file]) }
+        return ways.compactMap { way in
+            let commands: [String]
+            var byHand = false
+            switch way.id {
+            // A host drives the agents above; it has no connection of its own to end (G228).
+            case "t3code": return nil
+            case "claude-code":
+                commands = viaPlugin ? ["claude plugin uninstall cicada@cicada"]
+                                     : ["claude mcp remove cicada", hooks("/.claude/settings.json")]
+            case "codex":
+                commands = ["codex mcp remove cicada", hooks("/.codex/hooks.json"),
+                            line(runtime.registryArgv + ["agents-md-uninstall", "--settings", home + "/.codex/AGENTS.md"])]
+            case "antigravity":
+                commands = [line(runtime.antigravityPluginArgv + ["uninstall"])]
+            case "cursor":
+                commands = [line(runtime.cursorRegistryArgv + ["uninstall", "--settings", home + "/.cursor/hooks.json"])]
+                byHand = true
+            case "gemini-cli":
+                commands = [hooks("/.gemini/settings.json")]
+                byHand = true
+            default:
+                commands = []
+                byHand = true
+            }
+            let how = [byHand ? Copy.AgentsPage.disconnectByHand(way.label) : nil,
+                       commands.isEmpty ? nil : (byHand ? Copy.AgentsPage.disconnectAlso : Copy.AgentsPage.disconnectRun)]
+                .compactMap { $0 }.joined(separator: " ")
+            return AgentStop(id: way.id, name: way.label, how: how,
+                             command: commands.isEmpty ? nil : commands.joined(separator: "\n"))
+        }
+    }
+
+    /// A word a shell reads as one: bare when it is plain, else single-quoted.
+    private static func quoted(_ word: String) -> String {
+        let plain = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "/._-@:=+"))
+        if !word.isEmpty, word.unicodeScalars.allSatisfy(plain.contains) { return word }
+        return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+}
+
 /// One umbrella's detail (DR-74): its products and how each connects, its chat export, page edits, setup prompt.
 private struct AgentDetailColumn: View {
     let umbrella: ProviderUmbrella
@@ -333,7 +431,7 @@ private struct AgentDetailColumn: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-                DetailHeader(title: umbrella.label, blurb: Optional(summary.line(now: Date())).flatMap { $0.isEmpty ? nil : $0 }, backLabel: backLabel,
+                DetailHeader(title: umbrella.label, blurb: Optional(summary.line(now: Date(), umbrella: umbrella.label)).flatMap { $0.isEmpty ? nil : $0 }, backLabel: backLabel,
                              onShowList: onClose, closeHelp: Copy.Projects.closeHelp, onClose: onClose) {
                     LogoTile(logo: umbrella.logo, name: umbrella.label)
                 }
@@ -410,7 +508,7 @@ private struct AgentDetailColumn: View {
                             deeplink: AgentSetupCatalog.all(runtime: runtime, memoryRoot: setup.memoryRoot)
                                 .first { $0.id == entry.id }?.deeplink?.url,
                             onConnected: { Task { await setup.refreshWiring() } },
-                            onOpenFromAnywhere: { router?.openSettings(.devices, row: .fromAnywhere) },
+                            onOpenFromAnywhere: { router?.routeToConnectedApps() },
                             onCreateLink: { linkFor = $0 })
                     }
                     .padding(CicadaTheme.spacingMD)
@@ -432,6 +530,30 @@ private struct AgentDetailColumn: View {
                 }
                 if umbrella.ways.contains(where: { $0.connects.contains("hooks") }) {
                     AutoRecallGroup()
+                }
+                let stops = AgentStop.steps(for: umbrella.ways.filter { summary.hereIds.contains($0.id) },
+                                            viaPlugin: setup.wiring?.agents.first { $0.id == "claude-code" }?.viaPlugin == true,
+                                            runtime: runtime)
+                if !stops.isEmpty {
+                    VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                        SectionLabel(Copy.AgentsPage.disconnect)
+                        VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+                            ForEach(stops) { stop in
+                                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                                    Text(stop.name)
+                                        .font(CicadaTheme.rowFont)
+                                        .foregroundStyle(CicadaTheme.textPrimary)
+                                    Text(stop.how)
+                                        .font(CicadaTheme.captionFont)
+                                        .foregroundStyle(CicadaTheme.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    if let command = stop.command { CommandBox(command: command) }
+                                }
+                            }
+                        }
+                        .padding(CicadaTheme.spacingMD)
+                        .settingsCardSurface()
+                    }
                 }
             }
             .padding(.horizontal, CicadaTheme.spacingGutter)

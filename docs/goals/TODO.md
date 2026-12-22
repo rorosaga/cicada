@@ -4632,7 +4632,16 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    An entity page does not say a fact in *In short* that its article says right below, and each fact ends like a sentence.
    What is not connected on Sources is a grid of tiles. Sleep opens on its title, the Devices row after the room. The demo
    bar is one line where it fits.
+   **(5) Everything that can reach the memory is on the Agents page.** His words, 2026-12-21 ~20:55, about the connected apps:
+   "it seems kind of weird for it to be in devices, maybe this should be part of the redesign revamp". The page lists what
+   has access by where it runs (on your computers, over the internet, by token), each with what it may do, when it last did
+   and how to stop it; Devices keeps his machines and phones, and a pointer. It amends G139's split (R-O12) and the page's
+   *Connected* / *Not connected* groups. **My readings, marked as mine:** an agent that runs on his Mac still sends what it
+   reads to the company behind its model, so the first group says so rather than letting "on your computers" read as "stays
+   here"; only what has access now is listed there, so a revoked connection or token has no row and one that ran out says so
+   where it can be connected again; disconnecting a local agent shows its commands and never runs them.
    *Revisit (3) when:* he collapses the sidebar and leaves it so, or the design of the open questions says what their row should be.
+   *Revisit (5) when:* he looks for a connected app in Devices, or asks to disconnect a local agent with one click.
    *Revisit (2) when:* a quote he reads does not support its answer, or he misses the confidence number.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently

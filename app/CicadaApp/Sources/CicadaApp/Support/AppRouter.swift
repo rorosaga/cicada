@@ -85,6 +85,25 @@ final class AppRouter {
         routeToPage(.agents)
     }
 
+    /// The connected apps on the Agents page (owner 2026-12-21): the group, or one provider's row, whose Connect sheet
+    /// opens unless it is connected already. The page consumes it once it is on screen.
+    var pendingConnectedApps: SettingsRowID?
+
+    @discardableResult
+    func routeToConnectedApps(_ row: SettingsRowID = .fromAnywhere) -> Bool {
+        closeSettings()
+        pendingTab = .agents
+        pendingConnectedApps = row
+        return activateMainWindow()
+    }
+
+    /// Read-then-clear, `consumeSourceDetail`'s reason.
+    @discardableResult
+    func consumeConnectedApps() -> SettingsRowID? {
+        defer { pendingConnectedApps = nil }
+        return pendingConnectedApps
+    }
+
     /// Sets both fields together, for the same reason `routeToAddSource`
     /// does: a staged source with no tab switch would never be consumed.
     func routeToSourceDetail(_ sourceID: String) {
@@ -337,6 +356,8 @@ final class AppRouter {
     /// call this. Returns whether a main window was found to show it in — ⌘, opens one when not.
     @discardableResult
     func openSettings(_ section: SettingsSection? = nil, row: SettingsRowID? = nil) -> Bool {
+        // Connected apps left Settings → Devices for the Agents page (owner 2026-12-21): every older link lands there.
+        if let row, row.isConnectedApps { return routeToConnectedApps(row) }
         pendingSettings = SettingsRequest(section: section, row: row)
         settingsOpen = true
         return activateMainWindow()
