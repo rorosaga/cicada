@@ -68,6 +68,26 @@ final class FeedIdentityTests: XCTestCase {
         XCTAssertLessThan(dated.recencyDate, undated.recencyDate)
     }
 
+    func testNewestFirstOrdersByTheSaveDateAndKeepsTies() {
+        let items = [item("old", "u1", savedAt: "2026-08-30T00:00:00Z", contentSavedAt: "2023-01-01"),
+                     item("tie-a", "u2", savedAt: "2026-03-14T09:22:00.250Z"),
+                     item("none", "u3", savedAt: "not a date"),
+                     item("tie-b", "u4", savedAt: "2026-03-14T09:22:00.250Z"),
+                     item("new", "u5", savedAt: "2026-08-30T00:00:00Z")]
+        XCTAssertEqual(MediaFeedItem.newestFirst(items).map(\.mediaEntityId), ["new", "tie-a", "tie-b", "old", "none"])
+    }
+
+    /// Owner's app, 2026-12-22: a date built its own formatters on every read, 94% of a whole-core burst.
+    func testReadingASaveDateBuildsNoFormatter() throws {
+        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.lastPathComponent == "APIClient.swift" })
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.contains("return ISOStamp.sourceDate(contentSavedAt) ?? ISOStamp.sourceDate(savedAt) ?? .distantPast"))
+        for source in try ThemeTokenTests.swiftSources() {
+            let body = try String(contentsOf: source, encoding: .utf8)
+            XCTAssertFalse(body.contains("$0.recencyDate > $1.recencyDate"), "\(source.lastPathComponent) parses dates in a comparator")
+        }
+    }
+
     @MainActor
     func testRecentSortPrefersContentSavedAtOverIngestTimestamp() {
         let store = Store(cache: SnapshotCache(

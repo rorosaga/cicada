@@ -90,13 +90,17 @@ final class SourcesV3Tests: XCTestCase {
 
     func testTheRootHasNoSparklineAndOneQuietStatisticsDisclosure() throws {
         let columns = try source("Views/Sources/SourcesColumns.swift")
-        // G245: the cards are one column of `SourcesRootList`; no grid, no sparkline, no bento comes back with them.
+        // G245: the cards are one column of `SourcesRootList`; no sparkline, no bento comes back with them. Ruling 116 (4):
+        // the one grid is the shelf of sources not connected yet; the connected ones stay a list.
         let cards = try source("Views/Sources/SourcesRootView.swift")
-        for gone in ["sparklinePath", "weekDots", "SourceDeltaText", "SourceCardGrid", "LazyVGrid", "BentoLayout",
+        for gone in ["sparklinePath", "weekDots", "SourceDeltaText", "SourceCardGrid", "BentoLayout",
                      "EqualGridLayout", "Canvas("] {
             XCTAssertFalse(columns.contains(gone), "\(gone) is the v2 grid's, retired by the owner")
             XCTAssertFalse(cards.contains(gone), "\(gone) is the v2 grid's, retired by the owner")
         }
+        XCTAssertFalse(columns.contains("LazyVGrid"))
+        XCTAssertEqual(cards.components(separatedBy: "LazyVGrid").count - 1, 1, "one grid, the shelf")
+        XCTAssertTrue(cards.contains("group.cards.allSatisfy({ $0.group == .notConnected })"), "and only for what waits")
         XCTAssertTrue(columns.contains("ContributorsStrip"), "who wrote your memory moved under Statistics")
         XCTAssertEqual(columns.components(separatedBy: "usageVM.mode").count - 1, 2,
                        "one disclosure, on the remembered `cicada.usageMode` key (DR-39)")

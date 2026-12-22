@@ -333,9 +333,13 @@ struct MediaFeedItem: Codable, Identifiable {
     /// same way, now on purpose. Mirrors `SourceChannel.lastSyncDate`'s
     /// three-shape tolerance (fractional-seconds ISO8601, plain ISO8601,
     /// bare `yyyy-MM-dd`).
+    ///
+    /// The day the server says it was saved comes first (`savedSort`, G245). Else read with `ISOStamp`'s kept formatters
+    /// (owner's app, 2026-12-22): building up to three per call was 94% of a whole-core burst every time the Find index
+    /// was built over his saves. Sort with `newestFirst`, never by comparing this in a comparator.
     var recencyDate: Date {
         if let savedSort { return Date(timeIntervalSince1970: savedSort) }
-        return Self.parseRecencyInstant(contentSavedAt) ?? Self.parseRecencyInstant(savedAt) ?? .distantPast
+        return ISOStamp.sourceDate(contentSavedAt) ?? ISOStamp.sourceDate(savedAt) ?? .distantPast
     }
 
     /// The moment to show as its save date, nil when none is known: never the moment a list was read.
@@ -349,25 +353,15 @@ struct MediaFeedItem: Codable, Identifiable {
     /// A stored moment as it is shown: a bare day is that day here too, so it is read at noon on this Mac's clock (at
     /// midnight UTC it is the day before everywhere west of Greenwich).
     private static func shownMoment(_ value: String?) -> Date? {
-        guard let value, value.count == 10, ISODay(value) != nil else { return parseRecencyInstant(value) }
-        let noon = DateFormatter()
-        noon.locale = Locale(identifier: "en_US_POSIX")
-        noon.dateFormat = "yyyy-MM-dd HH:mm"
-        return noon.date(from: value + " 12:00")
+        guard let value, value.count == 10, ISODay(value) != nil else { return ISOStamp.sourceDate(value) }
+        return ISOStamp.date(value + " 12:00", format: "yyyy-MM-dd HH:mm", timeZone: .current)
     }
 
-    private static func parseRecencyInstant(_ value: String?) -> Date? {
-        guard let value, !value.isEmpty else { return nil }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFraction.date(from: value) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        if let d = plain.date(from: value) { return d }
-        let dayOnly = DateFormatter()
-        dayOnly.dateFormat = "yyyy-MM-dd"
-        dayOnly.timeZone = TimeZone(identifier: "UTC")
-        return dayOnly.date(from: value)
+    /// Newest first, each date read once; equal dates keep the order they came in.
+    static func newestFirst(_ items: [MediaFeedItem]) -> [MediaFeedItem] {
+        items.enumerated().map { (offset: $0.offset, date: $0.element.recencyDate, item: $0.element) }
+            .sorted { $0.date != $1.date ? $0.date > $1.date : $0.offset < $1.offset }
+            .map(\.item)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -6247,6 +6241,16 @@ extension APIClient: ChatFollowAPI {
     /// `POST /sources/chat-follow/{key}/unmatched` — no single chat matched; the person picks.
     func followUnmatched(key: String) async throws -> ChatFollowAnswer {
         try await post(Self.provenancePath("/sources/chat-follow", key, "/unmatched"))
+    }
+
+    /// `POST /sources/chat-follow/{key}/live` — whether the chat a conversation named had a message lately. A yes or no.
+    func followLive(key: String, live: Bool) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/live"), body: ["live": live])
+    }
+
+    /// `POST /sources/chat-follow/{key}/earlier` — a followed chat opened back to its first message.
+    func followEarlier(key: String) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/earlier"))
     }
 
     /// `POST /sources/chat-follow/{key}/stop` — the person's Stop. What was read stays.

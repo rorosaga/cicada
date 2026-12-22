@@ -77,6 +77,7 @@ struct ChatFollowSection: View {
                           onStop: { Task { await model.stop(row) } },
                           onExtend: { length, day in Task { await model.extend(row, length, picked: day) } },
                           onPick: { closing?(); picking = row },
+                          onEarlier: { Task { await model.readEarlier(row) } },
                           onOpen: row.episode.map { episode in
                               { closing?(); provenance?.open(ReaderTarget(episode: episode)) }
                           })
@@ -117,6 +118,7 @@ struct ChatFollowRowView: View {
     let onStop: () -> Void
     var onExtend: (ChatFollowLength, Date?) -> Void = { _, _ in }
     let onPick: () -> Void
+    var onEarlier: () -> Void = {}
     var onOpen: (() -> Void)? = nil
 
     var body: some View {
@@ -139,7 +141,7 @@ struct ChatFollowRowView: View {
                         }
                     }
                 }
-                if let detail = ChatFollowText.detail(row) {
+                if let detail = ChatFollowText.detail(row, explained: note != nil) {
                     Text(detail).font(CicadaTheme.captionFont).monospacedDigit()
                         .foregroundStyle(CicadaTheme.textTertiary).lineLimit(1).help(detail)
                 }
@@ -147,6 +149,10 @@ struct ChatFollowRowView: View {
                     Text(note.text).font(CicadaTheme.captionFont).monospacedDigit()
                         .foregroundStyle(note.attention ? CicadaTheme.warning : CicadaTheme.textSecondary)
                         .lineLimit(2).help(note.text)
+                    if note.earlier, !busy {
+                        TextButton(title: Copy.ChatFollow.readEarlier, help: Copy.ChatFollow.readEarlierHelp,
+                                   inline: true, action: onEarlier)
+                    }
                 }
                 if let error {
                     Text(error).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.warning).lineLimit(2)

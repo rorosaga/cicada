@@ -52,6 +52,13 @@ enum ISOStamp {
         return internet.date(from: raw) ?? fractional.date(from: raw)
     }
 
+    /// A source's stamp as the backend writes it: RFC 3339 with or without fractional seconds, or a bare `yyyy-MM-dd`
+    /// at 00:00 UTC.
+    static func sourceDate(_ raw: String?) -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        return internetDate(raw) ?? date(raw, format: "yyyy-MM-dd", timeZone: .gmt)
+    }
+
     /// `raw` read with a fixed `format` in `timeZone`. `posix` pins the `en_US_POSIX` locale (what a machine stamp
     /// needs); `false` keeps the formatter's default locale, for the one caller that always had it.
     static func date(_ raw: String, format: String, timeZone: TimeZone, posix: Bool = true) -> Date? {

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import CicadaApp
 @testable import CicadaUI
@@ -13,6 +14,23 @@ final class SettingsPanelTests: XCTestCase {
         let panel = try source("Views/Settings/SettingsPanel.swift")
         XCTAssertTrue(panel.contains("CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)"))
         XCTAssertFalse(panel.contains("settingsBackdrop"))
+    }
+
+    /// Owner 2026-12-21 — in light the page behind fades to the window's own ground, and nothing on it can be read:
+    /// black on white, the strongest pair a page can hold, is left with less contrast than round 6's black left it.
+    func testInLightThePageBehindFadesPastReading() throws {
+        let was = CicadaTheme.mode
+        defer { CicadaTheme.mode = was }
+        CicadaTheme.mode = .light
+        let ground = try XCTUnwrap(NSColor(CicadaTheme.bgRail).usingColorSpace(.sRGB))
+        func behind(_ page: CGFloat) throws -> Color {
+            let page = NSColor(srgbRed: page, green: page, blue: page, alpha: 1)
+            return Color(nsColor: try XCTUnwrap(page.blended(withFraction: SettingsPanelLayout.backdropFade, of: ground)))
+        }
+        let left = ThemeTokenTests.contrast(try behind(0), try behind(1))
+        XCTAssertLessThanOrEqual(left, 1.09)
+        let panel = try source("Views/Settings/SettingsPanel.swift")
+        XCTAssertTrue(panel.contains("CicadaTheme.bgRail.opacity(SettingsPanelLayout.backdropFade)"))
     }
 
     private func source(_ path: String) throws -> String {

@@ -627,15 +627,7 @@ enum SourceCatalog {
 /// ISO-8601 with or without fractional seconds, as the backend writes it.
 enum ISODate {
     static func parse(_ text: String) -> Date? {
-        let plain = ISO8601DateFormatter()
-        if let d = plain.date(from: text) { return d }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = fractional.date(from: text) { return d }
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        day.timeZone = TimeZone(identifier: "UTC")
-        return day.date(from: String(text.prefix(19)))
+        ISOStamp.internetDate(text)
+            ?? ISOStamp.date(String(text.prefix(19)), format: "yyyy-MM-dd'T'HH:mm:ss", timeZone: .gmt)
     }
 }

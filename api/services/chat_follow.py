@@ -10,6 +10,12 @@ first name no other page answers to), or a pasted chat export whose other sender
 not the owner's own page, and not an archived or dropped one. An agent can raise the same request through
 ``cicada_follow_chat``.
 
+**Offer only a live chat (owner 2026-12-21).** A sentence about the past reads like one about now, so a hit is only
+``noticed``: nothing is asked yet. The app, which holds the chat list, says whether that person's chat had a message in
+the last :data:`READ_BACK_DAYS` days (:func:`settle_notice`, a yes or no; no date, name or list leaves it). Live: the
+question is written (or "allow all" approves). Quiet, or no such chat: dropped without asking, and a question still
+waiting whose chat went quiet goes too. A later mention looks again.
+
 **Request.** One ``chat_follow`` inbox question per (source, page), with no message words in it. Only the person
 answers it, in the app: Sleep never settles it, no conversation brings it up, and an agent's relayed answer is
 refused. "Not now" may be asked again after :data:`ASK_AGAIN_DAYS`; "Never for <name>" is never asked again. A
@@ -62,7 +68,7 @@ TRIGGER_FOLLOW = "user/chat-follow"
 TRIGGER_ENDED = "cicada/chat-follow-ended"
 ENV = "CICADA_CHAT_FOLLOW"
 
-STATES = ("asked", "approved", "following", "declined", "never", "stopped", "no_chat")
+STATES = ("noticed", "quiet", "asked", "approved", "following", "declined", "never", "stopped", "no_chat")
 ANSWERS = (*DURATIONS, "yes", "not_now", "never")
 _LOCK = threading.RLock()
 
@@ -335,26 +341,35 @@ def _may_ask(rec: dict | None, now: datetime) -> bool:
     if rec is None:
         return True
     state = rec.get("state")
+    if state == "noticed":             # still waiting for the app's look; one nobody looked at is noticed afresh
+        return not notice_waits(rec, now)
+    if state == "quiet":               # the chat had nothing recent then; it may now
+        return True
     if state == "declined" or (state == "stopped" and rec.get("stopped_why") == "person"):
         at = _parse(rec.get("decided_at") or rec.get("stopped_at"))
         return at is None or now - at >= timedelta(days=ASK_AGAIN_DAYS)
     return state == "stopped"          # its time ran out (or the chat was unticked): a new mention is a live topic again
 
 
+def notice_waits(rec: dict, now: datetime | None = None) -> bool:
+    """A notice still worth the app's look: one from a conversation over a week old is no longer about now."""
+    at = _parse(rec.get("raised_at"))
+    return rec.get("state") == "noticed" and at is not None and (now or _now()) - at < timedelta(days=ASK_AGAIN_DAYS)
+
+
 @dataclass
 class Raised:
     paths: list[str]
-    asked: list[str]           # follow keys a question was written for
-    approved: list[str]        # follow keys the person's "allow all" approved without a question
+    noticed: list[str]         # follow keys the app is to look at before anything is asked
     touched: list[str]         # follow keys whose last mention moved
 
 
 def raise_requests(memory_path: Path, hits: list[Hit], mentioned: set[str], *, episode: str | None = None,
                    reason: str | None = None, author: str | None = None, now: datetime | None = None) -> Raised:
-    """Write what these hits ask for: a question, an approval under "allow all", or a later last mention on a follow
-    already running. The caller holds the write admission and commits :attr:`Raised.paths`."""
+    """Keep what these hits ask for: a notice for the app to look at (:func:`settle_notice`), or a later last mention on
+    a follow already running. The caller holds the write admission and commits :attr:`Raised.paths`."""
     now = now or _now()
-    out = Raised([], [], [], [])
+    out = Raised([], [], [])
     with _LOCK:
         data = load(memory_path)
         follows = data["follows"]
@@ -369,21 +384,10 @@ def raise_requests(memory_path: Path, hits: list[Hit], mentioned: set[str], *, e
             rec = follows.get(key)
             if not _may_ask(rec, now):
                 continue
-            base = {"source": hit.source, "page": hit.page, "name": hit.name, "raised_at": _iso(now),
-                    "why": hit.why, "episode": episode, **({"reason": reason} if reason else {}),
-                    **({"by": author} if author else {})}
-            if data["allow_all"].get(hit.source):
-                # "Allow all" grants the default length, a week, and says so on the request.
-                duration, until = end_for(LEGACY_DURATION, now=now)
-                follows[key] = {**base, "state": "approved", "decided_at": _iso(now), "decided_by": "allow_all",
-                                "duration": duration, "until": until}
-                out.approved.append(key)
-            else:
-                rel = _write_question(memory_path, hit, episode=episode, reason=reason, author=author,
-                                      day=now.date().isoformat())
-                follows[key] = {**base, "state": "asked", "item": rel}
-                out.paths.append(rel)
-                out.asked.append(key)
+            follows[key] = {"source": hit.source, "page": hit.page, "name": hit.name, "raised_at": _iso(now),
+                            "why": hit.why, "episode": episode, **({"reason": reason} if reason else {}),
+                            **({"by": author} if author else {}), "state": "noticed"}
+            out.noticed.append(key)
             changed = True
         if changed:
             _save(memory_path, data)
@@ -391,9 +395,54 @@ def raise_requests(memory_path: Path, hits: list[Hit], mentioned: set[str], *, e
     return out
 
 
+def settle_notice(memory_path: Path, key: str, live: bool, *, now: datetime | None = None) -> list[str]:
+    """The app looked: ``live`` when that person's chat had a message in the last :data:`READ_BACK_DAYS` days. A live
+    notice becomes the question (or an approval under "allow all"); a quiet one is dropped without asking, and so is a
+    question the person has not answered whose chat went quiet. Returns the paths to commit."""
+    now = now or _now()
+    with _LOCK:
+        data = load(memory_path)
+        rec = data["follows"].get(key)
+        if rec is None or rec.get("state") not in ("noticed", "asked"):
+            raise FollowError("This chat isn't waiting to be offered.")
+        paths = [_rel(state_path(memory_path), memory_path)]
+        if not live:
+            item = rec.pop("item", None)
+            if item and (Path(memory_path) / str(item)).is_file():
+                (Path(memory_path) / str(item)).unlink()
+                paths.insert(0, str(item))
+            rec.update({"state": "quiet", "quiet_at": _iso(now)})
+        elif rec["state"] == "asked":
+            return []
+        elif data["allow_all"].get(rec["source"]):
+            # "Allow all" grants the default length, a week, and says so on the request.
+            duration, until = end_for(LEGACY_DURATION, now=now)
+            rec.update({"state": "approved", "decided_at": _iso(now), "decided_by": "allow_all", "duration": duration,
+                        "until": until})
+        else:
+            hit = Hit(rec["page"], str(rec.get("name") or rec["page"]), rec["source"], str(rec.get("why") or "said"))
+            rec["item"] = _write_question(memory_path, hit, episode=rec.get("episode"), reason=rec.get("reason"),
+                                          author=rec.get("by"), day=now.date().isoformat())
+            rec["state"] = "asked"
+            paths.insert(0, rec["item"])
+        _save(memory_path, data)
+    return paths
+
+
+def commit_notice(memory_path: Path, paths: list[str]) -> None:
+    """The look's result, committed as Cicada's: the person has not answered anything yet."""
+    from api.services import git_service
+
+    if paths:
+        lines = [f"{p}: {'updated' if not p.startswith('inbox/') else 'created' if (Path(memory_path) / p).is_file() else 'removed'}"
+                 f" (trigger: {TRIGGER_RAISE})" for p in paths]
+        commit(memory_path, git_service.build_commit_message(
+            f"Chat follow requests {_now().date().isoformat()}", lines, authors=["cicada"]), paths)
+
+
 def after_capture(memory_path: Path, episode_id: str) -> str:
     """The post-capture job: read the person's turns, raise what they ask for, commit as Cicada. An enum word back."""
-    from api.services import demo_guard, git_service, write_admission
+    from api.services import demo_guard, write_admission
 
     if not enabled():
         return "off"
@@ -409,16 +458,12 @@ def after_capture(memory_path: Path, episode_id: str) -> str:
         with write_admission.admitted(memory_path):
             raised = raise_requests(memory_path, hits, mentioned, episode=episode_id)
             if raised.paths:
-                lines = [f"{p}: {'created' if p.startswith('inbox/') else 'updated'} (trigger: {TRIGGER_RAISE})"
-                         for p in raised.paths]
-                message = git_service.build_commit_message(
-                    f"Chat follow requests {_now().date().isoformat()}", lines, authors=["cicada"])
-                commit(memory_path, message, raised.paths)
+                commit_notice(memory_path, raised.paths)
     except write_admission.SleepHolding:
         return "admission"
-    if raised.asked or raised.approved:
-        logger.info(f"chat_follow: {len(raised.asked)} asked, {len(raised.approved)} approved by allow-all")
-    return "raised" if raised.asked or raised.approved else ("touched" if raised.touched else "nothing")
+    if raised.noticed:
+        logger.info(f"chat_follow: {len(raised.noticed)} noticed")
+    return "raised" if raised.noticed else ("touched" if raised.touched else "nothing")
 
 
 # --- The person's answer -----------------------------------------------------------------------------------------------
@@ -583,6 +628,34 @@ def follow_chat(memory_path: Path, key: str, conversation: str, name: str = "", 
                     "ticked_before": was_ticked})
         rec.pop("stopped_at", None)
         rec.pop("stopped_why", None)
+        _save(memory_path, data)
+    return [f"sources/{filename}", _rel(state_path(memory_path), memory_path)]
+
+
+def read_earlier(memory_path: Path, key: str) -> list[str]:
+    """The person's ask on a followed chat with nothing in its window: open it back to its first message, as "Read
+    history" does on a ticked chat. The app then reads from the start. Returns the paths to commit."""
+    from api.services import chat_live
+
+    with _LOCK:
+        data = load(memory_path)
+        rec = data["follows"].get(key)
+        if rec is None or rec.get("state") != "following" or not rec.get("conversation"):
+            raise FollowError("Cicada isn't following this chat.")
+        if rec["source"] == "telegram":
+            raise FollowError("Read a Telegram chat's history from Telegram's own chat list.")
+        load_ticks, write_ticks, lock, filename = _chat_settings(memory_path, rec["source"])
+        with lock:
+            ticks = load_ticks()
+            entry = ticks["conversations"].get(str(rec["conversation"]))
+            if not entry or not entry.get("ticked"):
+                raise FollowError("This chat isn't ticked any more.")
+            if rec["source"] != "imessage":
+                entry["reads_from"] = chat_live.EPOCH
+            if isinstance(entry.get("follow"), dict):
+                entry["follow"]["reads_from"] = chat_live.EPOCH
+            write_ticks(ticks)
+        rec["reads_from"] = chat_live.EPOCH
         _save(memory_path, data)
     return [f"sources/{filename}", _rel(state_path(memory_path), memory_path)]
 

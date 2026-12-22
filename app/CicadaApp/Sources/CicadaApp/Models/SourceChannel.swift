@@ -73,19 +73,7 @@ struct SourceChannel: Codable, Identifiable, Hashable {
 
     /// `lastSync` parsed for sorting. Accepts both the fractional- and
     /// plain-second ISO8601 forms the backend emits, and a bare `2026-08-29`.
-    var lastSyncDate: Date? {
-        guard let lastSync, !lastSync.isEmpty else { return nil }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFraction.date(from: lastSync) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        if let d = plain.date(from: lastSync) { return d }
-        let dayOnly = DateFormatter()
-        dayOnly.dateFormat = "yyyy-MM-dd"
-        dayOnly.timeZone = TimeZone(identifier: "UTC")
-        return dayOnly.date(from: lastSync)
-    }
+    var lastSyncDate: Date? { ISOStamp.sourceDate(lastSync) }
 
     /// The Capture page's "Connected" list: connected rows only, most recently
     /// synced first. A channel with no timestamp (Telegram, Files & links)

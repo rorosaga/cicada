@@ -325,7 +325,10 @@ struct EntityDetailCard: View {
                 } else if !isInstalledSkillPage, PageInShort.isDrawn(relevance: blocks?.relevance ?? entity.relevance, media: entity.media) {
                     // ROR-117: an added file has its own Why it matters section, or none; "no relation" isn't news.
                     // G233 (DR-38): nor on a book, which says how it came in in its head.
-                    PageInShort(relevance: blocks?.relevance ?? entity.relevance)
+                    let relevance = blocks?.relevance ?? entity.relevance
+                    PageInShort(relevance: relevance,
+                                saidBelow: PageInShort.repeats(relevance?.line,
+                                                               below: (blocks?.citations?.currentBeliefs ?? []).map { PageWords.sentence($0) }))
                 }
                 // Proposed ruling 55: a page with no number draws nothing and asks nothing (DR-81).
                 if entity.type == .person, entity.rawMarkdown.contains("[number:") {

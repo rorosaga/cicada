@@ -49,6 +49,13 @@ struct QuickIndexInputs: Sendable {
                      CicadaTheme.mode.rawValue, TracesPageVisibility.stored ? "traces" : "-"]
         return ([store.bank] + stamps + flags).joined(separator: "|")
     }
+
+    /// How many of the lists have arrived: the index is built when one first does, so the first ⌘K is instant.
+    @MainActor
+    static func arrived(_ store: Store) -> Int {
+        [store.graph.loadedAt, store.sources.loadedAt, store.sourcesOverview.loadedAt, store.inbox.loadedAt,
+         store.banks.loadedAt].compactMap { $0 }.count
+    }
 }
 
 /// The palette's instant tier (G136; round-3 design §3.2 "Tier 1"): an

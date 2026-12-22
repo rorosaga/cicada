@@ -9478,8 +9478,9 @@ def _explore_because(plan: dict) -> str:
 
 @_holding_pages
 def follow_chat(ctx: ToolContext, person: str, source: str, reason: str) -> str:
-    """``cicada_follow_chat`` (G251): an agent asks the person to let Cicada follow their chat with someone. One inbox
-    question the person answers in the app (or an approval under their "allow all" switch); committed under the agent."""
+    """``cicada_follow_chat`` (G251): an agent asks the person to let Cicada follow their chat with someone. Noticed
+    only: the app looks whether that chat had a message in the last two weeks, and asks the person if so (or follows it
+    under their "allow all" switch); committed under the agent."""
     from api.services import agent_commits, chat_follow, markdown_parser
     from api.services.id_utils import resolve_entity_file
 
@@ -9510,14 +9511,13 @@ def follow_chat(ctx: ToolContext, person: str, source: str, reason: str) -> str:
                    for p in raised.paths] + ["", f"Reason: {reason}"],
             paths=raised.paths, author=ctx.author, session=ctx.session_id)
     label = chat_follow.SOURCES[source].label
-    if raised.asked:
-        return (f"Asked: the person's inbox now asks whether Cicada may read their {label} chat with "
-                f"{hit.name}. They answer in the app; nothing is read until they say yes.")
-    if raised.approved:
-        return (f"The person lets Cicada follow {label} chats without asking, so the chat with {hit.name} will be "
-                "read once the app finds it.")
+    if raised.noticed:
+        return (f"Noted: if their {label} chat with {hit.name} had a message in the last two weeks, the person's inbox "
+                "will ask whether Cicada may read it, or it is read if they allowed that without asking. A quieter chat "
+                "is not asked about: for its earlier messages, they can tick it on the Sources page and choose Read history.")
     state = (chat_follow.load(memory_path)["follows"].get(chat_follow.follow_key(source, pid)) or {}).get("state")
     return {"following": f"Cicada already follows the {label} chat with {hit.name}.",
+            "noticed": f"Already noted for {hit.name} on {label}; the app has yet to look at that chat.",
             "asked": f"The person was already asked about the {label} chat with {hit.name}.",
             "never": f"The person said never for {hit.name} on {label}. Don't ask again.",
             "declined": f"The person said not now for {hit.name} on {label}, recently. Don't ask again yet.",

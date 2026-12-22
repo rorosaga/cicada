@@ -121,12 +121,10 @@ struct SourceOverview: Codable, Identifiable, Hashable {
     /// card's number and the page behind it cannot drift apart.
     func ownedItems(from all: [MediaFeedItem]) -> [MediaFeedItem] {
         let mine = Set(origins)
-        return all
-            .filter { item in
-                let origin = (item.origin ?? "").trimmingCharacters(in: .whitespaces)
-                return origin.isEmpty ? ownsUnstampedItems : mine.contains(origin)
-            }
-            .sorted { $0.recencyDate > $1.recencyDate }
+        return MediaFeedItem.newestFirst(all.filter { item in
+            let origin = (item.origin ?? "").trimmingCharacters(in: .whitespaces)
+            return origin.isEmpty ? ownsUnstampedItems : mine.contains(origin)
+        })
     }
 
     /// Which queued episodes belong to this source, for the per-source
@@ -212,35 +210,29 @@ struct SourceOverview: Codable, Identifiable, Hashable {
     /// `lastActivityAt` parsed for sorting — the same three shapes
     /// `SourceChannel.lastSyncDate` accepts (fractional-seconds ISO8601,
     /// plain ISO8601, bare `yyyy-MM-dd` anchored to 00:00 UTC).
-    var lastActivityDate: Date? {
-        guard let lastActivityAt, !lastActivityAt.isEmpty else { return nil }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFraction.date(from: lastActivityAt) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        if let d = plain.date(from: lastActivityAt) { return d }
-        let dayOnly = DateFormatter()
-        dayOnly.dateFormat = "yyyy-MM-dd"
-        dayOnly.timeZone = TimeZone(identifier: "UTC")
-        return dayOnly.date(from: lastActivityAt)
-    }
+    var lastActivityDate: Date? { ISOStamp.sourceDate(lastActivityAt) }
 
     /// The grid's order, pure and unit-tested: kind (the backend's
     /// `KIND_ORDER`), newest activity first, id for stability. Re-applied on
     /// the client because a cached snapshot from an older backend may not be
-    /// sorted.
+    /// sorted. Each stamp is read once, never per comparison: the Sources page sorts on every redraw.
     static func gridOrder(_ rows: [SourceOverview]) -> [SourceOverview] {
-        rows.sorted { a, b in
-            let ka = SourceKind.order.firstIndex(of: a.kind) ?? .max
-            let kb = SourceKind.order.firstIndex(of: b.kind) ?? .max
-            if ka != kb { return ka < kb }
-            switch (a.lastActivityDate, b.lastActivityDate) {
-            case let (l?, r?) where l != r: return l > r
-            case (_?, nil): return true
-            case (nil, _?): return false
-            default: return a.id < b.id
-            }
+        rows.map { (row: $0, kind: SourceKind.order.firstIndex(of: $0.kind) ?? .max, at: $0.lastActivityDate) }
+            .sorted { a, b in a.kind != b.kind ? a.kind < b.kind : isNewer((a.row, a.at), (b.row, b.at)) }
+            .map(\.row)
+    }
+
+    /// Newest activity first, a source that never moved last, id for stability.
+    static func newestFirst(_ rows: [SourceOverview]) -> [SourceOverview] {
+        rows.map { ($0, $0.lastActivityDate) }.sorted(by: isNewer).map(\.0)
+    }
+
+    private static func isNewer(_ a: (SourceOverview, Date?), _ b: (SourceOverview, Date?)) -> Bool {
+        switch (a.1, b.1) {
+        case let (l?, r?) where l != r: l > r
+        case (_?, nil): true
+        case (nil, _?): false
+        default: a.0.id < b.0.id
         }
     }
 

@@ -1321,10 +1321,10 @@ never opens a browser and never schedules an agent.
   agent never confirms one. Filing it tombstones what would be forgotten and masks the waiting conversations' turns that
   name it, the agent's own session included (`recently_deleted.request`, `delete_tombstone`). The same request twice
   answers "already waiting".
-- **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) raises the same
-  `chat_follow` question the capture detector does, for one known person page (never the owner's) and one source
+- **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) leaves the same
+  notice the capture detector does (the person is asked once the app finds that chat had a message in the last 14 days), for one known person page (never the owner's) and one source
   (`whatsapp`, `imessage`, `telegram`), committed under the agent with its reason. It never answers it: the person does,
-  in the app. Under the person's "allow all" switch it approves without a question.
+  in the app. Under the person's "allow all" switch a live chat is approved without a question.
 - **`cicada_github(op, repo?, path?, ref?, number?, state?, page?)`** (G252; local doors only, `catalog.NEVER_REMOTE`)
   reads the person's GitHub through their connection, read-only: `repos`, `tree`, `file`, `issues`, `issue`, `pulls`,
   `pull`, `clone` (a shallow copy in Cicada's own folder on the home, its path answered) and `test` (the repository's

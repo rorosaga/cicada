@@ -24,6 +24,8 @@ final class FindPaletteModel {
     @ObservationIgnored private(set) var index = QuickIndex.empty
     @ObservationIgnored private(set) var recents: [FindRowKey] = []
     @ObservationIgnored private var loadedBank: String?
+    /// What the index was last built from.
+    @ObservationIgnored private var builtFrom: (token: String, bank: String, arrived: Int)?
     @ObservationIgnored private let store: Store
     /// False for Home's field (R-IB4): recents are the palette's empty state,
     /// Home's empty state is its cards, and two writers of `.quickRecents`
@@ -116,12 +118,28 @@ final class FindPaletteModel {
             recents = await store.cache.load(.quickRecents, bank: store.bank, as: [FindRowKey].self)?.value ?? []
         }
         let inputs = QuickIndexInputs.from(store, askHistory: ask.history)
+        let token = QuickIndexInputs.token(store, askHistoryCount: ask.history.count)
+        let bank = store.bank, arrived = QuickIndexInputs.arrived(store)
         let built = await Task.detached(priority: .userInitiated) { QuickIndex.build(inputs) }.value
         // `.task(id:)` cancels this pass when an input moves again, but a
         // detached build runs to its end regardless: an older, slower build
         // (a bank switch mid-build) must never land over the newer one.
         guard !Task.isCancelled else { return }
+        builtFrom = (token, bank, arrived)
         install(built)
+    }
+
+    /// The index is about to be read: the palette is up, or something is typed in this field.
+    var isInUse: Bool { isPresented || !query.isEmpty }
+
+    /// Whether the index should be built now (owner's app, 2026-12-22: every list that came back changed rebuilt it
+    /// whole, all day, with nobody searching). While nobody searches, only another memory or a list's first arrival
+    /// builds it; any other change waits for the next search, which starts on the index it has and gets the new one a
+    /// moment later (`install`).
+    func needsIndex(inUse: Bool) -> Bool {
+        guard let builtFrom else { return true }
+        if builtFrom.bank != store.bank || builtFrom.arrived < QuickIndexInputs.arrived(store) { return true }
+        return inUse && builtFrom.token != QuickIndexInputs.token(store, askHistoryCount: ask.history.count)
     }
 
     // MARK: Presenting

@@ -394,6 +394,14 @@ final class MessagesWatcher: ChatFollowSource {
 
     func ticksChanged() async { await bankChanged() }
 
+    /// The follow's "Read earlier messages": the backend opened the conversation, so it is read from its first row.
+    func readEarlier(chatId: String) async {
+        let bank = self.bank()
+        save(MessagesCursor(rowid: 0, edits: cursor(bank: bank, id: chatId).edits), bank: bank, id: chatId)
+        rewound = running != nil
+        await bankChanged()
+    }
+
     // MARK: Reading
 
     func syncNow() async throws -> String {

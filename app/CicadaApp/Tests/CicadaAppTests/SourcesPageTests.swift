@@ -31,6 +31,23 @@ final class SourcesPageTests: XCTestCase {
         XCTAssertEqual(SourceOverview.gridOrder([a, b, c, d]).map(\.id), ["harness:claude-code", "harness:cursor", "rss", "origin:x"])
     }
 
+    /// The page sorts on every redraw (2026-12-21): a hundred sources cost each stamp one read, never one per
+    /// comparison, and the order is the same whatever shape a stamp has.
+    func testOrderingManySourcesIsCheapAndReadsEveryStampShape() {
+        let shapes = ["2026-09-%02dT10:00:00+00:00", "2026-09-%02dT10:00:00.250000+00:00", "2026-09-%02d"]
+        let rows = (0..<100).map { i in
+            SourceOverview(id: "s\(i)", label: "S\(i)", kind: .feed,
+                           lastActivityAt: String(format: shapes[i % 3], 1 + i % 28))
+        }
+        let clock = ContinuousClock()
+        var ordered: [SourceOverview] = []
+        let spent = clock.measure { for _ in 0..<20 { ordered = SourceOverview.gridOrder(rows) } }
+        let stamps = ordered.compactMap(\.lastActivityDate)
+        XCTAssertEqual(stamps.count, 100, "every shape is read")
+        XCTAssertEqual(stamps, stamps.sorted(by: >))
+        XCTAssertLessThan(spent, .seconds(1), "20 redraws; building formatters per comparison took many times this")
+    }
+
     func testCountLinesShowOnlyWhatAppliesToTheKind() {
         let harness = SourceOverview(id: "harness:claude-code", label: "Claude Code", kind: .harness,
                                      conversations: 3, episodes: 9, entities: 5)
