@@ -217,10 +217,12 @@ enum ChatFollowMatcher {
         return hits.count > 1 ? hits : chats.filter(\.isPerson)
     }
 
-    /// Whether any chat of these names had a message since `cutoff` (owner 2026-12-21: only a chat going on is offered;
-    /// a sentence about something said once, long ago, asks nothing). No such chat, or none with a date, is not live.
+    /// Whether the chat of these names had a message since `cutoff` (owner 2026-12-21: only a chat going on is offered;
+    /// a sentence about something said once, long ago, asks nothing). When it can't be told, it is not live: no such
+    /// chat, one with no date, or several the names fit of which some are quiet (which one was meant is unknown).
     static func isLive(names: [String], among chats: [ChatFollowCandidate], since cutoff: Date) -> Bool {
-        matches(names: names, among: chats).contains { ($0.lastActivity ?? .distantPast) >= cutoff }
+        let hits = matches(names: names, among: chats)
+        return !hits.isEmpty && hits.allSatisfy { ($0.lastActivity ?? .distantPast) >= cutoff }
     }
 
     /// The cursor to write when a followed chat's read-back starts, or nil to leave it alone. A chat the person had

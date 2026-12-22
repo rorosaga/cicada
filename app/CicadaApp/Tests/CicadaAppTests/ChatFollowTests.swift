@@ -689,7 +689,8 @@ final class ChatFollowModelTests: XCTestCase {
             ([person("c1", "Bob Example", last: old)], false),
             ([person("c1", "Bob Example")], false),
             ([person("c2", "Carol Example", last: recent)], false),                                     // no such chat
-            ([person("c1", "Bob Example", last: old), person("c3", "Bobby", last: recent)], true),       // either name
+            ([person("c1", "Bob Example", last: old), person("c3", "Bobby", last: recent)], false),      // which one?
+            ([person("c1", "Bob Example", last: recent), person("c3", "Bobby", last: recent)], true),    // either way
         ]
         for (chats, live) in cases {
             let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
