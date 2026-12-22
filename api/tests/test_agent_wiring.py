@@ -373,3 +373,23 @@ def test_no_config_probe_reaches_library_or_anything_of_claude_code_s():
     for probe in agent_wiring.CONFIG_PROBES.values():
         for rel in probe.files:
             assert "Library" not in rel and ".claude" not in rel, rel
+
+
+@pytest.mark.parametrize("state", ["present", "absent", "stale", "invalid"])
+def test_every_adapters_steps_fit_the_answer_the_route_gives(tmp_path, monkeypatch, state):
+    """A step the model does not name used to fail the WHOLE answer: with Antigravity connected, ``GET
+    /agents/wiring`` was a 500 and the Agents page had no rows at all (2026-12-22)."""
+    from api.hooks import antigravity_plugin, cursor_registry
+    from api.models.schemas import AgentWiringResponse
+
+    for folder in (".cursor", ".gemini/config"):
+        (tmp_path / folder).mkdir(parents=True)
+    monkeypatch.setattr(antigravity_plugin, "find_agy", lambda home: "/B/agy")
+    monkeypatch.setattr(cursor_registry, "status", lambda *a, **k: state)
+    # recall on with saving off, and the reverse, are the two shapes that offer a removal step
+    for capture, recall in ((state, state), ("present", "absent"), ("absent", "present")):
+        monkeypatch.setattr(antigravity_plugin, "status",
+                            lambda _c=capture, _r=recall, **k: {"capture": _c, "recall": _r, "mcp": "on"})
+        data = _probe(tmp_path)
+        assert _row(data, "cursor")["installed"] and _row(data, "antigravity")["installed"]
+        assert len(AgentWiringResponse(**data).agents) == len(data["agents"])
