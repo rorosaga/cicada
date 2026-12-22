@@ -90,23 +90,36 @@ def leaving(filed: list[str], shown, *, at_end: bool, from_top: bool, count: int
     stop loading and look finished, so:
 
     * the site's own ``count`` decides when there is one: as many shown as it says is the whole folder, fewer is not;
-    * with none, a few gone are taken as gone (``unsaved_lists.cap``, a list's own rule);
-    * anything more is held (``pending``: ``{ids, shown, pass}``) until a later read (another ``pass_id``) that went at
-      least as far does not show them either."""
-    from api.services import unsaved_lists
-
+    * with none, or fewer shown, one read never settles it, however few are missing: they are held (``pending``:
+      ``{ids, shown, pass}``) until the next read to the end (another ``pass_id``), gone at least as far, does not show
+      them either."""
     seen = {str(i) for i in shown}
     missing = [i for i in filed if i not in seen]
     if not missing or not at_end or not from_top:
         return Leaving()
     if count is not None and len(seen) >= count:
         return Leaving(out=missing)
-    if count is None and len(missing) <= unsaved_lists.cap(len(filed)):
-        return Leaving(out=missing)
     if pending and pass_id and pending.get("pass") != pass_id and len(seen) >= int(pending.get("shown") or 0):
         again = {str(i) for i in pending.get("ids") or ()}
         return Leaving(out=[i for i in missing if i in again], held=[i for i in missing if i not in again])
     return Leaving(held=missing)
+
+
+def missing_twice(entry: dict, names, pass_id: str | None) -> list[str]:
+    """Of ``names``, the folders Cicada holds saves in that a list of the site's folders just left out: those the read
+    before left out too. One list can come back short, so a folder is gone only when two reads in a row say so. Keeps in the
+    list's own ``entry`` what this read left out (hashes), for the next."""
+    was = entry.get("folders_missing") if isinstance(entry.get("folders_missing"), dict) else {}
+    before = {str(h) for h in was.get("h") or ()}
+    now = {folder_hash(n) for n in names}
+    if was.get("pass") == pass_id and pass_id is not None:   # the same read said it again: no second opinion
+        entry["folders_missing"] = {"h": sorted(before & now), "pass": pass_id}
+        return []
+    if now:
+        entry["folders_missing"] = {"h": sorted(now), "pass": pass_id}
+    else:
+        entry.pop("folders_missing", None)
+    return [n for n in names if folder_hash(n) in before]
 
 
 def order(names: list[str], stamps, whole=None, limit: int | None = FOLDERS_PER_PASS) -> list[str]:

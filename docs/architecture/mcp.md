@@ -1054,12 +1054,13 @@ else, below).
 * **The folders are the site's, as they are now (owner 2026-12-21; `mcp_tools._folders_as_listed`, `_folder_as_shown`).** An entry
   of `folder_names` is a name, or `{name, count, id}` where the site gives how many it holds and its own number or link. *A
   folder is its id:* known by its id under another name, it is renamed on every save filed in it and its reason moves along
-  (`save_folders.rename`); with no id a new name is a new folder. *A folder left out of the list is gone:* its saves leave it
-  (never on an empty list, nor on one of 1,000 names, which may be cut). *A folder's page read to its end is what it holds:* a
+  (`save_folders.rename`); with no id a new name is a new folder. *A folder left out of the list is gone* once the lists of
+  two reads in a row lack it (`folder_pass.missing_twice`): its saves leave it (never on an empty list, nor on one of 1,000
+  names, which may be cut). *A folder's page read to its end is what it holds:* a
   save held in it and not shown leaves it (`folder_pass.leaving`), only when the read began at the folder's top and said
   `reached_end`; an unfinished read adds and takes nothing. What tells the end from a page that stopped loading: the site's
-  `count` when given (fewer shown is not the end); else up to `unsaved_lists.cap` of them at once; anything more is held until
-  a later read, gone at least as far, does not show them either. Leaving a folder is filing alone: the save stays, in its other
+  `count` when given (fewer shown is not the end); else, however few are missing, they are held until the next read to the
+  end, gone at least as far, does not show them either. Leaving a folder is filing alone: the save stays, in its other
   folders or none. When the set of folders changed, or a folder's count is not what is held, those folders are read to their
   end again. A read the person asked for (`ask_whole`) opens every folder, not 12.
 * **Catching up: a list is read to its end once (ruling 78 as amended 2026-11-24).** Measured on a real list of 377 posts:

@@ -798,6 +798,14 @@ def next_folders(memory_path: Path, names: list[str], key: str) -> list[str]:
     return folder_pass.order(names, entry.get("folder_reads"), entry.get("folder_whole"))
 
 
+def folders_gone(memory_path: Path, key: str, names) -> list[str]:
+    """Of the folders Cicada holds saves in that this read's list left out (``names``), those the read before left out too
+    (:func:`folder_pass.missing_twice`)."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        return folder_pass.missing_twice(entry, list(names), (entry.get("pass") or {}).get("id"))
+
+
 def read_folders_again(memory_path: Path, key: str, names) -> None:
     """These folders changed on the site since they were read (their count differs, or the folders themselves did): the
     next read of each goes to its end again, so a save moved deep inside one is not missed."""

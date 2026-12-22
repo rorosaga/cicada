@@ -2298,7 +2298,7 @@ def _folder_as_shown(ctx: ToolContext, memory_path: Path, key: str, p, folder: s
     if found.held:
         said += (f" {len(found.held)} more post(s) held in \u201c{folder}\u201d were not shown, "
                  + (f"and {p.name} says it holds {read['count']} while {len(read['shown'])} were shown"
-                    if read["count"] is not None else "too many to take out on one read")
+                    if read["count"] is not None else "and one read alone does not say they left")
                  + ": they stay in it. If the page stopped loading, scroll on and record the rest; the next read of this "
                  "folder settles it.")
     return paths, lines, said
@@ -2330,7 +2330,11 @@ def _folders_as_listed(ctx: ToolContext, memory_path: Path, key: str, p, listed)
         said += f" {len(names)} folder(s) have a new name on {p.name}: renamed here too, with their posts."
         holding = save_folders.held_in(memory_path, p.origin)
     if len(listed.names) < folder_pass.FOLDERS_LISTED_MAX:
-        gone = {held: ids for held, ids in holding.items() if not any(save_folders.same(held, n) for n in listed.names)}
+        absent = {held: ids for held, ids in holding.items() if not any(save_folders.same(held, n) for n in listed.names)}
+        gone = {n: absent[n] for n in saved_lists.folders_gone(memory_path, key, absent)}
+        if waiting := len(absent) - len(gone):
+            said += (f" {waiting} folder(s) memory holds were not on this list: nothing leaves them until the next read's "
+                     "list lacks them too.")
         left = [path for name, ids in gone.items() for path in save_folders.take_out(memory_path, ids, p.origin, name)]
         saved_lists.read_folders_again(memory_path, key, gone)
         paths += left
