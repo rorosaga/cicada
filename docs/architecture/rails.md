@@ -10,7 +10,8 @@ Moved here word for word from CLAUDE.md on 2026-12-04 (text audit: an ablation s
 - `dev`: active development branch — all work goes here first
 
 PRs open against `dev`. **A release is a PR from `dev` to `main`, and merging it is the release** (TODO ruling 19,
-2026-10-06): CI builds it, waits for the owner's approval (the GitHub environment `release`; no agent approves it), then
+2026-10-06): CI builds it, waits for the owner's approval (the GitHub environment `release`; an agent approves it only
+when the owner explicitly told it to release, and then only that one deployment), then
 tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
 
 ## Backlog and handoff (`docs/goals/`)
@@ -121,7 +122,7 @@ work, update both.
   flagged body and keeps only a count; what it kept leaves `episodes/` for one file no engine or agent door reads (only the person's review and Remove, no model), destruction the person's call; what Sleep
   already derived from it stays until they decide; a pin (ROR-15) is `Z_PK` of unlocked rows alone, never `ZICNOTEDATA` (`capture-and-sleep.md`).
 - **Messages are read only for conversations the person ticked (G179) or follows (G251)**: the app reads them, the backend refuses any
-  other; a `user:` turn an agent typed is marked at capture or before Sleep reads it and is never the person's (`who_typed`; doubt leaves it theirs); a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
+  other; a `user:` turn an agent typed is marked at capture or before Sleep reads it and is never the person's (`who_typed`; doubt leaves it theirs), and an older claim's label is judged by today's record (`evidence.whose_now`); a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
   as are a harness session's or a chat export's assistant's (`external:<harness|app>`, 2026-10-27; relayed apps keep
   their own rail); an explanation is never written as the person's act, and a claim carries its episode's session.
   **Ruling 50 (2026-10-29):** so is a note an agent saved (`cicada_save_episode` by any door, `cicada save` from
@@ -181,9 +182,14 @@ work, update both.
   is, asked again only if it fades a further 0.1 or fades again after a mention; a "what is X?" about a name no page holds
   and no conversation has said for 30 days is dropped, the name still findable, asked again if it comes up. All undoable,
   engine-free; the judge never reads a fading check (`fading_close`, `capture-and-sleep.md`).
+  **Amended (2026-12-21, `silence_close`):** after 30 days a question could have been answered and was not, a conflict keeps
+  the value said last, marked unsure at every door (`Claim.unsure`); a "same as?" keeps the pages apart; a page edit
+  suggestion is dropped. The person's own words are never closed by silence for someone else's. Undoable; not asked again
+  without a new conversation; the first run on a memory with an old backlog waits for a go.
 - **An edited conversation is a revision of itself (G104, owner 2026-11-03):** diffed against the version Sleep read
   (git), only what changed is read, spans re-anchored never fuzzily; what only removed text said is superseded by the
   same revision's value (no question) or withdrawn by a record, never deleted; still one conversation for every count;
+  a wrapper line Cicada itself dropped, moved or renamed is no edit, and a dropped one is listed (`record_wrapper`);
   another conversation's word stays an update or a conflict (`episode_revision`, `capture-and-sleep.md`). **Slice 2:** the
   passages that said the removed words are rewritten or removed, one call a page at most, never History (it gains the
   change, dated) and never a passage the person or an agent wrote or pinned — that is one inbox question a page (`revision_prose`).
@@ -474,6 +480,9 @@ work, update both.
   the person made never is; `CICADA_ALLOW_FEED_FETCH` (opt-in) gates RSS/ICS; `CICADA_ALLOW_LOGO_FETCH=off` disables
   logos and media previews.
   Every server-side fetch of someone else's URL goes through `net_guard`.
+  **Each has the person's Off (2026-12-22):** Settings → Privacy & data, one switch per thing asked (`outbound`), read at
+  the gate each time; a variable's Off fixes it, never its On; an unreadable file is Off. A new fetch Cicada starts on its
+  own gets a row or goes behind one (`network/gates.md`).
 - **Update check (G182):** release builds only, behind *Install updates automatically* (on by default); a download installs only after its sha256 and Ed25519 signature verify and, for a copy signed by an Apple team, only
   from that same team (`AppleTeam`). A download that went on after a drop is checked whole, from its first byte, and bytes of two different files are never joined.
 - **Search model download (2026-10-09):** EmbeddingGemma 2 is fetched only on the person's click or command — one pinned

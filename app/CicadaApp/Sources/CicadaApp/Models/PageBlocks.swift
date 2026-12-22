@@ -213,11 +213,13 @@ struct PageBlocks: Codable, Equatable {
             var verbatim: Bool
             /// ROR-129: the fact has faded; the page draws it dimmed, in its older part. Never closed or hidden.
             var faded: Bool
+            /// Ruling 105 amended (2026-12-21): silence kept this value over another; the sentence says "not confirmed".
+            var unsure: Bool
 
             var id: String { claimId }
 
             init(claimId: String, text: String, refs: [Int] = [], until: String? = nil, inferred: Bool = false,
-                 verbatim: Bool = false, faded: Bool = false) {
+                 verbatim: Bool = false, faded: Bool = false, unsure: Bool = false) {
                 self.claimId = claimId
                 self.text = text
                 self.refs = refs
@@ -225,6 +227,7 @@ struct PageBlocks: Codable, Equatable {
                 self.inferred = inferred
                 self.verbatim = verbatim
                 self.faded = faded
+                self.unsure = unsure
             }
 
             init(from decoder: Decoder) throws {
@@ -236,6 +239,7 @@ struct PageBlocks: Codable, Equatable {
                 inferred = (try? c.decodeIfPresent(Bool.self, forKey: .inferred)) ?? false
                 verbatim = (try? c.decodeIfPresent(Bool.self, forKey: .verbatim)) ?? false
                 faded = (try? c.decodeIfPresent(Bool.self, forKey: .faded)) ?? false
+                unsure = (try? c.decodeIfPresent(Bool.self, forKey: .unsure)) ?? false
             }
         }
 

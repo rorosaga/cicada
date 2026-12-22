@@ -299,6 +299,11 @@ def _meta_path(bank: str, entity_id: str) -> Path | None:
     return _inside(_root(bank), f"{entity_id}.json")
 
 
+def meta_file(memory_path, entity_id: str) -> Path | None:
+    """The file that says which picture is stored for a page: what a page's change check stats."""
+    return _meta_path(logo_service.bank_name(Path(memory_path)), entity_id)
+
+
 def read_meta(bank: str, entity_id: str) -> dict:
     path = _meta_path(bank, entity_id)
     if path is None:
@@ -511,9 +516,9 @@ def fetch_allowed(*, unattended: bool = False) -> bool:
     if not logo_service.fetch_allowed():
         return False
     if unattended:
-        from api.services.connectors.base import network_allowed
+        from api.services.connectors.base import lookups_allowed
 
-        return network_allowed()
+        return lookups_allowed()
     return True
 
 

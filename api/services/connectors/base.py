@@ -122,6 +122,15 @@ def network_allowed(allow_fetch: bool | None = None) -> bool:
     return os.environ.get(GATE_ENV, "on").strip().lower() not in {"off", "0", "false"}
 
 
+def lookups_allowed() -> bool:
+    """Whether Sleep may look things up with public services on its own: the gate above and the person's *Lookups*
+    switch in Settings → Privacy & data (``outbound``). An account the person connected polls on
+    :func:`network_allowed` alone: it is their own service, and Disconnect is its Off."""
+    from api.services import outbound
+
+    return network_allowed() and outbound.chosen(outbound.LOOKUPS)
+
+
 async def default_http(
     method: str,
     url: str,

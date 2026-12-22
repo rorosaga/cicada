@@ -293,6 +293,12 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
     /// raw conversations; every one of them shows as a chip, the person's to change before Approve.
     static var museDefaults: Set<RemoteScope> { [.search, .read, .record, .ask, .reminders] }
 
+    /// What a connection may do, in the words of its Permissions, for its row: "Search, read, record".
+    static func short(_ scopes: [RemoteScope]) -> String {
+        let words = allCases.filter(scopes.contains).map(\.verb).joined(separator: ", ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     static func summary(_ scopes: Set<RemoteScope>) -> String {
         let verbs = allCases.filter(scopes.contains).map(\.verb)
         guard !verbs.isEmpty else { return "Can't delete or rewrite." }
@@ -522,7 +528,7 @@ enum RemoteConnectorText {
     /// ("claude-ai" on Claude's row) is not said twice.
     static func lastUsed(_ c: RemoteConnector, now: Date = .now, locale: Locale = .autoupdatingCurrent,
                          rowName: String? = nil) -> String {
-        guard let used = date(c.lastUsedAt) else { return "Never used" }
+        guard let used = date(c.lastUsedAt) else { return Copy.AgentsPage.neverUsed }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
         formatter.locale = locale

@@ -289,3 +289,53 @@ def test_the_pass_runs_off_the_event_loop_in_its_own_thread(env, monkeypatch):
     local_spool.start(first_pass_s=0.01, interval_s=0.1)
     assert _wait(lambda: seen)
     assert seen[0] == "cicada-local-spool"
+
+
+# --- an entry is never gone uncounted, and never deleted for one bad read ----------------------------------------------
+
+def test_an_entry_that_finishes_is_counted_before_it_goes(env, monkeypatch):
+    """Removed first and counted second, a backend restarted in between (or a refused write) lost the number for good,
+    and a reader saw nothing waiting and nothing rejected (a Windows shard, 2026-12-22)."""
+    home = runtime_layout.cicada_home()
+    _keep(home, env, _sid(1), empty=True)
+    waiting_when_counted: list[int] = []
+    real = spool._count
+
+    def count(*a, **kw):
+        waiting_when_counted.append(spool.pending(home))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(spool, "_count", count)
+    local_spool.drain_once()
+    assert waiting_when_counted == [1] and spool.pending(home) == 0 and _rejected(home) == 1
+
+
+def test_a_count_that_cannot_be_written_keeps_the_entry(env, monkeypatch):
+    home = runtime_layout.cicada_home()
+    _keep(home, env, _sid(1), empty=True)
+    with monkeypatch.context() as refused:
+        refused.setattr(spool, "_atomic", lambda *a: False)
+        local_spool.drain_once()
+        assert spool.pending(home) == 1 and _rejected(home) == 0
+    local_spool.drain_once()
+    assert spool.pending(home) == 0 and _rejected(home) == 1
+
+
+def test_an_entry_that_could_not_be_read_this_time_is_not_deleted(env, monkeypatch):
+    home = runtime_layout.cicada_home()
+    path = _keep(home, env, _sid(1))
+    door = spool.door()
+    real = door.read_text
+
+    def held(p, *a, **kw):
+        if Path(p) == path:
+            raise PermissionError("held by another process")
+        return real(p, *a, **kw)
+
+    monkeypatch.setattr(door, "read_text", held)
+    local_spool.drain_once()
+    spool.flush(home, lambda route, body: 200, deadline=time.monotonic() + 5, keep=hook_client.keep,
+                size_of=lambda p, n: n)
+    assert path.exists() and not _episodes(env)
+    monkeypatch.setattr(door, "read_text", real)
+    assert local_spool.drain_once()["done"] == 1 and len(_episodes(env)) == 1

@@ -8,13 +8,14 @@ said, and its "Works at" named the old employer. Every bank here is synthetic (`
 from __future__ import annotations
 
 import subprocess
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from api.services import (claim_pipeline, entity_extractor, git_service, markdown_parser, past_roles_repair,
+from api.services import (claim_expiry, claim_pipeline, entity_extractor, git_service, markdown_parser, past_roles_repair,
                           predicates, project_timeline)
 from api.services.claims import Claim, Evidence, parse_claims, write_claims
 
@@ -409,3 +410,51 @@ def test_the_repair_keeps_a_claim_later_conversations_restated(gitbank):
     verdicts = {i.claim_id: (i.action, i.reason) for i in past_roles_repair.analyze(gitbank).items}
     assert verdicts == {"clm_restated": (None, "restated"), "clm_all_past": ("close", "past_words"),
                         "clm_unquoted": (None, "restated")}
+
+
+# --- a line that states its own end (2026-12-22) --------------------------------------------------------------------
+
+
+def _night(memory, day, n, target, label="works at", **days):
+    ep = f"ep_{day}_{n:03d}"
+    return claim_pipeline.run_claim_pipeline([{
+        "episode_id": ep, "episode_timestamp": f"{day}T10:00:00", "origin": "claude-code", "entities": [],
+        "relationships": [{"source": "Bob Example", "target": target, "label": label, "source_episode": ep,
+                           "source_episode_timestamp": f"{day}T10:00:00", **days}]}], [], memory, _settings(memory), now_date=day)
+
+
+def _jobs(memory):
+    page = markdown_parser.parse(memory / "entities" / "bob-example.md").body
+    return sorted((c.object, c.valid_from, c.valid_to, c.superseded_by) for c in parse_claims(page, strict=True)
+                  if c.predicate == "works-at")
+
+
+@pytest.mark.parametrize("days, began", [({"ends": "2024-08-31"}, "2024-08-31"),
+                                         ({"starts": "2024-06-01", "ends": "2024-08-31"}, "2024-06-01")])
+def test_a_job_whose_stated_end_has_passed_is_history_whatever_its_verb(tmp_path, days, began):
+    memory = _bank(tmp_path)
+    _night(memory, "2026-04-04", 1, "New Example")
+    for n in (2, 3):    # read twice: one record
+        _night(memory, "2026-04-10", n, "Old Example", **days)
+    assert _jobs(memory) == [("new-example", "2026-04-04", None, None), ("old-example", began, "2024-08-31", None)]
+
+
+@pytest.mark.parametrize("days", [{"ends": "2024-08-31"}, {"starts": "2024-06-01", "ends": "2024-08-31"}])
+@pytest.mark.parametrize("cv_first", [True, False])
+def test_an_earlier_period_never_hides_the_same_job_now(tmp_path, days, cv_first):
+    """They went back: the CV's old dates are one period, and what they say now is another."""
+    memory = _bank(tmp_path)
+    now, cv = ("2026-04-10", "2026-04-04") if cv_first else ("2026-04-04", "2026-04-10")
+    for day in sorted((now, cv)):
+        _night(memory, day, 1, "Acme Example", **(days if day == cv else {}))
+    jobs = _jobs(memory)
+    assert [j[2] for j in jobs if j[1] == now] == [None], jobs
+    assert [j[2] for j in jobs if j[1] != now] == ["2024-08-31"], jobs
+
+
+def test_a_stated_end_still_ends_the_job_last_said_before_it(tmp_path):
+    memory = _bank(tmp_path)
+    _night(memory, "2024-01-10", 1, "Acme Example")
+    _night(memory, "2026-04-10", 1, "Acme Example", ends="2024-08-31")
+    claim_expiry.expire(memory, date(2026, 4, 10))
+    assert _jobs(memory) == [("acme-example", "2024-01-10", "2024-08-31", None)]

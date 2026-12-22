@@ -141,3 +141,13 @@ def test_a_large_removal_is_committed_in_parts_none_left_behind(tmp_path, monkey
     assert _remove(_client(memory, monkeypatch), ids=ids, expect=24).json()["count"] == 24
     assert _git(memory, "status", "--porcelain") == ""
     assert int(_git(memory, "rev-list", "--count", "HEAD")) == before + 5     # 24 pages and 24 episodes, ten a commit
+
+
+def test_everything_but_the_few_he_took_out(tmp_path, monkeypatch):
+    memory = _bank(tmp_path, git=True)
+    ids = _seed(memory, 6)
+    client = _client(memory, monkeypatch)
+    mine = {"source": "instagram", "author": "alice_example"}
+    assert _remove(client, filter=mine, **{"except": [ids[1]]}).json()["count"] == 2
+    done = _remove(client, filter=mine, expect=2, **{"except": [ids[1]]}).json()
+    assert set(done["removed"]) == {ids[3], ids[5]} and _status(memory, ids[1]) == "active"

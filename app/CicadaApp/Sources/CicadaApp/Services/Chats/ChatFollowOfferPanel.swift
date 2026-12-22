@@ -14,6 +14,9 @@ final class ChatFollowOfferPanelController: ChatFollowOfferPresenting {
 
     func hide() { host.hide() }
 
+    /// The window on screen now (nil once it has shrunk back): the tests drive the real one.
+    var window: NSWindow? { host.window }
+
     /// SwiftUI lays the new line out on the next turn; the window follows it, and once more when the spring settles.
     func refit() {
         DispatchQueue.main.async { [host] in host.refit() }

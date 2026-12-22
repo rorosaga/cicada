@@ -290,7 +290,7 @@ def raise_question(memory_path, mention: str, source_episode: str, candidates: l
     refusals, or a question about the mention is already open (the one that is open is the question). ``candidates``
     None means every page the mention answers to (:func:`answering`). A file write only: no model, no network; the
     caller commits it. The pick, "Another one" and the held mention's fate are `same_name_pick`'s."""
-    from api.services import inbox_service
+    from api.services import inbox_service, silence_close
     from api.services.id_utils import sanitize_id
 
     memory_path = Path(memory_path)
@@ -300,7 +300,8 @@ def raise_question(memory_path, mention: str, source_episode: str, candidates: l
     mention_id = sanitize_id(mention)
     ids = usable(memory_path, mention, list(candidates) if candidates is not None
                  else answering(memory_path, mention, exclude={mention_id}))
-    if len(ids) < 2 or _open_for(memory_path, mention_id) is not None:
+    if (len(ids) < 2 or _open_for(memory_path, mention_id) is not None
+            or silence_close.asked_and_quiet(memory_path, mention_id, ids[0], source_episode)):
         return None
     day = (today or date.today()).isoformat()
     inbox = _inbox(memory_path)

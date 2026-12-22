@@ -22,7 +22,9 @@ of a conversation the record already holds:
 * **The diff is by line, whitespace ignored.** :func:`diff` matches the two bodies' lines on their words, so a
   re-wrapped or re-spaced line is unchanged. ``changed`` is text the new body has that the read one did not;
   ``removed`` is text the read one had that this one does not.
-* **A no-op costs no engine call** (``noop``): only whitespace moved. The spans are re-anchored and the episode retired.
+* **Cicada's own wrapper is nobody's edit** (`record_wrapper`, 2026-12-22): a header line Cicada stopped writing, or gave
+  another label, is no removed text; a span that crossed it becomes the exact pieces still there (:func:`_pieces`).
+* **A no-op costs no engine call** (``noop``): only whitespace, or only that wrapper, moved. The spans are re-anchored and the episode retired.
 * **Stage 1 reads only what changed** (``windows``): each changed range with :data:`CONTEXT_LINES` lines after it and
   at least that many lines and :data:`CONTEXT_CHARS` characters before it, merged; past :data:`FULL_READ_SHARE` of the
   body the whole body is read, except a transcript's: a session only grows, so however much it grew since the read,
@@ -65,7 +67,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import private_store
-from api.services import evidence, markdown_parser
+from api.services import evidence, markdown_parser, record_wrapper
 from api.services.claims import Claim, Evidence, is_event, is_mark, is_record
 
 #: The episode dict key the cycle attaches a :class:`Revision` under.
@@ -129,6 +131,8 @@ class Revision:
     gaps: tuple = ()
     #: A book's record (ruling 64): a highlight taken out of it is no removed fact and never goes to a page's writer.
     book: bool = False
+    #: Which of the lines ``prior`` had and ``body`` has not went because of Cicada (`record_wrapper`).
+    lost: record_wrapper.Lost | None = None
     #: Spans minted on a version other than ``prior`` (2026-12-08, :func:`place_older`): span hash -> a revision from
     #: that version onto ``body``, so their words are located again by the same rule.
     older: dict = field(default_factory=dict, repr=False)
@@ -171,6 +175,23 @@ def diff(prior: str, body: str) -> tuple[tuple[Range, ...], tuple[Range, ...], t
         if tag in ("replace", "delete") and prior[sa[i1]:sa[i2]].strip():
             removed.append((sa[i1], sa[i2]))
     return tuple(changed), tuple(removed), tuple(blocks)
+
+
+def _not_ours(removed: tuple[Range, ...], prior: str, lost: record_wrapper.Lost) -> tuple[Range, ...]:
+    """``removed`` without the wrapper lines that went because of Cicada (`record_wrapper`): nobody took those out."""
+    out: list[Range] = []
+    for lo, hi in removed:
+        at, open_ = lo, None
+        for line in prior[lo:hi].splitlines(keepends=True):
+            if lost.ours(at, line):
+                open_ = None
+            elif open_ is None:
+                out.append((at, at + len(line)))
+                open_ = True
+            else:
+                out[-1] = (out[-1][0], at + len(line))
+            at += len(line)
+    return tuple((lo, hi) for lo, hi in out if prior[lo:hi].strip())
 
 
 def _windows(body: str, changed: tuple[Range, ...], whole_past: float | None = FULL_READ_SHARE) -> tuple[Range, ...]:
@@ -217,7 +238,11 @@ def build(episode: dict, prior: str) -> Revision | None:
     if prior == body:
         return None
     changed, removed, blocks = diff(prior, body)
-    noop = not changed and not removed and _norm(prior) == _norm(body)
+    lost = record_wrapper.Lost(episode.get("source"), prior, body)
+    theirs = _not_ours(removed, prior, lost)
+    # Only whitespace moved, or only Cicada's own wrapper did: the source said nothing new.
+    noop = not changed and not theirs and (theirs != removed or _norm(prior) == _norm(body))
+    removed = theirs
     if not changed and not removed and not noop:
         return None   # only line breaks moved inside words: read it whole, as before
     from api.services import authorship, book_marks, sensitive_flags
@@ -230,7 +255,7 @@ def build(episode: dict, prior: str) -> Revision | None:
         episode_id=str(episode["id"]), prior=prior, body=body, noop=noop, changed=changed, removed=removed,
         windows=() if noop or only_removal else _windows(body, changed, whole_past=_whole_past(episode)), blocks=blocks,
         closes=removal or str(episode.get("capture_kind") or "") != "transcript",
-        override=authorship.of_episode(episode), gaps=tuple(episode.get("gaps") or ()),
+        override=authorship.of_episode(episode), gaps=tuple(episode.get("gaps") or ()), lost=lost,
         book=book_marks.is_book_record(episode))
 
 
@@ -509,7 +534,8 @@ def older_revision(rev: Revision, body: str) -> Revision:
     from ``body``. Only its spans' placement is used; it closes nothing."""
     changed, removed, blocks = diff(body, rev.body)
     return Revision(episode_id=rev.episode_id, prior=body, body=rev.body, noop=False, changed=changed, removed=removed,
-                    windows=(), blocks=blocks, closes=False, override=rev.override, gaps=rev.gaps, book=rev.book)
+                    windows=(), blocks=blocks, closes=False, override=rev.override, gaps=rev.gaps, book=rev.book,
+                    lost=record_wrapper.Lost(rev.lost.source if rev.lost else None, body, rev.body))
 
 
 def place_older(memory_path: Path, claims, revisions: dict[str, Revision]) -> int:
@@ -770,12 +796,37 @@ def _relocate(rev: Revision, ev: Evidence) -> Evidence | None:
     return Evidence(episode=rev.episode_id, start=start, end=end, kind=kind, hash=rev.hash)
 
 
-def _relocate_older(rev: Revision, ev: Evidence) -> Evidence | None:
+def _pieces(rev: Revision, ev: Evidence) -> list[Evidence] | None:
+    """A span that no longer stands in one piece though the source took none of its words out: a line of Cicada's wrapper
+    went from inside it, or a line was put between two of its own. Each run of its lines that is still there is a span of
+    its own, located exactly. ``[]``: all it cited was the wrapper line itself, so there is nothing left to point at and
+    nobody unsaid it. ``None``: the source did take words out."""
+    out: list[Evidence] = []
+    for tag, i1, i2, _j1, _j2 in rev.blocks:
+        lo, hi = max(i1, ev.start), min(i2, ev.end)
+        if lo >= hi or not rev.prior[lo:hi].strip():
+            continue
+        if tag == "equal":
+            piece = _relocate(rev, Evidence(ev.episode, lo, hi, ev.kind, ev.hash))
+            if piece is None:
+                return None
+            out.append(piece)
+            continue
+        at = i1
+        for line in rev.prior[i1:i2].splitlines(keepends=True):
+            if at < hi and at + len(line) > lo and line.strip() and not (rev.lost and rev.lost.ours(at, line)):
+                return None
+            at += len(line)
+    return out
+
+
+def _relocate_older(rev: Revision, ev: Evidence) -> list[Evidence]:
     """A span minted on a version other than the one Sleep read, placed from that version (:func:`place_older`)."""
     older = rev.older.get(ev.hash) if ev.is_span() else None
     if older is None or ev.end > len(older.prior):
-        return None
-    return _relocate(older, ev)
+        return []
+    moved = _relocate(older, ev)
+    return [moved] if moved else _pieces(older, ev) or []
 
 
 def provenance_row(rev: Revision, ev: Evidence) -> Evidence | None:
@@ -790,8 +841,8 @@ def provenance_row(rev: Revision, ev: Evidence) -> Evidence | None:
             return None
         return Evidence(episode=rev.episode_id, start=-1, end=-1, kind="reasoning", hash=rev.hash)
     if not _on_prior(rev, ev):
-        return _relocate_older(rev, ev)
-    return _relocate(rev, ev)
+        return next(iter(_relocate_older(rev, ev)), None)
+    return _relocate(rev, ev) or next(iter(_pieces(rev, ev) or ()), None)   # one row, one span: the first piece
 
 
 @dataclass
@@ -835,17 +886,24 @@ def reanchor(claims_by_subject: dict[str, list[Claim]], revisions: dict[str, Rev
                     continue
                 if not _on_prior(rev, ev):
                     moved = _relocate_older(rev, ev)
-                    if moved is not None:         # minted on another version git holds, its words still here
+                    if moved:                     # minted on another version git holds, its words still here
                         kept.add(ev.episode)
                         plan.reanchored += 1
-                        if moved not in new_evidence:
-                            new_evidence.append(moved)
+                        new_evidence += [m for m in moved if m not in new_evidence]
                         continue
                     unplaced = True               # a reasoning entry, or a span on a body git does not give: not placed
                     new_evidence.append(ev)
                     continue
                 moved = _relocate(rev, ev)
-                if moved is None:
+                if moved is None and (pieces := _pieces(rev, ev)) is not None:
+                    if pieces:
+                        kept.add(ev.episode)
+                        plan.reanchored += 1
+                        new_evidence += [p for p in pieces if p not in new_evidence]
+                    else:
+                        unplaced = True
+                        new_evidence.append(ev)
+                elif moved is None:
                     gone.add(ev.episode)
                     plan.stale += 1
                     new_evidence.append(ev)   # history: the span the source no longer holds reads `stale`

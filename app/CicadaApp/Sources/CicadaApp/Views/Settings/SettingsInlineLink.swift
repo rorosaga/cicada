@@ -25,7 +25,7 @@ struct SettingsInlineLink: View {
     var body: some View {
         switch home {
         case let .settings(section, row):
-            if let focus {
+            if let focus, row?.isConnectedApps != true {
                 Button { focus.go(section, row: row) } label: { Text("\(label) ›") }
                     .buttonStyle(.cicadaPlain)
                     .foregroundStyle(CicadaTheme.accentText)

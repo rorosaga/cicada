@@ -393,6 +393,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /entities/{entity_id}/web-context": (ADMITTED, "api.services.web_context.deeper"),   # ruling 44
     # Ruling 29: the one-time tidy settles each question under its own admission, refused while Sleep holds the pages.
     "POST /inbox/tidy": (ADMITTED, "api.services.inbox_tend._settle_one"),
+    "POST /inbox/silence": (OUTSIDE, None),   # ruling 105 amended: a switch in Cicada's home; the next Sleep settles
     # G272: the person's taps on a reminder from the phone, run_admitted by the route's decorator.
     "POST /reminders/{item_id}/done": (ADMITTED, None),
     "POST /reminders/{item_id}/drop": (ADMITTED, None),
@@ -521,6 +522,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /banks/{name}/export": (OUTSIDE, None),     # ruling 111d: a file in $CICADA_HOME/exports, the bank only read
     "PUT /settings/owner": (ADMITTED, None),
     "PUT /settings/editors": (OUTSIDE, None),         # G198: $CICADA_HOME/editors.json, never the bank
+    "PUT /settings/outbound": (OUTSIDE, None),        # G139: $CICADA_HOME/outbound.json, never the bank
     # Ruling 84 (2026-11-26): $CICADA_HOME/agent_folders.json, never the bank
     "PUT /settings/agent-folders": (OUTSIDE, None),
     "POST /settings/agent-folders": (OUTSIDE, None),

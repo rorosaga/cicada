@@ -105,7 +105,17 @@ def test_claude_code_s_config_signal_is_the_stop_hook_only(homes):
                           command=agent_wiring.hook_command(PY, REPO, "claude-code"))
     assert _snapshot(homes)["claude-code"] == {"id": "claude-code", "connected": True,
                                                "last_seen_at": None, "via": "config", "last_called_at": None,
-                                               "configured": True}
+                                               "configured": True, "last_local_at": None}
+
+
+def test_a_use_through_the_connector_never_hides_the_local_one():
+    """2026-12-22: the Agents page lists an agent on the person's computers by its own sighting there."""
+    both = agent_live.row("cursor", config=None, mcp_ts="2026-12-20T10:00:00Z", remote_ts="2026-12-21T10:00:00Z")
+    assert (both["via"], both["last_local_at"]) == ("remote", "2026-12-20T10:00:00Z")
+    away = agent_live.row("cursor", config=None, mcp_ts=None, remote_ts="2026-12-21T10:00:00Z")
+    assert away["connected"] is True and away["last_local_at"] is None
+    gone = agent_live.row("cursor", config="off", mcp_ts="2026-12-20T10:00:00Z", remote_ts=None)
+    assert gone["last_local_at"] is None, "a config that no longer names Cicada outranks an old sighting"
 
 
 def test_antigravity_s_config_signal_is_its_cicada_plugin(homes):
@@ -212,7 +222,7 @@ def test_the_route_is_camel_case_and_never_runs_a_cli(homes, monkeypatch):
     # G217: the app's eleven pills first, in its order, then every other way the catalog tracks.
     ids = [a["id"] for a in body["agents"]]
     assert ids[:len(FIXTURE["live"])] == FIXTURE["live"] and ids == list(agent_live.TRACKED)
-    assert set(body["agents"][0]) == {"id", "connected", "lastSeenAt", "via", "lastCalledAt", "configured"}
+    assert set(body["agents"][0]) == {"id", "connected", "lastSeenAt", "via", "lastCalledAt", "configured", "lastLocalAt"}
 
 
 def test_no_path_under_library_or_claude_json_is_named():

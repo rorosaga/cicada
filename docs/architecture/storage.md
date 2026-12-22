@@ -265,7 +265,9 @@ an edit through Sleep, in the frontmatter:
   proposes removing it: one `page_edit` item (`origin: wrong_alias`, `proposed_by: cicada`, "Cicada suggests a change to
   …"), applied or left by the person (G198); applying it goes through the ordinary apply path, so it lands in
   `aliases_removed`. Leaving it writes `aliases_kept: [alias]` on the page in the same commit, and it is never proposed
-  again; nothing is proposed while one is open or once the alias is gone. Sleep's alias writer
+  again; nothing is proposed while one is open or once the alias is gone. **Since 2026-12-22 (owner) Cicada carries out its
+  own such suggestion** when the proof still holds as it acts (`alias_collisions.suggestion`, `capture-and-sleep.md`); what
+  it may not settle stays the person's, as before. Sleep's alias writer
   (`conflict_resolver._new_aliases`) never adds, as a NEW alias, the name of a page the record holds apart from this one
   (one `is_file`, then the two pages' claims and the rejection list only when that page exists).
 - `human_edited: true` — set when an edit rewrites the Summary or an Article section whole: the page is the editor's from
@@ -353,8 +355,9 @@ be separated if they were joined". One module, three moves, each **one commit** 
 - **Redirects** (`page_redirects`, `<bank>/_redirects.yaml`, `{redirects: {old_id: new_id}}`): **every** merge and
   rename leaves one — `merge_entities` and `rename_references` write it, so the inbox's merges, the dedup sweep and
   `role_people`'s retitle do too, and each commits it with its change (in its footprint). A page that exists always
-  wins over a redirect; a chain is followed (≤ 8 hops, never a loop). `id_utils.resolve_entity_file` falls back on it
-  (so every MCP tool and the CLI resolve an old id), and `GET /entities/{old}` answers the page it became with
+  wins over a redirect; a chain is followed (≤ 8 hops, never a loop). `id_utils.resolve_entity_file` and
+  `mcp_tools._entity_id_for_name` fall back on it, and a door that reads `entities/<id>.md` itself asks
+  `page_redirects.current` first (so every MCP tool and the CLI resolve an old id), and `GET /entities/{old}` answers the page it became with
   `X-Cicada-Redirected-From`. Cached on the file's stat: a name miss costs one more `stat` (measured below).
 - **Split** (`page_join.split_plan`, `page_join.split`): the person picks sentences (numbered exactly as
   `same_name_split.sentences` numbers them, so its judge's proposal is the starting selection, pre-ticked, never
@@ -827,7 +830,10 @@ question (a page's lead sentence) is not a claim and is not reached here.
 **A stated day (W7, 2026-10-23):** a Stage 1 relationship may carry `ends`, an absolute day the model resolves from the
 conversation's day ("my last day is a week from today"); anything but a real ISO date is dropped, so nothing relative is
 stored (`entity_extractor._stated_day`). On an `over` label it dates the ending (the job closes on the last day, not
-the day it was said); on any other label it is the claim's `expected_end`. An ending still ahead of the day Sleep reads
+the day it was said); on any other label it is the claim's `expected_end`. **One already past when it was said**
+(2026-12-22: "works at Acme, June to August 2024" on a CV) is history whatever its verb, closed on that day
+(`claim_reconciler._place_over`): never a second current job, and never a restatement of the same job said since, which is
+a later period. An open belief last said by that day is what it ends. An ending still ahead of the day Sleep reads
 it sets `expected_end` on what it would close instead of a future `valid_to`, and expiry closes it on the day.
 **What rests on a job (W7):** the seed's `dependents` under `works-at` (`reports-to`, `managed-by`, `manages`,
 `managed`, and their qualified labels; `EndingFn.depends_on`). Stage 1 gives such a relationship the organisation it
@@ -849,7 +855,10 @@ commit (found by bisecting the page's history, its claims ledger included); no s
 not past tense or an ending and the page does not say the person left that place; and it is the newest closed copy of a
 place not already current. Everything else stays closed, counted by reason — when in doubt, history. It refuses unless
 Sleep is idle (admission held, the backend must answer `writing: false`), skips a dirty page, writes through the one
-claims writer and deletes nothing: the close stays in git.
+claims writer and deletes nothing: the close stays in git. **`--only <claim id>`** (repeated, 2026-12-22) weighs the named
+facts and nothing else, and may also name a `runs-on` or `part-of` the old rule closed, or a fact withdrawn as "edited and
+no longer says it" when only Cicada's own wrapper had changed: today's rule reads the two versions again (`record_wrapper`),
+and one the source did edit stays withdrawn.
 **Repairing past roles (2026-10-27):** `python -m api.services.past_roles_repair --bank <path> [--plan <file>]
 [--apply]` applies the two rules above to claims written before them, on every page (archived ones too: a mention
 brings a page back with its claims). An open claim under one of a person's states (`STATES`: works-at, works-on,
@@ -955,6 +964,9 @@ person could see what was said and when, never "Cicada concluded this because ..
 `{why, by, at, rule?, engine?, what?, ref?}` — `why` one line (≤ 240 characters, scrubbed), the deciding model's own
 words or an engine-free rule's sentence; `by` the model id, or `cicada` for a rule — is kept **beside what it explains,
 by the writer that already decides, in the same commit**; no new file, no new writer:
+- `Claim.unsure` (omitted when unset): the day silence kept this value over another (`silence_close`, ruling 105 amended).
+  Current claims only: a close drops it, and so do the person's pick, "Still true" and their saying it again
+  (`claim_reconciler._reinforce`). `claims.unsure_note` is the one wording every door uses.
 - `Claim.closed_why` (omitted when unset): a claim a Sleep settle closed (`inbox_actor.stamp_close`, from the
   conflict, clarification and follow-up resolvers when `inbox_actor.is_sleep()`) or a web check closed (`web_settle`).
   It names THAT close, like `closed_by_revision`: any later write to `valid_to`/`superseded_by` drops it, an open claim

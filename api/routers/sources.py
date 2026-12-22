@@ -461,12 +461,10 @@ async def ingest_rss(
     ``feedUrl`` is only honored when ``CICADA_ALLOW_FEED_FETCH=1`` (network fetch
     is off by default; tests never hit it).
     """
-    import os
-
     xml = (request.feed_xml or "").strip()
 
     if not xml and request.feed_url:
-        if os.environ.get("CICADA_ALLOW_FEED_FETCH") != "1":
+        if not feed_registry.fetch_allowed():
             raise HTTPException(
                 status_code=422,
                 detail=channel_registry.FEED_FETCH_OFF,
@@ -1423,6 +1421,8 @@ async def remove_saves(request: SavesRemoveRequest, settings: Settings = Depends
     def work() -> SavesRemoveResponse:
         ids = request.ids if request.ids is not None else saved_items.ids_of(
             memory_path, saved_items.SavedFilter(**narrow.model_dump()))
+        out = set(request.except_ids) if narrow is not None else set()
+        ids = [i for i in ids if i not in out]
         ids = bookmark_forget.held(memory_path, ids)
         if request.expect != len(ids) or not ids:
             return SavesRemoveResponse(count=len(ids), needs_confirm=bool(ids))

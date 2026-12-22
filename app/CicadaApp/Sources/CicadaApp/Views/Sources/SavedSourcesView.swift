@@ -102,15 +102,19 @@ struct SavedSourcesBrowser<Kinds: View>: View {
         return true
     }
 
-    /// DR-28: the card first, then the find's words, then the source filter.
+    /// DR-28: the picking first, then the card, then the find's words, then the open folder, then the source filter.
     private func escape() {
         Instant.run {
-            if model.selected != nil {
+            if model.selecting != nil {
+                model.stopSelecting()
+            } else if model.selected != nil {
                 model.selected = nil
             } else if model.pictureFind != .none {
                 model.clearPictureFind()
             } else if !model.filter.query.isEmpty {
                 model.filter.query = ""
+            } else if model.filter.folder != nil {
+                model.filter = SavedGrid.opening(folder: nil, in: model.filter)
             } else if model.filter.source != nil {
                 model.filter = model.filter.choosing(source: nil)
             }
@@ -119,14 +123,20 @@ struct SavedSourcesBrowser<Kinds: View>: View {
 }
 
 enum SavedLayout {
-    static let railWidth: CGFloat = 240
+    static let railWidth: CGFloat = 264
     /// G260 S5: the groups column of Graph › Grid.
     static let groupsWidth: CGFloat = 220
     static let cardWidth: CGFloat = 340
-    /// A tile's picture: 4:5, the shape a saved post's tile has on the sites it comes from.
-    static let tileMin: CGFloat = 140
-    static let tileMax: CGFloat = 190
-    static let tileAspect: CGFloat = 4.0 / 5.0
+    /// A tile's picture: square, and large enough to recognise a page by (owner 2026-12-21, ruling 116 (4); it was 4:5
+    /// at 140).
+    static let tileMin: CGFloat = 200
+    static let tileMax: CGFloat = 260
+    static let tileAspect: CGFloat = 1
+    /// A folder's card (#1565) stays smaller than a save's tile, so two rows of folders leave the saves in sight.
+    static let folderMin: CGFloat = 140
+    static let folderMax: CGFloat = 190
+    /// A save is told from its neighbours by its title, so it gets a second line before it is cut.
+    static let tileTitleLines = 2
 }
 
 /// The sources holding saves, as narrow rows: *All saves* first, then each source with its count. Picking a row is the
@@ -155,12 +165,6 @@ struct SavedSourceRail: View {
                             Button(Copy.Saved.openSourcePage(source.label)) { open(source) }
                         }
                     }
-                    Text(Copy.Saved.railHint)
-                        .font(CicadaTheme.metaFont)
-                        .foregroundStyle(CicadaTheme.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, CicadaTheme.spacingMD)
-                        .padding(.horizontal, CicadaTheme.spacingSM)
                 } else {
                     ListSkeleton(message: Copy.Saved.reading, rows: 6)
                 }
@@ -169,6 +173,7 @@ struct SavedSourceRail: View {
             .padding(.bottom, CicadaTheme.spacingLG)
         }
         .accessibilityLabel(Copy.Saved.railLabel)
+        .accessibilityHint(Copy.Saved.railHint)   // on screen the chosen source's name over the grid is the way in
     }
 
     private func row<Mark: View>(id: String?, label: String, count: Int, @ViewBuilder mark: () -> Mark) -> some View {
@@ -218,6 +223,17 @@ struct SavedGridColumn: View {
                 if let page, model.filter.source != nil, !page.chips(sourceCount: source?.count).isEmpty {
                     chips(page, sourceCount: source?.count)
                 }
+                if let folder = model.filter.folder {
+                    openFolder(folder, count: page?.within, source: source)
+                } else if let page, model.selecting == nil, case let folders = SavedGrid.folderCards(page, filter: model.filter),
+                          !folders.isEmpty {
+                    SavedFolderCards(folders: folders, mark: source?.mark) { name in
+                        Instant.run {
+                            model.filter = SavedGrid.opening(folder: name, in: model.filter)
+                            model.selected = nil
+                        }
+                    }
+                }
                 content(page: page, source: source)
             }
             .padding(.horizontal, CicadaTheme.spacingXL)
@@ -225,10 +241,29 @@ struct SavedGridColumn: View {
         }
         .opacity(model.isStale ? 0.6 : 1)
         .pictureInput { model.find(picture: $0) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { SavedPickBar(model: model, page: page, source: source) }
     }
 
+    /// The title and its controls on one line, or on two when the title would be cut (the save's card is open).
     private func header(page: SavedItemsPage?, source: SavedSourceRow?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                headerTitle(page: page, source: source)
+                Spacer(minLength: CicadaTheme.spacingSM)
+                headerControls(source: source)
+            }
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                    headerTitle(page: page, source: source)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) { headerControls(source: source) }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: CicadaTheme.scaled(RowMetrics.oneLine), alignment: .leading)
+    }
+
+    private func headerTitle(page: SavedItemsPage?, source: SavedSourceRow?) -> some View {
+        Group {
             if let source {
                 SourceLogoTile(origin: source.mark, size: .dense).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             }
@@ -244,7 +279,11 @@ struct SavedGridColumn: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .lineLimit(1)
             }
-            Spacer(minLength: CicadaTheme.spacingSM)
+        }
+    }
+
+    private func headerControls(source: SavedSourceRow?) -> some View {
+        Group {
             if let source, let openSource {
                 TextButton(title: Copy.Saved.openSourcePage(source.label), help: Copy.Saved.openSourceHelp, inline: true) {
                     openSource(source)
@@ -252,7 +291,6 @@ struct SavedGridColumn: View {
             }
             orderMenu
         }
-        .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
     }
 
     private var orderMenu: some View {
@@ -261,11 +299,47 @@ struct SavedGridColumn: View {
             if showsGroupMenu, let page = model.shown, page.groups.count > 2 || model.filter.group != nil {
                 SavedGroupFilterMenu(model: model, counts: page.groups)
             }
+            // G245: one account, under the chosen source.
+            if model.filter.source != nil, let page = model.shown, page.authors.count > 1 || model.filter.author != nil {
+                SavedAccountMenu(model: model, accounts: page.authors)
+            }
             SavedOrderMenu(model: model)
+            if model.selecting == nil, model.shown?.items.isEmpty == false {
+                TextButton(title: Copy.Saved.select, help: Copy.Saved.selectHelp, inline: true) {
+                    Instant.run { model.startSelecting() }
+                }
+            }
         }
     }
 
-    /// The source's streams and folders as tabs with counts, All first (DR-45); past the width, a menu holds the rest.
+    /// The open folder's name with the way back, where the cards were.
+    private func openFolder(_ name: String, count: Int?, source: SavedSourceRow?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+            Button {
+                Instant.run {
+                    model.filter = SavedGrid.opening(folder: nil, in: model.filter)
+                    model.selected = nil
+                }
+            } label: {
+                Label(Copy.Saved.allFolders, systemImage: "chevron.left")
+                    .font(CicadaTheme.metaMediumFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+            }
+            .buttonStyle(.cicadaPlain)
+            Text(name)
+                .font(CicadaTheme.rowFont)
+                .foregroundStyle(CicadaTheme.textPrimary)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if let count {
+                Text(UsageFormat.count(count))
+                    .font(CicadaTheme.metaFont).monospacedDigit().foregroundStyle(CicadaTheme.textTertiary)
+            }
+        }
+        .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine), alignment: .leading)
+    }
+
+    /// The source's streams as tabs with counts, All first (DR-45); past the width, a menu holds the rest.
     private func chips(_ page: SavedItemsPage, sourceCount: Int?) -> some View {
         let chips = page.chips(sourceCount: sourceCount)
         let all = [TextTab<String>(id: nil, label: Copy.Saved.allTab)]
@@ -317,13 +391,28 @@ struct SavedGridColumn: View {
             ForEach(page.items) { save in
                 let from = save.source.flatMap { sources[$0] }
                 SavedTile(save: save, mark: from?.mark, line: SavedGrid.tileLine(save, source: showsSource ? from : nil, today: today),
-                          selected: model.selected == save.id) {
-                    Instant.run { model.selected = model.selected == save.id ? nil : save.id }
+                          who: SavedGrid.who(save, filter: model.filter),
+                          selected: model.selected == save.id, picked: model.selecting?.has(save.id)) {
+                    Instant.run { press(save.id) }
                 }
                 .contextMenu {
+                    if model.selecting == nil {
+                        Button(Copy.Saved.select) { Instant.run { model.startSelecting(save.id) } }
+                    }
                     Menu(Copy.SavedGroups.moveTo) { SavedMoveItems(saves: [save.id], current: save.group) }
                 }
             }
+        }
+    }
+
+    /// A press opens the save; while picking, or with ⌘ held, it picks it.
+    private func press(_ id: String) {
+        if model.selecting != nil {
+            model.toggle(id)
+        } else if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
+            model.startSelecting(id)
+        } else {
+            model.selected = model.selected == id ? nil : id
         }
     }
 
@@ -354,7 +443,10 @@ struct SavedTile: View {
     let save: SavedItem
     let mark: String?
     let line: String
+    var who = SavedGrid.Who()
     let selected: Bool
+    /// Whether it is picked; nil while nothing is being picked.
+    var picked: Bool? = nil
     let open: () -> Void
 
     @State private var hovering = false
@@ -367,8 +459,22 @@ struct SavedTile: View {
                     Text(save.item.title)
                         .font(CicadaTheme.metaMediumFont)
                         .foregroundStyle(CicadaTheme.textPrimary)
+                        .lineLimit(SavedLayout.tileTitleLines)
+                        .multilineTextAlignment(.leading)
+                        .truncationMode(.tail)
+                    if !who.line.isEmpty {
+                        // A long account gives way; the folder stays readable.
+                        HStack(spacing: 0) {
+                            if let author = who.author { Text(author) }
+                            if let folder = who.folder {
+                                Text(who.author == nil ? folder : " · " + folder).layoutPriority(1)
+                            }
+                        }
+                        .font(CicadaTheme.metaFont)
+                        .foregroundStyle(CicadaTheme.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    }
                     if !line.isEmpty {
                         Text(line)
                             .font(CicadaTheme.metaFont)
@@ -383,9 +489,9 @@ struct SavedTile: View {
         }
         .buttonStyle(.cicadaPlain)
         .onHover { hovering = $0 }
-        .help(save.item.title)
-        .accessibilityLabel([save.item.title, line].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help([save.item.title, who.line].filter { !$0.isEmpty }.joined(separator: "\n"))
+        .accessibilityLabel([save.item.title, who.line, line].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityAddTraits(selected || picked == true ? .isSelected : [])
     }
 
     private var picture: some View {
@@ -396,16 +502,264 @@ struct SavedTile: View {
                 StoredPreview(path: SavedGrid.picture(save)) {
                     ZStack {
                         CicadaTheme.surfaceHover
-                        if let mark { SourceLogoTile(origin: mark, size: .dense) }
+                        if let mark { SourceLogoTile(origin: mark) }
                     }
                 }
             }
             .clipShape(shape)
             .overlay {
-                shape.strokeBorder(selected ? CicadaTheme.textSecondary : CicadaTheme.ring(hovering ? .strong : .resting),
-                                   lineWidth: selected ? 2 : 1)
+                let on = selected || picked == true
+                shape.strokeBorder(on ? CicadaTheme.textSecondary : CicadaTheme.ring(hovering ? .strong : .resting),
+                                   lineWidth: on ? 2 : 1)
+            }
+            .overlay(alignment: .topTrailing) {
+                if let picked { pickMark(picked).padding(CicadaTheme.spacingSM) }
             }
     }
+
+    /// The pick's mark, on its own plate so it reads over any picture: a check in the text ink, never the accent (DR-5).
+    private func pickMark(_ on: Bool) -> some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+            .font(CicadaTheme.font(size: 18))
+            .foregroundStyle(on ? CicadaTheme.textPrimary : CicadaTheme.textSecondary)
+            // See-through while unpicked: a solid disc reads as chosen.
+            .background(Circle().fill(CicadaTheme.bgBase.opacity(on ? 1 : 0.45)))
+            .accessibilityHidden(true)
+    }
+}
+
+/// G245 (owner 2026-12-21: "to show folders, thumbnails when possible"): the site's own folders as cards over the saves, each
+/// with its newest pictures; one with none shows the source's mark. A press opens it. Two rows of them, then "Show all".
+struct SavedFolderCards: View {
+    let folders: [SavedItemsPage.Folder]
+    let mark: String?
+    let open: (String) -> Void
+
+    @State private var showsAll = false
+    @State private var width: CGFloat = 0
+
+    /// How many cards fit a row of `width`; as `GridItem(.adaptive)` counts them.
+    static func perRow(_ width: CGFloat, min: CGFloat, spacing: CGFloat) -> Int {
+        max(1, Int((width + spacing) / (min + spacing)))
+    }
+
+    var body: some View {
+        let least = CicadaTheme.scaled(SavedLayout.folderMin), gap = CicadaTheme.spacingMD
+        let fits = width > 0 ? Self.perRow(width, min: least, spacing: gap) * 2 : 8
+        let shown = showsAll || folders.count <= fits ? folders : Array(folders.prefix(fits))
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                Text(Copy.Saved.inFolders(2)).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(UsageFormat.count(folders.count))
+                    .font(CicadaTheme.metaFont).monospacedDigit().foregroundStyle(CicadaTheme.textTertiary)
+                Spacer(minLength: CicadaTheme.spacingSM)
+                if folders.count > fits {
+                    TextButton(title: showsAll ? Copy.Saved.fewerFolders : Copy.Saved.showAllFolders, inline: true) {
+                        Instant.run { showsAll.toggle() }
+                    }
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: least, maximum: CicadaTheme.scaled(SavedLayout.folderMax)),
+                                         spacing: gap, alignment: .top)],
+                      alignment: .leading, spacing: CicadaTheme.spacingMD) {
+                ForEach(shown, id: \.name) { folder in SavedFolderCard(folder: folder, mark: mark) { open(folder.name) } }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+        .padding(.bottom, CicadaTheme.spacingSM)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Copy.Saved.inFolders(2))
+    }
+}
+
+struct SavedFolderCard: View {
+    let folder: SavedItemsPage.Folder
+    let mark: String?
+    let open: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        let count = UsageFormat.count(folder.count)
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
+                cover
+                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                    Text(folder.name)
+                        .font(CicadaTheme.metaMediumFont).foregroundStyle(CicadaTheme.textPrimary)
+                        .lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    Text(count).font(CicadaTheme.metaFont).monospacedDigit().foregroundStyle(CicadaTheme.textTertiary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.cicadaPlain)
+        .onHover { hovering = $0 }
+        .help(folder.name)
+        .accessibilityLabel("\(folder.name), \(count)")
+    }
+
+    private var cover: some View {
+        let shape = CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
+        let paths = SavedGrid.covers(folder)
+        return Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if paths.count == 4 {
+                    let gap = CicadaTheme.scaled(2)
+                    VStack(spacing: gap) {
+                        HStack(spacing: gap) { cell(paths[0], marked: false); cell(paths[1], marked: false) }
+                        HStack(spacing: gap) { cell(paths[2], marked: false); cell(paths[3], marked: false) }
+                    }
+                } else {
+                    cell(paths.first, marked: true)
+                }
+            }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(CicadaTheme.ring(hovering ? .strong : .resting), lineWidth: 1) }
+    }
+
+    private func cell(_ path: String?, marked: Bool) -> some View {
+        Color.clear.overlay {
+            StoredPreview(path: path) {
+                ZStack {
+                    CicadaTheme.surfaceHover
+                    if marked, let mark { SourceLogoTile(origin: mark, size: .dense) }
+                }
+            }
+        }
+        .clipped()
+    }
+}
+
+/// G245: one account's saves, within the chosen source (the accounts with most saves; the find reads the rest).
+struct SavedAccountMenu: View {
+    let model: SavedItemsModel
+    let accounts: [SavedItemsPage.Author]
+
+    var body: some View {
+        Menu {
+            choice(Copy.Saved.allAccounts, nil)
+            Divider()
+            ForEach(accounts, id: \.name) { choice("\($0.name)  \(UsageFormat.count($0.count))", $0.name) }
+        } label: {
+            Text(model.filter.author ?? Copy.Saved.allAccounts)
+                .font(CicadaTheme.metaMediumFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(Copy.Saved.accountHelp)
+        .accessibilityLabel(Copy.Saved.account)
+        .accessibilityValue(model.filter.author ?? Copy.Saved.allAccounts)
+    }
+
+    private func choice(_ label: String, _ author: String?) -> some View {
+        Button {
+            Instant.run {
+                model.filter.author = author
+                model.selected = nil
+            }
+        } label: {
+            if model.filter.author == author { Label(label, systemImage: "checkmark") } else { Text(label) }
+        }
+    }
+}
+
+/// G245, "act on many": the bar under the grid while saves are being picked (how many, all of them, Remove), and after a
+/// removal what went, with its Undo. Pinned, so it is there however far the grid is scrolled.
+struct SavedPickBar: View {
+    let model: SavedItemsModel
+    let page: SavedItemsPage?
+    let source: SavedSourceRow?
+
+    @Environment(Store.self) private var store: Store?
+
+    var body: some View {
+        Group {
+            if let selection = model.selecting {
+                bar { picking(selection) }
+            } else if !model.removed.isEmpty {
+                bar { gone }
+            }
+        }
+        .confirmationDialog(model.asking.map { Copy.Saved.removeTitle(Self.saves($0)) } ?? "",
+                            isPresented: Binding(get: { model.asking != nil }, set: { if !$0 { model.cancelRemoval() } }),
+                            presenting: model.asking) { count in
+            Button(Copy.Saved.removeConfirm(Self.saves(count)), role: .destructive) {
+                Task {
+                    await model.confirmRemoval(count)
+                    await refreshLists()
+                }
+            }
+            Button(Copy.cancelAction, role: .cancel) {}
+        } message: { _ in
+            Text(Copy.Saved.removeMessage(source?.label))
+        }
+    }
+
+    @ViewBuilder
+    private func picking(_ selection: SavedSelection) -> some View {
+        let total = page?.total ?? 0
+        let count = selection.count(total: total)
+        words(model.isRemoving ? Copy.Saved.removing : Copy.Saved.selected(UsageFormat.count(count)))
+        Spacer(minLength: CicadaTheme.spacingSM)
+        if count > 0 { TextButton(title: Copy.Saved.clearSelection, inline: true) { Instant.run { model.clearSelection() } } }
+        NeutralButton(title: Copy.Saved.selectAll(UsageFormat.count(total)), size: .compact,
+                      isDisabled: !model.filter.isNarrow || model.isStale || model.isRemoving,
+                      disabledHelp: model.filter.isNarrow ? nil : Copy.Saved.narrowFirst, quiet: true) {
+            Instant.run { model.selectEverything() }
+        }
+        NeutralButton(title: Copy.Saved.remove, size: .compact, isDisabled: count == 0 || model.isStale || model.isRemoving,
+                      help: Copy.Saved.removeHelp, disabledHelp: count == 0 ? Copy.Saved.pickFirst : nil, danger: true) {
+            Task { await model.askToRemove() }
+        }
+        NeutralButton(title: Copy.Saved.done, size: .compact, isDisabled: model.isRemoving) {
+            Instant.run { model.stopSelecting() }
+        }
+    }
+
+    @ViewBuilder
+    private var gone: some View {
+        words(Copy.Saved.removed(Self.saves(model.removed.count)))
+        Spacer(minLength: CicadaTheme.spacingSM)
+        NeutralButton(title: Copy.Saved.undo, size: .compact, isDisabled: model.isRemoving) {
+            Task {
+                await model.undoRemoval()
+                await refreshLists()
+            }
+        }
+        TextButton(title: Copy.Saved.dismiss, inline: true) { Instant.run { model.dismissRemoval() } }
+    }
+
+    private func words(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+            Text(text).font(CicadaTheme.metaMediumFont).monospacedDigit().foregroundStyle(CicadaTheme.textPrimary)
+            if let problem = model.removeProblem {
+                Text(problem).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func bar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(alignment: .center, spacing: CicadaTheme.spacingSM) { content() }
+            .padding(.horizontal, CicadaTheme.spacingLG)
+            .padding(.vertical, CicadaTheme.spacingSM)
+            .softCard(shape: .block, inset: .none)
+            .padding(.horizontal, CicadaTheme.spacingXL)
+            .padding(.bottom, CicadaTheme.spacingLG)
+    }
+
+    /// The other lists of saves (the Sources page, the Sleep page's Saved tab) read again.
+    private func refreshLists() async {
+        await store?.refresh([.sources, .sourcesOverview, .channels])
+    }
+
+    static func saves(_ n: Int) -> String { Copy.Saved.saves(UsageFormat.count(n), one: n == 1) }
 }
 
 /// The saves' order (Newest, Oldest, By look): one filter, so Sources › Saved and Graph › Grid share it.

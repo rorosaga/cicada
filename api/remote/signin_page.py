@@ -294,8 +294,8 @@ def wait_page(handle: str, user_code: str, *, app: str | None, return_host: str)
         f'<button class="copy before" id="copy" type="button">{_COPY}<span id="copy-label">Copy</span></button></div>'
         f'<div class="before"><a class="open" id="open" href="{OPEN_URL}"><span class="plain">Open Cicada</span>'
         '<span class="scripted">Copy code and open Cicada</span></a>'
-        "<p class=\"where\">Nothing opened? In Cicada on your Mac or phone: <b>Settings</b>, <b>Devices</b>, "
-        "<b>Connected apps</b>, <b>Enter a code</b>.</p></div>"
+        "<p class=\"where\">Nothing opened? In Cicada on your Mac: <b>Agents</b>, <b>Enter a code</b>. "
+        "On your phone: <b>Settings</b>, <b>Devices</b>, <b>Connected apps</b>.</p></div>"
         f'<p class="small">Returns to {host}. Didn\'t start this? Close the page: nothing connects without the '
         "code.</p>")
     script = _SCRIPT % {"poll": POLL_MS, "hold": DONE_HOLD_MS}

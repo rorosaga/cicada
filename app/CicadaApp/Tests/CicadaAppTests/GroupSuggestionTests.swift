@@ -88,6 +88,7 @@ final class GroupSuggestionTests: XCTestCase {
         model.addBlank()   // an empty name is left out
         let before = groups.revision
         let done = await model.makeMine(into: groups)
+        let undo = groups.undo   // read before the next await: the groups' own reload may answer by then
         XCTAssertTrue(done)
         let accepted = await api.accepted
         XCTAssertEqual(accepted.count, 1)
@@ -96,7 +97,7 @@ final class GroupSuggestionTests: XCTestCase {
         XCTAssertNil(model.suggestion)
         XCTAssertFalse(model.sheetOpen)
         XCTAssertEqual(groups.revision, before + 1)
-        XCTAssertEqual(groups.undo?.op, "op-1")
+        XCTAssertEqual(undo?.op, "op-1")
     }
 
     func testARefusalKeepsTheSheetAndSaysWhy() async {

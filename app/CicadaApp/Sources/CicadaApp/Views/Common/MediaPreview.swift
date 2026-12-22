@@ -203,7 +203,7 @@ struct MediaPreview: View {
                     .foregroundStyle(CicadaTheme.OverMedia.ink.opacity(0.92))
                     .shadow(radius: 6)
             }
-            .frame(width: 360, height: 202)
+            .frame(maxWidth: 360).frame(height: 202)
             .clipShape(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
             .overlay(
                 CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
@@ -266,7 +266,7 @@ struct MediaPreview: View {
                 instagramPlaceholder
             }
         }
-        .frame(width: 360, height: 220)
+        .frame(maxWidth: 360).frame(height: 220)
         .clipShape(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
         .overlay(
             CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)

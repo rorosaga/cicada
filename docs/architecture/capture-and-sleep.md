@@ -47,9 +47,15 @@ Seven rails hold across all of them:
   notes nothing. The first edit of a note whose latest episode an earlier version wrote (it carries `note_id`, no
   `source_id`; the index points at it) adopts it (`episode_staging.adopt_source`, one frontmatter key) and edits it in
   place: its old `content_hash` hashed the key and the date, not the words, so it reads as changed once, and the version
-  Sleep read (git) still holds the old `**Modified:**` line, which the revision sees as one removed line and reads nothing
-  for. Older episodes of the same note stay as they are (not repaired). A retired locked stub drops `source_id` with the
+  Sleep read (git) still holds the old `**Modified:**` line, which is Cicada's own and nobody's edit (below): nothing is read or
+  withdrawn for it. Older episodes of the same note stay as they are (not repaired). A retired locked stub drops `source_id` with the
   rest of what named it, so a note unlocked later is new. A note deleted from Notes is not noticed (no tombstone), as before.
+  **Cicada's own wrapper is never the source's edit (G104, 2026-12-22, every synced source).** A synced record is a title,
+  `**Field:**` lines, `## Section` headings and the text. When Cicada stops writing one of those lines, moves it or gives it
+  another label, the revision ignores the loss (`record_wrapper`): no engine call, nothing withdrawn, and a quote that ran
+  across the line becomes the exact pieces still there. A field the source cleared or changed is still its edit. A line
+  Cicada stops writing goes in `record_wrapper.RETIRED`; `test_record_wrapper.py` pins what each writer writes and fails
+  until it does. Before, dropping the `**Modified:**` line withdrew facts from notes nobody had touched.
   **Locked notes (G234, 2026-11-04).** Every property the script reads is asked through `whose password protected is
   false`, evaluated inside Notes, so no event names a locked note's body (the view-time `body` of the note on screen too,
   ROR-15, held in memory and never posted, `app.md`); a locked note gives its id and its name, its
@@ -431,11 +437,18 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   `who_typed.mark` marks the turns that are such a text whole (spacing aside: a terminal splits one mid-word), sent by a
   session that had it first. A turn with other words in it stays the person's, and so does a text that an earlier turn,
   not an agent's, already held: their words, passed on. The pass looks only at sessions Sleep has not read and that carry
-  the key; no transcript is read again, for anyone. A claim whose stored evidence says `user` inside a turn marked later
-  is served as the agent's (`evidence.kind_now`); the file keeps what it said.
+  the key; no transcript is read again, for anyone.
   The Reader is told which turns those are and who sent them: `GET /episodes/{id}/text` turns carry `typedByAgent` and
   `sender`, the harness of the one session that had sent that whole text by then (`who_typed.sent_from`: worked out on
   read, never stored; null when no session's record matches or two harnesses' do).
+- **A stored `user` label is judged when it is used (2026-12-22, `evidence.whose_now`).** A claim keeps the kind its span
+  had the night it was written; since then its turn may have been marked as an agent's, or its conversation be known as an
+  agent's saved note or a saved page. So every rule that asks whether a claim rests on the person's own words
+  (`inbox_tend.persons_words`, `may_close`: Stage 3, the inbox rules and judge, relations, standing rules) reads the
+  conversation's record now, by the rule a new span gets (`kind_for`), and the Reader's citations do the same
+  (`kind_now`). Text inside a `<pasted_content>` block of their message is not their words for any of these rules (`in_paste`);
+  that they pasted it stays on record. Nothing is rewritten: the ledger keeps what it said and no span moves. The label stands when the
+  conversation is gone or the cited text changed, except in an agent's note, which is the agent's throughout.
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the
@@ -2244,7 +2257,10 @@ extractor keeps crosses the wire:
   around its rename (`.mark.lock`, never held across a post, a hook never waits past 1 s), that the file is still the
   one that was sent (`hook_spool.signature`: mtime + inode), so a newer snapshot of the session is never overwritten
   and a dropped entry never comes back — in `_flush_local` too. (3) *Said, not silent*: the spool counts what was refused for good or dropped by its bounds
-  (`.counters`), and every session post carries `unsent` (`{waiting, held, rejected}`, counts only). (4) A hook that
+  (`.counters`), and every session post carries `unsent` (`{waiting, held, rejected}`, counts only). An entry that
+  leaves without landing is counted **before** it is unlinked, under the same lock (`hook_spool.remove(rejected_home=)`):
+  it is never gone and uncounted, and a count that cannot be written keeps it for a later pass. An entry that could not
+  be read this once (an `OSError`) is left, never deleted; only one that was read and is no entry goes. (4) A hook that
   posts a path to a copy's own backend is answered by `replica_gateway` instead of `409 replica_read_only` (`headless.md`).
   (5) *A local entry never waits for a hook (2026-11-25)*: the entries `_flush_local` resends (`/capture/transcript`, the
   loopback port) are also sent by the backend itself once it is up (`local_spool`, a thread from the lifespan: first pass
@@ -3510,6 +3526,18 @@ shows nothing here but that the rest did not move.
 
 **Two pages that go by one name (G21, owner 2026-11-24 "fewer asks, hold a doubt rather than ask", `alias_collisions`).** A title outranks an alias: a page never lists another live page's title among its names. *Birth:* `wrong_aliases.title_of_other_page` (one lookup on a derived title index, never for a person, the owner's page or a saved link's `media` page) is asked by the three writers that add names to a page Sleep makes — the create and update branches of `conflict_resolver` (the update branch's older id check missed a title whose id is not the alias's slug) and `entity_merge` (the loser's aliases no longer travel whole); Stage 2 has already weighed every extraction alias that names an existing page as a judge candidate before Stage 5 writes. *In the bank:* a tail step after the typo join, engine-free first (a saved link on either side is quiet; a pair the record holds as two things loses the alias), then the engine's main model reads both pages and the alias twice, the second read looking for the opposite reason, at most `MAX_READS` pairs a run, on a plan only through ruling 4's switch; no engine means no read and the engine-free half still runs. Both reads two things → the alias leaves the page that lists it (`aliases_removed`, one undoable "Settled by Sleep" commit, rule `alias_apart`), never from a page whose conversations carry the alias in the person's own words (every conversation the page lists, newest first, stopping at the first hit, only the person's own turns by authorship; a page with more than `MAX_EPISODES` = 200 is not scanned and keeps the alias); both one thing → one question for the pair (`fold_page`, `detected: alias_collision`), asked once; anything else (unsure, the reads disagree, the person's own words use the name) is held quietly: the read is remembered and **nothing is closed or rewritten**, an open question stays as it is (ruling 29: a model that could not tell is no answer). A question the person took back (`sleep_settle: undone`) or put off is theirs: the step skips its pair entirely (`person_holds`) — no read, no close, no second question — until they answer or the day passes. The record saying two things only through a relation claim (which a model may have written) while the alias is the person's own word is the same hold: that branch does not know the person said so, so it leaves the question open. What a read stood on is kept outside every bank (ids and a hash, `alias_reads/`); Stage 2 raises no lead question for a pair held or asked. `scripts/answered_questions_dry_run.py` prints one `ALIAS` line per pair (ids and rule), `--read` to read the pairs a model decides. Measured on the Claude plan with haiku (`benchmarks/consolidation/alias_collision_battery.py`, 13 invented pairs, 50 calls): 0 wrong removals, 0 needless questions.
 
+**Cicada's own suggestion to take a wrong name off a page (owner, 2026-12-22; G21, G209; `alias_collisions._tend_suggestions`).**
+The same tail step, first. An open `wrong_alias` suggestion is settled as the undoable `alias_apart` when every part holds as
+it acts, read again under the page lock (`suggestion`): it is Cicada's and removes that one name; the page still lists it and it
+is not the page's own title; the other page is there (an archived one is), exactly one, neither is a person's; Sleep added the
+name (`added_by_sleep`: the commit that last added it is a Sleep cycle's own create, or an update that read a conversation
+saying the name; anything else may be the person's typing); no "same as?" about the pair is open; and the record holds the
+two as two things. No model is asked. One the record does not prove, or whose pair has an open "same as?", stays open for the
+person: silence never drops it (`stays_open`) and no later step of the run takes that name. The person's own words saying the
+name do not stop it, unlike the pair rule above: a library named in a conversation about its language is no sign the language
+is called that.
+An undo keeps the name for good (`aliases_kept`).
+
 **A question the record already answers is closed (ruling 74c, `answered_questions`).** `merge_closes` closes a "same as?" question when a merge answers it, and now matches either page under every id that became it (`page_redirects.former_ids`), except an id that has a page of its own again (a stale redirect never closes that page's own question): "A or P?" had outlived A into W and W into P. What no merge closes — a name filed under a page by any of the writers that add an alias, a redirect made before this — is settled by Sleep's own tending, engine-free, before every other rule on a "same as?" question: `already_one_page` (both ends one page through redirects) and `already_a_name` (the asked name has no page and is a name or non-removed alias of exactly one page, the one asked about; what a line still holds lands through the question's own resolver), never over a pair the person called two or split — wherever that "No" is kept, the held line's own `apart` included, and never for a line held against that page (Stage 2's undecided) — never for the owner's page; and, for a conflict, `names_one_page` (every value a name of one page: the option written as the page's own name stays). Listed under "Settled by Sleep", undoable. `scripts/answered_questions_dry_run.py --memory <bank>` prints, per question, what would settle and by which rule (ids and rules only) and writes nothing.
 
 *The benchmark* (3 runs, both people, as landed): the fixture's two Marcs apart in 3 of 3 runs (the code before joined them in 1 run of 3 on a one-person answer, and so did a fresh control of `dev` the same day), one person kept as one 5 of 5 each run, others' words kept off the person 13 of 13, pages made or not made 14 of 14, updates 12, 12, 13 of 13 (control 12, 12, 12), every fact a claim or held under a waiting name (52 of 52 each run; claims 48, 46, 51). Questions 6, 7, 3 a run against 3, 2, 5 for the control and 5, 3, 3 before: one of them is the pair of Marcs, asked once in 1 run of 3 when the second look could not tell them apart; the rest are other proposers' run-to-run spread. $0.68 a run against $0.64: the second reading, about three main-model calls a person. *With ruling 74a (2026-11-23, the stories again):* two people the record never tells apart stay apart in **60 of 60** replays with **no question** (one each before) and no wrong join; an established page then a different person 32 of 32 with no question (7 of 32 asked before). On the benchmark (3 runs): the two Marcs apart in 3 of 3 and **no question about them in any run** (asked in 1 run of 3 before; in 2 runs the pair waits as a doubt), Sleep joined no one (there is no one to join), one person kept as one 5 of 5, others' words 13 of 13, questions 4, 4, 3 a run against 6, 7, 3, the same $0.68 a run.
@@ -4170,6 +4198,22 @@ bank, 7 Dec: of 220 open fading checks, 140 archived and 19 closed on the first 
 clarifications, 43 dropped. A name its own conversation never says (a label made for it) is not dropped: nothing would
 find it.
 
+**Conflicts, "same as?" and page edits nobody answered (ruling 105 amended, owner 2026-12-21, `silence_close`).** The last
+step of move (2), for a question no rule, judge or record search closed (one the judge has not reached or failed on
+waits). `Pass.decide` counts 30 days from `since`: the latest of the day it was raised, the day a "later" ran out, the last
+night it was not served (its page gone or quiet) and, for a conflict, the day its last value was said. A question whose
+subject the person names in a conversation Sleep has not read waits. *Conflict* (`silence_newest`): the last
+said wins (day, then message in one conversation, then turn time); with no order (both in one message too), or with a side
+the person said and a newer one they did not, it stays open. Whose words a side is, `_kind` judges now, not from the claim;
+a bare number or plain word counts only in a sentence that shares a word with the predicate (`_by_chance`). `inbox_service._conflict_plan`
+keeps it without raising its confidence or bumping the page, stamps `Claim.unsure` (not on the person's own word, said last,
+over another's) and writes the other as history. *"Same as?"* (`silence_apart`) and *page edit* (`silence_dropped`) are retired
+with nothing written (an edit whose evidence is the person's own words stays open); `asked_and_quiet` and `dropped_edit` read the settled records so the writers do not raise them again
+(a "same as?" returns when a conversation of the close's day or later raises it). An undo is `sleep_settle: undone`, as for
+every rule. **The first run is held:** `inbox_silence/<bank>.json` in Cicada's home holds the switch and the nights a
+question was hidden (ids and days). With no switch set, a memory with a question of these kinds 30 days old or more is
+`held` and settles none; one without starts by itself. `POST /inbox/silence?on=true|false` sets it, and the next Sleep acts.
+
 **Consolidate reads everything (owner, 2026-09-29; TODO ruling 13; scheduled runs too since 2026-09-30, ruling 16).** "I don't want to cap the max episodes per sleep —
 it's just progress Cicada has to go through." A **person-started** run (`POST /sleep/trigger`, so every Consolidate door:
 the Sleep page, Home's and the intake card's *Read now*, the menu-bar worm) — and, since ruling 16, a **scheduled** one, on the scheduled engine — is a **drain** — `run(..., drain=True)`, one
@@ -4797,8 +4841,8 @@ kitchen with another's (a wrong join is worse than a missed one). `benchmarks/co
 fixtures (stories and counter-stories) and the one-story `reference_by_part_canoe.json` this case was measured on (later progress on the whole's page in 1 of 6 real Sleeps before, 6 of 6 after). **An organisation/tool alias lead** (G209,
 2026-10-27: a page that lists another page's name as an alias) now meets the judge once before it is asked; only `same`
 or `unsure` asks, a relation is written as above. Any other verdict (a relation, `different`, a rejected or related pair)
-also proposes removing the alias behind the lead (`wrong_aliases`, a `page_edit` the person applies or leaves —
-`storage.md`): on the bank copy 21 of the 160 open "same?" questions were org/tool alias leads, 14 of them judged two
+also proposes removing the alias behind the lead (`wrong_aliases`, a `page_edit` Cicada carries out itself when its own
+record proves it, else the person's to apply or leave — `storage.md`): on the bank copy 21 of the 160 open "same?" questions were org/tool alias leads, 14 of them judged two
 things. No call for a lead whose pair the person rejected (never asked again), whose question is already open (bumped, as before) or that this process already judged on the same two page versions (a memo in memory, keyed by bank, pages and their files' modification times — never in a bank): on the bank copy 67 org/tool leads, 24 with an open question, so at most 43 calls in a drain's first batch that meets them all and none in its later batches, where before every batch could re-judge all 67. **The record remembers:** a pair one current claim already relates
 (`entity_relations.known`: those predicates and `uses`, `depends-on`, `runs-on`, `integrates-with`, `implements`,
 `hosts`, `contains`, `contrasts-with`, either page) is never proposed (`ClarificationManager.create`, never a person

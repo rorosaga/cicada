@@ -17,9 +17,10 @@ final class SettingsAnchorsTests: XCTestCase {
         .devices: ["Views/Settings/DevicesSettingsView.swift", "Views/Settings/MemoryCopySetting.swift",
                    "Views/Settings/BackupSetting.swift",
                    "Views/Settings/RelaySection.swift", "Views/Settings/TailnetSection.swift",
-                   "Views/Settings/DeviceReachSection.swift", "Views/Connect/Apps/ConnectedAppsView.swift"],
+                   "Views/Settings/DeviceReachSection.swift"],
         .privacy: ["Views/Settings/PrivacyView.swift", "Views/Settings/SearchFilesView.swift",
-                   "Views/Settings/FadePaceCard.swift", "Views/Settings/AgentReadFoldersGroup.swift"],
+                   "Views/Settings/FadePaceCard.swift", "Views/Settings/AgentReadFoldersGroup.swift",
+                   "Views/Settings/OutboundGroup.swift"],
         .storage: ["Views/Settings/StorageSettingsView.swift"],
     ]
 

@@ -53,7 +53,7 @@ to the app's mark, a Copy button, and once approved a green check, then the way 
 for a metadata-document client, from `guess_app`, never from the return address; one script under a per-response
 nonce asks the read-only `GET /authorize/status` (`pending|approved|denied|expired|unknown|done`, cookie-bound, never
 issues a code) and then goes to `/authorize/wait`; with scripts off a `<noscript>` refresh does the same). **The person
-approves by typing (or pasting) that code** into the app — Settings → Devices → Connected apps, the Connect sheet's code step,
+approves by typing (or pasting) that code** into the app — the Mac's Agents page, the Connect sheet's code step,
 or (ruling 103, 2026-12-06) the paired phone's Settings → Devices → Connected apps after Face ID, over its own key-signed
 token, never the public listener — and only then sees who it
 is and where it returns, choosing the scopes (what the app asked, else the defaults) and the expiry (7/30/90 days). The
@@ -131,7 +131,7 @@ click below, or `ngrok http 8765 --url <their-domain>`. That is the one public p
 (8000) is never funnelled (the headless rail, `headless.md`). What the person runs is in
 [`docs/connect-remote-apps.md`](../../connect-remote-apps.md).
 
-**One click opens it (ruling 59, owner 2026-11-04; amends "never `funnel`").** Settings → Devices → Connected apps, or
+**One click opens it (ruling 59, owner 2026-11-04; amends "never `funnel`").** The Agents page's connected apps, or
 `cicada funnel on` in the person's own shell, runs **exactly the command shown** (`GET /remote/funnel`'s `command`,
 `POST /remote/funnel`, `reach.run_funnel`): `tailscale funnel --bg --https=443 <connector port>`, and
 `tailscale funnel --https=<its port> --set-path=/ off` to close it. Off until clicked; never at install, on start or by
