@@ -118,6 +118,15 @@ def clean_names(raw) -> list[str]:
     return out[:MAX_PER_SAVE]
 
 
+def unique(names) -> list[str]:
+    """``names`` without the empty ones and without repeats (a folder in any case is one)."""
+    out: list[str] = []
+    for name in names:
+        if name and not any(_same(name, seen) for seen in out):
+            out.append(name)
+    return out
+
+
 def same(a: str, b: str) -> bool:
     """Are these one folder's name (a folder is the same folder in any case)?"""
     return a.casefold() == b.casefold()
