@@ -2250,7 +2250,10 @@ extractor keeps crosses the wire:
   around its rename (`.mark.lock`, never held across a post, a hook never waits past 1 s), that the file is still the
   one that was sent (`hook_spool.signature`: mtime + inode), so a newer snapshot of the session is never overwritten
   and a dropped entry never comes back — in `_flush_local` too. (3) *Said, not silent*: the spool counts what was refused for good or dropped by its bounds
-  (`.counters`), and every session post carries `unsent` (`{waiting, held, rejected}`, counts only). (4) A hook that
+  (`.counters`), and every session post carries `unsent` (`{waiting, held, rejected}`, counts only). An entry that
+  leaves without landing is counted **before** it is unlinked, under the same lock (`hook_spool.remove(rejected_home=)`):
+  it is never gone and uncounted, and a count that cannot be written keeps it for a later pass. An entry that could not
+  be read this once (an `OSError`) is left, never deleted; only one that was read and is no entry goes. (4) A hook that
   posts a path to a copy's own backend is answered by `replica_gateway` instead of `409 replica_read_only` (`headless.md`).
   (5) *A local entry never waits for a hook (2026-11-25)*: the entries `_flush_local` resends (`/capture/transcript`, the
   loopback port) are also sent by the backend itself once it is up (`local_spool`, a thread from the lifespan: first pass
