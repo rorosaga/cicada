@@ -129,6 +129,13 @@ prompt or dynamic rule.
   the cwd's hash, `started_at` (earliest), `last_prompt_at` (latest), `continues` (first write wins), and optional
   `workspace_identity` (newest observation, including failed cwd-hash/time-only hints). Never inside any
   configured bank (realpath containment over the root and every bank).
+- **At work (ruling 119).** The row also keeps `ended_at` (latest): when the session's turn last ended. A `Stop` or
+  `SessionEnd` capture writes it before the transcript is read (`routers/capture._ending`; `PreCompact` saves mid-turn and
+  ends nothing), and the recall hook tells the two ends that capture nothing: `Interrupt` (`turn_interrupted`) and Claude
+  Code's `StopFailure` (`turn_failed`), each with its event, harness and session id only, never what was typed or why it
+  failed; the answer adds no note. An end never makes a row. `continuity_sessions.working` is a prompt later than the last
+  end, for at most `WORKING_CAP` (30 minutes: a crash, a hook that never ran, a version without the event), of
+  `WORKING_HARNESSES` (Claude Code and Codex). A sub-agent's events are not the session's. The project page alone reads it.
 - **The ledger.** The `hook_recall` row gains `continuity` (`latest|explicit|ambiguous|none|skipped_source|no_room|
   kept|deadline|error`), `rendering` and `registry` (`ok|busy|skipped|error|unavailable|none`) — enums only.
 - **Measured** (`test_continuity_route_latency.py`, 16,000 synthetic episodes, warm OS cache, the index on

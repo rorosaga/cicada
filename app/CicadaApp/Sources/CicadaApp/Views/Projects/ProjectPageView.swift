@@ -275,7 +275,7 @@ struct ProjectPageView: View {
 
     private func isEmpty(_ t: ProjectTimeline, _ work: ProjectWork?) -> Bool {
         guard let work, !work.partial else { return false }
-        return work.total == 0 && work.proposed.isEmpty && t.milestones.isEmpty && t.now.threads.isEmpty
+        return work.total == 0 && work.working.isEmpty && work.proposed.isEmpty && t.milestones.isEmpty && t.now.threads.isEmpty
             && t.pages.isEmpty && (backlogCache.list(projectId)?.items ?? []).isEmpty
     }
 
@@ -338,7 +338,17 @@ struct ProjectPageView: View {
         guard let work = cache.displayWork(projectId) else { return [] }
         if let day { return cache.displayWork(projectId, day: day.description)?.rows ?? [] }
         let rows = listed(work)
-        return (resumeRow(work).map { [$0] } ?? []) + (tab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)
+        return onTop(work) + (tab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)
+    }
+
+    /// The card on top: what is at work now, else where he left off.
+    private func onTop(_ work: ProjectWork) -> [ProjectWorkRow] {
+        let live = working(work)
+        return live.isEmpty ? resumeRow(work).map { [$0] } ?? [] : live
+    }
+
+    private func working(_ work: ProjectWork) -> [ProjectWorkRow] {
+        work.working.map { $0.row(today: today.description, among: work.rows) }
     }
 
     private func resumeRow(_ work: ProjectWork) -> ProjectWorkRow? {
@@ -346,10 +356,10 @@ struct ProjectPageView: View {
         return row
     }
 
-    /// The list without the one conversation the card on top already shows.
+    /// The list without what the card on top already shows.
     private func listed(_ work: ProjectWork) -> [ProjectWorkRow] {
-        let top = resumeRow(work)?.id
-        return work.rows.filter { $0.id != top }
+        let top = Set(onTop(work).map(\.id))
+        return work.rows.filter { !top.contains($0.id) }
     }
 
     @ViewBuilder
@@ -384,7 +394,12 @@ struct ProjectPageView: View {
         if let day {
             dayRows(day, t, owner)
         } else if let work {
-            if let row = resumeRow(work) { leftOff(row, t, owner) }
+            let live = working(work)
+            if !live.isEmpty {
+                topCard { ForEach(live) { workingRow($0, t, owner) } }
+            } else if let row = resumeRow(work) {
+                topCard { leftOff(row, t, owner) }
+            }
             let rows = listed(work)
             ForEach(ProjectWorkDay.group(tab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)) { group in
                 if let day = ISODay(group.day) {
@@ -394,7 +409,7 @@ struct ProjectPageView: View {
                 }
                 ForEach(group.rows) { workRow($0, t, owner) }
             }
-            if work.rows.isEmpty {
+            if work.rows.isEmpty, live.isEmpty {
                 if work.partial { ListSkeleton(message: Copy.Projects.reading) } else { hint(Copy.ProjectPages.emptyHint(t.project.name)) }
             }
             if tab == .work, let before = work.nextBefore {
@@ -443,18 +458,33 @@ struct ProjectPageView: View {
                 NeutralButton(title: Copy.Projects.resume, size: .compact, help: Copy.Projects.resumeHelp(app)) { resume(id) }
             }
         }, menu: { workMenu(row, t) })
+            .id(row.id)
+    }
+
+    /// A session at work now: the app, a live dot, and when it was asked. No Resume, since it is running.
+    private func workingRow(_ row: ProjectWorkRow, _ t: ProjectTimeline, _ owner: GraphNode?) -> some View {
+        ProjectWorkRowView(row: row, text: ProjectWorkWords.text(row, today: today, links: store.links),
+                           meta: Copy.ProjectPages.workingNow(OriginIconography.label(for: row.app ?? "")),
+                           clock: ProjectWorkWords.clock(row).map(Copy.ProjectPages.since), isLive: true,
+                           selected: cursor == row.id, owner: owner,
+                           open: opener(row, t).map { open in { cursor = row.id; open() } },
+                           trailing: { EmptyView() }, menu: { workMenu(row, t) })
+            .id(row.id)
+    }
+
+    private func topCard(@ViewBuilder _ rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: rows)
             .padding(.horizontal, CicadaTheme.scaled(14)).padding(.vertical, CicadaTheme.scaled(2))
             .softCardGroup()
             .padding(.horizontal, -CicadaTheme.scaled(14))
             .padding(.bottom, CicadaTheme.scaled(8))
-            .id(row.id)
     }
 
     @ViewBuilder
     private func workMenu(_ row: ProjectWorkRow, _ t: ProjectTimeline) -> some View {
         if !row.folds, let episode = row.conversation?.episodeId {
             Button(Copy.ProjectPages.openConversation) { opener(row, t)?() }
-            if row.conversation?.resumable == true, let id = row.conversation?.id { Button(Copy.Projects.resume) { resume(id) } }
+            if row.kind != "working", row.conversation?.resumable == true, let id = row.conversation?.id { Button(Copy.Projects.resume) { resume(id) } }
             Divider()
             Button(Copy.ProjectsMine.notAboutThis) { Task { await change(.tie(id: projectId, episode: episode, remove: true)) } }
                 .disabled(blocked)

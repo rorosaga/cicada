@@ -584,6 +584,12 @@ else
         warn "Could not register the $ev recall hook in $CLAUDE_SETTINGS — fix the file and re-run ./install.sh"
       fi
     done
+    # Ruling 119: these two tell when a turn ended with no reply, its time only, so a project's page stops showing it at
+    # work. The registry writes them only for a version that knows them, and prints which it did.
+    for ev in Interrupt StopFailure; do
+      run "$VENV_PY" "$HOOKS_REGISTRY" install --settings "$CLAUDE_SETTINGS" --event "$ev" --command "$(recall_command claude-code)" \
+        || warn "Could not register the $ev hook in $CLAUDE_SETTINGS"
+    done
   fi
   if command -v codex >/dev/null 2>&1; then
     for ev in SessionStart UserPromptSubmit; do
@@ -593,6 +599,8 @@ else
         warn "Could not register the Codex $ev recall hook in $CODEX_HOOKS"
       fi
     done
+    run "$VENV_PY" "$HOOKS_REGISTRY" install --settings "$CODEX_HOOKS" --event Interrupt --command "$(recall_command codex)" \
+      || warn "Could not register the Codex Interrupt hook in $CODEX_HOOKS"
     warn "Codex runs a new hook only once you trust it: at its next start choose \"Trust all and continue\" (or /hooks)"
   fi
 fi

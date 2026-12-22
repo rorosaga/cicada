@@ -252,3 +252,30 @@ def test_one_ledger_row_per_firing_ids_and_enums_only_filed_beside_reads(client,
     events = telemetry.ledger_file(month)
     assert not events.exists() or telemetry.HOOK_RECALL_KIND not in events.read_text(), \
         "R-H9: a hook row must never tick the app's consumption domain (G124 M2)"
+
+
+def test_a_prompt_then_an_interruption_moves_the_sessions_signal_there_and_back(client, bank, tmp_path, monkeypatch):  # noqa: F811
+    """Ruling 119 (2): the open project page hears both through the change signal; the answer says nothing."""
+    from api.services import continuity_sessions, sync_service
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "cicada-home"))
+    sid = "11111111-2222-4333-8444-555555555555"
+    sessions = lambda: sync_service.components(bank, keys=("sessions",))["sessions"]  # noqa: E731
+    assert sessions() == "0"
+    client.post(URL, json=_body(session=sid))
+    assert sessions() != "0" and [r["session_id"] for r in continuity_sessions.working(bank)] == [sid]
+    r = client.post(URL, json={"event": "turn_interrupted", "harness": "claude-code", "session_id": sid})
+    assert r.status_code == 200 and r.json()["additionalContext"] is None and r.json()["reason"] == "turn_over"
+    assert sessions() == "0"
+
+
+def test_a_stop_capture_ends_the_turn_and_a_flush_in_the_middle_does_not(client, bank, tmp_path, monkeypatch):  # noqa: F811
+    from api.services import continuity_sessions
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "cicada-home"))
+    sid = "11111111-2222-4333-8444-555555555555"
+    client.post(URL, json=_body(session=sid))
+    for event, left in (("PreCompact", 1), ("Stop", 0)):
+        client.post("/capture/transcript", json={"harness": "claude-code", "session_id": sid, "hook_event": event,
+                                                 "transcript_path": "/nowhere/x.jsonl", "cwd": "/home/example"})
+        assert len(continuity_sessions.working(bank)) == left, event

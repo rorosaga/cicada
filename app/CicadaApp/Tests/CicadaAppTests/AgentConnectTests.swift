@@ -61,6 +61,17 @@ final class AgentConnectTests: XCTestCase {
         }
     }
 
+    /// Ruling 119: the recall command is also allowed under the two events that tell a turn ended with no reply, and the
+    /// capture command there never is.
+    func testTheTurnEndEventsAreAllowedForTheRecallCommandOnly() {
+        let dev = CicadaRuntime.developer(codeRoot: root)
+        let recall = "\"\(python)\" \"\(root.path)/api/hooks/recall.py\" --harness claude-code"
+        for event in ["Interrupt", "StopFailure"] {
+            XCTAssertTrue(AgentConnectPolicy.isAllowed(hookStep(command: recall, event: event).argv, runtime: dev, binaries: [claude]), event)
+            XCTAssertFalse(AgentConnectPolicy.isAllowed(hookStep(event: event).argv, runtime: dev, binaries: [claude]), event)
+        }
+    }
+
     /// 2026-10-23 — Codex's SessionEnd flush asks for Codex's 3 s cap, and Cicada's block in `~/.codex/AGENTS.md`
     /// is added by its own registry verb: both shapes run, nothing near them does.
     func testCodexsFlushTimeoutAndAgentsMdBlockAreAllowedExactly() {

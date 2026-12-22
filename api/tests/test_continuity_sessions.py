@@ -218,3 +218,50 @@ def test_a_fifo_in_place_of_the_registry_is_refused_without_blocking(env):
     started = time.monotonic()
     assert _get(env) is None
     assert time.monotonic() - started < 1
+
+
+# --- working now (ruling 119, slice 2) ---------------------------------------
+
+
+def _working(env, minutes: int):
+    return [(r["session_id"], r["since"]) for r in cs.working(env["bank"], now=T0 + timedelta(minutes=minutes))]
+
+
+def test_a_session_works_from_a_prompt_to_the_end_of_its_turn(env):
+    assert _working(env, 0) == [] and cs.working_stamp(env["bank"]) == "0"
+    assert not env["home"].exists(), "asking creates nothing"
+    _apply(env, {"started_at": _t(0)})
+    assert _working(env, 1) == [], "a session nobody has asked anything is not at work"
+    _apply(env, {"last_prompt_at": _t(1)})
+    assert _working(env, 2) == [(SID, _t(1))]
+    cs.turn_ended(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, at=_t(5))
+    assert _working(env, 6) == []
+    _apply(env, {"last_prompt_at": _t(7)})
+    cs.turn_ended(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, at=_t(4))
+    assert _working(env, 8) == [(SID, _t(7))], "an older end that arrives late ends nothing"
+
+
+def test_a_turn_with_no_sign_of_its_end_stops_counting_at_the_cap_with_nothing_written(env):
+    _apply(env, {"last_prompt_at": _t(0)})
+    before = _file(env).read_bytes()
+    assert _working(env, 29) == [(SID, _t(0))] and _working(env, 30) == []
+    assert _file(env).read_bytes() == before
+
+
+def test_the_change_signal_moves_when_work_starts_and_ends_and_on_nothing_else(env, monkeypatch):
+    monkeypatch.setattr(cs, "WORKING_CAP", timedelta(days=3650))   # the stamp reads the real clock
+    _apply(env, {"last_prompt_at": _t(0)})
+    busy = cs.working_stamp(env["bank"])
+    assert busy != "0"
+    _apply(env, {"started_at": _t(0)}, sid=SID2)
+    assert cs.working_stamp(env["bank"]) == busy, "another session's start is not work"
+    cs.turn_ended(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, at=_t(1))
+    assert cs.working_stamp(env["bank"]) == "0"
+
+
+def test_an_end_makes_no_row_and_an_app_that_never_tells_one_is_never_at_work(env):
+    assert cs.turn_ended(env["bank"], bank_paths=env["paths"], harness="codex", session_id=SID, at=_t(0)) == "ok"
+    assert _get(env, harness="codex") is None
+    other = next(h for h in cs.HARNESSES if h not in cs.WORKING_HARNESSES)
+    _apply(env, {"last_prompt_at": _t(0)}, harness=other)
+    assert _working(env, 1) == []

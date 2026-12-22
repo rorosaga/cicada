@@ -60,6 +60,12 @@ Stdlib only; run by path (no ``api.*`` import).
     registry.py agents-md-status    --settings <AGENTS.md>
         exit 0 present · 1 absent · 2 stale (a Cicada block with other words) · 3 unreadable / unpaired markers
 
+**A turn's end (ruling 119, slice 2).** ``Interrupt`` (both harnesses) and ``StopFailure`` (Claude Code) carry the
+recall command too: they tell when a turn ended with no reply. A harness that does not know an event warns about it at
+every start (Claude Code's docs), so ``install`` writes one only when the installed harness is at least
+:data:`TURN_END_MIN`, and answers ``unsupported`` (exit 0, nothing written) for an older one or one whose version cannot
+be read: a session's work then clears at the cap instead.
+
 The AGENTS.md block (2026-10-23): Codex reads ``~/.codex/AGENTS.md`` on every session, and a live test showed Codex
 never reaching for Cicada with the server attached and no note, while the primer said "AGENTS.md points here" and
 nothing wrote that line. ``agents-md-install`` adds one short block between :data:`AGENTS_MD_BEGIN` and
@@ -74,6 +80,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -105,6 +114,42 @@ PLUGIN_ID = "cicada@cicada"
 #: Codex clamps a SessionEnd hook's timeout to 3 s and says so on every start (2026-10-23); its flush is registered
 #: with this (`agent_wiring.flush_steps`, install.sh).
 CODEX_SESSION_END_TIMEOUT_S = 3
+
+
+#: The events that tell a turn ended with no reply, per harness, and the first version that knows them. Claude Code's
+#: is its documentation's; Codex's is the version the name was found in (2026-12-22), its first is not documented.
+TURN_END_EVENTS = {"claude-code": ("Interrupt", "StopFailure"), "codex": ("Interrupt",)}
+TURN_END_MIN = {"claude-code": (2, 1, 335), "codex": (0, 179, 0)}
+_BINARIES = {"claude-code": "claude", "codex": "codex"}
+#: Where a harness lives when the app, whose PATH is the bare system one, runs this script.
+_BIN_DIRS = ("~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin")
+
+
+def harness_version(harness: str) -> tuple[int, ...] | None:
+    """The installed harness's own ``--version``, or ``None`` when it is not found or does not say."""
+    path = os.pathsep.join([os.environ.get("PATH", ""), *(os.path.expanduser(d) for d in _BIN_DIRS)])
+    binary = shutil.which(_BINARIES.get(harness, ""), path=path) if harness in _BINARIES else None
+    if binary is None:
+        return None
+    try:
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=10,
+                             stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
+    return tuple(int(n) for n in found.groups()) if found else None
+
+
+def knows_event(event: str, command: str) -> bool:
+    """Whether the harness this command names can be given ``event``. Every event but a turn's end always was."""
+    if not any(event in events for events in TURN_END_EVENTS.values()):
+        return True
+    named = re.search(r"--harness ([a-z-]+)", command)
+    harness = named.group(1) if named else ""
+    if event not in TURN_END_EVENTS.get(harness, ()):
+        return False
+    version = harness_version(harness)
+    return version is not None and version >= TURN_END_MIN[harness]
 
 
 def default_timeout(event: str) -> int:
@@ -510,6 +555,9 @@ def main(argv=None) -> int:
         if args.action == "install":
             if not args.command:
                 ap.error("--command is required for install")
+            if not knows_event(args.event, args.command):
+                print(f"unsupported: {args.event} needs a newer version of the app; {path} is unchanged")
+                return 0
             print(f"{install(path, event=args.event, command=args.command, timeout=args.timeout, matcher=args.matcher)}: {path}")
             return 0
         if args.action == "plugin":

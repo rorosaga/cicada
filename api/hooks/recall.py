@@ -71,7 +71,11 @@ TIMEOUT_S = 0.9
 LOG_MAX_BYTES = 1024 * 1024
 HEAD_CHARS = 6000
 TAIL_CHARS = 2000
-EVENTS = {"SessionStart": "session_start", "UserPromptSubmit": "user_prompt_submit"}
+EVENTS = {"SessionStart": "session_start", "UserPromptSubmit": "user_prompt_submit",
+          "Interrupt": "turn_interrupted", "StopFailure": "turn_failed"}
+#: Ruling 119 (2): a turn that ended with no reply. Which app, which session and which event leave this script, never
+#: the rest of the payload (a path, a folder, the error's words); the backend's clock is the time. Nothing is printed.
+TURN_OVER = ("turn_interrupted", "turn_failed")
 
 
 def antigravity_payload(payload: dict) -> dict:
@@ -290,6 +294,9 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         if event == "user_prompt_submit" and payload.get("agent_id"):
             _log(log_path, f"{tag} {event} skipped: a sub-agent's prompt")
             return 0
+        if event in TURN_OVER and payload.get("agent_id"):
+            _log(log_path, f"{tag} {event} skipped: a sub-agent's turn")
+            return 0
         if event == "session_start":
             try:
                 browser_line = agent_browser_line(environ, harness)
@@ -319,6 +326,11 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         if not token:
             _log(log_path, f"{tag} {event} skipped: no api_token at {token_path.name}")
             _emit(stdout, hook_event, browser_line, harness)
+            return 0
+        if event in TURN_OVER:
+            status, _ = post(url, json.dumps({"event": event, "harness": harness, "session_id": session_id}).encode("utf-8"),
+                             token, TIMEOUT_S)
+            _log(log_path, f"{tag} {event} http {status}")
             return 0
         prompt = payload.get("prompt")
         body = {

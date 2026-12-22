@@ -23,8 +23,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from api.models.schemas import ActivityDay, ProjectWork, ProjectWorkGoal, ProjectWorkRow
-from api.services import claim_expiry, name_guard, page_relevance, project_conversations, project_ownership, project_timeline, when
+from api.models.schemas import ActivityDay, ProjectWork, ProjectWorkGoal, ProjectWorking, ProjectWorkRow
+from api.services import (claim_expiry, continuity_sessions, name_guard, page_relevance, project_birth, project_conversations, project_ownership,
+                          project_timeline, when)
 from api.services.claims import HAPPENED, MILESTONE, Claim, is_event, is_persons_words
 from api.services.project_timeline import _Bank
 
@@ -270,8 +271,43 @@ def _resume(bank: _Bank, rows: _Rows, entries: list[_Entry]) -> ProjectWorkRow |
     return None
 
 
+def _working(bank: _Bank, root: str, reasons: dict[str, set[str]], now) -> list[ProjectWorking]:
+    """The sessions at work on this project now (`continuity_sessions.working`). A session with a conversation is the
+    project's when that conversation is; one whose first reply is not in yet, when it runs in a repository the project's
+    own conversations ran in. A project he took a conversation out of never shows it."""
+    live = continuity_sessions.working(bank.path, now=now)
+    if not live:
+        return []
+    kept: dict[str, list[str]] = {r["session_id"]: [] for r in live}
+    for ep, f in bank.episodes.items():
+        sid = str((f.frontmatter or {}).get("session_id") or "").strip()
+        if sid in kept:
+            kept[sid].append(ep)
+    families = {str(project_birth.born_repo(bank.fm(root)).get("family") or "")} - {""}
+    for ep, why in reasons.items():
+        if "repo" in why and (repo := project_birth.observed_repo(bank.episodes[ep].frontmatter or {})) is not None:
+            families.add(str(repo["family"]))
+    out = []
+    for r in live:
+        eps = sorted(kept[r["session_id"]], key=bank.ep_key)
+        if not eps:
+            if r["family"] in families:
+                out.append(ProjectWorking(app=r["harness"], since=r["since"]))
+            continue
+        if not any(ep in reasons for ep in eps):
+            continue
+        if not r["ended"]:   # hooks from before this never told an end: a turn kept since the prompt is one
+            last = max((i for ep in eps if (i := when.parse_instant((bank.episodes[ep].frontmatter or {}).get("last_turn_at")))),
+                       default=None)
+            if last is not None and last >= when.parse_instant(r["since"]):
+                continue
+        out.append(ProjectWorking(app=r["harness"], since=r["since"],
+                                  conversation=project_timeline._conversation(bank, eps[-1])))
+    return out
+
+
 def build(memory_path: Path, stem: str, *, tz_name: str | None, day: str | None = None, before: str | None = None,
-          limit: int = PAGE_ROWS, transcript_exists=None) -> ProjectWork:
+          limit: int = PAGE_ROWS, transcript_exists=None, now=None) -> ProjectWork:
     """``GET /projects/{id}/work``. ``before`` is the day a page ended on (exclusive); ``day`` one day, unfolded."""
     bank = _Bank(memory_path, tz_name, transcript_exists)
     tree = project_timeline._tree(bank, stem)[0]
@@ -306,6 +342,7 @@ def build(memory_path: Path, stem: str, *, tz_name: str | None, day: str | None 
     return ProjectWork(
         project=stem, total=len(talks) + sum(1 for e in entries if e.kind != "conversation"), conversations=len(talks),
         days=[ActivityDay(day=d, n=n) for d, n in sorted(per_day.items())], rows=shown, next_before=next_before,
+        working=_working(bank, stem, reasons, now) if first_page else [],
         resume=_resume(bank, rows, entries) if first_page else None,
         proposed=project_conversations.proposed(bank, rows.fm, {project_timeline._conv_key(bank, ep) for ep in reasons})
         if first_page else [],

@@ -76,7 +76,7 @@ enum AgentConnectOutcome: Equatable {
 /// Track I T7 (R-IA28) — the only command shapes the app will run: `mcp add`,
 /// a hook install (the Stop hook's command under `Stop`, and under `PreCompact` / `SessionEnd` as G110's capture
 /// flush, the recall hook's
-/// under `SessionStart` / `UserPromptSubmit`, G149), and removing only the
+/// under `SessionStart` / `UserPromptSubmit`, G149, and `Interrupt` / `StopFailure`, ruling 119), and removing only the
 /// recall hook — each pinned to the checkout the app itself was built from
 /// (`CicadaRuntime.codeRoot`), or in a release to the stable launchers in
 /// `~/.cicada/bin` (G182). The backend hands the argv over
@@ -89,8 +89,9 @@ enum AgentConnectPolicy {
         ("/.claude/settings.json", "claude-code"),
         ("/.codex/hooks.json", "codex"),
     ]
-    /// G149 — the events the recall hook is registered under (R-H11: one command for both).
-    static let recallEvents: Set<String> = ["SessionStart", "UserPromptSubmit"]
+    /// G149 — the events the recall hook is registered under (R-H11: one command for both), and the two that tell a
+    /// turn ended with no reply (ruling 119; `registry.TURN_END_EVENTS`).
+    static let recallEvents: Set<String> = ["SessionStart", "UserPromptSubmit", "Interrupt", "StopFailure"]
     /// G110 gate A — the events the capture command is registered under: `Stop` (the trigger) and the two
     /// best-effort flushes (`agent_wiring.FLUSH_EVENTS`).
     static let captureEvents: Set<String> = ["Stop", "PreCompact", "SessionEnd"]

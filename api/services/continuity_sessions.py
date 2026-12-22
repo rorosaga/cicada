@@ -9,6 +9,8 @@ the next session learns either: one row per harness session with
 * ``started_at`` — when a SessionStart arrived (the EARLIEST kept);
 * ``last_prompt_at`` — when an accepted prompt arrived, including one whose
   answer timed out (the LATEST kept);
+* ``ended_at`` — when that session's turn last ended, answered, interrupted or
+  failed (the LATEST kept; only ever added to a row a prompt or a start made);
 * ``continues`` — the one episode id Cicada pointed this session at (the
   first write wins; it is never rewritten).
 * ``workspace_identity`` — hook-observed family/checkout/cwd hashes and time;
@@ -60,7 +62,13 @@ STATUSES = ("ok", "busy", "skipped", "error", "unavailable")
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{7,127}$")   # transcript_capture's rule
 _HASH_RE = re.compile(r"^[0-9a-f]{16}$")
 _SLUG_UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
-_TIME_KEYS = ("started_at", "last_prompt_at")
+_TIME_KEYS = ("started_at", "last_prompt_at", "ended_at")
+#: Ruling 119 (2): the harnesses whose hooks tell a prompt AND every way its turn ends, so "working" can be known.
+WORKING_HARNESSES = ("claude-code", "codex")
+#: A turn with no sign of its end stops counting as work after this long (a crash, a hook that never ran).
+WORKING_CAP = timedelta(minutes=30)
+#: The capture hook's events that end a turn. A ``PreCompact`` flush saves mid-turn and ends nothing.
+TURN_END_EVENTS = frozenset({"Stop", "SessionEnd"})
 
 
 # --- paths -------------------------------------------------------------------
@@ -201,6 +209,8 @@ def _merge(row: dict, events: dict) -> dict:
         row["started_at"] = min(filter(None, (row.get("started_at"), new["started_at"])))
     if "last_prompt_at" in new:
         row["last_prompt_at"] = max(filter(None, (row.get("last_prompt_at"), new["last_prompt_at"])))
+    if "ended_at" in new:
+        row["ended_at"] = max(filter(None, (row.get("ended_at"), new["ended_at"])))
     if "continues" in new and "continues" not in row:
         row["continues"] = new["continues"]
     if "workspace_identity" in new and new["workspace_identity"]["observed_at"] >= \
@@ -328,6 +338,8 @@ def apply(memory_path: Path, *, bank_paths, harness: str, session_id: str, event
             now = now or datetime.now(timezone.utc)
             rows = _parse(_read(path), now)
             key = f"{harness}:{session_id}"
+            if key not in rows and set(events or {}) == {"ended_at"}:
+                return "ok"   # nothing said this session began: its end says nothing
             rows[key] = _merge(rows.get(key) or {"harness": harness}, events or {})
             _write(path, _bounded(rows))
         finally:
@@ -361,3 +373,47 @@ def rows_for_cwd(memory_path: Path, cwd_hash_value: str, *, bank_paths, now: dat
         if row.get("cwd_hash") == cwd_hash_value:
             out.append({**row, "session_id": key.split(":", 1)[1]})
     return out
+
+
+def turn_ended(memory_path: Path, *, bank_paths, harness: str, session_id: str, at: str,
+               deadline: float | None = None) -> str:
+    """Ruling 119 (2): the session's turn is over since ``at``, whichever way. A time and nothing else."""
+    return apply(memory_path, bank_paths=bank_paths, harness=harness, session_id=session_id, events={"ended_at": at},
+                 deadline=deadline)
+
+
+# --- working now -------------------------------------------------------------
+
+_WORKING_MEMO: dict[str, tuple[tuple[int, int], dict[str, dict]]] = {}
+
+
+def working(memory_path: Path, *, now: datetime | None = None) -> list[dict]:
+    """The sessions at work now, newest prompt first: ``{harness, session_id, since, ended, family}``. A prompt came in
+    and no end of its turn has, for at most :data:`WORKING_CAP`. ``ended`` is whether this session ever told an end (an
+    older hook never did: the caller then compares the last turn it kept). ``family`` is the repository's hash, when a
+    hook saw one. Creates nothing, and parses the file once per change: the change signal asks every second."""
+    raw = os.environ.get("CICADA_HOME") or str(Path.home() / ".cicada")
+    path = Path(raw).expanduser() / "continuity" / f"{bank_file_id(memory_path)}.json"
+    now = now or datetime.now(timezone.utc)
+    try:
+        st = path.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        hit = _WORKING_MEMO.get(str(path))
+        if hit is None or hit[0] != stamp:
+            rows = {k: r for k, r in _parse(_read(path), now).items()
+                    if r["harness"] in WORKING_HARNESSES and r.get("last_prompt_at", "") > r.get("ended_at", "")}
+            hit = _WORKING_MEMO[str(path)] = (stamp, rows)
+    except OSError:
+        return []
+    out = [{"harness": r["harness"], "session_id": key.split(":", 1)[1], "since": r["last_prompt_at"],
+            "ended": "ended_at" in r, "family": (r.get("workspace_identity") or {}).get("family_hash")}
+           for key, r in hit[1].items() if now - datetime.fromisoformat(r["last_prompt_at"]) < WORKING_CAP]
+    return sorted(out, key=lambda r: (r["since"], r["session_id"]), reverse=True)
+
+
+def working_stamp(memory_path: Path) -> str:
+    """The ``sessions`` part of the change signal: it moves when a session starts or stops working, and when one passes
+    the cap with nothing written. Never on any other write to the registry."""
+    rows = working(memory_path)
+    return hashlib.sha256("|".join(f"{r['harness']}:{r['session_id']}:{r['since']}" for r in rows).encode()).hexdigest()[:12] \
+        if rows else "0"

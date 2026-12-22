@@ -156,6 +156,7 @@ struct ProjectWorkRowView<Trailing: View, MenuItems: View>: View {
     let meta: String?
     let clock: String?
     var isNew = false
+    var isLive = false
     var selected = false
     let owner: GraphNode?
     let open: (() -> Void)?
@@ -184,7 +185,10 @@ struct ProjectWorkRowView<Trailing: View, MenuItems: View>: View {
                 Text(text).font(CicadaTheme.font(size: 14, weight: .medium)).foregroundStyle(CicadaTheme.textPrimary)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 if let meta {
-                    Text(meta).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
+                    HStack(spacing: CicadaTheme.scaled(6)) {
+                        if isLive { LiveDot(diameter: CicadaTheme.scaled(8), color: CicadaTheme.success) }
+                        Text(meta).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
+                    }
                 }
             }
             .modifier(ProjectLineWords(selected: selected, open: open))

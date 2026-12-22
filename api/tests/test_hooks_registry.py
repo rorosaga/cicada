@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from api.hooks import registry as reg
 
 CMD = '"/opt/example/api/.venv/bin/python" "/opt/example/api/hooks/capture.py" --harness claude-code'
@@ -138,3 +140,24 @@ def test_a_bare_uninstall_removes_both_scripts(tmp_path):
     reg.install(p, event="SessionStart", command=RECALL)
     reg.install(p, event="UserPromptSubmit", command=RECALL)
     assert reg.uninstall(p) == 3 and _read(p) == {}
+
+
+@pytest.mark.parametrize("harness, event, version, written", [
+    ("claude-code", "Interrupt", (2, 1, 335), True), ("claude-code", "StopFailure", (2, 1, 355), True),
+    ("claude-code", "Interrupt", (2, 1, 334), False), ("claude-code", "Interrupt", None, False),
+    ("codex", "Interrupt", (0, 179, 0), True), ("codex", "Interrupt", (0, 178, 9), False),
+    ("codex", "StopFailure", (9, 0, 0), False)])
+def test_a_turn_end_event_is_written_only_for_a_harness_that_knows_it(tmp_path, monkeypatch, capsys, harness, event, version, written):
+    """Ruling 119: an older version warns at every start about an event it does not know, so nothing is written."""
+    monkeypatch.setattr(reg, "harness_version", lambda h: version)
+    p = tmp_path / "settings.json"
+    command = RECALL.replace("claude-code", harness)
+    assert reg.main(["install", "--settings", str(p), "--event", event, "--command", command]) == 0
+    assert p.exists() is written and ("unsupported" in capsys.readouterr().out) is not written
+    if written:
+        assert reg.uninstall(p, hook="recall") == 1
+
+
+def test_no_other_event_asks_a_harness_its_version(tmp_path, monkeypatch):
+    monkeypatch.setattr(reg, "harness_version", lambda h: pytest.fail("asked"))
+    assert reg.main(["install", "--settings", str(tmp_path / "s.json"), "--event", "UserPromptSubmit", "--command", RECALL]) == 0

@@ -4622,8 +4622,13 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    **Unchanged:** ruling 45 Q8 (what ties a conversation), ruling 56 (a project starts only on his ask).
    **Revisit** if a session shows as working when it is not, or if he misses events further than 60 days ahead.
    **Built (slice 1 of 5, 2026-12-22):** the strip of days, Work, Next, To do and Memories over `GET /projects/{id}/work`; the
-   band, Pulse, the standing line, the side panel and the project's one-column-beside-a-list layout are gone. Working now,
-   calendars, the list with Finish and Reopen, and Memories in full follow, each its own PR.
+   band, Pulse, the standing line, the side panel and the project's one-column-beside-a-list layout are gone. Calendars,
+   the list with Finish and Reopen, and Memories in full follow, each its own PR.
+   **Built (slice 2, 2026-12-22): working now.** The card on top of Work says which app is at work and since when, and turns
+   back into *Left off* when the turn ends, is interrupted, or fails. **Mine:** a session with no reply kept yet shows by its
+   app's name when it runs in a repository the project's conversations ran in; two at once share the card. A version of
+   Claude Code before 2.1.335 has no word for an interruption, so there it clears after the 30 minutes; Codex asks him once
+   to trust the new hook.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
    He said yes to the phone's step up and to its four rulings as recommended: the phone may search, ask and list page
