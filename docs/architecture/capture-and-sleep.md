@@ -426,7 +426,8 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   that way), a session is never marked whole, and doubt leaves a turn the person's. A session first captured before this has no such key and
   capture never adds one to it: a new version changes nothing already stored. **A text sent into another session's
   terminal** says none of that, so the sender's capture keeps a salted hash of each text its agent sent, all of it
-  (`sent_whole`, beside `sent_marks`, which cover only the opening), and at the start of a Sleep, before anything is read,
+  (`sent_whole`, beside `sent_marks`, which cover only the opening; read as the program gets it, so a `;` against
+  the quote or the variable it was put in is not part of it; file reads, edits, paths and patterns are left out, and the newest 3,000 are kept), and at the start of a Sleep, before anything is read,
   `who_typed.mark` marks the turns that are such a text whole (spacing aside: a terminal splits one mid-word), sent by a
   session that had it first. A turn with other words in it stays the person's, and so does a text that an earlier turn,
   not an agent's, already held: their words, passed on. The pass looks only at sessions Sleep has not read and that carry

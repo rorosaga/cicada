@@ -33,7 +33,9 @@ from api.services import private_store
 
 MARK_CHARS = 100
 MIN_CHARS = 30
-SENT_CAP = 1500
+#: A long orchestrating session sent more than 1,500 texts in days and lost the oldest, so what it had typed into other
+#: sessions read as the person's (2026-12-22).
+SENT_CAP = 3000
 PROMPT_CAP = 300
 AGENT_SHARE = 0.3
 SALT_FILE = "chat-mark-salt"
@@ -104,21 +106,44 @@ def whole(text: str, salt: str | None) -> str | None:
     return hashlib.sha256(f"cicada-chat-whole\0{salt}\0{packed(text)}".encode("utf-8")).hexdigest()[:16]
 
 
+#: Tools that read or patch a file: what they carry never reaches another session, and it filled the cap. ``Write`` stays: a
+#: brief is often written to a file and sent from there.
+_NOT_SENT = frozenset({"Read", "Edit", "MultiEdit", "NotebookEdit", "Grep", "Glob"})
+#: A path, a flag or a pattern is no message.
+_MIN_WORDS = 4
+_NAMED = re.compile(r"\A-{0,2}[A-Za-z_][\w-]*=(?=.)", re.S)   # msg="…" or --message="…": the text is what follows
+
+
+def _shell_words(command: str) -> list[str]:
+    """A command's arguments as the program it runs gets them: without the ``;`` or ``)`` written against a quote, or the
+    name a quoted text is assigned to, and with the ``$`` and backtick a double quote escapes."""
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split, lex.commenters = True, ""
+    out = []
+    for word in lex:
+        word = _NAMED.sub("", word)
+        out.append(word)
+        if (plain := re.sub(r"\\([`$])", r"\1", word)) != word:
+            out.append(plain)
+    return out
+
+
 def sent_texts(tool: str, payload) -> list[str]:
     """The texts a tool call passes on: a shell command's quoted arguments and heredoc bodies, any other tool's string
     inputs. Read to be hashed at once, never kept."""
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or tool in _NOT_SENT:
         return []
     if tool == "Bash":
         command = str(payload.get("command") or "")
         out = [body for _tag, body in _HEREDOC.findall(command)]
         rest = _HEREDOC.sub(" ", command)
         try:
-            out += shlex.split(rest)
+            out += _shell_words(rest)
         except ValueError:
             out += re.findall(r'"((?:[^"\\]|\\.){%d,})"' % MIN_CHARS, rest) + re.findall(r"'([^']{%d,})'" % MIN_CHARS, rest)
-        return [t for t in out if len(t) >= MIN_CHARS]
-    return [v for v in payload.values() if isinstance(v, str) and len(v) >= MIN_CHARS]
+    else:
+        out = [v for v in payload.values() if isinstance(v, str)]
+    return [t for t in out if len(t) >= MIN_CHARS and len(t.split()) >= _MIN_WORDS]
 
 
 def origin_of(line: dict) -> str:
