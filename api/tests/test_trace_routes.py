@@ -365,6 +365,8 @@ def test_no_agent_door_reads_the_traces_store():
     for path in sources:
         if "tests" in path.parts or path.name.startswith("trace_") or path.name == "traces.py" or not path.is_file():
             continue
+        if "trace_" not in path.read_text(encoding="utf-8"):
+            continue            # it cannot import one: not parsed (this runs before every push)
         names = {n.split(".")[-1] for n in _imports(path)}
         if {"trace_store", "trace_memory"} & names:
             readers.add(path.relative_to(ROOT).as_posix())

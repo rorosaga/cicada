@@ -15,7 +15,7 @@ explore | demo`), `image: {file, sha256, width, height, bytes}`, `region` (optio
 declared?}]`, `look` (the palette's words: dark/light, muted/vivid, hue names), `tokens: {fonts, generic, colors,
 font_sizes, spacing, radii}` (from the snippets), `computed` (the page's computed type and colour roles, below),
 `note_by` (who wrote the note, written when it is not the person), `tags`, `entity` (optional; the page the look shows, never
-created — below). Body: the title, the screenshot embedded as `![Screenshot](../../assets/design/<id>.png)`, the link, the note —
+created — below). Body: the title, the screenshot embedded as `![Screenshot](../assets/design/<id>.png)`, the link, the note —
 under `## What I liked` only when it is the person's own words, under `## Noted by <agent>` ("Noted by Claude Code")
 when an agent wrote it (looks v2, 2026-10-15; any heading in it demoted) — and `## Snippets` (fenced code).
 
@@ -39,8 +39,8 @@ not a Store domain.
 markdown of a specific thing."* The record stays one file in `design/` — its palette, tokens, specimens, note and
 vectors are the look's, and a page's prose rewrite can never lose them — and its `entity:` is the attachment. The page's
 markdown renders it: a canonical `## Looks` section (`entity_body.CANONICAL_SECTIONS`, after `## Links`), one bullet
-per look, newest first — `- [<title>](../../design/<id>.md) · <site> · <day>` with the screenshot embedded on the
-indented line below (`![<title>](../../assets/design/<id>.png)`) — so git, GitHub, Obsidian and an agent's
+per look, newest first — `- [<title>](../design/<id>.md) · <site> · <day>` with the screenshot embedded on the
+indented line below (`![<title>](../assets/design/<id>.png)`) — so git, GitHub, Obsidian and an agent's
 `cicada_recall_detail` read the page whole. **Why the record stays separate, not moved into the page:** the page is
 rewritten by Sleep's writers and capped by its article budget, the 10 types stay closed, a look never decays while its
 page may archive, the screenshot's hash, palette and vectors key on the record id, and moving a look between pages is
