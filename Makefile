@@ -9,7 +9,7 @@ ABLATIONS ?= default promotion_1 promotion_3 decay_aggressive decay_loose
 
 INSTALL_FLAGS ?=
 
-.PHONY: help enclave tailnet test-tailnet test test-changed test-slow test-bench test-crucial test-crucial-backend test-crucial-swift install cli doctor signing-identity embedding-model embedding-model-gemma2 embedding-model-vision app run-app install-app release-app release release-pr dev login-item no-login-item backfill-structural rebuild-episodes table1 table3 table3-sleep table3-sleep-smoke ablation ablation-smoke eval all-safe all-full
+.PHONY: help hooks enclave tailnet test-tailnet test test-changed test-slow test-bench test-crucial test-crucial-backend test-crucial-swift install cli doctor signing-identity embedding-model embedding-model-gemma2 embedding-model-vision app run-app install-app release-app release release-pr dev login-item no-login-item backfill-structural rebuild-episodes table1 table3 table3-sleep table3-sleep-smoke ablation ablation-smoke eval all-safe all-full
 
 help:
 	@printf '%s\n' \
@@ -80,7 +80,11 @@ tailnet:
 test-tailnet:
 	cd tailnet && go vet -tags $(TAILNET_TAGS) ./... && go test -tags $(TAILNET_TAGS) -count=1 ./...
 
-test-changed:
+# The list-keeping tests before every push, in this clone and its worktrees (`scripts/dev/pre-push`).
+hooks:
+	@bash scripts/dev/install-hooks
+
+test-changed: hooks
 	$(PYTHON) api/tests/_affected.py --run $(if $(SLOW),--slow) $(if $(BENCH),--bench)
 
 test-slow:

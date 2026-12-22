@@ -327,3 +327,41 @@ def test_a_delta_the_coalesced_bundle_overtook_stops_waiting(tmp_path):
     got = asyncio.run(link._held_for(at[4]))               # noqa: SLF001
     assert got["meta"]["head"] == at[5] and ahead.exists() and at[3] not in link._pushed      # noqa: SLF001
     assert os.path.exists(got["file"])
+
+
+def test_a_bundle_whose_apply_failed_waits_for_the_next_try(tmp_path, monkeypatch):
+    """A sleeping home left one bundle with the relay. The copy took it, its apply failed once (a ``TypeError``, Windows
+    CI, 21 Dec), and the bundle was gone: the copy stayed behind until the home woke."""
+    from types import SimpleNamespace
+
+    from _sync_home import git, hand_commit
+
+    from api.services import git_service, replica
+
+    bank = tmp_path / "bank"
+    bank.mkdir()
+    git(bank, "init", "-q")
+    git(bank, "config", "user.email", "t@cicada.invalid")
+    git(bank, "config", "user.name", "t")
+    head = hand_commit(bank, "a.md", "0", "c0")
+    link = sync_relay_link.Link.__new__(sync_relay_link.Link)
+    link.memory_path, link._save, link._pushed = bank, lambda: None, {}                     # noqa: SLF001
+    link.loop = SimpleNamespace(call_soon_threadsafe=lambda fn: fn())
+    bundle = tmp_path / "pack.bundle"
+    bundle.write_bytes(b"the only one")
+
+    def broken(*a, **k):
+        raise TypeError("synthetic")
+
+    monkeypatch.setattr(sync_transport, "_link", lambda: link)
+    monkeypatch.setattr(replica, "copy_path", lambda: bank)
+    monkeypatch.setattr(replica, "_still_a_copy", lambda: None)
+    monkeypatch.setattr(replica, "_fetch_pack", lambda have, folder: (
+        bundle, {"X-Cicada-Seq": "7", "X-Cicada-Head": "e" * 40}, {}))
+    monkeypatch.setattr(git_service, "fast_forward_sync", broken)
+    with pytest.raises(TypeError) as failed:
+        replica.apply_once()
+    kept = link._pushed[head.strip()]                                                       # noqa: SLF001
+    assert open(kept["file"], "rb").read() == b"the only one"
+    assert kept["meta"]["seq"] == 7 and kept["meta"]["head"] == "e" * 40
+    assert replica._where(failed.value).startswith("test_sync_stalls.py:")                  # noqa: SLF001

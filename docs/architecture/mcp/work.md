@@ -308,7 +308,7 @@ work": at most 3 looks whose reading shares two of the query's words, and a shar
 `[Title](url "bookmark")` is a card; `mention`, `bookmark`, `screenshot`, `captures`, `look`, and `screenshot`/`look`
 with a ` yyyy-mm-dd` day — in the schema, not the handshake (the 1,800-token note does not grow, and R12 holds:
 `test_link_views` checks every view word the description names parses). An agent writes one only when it means it, alone
-on the link's line for a block view, with `pin` so Sleep keeps it; a plain `[Title](../url)` stays a link.
+on the link's line for a block view, with `pin` so Sleep keeps it; a plain `[Title](url)` stays a link.
 
 **Video watch (G162, TODO ruling 17).** `cicada_record_watch` takes three more arguments the agent states about its
 own work — `basis` (`transcript | frames | both`), `engine` (`captions | video_link | local_frames | speech_to_text |
