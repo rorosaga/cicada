@@ -100,12 +100,9 @@ private func lastTimeRung(_ ctx: RoomContext) -> SentenceLine? {
 /// Rung 4 — you (spec decision 16: the last rung may point to the Inbox).
 private func inboxRung(_ ctx: RoomContext) -> SentenceLine? {
     guard let n = ctx.inboxTotal, n > 0 else { return nil }
-    if n == 1 {
-        return SentenceLine(lead: "1 question waits for you.", numeral: "1", tail: "It's on Home.", action: .openInbox)
-    }
-    let numeral = count(n, ctx)
-    return SentenceLine(lead: "\(numeral) questions wait for you.", numeral: numeral,
-                        tail: "They're on Home.", action: .openInbox)
+    // Ruling 120: never how many.
+    return SentenceLine(lead: n == 1 ? "I'm not sure about one thing." : "I'm not sure about a few things.",
+                        tail: n == 1 ? "It's in Not sure yet." : "They're in Not sure yet.", action: .openInbox)
 }
 
 /// The person's engine choice, with its mark (Z-P26). A stopped run's

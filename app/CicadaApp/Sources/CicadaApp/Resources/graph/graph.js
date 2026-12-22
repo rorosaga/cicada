@@ -11,7 +11,7 @@
 // it does not care what you render with.
 //
 // v2 adds focus/ego mode, three-tier semantic zoom, hub-anchored layout,
-// status-opacity + pending-pulse preattentive encodings, and incremental
+// a status-opacity encoding, and incremental
 // updateGraph (position preservation) so post-sleep refreshes settle instead
 // of exploding. The canvas + quadtree pipeline is untouched.
 
@@ -200,10 +200,6 @@ const LINK_WIDTH_OF_DOT = 0.12;
 const LINK_WIDTH_MAX_PT = 0.75;
 const LINK_LIT_PT = 1;
 
-const PULSE_RING_FROM = 1.5;        // screen px past the dot where the pulse ring starts ...
-const PULSE_RING_TRAVEL = 4;        // ... and how far it travels out before it fades
-const PULSE_COLOR = "#FFCB57";      // amber attention color for pending pulse (= CicadaTheme.pendingPulse)
-
 // Surface uncaught JS errors to the Swift side — a silent exception here
 // renders as an inexplicably blank canvas otherwise.
 window.onerror = (message, source, line, col, error) => {
@@ -302,8 +298,6 @@ let focusSet = null;            // Set<id> inside the focus neighborhood (incl a
 let searchHighlight = null;     // Set<id> from toolbar search, or null
 
 const prevPositions = new Map();// id -> {x,y,vx,vy} carried across updateGraph() calls
-let pulsePhase = 0;             // animation clock for pending-item pulse rings
-let anyPending = false;         // true if any visible node hasPending — gates the pulse RAF
 
 let transform = d3.zoomIdentity;
 let currentZoom;
@@ -429,11 +423,6 @@ let rafHandle = null;
 // continues it at its own alpha — never a reheat.
 let graphActive = true;
 let simSuspended = false;
-// A07: a pulse-only frame (physics settled, a pending node on screen) runs on a timer at ~30 fps, and
-// the ring's phase follows elapsed time, so it keeps the ~1 s period the per-frame step gave at 60 fps.
-const PULSE_FRAME_MS = 1000 / 30;
-const PULSE_CYCLES_PER_SECOND = 0.96;
-let pulseTimer = null;
 
 // ---------- Field accessors (defensive: server fields may be absent) ----------
 //
@@ -443,10 +432,6 @@ let pulseTimer = null;
 
 function nodeIsHub(n) {
     return Boolean(n.isHub ?? n.is_hub ?? (n.type === "hub"));
-}
-
-function nodeHasPending(n) {
-    return Boolean(n.hasPending ?? n.has_pending);
 }
 
 function nodeIsQuiet(n) {
@@ -1287,7 +1272,6 @@ function rebuildVisible() {
         return true;
     });
 
-    anyPending = visibleNodes.some(nodeHasPending);
     visibleBubbles = visibleNodes.filter(nodeIsBubble);
 }
 
@@ -2571,41 +2555,16 @@ function scheduleRedraw() {
         rafHandle = null;
         needsRedraw = false;
         if (!graphActive) return;
-        if (anyPending) pulsePhase = (performance.now() / 1000) * PULSE_CYCLES_PER_SECOND;
         draw();
         // Keep redrawing while the sim is still producing movement. Once
-        // alpha drops below alphaMin the sim stops on its own. A settled graph
-        // with a pending node ON SCREEN keeps the pulse ring going on a ~30 fps
-        // timer (A07); one with no pending item, or only off-screen ones,
-        // drops to zero CPU.
-        const simActive = simulation && simulation.alpha() > simulation.alphaMin();
-        if (simActive) {
-            scheduleRedraw();
-        } else if (anyPending && pendingOnScreen()) {
-            schedulePulse();
-        }
+        // alpha drops below alphaMin the sim stops on its own, and a settled
+        // graph draws nothing more: zero CPU.
+        if (simulation && simulation.alpha() > simulation.alphaMin()) scheduleRedraw();
     });
 }
 
-function schedulePulse() {
-    if (pulseTimer !== null || !graphActive) return;
-    pulseTimer = setTimeout(() => { pulseTimer = null; scheduleRedraw(); }, PULSE_FRAME_MS);
-}
-
-// A07: is any pending node's ring inside the canvas? The ring reaches ~6 px past the node.
-function pendingOnScreen() {
-    const k = transform.k;
-    for (const n of visibleNodes) {
-        if (!nodeHasPending(n) || n.x == null) continue;
-        const reach = nodeRadius(n) * k + PULSE_RING_FROM + PULSE_RING_TRAVEL + 1;
-        const sx = n.x * k + transform.x, sy = n.y * k + transform.y;
-        if (sx > -reach && sx < width + reach && sy > -reach && sy < height + reach) return true;
-    }
-    return false;
-}
-
-// Swift → JS (A07): the Graph tab is on screen, or not. Inactive cancels the queued frame and pulse
-// timer, ends any drag (A09) and stops the d3 timer; active resumes a simulation that was still moving
+// Swift → JS (A07): the Graph tab is on screen, or not. Inactive cancels the queued frame,
+// ends any drag (A09) and stops the d3 timer; active resumes a simulation that was still moving
 // at its own alpha and redraws once. Positions and the zoom transform are never touched.
 function setGraphActive(on) {
     on = Boolean(on);
@@ -2616,8 +2575,6 @@ function setGraphActive(on) {
         if (rafHandle !== null) cancelAnimationFrame(rafHandle);
         rafHandle = null;
         needsRedraw = false;
-        if (pulseTimer !== null) clearTimeout(pulseTimer);
-        pulseTimer = null;
         holdIfInactive();
         return;
     }
@@ -2736,21 +2693,6 @@ function draw() {
             const isNeighbor = neighbors.has(n.id);
             if (!isHover && !isNeighbor) alpha = Math.min(alpha, 0.15);
             else alpha = Math.max(alpha, 1);
-        }
-
-        // Pending-item pulse ring (preattentive "needs you"). A slow
-        // expanding/fading ring driven by pulsePhase. Drawn before the node
-        // fill so the node sits on top. 2026-10-15: it hugs the dot (1.5 -> 5.5 px out, was 6 -> 16 px): around a
-        // 1 px dot at the fit zoom the wide ring read as an empty brown circle floating in the graph.
-        if (nodeHasPending(n) && alpha > 0.1) {
-            const t = pulsePhase % 1;
-            const pr = r + (PULSE_RING_FROM + t * PULSE_RING_TRAVEL) / transform.k;
-            ctx.globalAlpha = (1 - t) * 0.6 * alpha;
-            ctx.lineWidth = 1.5 / transform.k;
-            ctx.strokeStyle = PULSE_COLOR;
-            ctx.beginPath();
-            ctx.arc(n.x, n.y, pr, 0, Math.PI * 2);
-            ctx.stroke();
         }
 
         ctx.globalAlpha = alpha;

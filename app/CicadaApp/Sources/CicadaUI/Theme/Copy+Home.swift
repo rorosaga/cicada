@@ -36,7 +36,10 @@ extension Copy {
     /// An empty block is its label and a short note — no card (DR-37).
     public static func homeEmptyLabel(_ title: String, note: String) -> String { "\(title) · \(note)" }
     public static let homeTodayNothingYet = "nothing yet"
-    public static let homeNeedsYouNothing = "nothing right now"
+    /// Ruling 120 — Home's one line, only while something is stopped until they say.
+    public static let homeHeldBack = "Cicada is holding back something that looks private. Keep it or leave it out?"
+    public static let homeAppAsksForMore = "An app is asking to read more of your memory."
+    public static let homeReview = "Review"
     public static let homeLastReadNotYet = "not yet"
     /// Last read's honest states (owner 2026-10-14): never a bare "—" for any of them.
     public static let homeLastReadLoading = "Looking up the last read…"
@@ -47,10 +50,10 @@ extension Copy {
         homeSetupLine(left: 1), homeSetupLine(left: 2), homeSetupShow, homeSetupShowHelp, homeSetupShowLess,
         gsConnected, gsPastChats, gsFirstRead, gsShowCommands, gsHideCommands,
         homeSeeHowHelp("ChatGPT"), homeOpenSleepHelp, homeLastReadHelp, homeNothingYetTitle,
-        homeEmptyLabel(homeNeedsYou, note: homeNeedsYouNothing), homeEmptyLabel(homeToday, note: homeTodayNothingYet),
+        homeEmptyLabel(homeToday, note: homeTodayNothingYet),
         homeEmptyLabel(homeLastRead, note: homeLastReadNotYet),
         homeLastReadLoading, homeLastReadFailed, homeLastReadEarlier,
     ]
-    public static let homeFrontDoorSentences: [String] = [homeNothingYetLine,
+    public static let homeFrontDoorSentences: [String] = [homeNothingYetLine, homeHeldBack, homeAppAsksForMore,
                                                    homeWaitLine("ChatGPT", requested: "2 hours ago")]
 }

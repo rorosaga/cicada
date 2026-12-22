@@ -23,11 +23,11 @@ final class WormAnswersTests: XCTestCase {
     func test_readingAsksWhatWhenLastTimeAndYou() {
         let rungs = wormAnswers(ctx(.reading))
         XCTAssertEqual(rungs.map(\.lead), ["Waiting for a night.", "Next: Sep 24th, 3:00 AM.",
-                                           "Last time I read 12 conversations.", "2 questions wait for you."])
+                                           "Last time I read 12 conversations.", "I'm not sure about a few things."])
         XCTAssertEqual(rungs[0].tail, "The oldest has waited 3 days.")
         XCTAssertEqual(rungs[2].tail, "+3 new · 5 updated, in 4 m 12 s.")
         XCTAssertEqual(rungs[2].action, .openDetails(.pastNights))
-        XCTAssertEqual(rungs[3].tail, "They're on Home.")
+        XCTAssertEqual(rungs[3].tail, "They're in Not sure yet.")
         XCTAssertEqual(rungs[3].action, .openInbox, "spec decision 16 — the last rung may point to the Inbox")
     }
 

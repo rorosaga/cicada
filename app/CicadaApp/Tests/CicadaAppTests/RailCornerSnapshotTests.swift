@@ -35,7 +35,7 @@ final class RailCornerSnapshotTests: XCTestCase {
             VStack(spacing: 0) {
                 titlebar.frame(height: Self.band)
                 HStack(spacing: 0) {
-                    NavRail(selectedTab: .constant(.sleep), labelled: false, inboxCount: 3, isSleeping: false,
+                    NavRail(selectedTab: .constant(.sleep), labelled: false, isSleeping: false,
                             needsAttention: false)
                         .zIndex(1)
                     page.frame(maxWidth: .infinity, maxHeight: .infinity).shellContentPanel()

@@ -211,12 +211,6 @@ struct GraphLegendPanel: View {
             keyLine(Copy.Graph.keyDashed) {
                 Circle().strokeBorder(CicadaTheme.textTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2]))
             }
-            keyLine(Copy.Graph.keyPulse) {
-                ZStack {
-                    Circle().fill(CicadaTheme.textTertiary).padding(CicadaTheme.scaled(4))
-                    Circle().strokeBorder(CicadaTheme.pendingPulse, lineWidth: 1.5)
-                }
-            }
         }
         .padding(.horizontal, CicadaTheme.spacingSM)
         .padding(.top, CicadaTheme.spacingMD)

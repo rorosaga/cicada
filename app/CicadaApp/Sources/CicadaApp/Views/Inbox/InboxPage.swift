@@ -51,7 +51,7 @@ struct InboxPage: View {
         .background(CicadaTheme.bgBase)
         .onAppear { consumeLanding(); viewModel.reconcile(); viewModel.reconcileReview() }
         .onChange(of: router.pendingInboxItem) { _, _ in consumeLanding() }
-        // Say it once — Inbox clicked again in the rail: All, nothing open, no review.
+        // Say it once: asked for again while it shows, the page is back at All, nothing open, no review.
         .onRailReselect(.inbox, router: router) { popToRoot() }
         .onChange(of: viewModel.items.map(\.id)) { _, _ in
             viewModel.reconcile()

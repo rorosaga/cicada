@@ -244,7 +244,7 @@ same way.
   make it (`cicada_remind`) only on their yes: ruling 108 stands, the person's word makes a reminder, never an agent's.
 - **A decision comes up only on its own topic (ruling 112, 2026-12-11).** Three doors used to hand an agent the soonest
   decision whatever the person was talking about: the primer's Now line, `mode="ask"` and every recall. The line now
-  says how many wait in the app's inbox and asks for none to be raised; the other two pass a decision only when
+  says they wait in the app, never how many (ruling 120: nor how many questions do), and asks for none to be raised; the other two pass a decision only when
   `inbox_ask_gate.decision_relevant` says the topic is its subject: the search model's margin (`question_meaning.MARGIN`),
   else two shared subject words that are a third of the shorter text, Cicada's own name never one. `mode="decisions"` still lists them all when the person asks.
 - **Lines about the message, or none (2026-10-27).** A trace showed a city named in a message about a job carrying
