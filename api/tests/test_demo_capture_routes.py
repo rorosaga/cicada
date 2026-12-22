@@ -45,6 +45,8 @@ GATED = {
     ("POST", "/sources/save-folder-reason"): "/sources/save-folder-reason",   # G221: a folder's reason
     ("PUT", "/sources/save-folder-reason"): "/sources/save-folder-reason",
     ("POST", "/sources/bookmarks/remove"): "/sources/bookmarks/remove",   # G191 v3: Remove on a bookmark's page
+    ("POST", "/sources/saves/remove"): "/sources/saves/remove",           # G245: many at once
+    ("POST", "/sources/saves/restore"): "/sources/saves/restore",         # G245: its Undo
     ("POST", "/sources/upload"): "/sources/upload",
     ("POST", "/sources/rss"): "/sources/rss",
     ("POST", "/sources/streams/check"): "/sources/streams/check",     # G245: a connector's sync, a list's check stamp
