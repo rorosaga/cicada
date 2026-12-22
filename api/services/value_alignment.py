@@ -369,9 +369,14 @@ def _log_read(memory_path, ask: Ask, reading: str, proposed: list[tuple[Line, Li
                           [(_sentence(ln), [_sentence(o) for o in others], ln.n in joined) for ln, others in rows if others])
 
 
+def _ids(lines: list[Line]) -> list[str]:
+    """The claims behind the lines being read, so that what became of them can be told later (G283)."""
+    return [str(c.id) for ln in lines for c in ln.claims]
+
+
 def _checked(new: Line, other: Line, ask: Ask, judge: Callable[[str], dict], memory_path, reading: str) -> bool:
     """:func:`confirmed`, its answer logged."""
-    with training_record.about(pages=[ask.subject]):
+    with training_record.about(pages=[ask.subject], claims=_ids([new, other])):
         yes = confirmed(new, other, ask, judge)
     judge_log.note_values(memory_path, ask.subject, reading, [(_sentence(new), [_sentence(other)], yes)])
     return yes
@@ -397,7 +402,7 @@ def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict
         for ask in questions(incoming, existing_by_subject, Words(memory_path) if memory_path else None):
             asked += 1
             kept = []
-            with training_record.about(pages=[ask.subject]):
+            with training_record.about(pages=[ask.subject], claims=_ids(ask.lines)):
                 proposed = proposals(judge(prompt(ask)), ask)
             _log_read(memory_path, ask, "first", proposed)
             for new, other in proposed:
@@ -414,7 +419,7 @@ def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict
                 continue
             reread_asks += 1
             kept = []
-            with training_record.about(pages=[second.subject]):
+            with training_record.about(pages=[second.subject], claims=_ids(second.lines)):
                 proposed = proposals(reread(prompt(second, REREAD)), second)
             _log_read(memory_path, second, "second", proposed)
             for new, other in proposed:
