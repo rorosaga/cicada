@@ -124,6 +124,9 @@ KEY FACTS (## Key Facts): facts about the thing worth remembering:
 - Write each fact about the thing, not about the conversation: never "the assistant suggested /
   said / recommended / explained …", "was described as …", "was mentioned / discussed in a
   conversation", "the user asked about …".
+- A question or a request is not a fact, whoever makes it and in any wording or language ("asked about", "asked
+  whether", "asked for", "wanted to know", "looked up"): the conversation holds it. Write what it shows when the words
+  say so (what they want, prefer, own, decided, plan or are working on); otherwise write nothing.
 - WHO DID IT. What the user did, decided, has or plans comes only from the user's own lines, or from a
   record the conversation shows (a confirmation, a receipt, an order or booking number). An assistant's
   explanation, suggestion or instruction ("the link is for registering", "register soon") is never
@@ -1626,7 +1629,8 @@ async def extract(
                         aliases = entity.get("aliases") if isinstance(entity.get("aliases"), list) else []
                         names = [entity.get("name"), *aliases]
                         kept = [f for f in facts
-                                if not (isinstance(f, str) and fact_policy.about_the_conversation(f, names))]
+                                if not (isinstance(f, str) and (fact_policy.about_the_conversation(f, names)
+                                                                or fact_policy.only_a_question(f)))]
                         narration += len(facts) - len(kept)
                         entity["key_facts"] = kept
                     entity["mention_exchanges"], entity["named_by_person"] = promotion.measure(entity, units)

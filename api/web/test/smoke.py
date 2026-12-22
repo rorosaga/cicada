@@ -38,7 +38,7 @@ You said you want a demo ready before the end of the year.
 
 
 def seed(memory: Path) -> None:
-    from api.services import markdown_parser, predicates
+    from api.services import facts_ledger, markdown_parser, predicates
 
     for sub in ("entities", "episodes", "inbox", "hubs"):
         (memory / sub).mkdir(parents=True, exist_ok=True)
@@ -59,6 +59,10 @@ def seed(memory: Path) -> None:
          "Delta Studio is the shared workspace where the [[alpha-project]] team meets on Thursdays.\n",
          related=["alpha-project"])
     page("concise-summaries", "Concise summaries", "skill", "Prefers concise summaries over long reports.\n")
+    # A page past `facts_ledger.FACTS_MAX`: its older facts stand beside it (G290), once the person's own run moved them.
+    with facts_ledger.go(True):
+        page("garden-frame", "Garden frame", "concept", "## Key Facts\n" + "\n".join(
+            f"- Part {i:03d} of the garden frame is cut to {100 + i} mm" for i in range(520)) + "\n")
     # One of Cicada's questions, for the Questions view (placeholder names only).
     markdown_parser.write(memory / "inbox" / "inbox-001.md",
                           {"kind": "decay", "status": "pending", "entity_id": "delta-studio",

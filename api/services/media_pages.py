@@ -46,6 +46,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from api.services import page_ledgers
 from api.services import bank_index, decay_policy, demo_guard, git_service, markdown_parser, media_files, page_lock
 from api.services import source_names, write_admission
 from api.services.id_utils import sanitize_id
@@ -278,8 +279,7 @@ def _retire_queued(memory_path: Path) -> dict:
         with write_admission.admitted(memory_path), page_lock.page_lock(memory_path):
             rels = []
             for r in group:
-                for suffix in (".md", ".claims.jsonl"):
-                    rel = f"entities/{r['page']}{suffix}"
+                for rel in page_ledgers.files(r["page"]):
                     (memory_path / rel).unlink(missing_ok=True)
                     rels.append(rel)
             tracked = _tracked(memory_path, rels)

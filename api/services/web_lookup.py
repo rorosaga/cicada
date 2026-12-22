@@ -53,7 +53,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from api.services import entity_relations, web_settle
+from api.services import entity_relations, page_ledgers, web_settle
 
 STAGE = "web_check"
 DEFAULT_PER_RUN = 8
@@ -717,7 +717,7 @@ async def _read_changed(fn, memory_path: Path, report: Report, *, by: str, skip:
 
     def write(d, obs) -> None:
         with page_lock.page_lock(memory_path):
-            _snapshot(memory_path, report, [f"entities/{d.entity_id}.md", f"entities/{d.entity_id}.claims.jsonl"])
+            _snapshot(memory_path, report, page_ledgers.files(d.entity_id))
             applied = source_refresh.apply(memory_path, entity_id=d.entity_id, ref=d.ref, predicate=d.predicate, obs=obs,
                                            checker_kind=source_refresh.AGENT, label=by, author=by,
                                            trigger="sleep/web-check", today=today)
@@ -787,9 +787,9 @@ async def _run_tail(
                                     by_kind="sleep", reason=a.reason, engine=label)
             continue
         _snapshot(memory_path, report, [
-            f"entities/{c.entity_id}.md", f"entities/{c.entity_id}.claims.jsonl", pending_store.PENDING_STORE_FILE,
+            *page_ledgers.files(c.entity_id), pending_store.PENDING_STORE_FILE,
             f"inbox/{c.item_id}.md", f"inbox/{web_settle.SETTLED_DIR}/{c.item_id}.md",
-            *([f"entities/{c.other_id}.md", f"entities/{c.other_id}.claims.jsonl"] if c.other_id else [])])
+            *(page_ledgers.files(c.other_id) if c.other_id else [])])
         try:
             done = await asyncio.to_thread(settle_answer, memory_path, c, a, by=by, label=label, facts=facts)
         except web_settle.NotSettleable:

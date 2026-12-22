@@ -847,6 +847,7 @@ struct EntityDetailCard: View {
             } else {
                 // DR-80 — the article carries the beliefs: each cited line ends with its sources' markers.
                 WikiPageView(key: articleKey, entityId: isStub ? nil : entity.id, citations: blocks?.citations)
+                if entity.olderFacts > 0 { PageFactsBeside(entityId: entity.id, count: entity.olderFacts).id(entity.id) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

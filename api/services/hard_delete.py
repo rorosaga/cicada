@@ -301,11 +301,11 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
         else:
             spec.drop.add(rel)
         spec.drop.add(notes_sync.set_apart(memory_path, eid))
-    from api.services import claims_ledger
+    from api.services import page_ledgers
 
     for plan in plans:
         for page in plan.pages:
-            for rel in (f"entities/{page}.md", f"entities/{page}{claims_ledger.SUFFIX}"):
+            for rel in page_ledgers.files(page):
                 if rel not in tip:
                     spec.drop.add(rel)
     masked = {rel for entry in entries for rel in entry.get("masked") or []}

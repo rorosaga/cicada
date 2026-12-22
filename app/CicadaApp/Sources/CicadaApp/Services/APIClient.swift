@@ -2292,6 +2292,11 @@ actor APIClient {
         return response.rawMarkdown
     }
 
+    /// `GET /entities/{id}/facts/older` (G290): read when the person opens the row, never with the card.
+    func fetchOlderFacts(id: String, offset: Int) async throws -> OlderFacts {
+        try await get("/entities/\(encodedID(id))/facts/older?offset=\(offset)")
+    }
+
     /// `PUT /entities/{id}/decay` (G66 §1.7) — the user's decay override.
     /// The backend writes the class plus its mapped numeric rate and commits as
     /// `Cicada-Author: user`, then returns the refreshed entity. Errors

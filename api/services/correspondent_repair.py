@@ -59,7 +59,7 @@ import yaml
 from loguru import logger
 
 from api.services import private_store
-from api.services import (claims_ledger, correspondents, decay_policy, entity_body, episode_time, markdown_parser,
+from api.services import (claims_ledger, correspondents, decay_policy, entity_body, episode_time, facts_ledger, markdown_parser, page_ledgers,
                           source_dates)
 from api.services.claims import Claim, parse_claims, strip_claims_block, write_claims
 
@@ -251,6 +251,8 @@ def _version(memory_path: Path, rev: str, page_id: str) -> tuple[dict, str] | No
         ledger = _git(memory_path, "show", f"{rev}:entities/{page_id}{claims_ledger.SUFFIX}")
         if ledger:
             body = claims_ledger.merged(body, [line for line in ledger.split("\n") if line.strip()]).strip()
+    if facts_ledger.STAMP in fm:
+        body = facts_ledger.at_revision(fm, body, _git(memory_path, "show", f"{rev}:entities/{page_id}{facts_ledger.SUFFIX}"))
     return fm, body
 
 
@@ -415,6 +417,8 @@ def _plan_split(memory_path: Path, page: dict, conv: Conversation, pages: list[d
     if claims_ledger.STAMP in cur_fm:
         # The current ledger as read: this write is the page's whole claim set (`claims_ledger.split`).
         old_fm[claims_ledger.STAMP] = cur_fm[claims_ledger.STAMP]
+    if facts_ledger.STAMP in cur_fm:   # and its whole facts list
+        old_fm[facts_ledger.STAMP] = cur_fm[facts_ledger.STAMP]
 
     moved_sections: dict[str, str] = {}
     moved_lists: dict[str, list] = {}
@@ -626,7 +630,7 @@ def apply(memory_path: Path, *, sleep_running: Callable[[], bool], today: str | 
             written: list[str] = []
             lines: list[str] = []
             for split in plan.splits:
-                footprint = claims_ledger.with_ledgers(memory_path, _footprint(split))
+                footprint = page_ledgers.with_ledgers(memory_path, _footprint(split))
                 if others_dirty.intersection(footprint):
                     plan.dirty += 1
                     continue

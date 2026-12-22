@@ -1043,13 +1043,13 @@ def ensure_commit_identity_sync(memory_path) -> bool:
 
 
 def _ledger_rels(paths) -> list[str]:
-    from api.services import claims_ledger
+    from api.services import page_ledgers
 
-    return [companion for p in paths if (companion := claims_ledger.rel_for(str(p)))]
+    return [ledger for p in paths for ledger in page_ledgers.rels(str(p))]
 
 
 def _with_tracked_ledgers(memory_path: Path, paths: list[str], rev: str | None) -> list[str]:
-    """``paths`` plus the ledger of each page among them that git holds (in ``rev``, else the index) — a pathspec git
+    """``paths`` plus the ledgers of each page among them that git holds (in ``rev``, else the index) — a pathspec git
     does not know would fail the whole checkout. Called with the write lock held."""
     wanted = _ledger_rels(paths)
     if not wanted:
@@ -1064,15 +1064,18 @@ def _with_tracked_ledgers(memory_path: Path, paths: list[str], rev: str | None) 
 
 
 def _with_ledgers(memory_path: Path, paths: list[str]) -> list[str]:
-    """``paths`` plus the claims ledger of each page among them that exists or that git knows (a page and its ledger
-    are committed as one unit: a page write moves claims between them, ``claims_ledger``). Write lock held."""
+    """``paths`` plus the ledgers of each page among them that exist or that git knows (a page and its ledgers
+    are committed as one unit: a page write moves lines between them, ``page_ledgers``). Write lock held."""
+    from api.services import page_ledgers
+
     wanted = [w for w in _ledger_rels(paths) if w not in paths]
     if not wanted:
         return paths
     present = [w for w in wanted if (memory_path / w).exists()]
-    # A ledger is removed only with its page (a merge, a rename): git is asked only about a gone page's ledger, so an
-    # ordinary commit spawns nothing more than before.
-    absent = [w for w in wanted if w not in present and not (memory_path / (w[:-len(".claims.jsonl")] + ".md")).exists()]
+    # A ledger goes with its page (a merge, a rename), or when a write puts all it held back on the page (`emptied`): git
+    # is asked only about those, so an ordinary commit spawns nothing more than before.
+    absent = [w for w in wanted if w not in present and (
+        page_ledgers.emptied(memory_path / w) or not (memory_path / page_ledgers.page_of(w)).exists())]
     known: set[str] = set()
     if absent:
         try:

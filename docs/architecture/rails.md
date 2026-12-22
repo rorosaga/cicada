@@ -250,6 +250,11 @@ work, update both.
   2026-10-14): `markdown_parser` folds it on read and splits on write; a write never drops a ledger line; a claim
   read never takes the fence alone (`claim_reads.page_claims`, lint `test_claims_one_read.py`); git commits and
   restores a page with its ledger (`storage.md`).
+- **A page's facts are its list plus, past 500, its facts ledger** `entities/<id>.facts.jsonl` (G290): folded and split by
+  `markdown_parser` too, never a dropped line; what stays is what lasts and what was said
+  last (`facts_rank`: the claims' own classes, no model), never by confidence. A page and
+  its ledgers are one unit, listed once in `page_ledgers` (lint `test_facts_ledger.py`). A memory
+  moves nothing until the person runs `api.scripts.move_older_facts`.
 - **Entity types are a closed set of 10**; Stage 1 never produces `deadline` or `media`; a model's word is mapped into the
   set at extraction and again where a page is born (`entity_types`). Status: active → decaying → archived → dropped.
 - **Decay classes (G66):** one resolver; Stage 1 proposes `durable|active|volatile` for a page, **never `evergreen`**,

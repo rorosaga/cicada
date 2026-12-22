@@ -57,6 +57,14 @@
       "disposition": "preserve_frontmatter_guarded"
     }
   ],
+  "services/facts_move.py": [
+    {
+      "function": "run",
+      "method": "write",
+      "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
   "services/org_sites.py": [
     {
       "function": "_write_page_locked",

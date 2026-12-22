@@ -37,7 +37,7 @@ from loguru import logger
 
 from api.services import claim_watermarks
 from api.services import (
-    claims, claims_ledger, conflict_resolver, decay_policy, git_service, json_parse, markdown_parser,
+    claims, conflict_resolver, decay_policy, git_service, json_parse, markdown_parser, page_ledgers,
     page_lock, write_admission,
 )
 from api.services.claim_reconciler import open_
@@ -415,14 +415,14 @@ def _write_answers(memory_path: Path, result: Survey) -> list[str]:
         body, n = _write_page(parsed.body, page_answers, about, untimed, result, watermarks=watermarks)
         if not n:
             continue
-        for rel in claims_ledger.with_ledgers(memory_path, [f"entities/{path.name}"], existing_only=False):
+        for rel in page_ledgers.with_ledgers(memory_path, [f"entities/{path.name}"], existing_only=False):
             target = memory_path / rel
             result._before.setdefault(rel, target.read_bytes() if target.exists() else None)
         markdown_parser.write(path, dict(parsed.frontmatter or {}), body)
         rels.append(f"entities/{path.name}")
         result.written += n
     result.pages_written = len(rels)
-    result.paths = claims_ledger.with_ledgers(memory_path, rels, existing_only=True)
+    result.paths = page_ledgers.with_ledgers(memory_path, rels, existing_only=True)
     return result.paths
 
 
