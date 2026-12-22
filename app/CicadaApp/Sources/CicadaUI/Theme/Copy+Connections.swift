@@ -265,7 +265,7 @@ extension Copy {
         /// What can reach the memory, by where it runs (owner 2026-12-21). The captions carry the truth a place alone
         /// would hide: an agent that runs here still sends what it reads to the company behind its model.
         public static let here = "On your computers"
-        public static let hereCaption = "They run here and can read and write your whole memory. What they read goes to the company behind their AI."
+        public static let hereCaption = "They can read and write your whole memory. What they read goes to the company behind their AI."
         public static let away = "Over the internet"
         public static let awayCaption = "They run on their company's servers and can do only what you allowed."
         public static let awayNone = "No app is connected over the internet."

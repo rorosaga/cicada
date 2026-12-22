@@ -126,10 +126,10 @@ struct ConnectedAppsView<Between: View>: View {
 
     @ViewBuilder
     private func liveRow(_ provider: ConnectProvider, _ connector: RemoteConnector, siblings: Int) -> some View {
-        // A second connection of one app (a second account, say) is told apart by its label and the day it was added.
+        // Two connections of one app (a second account, say) are told apart by their labels and the days they were added.
         let named = provider != .custom
         let first = provider.connections(in: model.connectors).first?.id == connector.id
-        let title = named && (first || connector.label == provider.name) ? provider.name : connector.label
+        let title = named && siblings == 1 ? provider.name : connector.label
         let row = ConnectionRow(app: connector.remoteApp, title: title, company: provider.company,
                              access: RemoteScope.short(connector.grantedScopes),
                              detail: (named && siblings > 1 ? ConnectionRow.added(connector) + " · " : "")
@@ -172,14 +172,14 @@ struct ConnectedAppsView<Between: View>: View {
             Image(systemName: "key")
                 .font(CicadaTheme.font(size: 14, weight: .medium))
                 .foregroundStyle(CicadaTheme.textSecondary)
-                .frame(width: CicadaTheme.scaled(28), height: CicadaTheme.scaled(28))
+                .frame(width: LogoTile.tileSide(.regular), height: LogoTile.tileSide(.regular))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                 Text(Copy.ConnectApps.enterCode)
-                    .font(CicadaTheme.font(size: 15, weight: .medium))
+                    .font(CicadaTheme.rowFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
                 Text(Copy.ConnectApps.enterCodeDetail)
-                    .font(CicadaTheme.metaFont)
+                    .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
             }
             Spacer(minLength: CicadaTheme.spacingMD)
@@ -324,6 +324,7 @@ struct AccessGroup<Content: View>: View {
                     Image(systemName: symbol)
                         .font(CicadaTheme.font(size: 13, weight: .medium))
                         .foregroundStyle(CicadaTheme.textSecondary)
+                        .frame(width: CicadaTheme.scaled(20))
                         .accessibilityHidden(true)
                     Text(title)
                         .font(CicadaTheme.font(size: 15, weight: .semibold))
@@ -370,39 +371,30 @@ struct ConnectionRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
-            RemoteAppMark(app: app, size: CicadaTheme.scaled(28))
-                .overlay(alignment: .bottomTrailing) {
-                    if connected {
-                        Circle()
-                            .fill(CicadaTheme.success)
-                            .frame(width: CicadaTheme.scaled(9), height: CicadaTheme.scaled(9))
-                            .overlay(Circle().stroke(CicadaTheme.settingsCardFill, lineWidth: CicadaTheme.scaled(2)))
-                            .offset(x: CicadaTheme.scaled(2), y: CicadaTheme.scaled(2))
-                            .accessibilityHidden(true)
-                    }
-                }
+            // The agents' own tile, so the page's rows are one list whatever they connect by.
+            LogoTile(logo: app.logoName, name: title, systemFallback: app.symbol)
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                 HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingXS) {
                     Text(title)
-                        .font(CicadaTheme.font(size: 15, weight: .medium))
+                        .font(CicadaTheme.rowFont)
                         .foregroundStyle(CicadaTheme.textPrimary)
                         .lineLimit(1)
                     if let company {
                         Text(company)
-                            .font(CicadaTheme.metaFont)
+                            .font(CicadaTheme.captionFont.monospacedDigit())
                             .foregroundStyle(CicadaTheme.textTertiary)
                             .lineLimit(1)
                     }
                 }
                 if let access, !access.isEmpty {
                     Text(access)
-                        .font(CicadaTheme.metaFont)
+                        .font(CicadaTheme.captionFont.monospacedDigit())
                         .foregroundStyle(CicadaTheme.textSecondary)
                         .lineLimit(2)
                 }
                 if let detail, !detail.isEmpty {
                     Text(detail)
-                        .font(CicadaTheme.metaFont)
+                        .font(CicadaTheme.captionFont.monospacedDigit())
                         .foregroundStyle(CicadaTheme.textTertiary)
                         .lineLimit(2)
                 }
@@ -419,7 +411,7 @@ struct ConnectionRow: View {
                     .accessibilityIdentifier("connect.\(app.rawValue)")
             }
         }
-        .padding(.vertical, CicadaTheme.spacingSM + CicadaTheme.scaled(2))
+        .padding(.vertical, CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.spacingMD)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }

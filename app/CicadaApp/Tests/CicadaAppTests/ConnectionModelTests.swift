@@ -61,7 +61,8 @@ final class ConnectionModelTests: XCTestCase {
         let umbrella = ProviderUmbrella(id: "openai", label: "OpenAI", logo: "openai",
                                         ways: [ProviderWay(id: "codex", label: "Codex", connects: ["stdio", "hooks"]),
                                                ProviderWay(id: "chatgpt", label: "ChatGPT", connects: ["remote"])])
-        let live = [AgentLiveRow(id: "codex", connected: true, lastSeenAt: "2026-10-22T10:00:00Z", via: "mcp"),
+        let hourAgo = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-3_600))
+        let live = [AgentLiveRow(id: "codex", connected: true, lastSeenAt: hourAgo, via: "mcp"),
                     AgentLiveRow(id: "claude-code", connected: true)]
         let summary = AgentSummary.local(umbrella, live: live, sources: [])
         XCTAssertTrue(summary.connected)
@@ -205,7 +206,7 @@ final class ConnectionModelTests: XCTestCase {
         XCTAssertEqual(configured.presence(now: now), .idle, "its own config naming Cicada is current evidence")
 
         let umbrella = ProviderUmbrella(id: "anthropic", label: "Anthropic", logo: "claude",
-                                        ways: [ProviderWay(id: "claude-code", label: "Claude Code", connects: ["stdio"])])
+                                        ways: [ProviderWay(id: "claude-code", label: "Claude Code", connects: ["stdio", "hooks"])])
         let source = try? JSONDecoder().decode(SourceOverview.self, from: Data(
             #"{"id":"harness:claude-code","label":"Claude Code","kind":"agent","mark":"claude-code","conversations":14,"episodes":14,"entities":0,"items":0,"connected":true,"actions":[],"origins":[],"harness":"claude-code","activity":{},"intent":"captured"}"#.utf8))
         if let source {

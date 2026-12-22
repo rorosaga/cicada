@@ -155,7 +155,13 @@ struct AgentsSidebarPage: View {
     private func umbrellaRow(_ umbrella: ProviderUmbrella, line: String) -> some View {
         Button { selected = umbrella.id } label: {
             ConnectionLine(logo: umbrella.logo, name: umbrella.label, systemFallback: "sparkles",
-                           detail: line.isEmpty ? nil : line, detailLines: 1) { EmptyView() }
+                           detail: line.isEmpty ? nil : line, detailLines: 1) {
+                // It opens: what it may do, its page edits and how to disconnect it.
+                Image(systemName: "chevron.right")
+                    .font(CicadaTheme.icon(.disclosure))
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .accessibilityHidden(true)
+            }
                 .background(selected == umbrella.id ? CicadaTheme.bgSelected : Color.clear)
                 .contentShape(Rectangle())
         }
@@ -262,7 +268,8 @@ struct AgentSummary: Equatable {
         var parts: [String] = []
         if here != [umbrella], !here.isEmpty { parts.append(here.joined(separator: ", ")) }
         if let lastSeen {
-            parts.append(presence(now: now) == .connected ? Copy.AgentsPage.seen(lastSeen, now: now)
+            // Within a day the time says more than the date.
+            parts.append(now.timeIntervalSince(lastSeen) < 86_400 ? Copy.AgentsPage.seen(lastSeen, now: now)
                                                           : Copy.AgentsPage.lastSeen(lastSeen))
         }
         if conversations > 0 { parts.append(Copy.AgentsPage.conversations(conversations)) }
