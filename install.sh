@@ -12,6 +12,7 @@
 #   ./install.sh --dry-run       print every action without executing
 #   ./install.sh --skill         also copy SKILL.md to ~/.claude/skills/cicada/
 #   ./install.sh --cli           also link ~/.local/bin/cicada to scripts/cicada (G180)
+#   ./install.sh --no-agents     connect no agent: no MCP entry, no hook (each then connects itself: cicada connect)
 #   ./install.sh --uninstall     unload+remove launchd + MCP entry (keeps memory)
 #   On Linux (a headless server, G181) the background service is a systemd user unit
 #   (scripts/install-backend-service.sh) instead of the launchd agent; everything else is the same.
@@ -103,6 +104,7 @@ DRY_RUN=0
 DO_SKILL=0
 DO_CLI=0
 DO_UNINSTALL=0
+DO_AGENTS=1
 
 for arg in "$@"; do
   case "$arg" in
@@ -110,8 +112,9 @@ for arg in "$@"; do
     --skill)     DO_SKILL=1 ;;
     --cli)       DO_CLI=1 ;;
     --uninstall) DO_UNINSTALL=1 ;;
+    --no-agents) DO_AGENTS=0 ;;
     -h|--help)
-      sed -n '3,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '3,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     *) echo "Unknown flag: $arg (try --help)" >&2; exit 2 ;;
   esac
@@ -424,6 +427,8 @@ ensure_env GEMINI_API_KEY ""
 
 ok "api/.env ready"
 
+PLUGIN_ON=0
+if [ "$DO_AGENTS" -eq 1 ]; then
 # --- 5. Register MCP server ---
 hdr "5. MCP server registration"
 PLUGIN_ON=0
@@ -623,6 +628,11 @@ if command -v agy >/dev/null 2>&1 && [ -x "$VENV_PY" ]; then
   fi
 fi
 
+else
+  hdr "5. Agents"
+  ok "No agent was connected (--no-agents); one connects itself with: cicada connect"
+fi
+
 # --- 6. Background service: launchd on a Mac, a systemd user unit on Linux (G181) ---
 if [ "$OS_NAME" = "Linux" ]; then
   hdr "6. Backend service (systemd user unit)"
@@ -699,14 +709,16 @@ else
 fi
 echo "  venv:          $VENV"
 echo "  api/.env:      $ENV_FILE (missing keys filled, existing preserved)"
-if [ "$PLUGIN_ON" -eq 1 ]; then
+if [ "$DO_AGENTS" -eq 0 ]; then
+  echo "  agents:        none connected (--no-agents)"
+elif [ "$PLUGIN_ON" -eq 1 ]; then
   echo "  Claude Code:   the Cicada plugin (cicada@cicada) carries the MCP server, the skill and the hooks"
 elif command -v "$CLAUDE_CLI" >/dev/null 2>&1; then
   echo "  MCP:           registered as 'cicada'"
 else
   echo "  MCP:           manual JSON snippet printed above"
 fi
-if [ "$PLUGIN_ON" -ne 1 ]; then
+if [ "$DO_AGENTS" -eq 1 ] && [ "$PLUGIN_ON" -ne 1 ]; then
   echo "  capture hook:  $CLAUDE_SETTINGS (hooks.Stop, + PreCompact/SessionEnd flush → api/hooks/capture.py)"
   echo "  recall hooks:  $CLAUDE_SETTINGS (hooks.SessionStart + hooks.UserPromptSubmit → api/hooks/recall.py)"
 fi
@@ -719,7 +731,7 @@ else
 fi
 [ "$DO_SKILL" -eq 1 ] && [ "$PLUGIN_ON" -ne 1 ] && echo "  skill:         $CLAUDE_SKILLS_DIR/cicada/SKILL.md"
 [ "$DO_CLI" -eq 1 ] && echo "  command line:  ~/.local/bin/cicada -> $REPO/scripts/cicada"
-command -v agy >/dev/null 2>&1 && echo "  Antigravity:   the Cicada plugin (~/.gemini/config/plugins/cicada), installed by agy"
+[ "$DO_AGENTS" -eq 1 ] && command -v agy >/dev/null 2>&1 && echo "  Antigravity:   the Cicada plugin (~/.gemini/config/plugins/cicada), installed by agy"
 if [ -n "$CLIENT_OF" ]; then
   echo "  token:         this device's own, in ${CICADA_HOME:-$HOME/.cicada}/device_token or CICADA_API_TOKEN ('cicada device add <name>' on the server)"
   echo

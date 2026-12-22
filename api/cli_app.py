@@ -2255,6 +2255,23 @@ def cmd_setup(boot, args) -> Result:
     return result
 
 
+def cmd_connect(boot, args) -> Result:
+    """G76: the agent whose shell this is connects itself. The one command that wires an agent and is not the
+    person's: it can only ever name its own caller (`cli_connect.which_agent`)."""
+    from api import cli_connect
+    from api.cli_types import RemotePin
+    from api.services import runtime_layout
+
+    agent = cli_connect.which_agent(getattr(args, "agent", None), agent_shell())
+    if isinstance(boot.pin, RemotePin):
+        raise Refusal("on_server", "This computer uses a memory that lives on another one, whose own agents this would "
+                                   "list. Run ./install.sh here instead. Nothing was changed.")
+    result = cli_connect.run_connect(call=lambda method, path: call(boot, method, path), agent=agent,
+                                     home=runtime_layout.cicada_home(), yes=bool(getattr(args, "yes", None)))
+    result.warnings = _warn(boot) + list(result.warnings)
+    return result
+
+
 # --- Cicada's agent skill (G76, 2026-12-05): here, over no memory; `setup` / `remove` are the person's ------------
 
 
@@ -2344,7 +2361,7 @@ COMMANDS = {
     "home bring-in-apply": cmd_home_bring_in_apply, "home bring-in-undo": cmd_home_bring_in_undo,
     "backup status": cmd_backup_status, "backup on": cmd_backup_on, "backup off": cmd_backup_off,
     "backup now": cmd_backup_now, "backup restore": cmd_backup_restore,
-    "setup": cmd_setup,
+    "setup": cmd_setup, "connect": cmd_connect,
     "agent add": cmd_agent_add, "agent list": cmd_agent_list, "agent revoke": cmd_agent_revoke,
 }
 

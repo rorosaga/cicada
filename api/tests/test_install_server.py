@@ -449,3 +449,44 @@ def test_every_brew_install_line_names_the_formula_in_full():
         text = (ROOT / rel).read_text()
         assert not bare.search(text), f"{rel} tells the person to install by the short name"
         assert "brew install" not in text or "rorosaga/cicada/cicada" in text
+
+
+def _uv_download(world, tmp_path, *, good: bool) -> None:
+    """A served uv archive whose hash is written into a copy of the script (or not), and no uv on PATH."""
+    import hashlib
+
+    arch = {"arm64": "aarch64", "amd64": "x86_64"}.get(os.uname().machine, os.uname().machine)
+    folder = tmp_path / f"uv-{arch}-unknown-linux-gnu"
+    _exe(folder / "uv", "exit 0\n")
+    archive = tmp_path / "uv.tar.gz"
+    subprocess.run(["tar", "-czf", str(archive), "-C", str(tmp_path), folder.name], check=True)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest() if good else "0" * 64
+    text = re.sub(r'(UV_SHA256_\w+)="[0-9a-f]{64}"', rf'\1="{digest}"', SCRIPT.read_text(encoding="utf-8"))
+    world["script"] = tmp_path / "install-server.sh"
+    world["script"].write_text(text)
+    fake = world["fake"]
+    (world["home"] / ".local" / "bin" / "uv").unlink()
+    _exe(fake / "uname", f'case "$1" in -m) echo {arch} ;; *) echo Linux ;; esac\n')
+    _exe(fake / "curl", f'case "$*" in *releases/download*) while [ "$1" != -o ]; do shift; done; cp "{archive}" "$2" ;; '
+                        "*) echo '{\"status\":\"ok\"}' ;; esac\n")
+
+
+def test_fetch_uv_takes_only_the_pinned_build_and_keeps_it_out_of_the_persons_path(world, tmp_path):
+    _uv_download(world, tmp_path, good=True)
+    done = subprocess.run(["bash", str(world["script"]), "--fetch-uv"], env=world["env"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    home = Path(world["env"]["HOME"])
+    kept = home / ".local" / "share" / "cicada-tools" / "uv"
+    assert done.returncode == 0, done.stderr + done.stdout
+    assert kept.is_file() and not (home / ".local" / "bin" / "uv").exists()
+    # the update finds it again without the flag; --uninstall takes it out with the code
+    assert _run(world["env"]).returncode == 0
+    assert _run(world["env"], "--uninstall").returncode == 0 and not kept.parent.exists()
+
+
+def test_a_uv_that_is_not_the_pinned_one_installs_nothing(world, tmp_path):
+    _uv_download(world, tmp_path, good=False)
+    done = subprocess.run(["bash", str(world["script"]), "--fetch-uv"], env=world["env"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    assert done.returncode == 2 and "doesn't match its checksum" in done.stderr
+    assert not (Path(world["env"]["HOME"]) / ".local" / "share").exists()

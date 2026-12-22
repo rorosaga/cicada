@@ -17,6 +17,9 @@
 #
 #   curl -fsSL …/install-server.sh | CICADA_REF=dev bash        a branch, a tag or a commit, for testers
 #   curl -fsSL …/install-server.sh | bash -s -- --uninstall     remove the service, the hooks, the command and the code
+#   … --no-agents      connect no agent (install.sh's own flag): the one you are using then connects itself
+#   … --fetch-uv       when uv is missing, fetch the pinned build below from its GitHub release, check its sha256 and
+#                      keep it in Cicada's own folder; nothing is piped to a shell, no PATH or profile is changed
 #
 # Env: CICADA_REF       branch, tag or commit to install (default: the newest vX.Y.Z tag, i.e. the latest release)
 #      CICADA_DIR       where the code goes (default: ${XDG_DATA_HOME:-~/.local/share}/cicada)
@@ -28,6 +31,11 @@
 # arrived, and every child reads /dev/null: nothing can swallow the rest of the script from the pipe.
 set -euo pipefail
 
+# uv, for --fetch-uv only. Bump the version and both hashes together (each release publishes <file>.sha256).
+UV_VERSION="0.13.17"
+UV_SHA256_X86_64="aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c"
+UV_SHA256_AARCH64="2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4"
+
 MARK="cicada-install-server"   # in <dir>/.git: this script cloned <dir>, so --uninstall may delete it
 
 main() {
@@ -38,10 +46,14 @@ main() {
   local UNIT="cicada-backend.service"
   local PORT=8000
   local UNINSTALL=0
+  FETCH_UV=0
+  local agents=()
 
   for arg in "$@"; do
     case "$arg" in
       --uninstall) UNINSTALL=1 ;;
+      --fetch-uv) FETCH_UV=1 ;;
+      --no-agents) agents=(--no-agents) ;;
       -h|--help) usage; return 0 ;;
       *) err "Unknown flag: $arg (try --help)"; return 2 ;;
     esac
@@ -102,7 +114,7 @@ main() {
   ok "Python environment ready ($DIR/api/.venv)"
 
   # --- everything else: install.sh, the same installer a clone runs ---
-  CICADA_REPO="$DIR" bash "$DIR/install.sh" --cli </dev/null || { err "install.sh stopped (above)."; return 1; }
+  CICADA_REPO="$DIR" bash "$DIR/install.sh" --cli ${agents[@]+"${agents[@]}"} </dev/null || { err "install.sh stopped (above)."; return 1; }
 
   # A client of a server elsewhere (CICADA_API_BASE, or $CICADA_HOME/api_base: install.sh's own rule) runs no backend:
   # install.sh installed no unit, an update starts none, and the check below asks the server instead.
@@ -149,6 +161,7 @@ main() {
   fi
   case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "  PATH:     add ~/.local/bin to your PATH to run 'cicada' (export PATH=\"\$HOME/.local/bin:\$PATH\")" ;; esac
   echo "  update:   run the same line again;  remove:  … | bash -s -- --uninstall"
+  echo "  agent:    the agent you are using connects itself with: $HOME/.local/bin/cicada connect"
 }
 
 # Where this machine's memory lives when it is a client (install.sh step 6's rule), or nothing.
@@ -185,6 +198,8 @@ Install Cicada on this Linux server, headless (G181):
   curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-server.sh | bash
   … | CICADA_REF=dev bash          a branch, tag or commit instead of the latest release
   … | bash -s -- --uninstall       remove the service, the hooks, the command and the code (never the memory)
+  … | bash -s -- --no-agents       connect no agent; the one you are using connects itself with `cicada connect`
+  … | bash -s -- --fetch-uv        fetch uv too when it is missing (a pinned build, checked, kept in Cicada's folder)
 Env: CICADA_REF, CICADA_DIR (default ~/.local/share/cicada), CICADA_GIT_URL, CICADA_MEMORY_PATH, CICADA_RECALL
 EOF
 }
@@ -212,12 +227,17 @@ preflight() {
     return 1
   fi
   # uv's own installer puts it here, and a fresh `curl | bash` shell may not have it on PATH yet.
-  for d in "$HOME/.local/bin" "$HOME/.cargo/bin"; do
+  # The last one is where --fetch-uv keeps its own.
+  for d in "$HOME/.local/bin" "$HOME/.cargo/bin" "$(tools_dir)"; do
     if ! command -v uv >/dev/null 2>&1 && [ -x "$d/uv" ]; then PATH="$d:$PATH"; export PATH; fi
   done
   command -v git  >/dev/null 2>&1 || { err "git is missing — install it with your package manager (e.g. sudo apt install git)"; missing=1; }
   command -v curl >/dev/null 2>&1 || { err "curl is missing — install it with your package manager (e.g. sudo apt install curl)"; missing=1; }
-  command -v uv   >/dev/null 2>&1 || { err "uv is missing — install it with: curl -LsSf https://astral.sh/uv/install.sh | sh"; missing=1; }
+  local need_uv=0
+  if ! command -v uv >/dev/null 2>&1; then
+    if [ "$FETCH_UV" -eq 1 ]; then need_uv=1
+    else err "uv is missing — install it with: curl -LsSf https://astral.sh/uv/install.sh | sh (or run this again with --fetch-uv)"; missing=1; fi
+  fi
   if ! command -v systemctl >/dev/null 2>&1; then
     err "systemd is missing — Cicada's server runs as a systemd user service"
     missing=1
@@ -225,8 +245,39 @@ preflight() {
     err "systemd's user manager isn't reachable from this shell. Log in as $(id -un) directly (SSH, not su/sudo); or have an admin run 'sudo loginctl enable-linger $(id -un)' and then: export XDG_RUNTIME_DIR=/run/user/$(id -u)"
     missing=1
   fi
+  # Only once everything else is here: a machine that cannot run Cicada is left untouched.
+  if [ "$missing" -eq 0 ] && [ "$need_uv" -eq 1 ]; then fetch_uv || return 1; fi
   [ "$missing" -eq 0 ] && ok "git, curl, uv and a systemd user session are here"
   return "$missing"
+}
+
+tools_dir() { printf '%s' "${XDG_DATA_HOME:-$HOME/.local/share}/cicada-tools"; }
+
+# uv from its own GitHub release: the version and hash above, never "latest" and never a script piped to a shell.
+fetch_uv() {
+  local arch want name work got
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64)  arch=x86_64;  want="$UV_SHA256_X86_64" ;;
+    aarch64|arm64) arch=aarch64; want="$UV_SHA256_AARCH64" ;;
+    *) err "There is no pinned uv for $arch — install uv yourself, then run this again."; return 1 ;;
+  esac
+  name="uv-$arch-unknown-linux-gnu"
+  step "Fetching uv $UV_VERSION"
+  work="$(mktemp -d)"
+  if ! curl -fsSL "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$name.tar.gz" -o "$work/uv.tar.gz" </dev/null; then
+    rm -rf "$work"; err "Couldn't download uv."; return 1
+  fi
+  got="$( { sha256sum "$work/uv.tar.gz" 2>/dev/null || shasum -a 256 "$work/uv.tar.gz"; } | cut -d' ' -f1)"
+  if [ "$got" != "$want" ]; then
+    rm -rf "$work"; err "The uv download doesn't match its checksum — nothing was installed."; return 1
+  fi
+  mkdir -p "$(tools_dir)"
+  tar -xzf "$work/uv.tar.gz" -C "$work" && mv -f "$work/$name/uv" "$(tools_dir)/uv" \
+    || { rm -rf "$work"; err "Couldn't unpack uv."; return 1; }
+  rm -rf "$work"
+  PATH="$(tools_dir):$PATH"; export PATH
+  ok "uv $UV_VERSION, checked, in $(tools_dir)"
 }
 
 # The newest vX.Y.Z tag: CI creates the tag only when it publishes a release, so this is the latest release.
@@ -303,6 +354,10 @@ uninstall() {
       "$dir"/*) rm -f "$link"; ok "Removed $link" ;;
       *) warn "$link points elsewhere — left alone" ;;
     esac
+  fi
+  # Only the one file --fetch-uv put there, then its folder if that leaves it empty.
+  if [ -f "$(tools_dir)/uv" ]; then
+    rm -f -- "$(tools_dir)/uv"; rmdir "$(tools_dir)" 2>/dev/null || true
   fi
   if [ -d "$dir" ]; then
     rm -rf -- "$dir"

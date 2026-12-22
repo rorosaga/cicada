@@ -140,3 +140,42 @@ def test_it_runs_under_both_the_posix_and_the_default_utf8_locale(release, local
     assert done.returncode == 0, done.stderr + done.stdout
     assert "unbound variable" not in done.stderr
     assert dest.exists()
+
+
+def test_it_needs_nothing_a_mac_without_developer_tools_lacks():
+    """``/usr/bin/python3`` and ``/usr/bin/git`` are stubs there: calling one opens Apple's install window and fails,
+    so the one-line install stopped on exactly the clean Mac it is for (2026-12-22)."""
+    code = "\n".join(line for line in SCRIPT.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+    for tool in ("python", "git ", "xcrun", "swift", "brew", "jq "):
+        assert tool not in code.replace("github", ""), tool
+
+
+def test_a_real_release_must_be_notarized_and_only_a_test_server_may_skip_it():
+    text = SCRIPT.read_text(encoding="utf-8")
+    check = text.index("-R='anchor apple generic and notarized'")
+    assert text.rindex('if [ -z "${CICADA_RELEASE_API:-}" ]; then', 0, check) > text.index("codesign --verify --strict")
+    assert check < text.index('mv "$STAGED" "$DEST"'), "checked before anything on this Mac changes"
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_it_waits_until_an_agent_could_go_on(release, tmp_path, answers):
+    """An agent runs the next command at once: the script returns 0 only when ``~/.cicada/bin/cicada`` and the backend
+    are both there, and says so when they are not."""
+    env, _served, dest, home = release
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    launcher = home / ".cicada" / "bin" / "cicada"
+    (fake / "open").write_text(f'#!/bin/bash\nmkdir -p "{launcher.parent}"; printf "#!/bin/sh\\n" > "{launcher}"; chmod +x "{launcher}"\n')
+    # every download goes to the real curl; only the backend's own address is answered here
+    answer = "echo '{\"status\":\"ok\"}'" if answers else "exit 7"
+    (fake / "curl").write_text(f'#!/bin/bash\ncase "$*" in *healthz*) {answer} ;; *) exec /usr/bin/curl "$@" ;; esac\n')
+    (fake / "sleep").write_text("#!/bin/bash\nexit 0\n")
+    for tool in fake.iterdir():
+        tool.chmod(0o755)
+    done = _run({**env, "CICADA_NO_OPEN": "0", "PATH": f"{fake}:{env['PATH']}"})
+    assert dest.exists()
+    if answers:
+        assert done.returncode == 0, done.stderr
+        assert f"{launcher} connect" in done.stdout
+    else:
+        assert done.returncode == 1 and "hasn't answered yet" in done.stderr

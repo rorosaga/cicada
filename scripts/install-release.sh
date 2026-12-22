@@ -5,15 +5,19 @@
 #
 # Downloads the newest release's zip with curl (which sets no quarantine flag),
 # checks its sha256
-# against the release's latest.json, installs Cicada.app into ~/Applications
-# (or /Applications when ~/Applications can't be used), and opens it once.
+# against the release's latest.json and that Apple notarized it, installs Cicada.app into ~/Applications
+# (or /Applications when ~/Applications can't be used), opens it once and waits until it answers.
 # An existing Cicada.app is moved to the Trash first, never deleted.
 #
 # Env: CICADA_INSTALL_DIR   where to put Cicada.app (default ~/Applications)
 #      CICADA_RELEASE_REPO  owner/repo to install from (default rorosaga/cicada)
 #      CICADA_NO_OPEN=1     install without opening the app
-#      CICADA_RELEASE_API   the "latest release" URL (default GitHub's API for the repo; tests serve their own)
+#      CICADA_RELEASE_API   the "latest release" URL (default GitHub's API for the repo; tests serve their own, and
+#                           only then may the app be one Apple has not notarized)
 #      CICADA_LAUNCH_AGENTS_DIR  where the background service plist is looked for (default ~/Library/LaunchAgents)
+#
+# Only what every Mac has: a Mac without the developer tools has no python3 and no git, and asking for either opens
+# a window that offers to install them. plutil reads the release's JSON.
 set -euo pipefail
 
 REPO="${CICADA_RELEASE_REPO:-rorosaga/cicada}"
@@ -36,13 +40,18 @@ trap 'rm -rf "$WORK"' EXIT
 say "Finding the latest release of ${REPO}…"
 curl -fsSL -H "Accept: application/vnd.github+json" "$API" -o "$WORK/release.json" \
   || die "Couldn't reach GitHub. Check your connection and try again."
-latest_url="$(/usr/bin/python3 -c 'import json,sys
-assets=json.load(open(sys.argv[1])).get("assets",[])
-print(next((a["browser_download_url"] for a in assets if a["name"]=="latest.json"),""))' "$WORK/release.json")"
+field() { /usr/bin/plutil -extract "$2" raw -o - "$1" 2>/dev/null || true; }
+latest_url=""
+i=0
+while name="$(field "$WORK/release.json" "assets.$i.name")" && [ -n "$name" ]; do
+  if [ "$name" = "latest.json" ]; then latest_url="$(field "$WORK/release.json" "assets.$i.browser_download_url")"; break; fi
+  i=$((i + 1))
+done
 [ -n "$latest_url" ] || die "The latest release has no latest.json — try again in a few minutes."
 curl -fsSL "$latest_url" -o "$WORK/latest.json" || die "Couldn't download latest.json."
-read -r version url sha <<<"$(/usr/bin/python3 -c 'import json,sys
-d=json.load(open(sys.argv[1])); print(d["version"], d["url"], d["sha256"])' "$WORK/latest.json")"
+version="$(field "$WORK/latest.json" version)"
+url="$(field "$WORK/latest.json" url)"
+sha="$(field "$WORK/latest.json" sha256)"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "The release names an odd version ($version) — nothing was installed."
 [[ "$url" == https://* ]] || [ -n "${CICADA_RELEASE_API:-}" ] || die "The release's download isn't https — nothing was installed."
 
@@ -56,6 +65,11 @@ ditto -x -k "$WORK/Cicada.zip" "$WORK/unzipped"
 [ -d "$WORK/unzipped/Cicada.app" ] || die "The archive holds no Cicada.app."
 codesign --verify --strict --deep "$WORK/unzipped/Cicada.app" 2>/dev/null \
   || die "The app's signature doesn't verify — nothing was installed."
+if [ -z "${CICADA_RELEASE_API:-}" ]; then
+  codesign --verify -R='anchor apple generic and notarized' "$WORK/unzipped/Cicada.app" 2>/dev/null \
+    || die "Apple hasn't notarized this app — nothing was installed."
+  ok "Signed, and notarized by Apple"
+fi
 plist="$WORK/unzipped/Cicada.app/Contents/Info.plist"
 got_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null || true)"
 [ "$got_version" = "$version" ] || die "The app inside is version ${got_version:-unknown}, not $version — nothing was installed."
@@ -109,6 +123,20 @@ xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 ok "Installed Cicada $version at $DEST"
 
 if [ "${CICADA_NO_OPEN:-0}" != "1" ]; then
-  open "$DEST"
-  ok "Opened Cicada — it will walk you through setup."
+  open "$DEST" || die "Cicada is installed, but this shell can't open an app (no one is logged in at the screen?). Open it from $DEST."
+  say "Opened Cicada. Waiting for it to answer (the first start takes a minute or so)…"
+  # The app writes the commands agents run into ~/.cicada/bin and starts its backend; an agent that goes on before
+  # both are there would fail for no reason the person can see.
+  CLI="${CICADA_HOME:-$HOME/.cicada}/bin/cicada"
+  ready=0
+  for _ in $(seq 1 90); do
+    if [ -x "$CLI" ] && curl -fsS "http://127.0.0.1:${CICADA_PORT:-8000}/healthz" 2>/dev/null | grep -q '"status"'; then ready=1; break; fi
+    sleep 2
+  done
+  if [ "$ready" = 1 ]; then
+    ok "Cicada is running — its window walks you through the rest."
+    printf '  %s\n' "An agent running this connects itself with: $CLI connect"
+  else
+    die "Cicada is installed and open, but its backend hasn't answered yet. Look at its window; its log is ${CICADA_HOME:-$HOME/.cicada}/logs/backend.log"
+  fi
 fi

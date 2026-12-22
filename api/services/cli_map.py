@@ -559,6 +559,10 @@ ROWS: tuple[Row, ...] = (
     # G213 (owner 2026-10-22): look at this machine, then confirm each step — agents, a device, an agent's token.
     _app(("setup",), "Find what is on this machine and connect it, one confirmed step at a time.",
          (_f("url"), _f("pair", "bool"), _f("agent")), via="backend", mutates=True, person=True),
+    # G76 (owner 2026-12-22, "copy this prompt for your agent to set up Cicada"): not the person's, and only ever the
+    # caller's own connection: the same commands the prompt the person pastes has always asked their agent to run.
+    _app(("connect",), "Connect the agent running this command, and no other: shows what it would run; --yes runs it "
+                     "once the person has agreed.", (_f("agent"), _f("yes", "bool")), via="backend", mutates=True),
     _app(("agent", "list"), "The agents holding an agent-API token, and whether each still works.", via="backend"),
     _app(("agent", "revoke"), "Revoke an agent's token at once.", (_p("agent_id"),), via="backend", mutates=True,
          person=True),
