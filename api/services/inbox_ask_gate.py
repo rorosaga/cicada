@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 
-from api.services import text_fold
+from api.services import evidence, text_fold
 
 #: Kinds that never come up in conversation on their own (see the module note).
 #: G198: a `page_edit` proposal is the person's to apply in the app — never raised in a conversation either.
@@ -75,8 +75,9 @@ def with_page_names(memory_path, fm: dict) -> dict:
 
 
 def named_in(fm: dict, conversation: str | None) -> bool:
-    """Does the conversation say the item's page by one of its spellings, as whole words?"""
-    folded = " " + " ".join(text_fold.words(conversation)) + " "
+    """Does the conversation say the item's page by one of its spellings, as whole words? The folder a save or a note is
+    filed in is a label, never something said (``evidence.mask_labels``)."""
+    folded = " " + " ".join(text_fold.words(evidence.mask_labels(conversation or ""))) + " "
     return any(f" {name} " in folded for name in names(fm))
 
 

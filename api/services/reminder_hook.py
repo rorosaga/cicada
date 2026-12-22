@@ -84,6 +84,12 @@ def file_from_prompt(memory_root, prompt: str, *, harness: str, session_id: str,
                 lines.append(f"- {item.id}: {item.what}, {store.local_when(item, tz)} ({tz}){schedule_words(item, tz)}; "
                              f"Cicada's phone app alerts. Say the time back. If they meant another time, "
                              f"cicada_remind(move=\"{item.id}\", when=...).")
+            if not item.about:
+                # The person's "this" is this conversation's, and only the agent in it can say what it is: any language,
+                # no word list, and no model of Cicada's.
+                lines.append(f"  If those words alone won't say later what it is about (\"this\", \"it\"), name it from "
+                             f"this conversation in a few words: cicada_remind(move=\"{item.id}\", about=\"...\"). "
+                             "Unsure: ask them, never guess.")
             if store.open_ended(item):
                 lines.append(f"  It repeats with no end said: ask them now how long it runs (a course's length, a "
                              f"last day), then cicada_remind(move=\"{item.id}\", until=...).")
@@ -248,7 +254,8 @@ def due_line(memory_root, prompt: str, *, harness: str, session_id: str, now: da
                  "record when:"]
         for r in fresh[:3]:
             course = f" ({p})" if (p := store.progress(r)) else ""
-            lines.append(f"- {r.id}: {r.what}, due {store.local_when(r, tz)}{course}. "
+            context = store.context_words(r, None if r.about else store.conversation_title(bank.path, r))
+            lines.append(f"- {r.id}: {r.what}{context}, due {store.local_when(r, tz)}{course}. "
                          f"cicada_remind(close=\"{r.id}\", outcome=\"done\", at=<when they did it>)")
             said[f"{bank.path.name}/{r.id}"] = r.due
         said = dict(list(said.items())[-SAID_KEEP:])
