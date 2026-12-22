@@ -23,14 +23,17 @@ from api.services import (channel_items, id_utils, media_preview, save_dates, sa
 #: Folded into the route's ETag; bump it when the body changes for the same bank files.
 #: v4 (G245, 2026-12-21): the `authors` facet and the `author` filter.
 #: v3 (G245, 2026-12-21): `latest` is the newest day something was saved, or null; saves nobody can date go last.
-SHAPE = "saved-items-4"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
+SHAPE = "saved-items-5"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
 #: How the grid is ordered. "look" (G260 S4): the saves with a picture by ``image_index.look_order`` (like next to
 #: like), then the rest newest first.
 ORDERS = ("newest", "oldest", "look")
 LIMIT_DEFAULT = 60
 LIMIT_MAX = channel_items.LIMIT_MAX
 #: The most folder chips one source offers; the rest are reached through the find.
-FOLDERS_MAX = 40
+FOLDERS_MAX = 200
+#: The pictures on a folder's card, and how many of its newest saves are looked at for them.
+COVERS = 4
+COVERS_LOOKED = 60
 #: The most accounts one source offers, the ones with most saves first; the rest are reached through the find.
 AUTHORS_MAX = 60
 
@@ -111,6 +114,7 @@ def _folder_facets(memory_path: Path, spec, rows: list[dict]) -> list[dict]:
     eps = source_streams.episodes(memory_path)
     counts: dict[str, int] = {}
     shown: dict[str, str] = {}
+    newest: dict[str, list[tuple[float, str]]] = {}
     for row in rows:
         seen = set()
         for name in _folder_names(row, pages, eps):
@@ -120,8 +124,22 @@ def _folder_facets(memory_path: Path, spec, rows: list[dict]) -> list[dict]:
             seen.add(key)
             counts[key] = counts.get(key, 0) + 1
             shown.setdefault(key, str(name).strip())
+            newest.setdefault(key, []).append((-float(row.get("_sort") or 0), row["id"]))
     ordered = sorted(counts, key=lambda k: (-counts[k], shown[k].casefold()))
-    return [{"name": shown[k], "count": counts[k]} for k in ordered[:FOLDERS_MAX]]
+    return [{"name": shown[k], "count": counts[k], "covers": _covers(memory_path, newest[k], pages)}
+            for k in ordered[:FOLDERS_MAX]]
+
+
+def _covers(memory_path: Path, saves: list[tuple[float, str]], pages: dict) -> list[str]:
+    """The pictures a folder's card shows: up to :data:`COVERS` of its newest saves that have one stored
+    (`GET /entities/{id}/preview` paths, never a site's own address), looking at its newest :data:`COVERS_LOOKED` alone."""
+    out: list[str] = []
+    for _, save in sorted(saves)[:COVERS_LOOKED]:
+        if path := media_preview.served_path(memory_path, save, pages.get(save) or {}):
+            out.append(path)
+            if len(out) == COVERS:
+                break
+    return out
 
 
 def author_key(name) -> str:

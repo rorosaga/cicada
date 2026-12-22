@@ -98,15 +98,13 @@ struct SavedSourceRow: Codable, Hashable, Identifiable, Sendable {
     let latest: String?
 }
 
-/// A stream or a folder chip of the chosen source.
+/// A stream chip of the chosen source.
 struct SavedChip: Hashable, Identifiable, Sendable {
-    enum Kind: Hashable, Sendable { case stream, folder }
-    let kind: Kind
-    /// A stream's id, or a folder's name.
+    /// The stream's id.
     let value: String
     let label: String
     let count: Int
-    var id: String { "\(kind)|\(value)" }
+    var id: String { value }
 }
 
 /// One save: the items route's row, the source it came from, and its stored picture's path.
@@ -145,8 +143,26 @@ struct SavedItem: Codable, Hashable, Identifiable, Sendable {
 /// `GET /saved/items` — lenient, so a backend a field ahead or behind never fails the page.
 struct SavedItemsPage: Decodable, Hashable, Sendable {
     struct Stream: Decodable, Hashable, Sendable { let id: String; let label: String; let count: Int }
-    struct Folder: Decodable, Hashable, Sendable { let name: String; let count: Int }
-    typealias Author = Folder
+    struct Author: Decodable, Hashable, Sendable { let name: String; let count: Int }
+    /// One of the site's own folders: how many saves it holds and the stored pictures its card shows (none is fine).
+    struct Folder: Decodable, Hashable, Sendable {
+        let name: String
+        let count: Int
+        var covers: [String] = []
+
+        enum CodingKeys: String, CodingKey { case name, count, covers }
+
+        init(name: String, count: Int, covers: [String] = []) {
+            self.name = name; self.count = count; self.covers = covers
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = try c.decode(String.self, forKey: .name)
+            count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
+            covers = (try? c.decodeIfPresent([String].self, forKey: .covers)) ?? []
+        }
+    }
 
     var sources: [SavedSourceRow] = []
     /// Every save, each once.
@@ -188,12 +204,11 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
         items = (try? c.decodeIfPresent([SavedItem].self, forKey: .items)) ?? []
     }
 
-    /// The chosen source's chips: its streams, then its folders, each with its count. A source's only stream holding
-    /// every save it has is All again, so it is not drawn (DR-38).
+    /// The chosen source's chips: its streams, each with its count. A source's only stream holding every save it has is
+    /// All again, so it is not drawn (DR-38). Its folders are cards over the grid (`SavedFolderCards`).
     func chips(sourceCount: Int?) -> [SavedChip] {
         let shown = streams.count == 1 && streams[0].count == sourceCount ? [] : streams
-        return shown.map { SavedChip(kind: .stream, value: $0.id, label: $0.label, count: $0.count) }
-            + folders.map { SavedChip(kind: .folder, value: $0.name, label: $0.name, count: $0.count) }
+        return shown.map { SavedChip(value: $0.id, label: $0.label, count: $0.count) }
     }
 }
 
@@ -202,21 +217,36 @@ enum SavedGrid {
     /// One page of saves; "Show more" reads the next.
     static let pageSize = 60
 
-    /// A chip is on when the filter names it; "All" (no chip) is on when it names neither.
-    static func isOn(_ chip: SavedChip, in filter: SavedFilter) -> Bool {
-        switch chip.kind {
-        case .stream: filter.stream == chip.value
-        case .folder: filter.folder.map { $0.caseInsensitiveCompare(chip.value) == .orderedSame } ?? false
-        }
-    }
+    /// A chip is on when the filter names it; "All" (no chip) is on when it names none.
+    static func isOn(_ chip: SavedChip, in filter: SavedFilter) -> Bool { filter.stream == chip.value }
 
-    /// A chip's click (one chip is on at a time, DR-45): a stream, or a folder across the whole source; nil is All.
+    /// A chip's click (one chip is on at a time, DR-45): a stream, with no folder open; nil is All.
     static func choosing(_ chip: SavedChip?, in filter: SavedFilter) -> SavedFilter {
         var next = filter
-        next.stream = chip?.kind == .stream ? chip?.value : nil
-        next.folder = chip?.kind == .folder ? chip?.value : nil
+        next.stream = chip?.value
+        next.folder = nil
         next.author = nil
         return next
+    }
+
+    /// The folder cards to draw: the source's folders while no folder is open and nothing else narrows the list.
+    static func folderCards(_ page: SavedItemsPage, filter: SavedFilter) -> [SavedItemsPage.Folder] {
+        guard filter.source != nil, filter.folder == nil, filter.author == nil, filter.group == nil, filter.words.isEmpty
+        else { return [] }
+        return page.folders
+    }
+
+    /// A card's click opens the folder; nil goes back to the source (or the stream it was opened from).
+    static func opening(folder: String?, in filter: SavedFilter) -> SavedFilter {
+        var next = filter
+        next.folder = folder
+        next.author = nil
+        return next
+    }
+
+    /// The pictures a card draws: four make a square of four, fewer are the newest one alone.
+    static func covers(_ folder: SavedItemsPage.Folder) -> [String] {
+        folder.covers.count >= 4 ? Array(folder.covers.prefix(4)) : Array(folder.covers.prefix(1))
     }
 
     /// The header over the grid: "What you saved on Instagram", or every source's.
