@@ -2,13 +2,18 @@
 A fake backend and a fake runner; nothing real is registered."""
 from __future__ import annotations
 
+import asyncio
 import json
+import subprocess
+import sys
 
 import pytest
 
 from api import cli_connect
 from api.cli_types import Refusal
-from api.services import osproc
+from api.models.schemas import AgentWiringResponse
+from api.services import agent_wiring, osproc
+from api.services.connections import base
 
 MCP = ["claude", "mcp", "add", "cicada", "--", "/H/.cicada/bin/cicada-mcp"]
 HOOK = ["/H/.cicada/bin/cicada-hook", "registry", "install", "--event", "Stop"]
@@ -155,3 +160,55 @@ def test_what_is_left_is_this_machines_truth():
     linux = cli_connect.left_for_person("codex", engines=[{"connected": False}], system="Linux", linger=False)
     assert "trust them" in linux[0] and "enable-linger" in linux[2] and "device pair" in linux[3]
     assert "plan you already have" in linux[1]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake agents are POSIX shell scripts")
+def test_a_second_agent_on_the_same_machine_stays_unconnected(tmp_path):
+    """The real probe and the real hook registry, on a home where Claude Code, Codex, Cursor and Antigravity are all
+    installed: Claude Code connects itself, and not one byte of the others changes (the orchestrator's condition)."""
+    home, cicada = tmp_path / "home", tmp_path / "cicada"
+    others = {".codex/config.toml": 'model = "x"\n', ".codex/hooks.json": "{}\n", ".codex/AGENTS.md": "Mine.\n",
+              ".cursor/hooks.json": '{"version": 1, "hooks": {}}\n', ".cursor/mcp.json": "{}\n",
+              ".gemini/settings.json": "{}\n", ".gemini/config/notes.txt": "x\n"}
+    for rel, text in others.items():
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        (home / rel).write_text(text)
+    binaries = {}
+    for name in ("claude", "codex", "gemini"):
+        binaries[name] = tmp_path / "bin" / name
+        binaries[name].parent.mkdir(exist_ok=True)
+        # `mcp add` leaves the mark `mcp get` looks for, in that agent's own name
+        binaries[name].write_text(f'#!/bin/sh\ncase "$2" in add) touch "{home}/{name}-added" ;; '
+                                  f'get) [ -e "{home}/{name}-added" ] ;; esac\n')
+        binaries[name].chmod(0o755)
+
+    async def probe_cli(argv, *, timeout):
+        return base.CliResult(subprocess.run(argv, check=False).returncode, "", "")
+
+    def call(method, path):
+        assert method == "GET"
+        if path == "/healthz":
+            return {"entityCount": 1, "episodeCount": 0}
+        if path == "/connections":
+            return {"connections": []}
+        if path.startswith("/agents/setup"):
+            return agent_wiring.setup(path.split("=")[1], home=home, memory_root=tmp_path / "m", python=sys.executable,
+                                      resolve=resolve, cicada_home=cicada)
+        data = asyncio.run(agent_wiring.probe(home=home, memory_root=tmp_path / "m", python=sys.executable,
+                                              runner=probe_cli, resolve=resolve, cicada_home=cicada))
+        return AgentWiringResponse(**data).model_dump(by_alias=True)
+
+    def resolve(name):
+        return str(binaries[name]) if name in binaries else None
+
+    cicada.mkdir()
+    before = {r["id"]: r for r in call("GET", "/agents/wiring")["agents"]}
+    result = cli_connect.run_connect(call=call, agent="claude-code", home=cicada, yes=True, system="Darwin")
+    assert result.data["connected"] is True, result.text
+    after = {r["id"]: r for r in call("GET", "/agents/wiring")["agents"]}
+    assert after["claude-code"]["recall"] == "on" and after["claude-code"]["autorecall"] == "off"
+    assert {rel: (home / rel).read_text() for rel in others} == others
+    assert not (home / "codex-added").exists() and not (home / "gemini-added").exists()
+    installed = [i for i, r in before.items() if r["installed"] and i != "claude-code"]
+    assert {"codex", "gemini-cli", "cursor", "antigravity"} <= set(installed)
+    assert all(after[i] == before[i] and after[i]["recall"] == "off" for i in installed)
