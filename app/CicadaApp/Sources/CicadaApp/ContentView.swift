@@ -739,7 +739,10 @@ struct ContentView: View {
 /// Track I part b (R-IB4): one build, two readers — the palette's model builds
 /// the index and Home's field installs the same value, so Home never pays for
 /// a second build or drifts from what ⌘K finds.
+///
+/// Built when a search is about to read it, not whenever a list moves (`FindPaletteModel.needsIndex`).
 private struct FindIndexTask: View {
+    private struct Wanted: Equatable { let token: String; let inUse: Bool }
     @Environment(Store.self) private var store
     @Environment(FindPaletteModel.self) private var find
     @Environment(HomeSearch.self) private var home
@@ -748,7 +751,9 @@ private struct FindIndexTask: View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .task(id: QuickIndexInputs.token(store, askHistoryCount: find.ask.history.count)) {
+            .task(id: Wanted(token: QuickIndexInputs.token(store, askHistoryCount: find.ask.history.count),
+                             inUse: find.isInUse || home.model.isInUse)) {
+                guard find.needsIndex(inUse: find.isInUse || home.model.isInUse) else { return }
                 await find.rebuildIndex()
                 home.model.install(find.index)
             }

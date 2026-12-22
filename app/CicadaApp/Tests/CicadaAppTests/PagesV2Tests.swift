@@ -213,4 +213,32 @@ final class PagesV2Tests: XCTestCase {
             }
         }
     }
+
+    // MARK: A page says a fact once (owner 2026-12-21, DR-38)
+
+    func testTheWhyLineGoesOnlyWhenEveryFactIsBelow() {
+        let line = "Why it matters to you: Alpha works on motion planning (since 2026-12-21); Alpha wants to try Beta (since 2026-12-21)."
+        XCTAssertTrue(PageInShort.repeats(line, below: ["Alpha wants to try Beta", "Alpha works on motion planning.", "Else"]))
+        XCTAssertFalse(PageInShort.repeats(line, below: ["Alpha works on motion planning"]), "one fact missing keeps the line")
+        XCTAssertFalse(PageInShort.repeats("No personal relation found", below: ["No personal relation found"]))
+        XCTAssertFalse(PageInShort.repeats(nil, below: []))
+    }
+
+    func testAFactEndsLikeASentence() {
+        XCTAssertEqual(PageBeliefSentences.stopped("Alpha uses Beta"), "Alpha uses Beta.")
+        XCTAssertEqual(PageBeliefSentences.stopped("Alpha uses Beta."), "Alpha uses Beta.")
+        XCTAssertEqual(PageBeliefSentences.stopped("Really?"), "Really?")
+        XCTAssertEqual(PageBeliefSentences.stopped("Alpha said \"yes.\""), "Alpha said \"yes.\"", "the stop is inside the quote")
+        XCTAssertEqual(PageBeliefSentences.stopped("Alpha uses Beta (on Mac)"), "Alpha uses Beta (on Mac).")
+    }
+
+    func testTheLatestDayKeepsAWeekdaysCapital() throws {
+        func counts(_ day: String) throws -> String? {
+            let r = try JSONDecoder().decode(EntityRelevance.self, from: Data(#"{"line":"x","conversations":2,"lastMentioned":"\#(day)"}"#.utf8))
+            return PageInShort.counts(r, today: ISODay("2026-12-21")!)
+        }
+        XCTAssertEqual(try counts("2026-12-20")?.hasSuffix("the latest yesterday"), true)
+        let named = try XCTUnwrap(try counts("2026-12-18"))
+        XCTAssertNil(named.range(of: "the latest [a-z]", options: .regularExpression), named)
+    }
 }

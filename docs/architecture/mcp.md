@@ -1040,7 +1040,7 @@ else, below).
   being read is recommended, and that Cicada cannot limit what their AI app does in their browser. The remote door never
   offers a list, with or without the flag.
 * **Folders are their own pages; one read is a pass** (`folder_pass`, `saved_lists.PASS_*`). For a site whose list has folders
-  (`Platform.folders`: X bookmark folders, Instagram collections) the All page's call sends `folder_names` (the site's folder
+  (`Platform.folders`: X bookmark folders, Instagram collections, Pinterest boards, TikTok collections) the All page's call sends `folder_names` (the site's folder
   names, `[]` when it shows none — a site or account with none reports none and `folder_count` stays 0; a list with no folders
   ignores the argument and says so). The reply names at most **12** folders to open next, never-read first then the least
   recently read, so a long list of folders is covered over several reads; each folder's page is a call with `folder` (its name),
@@ -1051,6 +1051,18 @@ else, below).
   round the 10 a day. The day's bound itself is unchanged; a login wall closes the pass. Machine state keeps a short hash of each
   folder name and when it was read, never a name (`folder_pass.folder_hash`; the names the agent sends are echoed back in the
   reply and kept nowhere). The folders' names in the bank are the posts' own `save_folders`, as before.
+* **The folders are the site's, as they are now (owner 2026-12-21; `mcp_tools._folders_as_listed`, `_folder_as_shown`).** An entry
+  of `folder_names` is a name, or `{name, count, id}` where the site gives how many it holds and its own number or link. *A
+  folder is its id:* known by its id under another name, it is renamed on every save filed in it and its reason moves along
+  (`save_folders.rename`); with no id a new name is a new folder. *A folder left out of the list is gone* once the lists of
+  two reads in a row lack it (`folder_pass.missing_twice`): its saves leave it (never on an empty list, nor on one of 1,000
+  names, which may be cut). *A folder's page read to its end is what it holds:* a
+  save held in it and not shown leaves it (`folder_pass.leaving`), only when the read began at the folder's top and said
+  `reached_end`; an unfinished read adds and takes nothing. What tells the end from a page that stopped loading: the site's
+  `count` when given (fewer shown is not the end); else, however few are missing, they are held until the next read to the
+  end, gone at least as far, does not show them either. Leaving a folder is filing alone: the save stays, in its other
+  folders or none. When the set of folders changed, or a folder's count is not what is held, those folders are read to their
+  end again. A read the person asked for (`ask_whole`) opens every folder, not 12.
 * **Catching up: a list is read to its end once (ruling 78 as amended 2026-11-24).** Measured on a real list of 377 posts:
   its end was about 190 screens down, so a bound in screens kept a tenth of it. Until a call of a read carries
   `reached_end=true` (the list's own page stopped growing; a folder's page never counts, an empty list does), the list is
@@ -1067,6 +1079,10 @@ else, below).
   list with more saves than that in memory is not its end either. Every list read's instructions end with
   `FOCUS_WORDS`: keep the tab treated as focused (`Emulation.setFocusEmulationEnabled`) and scroll a few more times
   before `reached_end=true`. Tests: `test_unsaved_saves.py`.
+  **Gone, or not reached (2026-12-21).** Few enough to be marked is not enough: a read that stopped just short leaves a run of
+  saves unseen at the very bottom. More than 5 missing below everything the read showed (`save_dates.rank`) wait as
+  `pending_gone` (`saved_lists.hold_tail`; the list still counts as whole) until another whole read does not show them either;
+  those missing between shown ones are marked at once.
   **Folders too (G245, 2026-12-21).** A folder's page is read to its end once (`folder_whole`, hashes only; the reply says
   which are not yet, and `reached_end` on a folder's call says it is), those not yet read whole are opened first, and the
   read keeps room for 500 calls while any is left.
@@ -1086,8 +1102,11 @@ else, below).
   no author. A save kept before as a link alone gains its words once (`late_words`: at the end of the episode, then read
   in its turn; never over words it has, never a save a model read or the person removed). **Reading it all once more**
   is asked for, never automatic: `saved_lists.ask_whole` (`POST /sources/streams/check` with `whole`) makes the next
-  watched read go to the end, folders included; nothing kept turns new or is saved twice. Tests:
-  `test_saved_who_where_g245.py`.
+  watched read go to the end, folders included; nothing kept turns new or is saved twice. **Kept, not read** (`keepOnly`,
+  `saved_lists.keeps_only`): what that read finds, new saves and words for old ones alike, is stamped `processed_by: kept`
+  (`capture-and-sleep.md`) and never queued, over as many passes as the list and its folders take; the next ordinary read is
+  as before. **What the person removed stays removed:** a row whose save has `source_deleted_at` is passed over whole (no
+  words, name or folder) and the reply counts them. Tests: `test_saved_who_where_g245.py`, `test_whole_read_kept_g245.py`.
 * **What the live lists showed (measured 2026-11-24, values redacted).** X files Bookmarks under History: the old
   address lands on `/i/history`, a page titled History with two tabs, Bookmarks and Likes; the Bookmarks tab has a menu,
   probably the folders. The queue therefore names each X list by what it holds, gives the address as the place to start,
@@ -1309,10 +1328,10 @@ never opens a browser and never schedules an agent.
   agent never confirms one. Filing it tombstones what would be forgotten and masks the waiting conversations' turns that
   name it, the agent's own session included (`recently_deleted.request`, `delete_tombstone`). The same request twice
   answers "already waiting".
-- **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) raises the same
-  `chat_follow` question the capture detector does, for one known person page (never the owner's) and one source
+- **`cicada_follow_chat(person, source, reason)`** (G251; local doors only, `catalog.NEVER_REMOTE`) leaves the same
+  notice the capture detector does (the person is asked once the app finds that chat had a message in the last 14 days), for one known person page (never the owner's) and one source
   (`whatsapp`, `imessage`, `telegram`), committed under the agent with its reason. It never answers it: the person does,
-  in the app. Under the person's "allow all" switch it approves without a question.
+  in the app. Under the person's "allow all" switch a live chat is approved without a question.
 - **`cicada_github(op, repo?, path?, ref?, number?, state?, page?)`** (G252; local doors only, `catalog.NEVER_REMOTE`)
   reads the person's GitHub through their connection, read-only: `repos`, `tree`, `file`, `issues`, `issue`, `pulls`,
   `pull`, `clone` (a shallow copy in Cicada's own folder on the home, its path answered) and `test` (the repository's

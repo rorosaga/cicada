@@ -19,12 +19,15 @@ protocol ChatFollowSource: AnyObject {
     /// The picture of one chat from `followCandidates` (a Contacts photo, WhatsApp's profile picture, Telegram's chat
     /// photo): only what this source already holds for its chat list, never a message. Nil when it has none.
     func followPicture(chatId: String) async -> Data?
+    /// The person asked for the chat's earlier messages and the backend opened it: read from its first message.
+    func readEarlier(chatId: String) async
     /// What the last pass did with this chat; nil before one ran, or where the backend does the reading (Telegram).
     func chatRead(_ chatId: String) -> ChatRead?
 }
 
 extension ChatFollowSource {
     func followPicture(chatId: String) async -> Data? { nil }
+    func readEarlier(chatId: String) async {}
     func chatRead(_ chatId: String) -> ChatRead? { nil }
 }
 
@@ -34,6 +37,11 @@ struct ChatFollowUnavailable: Error, Equatable {
 }
 
 /// G251 (owner 2026-11-30) — the app's half of "Cicada follows the real chat while a conversation is about one".
+///
+/// **Offering (owner 2026-12-21).** A conversation that names a chat asks nothing by itself: the request is `noticed`,
+/// and this model says whether that person's chat had a message in the last two weeks. Live, the backend writes the
+/// question (`offered` re-reads the Inbox); quiet, it is dropped. An open question is looked at again now and then, and
+/// goes when its chat goes quiet. A list that cannot be read says nothing, so nothing is offered.
 ///
 /// **Finding.** Whenever the follow list holds an `approved` request (on launch, on a memory switch, after the inbox
 /// moves, and every few minutes), the app matches the page's names against that source's own chat list (never a
@@ -72,6 +80,11 @@ final class ChatFollowModel {
     @ObservationIgnored private let now: @Sendable () -> ContinuousClock.Instant
     @ObservationIgnored private var lastPass: ContinuousClock.Instant?
     @ObservationIgnored private var lastTried: [String: ContinuousClock.Instant] = [:]
+    /// When an open question's chat was last looked at.
+    @ObservationIgnored private var lastLooked: [String: ContinuousClock.Instant] = [:]
+    nonisolated static let lookAgain: Duration = .seconds(6 * 3600)
+    /// The Inbox moved: a question was written or dropped.
+    @ObservationIgnored var offered: @MainActor () async -> Void = {}
     @ObservationIgnored private var passRunning = false
     @ObservationIgnored private var passWanted = false
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -117,6 +130,7 @@ final class ChatFollowModel {
         unavailable = [:]
         errors = [:]
         lastTried = [:]
+        lastLooked = [:]
         pictures = [:]
         await refresh(gap: .zero)
     }
@@ -157,6 +171,11 @@ final class ChatFollowModel {
 
     func isOn(_ source: String) -> Bool { allowAll[source] ?? false }
 
+    /// The follow that reads this chat now, for the chat's own panel.
+    func following(_ source: String?, chat: String) -> ChatFollowRow? {
+        follows.first { $0.state == "following" && $0.conversation == chat && $0.source == source }
+    }
+
     /// Why a followed chat has sent nothing, in words: a failed read, a chat gone from the app, or an empty window.
     func readNote(for row: ChatFollowRow) -> ChatReadNote? {
         guard row.state == "following", let chat = row.conversation, let read = sources[row.source]?.chatRead(chat)
@@ -189,7 +208,21 @@ final class ChatFollowModel {
         guard let answer = try? await api.fetchChatFollow(), self.bank() == bank else { return }
         await apply(answer)
         var lists: [String: Result<[ChatFollowCandidate], ChatFollowUnavailable>] = [:]
-        for row in answer.follows where isWaiting(row) {
+        var moved = false
+        for row in answer.noticed + answer.follows.filter(isDueALook) {
+            guard let source = sources[row.source] else { continue }
+            if lists[row.source] == nil { lists[row.source] = await candidates(of: source, key: row.source) }
+            guard self.bank() == bank, case .success(let chats)? = lists[row.source] else { continue }
+            let live = ChatFollowMatcher.isLive(names: row.names, among: chats,
+                                                since: clock().addingTimeInterval(-Double(Self.readBackDays) * 86_400))
+            lastLooked[row.key] = now()
+            if live, row.state == "asked" { continue }
+            guard let next = try? await api.followLive(key: row.key, live: live) else { continue }
+            await apply(next)
+            moved = true
+        }
+        if moved { await offered() }
+        for row in follows where isWaiting(row) {
             guard let source = sources[row.source] else { continue }
             let list: Result<[ChatFollowCandidate], ChatFollowUnavailable>
             if let known = lists[row.source] {
@@ -206,6 +239,11 @@ final class ChatFollowModel {
                 lastTried[row.key] = now()
             }
         }
+    }
+
+    private func isDueALook(_ row: ChatFollowRow) -> Bool {
+        guard row.state == "asked", !row.names.isEmpty else { return false }
+        return lastLooked[row.key].map { now() - $0 >= Self.lookAgain } ?? true
     }
 
     /// An approved request looks for its chat; one that found none is tried again, rarely.
@@ -284,6 +322,22 @@ final class ChatFollowModel {
                                                     until: length.endTime(picked: picked))
             errors[row.key] = nil
             await apply(answer, ticksChangedFor: [])
+        } catch {
+            errors[row.key] = Copy.Chats.failure(error)
+        }
+    }
+
+    /// The person's "Read earlier messages" on a followed chat with nothing in its window.
+    func readEarlier(_ row: ChatFollowRow) async {
+        guard let chat = row.conversation, let source = sources[row.source] else { return }
+        working.insert(row.key)
+        defer { working.remove(row.key) }
+        do {
+            let answer = try await api.followEarlier(key: row.key)
+            errors[row.key] = nil
+            await apply(answer, ticksChangedFor: [])
+            await source.readEarlier(chatId: chat)
+            if let read = try? await api.fetchChatFollow() { await apply(read) }   // how many it read
         } catch {
             errors[row.key] = Copy.Chats.failure(error)
         }

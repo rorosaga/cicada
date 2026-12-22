@@ -328,22 +328,17 @@ struct MediaFeedItem: Codable, Identifiable {
     /// same way, now on purpose. Mirrors `SourceChannel.lastSyncDate`'s
     /// three-shape tolerance (fractional-seconds ISO8601, plain ISO8601,
     /// bare `yyyy-MM-dd`).
-    var recencyDate: Date {
-        Self.parseRecencyInstant(contentSavedAt) ?? Self.parseRecencyInstant(savedAt) ?? .distantPast
-    }
+    ///
+    /// Read with `ISOStamp`'s kept formatters (owner's app, 2026-12-22): building up to three per call was 94% of a
+    /// whole-core burst every time the Find index was built over his saves. Sort with `newestFirst`, never by comparing
+    /// this in a comparator.
+    var recencyDate: Date { ISOStamp.sourceDate(contentSavedAt) ?? ISOStamp.sourceDate(savedAt) ?? .distantPast }
 
-    private static func parseRecencyInstant(_ value: String?) -> Date? {
-        guard let value, !value.isEmpty else { return nil }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFraction.date(from: value) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        if let d = plain.date(from: value) { return d }
-        let dayOnly = DateFormatter()
-        dayOnly.dateFormat = "yyyy-MM-dd"
-        dayOnly.timeZone = TimeZone(identifier: "UTC")
-        return dayOnly.date(from: value)
+    /// Newest first, each date read once; equal dates keep the order they came in.
+    static func newestFirst(_ items: [MediaFeedItem]) -> [MediaFeedItem] {
+        items.enumerated().map { (offset: $0.offset, date: $0.element.recencyDate, item: $0.element) }
+            .sorted { $0.date != $1.date ? $0.date > $1.date : $0.offset < $1.offset }
+            .map(\.item)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -6204,6 +6199,16 @@ extension APIClient: ChatFollowAPI {
     /// `POST /sources/chat-follow/{key}/unmatched` — no single chat matched; the person picks.
     func followUnmatched(key: String) async throws -> ChatFollowAnswer {
         try await post(Self.provenancePath("/sources/chat-follow", key, "/unmatched"))
+    }
+
+    /// `POST /sources/chat-follow/{key}/live` — whether the chat a conversation named had a message lately. A yes or no.
+    func followLive(key: String, live: Bool) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/live"), body: ["live": live])
+    }
+
+    /// `POST /sources/chat-follow/{key}/earlier` — a followed chat opened back to its first message.
+    func followEarlier(key: String) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/earlier"))
     }
 
     /// `POST /sources/chat-follow/{key}/stop` — the person's Stop. What was read stays.

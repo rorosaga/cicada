@@ -28,14 +28,7 @@ enum SourceIntentGroups {
     }
 
     static func group(_ rows: [SourceOverview]) -> [Group] {
-        let ordered = rows.sorted { a, b in
-            switch (a.lastActivityDate, b.lastActivityDate) {
-            case let (l?, r?) where l != r: return l > r
-            case (_?, nil): return true
-            case (nil, _?): return false
-            default: return a.id < b.id
-            }
-        }
+        let ordered = SourceOverview.newestFirst(rows)
         return SourceIntent.allCases.compactMap { intent in
             let inGroup = ordered.filter { $0.intent == intent }
             return inGroup.isEmpty ? nil : Group(intent: intent, title: title(intent), rows: inGroup)

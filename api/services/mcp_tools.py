@@ -1958,7 +1958,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     folder_name = save_folders.clean_name(folder) if folder else None
     if folder_name and not p.folders:
         return Reply(f"Error: {p.name} {p.label} has no folders to open; leave `folder` out.", code="invalid_arguments")
-    names = save_folders.clean_names(folder_names) if folder_names is not None else None
+    folders_listed = folder_pass.named(folder_names) if folder_names is not None else None
+    names = folders_listed.names if folders_listed is not None else None
     if outcome == "read" and isinstance(items, list):   # rows were sent: a call with none read nothing
         saved_lists.note_reader(memory_path, ctx.harness)   # G245: this harness drove a browser for a list (the hook's line)
     who = {"handle": saved_lists.clean_handle(handle), "profile_url": saved_lists.clean_profile_url(key, profile_url)}
@@ -1996,15 +1997,20 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             return ""
         if not p.folders:
             return f" {p.name} {p.label} has no folders; `folder_names` was ignored."
-        saved_lists.note_folders(memory_path, key, names)
         if not names:
-            return " No folders on this list; nothing more to open."
+            still = len(save_folders.held_in(memory_path, p.origin))
+            return " No folders on this list; nothing more to open." + (
+                f" Memory holds saves in {still} folder(s) of it, and an empty list takes none of them away: if you did "
+                "not find where the site keeps its folders, look again and send their names." if still else "")
         nxt = saved_lists.next_folders(memory_path, names, key)
         unread = [n for n in nxt if not saved_lists.folder_whole(memory_path, key, n)]
         deep = (" Read " + ("each" if len(unread) == len(nxt) else "; ".join(f"\u201c{n}\u201d" for n in unread))
                 + " to its end this time, and set `reached_end=true` on that folder's last call." if unread else "")
+        if not nxt:
+            return f" {len(names)} folder(s) on this list, all of them read. Nothing more to open."
+        bound = ("all of them" if len(nxt) > saved_lists.FOLDERS_PER_PASS else f"at most {saved_lists.FOLDERS_PER_PASS}")
         return (f" {len(names)} folder(s) on this list. Open these next, one page each, least recently read first "
-                f"(at most {saved_lists.FOLDERS_PER_PASS}): " + "; ".join(f"\u201c{n}\u201d" for n in nxt) + "." + deep +
+                f"({bound}): " + "; ".join(f"\u201c{n}\u201d" for n in nxt) + "." + deep +
                 f" Record each with `folder` set to its name and `continues=true`. They count with this read, not "
                 "again.")
 
@@ -2019,11 +2025,22 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         kept = unsaved_lists.on_list(memory_path, origin=p.origin, folder=p.folder) if p.origin else 0
         saved_lists.note(memory_path, key, "read", items=0, new=0, continues=continuing,
                          reached_end=not folder_name and kept <= unsaved_lists.cap(kept), **who)
+        moved_out = ""
         if folder_name:
+            if ctx.sleep_answer:
+                return SAVED_LIST_SLEEPING
             saved_lists.stamp_folder(memory_path, key, folder_name, whole=True)
+            out_paths, out_lines, moved_out = _folder_as_shown(ctx, memory_path, key, p, folder_name, [], at_end=True,
+                                                               opens=not continuing)
+            if out_paths:
+                agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=out_lines, paths=out_paths,
+                                           author=ctx.author, session=ctx.session_id)
+                _list_pages_catch_up(memory_path)
+        gone_said = _folders_as_listed(ctx, memory_path, key, p, folders_listed) if not ctx.sleep_answer else ""
         return (f"Recorded: the person's {p.name} {p.label} is empty"
                 + (f" in \u201c{folder_name}\u201d" if folder_name else "")
-                + ". Nothing was written; it is checked again later." + folders_said() + started + unkept)
+                + (". " if moved_out else ". Nothing was written; it is checked again later.") + moved_out.strip()
+                + gone_said + folders_said() + started + unkept)
     rows = items if isinstance(items, list) else []
     if not rows and not (closes_pass and isinstance(items, list)):
         return Reply("Error: a read needs `items`: the posts the list showed, each {url, author, text}; send "
@@ -2073,6 +2090,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # here that shows that post gives the save its link first, so the row below is that save and never a second.
     linked, unstored = _link_held_saves(memory_path, key, rows, idx)
     bulk = media_ingestor.is_bulk(rows, idx)   # ruling 80: a first whole read of a list waits its turn in the pile
+    keep = saved_lists.keeps_only(memory_path, key, continues=continuing)   # his whole read, kept and never queued
+    removed = 0
     created = duplicates = listed = dropped = refiled = dated = named = own = worded = 0
     nameless = 0   # posts nobody is named on, in the row or in memory
     seen: set[str] = set()
@@ -2108,9 +2127,12 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         # site's own label for the post, never the person's words.
         item = RawItem(url=url, title=title, folder=p.folder, origin=p.origin, aliases=list(aliases),
                        preview=text or None, defer_enrich=True, posted=posted, channel=author or None)
+        if _removed_by_him(memory_path, idx, item):
+            removed += 1     # still on the site's list, and taken out of Cicada by his own click: nothing of it is touched
+            continue
         meta = MediaMeta(title=title, description=text, site=media_ingestor._site_of(url),
                          media_type=media_ingestor._classify(url), channel=author or None)
-        res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk)
+        res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk, keep=keep)
         back = False
         if res.status == "created":
             created += 1
@@ -2134,7 +2156,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             # G245 (2026-12-21): a save kept as a link alone gains the words and the title its list shows now, once.
             held = media_ingestor.index_entry(idx, link)
             filled = late_words.give(memory_path, held, url=url, text=text, title=title if text or author else None,
-                                     author=author or None, bulk=len(rows) > history_index.BULK_ITEMS) \
+                                     author=author or None, bulk=len(rows) > history_index.BULK_ITEMS, keep=keep) \
                 if (text or author) and isinstance(held, dict) else []
             if filled:
                 worded += 1
@@ -2183,8 +2205,13 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     unsaved_now, unsaved_doubt, end_held = ([], 0, False) if (folder_name or p.bounded) else _mark_gone_saves(
         memory_path, key, p, whole=at_end, before=before)
     paths += [path for path in unsaved_now if path not in paths]
+    moved_out = ""
+    out_lines: list[str] = []
     if folder_name:
         saved_lists.stamp_folder(memory_path, key, folder_name, whole=_truthy(reached_end))
+        out_paths, out_lines, moved_out = _folder_as_shown(ctx, memory_path, key, p, folder_name, shown_ids,
+                                                           at_end=_truthy(reached_end), opens=not continuing)
+        paths += [path for path in out_paths if path not in paths]
     ordered = _note_list_order(memory_path, key, p, folder=folder_name, before=before, whole=at_end and not end_held)
     if ordered:
         paths.append(save_dates.FILE)
@@ -2199,13 +2226,16 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             [f"{save_dates.FILE}: the list's own order (trigger: {ctx.trigger})"] if ordered else []) + (
             ["a save named by its words given its link (trigger: {})".format(ctx.trigger)] if linked else []) + (
             [f"{len(unsaved_now)} saved post(s) no longer on the list (trigger: {ctx.trigger})"] if unsaved_now else []) + (
-            [f"{resaved} saved post(s) on the list again (trigger: {ctx.trigger})"] if resaved else [])
+            [f"{resaved} saved post(s) on the list again (trigger: {ctx.trigger})"] if resaved else []) + out_lines
         agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=paths,
                                    author=ctx.author, session=ctx.session_id)
         _list_pages_catch_up(memory_path)
     _answer_unstored_saves(memory_path, unstored)
+    gone_said = _folders_as_listed(ctx, memory_path, key, p, folders_listed)
     extra = (f" {dropped} row(s) were not {p.name} posts and were left out." if dropped else "") + (
         f" {own} row(s) were the person's own posts and were left out: only a post they reposted is kept." if own else "")
+    if removed:
+        extra += f" {removed} post(s) the person removed from Cicada are still on this list: left removed."
     stop = ""
     if p.bounded and at_end:
         # A timeline has no end: this is how deep it is read, never "the whole list".
@@ -2239,12 +2269,111 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         " This call continued the read: it was not counted again today." if continuing else "")
     left = (f" {len(unsaved_now)} post(s) saved before are no longer on this list: marked as unsaved, nothing removed."
             if unsaved_now else "") + (
-        f" {unsaved_doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
-        "was marked." if unsaved_doubt and not end_held else "") + (
+        (f" {unsaved_doubt} saved post(s) at the very bottom of the list were not among the rows, as when a read stops just "
+         "short: they stay saved until another whole read does not show them either." if at_end else
+         f" {unsaved_doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
+         "was marked.") if unsaved_doubt and not end_held else "") + (
         f" {resaved} post(s) held as unsaved are on this list again: saved once more." if resaved else "")
     return (f"Recorded the person's {p.name} {p.label}. {created} new post(s) saved; {duplicates} already in memory"
-            + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.recorded_posts()}"
-            f"{more}{stop}{left}{unnamed}{folders_said()}{started}{extra}{unkept}")
+            + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.kept_posts() if keep else saved_words.recorded_posts()}"
+            f"{more}{stop}{left}{moved_out}{unnamed}{gone_said}{folders_said()}{started}{extra}{unkept}")
+
+
+def _removed_by_him(memory_path: Path, idx: dict, item) -> bool:
+    """Is this row a save the person removed from Cicada (``source_deleted_at`` on its episode)? It stays removed whatever its
+    site's list shows, so a read gives it nothing: no words, no folder, no name."""
+    from api.services import bank_index, media_ingestor
+
+    found = media_ingestor.existing_hash(item, idx)
+    held = media_ingestor.index_entry(idx, found) if found else None
+    episode = str((held or {}).get("episode_id") or "")
+    if not episode or "/" in episode:
+        return False
+    fm = bank_index.file(memory_path, "episodes", f"{episode}.md")
+    return fm is not None and bool((fm.frontmatter or {}).get("source_deleted_at"))
+
+
+def _folder_as_shown(ctx: ToolContext, memory_path: Path, key: str, p, folder: str, shown: list[str], *, at_end: bool,
+                     opens: bool) -> tuple[list[str], list[str], str]:
+    """G245 (owner 2026-12-21: his folders "as they are now"): one call of a folder's own page. At its end, the saves
+    Cicada holds in it that the page did not show have left it (``folder_pass.leaving``, which also tells that from a page
+    that stopped loading): the filing alone goes, never the save. Returns ``(paths, commit lines, words
+    for the reply)``; the caller commits."""
+    from api.services import folder_pass, save_folders, saved_lists
+
+    read = saved_lists.folder_read(memory_path, key, folder, shown, opens=opens)
+    if not at_end:
+        return [], [], ""
+    paths: list[str] = []
+    lines: list[str] = []
+    filed = next((ids for name, ids in save_folders.held_in(memory_path, p.origin).items()
+                  if save_folders.same(name, folder)), [])
+    found = folder_pass.leaving(filed, read["shown"], at_end=True, from_top=read["top"], count=read["count"],
+                                pending=read["pending"], pass_id=read["pass"])
+    out = save_folders.take_out(memory_path, found.out, p.origin, folder)
+    paths += [path for path in out if path not in paths]
+    saved_lists.folder_settled(memory_path, key, folder, held=found.held, shown=len(read["shown"]), pass_id=read["pass"])
+    said = ""
+    if out:
+        lines.append(f"{len(out)} saved post(s) no longer in a folder (trigger: {ctx.trigger})")
+        said = (f" {len(out)} post(s) held in \u201c{folder}\u201d are not in it on {p.name} now: taken out of that folder, "
+                "still saved.")
+    if found.held:
+        said += (f" {len(found.held)} more post(s) held in \u201c{folder}\u201d were not shown, "
+                 + (f"and {p.name} says it holds {read['count']} while {len(read['shown'])} were shown"
+                    if read["count"] is not None else "and one read alone does not say they left")
+                 + ": they stay in it. If the page stopped loading, scroll on and record the rest; the next read of this "
+                 "folder settles it.")
+    return paths, lines, said
+
+
+def _folders_as_listed(ctx: ToolContext, memory_path: Path, key: str, p, listed) -> str:
+    """The site's list of folders, as it is now (``folder_pass.Named``): one known by its id under another name is renamed
+    where its saves are filed; one Cicada holds saves in that the site no longer lists is gone, and its saves leave it, each
+    still a save. When the folders themselves changed, or a folder's own number is not what Cicada holds, those folders are
+    read to their end again. An empty list, or one as long as Cicada takes (it may be cut), takes nothing away. Its own
+    commit. Returns the words for the reply."""
+    from api.services import folder_pass, save_folders, saved_lists
+
+    if listed is None or not p.folders:
+        return ""
+    changed, renamed = saved_lists.note_folders(memory_path, key, listed)
+    if not listed.names:
+        return ""
+    paths: list[str] = []
+    lines: list[str] = []
+    said = ""
+    holding = save_folders.held_in(memory_path, p.origin)
+    # A name is known here by its hash alone: the saves, and the folders with a reason, hold the names themselves.
+    known = list(dict.fromkeys([*holding, *(save_folders.load(memory_path).get(p.origin) or {})]))
+    names = {old: renamed[h] for old in known if (h := folder_pass.folder_hash(old)) in renamed}
+    if names:
+        paths += save_folders.rename(memory_path, p.origin, names)
+        lines.append(f"{len(names)} folder(s) renamed as on {p.name} (trigger: {ctx.trigger})")
+        said += f" {len(names)} folder(s) have a new name on {p.name}: renamed here too, with their posts."
+        holding = save_folders.held_in(memory_path, p.origin)
+    if len(listed.names) < folder_pass.FOLDERS_LISTED_MAX:
+        absent = {held: ids for held, ids in holding.items() if not any(save_folders.same(held, n) for n in listed.names)}
+        gone = {n: absent[n] for n in saved_lists.folders_gone(memory_path, key, absent)}
+        if waiting := len(absent) - len(gone):
+            said += (f" {waiting} folder(s) memory holds were not on this list: nothing leaves them until the next read's "
+                     "list lacks them too.")
+        left = [path for name, ids in gone.items() for path in save_folders.take_out(memory_path, ids, p.origin, name)]
+        saved_lists.read_folders_again(memory_path, key, gone)
+        paths += left
+        if left:
+            count = len(set(left))
+            lines.append(f"{count} saved post(s) leave {len(gone)} folder(s) the site no longer lists (trigger: {ctx.trigger})")
+            said += (f" {len(gone)} folder(s) memory held are not on {p.name} now: {count} post(s) were taken out of them, "
+                     "still saved.")
+    saved_lists.read_folders_again(memory_path, key, listed.names if changed else [
+        n for n, c in listed.counts.items()
+        if c != len(next((ids for held, ids in holding.items() if save_folders.same(held, n)), ()))])
+    if paths:
+        agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=list(dict.fromkeys(paths)),
+                                   author=ctx.author, session=ctx.session_id)
+        _list_pages_catch_up(memory_path)
+    return said
 
 
 def _note_list_order(memory_path: Path, key: str, p, *, folder: str | None, before: dict, whole: bool) -> bool:
@@ -2297,6 +2426,8 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
             # A shorter read held again never lowers the bar the next one must reach.
             saved_lists.hold_end(memory_path, key, found.held, before=before, pass_id=seen.get("id"),
                                  shown=max(len(seen.get("shown") or ()), int(pending.get("shown") or 0)))
+        elif found.tail:
+            saved_lists.hold_tail(memory_path, key, found.tail, pass_id=seen.get("id"), shown=len(seen.get("shown") or ()))
         elif found.settled:
             saved_lists.clear_pending(memory_path, key)
     except Exception as exc:  # noqa: BLE001 — a save not marked now is marked by a later read; the read goes on
@@ -2304,7 +2435,7 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
 
         logger.warning(f"saved list: saves off the list were not marked ({type(exc).__name__})")
         return paths, 0, False
-    return paths, len(found.held), held
+    return paths, len(found.held) + len(found.tail), held
 
 
 def _link_held_saves(memory_path: Path, key: str, rows, idx: dict) -> tuple[list[str], list[tuple[str, dict]]]:
@@ -9372,8 +9503,9 @@ def _explore_because(plan: dict) -> str:
 
 @_holding_pages
 def follow_chat(ctx: ToolContext, person: str, source: str, reason: str) -> str:
-    """``cicada_follow_chat`` (G251): an agent asks the person to let Cicada follow their chat with someone. One inbox
-    question the person answers in the app (or an approval under their "allow all" switch); committed under the agent."""
+    """``cicada_follow_chat`` (G251): an agent asks the person to let Cicada follow their chat with someone. Noticed
+    only: the app looks whether that chat had a message in the last two weeks, and asks the person if so (or follows it
+    under their "allow all" switch); committed under the agent."""
     from api.services import agent_commits, chat_follow, markdown_parser
     from api.services.id_utils import resolve_entity_file
 
@@ -9404,14 +9536,13 @@ def follow_chat(ctx: ToolContext, person: str, source: str, reason: str) -> str:
                    for p in raised.paths] + ["", f"Reason: {reason}"],
             paths=raised.paths, author=ctx.author, session=ctx.session_id)
     label = chat_follow.SOURCES[source].label
-    if raised.asked:
-        return (f"Asked: the person's inbox now asks whether Cicada may read their {label} chat with "
-                f"{hit.name}. They answer in the app; nothing is read until they say yes.")
-    if raised.approved:
-        return (f"The person lets Cicada follow {label} chats without asking, so the chat with {hit.name} will be "
-                "read once the app finds it.")
+    if raised.noticed:
+        return (f"Noted: if their {label} chat with {hit.name} had a message in the last two weeks, the person's inbox "
+                "will ask whether Cicada may read it, or it is read if they allowed that without asking. A quieter chat "
+                "is not asked about: for its earlier messages, they can tick it on the Sources page and choose Read history.")
     state = (chat_follow.load(memory_path)["follows"].get(chat_follow.follow_key(source, pid)) or {}).get("state")
     return {"following": f"Cicada already follows the {label} chat with {hit.name}.",
+            "noticed": f"Already noted for {hit.name} on {label}; the app has yet to look at that chat.",
             "asked": f"The person was already asked about the {label} chat with {hit.name}.",
             "never": f"The person said never for {hit.name} on {label}. Don't ask again.",
             "declined": f"The person said not now for {hit.name} on {label}, recently. Don't ask again yet.",

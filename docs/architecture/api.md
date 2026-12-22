@@ -979,8 +979,8 @@ digest of the body and a client caches it in memory only. The DELETE is the pers
 and link the site's file holds (pages keep what they gained), answers `{forgotten: <accounts kept>, bank}`, is `FORWARD` on a
 copy and admitted (409 while Sleep may be reading it). The stream `x.following` (kind `following`) counts the accounts
 followed now (not the gone), and its kind is in `source_streams.KINDS`.
-`POST /sources/streams/check` (body `{sources?: [ids], whole?}`, none or empty = every source; `whole` asks for the named sources'
-saved lists to their end once more, `mcp.md`, and needs `sources`; demo bank 409, `FORWARD` on a
+`POST /sources/streams/check` (body `{sources?: [ids], whole?, keepOnly?}`, none or empty = every source; `whole` asks for the named sources'
+saved lists to their end once more, `mcp.md`, and needs `sources`; `keepOnly` keeps what that read finds out of Sleep's queue; demo bank 409, `FORWARD` on a
 replica) is the backend's half of a check: a browser list that is on and not paused is stamped `check_requested_at` (the
 lists' `due` serves it first, inside the daily bound, never lifting a pause — `mcp.md`), an app's stream is only reported
 (`app`), a stream read through a sign-in runs that connector's own sync once. It answers the rows of the sources asked

@@ -2294,6 +2294,8 @@ def _saved_day(day: str | None, instant: str | None, moment: datetime | None) ->
 #: the door that holds the batch (:func:`bulk_door`), read by :func:`write_media_episode`; asyncio and ``to_thread``
 #: copy it into the tasks they start.
 _BULK: "contextvars.ContextVar[bool]" = contextvars.ContextVar("media_bulk", default=False)
+#: G245: is the save being written kept with its words and never queued (``history_index.KEPT_BY``)?
+_KEEP: "contextvars.ContextVar[bool]" = contextvars.ContextVar("media_keep", default=False)
 
 
 @contextmanager
@@ -2427,7 +2429,7 @@ def write_media_episode(
         stamp = history_index.entry_stamp(
             frontmatter, has_words=bool((meta.description or "").strip()),
             walled=link_enrichment._excluded_media(item.url, meta.media_type),
-            bulk=_BULK.get(), late=_received_late(saved_moment))
+            bulk=_BULK.get(), late=_received_late(saved_moment), keep=_KEEP.get())
         if stamp is not None:
             frontmatter["processed"] = True
             frontmatter["processed_by"] = stamp
@@ -2978,10 +2980,11 @@ async def append_collections(memory_path: Path, items: list[RawItem], idx: dict,
 
 
 def write_prepared(prepared: PreparedItem, memory_path: Path, idx: dict, *, append_list: bool = False,
-                   bulk: bool = False) -> IngestResult:
+                   bulk: bool = False, keep: bool = False) -> IngestResult:
     """The file half of :func:`ingest_one`: no network. ``idx`` is checked again — a link saved since it was
     prepared is a duplicate (and one dropped since gets the offline metadata). ``bulk``: this save is one of a bulk (a
-    list pass over more than a few new rows, :func:`is_bulk`), which waits its turn in the pile (ruling 80)."""
+    list pass over more than a few new rows, :func:`is_bulk`), which waits its turn in the pile (ruling 80). ``keep``:
+    kept with its words and never queued (``history_index.KEPT_BY``)."""
     item, from_bookmark_file = prepared.item, prepared.from_bookmark_file
     h = url_hash(item.url)
     found = existing_hash(item, idx)
@@ -3013,13 +3016,14 @@ def write_prepared(prepared: PreparedItem, memory_path: Path, idx: dict, *, appe
 
     pageless = is_pageless(item)
     entity_id = "" if pageless else _media_entity_id(meta, item, memory_path / "entities")
-    token = _BULK.set(_BULK.get() or bulk)
+    token, kept = _BULK.set(_BULK.get() or bulk), _KEEP.set(keep)
     try:
         episode_id = write_media_episode(
             private_store.folder(memory_path), item, meta, entity_id
         )
     finally:
         _BULK.reset(token)
+        _KEEP.reset(kept)
     if not pageless:
         write_media_entity(memory_path / "entities", entity_id, item, meta, episode_id)
 

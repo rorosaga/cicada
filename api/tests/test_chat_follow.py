@@ -101,9 +101,20 @@ def test_only_the_persons_own_turns_are_read(bank):
 # --- Request -------------------------------------------------------------------------------------------------------
 
 
+def offered(bank, hit, **kw):
+    """A hit whose chat the app found live: the question it wrote."""
+    raised = chat_follow.raise_requests(bank, [hit], set(), **kw)
+    (key,) = raised.noticed
+    assert raised.paths == ["sources/chat-follow.json"], "nothing is asked before the app looks"
+    paths = chat_follow.settle_notice(bank, key, True, now=kw.get("now"))
+    return bank / next(p for p in paths if p.startswith("inbox/"))
+
+
 def test_one_question_per_person_and_source_with_no_message_words(bank):
     episode(bank, "ep_1", "user: Zed Example on WhatsApp keeps asking about the contract clause 7\n")
     assert chat_follow.after_capture(bank, "ep_1") == "raised"
+    assert list((bank / "inbox").glob("inbox-*.md")) == []
+    chat_follow.settle_notice(bank, "whatsapp:zed-example", True)
     items = list((bank / "inbox").glob("inbox-*.md"))
     assert len(items) == 1
     fm = markdown_parser.parse(items[0]).frontmatter
@@ -138,9 +149,7 @@ def test_a_question_is_served_in_the_short_words_with_its_service_and_details_wh
     """A file written before the short wording (the long sentence, the service in the title) is served the new way."""
     from api.services import inbox_service
 
-    raised = chat_follow.raise_requests(bank, [chat_follow.Hit("zed-example", "Zed Example", "telegram", "said")], set(),
-                                        episode="ep_1", now=NOW)
-    path = bank / raised.paths[0]
+    path = offered(bank, chat_follow.Hit("zed-example", "Zed Example", "telegram", "said"), episode="ep_1", now=NOW)
     parsed = markdown_parser.parse(path)
     fm = dict(parsed.frontmatter)
     fm.update(title="Read your Telegram chat with Zed Example?", question="A long old sentence. " * 5)
@@ -161,30 +170,58 @@ def test_a_question_is_served_in_the_short_words_with_its_service_and_details_wh
 
 def test_answers(bank):
     hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
-    raised = chat_follow.raise_requests(bank, [hit], set(), episode="ep_1", now=NOW)
-    item = bank / raised.paths[0]
+    item = offered(bank, hit, episode="ep_1", now=NOW)
     fm = markdown_parser.parse(item).frontmatter
     paths = chat_follow.answer(bank, item, fm, "not_now", now=NOW)
     assert not item.exists() and paths[0].startswith("inbox/")
     rec = chat_follow.load(bank)["follows"]["whatsapp:zed-example"]
     assert rec["state"] == "declined"
     # Not now: not asked again within a week, asked again after.
-    assert chat_follow.raise_requests(bank, [hit], set(), now=NOW + timedelta(days=3)).asked == []
-    again = chat_follow.raise_requests(bank, [hit], set(), now=NOW + timedelta(days=8))
-    assert again.asked == ["whatsapp:zed-example"]
-    item = bank / again.paths[0]
+    assert chat_follow.raise_requests(bank, [hit], set(), now=NOW + timedelta(days=3)).noticed == []
+    item = offered(bank, hit, now=NOW + timedelta(days=8))
     chat_follow.answer(bank, item, markdown_parser.parse(item).frontmatter, "never", now=NOW + timedelta(days=8))
-    assert chat_follow.raise_requests(bank, [hit], set(), now=NOW + timedelta(days=90)).asked == []
+    assert chat_follow.raise_requests(bank, [hit], set(), now=NOW + timedelta(days=90)).noticed == []
 
 
 def test_allow_all_approves_without_a_question(bank):
     chat_follow.set_allow_all(bank, "whatsapp", True)
     hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
-    raised = chat_follow.raise_requests(bank, [hit], set(), now=NOW)
-    assert raised.approved == ["whatsapp:zed-example"] and not list((bank / "inbox").glob("inbox-*.md"))
+    chat_follow.raise_requests(bank, [hit], set(), now=NOW)
+    chat_follow.settle_notice(bank, "whatsapp:zed-example", True, now=NOW)
+    assert not list((bank / "inbox").glob("inbox-*.md"))
     rec = chat_follow.load(bank)["follows"]["whatsapp:zed-example"]
     assert rec["state"] == "approved" and rec["decided_by"] == "allow_all"
     assert rec["duration"] == "week" and rec["until"] == (NOW + timedelta(days=7)).isoformat(timespec="seconds")
+
+
+def test_a_quiet_chat_is_dropped_without_asking_and_looked_at_again_on_a_later_mention(bank):
+    """Owner 2026-12-21: a sentence about something said once, long ago, raised an offer to follow a silent chat."""
+    hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
+    key = "whatsapp:zed-example"
+    for allow_all in (False, True):               # "allow all" follows no quiet chat either
+        chat_follow.set_allow_all(bank, "whatsapp", allow_all)
+        assert chat_follow.raise_requests(bank, [hit], set(), now=NOW).noticed == [key]
+        assert chat_follow.raise_requests(bank, [hit], set(), now=NOW).noticed == [], "one look is enough"
+        chat_follow.settle_notice(bank, key, False, now=NOW)
+        assert chat_follow.load(bank)["follows"][key]["state"] == "quiet"
+        assert not list((bank / "inbox").glob("inbox-*.md"))
+        with pytest.raises(chat_follow.FollowError):
+            chat_follow.settle_notice(bank, key, True, now=NOW)
+    # A question nobody answered goes when its chat does.
+    chat_follow.set_allow_all(bank, "whatsapp", False)
+    item = offered(bank, hit, now=NOW)
+    assert chat_follow.settle_notice(bank, key, True, now=NOW) == [] and item.exists()
+    paths = chat_follow.settle_notice(bank, key, False, now=NOW + timedelta(days=20))
+    assert not item.exists() and paths[0] == f"inbox/{item.name}"
+
+
+def test_a_notice_nobody_looked_at_in_a_week_is_no_longer_offered(bank):
+    hit = chat_follow.Hit("zed-example", "Zed Example", "telegram", "said")
+    chat_follow.raise_requests(bank, [hit], set(), now=NOW)
+    rec = chat_follow.load(bank)["follows"]["telegram:zed-example"]
+    late = NOW + timedelta(days=7)
+    assert chat_follow.notice_waits(rec, NOW + timedelta(days=6)) and not chat_follow.notice_waits(rec, late)
+    assert chat_follow.raise_requests(bank, [hit], set(), now=late).noticed == ["telegram:zed-example"]
 
 
 # --- Follow and stop -----------------------------------------------------------------------------------------------
@@ -192,8 +229,7 @@ def test_allow_all_approves_without_a_question(bank):
 
 def _approved(bank, source="whatsapp"):
     hit = chat_follow.Hit("zed-example", "Zed Example", source, "said")
-    raised = chat_follow.raise_requests(bank, [hit], set(), now=NOW)
-    item = bank / raised.paths[0]
+    item = offered(bank, hit, now=NOW)
     chat_follow.answer(bank, item, markdown_parser.parse(item).frontmatter, "yes", now=NOW)
     return f"{source}:zed-example"
 
@@ -236,7 +272,7 @@ def test_a_follow_ends_when_the_time_granted_has_passed_and_never_before(bank):
     assert not chat_live.load_settings(bank, whatsapp_source.SPEC)["conversations"][CHAT]["ticked"]
     # Its time ran out: a new mention with the source asks again.
     hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
-    assert chat_follow.raise_requests(bank, [hit], set(), now=week + timedelta(days=1)).asked == [key]
+    assert chat_follow.raise_requests(bank, [hit], set(), now=week + timedelta(days=1)).noticed == [key]
 
 
 def test_the_lengths_and_their_ends(bank):
@@ -260,8 +296,7 @@ def test_the_lengths_and_their_ends(bank):
 
 def test_an_answer_stores_the_length_and_the_tick_carries_it(bank):
     hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
-    raised = chat_follow.raise_requests(bank, [hit], set(), now=NOW)
-    item = bank / raised.paths[0]
+    item = offered(bank, hit, now=NOW)
     chat_follow.answer(bank, item, markdown_parser.parse(item).frontmatter, "month", now=NOW)
     key = "whatsapp:zed-example"
     rec = chat_follow.load(bank)["follows"][key]
@@ -275,8 +310,7 @@ def test_an_answer_stores_the_length_and_the_tick_carries_it(bank):
 
 def test_always_has_no_end_and_is_never_ended_by_time(bank):
     hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
-    raised = chat_follow.raise_requests(bank, [hit], set(), now=NOW)
-    item = bank / raised.paths[0]
+    item = offered(bank, hit, now=NOW)
     chat_follow.answer(bank, item, markdown_parser.parse(item).frontmatter, "always", now=NOW)
     chat_follow.follow_chat(bank, "whatsapp:zed-example", CHAT, now=NOW)
     assert chat_follow.rows(bank)[0]["until"] is None
@@ -285,8 +319,7 @@ def test_always_has_no_end_and_is_never_ended_by_time(bank):
 
 def test_until_without_a_future_end_is_refused_and_changes_nothing(bank):
     hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
-    raised = chat_follow.raise_requests(bank, [hit], set(), now=NOW)
-    item = bank / raised.paths[0]
+    item = offered(bank, hit, now=NOW)
     with pytest.raises(ValueError):
         chat_follow.answer(bank, item, markdown_parser.parse(item).frontmatter, "until", now=NOW)
     assert item.exists() and chat_follow.load(bank)["follows"]["whatsapp:zed-example"]["state"] == "asked"
@@ -319,6 +352,24 @@ def test_a_request_from_before_the_choice_counts_as_a_week_from_when_it_was_allo
     row = chat_follow.rows(bank)[0]
     assert row["duration"] == "week" and row["until"] == (NOW + timedelta(days=7)).isoformat(timespec="seconds")
     assert chat_follow.due_keys(bank, NOW + timedelta(days=7)) == [(key, "ended")]
+
+
+def test_earlier_messages_open_a_followed_chat_to_its_start(bank):
+    for source in ("whatsapp", "imessage"):
+        key = _approved(bank, source)
+        with pytest.raises(chat_follow.FollowError):
+            chat_follow.read_earlier(bank, key)            # nothing is opened before it is followed
+        chat_follow.follow_chat(bank, key, CHAT, now=NOW)
+        chat_follow.read_earlier(bank, key)
+        assert chat_follow.load(bank)["follows"][key]["reads_from"] == chat_live.EPOCH
+    entry = chat_live.load_settings(bank, whatsapp_source.SPEC)["conversations"][CHAT]
+    assert entry["reads_from"] == entry["follow"]["reads_from"] == chat_live.EPOCH
+    # Messages' own ingest drops what is older than the follow's window: open now, whatever its age.
+    assert messages_source.load_settings(bank)["conversations"][CHAT]["follow"]["reads_from"] == chat_live.EPOCH
+    key = _approved(bank, "telegram")
+    chat_follow.follow_chat(bank, key, CHAT, now=NOW)
+    with pytest.raises(chat_follow.FollowError):
+        chat_follow.read_earlier(bank, key)
 
 
 def test_the_persons_untick_ends_the_follow(bank):
@@ -359,8 +410,7 @@ def client(bank, monkeypatch):
 
 def test_routes_and_the_person_only_answer(client, bank):
     hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
-    raised = chat_follow.raise_requests(bank, [hit], set(), now=NOW)
-    item_id = raised.paths[0].removeprefix("inbox/").removesuffix(".md")
+    item_id = offered(bank, hit, now=NOW).stem
     bank_index.invalidate()
     refused = client.post(f"/inbox/{item_id}/resolve", json={"action": "resolve", "optionKey": "week", "via": "agent"})
     assert refused.status_code == 403
@@ -386,6 +436,20 @@ def test_routes_and_the_person_only_answer(client, bank):
     assert client.put("/sources/chat-follow/allow-all", json={"source": "telegram", "on": True}).status_code == 422
     assert client.put("/sources/chat-follow/allow-all",
                       json={"source": "whatsapp", "on": True}).json()["allowAll"]["whatsapp"] is True
+
+
+def test_the_app_looks_before_anything_is_asked(client, bank):
+    hit = chat_follow.Hit("zed-example", "Zed Example", "whatsapp", "said")
+    chat_follow.raise_requests(bank, [hit], set())
+    listed = client.get("/sources/chat-follow").json()
+    assert listed["follows"] == [] and "Zeddy" in listed["noticed"][0]["names"]
+    key = listed["noticed"][0]["key"]
+    after = client.post(f"/sources/chat-follow/{key}/live", json={"live": True}).json()
+    assert after["noticed"] == [] and after["follows"][0]["state"] == "asked" and after["follows"][0]["names"]
+    after = client.post(f"/sources/chat-follow/{key}/live", json={"live": False}).json()
+    assert after["noticed"] == [] and after["follows"] == []
+    assert client.post(f"/sources/chat-follow/{key}/live", json={"live": True}).status_code == 409
+    assert client.post(f"/sources/chat-follow/{key}/earlier").status_code == 409
 
 
 def test_a_capture_queues_the_follow_read_on_its_own_switch(bank, monkeypatch):
