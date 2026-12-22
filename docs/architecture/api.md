@@ -386,14 +386,28 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   capture taught (current beliefs, at most 30). Any episode the asking device did not write (another device's, a
   source's, a missing one) is the same 404: a phone reads no other device's or source's capture.
 - **`GET /capture/pages/{page}`** (a device token; ruling 95, owner 2026-12-02, the phone's page view): ONE page of the
-  memory, read-only, as the Mac's card shows it: `{id, name, type, status, prose, claims, whereToCheck, related}`.
-  `prose` is the page's text without its claims fence (`served_prose`, at most 6000 characters), `claims`
+  memory, read-only, as the Mac's card shows it: `{id, name, type, status, prose, claims, whereToCheck, related, links}`.
+  `prose` is the page's text without its claims fence (`served_prose`), at most 6000 characters, or to its end with
+  `?whole=1` (at most 200,000); `links` maps each `[[target]]` in it, as written, to the `{id, name}` it opens, leaving out
+  a target no page or two pages answer to; `claims`
   `[{id, text, predicate, context, observer, validFrom}]` its current beliefs (`/entities/{id}/claims`'s selection,
   events left out, at most 200), `whereToCheck` `[{ref, kind, label, linkKind, proposed, entity}]` its declared sources
   (`/entities/{id}/sources`'s rows, cut), `related` `[{id, name, type}]` the related pages that exist (at most 40). A
   merged-away id answers the page it became; anything else missing is 404. It writes nothing, and every page write stays
   403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
   one, bearer and relay alike.
+- **`GET /capture/memory`, `GET /capture/memory/{group}`, `POST /capture/find`, `POST /capture/ask`, `GET /capture/ask/{id}`**
+  (a device token tied to its key; ruling 117, `phone_memory`): the phone's Memory tab, box and Ask. `memory` answers
+  `{groups: [{key, count, pages: [{id, name, type, lastHeard}]}]}` (projects, people, ideas, saved, tools, organizations,
+  places; five pages each, most recently heard first, archived and dropped left out), `/{group}` one of them by `offset` and
+  `limit`. `find` takes `{query, whole}` and answers `{pages: [{id, name, type}]}`: names as the person types, by meaning too
+  with `whole`; words go in a body so no access log holds them. `ask` takes `{id, query}` (an id the phone makes; the same
+  id twice is one question) and answers 202; the answer is read at `ask/{id}`: `{id, state: working | done, answer: {text,
+  confidence, gaps, pages: [{id, name}], conversations: [{title, day}], conversationCount, failure, resetsAt}}`, by the asking
+  device only, for 15 minutes, in memory only. 429 past two at once or 40 an hour. Never a conversation's text or id.
+  The times a phone asked are in `$CICADA_HOME/devices/phone_asks.json` (ids and times only). These routes are answered
+  where they arrive (`replica_routes` `LOCAL`), never forwarded.
+- **422** (every route, 2026-12-22): `detail` is `[{type, loc, msg}]`; what was sent is never repeated.
 - **`GET /capture/devices`** (2026-12-02, the phone's Devices screen): `GET /devices/status`'s rows, one rule for
   connected, cut to `{id, name, icon, role, kind, current, connected, linkState, how, lastSeenAt, home, keepsCopy,
   revoked, queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a
@@ -2012,7 +2026,11 @@ Design in `storage.md`.
   (2026-12-17, slice e): `repeat` may be `monthly` or `yearly`, and a dated row carries `on` (the thing's own time in
   the cycle its next alert belongs to: a deadline, a renewal, an event) and `leadMinutes` (each alert's distance before
   it, largest first; 0 is the moment itself). Its `due` is the next alert, and `upcoming` lists every alert from it on
-  (at most 8, no 48 h horizon), so the phone schedules the week-ahead alert with the month-ahead one.
+  (at most 8, no 48 h horizon), so the phone schedules the week-ahead alert with the month-ahead one. `g272-6`
+  (2026-12-21): `about` and `aboutBy` (what the asking words point at and the assistant that named it) and
+  `conversationTitle` (the title of the conversation it was asked in), each a string or null. A client shows `about`
+  first, else the title, and always as context, never as the person's words. The ETag also covers each row's title and
+  whether it is held back, since both change when a conversation is captured with no item file touched.
 - `later` beside the list (slice c): this week's few saves to come back to (`id`, `title`, `url`, `day`, `folder`,
   `kind` watch | read), shown quietly and never scheduled. `POST /reminders/later/{save_id}/done|skip|drop` is the
   person's tap, on the paired phone's allowlist too; the save is never touched.

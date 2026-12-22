@@ -11,6 +11,9 @@ extension Copy {
         public static func deliveredBy(_ name: String) -> String { "\(name) reminds you" }
         public static func before(_ day: String) -> String { "before \(day)" }
         public static let overdue = "Overdue"
+        /// What a reminder was about, always with whose words it is: the assistant's, or the conversation's title.
+        public static func named(_ about: String, by name: String?) -> String { name.map { "\($0): \(about)" } ?? about }
+        public static func inConversation(_ title: String) -> String { "in “\(title)”" }
     }
 }
 

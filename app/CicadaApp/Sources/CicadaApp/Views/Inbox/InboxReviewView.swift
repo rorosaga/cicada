@@ -83,9 +83,9 @@ struct InboxReviewView: View {
     }
 
     private var eyebrow: String {
-        guard let review = viewModel.review else { return Copy.Inbox.title }
+        guard let review = viewModel.review else { return Copy.Inbox.pageTitle }
         // Say it once — the line under the card counts answered, skipped and left; the eyebrow names the review.
-        return Eyebrow.text(Copy.Inbox.title, review.kind.title)
+        return Eyebrow.text(Copy.Inbox.pageTitle, review.kind.title)
     }
 
     // MARK: The line under the card — progress, Skip, Undo

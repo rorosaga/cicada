@@ -1,4 +1,5 @@
 import SwiftUI
+import CicadaUI
 
 /// The nine primary views (Looks went on 2026-10-20: a look lives on the page of the thing it shows; Agents took its ⌘9 on 2026-10-22). Raw values are this tab's **stable identity** —
 /// the persisted selection (`cicada.selectedTab`) and the ⌘-slot order in
@@ -75,8 +76,8 @@ enum AppTab: String, CaseIterable {
         case .graph: "point.3.connected.trianglepath.dotted"
         case .clusters: "circle.grid.2x2"
         case .sleep: "moon"
-        case .inbox: "tray.full"
-        case .sources: "tray"   // ROR-46: one inbox, not two trays; `.inbox` keeps `tray.full`, ⌘K's word for it
+        case .inbox: "questionmark.bubble"
+        case .sources: "tray"   // ROR-46: one tray in the sidebar
         case .projects: "point.topleft.down.to.point.bottomright.curvepath"
         case .skills: "puzzlepiece.extension"
         case .agents: "powerplug"   // looks pass 2026-10-23: `cable.connector` is a solid glyph among outlines (DR-53)
@@ -88,7 +89,9 @@ enum AppTab: String, CaseIterable {
 
     /// The label the user sees. Identical to `rawValue` since G68 — the two
     /// renamed pages (Plans & keys, Agents) are Settings tabs now, not rows.
-    var title: String { rawValue }
+    ///
+    /// Ruling 116 (3), owner 2026-12-21: the Inbox reads *Questions*, what is in it; its raw value never moves.
+    var title: String { self == .inbox ? Copy.Inbox.pageTitle : rawValue }
 }
 
 extension AppTab {
@@ -111,8 +114,9 @@ enum PageSwitches {
     /// redesign (ruling 45, 2026-10-27): the list is the person's own, everything detected is suggested.
     static let projectsPage = true
     /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail (its questions live on Home and on each page). DR-73's
-    /// flag for this screen: `true` brings its cell and ⌘6 back; nothing else reads it.
-    static let inboxOnRail = false
+    /// flag for this screen. Back on with ruling 116 (3), owner 2026-12-21: *Questions* is a page in the sidebar again, on
+    /// the ⌘6 it left, with the count Home's cell carried.
+    static let inboxOnRail = true
     /// Owner 2026-12-03: "also id hide the chats page for now, i dont want it loading in the app right now, maybe keep
     /// the code but lets not use it". Off: no rail cell, no ⌘K row, and a stored selection or hand-off lands on Home
     /// (`AppTab.landing`), so `ChatsPage` is never built and `GET /chats` is never asked. Capture is untouched; Delete
@@ -130,10 +134,8 @@ extension AppTab {
         }
     }
 
-    /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail: its questions live on Home and on each page, and the
-    /// full grouped list is a Home sub-view ("All N questions", Esc back). The page stays a destination — ⌘K, the menu
-    /// bar, a notification and Home's own links still land on it — but it draws no cell, and ⌘6 is left unused (DR-22:
-    /// no other digit moves).
+    /// Ruling 116 (3), owner 2026-12-21 — Questions (`.inbox`) draws its own cell again (`PageSwitches.inboxOnRail`),
+    /// under Home; ruling 48 (2) had made it Home's sub-view.
     ///
     /// G260 S4 (owner 2026-12-05: "the clusters and graph page can be merged") — Clusters is a view of the Graph page
     /// now (Graph | Clusters | Map | Grid): it draws no cell, reads as the Graph cell, and keeps ⌘3 (`RailItem`), so no
@@ -142,8 +144,8 @@ extension AppTab {
         self != .recentlyDeleted && self != .clusters && self != .skills && (self != .inbox || PageSwitches.inboxOnRail)
     }
 
-    /// The rail cell that reads as selected while this page shows: the Inbox is Home's sub-view, so Home's cell; Clusters is
-    /// a view of the Graph page, so Graph's.
+    /// The rail cell that reads as selected while this page shows: its own, or for Clusters, a view of the Graph page,
+    /// Graph's.
     /// Recently Deleted keeps its own, at the foot.
     var railCell: AppTab {
         if self == .clusters || self == .skills { return .graph }   // G260 S4: a view of the Graph page

@@ -116,11 +116,16 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   failure is one danger caption under it; the state and check refresh from the answer. The unfunnel step stays copy-only.
   *Memory on* follows, then **Connected apps** (the remote connector, `page:remote`; `ConnectedAppsView` over
   `RemoteConnectModel.shared`, owner 2026-12-02: "each provider its own connection"). **One row per provider**
-  (`ConnectProvider`: Claude, ChatGPT, Gemini, then *Another app* for any client that adds a remote MCP server): its
+  (`ConnectProvider.named`: every provider the enum has, today Claude, ChatGPT, Gemini and Muse, so none can be left out;
+  then *Another app* for any client that adds a remote MCP server): its
   mark (DR-52), then either *Connect* or, once a connector of that app is active, a green dot on the mark, when it was
-  last used and *Revoke* (behind a confirmation). Gemini's row carries one line, Google's own limit (personal accounts
-  in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones fold under
-  *N past connections*. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
+  last used, *Permissions* and *Revoke* (behind a confirmation). *Permissions* (`ConnectionPermissionsSheet`) changes what
+  the app may do without connecting again: less saves at once, more is asked in words and behind the app lock, and then
+  the sheet gives the sentence that makes the app list its tools again. *Enter a code* opens the box for a sign-in page's
+  code (`SignInPromptCenter`), the same one `cicada://sign-in` opens and a waiting sign-in shows by itself in the notch
+  (ruling 118, `network/connector.md`). Gemini's row carries one line, Google's own limit (personal accounts
+  in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones are not
+  shown (owner 2026-12-21), only kept in the data. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
   *More* menu (*Use my own address*, *Connect with a link*, the shown-once token sheet, and *Turn off* behind a
   confirmation, the connector's switch, which also closes the address); set up but not answering, `StatusDot` *Off*
   and the reach steps; never set up, one line, *Set up when you connect your first app*. What can outlive the
@@ -141,8 +146,8 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   Connected Apps, Add a custom app, the address, Next); *Another app* one generic line. The first step's address line
   has *Copy* and the sheet's one `PrimaryActionButton`, *Open <provider>*, which copies the address, opens the vendor's
   page and starts the guide; *Show me* starts the guide alone. The last step is the code (`SignInApprovalPanel`, ruling
-  32's typed code, the only place a sign-in is approved; `expected` is the provider, so a mismatch says so; for Gemini
-  the approval names the registration `gemini`, `network.md`), with *Deny all* while any sign-in waits.
+  32's typed code, the only place a sign-in is approved; `expected` is the provider, only to say when the code is another
+  app's; every unverified sign-in keeps the caution and is named by the person's tap alone, `network/connector.md`), with *Deny all* while any sign-in waits.
   **The guide (`ConnectGuideController`, hoff-style, built in the app):** a second cursor, a ring and a speech bubble
   over the vendor's page in the browser in front. `GuideTargetFinder` reads that page through the Accessibility
   permission the person already gave (G221): only the focused window's web area, only when its `AXURL` host is the
@@ -513,15 +518,26 @@ Grid and on Sources › Saved. One app-level `SavedGroupsModel` (forgotten on a 
 `revision` moves after each, and the saves views read again on it (their ETags ride the groups' files). Nothing is
 sorted into a group he did not make; Sleep's suggestions (S6) and sorting (S7) come later.
 
-**Navigation (Direction D, DS-1).** A 56 pt icon rail (`Views/Shell/NavRail.swift`): Home, Graph, Clusters, Skills,
-Sleep, Sources, Projects, Agents at ⌘1–5 and ⌘7–9 in `AppTab.allCases` order (Clusters left the rail for the Graph
-page's switch on 2026-12-05 and keeps ⌘3, G260 S4) (`RailItem`; a page switch is instant). The pages sit in three groups told apart by a 12 pt gap, never a line — Home, Graph, Clusters · Skills, Sleep, Sources · Projects, Agents, Traces (`ShellMetrics.navGroups`, contiguous runs of the ⌘ order, so no digit moves); the labelled sidebar's rows are 40 pt with a soft `cornerRadius` selected fill, the icon rail's cells stay 36 pt (2026-11-23).
-**Icon tiles (owner 2026-11-24, DR-82, DESIGN_RULES §3.9).** Each page's symbol is white (13 pt medium) on a flat 24 pt rounded tile of that page's own hue, in the labelled row (tile, 10 pt gap, name) and in the rail's 36 pt cell alike: `NavRailCell.glyph` draws it with `CicadaTheme.navTile(tab, increasedContrast:)`. The nine hues are `Theme/NavTilePalette.swift`'s tokens (`tileHome` … `tileTraces`), each with a dark and a light value, separate from the accent and the data hues; the Inbox, which draws no cell, wears Home's. The tile and its glyph scale with the text size (`ShellMetrics.navTile`, `scaled`), the radius (`radiusTile`, 6) does not. State never touches a tile: selection is `bgSelected` and a primary label, hover `bgRailHover`; a badge stays beside the row or off the rail cell's corner; Sleep's tile holds a white spinner while a cycle runs; Increase Contrast draws the same hue 25 % deeper. `NavTilePaletteTests` holds the contrast and colour-vision floors.
-**The Inbox left the rail (ruling 48 (2), owner 2026-10-28):** its questions live on Home and on each page, and the
-full grouped list is Home's sub-view — `AppTab.inbox` stays a destination (⌘K, the menu bar, a notification, Home's
-*All N questions*) but draws no cell (`AppTab.onRail`), Home's cell reads as selected while it shows (`railCell`), its
-eyebrow is the path back ("Home · All questions") and Esc with nothing open returns to Home; ⌘6 is left unused and no
-other digit moved (DR-22). The pending count is Home's badge now (Sleep's questions only since 2026-12-05, `InboxViewModel.badgeCount`: an agent's decision is not counted). Looks
+**Navigation (Direction D, DS-1; ruling 116 (3), owner 2026-12-21).** A 224 pt sidebar with words that collapses to a
+56 pt icon rail, one view for both (`Views/Shell/NavRail.swift`). Three groups told apart by a 12 pt gap, never a line:
+Home, Questions, Graph · Sleep, Sources, Agents, Traces · Projects (`ShellMetrics.navGroups`). The ⌘ digits are
+`AppTab.allCases`' order, not the rows' (`RailItem`): Home ⌘1, Graph ⌘2, Clusters ⌘3 (a view of the Graph page, no cell,
+G260 S4), Sleep ⌘5, Questions ⌘6, Sources ⌘7, Projects ⌘8, Agents ⌘9; a page switch by key is instant. Rows are 40 pt
+with a soft `cornerRadius` selected fill, the rail's cells 36 pt (2026-11-23). **Which width** is one per-viewer key,
+`cicada.shell.labelledSidebar`, written only by the toggle (the titlebar's button, the View menu, ⌃⌘S), words when
+unset (`ShellMetrics.labelledDefault`), so a choice made before stands. `SidebarFold.shared` is its one reader and the one
+answer every page's columns take: under `ShellMetrics.foldBelow` (820 pt, scaled) it folds to icons by itself, the toggle
+there opens it only while the window stays narrow, and neither writes the key. **Projects under Projects**
+(`SidebarProjects`): the Current list's own order, top level, in motion, at most `projectLimit` (6), so the last heard
+from (the server's order; same-day ties by id), each row holding its place until the next day, memory or launch (`held`), from `ProjectsCache`,
+which it reads once per memory and again when the version vector moves while another page shows; the open project's row is
+selected through `ProjectsCache.openId`. In a short window the pages scroll and the foot stays; the rail never scrolls,
+since a scroll view would cut its tooltips. **A project's side column** stays at 1440 with the sidebar open:
+`ProjectsPage` passes `detailWants` and the list yields, down to 240 (`ColumnLayout.plan`).
+**Icon tiles (owner 2026-11-24, DR-82, DESIGN_RULES §3.9).** Each page's symbol is white (13 pt medium) on a flat 24 pt rounded tile of that page's own hue, in the labelled row (tile, 10 pt gap, name) and in the rail's 36 pt cell alike: `NavRailCell.glyph` draws it with `CicadaTheme.navTile(tab, increasedContrast:)`. The nine hues are `Theme/NavTilePalette.swift`'s tokens (`tileHome` … `tileTraces`), each with a dark and a light value, separate from the accent and the data hues; Questions wears the amber of Clusters, which draws no cell. The tile and its glyph scale with the text size (`ShellMetrics.navTile`, `scaled`), the radius (`radiusTile`, 6) does not. State never touches a tile: selection is `bgSelected` and a primary label, hover `bgRailHover`; a badge stays beside the row or off the rail cell's corner; Sleep's tile holds a white spinner while a cycle runs; Increase Contrast draws the same hue 25 % deeper. `NavTilePaletteTests` holds the contrast and colour-vision floors.
+**Questions is the Inbox (ruling 116 (3), owner 2026-12-21; it replaces ruling 48 (2), which had made it Home's sub-view):**
+`AppTab.inbox` keeps its raw value and reads *Questions* (`AppTab.title`), with its own cell, ⌘6 and the pending count; Esc
+with nothing open stays on the page. `PageSwitches.inboxOnRail` is the switch. The count is Questions' badge (Sleep's questions only since 2026-12-05, `InboxViewModel.badgeCount`: an agent's decision is not counted). Looks
 (⌘9 from 2026-10-14) went on 2026-10-20 — its looks live on their pages' cards — and a stored "Looks" selection restores
 to Clusters; Agents took the free ⌘9 on 2026-10-22 (ruling 36 D6). The Feed
 retired into Sleep on 2026-10-16 and Skills took its cell, so ⌘4 opens Skills and no other shortcut moved (⌘ map A);
@@ -529,13 +545,12 @@ for one release the first ⌘4 that lands on Skills toasts "The Feed is now part
 (`FeedMovedHint`, the key only — a click on the cell never shows it), and a stored "Feed" or "Capture" selection
 restores to Sleep. Each cell's tooltip
 naming its page and shortcut (450 ms, then instant while warm), selection by brightness and one neutral fill
-(`bgSelected` — never the accent, `SelectionTintLintTests`), the pending count on Home a neutral `bgBadge` numeral, a spinner on
-Sleep while a cycle runs, the gear alone at its foot (the sun/moon toggle retired into Settings → General → Appearance,
+(`bgSelected` — never the accent, `SelectionTintLintTests`), the pending count on Questions a neutral `bgBadge` numeral, a spinner on
+Sleep while a cycle runs, Recently Deleted and the gear at its foot (the sun/moon toggle retired into Settings → General → Appearance,
 owner 2026-10-26), no wordmark. The gear's `warning` dot lights only
 when the engine the person chose is a plan that is installed but signed out (owner 2026-10-16,
 `ConnectionsViewModel.needsAttention(engine:)` over `EngineOption.connectionId` — a plan merely available, never chosen,
-is not the person's problem; the engine choice is read once the backend answers). ⌃⌘S or the titlebar toggle swaps it
-with the 56 pt rail, remembered per viewer (`cicada.shell.labelledSidebar`). Relaunch restores the last tab:
+is not the person's problem; the engine choice is read once the backend answers). Relaunch restores the last tab:
 nothing stored, or a value no build knows, opens Home, and a stored Graph stays on Graph; `AppTab` raw values are the
 persisted identity and `AppTab.restored(from:)` maps retired ones. **The titlebar is a SwiftUI toolbar** with the
 title hidden (AppKit keeps the drag area in every gap): the sidebar toggle after the traffic lights; the **command
@@ -861,7 +876,8 @@ and it never animates. Below it, in one 760 pt column, blocks **ordered by the p
 offer →) Getting started → Today → Needs you → Reminders → Needs your browser → Last time Cicada read; otherwise Needs you leads (→
 Reminders → Needs your browser → Today → Last read) and setup is the last line. **Reminders** (G272, ruling 108 amended
 2026-12-17; `RemindersSection`, `RemindersCache`, `HomeReminders`, `HomeRemindersTests`) is a quiet list of the
-person's own reminders due today, overdue or within the week (at most 5, soonest first), read from the phone's
+person's own reminders due today, overdue or within the week (at most 5, soonest first; each with what it was about after
+its words, "Claude Code: …" when the assistant named it, else "in “<conversation>”"), read from the phone's
 `GET /reminders` with its ETag (the `ReadingSitesCache` pattern: never blank, emptied on a bank switch). Each row leads
 with a Done circle, then its words and when, then "before <day>" for an alert that comes ahead of its thing and
 "<assistant> reminds you" for one another assistant delivers; In an hour and Drop show on the row's hover. A tap hides

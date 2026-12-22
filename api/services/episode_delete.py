@@ -96,6 +96,11 @@ def delete(memory_path: Path, ids: list[str], *, by: str = "person", before=None
     if not targets:
         return {"deleted": 0, "read": 0, "unread": 0, "committed": True}
     rels = [p.relative_to(memory_path).as_posix() for p in targets]
+    # A note locked since it was read: its words were set apart (`notes_sync`), and go too.
+    from api.services import notes_sync
+
+    apart = [rel for rel in (notes_sync.set_apart(memory_path, p.stem) for p in targets) if (memory_path / rel).is_file()]
+    rels += apart
     read = unread = 0
     committed = True
     with page_lock.page_lock(memory_path):
@@ -113,6 +118,8 @@ def delete(memory_path: Path, ids: list[str], *, by: str = "person", before=None
                     unread += 1
                 markdown_parser.write(path, emptied(fm, at=at, by=by), "")
                 (memory_path / ".awake" / f"{path.stem}.json").unlink(missing_ok=True)
+            for rel in apart:
+                (memory_path / rel).unlink(missing_ok=True)
         bank_index.invalidate(memory_path)
         message = git_service.build_commit_message(
             f"Deleted by the person {date.today().isoformat()}", [f"{rel}: updated (trigger: {TRIGGER})" for rel in rels],

@@ -100,7 +100,8 @@ work, update both.
   hash over the scrubbed body, edits in place with `processed: false` and a `revised` record Sleep reads as a revision
   (2026-11-03), deletions tombstoned, never unlinked).
 - **The person's Delete (rulings 97, 98):** one confirm; unread is never read; read keeps what it taught, or
-  drops what it alone taught; 30 days on it leaves history and all copies (`episode_forget`, `hard_delete`); a deleted bank in
+  drops what it alone taught; 30 days on it leaves history and all copies (`episode_forget`, `hard_delete`); every bank file and home store
+  has a row saying what a deletion does with it (`forget_reach`, a lint); a deleted bank in
   `.trash/` goes on the same 30 days and Delete All (`bank_trash`).
 - **Meetings are conversations (G95):** a recorder's transcript (Hex's Markdown folder, any
   folder of transcripts) is an episode Sleep consolidates — one per meeting, its own date, through the folder stager;
@@ -301,7 +302,8 @@ work, update both.
   words start one (the hook's rule reads only what they typed; an agent's words never do); no model when it is made
   or due; only the phone app alerts; one held by an assistant is never alerted by Cicada (`storage.md`). Amended
   2026-12-15: one line in the prompt hook's note for one made in that harness that is due and not done, once per
-  occurrence (`mcp.md`).
+  occurrence (`mcp.md`). What "this" was is context, always marked as not the person's words: named by the assistant
+  they asked, else the conversation's title read live (`storage.md`).
 - **Save groups (G260 S5):** his groups of saves are files in the bank (`groups/groups.yaml` plus an append-only
   `groups/placements.jsonl`), one writer (`saved_groups`), never an entity page or a project; his placement always wins
   over Sleep's; undo appends, no ledger line is dropped; no group sits under an ingredient's name, and one resolver

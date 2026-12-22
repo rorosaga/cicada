@@ -11,9 +11,9 @@ deletion removed from everywhere Cicada itself keeps a copy:
    the same tree, byte for byte. Then ``reflog expire`` and ``gc --prune=now``: the old objects are gone, and checked.
 2. **Cicada's own stores outside the bank**: the word and meaning indexes (rebuilt, vacuumed); the logs and the
    telemetry ledger (lines naming a removed id or name dropped in place); the page-read counter (rows dropped,
-   vacuumed); Sleep's per-commit change cache (dropped: commit ids changed); the derived stores, the continuity index,
-   the site lookup cache, logos and previews of removed pages; every other store naming commits by id is brought to
-   the new ids.
+   vacuumed); Sleep's per-commit change cache (dropped: commit ids changed); the derived stores and the continuity
+   index; a phone number only the deleted conversation said (the vault); every other store ``forget_reach.HOME`` lists,
+   each by its row there; every store naming commits by id is brought to the new ids.
 3. **Every copy**: the home's published log starts again from the rewritten history and its purge counter goes up; a
    replica that sees the counter go up throws its copy away, old objects and all, and copies the home again
    (``replica``). The phone keeps no copy.
@@ -41,6 +41,7 @@ import sqlite3
 import threading
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Iterable
 
 from loguru import logger
 
@@ -48,6 +49,7 @@ from api.services import private_store
 from api.services import history_purge
 
 STEPS = ("rewrite", "prune", "outside", "publish", "done")
+_STATE_FILE = "_state.md"
 _BINARY = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".pdf", ".db", ".sqlite", ".zip", ".gz", ".mp3", ".m4a",
            ".mp4", ".mov", ".ico", ".icns")
 MIN_NAME = 4
@@ -130,10 +132,10 @@ def _names(entries: list[dict]) -> list[str]:
     return list(out)
 
 
-def _held_at_tip(memory_path: Path, name: str) -> bool:
+def _held_at_tip(memory_path: Path, name: str, *, words: bool = True) -> bool:
     import subprocess
 
-    proc = subprocess.run(["git", "grep", "-q", "-i", "-w", "-F", "-e", name, "HEAD", "--", "."],
+    proc = subprocess.run(["git", "grep", "-q", "-i", *(["-w"] if words else []), "-F", "-e", name, "HEAD", "--", "."],
                           cwd=str(memory_path), capture_output=True, timeout=600)
     return proc.returncode == 0
 
@@ -151,8 +153,141 @@ def _waiting(memory_path: Path) -> set[str]:
     return {e["id"] for e in recently_deleted.load(memory_path) if e.get("state") == "requested" and e.get("id")}
 
 
+def _known_as(fm: dict) -> set[str]:
+    """What a conversation goes by elsewhere: its session, its export's id, its chat, and its row in Chats
+    (``chat_list``). A deleted one's stub keeps them (``episode_delete.KEPT``)."""
+    ids = {v for v in (fm.get(k) for k in ("session_id", "source_id", "conversation")) if isinstance(v, str) and v}
+    return ids | ({f"{fm.get('source') or 'chat'}:{fm['conversation']}"} if fm.get("conversation") else set())
+
+
+def _deleted(memory_path: Path, entries: list[dict]):
+    """What this emptying removes, as any store may name it (``forget_reach.Deleted``). An id or a title a conversation
+    that stays has too (one chat's other days) is no sign of the deleted one."""
+    from api.services import bank_index, episode_delete, forget_reach
+
+    episodes = {e for entry in entries for e in entry.get("episodes") or []}
+    titles = {str(t).strip() for entry in entries for t in (*(entry.get("titles") or []), entry.get("title") or "")}
+    ids: set[str] = set()
+    live_ids: set[str] = set()
+    live_titles: set[str] = set()
+    for e in bank_index.files(memory_path, private_store.folder(memory_path).name):
+        if e.stem in episodes:
+            ids |= _known_as(e.frontmatter)
+        elif not episode_delete.is_deleted(e.frontmatter):
+            live_ids |= _known_as(e.frontmatter)
+            live_titles.add(str(e.frontmatter.get("title") or "").strip().casefold())
+    return forget_reach.Deleted(
+        pages={p for plan in _plans(entries) for p in plan.pages}, episodes=episodes, sessions=ids - live_ids, chats=ids,
+        names=[n for n in _names(entries) if not _held_at_tip(memory_path, n)],
+        titles=sorted(t for t in titles if t and t.casefold() not in live_titles))
+
+
+def _save_the_delete(memory_path: Path, entries: list[dict]) -> None:
+    """A delete whose commit failed (``episode_delete`` never puts the words back for that) is committed now. The rewrite
+    keeps what the last commit holds, so without this it would keep the very words it is run to remove."""
+    from api.services import episode_delete, git_service, notes_sync
+
+    episodes = [e for entry in entries for e in entry.get("episodes") or []]
+    rels = [r for e in episodes for r in (private_store.rel(e), notes_sync.set_apart(memory_path, e))]
+    rels += [f"entities/{p}.md" for plan in _plans(entries) for p in plan.pages
+             if not (memory_path / "entities" / f"{p}.md").exists()]
+    if not rels:
+        return
+    try:
+        git_service.commit_touched_sync(memory_path, git_service.build_commit_message(
+            "Deleted by the person", [f"{r}: updated (trigger: {episode_delete.TRIGGER})" for r in rels],
+            authors=["user"]), rels)
+    except git_service.GitError as exc:
+        raise EmptyRefused("This memory's history could not be saved to, so nothing was emptied. Try again.") from exc
+
+
+def _said_about() -> tuple[str, ...]:
+    """The files where the person said something about a conversation, by its id: a title for a chat, a speaker's name."""
+    from api.services import chat_shelf, meeting_speakers
+
+    return chat_shelf.FILE, meeting_speakers.NAMES_FILE
+
+
+def _clear_said_about(memory_path: Path, entries: list[dict]) -> None:
+    """What the person said about a conversation goes when its last day does. Never raises."""
+    from api.services import episode_delete, forget_reach, git_service
+
+    try:
+        ids, changed = _deleted(memory_path, entries).sessions, []
+        for rel in _said_about():
+            path = memory_path / rel
+            if not path.is_file():
+                continue
+            new, n = forget_reach.ids_text(rel, path.read_text(encoding="utf-8"), ids.__contains__)
+            if n:
+                private_store.write_text(path, new or "")
+                changed.append(rel)
+        if changed:
+            git_service.commit_touched_sync(memory_path, git_service.build_commit_message(
+                "What was said about a deleted conversation", [f"{rel}: updated (trigger: {episode_delete.TRIGGER})" for rel in changed],
+                authors=["user"]), changed)
+    except Exception as exc:  # noqa: BLE001 - a mark never stops an emptying
+        logger.warning(f"Emptying: what was said about a chat could not be cleared ({type(exc).__name__})")
+
+
+def _fresh_state(memory_path: Path) -> None:
+    """The state file as the memory is now, before anything is measured against it: one written before the deletion would
+    still hold its names, and a name the memory holds is never scrubbed from history. Never raises."""
+    from api.services import git_service, state_dictionary
+
+    if not (memory_path / _STATE_FILE).is_file():
+        return
+    try:
+        from api.config import get_settings
+
+        if state_dictionary.refresh(memory_path, get_settings()).get("written"):
+            git_service.commit_touched_sync(memory_path, state_dictionary.commit_message(), [_STATE_FILE])
+    except Exception as exc:  # noqa: BLE001 - a projection: the next read builds it
+        logger.warning(f"Emptying: the state file could not be refreshed ({type(exc).__name__})")
+
+
+def _said(memory_path: Path, episodes: list[str]) -> str:
+    """The words of every version of these conversations, read before the rewrite takes them: what two stores outside git
+    are cleaned by (the number vault, and the calls kept for a takeover). Never kept."""
+    import subprocess
+
+    if not episodes:
+        return ""
+    log = history_purge._git(memory_path, "log", "--all", "--format=", "--raw", "--no-abbrev", "--no-renames", "--",  # noqa: SLF001
+                             *(private_store.rel(e) for e in episodes))
+    shas = sorted({p[3] for p in (line.split() for line in log.splitlines()) if len(p) > 4 and p[3].strip("0")})
+    if not shas:
+        return ""
+    return subprocess.run(["git", "cat-file", "--batch"], cwd=str(memory_path), input="\n".join(shas).encode() + b"\n",
+                          capture_output=True, timeout=600).stdout.decode("utf-8", "replace")
+
+
+#: A line shorter than this can be anyone's.
+_OWN_LINE = 24
+
+
+def _drop_kept_calls(memory_path: Path, said: str) -> None:
+    """The kept calls that carried one of these conversations: at least half the lines of a text in one are theirs (a
+    line two conversations share, a tool's own words, is no sign). Never raises."""
+    from api.services import admitted_log
+
+    lines = {line.strip() for line in said.splitlines() if len(line.strip()) >= _OWN_LINE}
+    lines |= {line.split(": ", 1)[1] for line in lines if line.startswith(("user: ", "assistant: "))}
+    lines = {line for line in lines if len(line) >= _OWN_LINE}
+
+    def carries(text: str) -> bool:
+        own = [part.strip() for part in text.splitlines() if len(part.strip()) >= _OWN_LINE]
+        return bool(own) and 2 * sum(part in lines for part in own) >= len(own)
+
+    try:
+        if lines:
+            admitted_log.forget(memory_path, carries)
+    except Exception as exc:  # noqa: BLE001 - they go by themselves within 8 days
+        logger.warning(f"Emptying: the calls kept for a takeover could not be cleaned ({type(exc).__name__})")
+
+
 def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, dict]:
-    from api.services import delete_tombstone, episode_forget
+    from api.services import delete_tombstone, episode_forget, forget_reach, notes_sync
 
     tip = history_purge.tip_blobs(memory_path)
     plans = _plans(entries)
@@ -164,6 +299,7 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
             spec.stub[rel] = tip[rel]
         else:
             spec.drop.add(rel)
+        spec.drop.add(notes_sync.set_apart(memory_path, eid))
     from api.services import claims_ledger
 
     for plan in plans:
@@ -175,21 +311,30 @@ def _spec(memory_path: Path, entries: list[dict]) -> tuple[history_purge.Spec, d
     # Every conversation's older versions are checked against the tombstone of what the person confirmed, by its
     # hashes: a session recaptured since, whose turns about it have left the capture window, is masked there too.
     idx = delete_tombstone.settled_index(memory_path, _waiting(memory_path))
-    gone = [n for n in _names(entries) if not _held_at_tip(memory_path, n)]
+    deleted = _deleted(memory_path, entries)
+    gone = deleted.names
     scrub = _pattern(gone)
     needles = {*(e.lower() for e in episodes)}
     for plan in plans:
         needles.update(p.lower() for p in plan.pages)
         needles.update(c.lower() for c in plan.claims)
     needles.update(n.lower() for n in gone)
-    spec.needles = tuple(n.encode("utf-8") for n in needles if n)
-    spec.always = {"graph_edges.yaml", *masked}
+    needles.update(s.lower() for s in deleted.sessions)
+    spec.needles = tuple({s.encode("utf-8") for n in needles if n for s in forget_reach.spellings(n)})
+    now = history_purge._git(memory_path, "show", f"HEAD:{_STATE_FILE}").encode("utf-8") if _STATE_FILE in tip else None  # noqa: SLF001
+    spec.always = {"graph_edges.yaml", _STATE_FILE, *masked}
 
     def rewrite(rel: str, data: bytes) -> bytes | None:
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             return data
+        if rel == _STATE_FILE:
+            # The state file lists recent conversations by title: a version from then becomes today's (a cursor, rebuilt
+            # from the memory; nothing reads its past).
+            return now if deleted.mentioned_in(text) else data
+        if rel in _said_about():
+            return (forget_reach.ids_text(rel, text, deleted.sessions.__contains__)[0] or "").encode("utf-8")
         if private_store.is_rel(rel) and idx is not None:
             text = delete_tombstone.mask_document(text, idx) or text
         for plan in plans:
@@ -306,8 +451,16 @@ def empty(memory_path: Path, entry_ids: list[str] | None = None, *, expired: boo
                 chosen.append(e)
             if not chosen and not versions_only:
                 return {"emptied": 0}
+            from api.services import phone_numbers
+
+            _save_the_delete(memory_path, chosen)
+            _clear_said_about(memory_path, chosen)
+            _fresh_state(memory_path)
+            said = _said(memory_path, [e for c in chosen for e in c.get("episodes") or []])
+            _drop_kept_calls(memory_path, said)
             journal = {"v": 1, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "step": "rewrite",
-                       "entries": chosen, "refs": history_purge.refs(memory_path)}
+                       "entries": chosen, "refs": history_purge.refs(memory_path),
+                       "numbers": sorted(set(phone_numbers.token_ids(said)))}
             _write(_journal(memory_path), journal)
         try:
             _set(memory_path, running=True, step=journal["step"], entries=len(journal["entries"]))
@@ -353,7 +506,7 @@ def _run(memory_path: Path, journal: dict) -> dict:
         markdown_parser.invalidate_pages(memory_path)
         advance("outside")
     if journal["step"] == "outside":
-        out.update(outside(memory_path, entries, mapping))
+        out.update(outside(memory_path, entries, mapping, numbers=journal.get("numbers") or []))
         advance("publish")
     if journal["step"] == "publish":
         # G282: the map goes first, under the generation about to be published, so the backup computer finds it
@@ -389,12 +542,12 @@ def _resumed_mapping(memory_path: Path, journal: dict, work: Path) -> dict | Non
 # --------------------------------------------------------------------------- outside the bank
 
 
-def _needle(entries: list[dict], names: list[str]) -> re.Pattern | None:
-    ids = {e for entry in entries for e in entry.get("episodes") or []}
-    for plan in _plans(entries):
-        ids.update(plan.pages)
-    words = [re.escape(i) for i in sorted(ids, key=len, reverse=True) if i]
-    words += [re.escape(n) for n in sorted(names, key=len, reverse=True)]
+def _needle(deleted) -> re.Pattern | None:
+    from api.services import forget_reach
+
+    held = {*deleted.episodes, *deleted.pages, *deleted.names,
+            *(t for t in deleted.titles if len(t) >= forget_reach.MIN_TITLE)}
+    words = [re.escape(w) for w in sorted({s for h in held if h for s in forget_reach.spellings(h)}, key=len, reverse=True)]
     if not words:
         return None
     return re.compile(r"(?<![\w-])(?:" + "|".join(words) + r")(?![\w-])", re.IGNORECASE)
@@ -419,48 +572,20 @@ def _filter_lines(path: Path, needle: re.Pattern) -> int:
     return len(lines) - len(kept)
 
 
-def _drop_keys(path: Path, keys: set[str]) -> int:
-    """A JSON cache keyed by page id or episode path: those keys go, at any depth."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return 0
-
-    def walk(value):
-        if isinstance(value, dict):
-            gone = [k for k in value if k in keys or Path(str(k)).stem in keys]
-            n = len(gone)
-            for k in gone:
-                del value[k]
-            for v in value.values():
-                n += walk(v)
-            return n
-        if isinstance(value, list):
-            return sum(walk(v) for v in value)
-        return 0
-
-    n = walk(data)
-    if n:
-        _write(path, data)
-    return n
-
-
-def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> dict:
-    """Every store of Cicada's own outside the bank (and the derived indexes inside it), cleaned. Never raises: a store
+def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str], *, numbers: Iterable[str] = ()) -> dict:
+    """Every store of Cicada's own outside the bank (and the derived indexes inside it), cleaned: the ones with a rule of
+    their own here (``forget_reach.OWN``), then every other by its row in ``forget_reach.HOME``. Never raises: a store
     that cannot be cleaned is counted, and the run goes on."""
-    from api.services import (continuity, continuity_sessions, derived_store, diagnostics, org_sites, page_reads,
-                              search_index, sleep_local, sync_publish, training_record, vector_index)
+    from api.services import (admitted_log, forget_reach, page_reads, phone_numbers, search_index, sleep_local, sync_publish,
+                              training_record, vector_index)
     from api.services.auth import cicada_home
 
     memory_path = Path(memory_path)
     home = cicada_home()
-    plans = _plans(entries)
-    pages = {p for plan in plans for p in plan.pages}
-    episodes = {e for entry in entries for e in entry.get("episodes") or []}
-    names = [n for n in _names(entries) if not _held_at_tip(memory_path, n)]
-    needle = _needle(entries, names)
-    out = {"logLines": 0, "telemetryLines": 0, "pageReads": 0, "cacheKeys": 0, "cacheFiles": 0, "remapped": 0,
-           "failed": 0}
+    deleted = _deleted(memory_path, entries)
+    pages, episodes, names = deleted.pages, deleted.episodes, deleted.names
+    out = {"logLines": 0, "telemetryLines": 0, "pageReads": 0, "cacheFiles": 0, "storeRecords": 0,
+           "numbers": 0, "remapped": 0, "failed": 0}
 
     def attempt(label: str, fn) -> None:
         try:
@@ -479,16 +604,22 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
         search_index._discard_files(search_index.db_path(memory_path))  # noqa: SLF001 - rebuilt from the tree
         search_index.rebuild_fresh(memory_path)
 
-    def logs() -> None:
-        repo = Path(__file__).resolve().parents[2]
-        for d in diagnostics.log_dirs(home, repo):
-            for f in sorted(d.glob("*.log*")) if d.is_dir() else []:
-                if f.is_file() and not f.name.endswith((".gz", ".zip")):
-                    out["logLines"] += _filter_lines(f, needle)
+    def stores() -> None:
+        got = forget_reach.sweep(memory_path, deleted)
+        out["storeRecords"] += got["records"]
+        out["cacheFiles"] += got["files"] + forget_reach.drop_chat_media(deleted.chats)
+        out["failed"] += got["failed"]
+        # A call kept for a takeover (`admitted_log`) holds what it was sent, and the capture record names each one.
+        out["storeRecords"] += admitted_log.forget(memory_path, deleted.named_in)
+        captured = sync_publish.bank_dir(memory_path, create=False) / "captured.json"
+        if captured.is_file():
+            out["storeRecords"] += forget_reach.clean_file(captured, deleted)
 
-    def telemetry() -> None:
-        for f in sorted((home / "telemetry").glob("*.jsonl")):
-            out["telemetryLines"] += _filter_lines(f, needle)
+    def vault() -> None:
+        for tid in numbers:
+            if not _held_at_tip(memory_path, phone_numbers.token(tid), words=False):
+                phone_numbers.discard_unused(memory_path, tid)
+                out["numbers"] += 1
 
     def reads() -> None:
         out["pageReads"] += page_reads.forget_pages(memory_path, pages)
@@ -511,26 +642,12 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
     def caches() -> None:
         # Sleep's per-commit answers are keyed by commit ids that no longer exist: derived, so they go whole.
         shutil.rmtree(sleep_local.bank_dir(memory_path, create=False) / "changes", ignore_errors=True)
-        derived_store.forget(memory_path)
-        # The page headers kept across a restart hold the removed pages' frontmatter: a cache, so it goes whole.
-        from api.services import header_snapshot
-
-        header_snapshot.forget(memory_path)
-        # The continuity index is derived from the captured conversations: it goes, and is built again on use.
-        (home / "continuity" / f"{continuity_sessions.bank_file_id(memory_path)}{continuity.INDEX_SUFFIX}").unlink(
-            missing_ok=True)
-        keys = pages | episodes | {private_store.rel(e) for e in episodes}
-        for f in (org_sites._cache_path(memory_path),  # noqa: SLF001 - its one path
-                  sync_publish.bank_dir(memory_path, create=False) / "captured.json"):
-            if f is not None and Path(f).is_file():
-                out["cacheKeys"] += _drop_keys(Path(f), keys)
-        for folder in (home / "logos", home / "previews", memory_path / "assets" / "pictures"):
-            if not folder.is_dir():
-                continue
-            for f in folder.rglob("*"):
-                if f.is_file() and f.stem in pages:
-                    f.unlink(missing_ok=True)
-                    out["cacheFiles"] += 1
+        _drop_caches(memory_path)
+        pictures = memory_path / "assets" / "pictures"
+        for f in pictures.rglob("*") if pictures.is_dir() else []:
+            if f.is_file() and f.stem in pages:
+                f.unlink(missing_ok=True)
+                out["cacheFiles"] += 1
 
     def ids() -> None:
         stores = [recently_deleted_file(memory_path)]
@@ -544,13 +661,68 @@ def outside(memory_path: Path, entries: list[dict], mapping: dict[str, str]) -> 
         out["remapped"] += _remap_tip(memory_path, mapping)
 
     attempt("indexes", indexes)
-    if needle is not None:
-        attempt("logs", logs)
-        attempt("telemetry", telemetry)
+    attempt("logs", lambda: out.update(_clean_logs(home, _needle(deleted))))
     attempt("page reads", reads)
     attempt("training record", asked)
     attempt("caches", caches)
+    attempt("stores", stores)
+    attempt("phone numbers", vault)
     attempt("commit ids", ids)
+    return out
+
+
+def _clean_logs(home: Path, needle: re.Pattern | None) -> dict:
+    """Every log and telemetry line naming a deleted thing."""
+    from api.services import diagnostics
+
+    out = {"logLines": 0, "telemetryLines": 0}
+    if needle is None:
+        return out
+    for d in diagnostics.log_dirs(home, Path(__file__).resolve().parents[2]):
+        for f in sorted(d.glob("*.log*")) if d.is_dir() else []:
+            if f.is_file() and not f.name.endswith((".gz", ".zip")):
+                out["logLines"] += _filter_lines(f, needle)
+    for f in sorted((home / "telemetry").glob("*.jsonl")):
+        out["telemetryLines"] += _filter_lines(f, needle)
+    return out
+
+
+def _drop_caches(memory_path: Path) -> None:
+    """The caches that hold pages' headers and conversations' titles: each goes whole and is built again on use."""
+    from api.services import continuity, continuity_sessions, derived_store, header_snapshot
+    from api.services.auth import cicada_home
+
+    derived_store.forget(memory_path)
+    header_snapshot.forget(memory_path)
+    (cicada_home() / "continuity" / f"{continuity_sessions.bank_file_id(memory_path)}{continuity.INDEX_SUFFIX}").unlink(
+        missing_ok=True)
+
+
+def pages_in_history(memory_path: Path) -> set[str]:
+    """Every page id any commit holds: what a copy compares before and after it copies a purged home again."""
+    raw = history_purge._git(memory_path, "log", "--all", "--format=", "--name-only", "-z", "--no-renames", "--",  # noqa: SLF001
+                             "entities")
+    return {rel[len("entities/"):-3] for rel in raw.split("\0") if rel.startswith("entities/") and rel.endswith(".md")}
+
+
+def clean_copy(memory_path: Path, pages: set[str]) -> dict:
+    """A copy whose home emptied Recently Deleted (``replica``): this computer's own stores lose what went too. The home
+    never says what it was, so it is read from the two histories: ``pages`` are the pages the old one held in some commit
+    and the new one in none, and a page's id is its name. Never raises."""
+    from api.services import forget_reach
+    from api.services.auth import cicada_home
+
+    memory_path = Path(memory_path)
+    out = {"records": 0, "files": 0, "failed": 0}
+    try:
+        _drop_caches(memory_path)
+        names = [n for n in (p.replace("-", " ") for p in pages) if len(n) >= MIN_NAME and not _held_at_tip(memory_path, n)]
+        deleted = forget_reach.Deleted(pages=set(pages), names=names)
+        out.update(forget_reach.sweep(memory_path, deleted))
+        out["records"] += sum(_clean_logs(cicada_home(), _needle(deleted)).values())
+    except Exception as exc:  # noqa: BLE001 - the copy itself is made; its caches rebuild
+        logger.warning(f"replica: this computer's own stores could not all be cleaned ({type(exc).__name__})")
+        out["failed"] += 1
     return out
 
 

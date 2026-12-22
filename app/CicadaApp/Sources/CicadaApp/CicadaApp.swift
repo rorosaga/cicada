@@ -124,6 +124,7 @@ struct CicadaApp: App {
     /// Owner 2026-12-02 — the connection a chat app's offer runs from the notch (claude.ai, ChatGPT, Gemini in the US).
     @State private var connectorFlow = ConnectorFlowCenter()
     @State private var connectorFlowPanel = ConnectorFlowPanelController()
+    @State private var signInPromptPanel = SignInPromptPanelController()
     @State private var connectorPresence = ConnectorPresence()
     /// G191 v3 — Chrome's bookmark bubble, seen from the window list (no permission), opens the question at once.
     @State private var bookmarkBubbles = BookmarkBubbleWatcher()
@@ -685,6 +686,22 @@ struct CicadaApp: App {
             appRouter.openSettings(.devices, row: .connectApp(provider))
         }
         connectorFlow.onConnected = { [connectorPresence] _ in Task { await connectorPresence.refresh() } }
+        // Owner 2026-12-21: a waiting sign-in comes to the person, in the same notch and never over another voice there.
+        let prompt = SignInPromptCenter.shared
+        prompt.busy = { [saveWhy, connectSuggest, connectorFlow, chatFollowOffer] in
+            saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing || chatFollowOffer.isShowing
+                || AppLock.shared.isLocked
+        }
+        prompt.makeWay = { [connectorFlow] in connectorFlow.close() }
+        prompt.onConnected = { [connectorPresence] connector in
+            RemoteConnectModel.shared.approvedInNotch = connector
+            Task {
+                await RemoteConnectModel.shared.refreshConnectors()
+                await connectorPresence.refresh()
+            }
+        }
+        prompt.attach(presenter: signInPromptPanel)
+        prompt.start()
         // The chat app's own site in the front tab (read only while an offer may show, ruling 77: never asked for).
         siteSaves.onPage = { [connectSuggest, connectorPresence, connectorFlow] address, pid, bundle in
             guard !connectorFlow.isShowing,
@@ -696,7 +713,7 @@ struct CicadaApp: App {
         }
         // One voice at a time: no offer drops while the person is connecting.
         let before = connectSuggest.saveWhyOpen
-        connectSuggest.saveWhyOpen = { [connectorFlow] in before() || connectorFlow.isShowing }
+        connectSuggest.saveWhyOpen = { [connectorFlow] in before() || connectorFlow.isShowing || prompt.isShowing }
     }
 
     /// G251 — the notch's follow offer: the active memory's chat questions, the same readiness as the connect offer,
@@ -709,7 +726,7 @@ struct CicadaApp: App {
                 && !connectSuggest.isDemo()
         }
         chatFollowOffer.notchBusy = { [saveWhy, connectSuggest, connectorFlow] in
-            saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing
+            saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing || SignInPromptCenter.shared.isShowing
         }
         chatFollowOffer.answer = { [chatFollow] id, key, until in
             await chatFollow.answerQuestion(id: id, optionKey: key, until: until)

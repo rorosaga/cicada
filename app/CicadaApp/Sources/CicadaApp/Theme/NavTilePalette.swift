@@ -34,8 +34,7 @@ extension CicadaTheme {
     static var tileAgents: Color { tile(NavTilePalette.agents) }
     static var tileTraces: Color { tile(NavTilePalette.traces) }
 
-    /// The tile fill for a page. The Inbox draws no cell of its own (it is Home's sub-view, ruling 48 (2)), so it wears
-    /// Home's. `increasedContrast` is the system's Increase Contrast: the same hue, deeper.
+    /// The tile fill for a page. Questions wears the amber of Clusters, which draws no cell (2026-12-21). `increasedContrast` is the system's Increase Contrast: the same hue, deeper.
     static func navTile(_ tab: AppTab, increasedContrast: Bool = false) -> Color {
         let pair = NavTilePalette.pair(for: tab)
         let hex = mode == .dark ? pair.dark : pair.light
@@ -62,9 +61,9 @@ enum NavTilePalette {
 
     static func pair(for tab: AppTab) -> Pair {
         switch tab {
-        case .home, .inbox: home
+        case .home: home
         case .graph: graph
-        case .clusters: clusters
+        case .clusters, .inbox: clusters   // Questions wears the amber Clusters left (a view of Graph, with no cell)
         case .skills: skills
         case .sleep: sleep
         case .sources: sources

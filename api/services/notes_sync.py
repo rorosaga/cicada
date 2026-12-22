@@ -379,6 +379,12 @@ def kept_path(memory_path: Path, stem: str) -> Path:
     return Path(memory_path) / "sources" / KEPT_DIRNAME / f"{stem}{KEPT_SUFFIX}"
 
 
+def set_apart(memory_path: Path, stem: str) -> str:
+    """The bank-relative name of an episode's kept file, there or not: for a delete, which takes it out with the episode
+    (`episode_delete`) and out of every version (`hard_delete`), and never reads it."""
+    return kept_path(memory_path, stem).relative_to(memory_path).as_posix()
+
+
 def kept_copy(memory_path: Path, stem: str) -> Path | None:
     """An episode's kept file, if it has one. `sensitive_flags` alone asks, for the person's own review and Remove, which
     find a value in it with no model; no engine or agent door reads it. The test beside `kept_path` holds that."""

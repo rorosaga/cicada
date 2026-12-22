@@ -12,6 +12,7 @@ struct ConnectedAppsView: View {
     @State private var model = RemoteConnectModel.shared
     @State private var connecting: ConnectProvider?
     @State private var pendingRevoke: RemoteConnector?
+    @State private var changing: RemoteConnector?
     @State private var showNewLink = false
     @State private var showOwnAddress = false
     @State private var ownAddress = ""
@@ -23,8 +24,6 @@ struct ConnectedAppsView: View {
     @State private var onScreen = false
     @State private var probedOnScreen = false
 
-    /// The three named providers always have a row; any other app only once one is connected.
-    private static let named: [ConnectProvider] = [.claude, .chatgpt, .gemini]
     /// The landing a sheet was already opened for, so coming back to the page does not open it again.
     @MainActor private static var handledLanding: Int?
 
@@ -56,6 +55,11 @@ struct ConnectedAppsView: View {
         }
         .sheet(item: $connecting) { provider in
             ConnectAppSheet(provider: provider) { connecting = nil }
+        }
+        .sheet(item: $changing) { connector in
+            ConnectionPermissionsSheet(connector: connector,
+                                       onChanged: { _ in Task { await model.refreshConnectors() } },
+                                       close: { changing = nil })
         }
         .sheet(isPresented: $showNewLink) {
             NewConnectorSheet(initialApp: .other) {
@@ -94,9 +98,8 @@ struct ConnectedAppsView: View {
 
     private var appsCard: some View {
         let custom = ConnectProvider.custom.connections(in: model.connectors)
-        let past = model.connectors.filter { !$0.isActive }
         return SettingsGroupCard(header: Copy.ConnectApps.header) {
-            ForEach(Array(Self.named.enumerated()), id: \.element) { index, provider in
+            ForEach(Array(ConnectProvider.named.enumerated()), id: \.element) { index, provider in
                 if index > 0 { SettingsDivider() }
                 providerRows(provider)
             }
@@ -104,6 +107,7 @@ struct ConnectedAppsView: View {
                 SettingsDivider()
                 ConnectionRow(app: connector.remoteApp, title: connector.label,
                               detail: ConnectionRow.usage(connector),
+                              onPermissions: { changing = connector },
                               onRotate: connector.signedIn || model.serverURL == nil
                                 ? nil : { Task { await model.rotate(connector) } },
                               onRevoke: { pendingRevoke = connector })
@@ -112,20 +116,34 @@ struct ConnectedAppsView: View {
             ConnectionRow(app: .other, title: Copy.ConnectApps.another, detail: Copy.ConnectApps.anotherDetail,
                           onConnect: { connecting = .custom })
                 .settingsRow(.connectApp(.custom))
-            if !past.isEmpty {
-                SettingsDivider()
-                DisclosureGroup(Copy.ConnectApps.past(past.count)) {
-                    ForEach(past) { connector in
-                        ConnectionRow(app: connector.remoteApp, title: connector.label,
-                                      detail: RemoteConnectorText.expiry(connector))
-                            .opacity(0.6)
-                    }
-                }
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-                .padding(CicadaTheme.spacingMD)
-            }
+            SettingsDivider()
+            enterCode
         }
+    }
+
+    /// The page's "Nothing opened?" line points here (`signin_page.wait_page`).
+    private var enterCode: some View {
+        HStack(spacing: CicadaTheme.spacingMD) {
+            Image(systemName: "key")
+                .font(CicadaTheme.font(size: 14, weight: .medium))
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .frame(width: CicadaTheme.scaled(28), height: CicadaTheme.scaled(28))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                Text(Copy.ConnectApps.enterCode)
+                    .font(CicadaTheme.font(size: 15, weight: .medium))
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                Text(Copy.ConnectApps.enterCodeDetail)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+            }
+            Spacer(minLength: CicadaTheme.spacingMD)
+            NeutralButton(title: Copy.ConnectApps.enter, size: .compact) { SignInPromptCenter.shared.open() }
+                .accessibilityIdentifier("connect.enterCode")
+        }
+        .padding(.vertical, CicadaTheme.spacingSM + CicadaTheme.scaled(2))
+        .padding(.horizontal, CicadaTheme.spacingMD)
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder
@@ -146,6 +164,7 @@ struct ConnectedAppsView: View {
                                   detail: (live.count > 1 ? ConnectionRow.added(connector) + " · " : "")
                                       + ConnectionRow.usage(connector, rowName: provider.name),
                                   connected: true,
+                                  onPermissions: { changing = connector },
                                   onRevoke: { pendingRevoke = connector })
                 }
             }
@@ -274,6 +293,7 @@ struct ConnectionRow: View {
     var detail: String? = nil
     var connected = false
     var onConnect: (() -> Void)? = nil
+    var onPermissions: (() -> Void)? = nil
     var onRotate: (() -> Void)? = nil
     var onRevoke: (() -> Void)? = nil
     @State private var hovering = false
@@ -313,6 +333,10 @@ struct ConnectionRow: View {
                 }
             }
             Spacer(minLength: CicadaTheme.spacingMD)
+            if let onPermissions {
+                TextButton(title: Copy.ConnectApps.permissions, inline: true, action: onPermissions)
+                    .accessibilityIdentifier("connect.permissions.\(app.rawValue)")
+            }
             if let onRotate {
                 TextButton(title: "Rotate", help: "Make a new link. The old one stops working", inline: true,
                            action: onRotate)

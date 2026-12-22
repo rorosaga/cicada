@@ -4864,6 +4864,12 @@ actor APIClient {
         return try decoder.decode(RemoteConnector.self, from: data)
     }
 
+    /// `PATCH /remote/connectors/{id}` — what a live connection may do from now on. The backend refuses (409) a change
+    /// that gives it more unless `widen` says the person confirmed it.
+    func changeRemotePermissions(id: String, scopes: [String], widen: Bool) async throws -> RemoteConnector {
+        try await patch("/remote/connectors/\(encodedID(id))", body: ["scopes": scopes, "widen": widen])
+    }
+
     /// `GET /remote/oauth/requests` — that sign-ins wait (ruling 32): no code, no name. Not a Store domain: the From
     /// anywhere page polls it while it is open.
     func fetchRemoteSignIns() async throws -> [RemoteSignInWaiting] {
@@ -4879,9 +4885,10 @@ actor APIClient {
     /// `app`: what the person says an unverified sign-in is (only `.gemini` today; the backend refuses any other and
     /// ignores it for a verified app, which keeps its own name).
     func approveRemoteSignIn(code: String, scopes: [String], expiresInDays: Int,
-                             app: RemoteApp? = nil) async throws -> RemoteConnector {
+                             app: RemoteApp? = nil, replaces: [String] = []) async throws -> RemoteConnector {
         var body: [String: Any] = ["userCode": code, "scopes": scopes, "expiresInDays": expiresInDays]
         if let app { body["app"] = app.rawValue }
+        if !replaces.isEmpty { body["replaces"] = replaces }
         return try await post("/remote/oauth/approve", body: body)
     }
 

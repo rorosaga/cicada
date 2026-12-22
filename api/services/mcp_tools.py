@@ -4971,10 +4971,10 @@ def _asked_words(memory_path: Path, item, tz: str) -> str:
 
 def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held_by=None, close=None, outcome=None,
            move=None, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
-           before=None) -> str:
+           before=None, about=None) -> str:
     """``cicada_remind`` (G272): the person asked to be reminded. Files the item with their words, or with ``close``
     marks one done or dropped on their word, or with ``move`` gives one a new time. The author is the harness; the
-    words are the person's, quoted. No model runs: an assistant resolves the time, or the rule does."""
+    words are the person's, quoted; ``about`` is the assistant's own naming of what they point at, kept as its. No model runs: an assistant resolves the time, or the rule does."""
     from api.services import reminders as store
 
     memory_path = ctx.memory_path()
@@ -4985,7 +4985,7 @@ def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held
             return Reply(REMINDER_SLEEPING, code="sleep_writing")
         return _remind_admitted(ctx, memory_path, what, when, quote, repeat, held_by, close, outcome, move,
                                 every=every, until=until, count=count, anchor=anchor, ends_on_done=ends_on_done,
-                                at=at, before=before)
+                                at=at, before=before, about=about)
 
 
 REMINDER_SLEEPING = "Sleep is consolidating memory right now. Try again in a minute. Nothing was written."
@@ -5059,10 +5059,11 @@ def _course_words(it, tz: str) -> str:
 
 def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, repeat, held_by, close, outcome,
                      move, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
-                     before=None) -> str:
+                     before=None, about=None) -> str:
     from api.services import reminders as store
 
     tz = _reminder_tz()
+    about = str(about or "").strip() or None
     if close:
         outcome = str(outcome or "done").strip().lower()
         if outcome not in store.OUTCOMES:
@@ -5109,18 +5110,23 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
             return Reply(problem, code="invalid_arguments")
         if leaded:
             new_due = None    # it is the thing's own time (``sched.on``); the alert is worked out from it
-        if new_due is None and sched == store.Schedule():
-            return Reply("Give the new time as when, or a schedule change (until, count, every).",
+        naming = new_due is None and sched == store.Schedule()
+        if naming and about is None:
+            return Reply("Give the new time as when, a schedule change (until, count, every), or about.",
                          code="invalid_arguments")
-        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched)
+        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched, about=about)
         if got.get("action") == "not_found":
             return Reply(f"No reminder {move}.", code="not_found")
+        if got.get("action") == "unchanged" and naming:
+            return f"{got['item'].id} already says that; nothing was written."
         if got.get("action") == "unchanged":
             return f"{got['item'].id} is already set for {store.local_when(got['item'], tz)}; nothing was written."
         if got.get("action") != "updated":
             return Reply(f"Not moved: {got.get('error')}.", code=_store_code(got))
         it = got["item"]
-        _commit_reminder(ctx, memory_path, got["paths"], "moved", it)
+        _commit_reminder(ctx, memory_path, got["paths"], "named" if naming else "moved", it)
+        if naming:
+            return f"{it.id} ({it.what}) now says what it is about: {it.about}. Their own words are unchanged."
         return (f"Moved {it.id} ({it.what}) to {store.local_when(it, tz)} ({tz}){_course_words(it, tz)}. Say it back "
                 "to the person.")
     if not str(quote or "").strip():
@@ -5141,7 +5147,7 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
     holder = str(held_by or "").strip()[:80] or store.CICADA
     got = store.add(memory_path, what=str(what or ""), quote=str(quote), due=first, tz=tz, made_by=ctx.author,
                     via="tool", holder=holder, harness=ctx.harness, session=ctx.session_id or None,
-                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched)
+                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched, about=about)
     action = got.get("action")
     if action not in ("added", "filled", "unchanged"):
         return Reply(f"Not set: {got.get('error') or 'unknown error'}.", code=_store_code(got))
@@ -5225,7 +5231,10 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
         if r.last_done_at:
             last = store.parse_when(r.last_done_at).astimezone(store.zone(tz))
             rep += f" · last done {last.strftime('%a %d %b, %H:%M').replace(' 0', ' ')}"
-        lines.append(f"- {r.id} · {when_words}{rep} · {r.what} · {_holder_words(r, you=you)} · "
+        # A conversation is titled by the person's own first words, so its title sits behind `sources` like them.
+        title = store.conversation_title(memory_path, r) if not r.about and ctx.can("cicada_sources") else None
+        lines.append(f"- {r.id} · {when_words}{rep} · {r.what}{store.context_words(r, title)} · "
+                     f"{_holder_words(r, you=you)} · "
                      f"{_asked_words(memory_path, r, tz)}. Asked: \"{r.quote}\"")
     if len(shown) > REMINDER_ROWS:
         lines.append(f"...and {len(shown) - REMINDER_ROWS} more.")
@@ -7122,12 +7131,14 @@ def _about(query: str, eid: str, fm: dict) -> set[str]:
     return text_fold.subject_terms(query) - text_fold.subject_terms(names)
 
 
-#: Bullets a question's pick ranks on one page: past it the rest keep page order (a hub page holds thousands).
-PICK_LINES = 400
+#: Bullets of one page a question's pick ranks by meaning (each costs a run of the search model): the ones sharing most
+#: of its words, then the newest. Every bullet is ranked by its words, however many the page holds (G288).
+PICK_NEAR = 120
+PICK_TRIED = 400   # the best-ranked bullets tried for the room (a page can repeat one fact thousands of times)
 _PICK_RRF = 10
 
 
-def pick_lines(lines: list[str], about: set[str], room: int, similar=None) -> list[str]:
+def pick_lines(lines: list[str], about: set[str], room: int, similar=None, shown: str = "") -> list[str]:
     """The bullets of ``lines`` a question is about, as many as fit ``room`` characters, in page order (G274). A page
     was quoted from its top whatever was asked: on LoCoMo's slept banks the facts 12 questions needed were on their
     page 30 times of 32 and in recall's block 10.
@@ -7135,38 +7146,51 @@ def pick_lines(lines: list[str], about: set[str], room: int, similar=None) -> li
     ``about``: the question's subject words less the page's own names (``text_fold.subject_terms``); a word counts by
     its rarity on the page, so the subject of every line ranks nothing. ``similar`` (texts -> nearness to the
     question, the search model on this machine) is a second ranking, since "which cities" shares no word with
-    "visited Chicago"; the two are rank-fused. No word and no nearness leave the page's own order, and a line the
-    question does not reach is used only to fill what is left."""
+    "visited Chicago"; the two are rank-fused. New facts go last on a page, so among bullets the question reaches
+    equally the newest wins, and what room is left goes to the newest (G288: the first 400 bullets were the only ones
+    looked at, so on a long page nothing said lately could be quoted). ``[]`` when the question reaches no bullet.
+
+    A bullet that only repeats a better one, or ``shown`` (the Summary above it), is passed over
+    (``entity_body.collapse_repeats``), judged against the bullets chosen and not the whole page: every word of a new
+    fact is somewhere among thousands of older ones."""
     import math
 
-    from api.services import text_fold
+    from api.services import entity_body, text_fold
 
-    rows = [(i, ln) for i, ln in enumerate(lines) if ln.lstrip().startswith(("- ", "* "))][:PICK_LINES]
+    rows = [(i, ln) for i, ln in enumerate(lines) if ln.lstrip().startswith(("- ", "* "))]
     terms = [text_fold.subject_terms(ln) for _i, ln in rows]
     held = {w: sum(w in t for t in terms) for w in about}
     weight = {w: math.log(1 + len(rows) / n) for w, n in held.items() if n}
     words = [sum(weight.get(w, 0.0) for w in t & about) for t in terms]
-    near = list(similar([ln.lstrip("-* ") for _i, ln in rows])) if similar is not None and rows else []
+    near = [0.0] * len(rows)
+    if similar is not None and rows:
+        asked = sorted(range(len(rows)), key=lambda k: (-words[k], -k))[:PICK_NEAR]
+        for k, score in zip(asked, similar([rows[k][1].lstrip("-* ") for k in asked])):
+            near[k] = score
     fused = [0.0] * len(rows)
     for scores in (words, near):
-        ranked = sorted((k for k, s in enumerate(scores) if s > 0), key=lambda k: (-scores[k], k))
+        ranked = sorted((k for k, s in enumerate(scores) if s > 0), key=lambda k: (-scores[k], -k))
         for rank, k in enumerate(ranked):
             fused[k] += 1.0 / (_PICK_RRF + rank)
-    chosen: set[int] = set()
+    if not any(fused):
+        return []
+    chosen: list[int] = []
     size = 0
-    for k in sorted(range(len(rows)), key=lambda k: (-fused[k], k)):
+    for k in sorted(range(len(rows)), key=lambda k: (-fused[k], -k))[:PICK_TRIED]:
         cost = len(rows[k][1]) + 1
         if size + cost > room:
             if chosen:
                 break
             continue
-        chosen.add(rows[k][0])
+        if entity_body.collapse_repeats([rows[k][1]], "\n".join([shown, *(rows[c][1] for c in chosen)]))[1]:
+            continue
+        chosen.append(k)
         size += cost
-    return [lines[i] for i in sorted(chosen)]
+    return [rows[k][1] for k in sorted(chosen)]
 
 
-def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> str:
-    """``body`` with its Key Facts cut to the ones nearest the question (:func:`pick_lines`), in the room
+def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> tuple[str, bool]:
+    """``(body, picked)``: ``body`` with its Key Facts cut to the ones nearest the question (:func:`pick_lines`), in the room
     ``entity_body.summarize_for_recall`` gives that section, so the block keeps its size and only its choice of lines
     changes. Unchanged when the section fits or holds prose. A reading copy: the page is never edited."""
     from api.services import entity_body
@@ -7174,19 +7198,18 @@ def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> str:
     sections = entity_body.parse_sections(body)
     summary, facts = sections.get("Summary", "").strip(), sections.get("Key Facts", "").strip()
     if not facts:
-        return body
-    lines, _folded = entity_body.collapse_repeats(facts.splitlines(), summary)
-    lines = [ln for ln in lines if ln.strip()]
+        return body, False
+    lines = [ln for ln in facts.splitlines() if ln.strip()]
     head = "## Key Facts\n"
     room = max(budget - (len("## Summary\n") + len(summary) if summary else 0), budget // 3)
     if len(head) + len("\n".join(lines)) <= room or not all(ln.lstrip().startswith(("- ", "* ")) for ln in lines):
-        return body
-    note = "- … and {:,} more on the full page (these are the nearest to the question)"
-    kept = pick_lines(lines, about, room - len(head) - len(note) - 8, similar)
+        return body, False
+    note = "- … and {:,} more on the full page (these are the nearest to the question, then the newest)"
+    kept = pick_lines(lines, about, room - len(head) - len(note) - 8, similar, summary)
     if not kept:
-        return body
+        return body, False
     picked = "\n".join([*kept, note.format(len(lines) - len(kept))])
-    return body.replace(facts, picked, 1)
+    return body.replace(facts, picked, 1), True
 
 
 def _type_aware_truncate(body: str, entity_type: str, *, max_chars: int | None = None,
@@ -7206,9 +7229,10 @@ def _type_aware_truncate(body: str, entity_type: str, *, max_chars: int | None =
         budget = 2000 if entity_type in MEDIUM_TYPES else 3200
         if max_chars is not None:
             budget = min(budget, max_chars)
+        picked = False
         if about:
-            body = _with_picked_facts(body, budget, about, similar)
-        return summarize_for_recall(body, max_chars=budget, collapse=collapse)
+            body, picked = _with_picked_facts(body, budget, about, similar)
+        return summarize_for_recall(body, max_chars=budget, collapse=collapse, facts_folded=picked)
     except Exception:
         # pyyaml-free fallback: faithful OLD behavior per entity type
         if entity_type in MEDIUM_TYPES:

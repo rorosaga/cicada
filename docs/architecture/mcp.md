@@ -52,7 +52,11 @@ times — and Ask said "the assistant" where the episode recorded a Claude Code 
   ones nearest the question (`mcp_tools.pick_lines`: its words weighted by rarity on the page, rank-fused, on the best page,
   with nearness by the on-device search model), in page order, at the same size. Until then it quoted the page's first ones:
   on LoCoMo's slept banks 12 questions needed 32 facts, the pages held 31 and the block showed 10. A query that is only the
-  page's name keeps page order, and without an index the words alone choose.
+  page's name keeps page order, and without an index the words alone choose. **Every bullet is ranked (G288, 2026-12-21):**
+  only the first 400 were, so on a page of 1,000 facts the one said lately could not be quoted. The search model still reads a
+  bounded number (`PICK_NEAR`, 120: the best word matches, then the newest), equal bullets go newest first, the room left goes
+  to the newest, and a bullet is a repeat only of the Summary or a bullet already chosen: judged against the whole page, a new
+  fact made of old words was folded away. A question that reaches no bullet reads the page as before.
 - **The extras earn their place.** "Related (one hop out)" only when a single page passed the floor (160 characters a
   head); excerpts one passage per conversation, a passage that is mostly a link skipped, each naming who the person
   was talking to (`episode_actor`), and one line naming the read (`cicada_sources`, only for a caller holding it).
@@ -2024,6 +2028,10 @@ owner's page is never a source of links (it links to everyone) nor a linked pers
 synthesis rule 7 says what `also called` and `LINKED PEOPLE` are. `_claim_context` takes an id map (a scan per claim
 was ~1.7 s on a 6,008-claim page). `api/tests/test_ask_hub_context.py` reproduces both at hub scale.
 
+**Among equal lines the newest is shown (G288, 2026-12-21).** Page lines sharing as many of the question's words were taken in
+page order, so of 60 equal facts the model saw the oldest 54. Within Key Facts and History (new lines go last) a tie now goes to
+the last line, and the search model's allowance (`SIMILAR_TEXTS`) starts at the newest; an article keeps page order.
+
 **A request for help is not a question of fact (G148, 2026-11-06, reworked 2026-11-07).** Asked for a recommendation, Ask answered as if
 the answer were on the record: "memory has no inventory of your photography gear", though the lines showed the gear. The first fix was a
 note beside the question, sent when `question_intent.asks_advice` read the question as advice. On the personalization pilot it wasn't enough,
@@ -3148,17 +3156,21 @@ Dry run: `scripts/harness_agent_dry_run.py --memory <bank> [--work N] [--attende
   with no end gets "ask the person now how long it runs" in the reply: the missing fact is asked in the moment, never
   left to Sleep. The reply
   is the sentence to say back ("Set R1 for Thu 10 Dec, 15:00 (Europe/Madrid)"). Refused in a demo bank and while
-  Sleep writes (`write_admission`).
+  Sleep writes (`write_admission`). `about` (2026-12-21) names what their words point at when they leave it open ("hop
+  back into this"), on a new one or with `move=<id>` alone; it is kept as the assistant's words, and the quote stays.
 - **`cicada_reminders`** (read-only, engine-free; the **`reminders`** scope remotely, off by default, which reaches
   this tool and the handshake alone; CLI `cicada reminders`; `/v1/reminders`): due today or overdue, with ids, local
   times, who delivers each, where it was asked and the asking words. `include=upcoming` adds 7 days, `open` all. An
   always-on assistant reads it beside its own memory; a connector given only this scope reads nothing else. The
-  asking words ride under this scope (ruling 108's reading of "`sources` gates every verbatim word").
+  asking words ride under this scope (ruling 108's reading of "`sources` gates every verbatim word"). A row says what it
+  was about and whose words that is: `about` with who named it, else the conversation's title, which is the person's own
+  first message and so needs `sources`.
 - **The prompt hook** files an ask the person typed (`reminder_hook`, below the recall note, never inside its
   budget) and adds one line to the note so the agent says the time back. The rule reads a schedule too, with no model
   ("every 8 hours", "three times a day", "every 7pm", "for 7 days", "until Friday", "until I tell you I've done
   it"), from the ask's sentence or the one just before it; an interval with no time said starts one interval from
-  now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs".
+  now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs". The note also asks the
+  agent to name what the words point at when they won't say it later, and to ask rather than guess.
 - **Long-term (slice e, 2026-12-17).** `cicada_remind(repeat="monthly"|"yearly")` keeps the calendar day (a 31st is
   each month's last day, the hour holds across a clock change). `before="1 month, 1 week"` (also `30d`, `2h`, `0` for
   the moment itself; at most 4, each up to a year) makes `when` the thing's own time and alerts that long before it;
