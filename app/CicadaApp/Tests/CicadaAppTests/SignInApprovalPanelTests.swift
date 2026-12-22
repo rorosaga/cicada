@@ -70,8 +70,37 @@ final class SignInApprovalPanelTests: XCTestCase {
             for dark in style == .notch ? [true] : [false, true] {
                 CicadaTheme.mode = dark ? .dark : .light
                 let file = URL(fileURLWithPath: dir).appendingPathComponent("signin-\(name)-\(dark ? "dark" : "light").png")
-                try Self.write(AnyView(view.environment(store)), notch: style == .notch, dark: dark, to: file)
+                // A notch panel is its own window, with no store in it, as in the app.
+                try Self.write(style == .notch ? view : AnyView(view.environment(store)), notch: style == .notch,
+                               dark: dark, to: file)
             }
+        }
+    }
+
+    /// 2026-12-21 — a code typed in the notch ended the app: its panel is a window of its own with no `Store` in it, and
+    /// the app's mark asked for one. Every state the notch can show is drawn here as there; a miss ends the test run.
+    func testTheNotchDrawsEveryStateWithNoStore() throws {
+        let connector = RemoteConnector(id: "aaaa1111", label: "Muse", app: "muse", scopes: ["search"],
+                                        createdAt: "2026-12-21T20:54:00Z", state: "active", auth: "oauth")
+        let unverified = try Self.match(app: "other", host: "agent.meta.ai", verified: false)
+        var states: [AnyView] = [
+            AnyView(SignInApprovalPanel(rendering: nil, style: .notch)),
+            AnyView(SignInApprovalPanel(rendering: unverified, style: .notch)),
+            AnyView(SignInApprovalPanel(rendering: unverified, named: .muse, style: .notch)),
+            AnyView(SignInApprovalPanel(rendering: unverified, named: .gemini, style: .notch)),
+            AnyView(SignInApprovalPanel(rendering: try Self.match(app: "claude", host: "claude.ai", verified: true), style: .notch)),
+            AnyView(SignInApprovalPanel(rendering: unverified, approved: connector, style: .notch)),
+        ]
+        states += RemoteApp.allCases.map { AnyView(RemoteAppMark(app: $0)) }
+        for view in states {
+            let host = NSHostingView(rootView: view.frame(width: 440))
+            host.frame = CGRect(x: 0, y: 0, width: 440, height: 400)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            XCTAssertGreaterThan(host.fittingSize.height, 0)
         }
     }
 
