@@ -3521,11 +3521,11 @@ The same tail step, first. An open `wrong_alias` suggestion is settled as the un
 it acts, read again under the page lock (`suggestion`): it is Cicada's and removes that one name; the page still lists it and it
 is not the page's own title; the other page is there (an archived one is), exactly one, neither is a person's; Sleep added the
 name (`added_by_sleep`: the commit that last added it is a Sleep cycle's own create, or an update that read a conversation
-saying the name; anything else may be the person's typing, and no later step of the run takes that name either); no "same as?"
-about the pair is open; and the record holds the two as two things. Without the record's word both pages are read twice
-(`assess`), except a name that could be short for the page (some of its words, its initials), which is left. The person's own
-words saying the name do not stop it, unlike the pair rule above: a library named in a conversation about its language is no
-sign the language is called that. Silence (`silence_close`) waits for a suggestion this step may settle, so it is never dropped.
+saying the name; anything else may be the person's typing); no "same as?" about the pair is open; and the record holds the
+two as two things. No model is asked. One the record does not prove, or whose pair has an open "same as?", stays open for the
+person: silence never drops it (`stays_open`) and no later step of the run takes that name. The person's own words saying the
+name do not stop it, unlike the pair rule above: a library named in a conversation about its language is no sign the language
+is called that.
 An undo keeps the name for good (`aliases_kept`).
 
 **A question the record already answers is closed (ruling 74c, `answered_questions`).** `merge_closes` closes a "same as?" question when a merge answers it, and now matches either page under every id that became it (`page_redirects.former_ids`), except an id that has a page of its own again (a stale redirect never closes that page's own question): "A or P?" had outlived A into W and W into P. What no merge closes — a name filed under a page by any of the writers that add an alias, a redirect made before this — is settled by Sleep's own tending, engine-free, before every other rule on a "same as?" question: `already_one_page` (both ends one page through redirects) and `already_a_name` (the asked name has no page and is a name or non-removed alias of exactly one page, the one asked about; what a line still holds lands through the question's own resolver), never over a pair the person called two or split — wherever that "No" is kept, the held line's own `apart` included, and never for a line held against that page (Stage 2's undecided) — never for the owner's page; and, for a conflict, `names_one_page` (every value a name of one page: the option written as the page's own name stays). Listed under "Settled by Sleep", undoable. `scripts/answered_questions_dry_run.py --memory <bank>` prints, per question, what would settle and by which rule (ids and rules only) and writes nothing.

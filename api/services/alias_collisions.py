@@ -46,10 +46,12 @@ leaves the pair alone until they answer or the day passes (`person_holds`).
 person applies or leaves it") are settled here too, first (:func:`suggestion`, :func:`_tend_suggestions`): the name comes off
 as the same undoable ``alias_apart`` settle. The proof is read again when it acts, and every part must hold: the suggestion is
 Cicada's and removes one name; both pages are still there (an archived page is; its name is still that thing's); the record
-holds them as two things, or both reads say so from the two pages; and Sleep added the name itself (:func:`added_by_sleep`), so
-never one the person typed, never one they kept, never the page's own title. The person's own words saying the name do not
-stop it here: they were asked about this very name, and naming a library in a conversation about its language is no sign the
-language is called that. A name that could be SHORT for the page ("Pi" on "Raspberry Pi 4") goes only on the record's word.
+holds them as two things (never a model's read of the pages: that is the pair rule's, below its own limits); and Sleep added
+the name itself (:func:`added_by_sleep`), so never one the person typed, never one they kept, never the page's own title. The
+person's own words saying the name do not stop it here: they were asked about this very name, and naming a library in a
+conversation about its language is no sign the language is called that. A suggestion the record does not prove, or whose pair
+has an open "same as?", stays open for the person: silence never drops it (:func:`stays_open`), and no later step of the run
+takes that name.
 
 Sleep never folds two pages here: the fold stays the person's call. A person page on either side, or the owner's, is never
 read (ruling 74). What a read stood on is kept outside every bank, ids and a hash only (`_seen`).
@@ -371,10 +373,9 @@ async def _read(memory_path: Path, pair: Pair, judge, *, skeptic: str = "") -> R
     return _parse(raw)
 
 
-async def assess(memory_path: Path, pair: Pair, judge, *, own_words: bool = True) -> Plan:
+async def assess(memory_path: Path, pair: Pair, judge) -> Plan:
     """Two reads, the second looking for the opposite reason. ``alias_apart`` needs both to say two things and the alias
-    not to be what the person's own words call the page (``own_words``; off for a suggestion, whose names are checked by
-    :func:`suggestion`); ``ask`` needs both to say one; anything else is held."""
+    not to be what the person's own words call the page; ``ask`` needs both to say one; anything else is held."""
     from api.services import bank_index
 
     plan = Plan(pair, rule="read")
@@ -400,8 +401,7 @@ async def assess(memory_path: Path, pair: Pair, judge, *, own_words: bool = True
         plan.rule, plan.why = "ask", "one_thing"
         return plan
     fms = {p: (bank_index.file(memory_path, "entities", f"{p}.md").frontmatter or {}) for p in (pair.a, pair.b)}
-    plan.removals = (await asyncio.to_thread(removable, memory_path, pair, fms) if own_words
-                     else sorted(pair.listed.items()))
+    plan.removals = await asyncio.to_thread(removable, memory_path, pair, fms)
     plan.rule, plan.why = (APART, "read_two_things") if plan.removals else (DOUBT, "called_by_own_words")
     return plan
 
@@ -411,28 +411,14 @@ async def assess(memory_path: Path, pair: Pair, judge, *, own_words: bool = True
 
 @dataclass
 class Suggestion:
-    """One open ``wrong_alias`` suggestion. ``proof``: ``record`` | ``read`` (the pages must be read) | "" (``why`` it is left)."""
+    """One open ``wrong_alias`` suggestion: ``proven`` (Cicada may carry it out), else ``why`` it is left."""
 
     path: Path
     fm: dict
     body: str
     pair: Pair | None = None
-    proof: str = ""
+    proven: bool = False
     why: str = ""
-
-    @property
-    def key(self) -> str:
-        return f"edit|{self.path.stem}|{self.pair.key}" if self.pair else ""
-
-
-def _initials(name: str) -> str:
-    return "".join(w[0] for w in _key(name).split())
-
-
-def short_for(alias: str, name: str) -> bool:
-    """Could ``alias`` be short for ``name``: some of its words, or its initials?"""
-    a = _key(alias)
-    return bool(a) and (set(a.split()) <= set(_key(name).split()) or (len(a) > 1 and a.replace(" ", "") == _initials(name)))
 
 
 def added_by_sleep(memory_path: Path, page_id: str, alias: str) -> bool:
@@ -540,10 +526,9 @@ def suggestion(memory_path: Path, path: Path, fm: dict, body: str = "", *, today
         return left("not_sleeps")
     if s.pair.key in (asked_pairs(memory_path) if asked is None else asked):
         return left("asked")   # whether they are one thing is still open
-    two = _two_things(memory_path, holder, other)
-    if not two and short_for(alias, str(hfm.get("name") or holder)):
-        return left("short_name")
-    s.proof = "record" if two else "read"
+    if not _two_things(memory_path, holder, other):
+        return left("unproven")
+    s.proven = True
     return s
 
 
@@ -560,48 +545,27 @@ def suggestions(memory_path: Path, *, today: str | None = None) -> list[Suggesti
         return [suggestion(memory_path, path, fm, body, today=today, asked=asked) for path, fm, body in rows]
 
 
-def will_settle(memory_path: Path, path: Path, fm: dict, *, asked: set[str] | None = None) -> bool:
-    """Is this suggestion Cicada's to settle, now or once the two pages are read? Silence never drops such a one. A read that
-    stood and settled nothing, or could not be made twice, is over: the suggestion is then like any other. So is one
-    whose pair waits on another question, once that question is answered."""
+#: Left for the person: the record does not prove it, or whether the two are one thing is still open.
+_STAYS = frozenset({"unproven", "asked"})
+
+
+def stays_open(memory_path: Path, path: Path, fm: dict, *, asked: set[str] | None = None) -> bool:
+    """May silence not drop this suggestion (owner, 2026-12-22)? Cicada will carry it out itself, or it waits for the person."""
     s = suggestion(memory_path, path, fm, asked=asked)
-    if s.why == "asked" or s.proof == "record":
-        return True
-    if not s.proof:
-        return False
-    before, mark = _seen(memory_path).get(s.key, ""), digest(memory_path, s.pair)
-    return before != mark and not (before.startswith(mark + "#") and int(before.split("#", 1)[1]) >= MAX_UNREAD_TRIES)
+    return s.proven or s.why in _STAYS
 
 
-async def _tend_suggestions(memory_path: Path, judge, day: str, max_reads: int, report: Report) -> set[tuple[str, str]]:
-    """Settles what it may; returns the ``(page, name)`` Sleep did not add, which no later step of the run takes either."""
+def _settle_suggestions(memory_path: Path, day: str, report: Report) -> set[tuple[str, str]]:
+    """Carries out what the record proves; returns the ``(page, name)`` left to the person, which no later step of the run takes."""
     theirs: set[tuple[str, str]] = set()
-    for s in await asyncio.to_thread(suggestions, memory_path, today=day):
-        if not s.proof:
+    for s in suggestions(memory_path, today=day):
+        if not s.proven:
             report.skip(s.why)
-            if s.why == "not_sleeps":
+            if s.why in _STAYS or s.why == "not_sleeps":
                 theirs |= set(s.pair.listed.items())
             continue
-        plan = Plan(s.pair, APART, "record_says_two", sorted(s.pair.listed.items()))
-        if s.proof == "read":
-            mark = await asyncio.to_thread(digest, memory_path, s.pair)
-            before = _seen(memory_path).get(s.key, "")
-            tries = int(before.split("#", 1)[1]) if before.startswith(mark + "#") else 0
-            if before == mark or tries >= MAX_UNREAD_TRIES:
-                report.skip("read_already")
-                continue
-            if judge is None or report.looked >= max_reads:
-                report.skip("no_model" if judge is None else "max_reads")
-                continue
-            report.looked += 1
-            plan = await assess(memory_path, s.pair, judge, own_words=False)
-            report.reads += plan.reads
-            if plan.rule != APART:   # one thing, a doubt or a read that failed: nothing is removed
-                _remember(memory_path, s.key, f"{mark}#{tries + 1}" if plan.why == "unread" else mark)
-                report.skip(plan.why)
-                continue
         try:
-            ok = await asyncio.to_thread(_settle_suggestion, memory_path, s, plan, day)
+            ok = _settle_suggestion(memory_path, s, day)
         except Exception as exc:  # noqa: BLE001 - one that will not settle never stops the others
             logger.info(f"Wrong name not removed: {type(exc).__name__}")
             ok = False
@@ -611,8 +575,8 @@ async def _tend_suggestions(memory_path: Path, judge, day: str, max_reads: int, 
     return theirs
 
 
-def _settle_suggestion(memory_path: Path, s: Suggestion, plan: Plan, day: str) -> bool:
-    """The settle, on the proof as it stands under the page lock: a page edited while the two were read counts again."""
+def _settle_suggestion(memory_path: Path, s: Suggestion, day: str) -> bool:
+    """The settle, on the proof as it stands under the page lock."""
     from api.services import markdown_parser, page_lock
 
     with page_lock.page_lock(memory_path):
@@ -621,8 +585,9 @@ def _settle_suggestion(memory_path: Path, s: Suggestion, plan: Plan, day: str) -
         except Exception:  # noqa: BLE001 - answered or withdrawn meanwhile
             return False
         now = suggestion(memory_path, s.path, fm, s.body, today=day)
-        if not now.proof or now.pair != s.pair or (now.proof == "read" and s.proof != "read"):
+        if not now.proven:
             return False
+        plan = Plan(now.pair, APART, "record_says_two", sorted(now.pair.listed.items()))
         return _settle_sync(memory_path, plan, day, item=(s.path, fm, s.body))
 
 
@@ -929,7 +894,7 @@ async def tend(memory_path: Path, settings, judge, *, today: date | None = None,
     memory_path = Path(memory_path)
     day = (today or date.today()).isoformat()
     report = Report()
-    theirs = await _tend_suggestions(memory_path, None if no_model else judge, day, max_reads, report)
+    theirs = await asyncio.to_thread(_settle_suggestions, memory_path, day, report)
     seen = _seen(memory_path)
     found = [p for p in await asyncio.to_thread(pairs, memory_path)]
     held = await asyncio.to_thread(held_pairs, memory_path, day)
@@ -942,7 +907,7 @@ async def tend(memory_path: Path, settings, judge, *, today: date | None = None,
             report.skip("person_holds")
             continue
         if theirs & set(pair.listed.items()):
-            report.skip("not_sleeps")
+            report.skip("left_to_person")
             continue
         plan = await asyncio.to_thread(triage, memory_path, pair)
         mark = await asyncio.to_thread(digest, memory_path, pair)
@@ -1008,7 +973,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, judge=N
     try:
         found = await asyncio.to_thread(pairs, memory_path)
         asked = await asyncio.to_thread(suggestions, memory_path, today=(today or date.today()).isoformat())
-        if not any(not p.skip for p in found) and not any(s.proof for s in asked):
+        if not any(not p.skip for p in found) and not any(s.proven for s in asked):
             return report
         no_model = False
         if judge is None:

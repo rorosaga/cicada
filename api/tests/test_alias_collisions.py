@@ -586,7 +586,7 @@ def _suggested(memory: Path, *, holder="snakelang", name="Snakelang", alias="Pyl
 
 def _why(memory: Path) -> str:
     [s] = alias_collisions.suggestions(memory, today=TODAY)
-    return s.proof or s.why
+    return "record" if s.proven else s.why
 
 
 @pytest.mark.parametrize("other_status", ["active", "archived"])
@@ -639,7 +639,7 @@ def test_the_proof_is_read_again_when_it_acts(bank, change, why):
     change(bank)
     _commit(bank)
     assert _why(bank) == why
-    if why not in ("asked", "several_pages"):   # those two meet the older rule, on the pair's own record
+    if why != "several_pages":   # each pair meets the older rule, on its own record
         assert _tend(bank, None, no_model=True).removed == 0
 
 
@@ -653,33 +653,17 @@ def test_only_cicadas_own_single_name_suggestion_counts_and_never_one_the_person
     assert alias_collisions.suggestion(bank, path, {**fm, "sleep_settle": "undone"}).why == "person_holds"
 
 
-def test_without_the_records_word_both_pages_are_read_and_a_short_name_is_left(bank):
-    item = _suggested(bank, two=False)
-    pair = frozenset({"Snakelang", "Pylib"})
-    assert _tend(bank, None, no_model=True).removed == 0 and item in _open(bank), "no engine: it waits"
-    assert _tend(bank, Judge({pair: ("different", "same")})).removed == 0, "the two reads disagree"
-    judge = Judge({pair: "part"})
-    assert _tend(bank, judge).removed == 0 and not judge.calls, "read already, and nothing changed since"
-    _page(bank, "pylib", "Pylib", "tool", body="## Summary\nA library written in Snakelang.\n")
-    _commit(bank)
-    assert _tend(bank, judge).removed == 1 and _aliases(bank, "snakelang") == []
+@pytest.mark.parametrize("holder, name, alias, other", [
+    ("snakelang", "Snakelang", "Pylib", "pylib"), ("lumen-search", "Lumen Search", "Lumen", "lumen")])
+def test_what_the_record_does_not_prove_stays_with_the_person_whatever_a_model_reads(bank, holder, name, alias, other):
+    item = _suggested(bank, holder=holder, name=name, alias=alias, other=other, two=False)
+    judge = Judge({frozenset({name, alias}): "part"})
+    assert _tend(bank, judge).removed == 0 and not judge.calls and item in _open(bank)
+    merge_rejections.add_rejected(bank, holder, other)
+    assert _tend(bank, judge).removed == 1 and _aliases(bank, holder) == []
 
 
-@pytest.mark.parametrize("alias, name, short", [
-    ("Pi", "Raspberry Pi 4", True), ("PI", "Physical Intelligence", True), ("Hermes", "Hermes agent", True),
-    ("Pylib", "Snakelang", False), ("Acme Suite", "Acme", False)])
-def test_what_could_be_short_for_the_page(alias, name, short):
-    assert alias_collisions.short_for(alias, name) is short
-
-
-def test_a_name_that_could_be_short_for_the_page_goes_only_on_the_records_word(bank):
-    _suggested(bank, holder="lumen-search", name="Lumen Search", alias="Lumen", other="lumen", two=False)
-    assert _why(bank) == "short_name"
-    merge_rejections.add_rejected(bank, "lumen-search", "lumen")
-    assert _why(bank) == "record"
-
-
-def test_silence_never_drops_a_suggestion_cicada_settles(bank, monkeypatch):
+def test_silence_never_drops_a_wrong_name_that_is_cicadas_or_the_persons_to_settle(bank):
     from api.services import silence_close
 
     def decide():
@@ -687,8 +671,12 @@ def test_silence_never_drops_a_suggestion_cicada_settles(bank, monkeypatch):
         return silence_close.Pass(bank, today="2026-12-22").decide(path, markdown_parser.parse(path).frontmatter)
 
     item = _suggested(bank, two=False)
-    assert decide() == (None, "cicada_settles"), "the pages have not been read yet"
-    _tend(bank, Judge({frozenset({"Snakelang", "Pylib"}): "unsure"}))
-    assert decide()[0].rule == silence_close.DROPPED, "read, and nobody could tell: like any other"
+    assert decide() == (None, "wrong_name") and _why(bank) == "unproven"
+    _question(bank, 90, "pylib", "snakelang")
+    assert decide() == (None, "wrong_name") and _why(bank) == "asked"
+    (bank / "inbox" / "inbox-090.md").unlink()
     merge_rejections.add_rejected(bank, "snakelang", "pylib")
-    assert decide() == (None, "cicada_settles")
+    assert decide() == (None, "wrong_name") and _why(bank) == "record"
+    (bank / "entities" / "pylib.md").unlink()
+    _commit(bank)
+    assert decide()[0].rule == silence_close.DROPPED, "nothing left to decide: like any other"

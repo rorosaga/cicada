@@ -376,8 +376,8 @@ class Pass:
                 return None, "persons_words"   # it carries what they said to the page: silence never beats their words
             if self._asked is None and fm.get("origin"):
                 self._asked = alias_collisions.asked_pairs(self.memory_path)
-            if alias_collisions.will_settle(self.memory_path, path, fm, asked=self._asked):
-                return None, "cicada_settles"   # a wrong name Cicada may remove by itself is removed, never dropped
+            if alias_collisions.stays_open(self.memory_path, path, fm, asked=self._asked):
+                return None, "wrong_name"   # Cicada takes the name off itself, or the person decides: never dropped
             return inbox_tend.Decision(path.stem, kind, DROPPED, None, answer="Left the page as it is"), ""
         if self.named_unread(fm):
             return None, "unread"
