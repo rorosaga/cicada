@@ -33,14 +33,20 @@ def for_answer(memory_path: Path, query: str, result: dict, *, skip: Iterable[st
     conversation has shown already."""
     if result.get("failure") or not str(query or "").strip():
         return None
-    from api.services import mcp_tools
+    from api.services import catchup_queue, inbox_service, mcp_tools
 
     pages = {str(c.get("entity_id") or "") for c in result.get("citations") or []} - {""}
     try:
         rows = mcp_tools.questions_about(Path(memory_path), query, pages, today=str(date.today()), skipped=frozenset(skip))
         if not rows:
             return None
-        _rank, item_id, fm, *_ = rows[0]
+        # Only one the app may ask (`HomeQuestions.askable`, whose server copy this is): a conflict whose values can all
+        # be true is shown in the list and never asked, and the next question about the subject stands here instead.
+        served = {item.id: item for item in inbox_service.load_inbox(Path(memory_path))}
+        row = next((r for r in rows if r[1] in served and catchup_queue.askable(served[r[1]])), None)
+        if row is None:
+            return None
+        _rank, item_id, fm, *_ = row
         fm = inbox_ask_gate.with_page_names(Path(memory_path), fm)
         return {"id": item_id, "gaps": [g for g in result.get("gaps") or [] if says_the_same(fm, g)]}
     except Exception as exc:  # noqa: BLE001 - the answer is written; a question is never worth losing it

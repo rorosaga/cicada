@@ -49,6 +49,10 @@ struct QuestionInAnswer: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// A bordered button and a quiet one differ by a few points: one height, so their words share a line and nothing
+    /// moves when an answer is noted.
+    private var height: CGFloat { CicadaTheme.scaled(NeutralButton.Size.compact.height) }
+
     private func said(_ noted: AskTurn.Noted) -> some View {
         HStack(spacing: CicadaTheme.spacingSM) {
             Text(Copy.Catchup.noted(noted.label))
@@ -56,11 +60,12 @@ struct QuestionInAnswer: View {
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if inboxVM?.held?.id == item.id {
-                TextButton(title: Copy.Catchup.undo) {
+                NeutralButton(title: Copy.Catchup.undo, size: .compact, quiet: true) {
                     if Self.undoes(noted) { inboxVM?.undo(reopen: false) }
                 }
             }
         }
+        .frame(minHeight: height)
     }
 
     private var answers: some View {
@@ -73,13 +78,16 @@ struct QuestionInAnswer: View {
                         note(label)
                         AccessibilityNotification.Announcement(Copy.Catchup.noted(label)).post()
                     }
+                    .frame(minHeight: height)
                     .accessibilityHint(item.askText)
                 }
             } else {
                 NeutralButton(title: Copy.Catchup.answer, size: .compact, action: open)
+                    .frame(minHeight: height)
                     .accessibilityHint(item.askText)
             }
-            TextButton(title: Copy.Catchup.notNow, action: pass)
+            NeutralButton(title: Copy.Catchup.notNow, size: .compact, quiet: true, action: pass)
+                .frame(minHeight: height)
                 .accessibilityHint(item.askText)
         }
     }

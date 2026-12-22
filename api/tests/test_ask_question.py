@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 from api import config
 from api.main import app
 from api.routers import ask as ask_router
-from api.services import ask_question, bank_index, fading_offers, markdown_parser, mcp_tools, question_meaning
+from api.services import (ask_question, bank_index, catchup_queue, fading_offers, inbox_service, markdown_parser, mcp_tools,
+                          question_meaning)
 from api.tests.test_natural_questions import DECAY, POLICY, WHO, _ctx, bank  # noqa: F401 - the shared synthetic bank
 
 CITED = [{"entity_id": "alpha-project", "entity_name": "Alpha Project", "file_path": "entities/alpha-project.md",
@@ -34,6 +35,24 @@ def test_the_question_is_the_one_an_agent_would_be_given(bank):
 
 def test_an_answer_about_something_else_has_no_question(bank):
     assert ask_question.for_answer(bank, "Who helps on the Alpha Project?", _result()) is None
+
+
+@pytest.mark.parametrize("kind, predicate", [("conflict", "uses"), ("divergence", "targets-policy")])
+def test_a_question_the_app_never_asks_gives_its_place_to_the_next(bank, monkeypatch, kind, predicate):
+    """Two tools can both be true: such a conflict is shown and never asked, so naming it would draw nothing."""
+    markdown_parser.write(bank / "inbox" / "inbox-000.md", {**POLICY, "kind": kind, "predicate": predicate}, "ctx")
+    bank_index.invalidate()
+    item = {i.id: i for i in inbox_service.load_inbox(bank)}["inbox-000"]
+    assert not catchup_queue.askable(item)
+    real = mcp_tools.questions_about
+
+    def first(*args, **kw):
+        rows = real(*args, **kw)
+        assert {"inbox-000", "inbox-001"} <= {r[1] for r in rows}, "an agent's check lets both through"
+        return sorted(rows, key=lambda r: r[1])
+
+    monkeypatch.setattr(mcp_tools, "questions_about", first)
+    assert ask_question.for_answer(bank, "Which policy is alpha on now?", _result())["id"] == "inbox-001"
 
 
 def test_only_the_line_that_says_the_same_goes(bank):

@@ -44,7 +44,7 @@ default, so agents' replies are unchanged) the answer carries `question: {id, ga
 question about the same subject, chosen by `mcp_tools.questions_about`, the check behind `cicada_check_nudges(mode="ask")`,
 over the query and the cited pages, and the lines of `gaps` that say the same thing (the client leaves them out while the
 question shows; `gaps` itself is whole). `skipQuestions` (at most 200 ids) are the ones this conversation has shown. `null`
-when nothing is about it, when `failure` is set and on any fault; the client reads the question from `GET /inbox` and answers
+when nothing the app may ask is about it (`catchup_queue.askable`; a conflict whose values can all be true is never asked), when `failure` is set and on any fault; the client reads the question from `GET /inbox` and answers
 it at `/inbox/{id}/resolve`. No model call beyond the search model's; not counted as a fading question's offer.
 
 **Schedule and reading options (ruling 4b, owner decision 2).** `GET/PUT /sleep/schedule` answer the schedule plus,
