@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import socket
+import threading
 import time
 from pathlib import Path
 
@@ -65,8 +66,13 @@ def test_a_slow_write_answers_accepted_and_still_lands(client, roots, memory, mo
     path.write_text(_transcript("plan the alpha-project release"))
     real = capture_router.capture_transcript
 
+    # The write is held until the answer is in hand, so "the answer did not wait for it" needs no clock: a shared
+    # runner took 0.67 s to answer and failed a 0.5 s limit (Windows, 2026-12-22). A route that did wait would be
+    # answered only once `release` gives up, with the write's own 200.
+    release = threading.Event()
+
     def slow(*a, **kw):
-        time.sleep(0.6)
+        release.wait(30)
         return real(*a, **kw)
 
     after: list[tuple] = []
@@ -74,21 +80,21 @@ def test_a_slow_write_answers_accepted_and_still_lands(client, roots, memory, mo
     monkeypatch.setattr(capture_router, "CAPTURE_ANSWER_S", 0.05)
     monkeypatch.setattr(capture_router.awake_read, "after_capture",
                         lambda mp, ep, **kw: after.append((ep, kw.get("status"))))
-    started = time.monotonic()
     r = client.post("/capture/transcript", json={"harness": "claude-code", "session_id": SID,
                                                  "transcript_path": str(path), "hook_event": "Stop"})
-    assert time.monotonic() - started < 0.5          # the answer did not wait for the write
     assert r.status_code == 202, r.text
     assert r.json()["status"] == "accepted" and r.json()["episodeId"] is None
     assert r.json()["bank"]                         # where it is being written is known before it is written
-    deadline = time.monotonic() + 5
+    assert not list((memory / "episodes").glob("ep_*.md")) and not after     # answered with the write still held
+    release.set()
+    deadline = time.monotonic() + 30
     while not after and time.monotonic() < deadline:
         time.sleep(0.05)
     # The write finished on its own, once, and the step after a write ran for it.
     assert [p.name for p in (memory / "episodes").glob("ep_*.md")] == ["ep_2026-09-03_001.md"]
     assert after == [("ep_2026-09-03_001", "created")]
     # A later firing finds the same one episode (G104) and answers as before.
-    monkeypatch.setattr(capture_router, "CAPTURE_ANSWER_S", 5.0)
+    monkeypatch.setattr(capture_router, "CAPTURE_ANSWER_S", 60.0)
     again = client.post("/capture/transcript", json={"harness": "claude-code", "session_id": SID,
                                                      "transcript_path": str(path)})
     assert again.status_code == 200 and again.json()["status"] == "unchanged"

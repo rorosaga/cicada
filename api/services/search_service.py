@@ -41,7 +41,7 @@ from loguru import logger
 from api.models.schemas import SearchHit, SearchResponse
 from api.services import (bank_index, evidence, inbox_questions, inbox_service, markdown_parser, page_use, save_dates, search_index,
                           text_fold)
-from api.services.claims import EVENT_PREDICATES, is_current, is_record, parse_claims, read_valid_to
+from api.services.claims import EVENT_PREDICATES, is_current, is_record, parse_claims, read_valid_to, unsure_note
 
 KINDS = ("entity", "claim", "episode", "media", "inbox", "backlog")
 #: Kinds served only when asked for by name, never part of "every kind" (`KINDS`, which `cicada find` and other
@@ -701,6 +701,7 @@ def _claim_hit(subject: search_index.Doc, text: str, payload: dict, tokens: list
         # without waiting for expiry to write the same close into the page.
         valid_to=read_valid_to(payload),
         superseded_by=payload.get("superseded_by") or None,
+        unsure=(payload.get("unsure") or None) if unsure_note(payload) else None,
         event_status=(payload.get("status") or None) if event else None,
         event_day=(payload.get("valid_from") or None) if event else None,
     )

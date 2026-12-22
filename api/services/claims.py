@@ -254,6 +254,10 @@ class Claim:
     # close by the writer that closed it; like ``closed_by_revision`` it names THIS close, so a later write to
     # ``valid_to`` / ``superseded_by`` drops it, and an open claim never carries it. Omitted when unset (R7's reason).
     closed_why: dict | None = None
+    # Ruling 105 amended (2026-12-21, `silence_close`): the day Sleep kept this value over another because the question went 30
+    # days unanswered. Nobody confirmed it, so every reader says so (:func:`unsure_note`). Gone when the person says it again
+    # (`claim_reconciler._reinforce`), picks or keeps it, or the claim closes. Omitted when unset (R7's reason).
+    unsure: str | None = None
     # G132 bring-in (ruling 109): ``<bank id>/<old id>`` on a claim a second home brought in whose id this bank already
     # used, so it was re-minted ``clm_<day>_m<digest>``; the old id stays findable. Never changes; omitted when unset.
     merged_from: str | None = None
@@ -264,6 +268,8 @@ class Claim:
             for mark in ("closed_by_revision", "closed_why"):
                 if self.__dict__.get(mark) is not None:
                     object.__setattr__(self, mark, None)
+            if value and self.__dict__.get("unsure") is not None:
+                object.__setattr__(self, "unsure", None)
         object.__setattr__(self, name, value)
 
     def all_session_ids(self) -> list[str]:
@@ -299,7 +305,7 @@ class Claim:
         if not data["participants"]:
             data.pop("participants", None)
         for key in ("recorded_ts", "call", "recovered_from", "recovered_by", "closed_by_revision", "picked",
-                    "faded_by_age", "decay_class", "class_by", "closed_why", "merged_from"):
+                    "faded_by_age", "decay_class", "class_by", "closed_why", "unsure", "merged_from"):
             if data.get(key) is None:
                 data.pop(key, None)
         if not data.get("read_late"):
@@ -360,6 +366,8 @@ class Claim:
             read_late=_read_late(data.get("read_late")),
             reactions=clean_reactions(data.get("reactions")),
             merged_from=_opt_str(data.get("merged_from")),
+            unsure=(None if _opt_str(data.get("valid_to")) or _opt_str(data.get("superseded_by"))
+                    else _opt_str(data.get("unsure"))),
         )
 
 
@@ -434,6 +442,20 @@ def is_current(claim, *, now: date | None = None) -> bool:
     even if a hand edit cleared its ``valid_to``.
     """
     return in_window(current_window(claim), now=now)
+
+
+#: What an agent is told beside a value silence kept.
+UNSURE_NOTE = "unsure: the last of several values said, never confirmed by the person"
+
+
+def unsure_note(claim) -> str:
+    """:data:`UNSURE_NOTE` for a current claim (or its index payload) that carries the mark, else ``""``."""
+    return UNSURE_NOTE if _field(claim, "unsure") and is_current(claim) else ""
+
+
+def unsure_lines(claims) -> list[str]:
+    """One line per unsure claim, for a door that quotes a page's prose, where the mark is not written."""
+    return [f"- {_field(c, 'text')} ({UNSURE_NOTE})" for c in claims if unsure_note(c)]
 
 
 def current_window(claim) -> tuple[bool, date | None, date | None]:

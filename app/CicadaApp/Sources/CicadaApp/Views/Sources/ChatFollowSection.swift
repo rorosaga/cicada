@@ -151,7 +151,7 @@ struct ChatFollowRowView: View {
                         .lineLimit(2).help(note.text)
                     if note.earlier, !busy {
                         TextButton(title: Copy.ChatFollow.readEarlier, help: Copy.ChatFollow.readEarlierHelp,
-                                   inline: true, action: onEarlier)
+                                   inline: true, flushLeading: true, action: onEarlier)
                     }
                 }
                 if let error {

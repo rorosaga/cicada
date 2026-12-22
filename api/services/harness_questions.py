@@ -281,7 +281,7 @@ def _persons_own(memory_path: Path, fm: dict) -> bool:
     except Exception:  # noqa: BLE001
         return True
     ids = [str(o.get("claim_id")) for o in inbox_questions.normalize_options(fm.get("options")) if o.get("claim_id")]
-    return any(inbox_tend.persons_words(claims[i]) for i in ids if i in claims)
+    return any(inbox_tend.persons_words(claims[i], Path(memory_path)) for i in ids if i in claims)
 
 
 def candidates(memory_path: Path, *, today: date | None = None) -> list[tuple[Path, dict]]:

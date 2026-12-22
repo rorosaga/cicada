@@ -116,7 +116,6 @@ extension Copy {
     /// The Plans & keys group's refresh on Engines (Hyrum audit B1): the tooltip, and what VoiceOver names.
     public static let checkAgain = "Check again"
     public static let checkPlansAndKeysAgain = "Check plans and keys again"
-    public static let settingsFromAnywhere = "\(settings) → \(Devices.sidebar) → \(DevicesPage.apps)"
     public static let agentsOnThisMacGroup = "Agents on this Mac"
     public static let agentsCloudTitle = "claude.ai, ChatGPT and your phone"
     public static let agentsCloudDetail = "Cloud apps can't start a program on your Mac, so they reach Cicada through a link. You can also bring web chats in with the + on the Sleep page."

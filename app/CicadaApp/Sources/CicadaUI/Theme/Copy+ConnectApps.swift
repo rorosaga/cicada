@@ -1,13 +1,14 @@
 import Foundation
 
 extension Copy {
-    /// Settings → Devices → Connected apps and the Connect sheet (owner 2026-12-02). No em dashes, no word an icon or a
+    /// The Agents page's connected apps (in Settings → Devices until 2026-12-21) and the Connect sheet (owner 2026-12-02). No em dashes, no word an icon or a
     /// component already says.
     public enum ConnectApps {
         public static let header = "Connected apps"
         public static let connect = "Connect"
         public static let connectApp = "Connect an app"
         public static let revoke = "Revoke"
+        public static func expired(_ day: String) -> String { "Its connection expired \(day)" }
         public static let notConnected = "Not connected"
         public static let another = "Another app"
         public static let anotherDetail = "Any app that adds a remote MCP server"

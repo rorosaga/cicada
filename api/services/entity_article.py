@@ -360,6 +360,8 @@ def build(*, name: str, entity_type: str, frontmatter: dict, original_body: str,
         rows = _ev_dicts(claim.evidence)
         # Ruling 48 (16), DR-80: what an agent only inferred is worded as an inference — the input says so.
         text = f"{INFERRED} {claim.text}" if page_citations.inferred(claim) else claim.text
+        if note := claims.unsure_note(claim):
+            text = f"{text} ({note})"
         add("c", "claim", text, rows, said_on=[claim.valid_from] if claim.valid_from else _days(rows),
             group=(claim.predicate or "", claim.object or claim.text))
 

@@ -45,8 +45,8 @@ from api.services import book_marks, entity_relations, episode_actor, page_block
 from api.services import sleep_probe
 from api.services import history_index, media_pages, page_use, saved_lookup, saved_words, search_service
 # One fence rule for every frontmatter reader (L final review, finding 2).
-from api.services import (bank_index, entity_bands, link_views, markdown_parser, page_lock, same_name, search_index,
-                          write_admission)
+from api.services import (bank_index, entity_bands, link_views, markdown_parser, page_lock, page_redirects, same_name,
+                          search_index, write_admission)
 # One header and pair of markers for text the caller did not write (R-R29, G200 A9), re-exported for the bodies here.
 from api.services.tool_contract import (  # noqa: F401
     FENCE_CLOSE,
@@ -2948,7 +2948,7 @@ def record_profile(ctx: ToolContext, entity_id: str, url: str, outcome: str, com
         return refusal
     if not reading_settings.agent_enabled():
         return _READING_OFF
-    entity_id = str(entity_id or "").strip()
+    entity_id = page_redirects.current(memory_path, str(entity_id or "").strip())
     path = memory_path / "entities" / f"{entity_id}.md"
     fm = markdown_parser.parse(path).frontmatter if entity_id and path.exists() else {}
     if fm.get("type") != "person" or fm.get("status") == "dropped":
@@ -3275,7 +3275,8 @@ def _recall(ctx: ToolContext, query: str) -> str:
             hop_blurbs.append(
                 f"- **{same_name.label(memory_path, related_id, r_fm.get('name', related_id))}** "
                 f"(via [[{fm.get('name', eid)}]]): "
-                f"{link_views.plain(strip_claims_block(r_body))[:RECALL_HOP_CHARS].strip()}"
+                + "\n".join([link_views.plain(strip_claims_block(r_body))[:RECALL_HOP_CHARS].strip(),
+                             *_unsure_lines(related_path)])
             )
     if hop_blurbs:
         output_parts.append("**Related (one hop out):**\n" + "\n".join(hop_blurbs))
@@ -3955,6 +3956,10 @@ def recall_detail(ctx: ToolContext, entity_id: str, *, start: int | None = None,
                 if getattr(text, "code", None):
                     return text
             data = {"entity_id": path.stem, "type": fm.get("type"), "status": fm.get("status")}
+            if start is None and (unsure := _unsure_lines(path)):
+                said = "\n\n" + "\n".join(unsure) + "\n"
+                text = (Reply.framed([*text.segments, ("data", said)]) if getattr(text, "segments", None)
+                        else text.rstrip("\n") + said)
             if start is None and (kinds := page_blocks.wanted(include, remote=ctx.is_remote)):
                 # One shaped copy feeds both the words and `data` (which /v1 returns as it is): only the blocks asked
                 # for, and the person's own words masked where the caller may not see them.
@@ -4126,6 +4131,27 @@ def sources(ctx: ToolContext, entity_id: str, from_turn=None, to_turn=None) -> s
         parts.append(f"\n### episode {e['id']}\n{note}{(e.get('chunk') or '').strip()[:max_chars]}")
     parts.extend(_decided_lines(ctx, entity_id))
     return "\n".join(parts)
+
+
+_UNSURE_KEY = re.compile(r"\bunsure[\"']?:")
+
+
+def _unsure_lines(path: Path) -> list[str]:
+    """The page's facts nobody confirmed (`claims.unsure_lines`, ruling 105 amended), said beside any quote of its prose: the
+    mark is on the claim, and prose may state the value plainly. A page that carries none is never parsed for it."""
+    from api.services import claims_ledger
+    from api.services.claims import parse_claims, unsure_lines
+
+    try:
+        ledger = claims_ledger.path_for(path)
+        if not (_UNSURE_KEY.search(path.read_text(encoding="utf-8"))
+                or (ledger.exists() and _UNSURE_KEY.search(ledger.read_text(encoding="utf-8")))):
+            return []
+        rows = unsure_lines(parse_claims(markdown_parser.parse(path).body))
+    except Exception as exc:  # noqa: BLE001 - a note beside the page, never the reason a read fails
+        _log_failure("unsure_lines", exc)
+        return []
+    return ["Not confirmed:", *rows] if rows else []
 
 
 def _decided_lines(ctx: ToolContext, entity_id: str) -> list[str]:
@@ -6762,7 +6788,7 @@ def get_perspective(
     if not claims and not earlier and not happened:
         return f"{header}: no currently-valid claims match."
 
-    from api.services.claims import is_faded
+    from api.services.claims import is_faded, unsure_note
     lines = [f"{header}: {len(claims)} valid claim(s):", ""]
     # ROR-129: a fact that has faded is still valid and still listed, after the rest, under its own heading.
     faded = [c for c in claims if is_faded(c)]
@@ -6773,7 +6799,7 @@ def get_perspective(
         prov = (
             f"{c.observer} · {c.context} · {c.source_trust} · "
             f"conf {c.confidence:.2f} · since {c.valid_from or 'undated'}"
-        )
+        ) + (f" · {note}" if (note := unsure_note(c)) else "")
         if _is_event(c):
             # G141: an open thread or milestone reads as `day · status · sentence`.
             line = f"- {c.valid_from} · {c.status} · {c.text}" + (f" (target {c.target})" if c.target else "")
@@ -7309,6 +7335,7 @@ def _render_entity_summary(entities_dir: Path, hit: dict, *, ranked_ids: frozens
         lines.append(f"Saved because (the person's own words): {reason}")
     if related:
         lines.append(_related_line(list(related), ranked_ids, more_call(eid, start=1) if more_call else None))
+    lines.extend(_unsure_lines(path))
     if truncated:
         where = f", {call} reads it whole" if call else ""
         truncated = _clip_lines(truncated, RECALL_ENTITY_BODY_MAX, f"… (the rest of this page is not shown here{where})")
@@ -7685,7 +7712,11 @@ def _entity_id_for_name(entities_dir: Path, name: str) -> str | None:
     stems = [by_stem[w] for w in wanted if w in by_stem]
     if stems:
         return min(stems)
-    return by_name.get(target)
+    if target in by_name:
+        return by_name[target]
+    # A merged-away or renamed page's old id reads the page it became (G227 follow-up), as every other door does.
+    return page_redirects.resolve(entities_dir.parent, raw) or \
+        page_redirects.resolve(entities_dir.parent, _mcp_sanitize_id(raw))
 
 
 def _same_name_choices(memory_path: Path, ref: str) -> str | None:
@@ -10198,13 +10229,14 @@ REFRESH_SLEEPING = ("Not recorded: Cicada is consolidating memory right now, and
 
 def _refresh_current(memory_path: Path, entity_id: str, predicate: str) -> list[str]:
     """What memory holds now for the fact a source re-checks — ``object (since day)`` — so the agent can compare."""
-    from api.services.claims import is_event, is_record, parse_claims
+    from api.services.claims import is_event, is_record, parse_claims, unsure_note
 
     try:
         body = markdown_parser.parse(Path(memory_path) / "entities" / f"{entity_id}.md").body
     except Exception:
         return []
-    return [f"{c.object} (since {c.valid_from or 'unknown'})" for c in parse_claims(body)
+    return [f"{c.object} (since {c.valid_from or 'unknown'}" + (f"; {note}" if (note := unsure_note(c)) else "") + ")"
+            for c in parse_claims(body)
             if c.valid_to is None and c.predicate == predicate and c.subject == entity_id
             and not is_event(c) and not is_record(c)][:5]
 

@@ -212,7 +212,8 @@ def inferred(claim) -> bool:
 def _belief_rows(claims, sources: _Sources, *, faded_only: bool = False,
                  cap: int = MAX_BELIEFS) -> tuple[list[dict], int, dict[str, dict[int, list]]]:
     from api.services import page_relevance
-    from api.services.claims import Evidence, is_current, is_event, is_faded, is_mark, is_persons_words, is_record
+    from api.services.claims import (Evidence, is_current, is_event, is_faded, is_mark, is_persons_words, is_record,
+                                     unsure_note)
 
     names = page_relevance.page_names(sources._memory_path)
     kept = []
@@ -238,7 +239,8 @@ def _belief_rows(claims, sources: _Sources, *, faded_only: bool = False,
                      "until": str(c.valid_to)[:10] if c.valid_to else None, "inferred": inferred(c),
                      "verbatim": bool(is_persons_words(c)),
                      # ROR-129: a fact that has faded is drawn dimmed in the page's older part (never hidden).
-                     "faded": bool(is_current(c) and is_faded(c))})
+                     "faded": bool(is_current(c) and is_faded(c)),
+                     "unsure": bool(unsure_note(c))})   # ruling 105 amended: silence kept it, nobody confirmed it
     return rows, len(kept), evidence_by
 
 

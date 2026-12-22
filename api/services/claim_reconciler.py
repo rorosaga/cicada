@@ -242,6 +242,14 @@ def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, un
     * a memory export entry alone, or a conversation the claim already credits, gains the source only.
     """
     _merge_fact_class(existing, incoming)
+    if existing.unsure:
+        from api.services.inbox_tend import persons_words
+
+        # Said again by the person since silence kept it (`silence_close`): confirmed. An agent's restatement, or an older
+        # conversation read late, confirms nothing.
+        # `incoming` was read tonight, so its label is today's and no bank is needed to judge it again.
+        if persons_words(incoming, None) and str(_said(incoming, untimed) or incoming.valid_from or "")[:10] >= existing.unsure:
+            existing.unsure = None
     if today is None:
         existing.confidence = max(existing.confidence, incoming.confidence)
         _merge_episodes(existing, incoming)
@@ -1063,7 +1071,7 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
             nudges.append(_conflict_nudge(existing, new, today))
             audit.append({"action": "revision_kept", "kept": existing.id, "why": PICKED, "asked": new.id})
             return None
-        if not value or may_close(new, [existing]):
+        if not value or may_close(new, [existing], getattr(settings, "memory_path", None)):
             _close_by_revision(existing, by=_stamp_new(new, settings, today=today), episode=revised[existing.id])
             slot.append(new)
             audit.append(_revised_entry(existing, new))
@@ -1086,7 +1094,7 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
 
         older = _date_key(new.valid_from) < _date_key(existing.valid_from) or order < 0
         winner, loser = (existing, new) if older else (new, existing)
-        if not may_close(winner, [loser]):
+        if not may_close(winner, [loser], getattr(settings, "memory_path", None)):
             nudges.append(_conflict_nudge(existing, new, today))
             audit.append({"action": "value_kept_for_persons_words", "kept": existing.id, "asked": new.id})
             return None

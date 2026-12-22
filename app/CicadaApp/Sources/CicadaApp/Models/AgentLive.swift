@@ -11,14 +11,18 @@ struct AgentLiveRow: Decodable, Equatable, Identifiable {
     var lastCalledAt: String? = nil
     /// Its own config names Cicada right now (2026-12-01, additive) — apart from any sighting; false on an older backend.
     var configured = false
+    /// The latest sighting on one of the person's computers, never through the remote connector (2026-12-22, additive).
+    var lastLocalAt: String? = nil
 
     init(id: String, connected: Bool = false, lastSeenAt: String? = nil, via: String? = nil,
-         lastCalledAt: String? = nil, configured: Bool = false) {
+         lastCalledAt: String? = nil, configured: Bool = false,
+         lastLocalAt: String? = nil) {
         self.id = id; self.connected = connected; self.lastSeenAt = lastSeenAt; self.via = via
         self.lastCalledAt = lastCalledAt; self.configured = configured
+        self.lastLocalAt = lastLocalAt
     }
 
-    enum CodingKeys: String, CodingKey { case id, connected, lastSeenAt, via, lastCalledAt, configured }
+    enum CodingKeys: String, CodingKey { case id, connected, lastSeenAt, via, lastCalledAt, configured, lastLocalAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -28,6 +32,7 @@ struct AgentLiveRow: Decodable, Equatable, Identifiable {
         via = c.lenient(.via)
         lastCalledAt = c.lenient(.lastCalledAt)
         configured = c.lenient(.configured, false)
+        lastLocalAt = c.lenient(.lastLocalAt)
     }
 
     /// Connected on this Mac — its config names Cicada or it called through stdio (`via` `config` or `mcp`), never

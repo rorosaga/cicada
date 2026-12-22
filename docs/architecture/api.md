@@ -251,6 +251,9 @@ while it runs on its own, `warning` and `warningCode` when a scheduled run would
 2026-10-19; an off is stored as `false`; `null` is 422).
 `POST /ask` with no engine — an API model with no key, or Auto with no plan and no local model (ruling 31: never a key
 nobody chose) — answers that it has no engine, naming the pages it found, and calls nothing.
+**Silence's switch (ruling 105 amended, 2026-12-21).** `GET /inbox/silence` answers `{state, waiting: {kind: n}, left: {why:
+n}}`: `on`, `off`, or `held` (questions 30 days old were open before the rule arrived, so its first run waits). Counts
+only. `POST /inbox/silence?on=true|false` sets it and answers the same; it settles nothing, the next Sleep does.
 **The web-check sweep (ruling 27b, 2026-10-19).** `POST /inbox/web-check?dryRun=true|false[&limit=N][&includeRecent=true]`
 answers counts only (dry run) or `{"status": "started"}` and runs in the background; `GET /inbox/web-check` its counts.
 409 while Sleep, the tidy or another sweep runs. Not a Store domain, no ETag (`features.md`).
@@ -709,6 +712,7 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   remote|call`, times, a call count — never a raw client string, query or path), is stamped by the stdio server on
   `initialize` and every call and by `POST /tools/call`, at most once a minute per process, so detection survives
   `CICADA_TELEMETRY=off`. Row shape unchanged (`via` stays `mcp|remote|config`).
+- `GET /agents/live` rows gain `lastLocalAt` (2026-12-22, additive): the latest sighting on one of the person's computers, never through the connector; null when none, or when the agent's config no longer names Cicada.
 - `GET /agents/live` rows gain `lastCalledAt` (onboarding v3, 2026-10-24, additive): the agent's latest tool call — a
   stdio `tools/call` (stamped `via: call` beside the `initialize`'s `mcp` row) or `POST /tools/call` (`tool`) — and
   never a connect, so a harness's own wiring check (`claude mcp get`, which initializes as the agent) never moves it.
@@ -992,7 +996,7 @@ lists' `due` serves it first, inside the daily bound, never lifting a pause — 
 (`app`), a stream read through a sign-in runs that connector's own sync once. It answers the rows of the sources asked
 about plus `checked: [{stream, result}]`, `result` one of `requested`, `signed_out`, `couldnt_read`, `paused`, `app`,
 `read`, `failed`, `off`, `not_connected`, `noted`.
-**Every save, one filter (G260 S2, shape `saved-items-4`).** `GET /saved/items` takes `source` (a `/sources/overview`
+**Every save, one filter (G260 S2, shape `saved-items-5`).** `GET /saved/items` takes `source` (a `/sources/overview`
 id holding saves), `stream` (one of that source's stream ids), `folder` (a name, any case), `order` (`newest` |
 `oldest`), `q` (the find, as the items route's), `offset` and `limit` (≤ 200); an unknown source, stream or order is
 404, and a stream without a source is 404 (a stream is always one source's). A source's saves are exactly the rows its
@@ -1000,8 +1004,8 @@ own items route lists (`channel_items.filtered_rows`), so a source page's "All N
 with no source it is their union, each save once under the first source that lists it. The body: `filter` (echoed),
 `sources` (`[{id, label, mark, channel, count, latest}]`, every saved source holding anything, newest first), `all`
 (every save, each once), for a chosen source `streams` (`[{id, label, count}]`, list-membership streams holding
-anything) and `folders` (`[{name, count}]`, the site's own folders among its rows, a stream's own list never one, at
-most 40, biggest first), then `total` (what the filter and find keep), `within` (before the find), `latest`, `offset`,
+anything) and `folders` (`[{name, count, covers}]`, the site's own folders among its rows, a stream's own list never one, at
+most 200, biggest first; `covers` up to 4 stored-picture paths of its newest saves that have one, `[]` when none does), then `total` (what the filter and find keep), `within` (before the find), `latest`, `offset`,
 `limit` and `items`: the items route's rows plus `source` and, when the save has a stored picture, `preview`
 (`/entities/{id}/preview?v=…`, `media_preview.served_path`: its own picture, else the tile its list's agent posted, G260 S1). Read-only, engine-free, nothing fetched; NOT a Store
 domain: the ETag rides `sources`, `episodes` and `entities` plus both shapes, the filter, the page, the mention-asks
@@ -1021,6 +1025,9 @@ link), in one admission, committed as the person 500 paths a commit, and `remove
 `POST /sources/saves/restore` `{ids}`, its Undo (only what Cicada removed comes back). The site the post was saved on is
 not touched, and a removed save still on its list stays removed when the list is read again. 409 while Sleep holds the
 pages or in a demo bank; both `FORWARD` on a replica.
+With a filter, `except` lists the saves taken out of it ("select all", less a few). A page's `media` block (`GET /entities/{id}`)
+carries `folders`, `posted` and `savedDay` for a save: null when nobody can know the day, never the day a list was read. Its
+`preview` is the picture the grid shows: the page's own, else the tile a list read brought.
 **Look-alikes (G260 S3).** `GET /sources/saved/{media_entity_id}/like?k=` (1–24, default 8): the saves from every
 source that look like this one, best first, `{of, basis, items: [{id, title, url, site, picture, score}]}`. `basis` is
 `picture` (its picture against every other save's, the local picture index) or `words` (its page's words, when it has no

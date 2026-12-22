@@ -541,6 +541,11 @@ class EntityMedia(CamelModel):
     # and draws its words by this) and the item's own date. It has no link, so `url` is empty.
     file_id: Optional[str] = None
     recorded_at: Optional[str] = None
+    # G245 (2026-12-21) — the site's own folders the save is in (a collection, a bookmark folder), the post's own day, and
+    # the day it was saved when that is known (`save_dates`), never the day a list was read.
+    folders: list[str] = Field(default_factory=list)
+    posted: Optional[str] = None
+    saved_day: Optional[str] = None
 
 
 class EntityDecay(CamelModel):
@@ -819,6 +824,8 @@ class PageCitationBelief(CamelModel):
     verbatim: bool = False
     #: ROR-129: the fact has faded; the page draws it dimmed in its older part. It is never closed or hidden.
     faded: bool = False
+    #: Ruling 105 amended (2026-12-21): silence kept this value over another; the sentence says "not confirmed".
+    unsure: bool = False
 
 
 class PageBlockCitations(CamelModel):
@@ -1426,6 +1433,8 @@ class ClaimModel(CamelModel):
     decay_class: Optional[str] = None
     class_by: Optional[str] = None
     faded: bool = False
+    # Ruling 105 amended (2026-12-21) — additive: the day silence kept this value over another (`claims.unsure_note`).
+    unsure: Optional[str] = None
     # G118 slice 3 — additive: the turn that made an agent write this claim (`write_trace`); null when the write named
     # no tool call (Sleep's, the person's, or an agent's from before the trace existed).
     trace: Optional[TraceModel] = None
@@ -2906,6 +2915,8 @@ class SearchHit(CamelModel):
     valid_from: str | None = None
     valid_to: str | None = None
     superseded_by: str | None = None
+    # Ruling 105 amended (2026-12-21) — a current claim silence kept (`claims.unsure_note`): the day it did.
+    unsure: str | None = None
     # G141 — an event claim hit keeps its status, day and closure metadata.
     event_status: str | None = None
     event_day: str | None = None
@@ -5457,7 +5468,8 @@ class AgentLiveRow(CamelModel):
     connected. ``last_seen_at`` is the latest sighting, even while disconnected.
     ``last_called_at`` (onboarding v3, additive) is the latest tool call — the agent asking Cicada something, never
     a connect or a harness's wiring check; null until one (``agent_seen.CALL_VIAS``). ``configured`` (additive,
-    2026-12-01) is whether its own config names Cicada right now, apart from any sighting."""
+    2026-12-01) is whether its own config names Cicada right now, apart from any sighting. ``last_local_at`` (additive,
+    2026-12-22) is the latest sighting on one of the person's computers, never through the remote connector."""
 
     id: str
     connected: bool = False
@@ -5465,6 +5477,7 @@ class AgentLiveRow(CamelModel):
     via: Optional[Literal["mcp", "remote", "config"]] = None
     last_called_at: Optional[str] = None
     configured: bool = False
+    last_local_at: Optional[str] = None
 
 
 class AgentLiveResponse(CamelModel):
@@ -5992,6 +6005,8 @@ class SavesRemoveRequest(CamelModel):
     model_config = ConfigDict(extra="forbid")
     ids: list[str] | None = Field(None, max_length=10_000)
     filter: SavesFilter | None = None
+    #: With ``filter``: the saves the person took out of "select all".
+    except_ids: list[str] = Field(default_factory=list, max_length=10_000, alias="except")
     expect: int | None = Field(None, ge=1)
 
 

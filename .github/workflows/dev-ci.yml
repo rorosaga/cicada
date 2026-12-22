@@ -17,13 +17,18 @@ permissions:
   contents: read
 
 concurrency:
-  # A newer push to a PR supersedes its older run. A push to dev groups by commit, so no dev commit's run is cancelled
-  # or dropped as a superseded pending run: each keeps its own result.
-  group: dev-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to a PR or to a `full/` branch supersedes its older run. A push to dev groups by commit, so no dev
+  # commit's run is cancelled or dropped as a superseded pending run: each keeps its own result.
+  group: dev-ci-${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/full/')) && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/full/') }}
 
 jobs:
   crucial-backend:
+    # Not on a `full/` branch: the six shards there run every test of this tier.
+    # The `name` expression: GitHub leaves a skipped job's expression unevaluated, so the skipped check on that commit
+    # is never named like the required one, which a PR of the same commit could otherwise read as passed.
+    name: ${{ github.event_name && 'crucial-backend' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/full/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -45,6 +50,9 @@ jobs:
   # there: the first step runs the tier without them and must pass; the second runs them apart and fails when one the
   # tier runs whole has no failing test left, so its line leaves the list and the list only shrinks.
   crucial-windows:
+    # As `crucial-backend`.
+    name: ${{ github.event_name && 'crucial-windows' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/full/') }}
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -237,6 +245,8 @@ jobs:
   # signing, no app bundle. The job keeps its name: dev's ruleset requires `swift-lint`. The macOS 26 image is the one the release build uses
   # (the app needs its SDK). SwiftPM's `.build` is cached on the package's sources, so a PR rebuilds only what moved.
   swift-lint:
+    # Named by an expression, as `crucial-backend`: skipped on a push, it is not the required check of that name.
+    name: ${{ github.event_name && 'swift-lint' }}
     if: github.event_name == 'pull_request'
     runs-on: macos-26
     timeout-minutes: 20

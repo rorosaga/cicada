@@ -46,7 +46,9 @@ CI, the release PR check and `make release` all ask it — and any disagreement 
    does not have, and the next release PR would carry them back.)
 5. **Watch CI:** `gh run watch $(gh run list --workflow=release.yml -L1 --json databaseId -q '.[0].databaseId')`.
    About 10 minutes, plus Apple's notary wait.
-6. **Approve the release** (the owner, nobody else and no agent). When the build is green the run stops at *publish*,
+6. **Approve the release.** This is the owner's step, with one exception (2026-12-21): when the owner explicitly tells
+   an agent to release, that agent may approve that one release's deployment itself. Without that instruction no agent
+   approves; it asks the owner. When the build is green the run stops at *publish*,
    "Waiting for review": open the run (Actions → Release; GitHub also sends a notification) → **Review deployments** →
    tick `release` → **Approve and deploy**. Nothing is public before that; *publish* then takes about a minute.
    **Reject** fails the run and publishes nothing. **If nobody answers,** the version stays unpublished and testers keep

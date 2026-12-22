@@ -430,11 +430,18 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   `who_typed.mark` marks the turns that are such a text whole (spacing aside: a terminal splits one mid-word), sent by a
   session that had it first. A turn with other words in it stays the person's, and so does a text that an earlier turn,
   not an agent's, already held: their words, passed on. The pass looks only at sessions Sleep has not read and that carry
-  the key; no transcript is read again, for anyone. A claim whose stored evidence says `user` inside a turn marked later
-  is served as the agent's (`evidence.kind_now`); the file keeps what it said.
+  the key; no transcript is read again, for anyone.
   The Reader is told which turns those are and who sent them: `GET /episodes/{id}/text` turns carry `typedByAgent` and
   `sender`, the harness of the one session that had sent that whole text by then (`who_typed.sent_from`: worked out on
   read, never stored; null when no session's record matches or two harnesses' do).
+- **A stored `user` label is judged when it is used (2026-12-22, `evidence.whose_now`).** A claim keeps the kind its span
+  had the night it was written; since then its turn may have been marked as an agent's, or its conversation be known as an
+  agent's saved note or a saved page. So every rule that asks whether a claim rests on the person's own words
+  (`inbox_tend.persons_words`, `may_close`: Stage 3, the inbox rules and judge, relations, standing rules) reads the
+  conversation's record now, by the rule a new span gets (`kind_for`), and the Reader's citations do the same
+  (`kind_now`). Text inside a `<pasted_content>` block of their message is not their words for any of these rules (`in_paste`);
+  that they pasted it stays on record. Nothing is rewritten: the ledger keeps what it said and no span moves. The label stands when the
+  conversation is gone or the cited text changed, except in an agent's note, which is the agent's throughout.
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the
@@ -4168,6 +4175,22 @@ undoable; an undone settle is `sleep_settle: undone` and never settled by a rule
 bank, 7 Dec: of 220 open fading checks, 140 archived and 19 closed on the first night, 61 waiting out their 30 days; of 71
 clarifications, 43 dropped. A name its own conversation never says (a label made for it) is not dropped: nothing would
 find it.
+
+**Conflicts, "same as?" and page edits nobody answered (ruling 105 amended, owner 2026-12-21, `silence_close`).** The last
+step of move (2), for a question no rule, judge or record search closed (one the judge has not reached or failed on
+waits). `Pass.decide` counts 30 days from `since`: the latest of the day it was raised, the day a "later" ran out, the last
+night it was not served (its page gone or quiet) and, for a conflict, the day its last value was said. A question whose
+subject the person names in a conversation Sleep has not read waits. *Conflict* (`silence_newest`): the last
+said wins (day, then message in one conversation, then turn time); with no order (both in one message too), or with a side
+the person said and a newer one they did not, it stays open. Whose words a side is, `_kind` judges now, not from the claim;
+a bare number or plain word counts only in a sentence that shares a word with the predicate (`_by_chance`). `inbox_service._conflict_plan`
+keeps it without raising its confidence or bumping the page, stamps `Claim.unsure` (not on the person's own word, said last,
+over another's) and writes the other as history. *"Same as?"* (`silence_apart`) and *page edit* (`silence_dropped`) are retired
+with nothing written (an edit whose evidence is the person's own words stays open); `asked_and_quiet` and `dropped_edit` read the settled records so the writers do not raise them again
+(a "same as?" returns when a conversation of the close's day or later raises it). An undo is `sleep_settle: undone`, as for
+every rule. **The first run is held:** `inbox_silence/<bank>.json` in Cicada's home holds the switch and the nights a
+question was hidden (ids and days). With no switch set, a memory with a question of these kinds 30 days old or more is
+`held` and settles none; one without starts by itself. `POST /inbox/silence?on=true|false` sets it, and the next Sleep acts.
 
 **Consolidate reads everything (owner, 2026-09-29; TODO ruling 13; scheduled runs too since 2026-09-30, ruling 16).** "I don't want to cap the max episodes per sleep —
 it's just progress Cicada has to go through." A **person-started** run (`POST /sleep/trigger`, so every Consolidate door:

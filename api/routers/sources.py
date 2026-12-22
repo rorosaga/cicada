@@ -1423,6 +1423,8 @@ async def remove_saves(request: SavesRemoveRequest, settings: Settings = Depends
     def work() -> SavesRemoveResponse:
         ids = request.ids if request.ids is not None else saved_items.ids_of(
             memory_path, saved_items.SavedFilter(**narrow.model_dump()))
+        out = set(request.except_ids) if narrow is not None else set()
+        ids = [i for i in ids if i not in out]
         ids = bookmark_forget.held(memory_path, ids)
         if request.expect != len(ids) or not ids:
             return SavesRemoveResponse(count=len(ids), needs_confirm=bool(ids))

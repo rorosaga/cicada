@@ -353,8 +353,9 @@ be separated if they were joined". One module, three moves, each **one commit** 
 - **Redirects** (`page_redirects`, `<bank>/_redirects.yaml`, `{redirects: {old_id: new_id}}`): **every** merge and
   rename leaves one — `merge_entities` and `rename_references` write it, so the inbox's merges, the dedup sweep and
   `role_people`'s retitle do too, and each commits it with its change (in its footprint). A page that exists always
-  wins over a redirect; a chain is followed (≤ 8 hops, never a loop). `id_utils.resolve_entity_file` falls back on it
-  (so every MCP tool and the CLI resolve an old id), and `GET /entities/{old}` answers the page it became with
+  wins over a redirect; a chain is followed (≤ 8 hops, never a loop). `id_utils.resolve_entity_file` and
+  `mcp_tools._entity_id_for_name` fall back on it, and a door that reads `entities/<id>.md` itself asks
+  `page_redirects.current` first (so every MCP tool and the CLI resolve an old id), and `GET /entities/{old}` answers the page it became with
   `X-Cicada-Redirected-From`. Cached on the file's stat: a name miss costs one more `stat` (measured below).
 - **Split** (`page_join.split_plan`, `page_join.split`): the person picks sentences (numbered exactly as
   `same_name_split.sentences` numbers them, so its judge's proposal is the starting selection, pre-ticked, never
@@ -955,6 +956,9 @@ person could see what was said and when, never "Cicada concluded this because ..
 `{why, by, at, rule?, engine?, what?, ref?}` — `why` one line (≤ 240 characters, scrubbed), the deciding model's own
 words or an engine-free rule's sentence; `by` the model id, or `cicada` for a rule — is kept **beside what it explains,
 by the writer that already decides, in the same commit**; no new file, no new writer:
+- `Claim.unsure` (omitted when unset): the day silence kept this value over another (`silence_close`, ruling 105 amended).
+  Current claims only: a close drops it, and so do the person's pick, "Still true" and their saying it again
+  (`claim_reconciler._reinforce`). `claims.unsure_note` is the one wording every door uses.
 - `Claim.closed_why` (omitted when unset): a claim a Sleep settle closed (`inbox_actor.stamp_close`, from the
   conflict, clarification and follow-up resolvers when `inbox_actor.is_sleep()`) or a web check closed (`web_settle`).
   It names THAT close, like `closed_by_revision`: any later write to `valid_to`/`superseded_by` drops it, an open claim

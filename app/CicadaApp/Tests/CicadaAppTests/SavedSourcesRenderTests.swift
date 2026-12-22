@@ -31,23 +31,31 @@ final class SavedSourcesRenderTests: XCTestCase {
     private func page(source: String?) -> SavedItemsPage {
         let marks = ["instagram", "x", "youtube", "chrome-bookmarks"]
         let items = titles.enumerated().map { n, title in
-            SavedItem(item: ChannelItem(kind: .media, id: "save-\(n)", title: title,
-                                        day: "2026-11-\(String(format: "%02d", 28 - n))"),
-                      source: source ?? marks[n % marks.count])
+            // As a list read leaves them: the post's own day for most, the day saved for a few, neither for some.
+            let day = "2026-11-\(String(format: "%02d", 28 - n))"
+            var item = ChannelItem(kind: .media, id: "save-\(n)", title: title, day: n % 3 == 1 ? day : nil)
+            item.posted = n % 3 == 0 ? day : nil
+            item.author = n % 5 == 4 ? nil : ["studio.example", "lamp.archive.example", "kitchen.example"][n % 3]
+            item.folders = [["Kitchen"], ["Studio", "Type"], []][n % 3]
+            return SavedItem(item: item, source: source ?? marks[n % marks.count])
         }
         let chosen = source != nil
-        return SavedItemsPage(sources: sources(), all: 1_956,
+        var page = SavedItemsPage(sources: sources(), all: 1_956,
                               streams: chosen ? [.init(id: "instagram.saved", label: "Saved", count: 169)] : [],
                               folders: chosen ? [.init(name: "Kitchen", count: 22), .init(name: "Studio", count: 31),
                                                  .init(name: "Type", count: 18)] : [],
                               total: chosen ? 169 : 1_956, within: chosen ? 169 : 1_956, latest: "2026-11-28",
                               items: items)
+        if chosen { page.authors = [.init(name: "studio.example", count: 74), .init(name: "lamp.archive.example", count: 39)] }
+        return page
     }
 
     private func model(_ filter: SavedFilter) async -> SavedItemsModel {
-        let api = FakeSavedItemsAPI()
-        api.replies = [.success(Conditional(value: page(source: filter.source), etag: "\"a\"", notModified: false))]
-        let model = SavedItemsModel(api: api)
+        let api = FakeSavedItemsAPI(), removal = FakeRemovalAPI()
+        let answer = Conditional(value: page(source: filter.source), etag: "\"a\"", notModified: false)
+        api.replies = [.success(answer), .success(answer)]
+        removal.replies = [.success(SavesRemoval(count: 22, needsConfirm: false, removed: (0..<22).map { "gone-\($0)" }))]
+        let model = SavedItemsModel(api: api, removalAPI: removal)
         model.filter = filter
         await model.refresh()
         return model
@@ -65,14 +73,20 @@ final class SavedSourcesRenderTests: XCTestCase {
         let tabs = [TextTab<String>(id: nil, label: "All", count: 31), TextTab<String>(id: "c", label: "Conversations", count: 8),
                     TextTab<String>(id: "d", label: "Documents", count: 5), TextTab<String>(id: "s", label: "Saved", count: 9),
                     TextTab<String>(id: "m", label: "Media", count: 3)]
-        for (name, filter) in [("all", SavedFilter()), ("instagram", SavedFilter(source: "instagram"))] {
+        let one = SavedFilter(source: "instagram"), folder = SavedFilter(source: "instagram", folder: "Kitchen")
+        for (name, filter) in [("all", SavedFilter()), ("instagram", one), ("folder", folder), ("picking", one), ("picking-all", folder),
+                               ("removed", folder)] {
             let model = await model(filter)
+            if name == "picking" { model.startSelecting("save-1"); model.toggle("save-4") }
+            if name == "picking-all" { model.startSelecting(); model.selectEverything(); model.toggle("save-2") }
+            if name == "removed" { model.startSelecting("save-1"); await model.askToRemove() }
             for dark in [true, false] {
                 CicadaTheme.mode = dark ? .dark : .light
                 let view = SavedSourcesBrowser(gutter: CicadaTheme.spacingGutter, openSource: { _ in }) {
                     TextTabs(tabs: tabs, selection: .constant("s"), large: true)
                 }
                 .environment(model)
+                .environment(SavedGroupsModel())
                 try write(view, size: CGSize(width: 1_400, height: 900), dark: dark,
                           to: base.appendingPathComponent("saved-\(name)-\(dark ? "dark" : "light").png"))
             }

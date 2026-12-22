@@ -459,8 +459,9 @@ final class ChatFollowOfferCenter {
         let moved = answered
         answering.append(Task { @MainActor [weak self] in
             let ok = await post(id, key, until)
-            if ok { await moved(id, key) }
+            // Done as soon as the backend holds it; what the answer moves is read again behind the check.
             self?.finished(id, went: ok)
+            if ok { await moved(id, key) }
         })
     }
 
