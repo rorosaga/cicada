@@ -37,7 +37,14 @@ on the reopened claim, the successor's ``supersedes`` cleared when it named it. 
 close. One ``Reopen coexisting places <date>`` commit of only the pages written, ``Cicada-Author: cicada``, put back
 from HEAD on a failure. A re-run finds nothing.
 
-    python -m api.services.coexist_reopen --bank <path> [--plan <file>] [--said-since YYYY-MM-DD | --all] [--apply]
+**Named facts (2026-12-22): ``--only <claim id>``, repeated.** Nothing else is touched, and two more kinds may be named,
+because each has to be read by a person first: a ``runs-on`` or ``part-of`` the old rule closed (:data:`NAMED`, several
+at once since 2026-11-06; the checks above, unchanged), and a fact withdrawn as "edited and no longer says it" when only
+Cicada's own wrapper around the record had changed (:func:`_unwithdrawn`: the version the fact was read from, out of git,
+is read again by today's rule, `record_wrapper`; one the source did edit stays withdrawn). Its record stays, as history.
+
+    python -m api.services.coexist_reopen --bank <path> [--plan <file>] [--said-since YYYY-MM-DD | --all]
+        [--only <claim id> ...] [--apply]
 """
 from __future__ import annotations
 
@@ -45,12 +52,14 @@ import argparse
 import json
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
 
-from api.services import claim_recovery, git_service, markdown_parser, page_lock, predicates, write_admission
+from api.services import (
+    claim_recovery, episode_revision, evidence, git_service, markdown_parser, page_lock, predicates, write_admission,
+)
 from api.services.claim_reconciler import _said, is_human, same_object
 from api.services.claims import (
     Claim,
@@ -68,6 +77,8 @@ AUTHOR = git_service.CICADA_AUTHOR
 SUBJECT = "Reopen coexisting places"
 #: The predicates this repair reopens: the ones 2026-10-14 moved from single- to multi-valued.
 PREDICATES = ("works-at",)
+#: Several at once since 2026-11-06; reopened only by name.
+NAMED = ("runs-on", "part-of")
 LEDGER_SUFFIX = ".claims.jsonl"
 _GONE = frozenset({"archived", "dropped"})
 _AGE_BUCKETS = ((30, "said within 30 days"), (90, "said within 90 days"), (180, "said within 180 days"),
@@ -93,6 +104,7 @@ class Item:
     successor: str | None = None
     commit: str | None = None
     said: str | None = None
+    evidence: list | None = None   # a withdrawn fact's spans, on the body as it is now
 
     def to_dict(self) -> dict:
         return {"page": self.page, "claim_id": self.claim_id, "reason": self.reason, "successor": self.successor,
@@ -267,15 +279,16 @@ def _head(bank: Path) -> str:
         return ""
 
 
-def analyze(bank, *, today: date | None = None, said_since: str | None = None) -> Plan:
-    """Classify every closed claim on :data:`PREDICATES`. Reads only; writes nothing."""
+def analyze(bank, *, today: date | None = None, said_since: str | None = None, only: frozenset[str] = frozenset()) -> Plan:
+    """Classify every closed claim on :data:`PREDICATES`, or only the ones named. Reads only; writes nothing."""
     bank = Path(bank)
     if not (bank / ".git").exists():
         raise NotAGitBank(str(bank))
     today = today or date.today()
     plan = Plan(head=_head(bank))
     single = predicates.build_cardinality_fn(bank)
-    labels = {p: _ending_labels(bank, p) for p in PREDICATES}
+    preds = (*PREDICATES, *NAMED) if only else PREDICATES
+    labels = {p: _ending_labels(bank, p) for p in preds}
     blobs = claim_recovery._Blobs(bank)
     try:
         for path in sorted((bank / "entities").glob("*.md")):
@@ -286,18 +299,49 @@ def analyze(bank, *, today: date | None = None, said_since: str | None = None) -
             except (OSError, ValueError, MalformedClaimsBlockError):
                 plan.pages_skipped["unreadable"] = plan.pages_skipped.get("unreadable", 0) + 1
                 continue
-            candidates = [c for c in page_claims if c.predicate in PREDICATES and c.valid_to
+            withdrawn = [c for c in page_claims if c.id in only and c.closed_by_revision]
+            candidates = [c for c in page_claims if c.predicate in preds and c.valid_to and c not in withdrawn
                           and not is_event(c) and not is_record(c)]
-            if not candidates:
+            if only and not withdrawn and not any(c.id in only for c in candidates):
+                continue
+            if not candidates and not withdrawn:
                 continue
             if str((parsed.frontmatter or {}).get("status") or "").lower() in _GONE:
                 plan.pages_skipped["page_archived"] = plan.pages_skipped.get("page_archived", 0) + 1
                 continue
             items = _classify_page(bank, blobs, rel, page_claims, candidates, single, labels, today, said_since)
-            plan.items.extend(items)
+            items += [_unwithdrawn(bank, rel, c, page_claims) for c in withdrawn]
+            plan.items.extend(i for i in items if not only or i.claim_id in only)
     finally:
         blobs.close()
     return plan
+
+
+def _unwithdrawn(bank: Path, rel: str, c: Claim, page_claims: list[Claim]) -> Item:
+    """Would today's rule still withdraw this fact? The conversation's version it was read from is git's, under the hash
+    its spans carry; the version now is the bank's."""
+    record = next((o for o in page_claims if o.id == c.superseded_by), None)
+    item = Item(rel, c.id, "", successor=c.superseded_by, said=_said(c) or c.valid_from)
+    if record is None or not is_record(record) or record.text != episode_revision.WITHDRAW_REASON:
+        item.reason = "not_withdrawn_by_an_edit"
+        return item
+    ep = c.closed_by_revision
+    spans = [e for e in c.evidence if e.episode == ep and e.is_span()]
+    doc = evidence.source_document(bank, ep)
+    if not spans or doc is None:
+        item.reason = "conversation_gone"
+        return item
+    was = spans[0].hash
+    prior = episode_revision.minted_versions(bank, ep, {was: max(e.end for e in spans)}).get(was)
+    rev = prior and episode_revision.build({"id": ep, "content": doc[1], **{k: doc[0].get(k) for k in ("source", "capture_kind")}},
+                                           prior)
+    if not rev:
+        item.reason = "unproven_close"
+        return item
+    again = replace(c, valid_to=None, superseded_by=None, evidence=list(c.evidence))
+    plan = episode_revision.reanchor({"page": [again]}, {ep: rev})
+    item.evidence, item.reason = again.evidence, "edited" if c.id in plan.revised_out else "reopen"
+    return item
 
 
 def _classify_page(bank: Path, blobs, rel: str, page_claims: list[Claim], candidates: list[Claim], single,
@@ -397,7 +441,7 @@ def commit_message(lines: dict[str, int], today: date) -> str:
 
 
 def apply(bank, *, sleep_holding: Callable[[], bool] | None = None, today: date | None = None,
-          said_since: str | None = None) -> ApplyResult:
+          said_since: str | None = None, only: frozenset[str] = frozenset()) -> ApplyResult:
     """Reopen every ``reopen`` item and commit the pages written, alone, as ``cicada``. Admission first, Sleep asked
     once it is held, then the page lock, then git's write lock (G183's order); the plan is re-made under them."""
     bank = Path(bank)
@@ -409,7 +453,7 @@ def apply(bank, *, sleep_holding: Callable[[], bool] | None = None, today: date 
         if holding():
             raise SleepIsWriting(str(bank))
         with page_lock.page_lock(bank), git_service.write_lock(bank):
-            plan = analyze(bank, today=today, said_since=said_since)
+            plan = analyze(bank, today=today, said_since=said_since, only=only)
             return _apply_locked(bank, plan, today)
 
 
@@ -443,6 +487,8 @@ def _apply_locked(bank: Path, plan: Plan, today: date) -> ApplyResult:
                 successor = by_id.get(c.superseded_by or "")
                 c.valid_to = None
                 c.superseded_by = None
+                if item.evidence is not None:
+                    c.evidence = item.evidence
                 if successor is not None and successor.supersedes == c.id:
                     successor.supersedes = None
                 n += 1
@@ -495,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--said-since", help="keep closed a place last said before this day (YYYY-MM-DD); "
                                              f"default: {DEFAULT_WINDOW_DAYS} days ago")
     parser.add_argument("--all", action="store_true", help="no window: weigh every place, however long ago said")
+    parser.add_argument("--only", action="append", default=[], metavar="CLAIM_ID",
+                        help="weigh only this fact, however long ago said; repeat for more")
     parser.add_argument("--apply", action="store_true", help="reopen them, in one commit")
     args = parser.parse_args(argv)
     if args.said_since and not _DAY.match(args.said_since):
@@ -503,16 +551,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.all and args.said_since:
         print("--all and --said-since are two windows; pass one", file=sys.stderr)
         return 2
-    if not args.all and not args.said_since:
+    if not args.all and not args.said_since and not args.only:
         args.said_since = (date.today() - timedelta(days=DEFAULT_WINDOW_DAYS)).isoformat()
     bank = Path(args.bank).expanduser()
     try:
         if args.apply:
-            result = apply(bank, said_since=args.said_since,
+            result = apply(bank, said_since=args.said_since, only=frozenset(args.only),
                            sleep_holding=lambda: write_admission.holding() or claim_recovery.backend_sleep_holding())
             plan = result.plan or Plan(head="")
         else:
-            plan = analyze(bank, said_since=args.said_since)
+            plan = analyze(bank, said_since=args.said_since, only=frozenset(args.only))
     except NotAGitBank:
         print(f"not a git bank: {bank}", file=sys.stderr)
         return 2

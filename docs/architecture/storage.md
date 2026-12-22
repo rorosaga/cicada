@@ -849,7 +849,10 @@ commit (found by bisecting the page's history, its claims ledger included); no s
 not past tense or an ending and the page does not say the person left that place; and it is the newest closed copy of a
 place not already current. Everything else stays closed, counted by reason — when in doubt, history. It refuses unless
 Sleep is idle (admission held, the backend must answer `writing: false`), skips a dirty page, writes through the one
-claims writer and deletes nothing: the close stays in git.
+claims writer and deletes nothing: the close stays in git. **`--only <claim id>`** (repeated, 2026-12-22) weighs the named
+facts and nothing else, and may also name a `runs-on` or `part-of` the old rule closed, or a fact withdrawn as "edited and
+no longer says it" when only Cicada's own wrapper had changed: today's rule reads the two versions again (`record_wrapper`),
+and one the source did edit stays withdrawn.
 **Repairing past roles (2026-10-27):** `python -m api.services.past_roles_repair --bank <path> [--plan <file>]
 [--apply]` applies the two rules above to claims written before them, on every page (archived ones too: a mention
 brings a page back with its claims). An open claim under one of a person's states (`STATES`: works-at, works-on,
