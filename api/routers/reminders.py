@@ -6,8 +6,9 @@ One read and three of the person's writes over the ONE writer (``services/remind
   schedules a local notification for it (Cicada holds it, it is open, it has a time, and the rule did not file it from
   another agent's message). The phone schedules from this list; nothing here runs at a reminder's time. Not a Store
   domain on the Mac (no app surface reads it), so its ETag pairs with the phone's own cache: the item files' stamp,
-  ``_state.md``'s (the quiet ``noticed`` list, decision 2), ``REMINDERS_SHAPE``, the zone's name and today's local
-  date (an item turns overdue with nothing written).
+  ``_state.md``'s (the quiet ``noticed`` list, decision 2), ``REMINDERS_SHAPE``, the zone's name, today's local
+  date (an item turns overdue with nothing written), and what a row reads from its conversation (its title, and whether
+  an agent wrote the ask): both change with no item file touched, when that conversation is captured, named or deleted.
 * ``POST /reminders/{id}/done`` · ``/drop`` · ``/later`` — the person's own tap on the phone's notification or list:
   ``Cicada-Author: user``, trigger ``user/companion_app``, one commit each. Like every page writer they answer 409
   while Sleep writes (Sleep stages with ``git add -A``; a file written inside its window would ride its commit).
@@ -24,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.models.schemas import CamelModel
-from api.services import agent_name, git_service, handshake, reminders, sync_service, write_admission, private_store
+from api.services import agent_name, git_service, handshake, reminders, sync_service, write_admission
 from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter()
@@ -80,6 +81,11 @@ class ReminderModel(CamelModel):
     #: Slice e: the thing's own time (a deadline, a renewal) and how long before it each alert comes, in minutes.
     on: str | None = None
     lead_minutes: list[int] = []
+    #: What "this" was, never as the person's words: a few words from the assistant they asked and that assistant's name,
+    #: and the title of the conversation it was asked in (read now, never stored; null when it would add nothing).
+    about: str | None = None
+    about_by: str | None = None
+    conversation_title: str | None = None
 
 
 class NoticedModel(CamelModel):
@@ -125,7 +131,7 @@ def _asked_in(item: reminders.Reminder) -> str | None:
     return agent_name.label(item.harness)
 
 
-def _model(item: reminders.Reminder, held: bool) -> ReminderModel:
+def _model(item: reminders.Reminder, held: bool, title: str | None = None) -> ReminderModel:
     due = reminders.next_alert(item, _now()) if item.state == "open" else item.due
     # A schedule past its end has no next time: listed, never alerted.
     alerts = (item.state == "open" and due is not None and item.holder == reminders.CICADA and not held)
@@ -137,24 +143,16 @@ def _model(item: reminders.Reminder, held: bool) -> ReminderModel:
                          count=item.count, done_count=item.done_count, anchor=reminders.anchor_of(item) if item.repeat
                          else None, ends_on_done=item.ends_on_done, last_done_at=item.last_done_at,
                          upcoming=reminders.upcoming(item, _now()) if alerts else [],
-                         on=reminders.current_on(item, _now()), lead_minutes=item.lead_minutes)
+                         on=reminders.current_on(item, _now()), lead_minutes=item.lead_minutes, about=item.about,
+                         about_by=agent_name.label(item.about_by) if item.about else None, conversation_title=title)
 
 
-def _etag(memory_path) -> str:
-    tz = _tz()
-    day = _now().astimezone(reminders.zone(tz)).date().isoformat()
-    from api.services import state_dictionary
+def _listed(memory_path, now: datetime) -> list[tuple[reminders.Reminder, bool, str | None]]:
+    """Every row the list shows, with whether it is held back and its conversation's title."""
+    from api.services import chat_list
 
-    state = state_dictionary.state_path(memory_path)
-    cursor = str(state.stat().st_mtime_ns) if state.exists() else "-"
-    raw = "|".join([reminders.stamp(memory_path), cursor, reminders.REMINDERS_SHAPE, tz, day])
-    return '"' + hashlib.sha256(raw.encode()).hexdigest()[:32] + '"'
-
-
-def _listing(memory_path) -> ReminderListResponse:
-    now = _now()
     items = reminders.list_items(memory_path)
-    chats = None
+    chats = chat_list.index(memory_path) if any(r.session for r in items) else {}
     out = []
     for r in items:
         if r.state != "open":
@@ -165,12 +163,26 @@ def _listing(memory_path) -> ReminderListResponse:
             continue
         held = False
         if r.via == "hook" and r.state == "open":
-            if chats is None:
-                from api.services import chat_list
-
-                chats = chat_list.index(memory_path) if private_store.exists(private_store.folder(memory_path)) else {}
             held = reminders.held_back(memory_path, r, chats)
-        out.append(_model(r, held))
+        out.append((r, held, reminders.conversation_title(memory_path, r, chats)))
+    return out
+
+
+def _etag(memory_path) -> str:
+    tz = _tz()
+    day = _now().astimezone(reminders.zone(tz)).date().isoformat()
+    from api.services import state_dictionary
+
+    state = state_dictionary.state_path(memory_path)
+    cursor = str(state.stat().st_mtime_ns) if state.exists() else "-"
+    read = repr([(r.id, held, title) for r, held, title in _listed(memory_path, _now())])
+    raw = "|".join([reminders.stamp(memory_path), cursor, reminders.REMINDERS_SHAPE, tz, day, read])
+    return '"' + hashlib.sha256(raw.encode()).hexdigest()[:32] + '"'
+
+
+def _listing(memory_path) -> ReminderListResponse:
+    now = _now()
+    out = [_model(r, held, title) for r, held, title in _listed(memory_path, now)]
     quiet = [NoticedModel(project=n["project"], project_name=n["projectName"], what=n["what"], day=n["day"])
              for n in reminders.noticed(memory_path, now=now, tz=_tz())]
     from api.services import later_pick
@@ -183,7 +195,7 @@ def _listing(memory_path) -> ReminderListResponse:
 @router.get("/reminders", response_model=ReminderListResponse)
 async def list_reminders(request: Request, response: Response, settings: Settings = Depends(get_settings)):
     mp = settings.memory_path
-    etag = _etag(mp)
+    etag = await run_in_threadpool(_etag, mp)
     if (hit := sync_service.conditional(request, response, etag)) is not None:
         return hit
     return await run_in_threadpool(_listing, mp)
@@ -214,7 +226,8 @@ async def _write(memory_path, call, action: str) -> ReminderModel:
         result = await run_in_threadpool(call)
         _raise_for(result)
         await _commit(memory_path, result.get("paths") or [], action)
-    return _model(result["item"], False)
+    title = await run_in_threadpool(reminders.conversation_title, memory_path, result["item"])
+    return _model(result["item"], False, title)
 
 
 @router.post("/reminders/{item_id}/done", response_model=ReminderModel)

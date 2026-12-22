@@ -591,20 +591,21 @@ REMOTE_TOOLS: dict[str, dict] = {t["name"]: t for t in (
           ("query",), read_only=True),
     # G272 (ruling 108): the `reminders` scope alone reaches it, beside the handshake.
     _tool("cicada_reminders",
-          "The person's reminders due today or overdue: id, time, what, who delivers it, their words. "
+          "The person's reminders due today or overdue. "
           "include=upcoming adds 7 days.",
           {"include": {"type": "string", "enum": ["today", "upcoming", "open", "later"]}, "you": dict(_STRING)},
           read_only=True),
     _tool("cicada_remind",
           "Record a reminder the person asked for. quote: their words. when: ISO time in their zone. held_by: your "
-          "name if you deliver it. every: 8h (a course; ask how long it runs). before: 1 month, 1 week (when is the thing's "
-          "own time). close=<id>+outcome(+at: when done). move=<id>+when/until.",
+          "name if you deliver it. every: 8h (a course). before: 1 month, 1 week (when is the thing's "
+          "own time). about: what 'this' is. close=<id>+outcome(+at: when done). "
+          "move=<id>+when/until/about.",
           {"what": dict(_STRING), "when": dict(_STRING), "quote": dict(_STRING),
            "repeat": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"]}, "held_by": dict(_STRING),
            "close": dict(_STRING), "outcome": {"type": "string", "enum": ["done", "dropped"]}, "move": dict(_STRING),
            "every": dict(_STRING), "until": dict(_STRING), "count": {"type": "integer"},
            "anchor": {"type": "string", "enum": ["clock", "taken"]}, "ends_on_done": {"type": "boolean"},
-           "at": dict(_STRING), "before": dict(_STRING)},
+           "at": dict(_STRING), "before": dict(_STRING), "about": dict(_STRING)},
           read_only=False),
 )}
 

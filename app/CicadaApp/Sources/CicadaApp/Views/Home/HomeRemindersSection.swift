@@ -25,8 +25,8 @@ struct RemindersSection: View {
     }
 }
 
-/// One reminder: Done leads (a circle, as a checklist reads), its words, when it is due in the secondary ink, and on
-/// hover In an hour and Drop.
+/// One reminder: Done leads (a circle, as a checklist reads), its words, what they were about (the first to give way),
+/// when it is due in the secondary ink, and on hover In an hour and Drop.
 struct ReminderHomeRow: View {
     let row: HomeReminders.Row
     let act: (CicadaReminderTap) -> Void
@@ -42,12 +42,21 @@ struct ReminderHomeRow: View {
                 .foregroundStyle(CicadaTheme.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .layoutPriority(1)
+            if let context = row.context {
+                Text(context)
+                    .font(CicadaTheme.bodyFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(context)
+            }
             Text(ReminderWhen.words(row, now: Date()))
                 .font(CicadaTheme.bodyFont)
                 .monospacedDigit()
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .lineLimit(1)
-                .layoutPriority(1)
+                .layoutPriority(2)
             Spacer(minLength: CicadaTheme.spacingSM)
             IconButton(systemName: "clock", help: Copy.HomeReminders.later) {
                 act(.later(Date().addingTimeInterval(HomeReminders.later)))
