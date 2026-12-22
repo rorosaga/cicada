@@ -247,7 +247,8 @@ def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, un
 
         # Said again by the person since silence kept it (`silence_close`): confirmed. An agent's restatement, or an older
         # conversation read late, confirms nothing.
-        if persons_words(incoming) and str(_said(incoming, untimed) or incoming.valid_from or "")[:10] >= existing.unsure:
+        # `incoming` was read tonight, so its label is today's and no bank is needed to judge it again.
+        if persons_words(incoming, None) and str(_said(incoming, untimed) or incoming.valid_from or "")[:10] >= existing.unsure:
             existing.unsure = None
     if today is None:
         existing.confidence = max(existing.confidence, incoming.confidence)
