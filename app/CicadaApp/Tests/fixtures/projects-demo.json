@@ -4327,7 +4327,8 @@
      ]
     }
    ],
-   "total": 3
+   "total": 3,
+   "working": []
   },
   "pick-and-place-demo": {
    "conversations": 5,
@@ -4551,7 +4552,8 @@
      ]
     }
    ],
-   "total": 6
+   "total": 6,
+   "working": []
   },
   "rover-arm-project": {
    "conversations": 6,
@@ -4855,7 +4857,8 @@
      ]
     }
    ],
-   "total": 7
+   "total": 7,
+   "working": []
   }
  }
 }
