@@ -269,9 +269,6 @@ Cicada is free. If it is useful to you, you can [help keep it going](https://git
 <!-- sponsors:start (shows only when there is someone to name) -->
 <!-- sponsors:end -->
 
-<!-- sponsors:start (shows only when there is someone to name) -->
-<!-- sponsors:end -->
-
 ## License
 
 [MIT](LICENSE), © 2026 Rodrigo Sagastegui.
