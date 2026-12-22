@@ -482,7 +482,8 @@ struct ContentView: View {
             isOnboarded: OnboardingState.isOnboarded(bank: store.bank),
             graphLoaded: store.graph.value != nil,
             graphIsEmpty: store.graph.value?.nodes.hasNoContentBeyondOwner ?? false,
-            isDemo: DemoMode.isActive(store.banks.value)
+            isDemo: DemoMode.isActive(store.banks.value),
+            freshInstall: MenuBarIntro.phase() == .waiting
         )
         if shows {
             welcomeMode = .firstRun

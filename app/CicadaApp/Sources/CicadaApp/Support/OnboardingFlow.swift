@@ -41,7 +41,7 @@ enum OnboardingFlow {
     /// R-OB15 — Open Cicada (F-07): mark the LIVE bank (a rerun too — I-b final review, finding 2), record the agents
     /// Cicada saw connect (sources were recorded as they started), offer the tour (seam 3), land on Home.
     static func finishSteps(recorded: [FoundItemID]) -> [StartStep] {
-        [.markOnboarded, .recordGettingStarted(recorded), .offerTour, .showHome]
+        [.markOnboarded, .recordGettingStarted(recorded), .showHome]   // no tour offer on top: Home has one card
     }
 
     /// Set up later. From Welcome it still saves the name (G117 R1); from a later page the name is saved and what

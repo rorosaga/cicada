@@ -32,6 +32,10 @@ struct HomeView: View {
     @Environment(IntakeRouter.self) private var intake
     @Environment(SleepViewModel.self) private var sleepVM
     @Environment(TourController.self) private var tour
+    @Environment(SleepEngineViewModel.self) private var engineVM
+    /// The one card after onboarding (`HomeStart`), and its import.
+    @State private var start: HomeStart?
+    @State private var startImport = MemoryImportModel()
     @AppStorage(AppearanceTipPolicy.armedKey) private var tipArmed = false
     @AppStorage(AppearanceTipPolicy.dismissedKey) private var tipDismissed = false
     @AppStorage(AppearanceTipPolicy.seenKey) private var tipSeen = false
@@ -61,12 +65,12 @@ struct HomeView: View {
         let arrangement = HomeArrangement.of(setupVisible: setupVisible, graduated: graduated)
         // While the whole card (and so its read row) shows — the first week, or a graduated card its viewer opened —
         // TODAY omits its own waiting clause (`HomeLayout`, every number once).
-        let gettingStartedVisible = setupVisible && (!graduated || setupRecord?.expanded == true)
+        let gettingStartedVisible = start == nil && setupVisible && (!graduated || setupRecord?.expanded == true)
         let empty = emptiness(today: today, gettingStartedVisible: gettingStartedVisible)
         // F-09 (R-HO15) — the first-time "Make it yours", never beside search results, one session only.
         let tipShown = AppearanceTipPolicy.visible(armed: tipArmed, dismissed: tipDismissed, seenBefore: tipSeen,
                                                    shownThisSession: AppearanceTipPolicy.shownThisSession)
-            && !showsResults
+            && !showsResults && start == nil
         Group {
         GeometryReader { geo in
             VStack(spacing: 0) {
@@ -156,6 +160,14 @@ struct HomeView: View {
             }
         }
         .onAppear { tour.adoptOffer() }
+        .onChange(of: store.bank, initial: true) { _, bank in start = HomeStart.load(bank: bank) }
+        // Onboarding is a layer over Home: it arms the card while Home is already there.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            let now = HomeStart.load(bank: store.bank)
+            if now != start { start = now }
+        }
+        .onChange(of: startImport.addedEpisodes) { _, added in setStart(added.isEmpty ? .bring : .ask) }
+        .task { if start != nil, engineVM.response == nil { await engineVM.load() } }
         // Say it once — Home clicked again in the rail: the field empties (Find, not Ask), the walkthrough closes and
         // the page is back at its headline.
         .onRailReselect(.home, router: router) { popToRoot() }
@@ -194,14 +206,31 @@ struct HomeView: View {
 
     // MARK: The blocks
 
+    private func setStart(_ next: HomeStart?) {
+        HomeStart.save(next, bank: store.bank)
+        start = next
+    }
+
     /// One block of the column, by id — `HomeArrangement` owns the order, this owns nothing but the mapping.
     @ViewBuilder
     private func block(_ id: HomeBlockID, today: Date, gettingStartedVisible: Bool, graduated: Bool,
                        empty: HomeEmptiness, tipShown: Bool, joinsToday: Bool, takesLastRead: Bool) -> some View {
-        let mode = empty.mode(setupCardShown: gettingStartedVisible)
+        let mode = empty.mode(setupCardShown: gettingStartedVisible || start != nil)
         // ROR-118 round 4 — Last read under Today is the status line's last segment, one line, never a second block.
         let oneLine = mode == .blocks && !empty.todayEmpty && !empty.lastReadNever
         switch id {
+        case .start:
+            if let start {
+                HomeStartCard(start: start, canAnswer: IntelligenceStepState.of(engineVM.response) != .nothing,
+                              model: startImport, onAsk: { question in
+                    setStart(nil)
+                    search.model.setMode(.ask)
+                    search.model.setFieldText(question)
+                    search.model.askNow()
+                }, onHide: { setStart(nil) })
+            }
+        case .setup where start != nil:
+            EmptyView()   // one card at a time: Getting started waits its turn
         case .setup:
             GettingStartedCard(selectedTab: $selectedTab, seeHow: $seeHow, graduated: graduated)
         case .today:

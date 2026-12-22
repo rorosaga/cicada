@@ -17,14 +17,21 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
     // D2 (owner 2026-12-03, onboarding UX review): six steps, not nine. Permissions joined Sources as *Your Mac* (one
     // page: what Cicada may read, then what macOS asks); Meet your bookworm's one line moved to Done's worm; Saved lists
     // shows only once an agent is connected on this Mac, the one thing that reads them (`shown`).
-    case welcome, intelligence, agents, sources, memory, savedLists, done
+    // Proposal 2026-12-22 ("as short and sweet as possible"): three screens, `shown`. The other cases stay only so a step
+    // an older build stored still resolves (`resume`); their views go when the proposal is approved.
+    case welcome, intelligence, agents, sources, memory, savedLists, notch, done
 
     static func < (a: OnboardingPage, b: OnboardingPage) -> Bool { a.rawValue < b.rawValue }
 
     /// The steps this person walks, in order: Saved lists only with a local agent connected (it reads nothing until
     /// one is, so the step would be an offer of nothing).
     static func shown(agentConnected: Bool) -> [OnboardingPage] {
-        allCases.filter { $0 != .savedLists || agentConnected }
+        [.welcome, .agents, .notch]
+    }
+
+    /// Where a person who quit mid-way comes back: the step they were on, else the next one that still exists.
+    static func resume(_ stored: OnboardingPage) -> OnboardingPage {
+        shown(agentConnected: false).first { $0 >= stored } ?? .notch
     }
 
     /// The step count the counter says: 6, or 7 with Saved lists.
@@ -45,7 +52,7 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
 
     /// Welcome and Done are the room (or Done's worm) over a card; the working steps are the split frame, the room in
     /// its pane.
-    var isSplit: Bool { self != .welcome && self != .done }
+    var isSplit: Bool { self != .welcome && self != .done && self != .notch }
     /// The working steps carry a visible Skip (design-refs pattern 12): nothing on them is required.
     var skippable: Bool { isSplit }
 
@@ -59,6 +66,7 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
         case .sources: "sources"
         case .memory: "memory"
         case .savedLists: "savedLists"
+        case .notch: "notch"
         case .done: "done"
         }
     }
@@ -75,6 +83,7 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
         case "sources", "import", "skills", "permissions": self = .sources
         case "memory": self = .memory
         case "savedLists": self = .savedLists
+        case "notch": self = .notch
         case "done", "ready", "keepRunning", "menuBar": self = .done
         default: return nil
         }
@@ -84,7 +93,7 @@ enum OnboardingPage: Int, CaseIterable, Comparable {
     /// DR-13): awake to say hello, reading for who reads and what comes in, happy to meet the agents and when set.
     var roomMood: BookwormState {
         switch self {
-        case .welcome: .awake
+        case .welcome, .notch: .awake
         case .intelligence, .sources, .memory, .savedLists: .reading
         case .agents, .done: .happy
         }

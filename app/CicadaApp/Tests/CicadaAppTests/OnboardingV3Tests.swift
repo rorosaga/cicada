@@ -294,7 +294,7 @@ final class OnboardingV3PermissionTests: XCTestCase {
         let resume = try XCTUnwrap(view.range(of: "private func resumePermissionTick() {"))
         let body = String(view[resume.upperBound...].prefix(700))
         XCTAssertTrue(body.contains("ownerSaved = true"), "a rerun's owner is already saved")
-        XCTAssertTrue(body.contains("go(.sources, .keyboard)"))
+        XCTAssertTrue(body.contains("go(.agents, .keyboard)"))
         XCTAssertTrue(body.contains("marker.place.browser"), "either place's browser is ticked again")
         XCTAssertFalse(body.contains("guard ownerSaved"), "never skipped for a rerun")
         let content = try source("/ContentView.swift")
@@ -588,7 +588,7 @@ final class OnboardingV3ExitTests: XCTestCase {
     /// *Permissions* (2026-11-03) and *Bring your memory* (2026-12-01) add new names; every earlier one is unchanged.
     func testSavedProgressStillResumes() {
         XCTAssertEqual(OnboardingPage.allCases.map(\.storedName),
-                       ["welcome", "intelligence", "agents", "sources", "memory", "savedLists", "done"])
+                       ["welcome", "intelligence", "agents", "sources", "memory", "savedLists", "notch", "done"])
         // D2: the two retired steps' names resume on the step that holds their job now.
         for (stored, page) in [("agents", OnboardingPage.agents), ("menuBar", .done), ("permissions", .sources), ("done", .done),
                                ("import", .sources), ("whoReads", .intelligence), ("ready", .done)] {

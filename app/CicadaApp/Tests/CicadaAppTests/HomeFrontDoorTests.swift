@@ -73,15 +73,15 @@ final class HomeFrontDoorTests: XCTestCase {
     func testHomeIsOrderedByThePersonsState() throws {
         let firstWeek = HomeArrangement.of(setupVisible: true, graduated: false)
         XCTAssertEqual(firstWeek, .firstWeek)
-        XCTAssertEqual(Array(firstWeek.order.prefix(3)), [.tour, .setup, .today],
-                       "setup leads the first week, under the tour offer onboarding asked for (never off-screen)")
+        XCTAssertEqual(Array(firstWeek.order.prefix(3)), [.start, .tour, .setup],
+                       "the one card onboarding armed leads (it draws nothing otherwise), then setup")
 
         // Returning: graduated, or no card at all — what is waiting on the person leads, setup is last.
         for returning in [HomeArrangement.of(setupVisible: true, graduated: true),
                           HomeArrangement.of(setupVisible: false, graduated: false),
                           HomeArrangement.of(setupVisible: false, graduated: true)] {
             XCTAssertEqual(returning, .returning)
-            XCTAssertEqual(returning.order.first, .needsYou, "Needs you first")
+            XCTAssertEqual(returning.order.first { $0 != .start }, .needsYou, "Needs you first, but for onboarding's own card")
             XCTAssertEqual(returning.order.last, .setup, "the collapsed setup line sits at the foot")
         }
 

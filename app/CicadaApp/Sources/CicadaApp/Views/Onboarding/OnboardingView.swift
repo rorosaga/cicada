@@ -66,6 +66,9 @@ struct OnboardingView: View {
     @State private var savedFailure: String?
     /// *Bring your memory* (owner 2026-12-01): held here so Back and Continue keep where the person was.
     @State private var memoryModel = MemoryImportModel()
+    /// A memory an agent made before this app first ran (`FoundMemory`).
+    @State private var found: FoundMemory?
+    @Environment(SaveWhyCenter.self) private var saveWhy: SaveWhyCenter?
     @FocusState private var rootFocused: Bool
 
     private var apps: [String: AppSourceDriver] {
@@ -122,7 +125,7 @@ struct OnboardingView: View {
                 } else {
                     card(size: geo.size)
                 }
-                if page.isSplit || page == .welcome {
+                if page == .welcome || mode == .rerun {
                     // Round 4: the way out of the whole flow, in the window's top corner on Welcome and every working
                     // step, level with the progress; Skip this step (the foot) only moves on.
                     OnboardingLeaveLink(title: mode == .rerun ? Copy.welcomeClose : Copy.welcomeSetUpLater,
@@ -250,7 +253,7 @@ struct OnboardingView: View {
     private func pageContent(width: CGFloat, snapshots s: [SetupRowSnapshot]) -> some View {
         switch page {
         case .intelligence: IntelligenceStep()
-        case .agents: AgentsStep(live: live, rerun: mode == .rerun)
+        case .agents: AgentsStep(live: live)
         case .sources:
             // D2 (owner 2026-12-03): Your Mac — what Cicada may read, then what macOS asks for, on one page.
             VStack(alignment: .leading, spacing: CicadaTheme.spacingXL) {
@@ -268,7 +271,7 @@ struct OnboardingView: View {
                        onSeeHow: { seeHow = $0 })
         case .savedLists: SavedListsStep(ticked: $savedTicks, failure: savedFailure,
                                          agentConnected: live.connectedLocally)
-        case .welcome, .done: EmptyView()
+        case .welcome, .notch, .done: EmptyView()
         }
     }
 
@@ -283,7 +286,7 @@ struct OnboardingView: View {
                 if let previous = page.previous(agentConnected: agentConnected) { go(previous, .pointer) }
             }
             Spacer(minLength: CicadaTheme.spacingSM)
-            if page.skippable {
+            if page.skippable, page != .agents {   // Continue asks nothing on Agents, so a Skip beside it said the same
                 OnboardingLink(title: SavedListsStepModel.skipTitle(onSavedLists: page == .savedLists,
                                                                     consented: readingConsented)) { skip() }
             }
@@ -349,18 +352,26 @@ struct OnboardingView: View {
     private func card(size: CGSize) -> some View {
         let scale = CGFloat(CicadaTheme.uiScale)
         // Welcome is the wide one (ROR-118): the room is its picture, 800 pt over a card of the same width.
-        let width = page == .welcome ? OnboardingLayout.welcomeWidth(windowWidth: size.width, scale: scale)
+        let width = page == .welcome || page == .notch ? OnboardingLayout.welcomeWidth(windowWidth: size.width, scale: scale)
                                      : OnboardingLayout.cardWidth(windowWidth: size.width, scale: scale)
         let content = Group {
             if page == .welcome {
                 WelcomePage(mode: mode, name: $name, editingName: $editingName,
-                            fromMacAccount: WelcomeName.unconfirmed(name: name, suggestion: nameSuggestion,
-                                                                    editing: editingName),
+                            found: found,
                             busy: busy, failure: failure,
                             waitingDrops: ownerSaved ? 0 : intake.welcomeDrops.count,
                             onChooseDrops: intake.welcomeDrops.contains { $0.preview.offersChoice }
                                 ? { choosingDrops = true } : nil,
                             onGetStarted: { advance(.pointer) }, onTryDemo: tryDemo)
+            } else if page == .notch {
+                NotchStep(width: width, hasNotch: NSScreen.screens.contains { $0.safeAreaInsets.top > 0 },
+                          browsers: notchBrowsers.map(\.name), waiting: store.status.value?.waitingForSleep,
+                          alreadyOn: SaveWhyPrefs(defaults: .standard).enabled && NotchSwitch.isOn(.standard),
+                          busy: busy, failure: failure,
+                          onBack: { go(skipsAgents ? .welcome : .agents, .pointer) },
+                          onShow: { Task { await saveWhy?.preview(channel: "chrome-bookmarks") } },
+                          onNotNow: { NotchTurnOn.notNow(.standard); openCicada(.openCicadaByPointer, from: $0) },
+                          onTurnOn: { turnOnNotch(); openCicada(.openCicadaByPointer, from: $0) })
             } else {
                 DonePage(line: doneLine(snapshots), reveal: reveal, waiting: store.status.value?.waitingForSleep,
                          busy: busy, onBack: { if let back = page.previous(agentConnected: agentConnected) { go(back, .pointer) } },
@@ -379,7 +390,7 @@ struct OnboardingView: View {
             Spacer(minLength: CicadaTheme.spacingLG)
             // A short window first drops the room (art only, DR-13), then scrolls the card with its actions inside it —
             // never clipped (G130).
-            if page == .done {
+            if page == .done || page == .notch {
                 // The menu-bar worm stands where the room stands (`DonePage` draws it over its own card): no room on
                 // Done, so the worm is never one picture among two.
                 ViewThatFits(in: .vertical) {
@@ -396,7 +407,7 @@ struct OnboardingView: View {
             Spacer(minLength: CicadaTheme.spacingLG)
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, page == .welcome ? 0 : CicadaTheme.scaled(OnboardingLayout.cardBottom))
+        .padding(.bottom, page == .welcome || page == .notch ? 0 : CicadaTheme.scaled(OnboardingLayout.cardBottom))
     }
 
     // MARK: What the buttons do
@@ -409,6 +420,7 @@ struct OnboardingView: View {
         switch page {
         case .welcome: getStarted(input)
         // ⏎ on Done: the worm is simply there, never flown (DR-60).
+        case .notch: turnOnNotch(); openCicada(input == .keyboard ? .openCicadaByKey : .openCicadaByPointer, from: nil)
         case .done: openCicada(input == .keyboard ? .openCicadaByKey : .openCicadaByPointer, from: nil)
         case .savedLists where SavedListsStepModel.writes(on: .primary): saveLists(input)
         default: if let next = page.next(agentConnected: agentConnected) { go(next, input) }
@@ -417,6 +429,19 @@ struct OnboardingView: View {
 
     /// Skip moves on and writes nothing of its own (review of #474: on *Saved lists* it ran the consent button's PUT).
     /// Only the primary sends a step's answer (`SavedListsStepModel.writes(on:)`).
+    /// An agent on this Mac already uses the memory it made: there is nothing to connect.
+    private var skipsAgents: Bool { found != nil && live.connectedLocally }
+
+    /// Browsers whose bookmarks can be read without a permission.
+    private var notchBrowsers: [BrowserSpec] {
+        NotchTurnOn.browsers(browsers) { id in inventory.items.first { $0.id == .browser(id) }?.readiness == .ready }
+    }
+
+    private func turnOnNotch() {
+        NotchTurnOn.turnOn(prefs: SaveWhyPrefs(defaults: .standard), browsers: notchBrowsers,
+                           isEnabled: watcher.isEnabled, enable: { watcher.enable($0) })
+    }
+
     private func skip() {
         guard !busy, seeHow == nil else { return }
         // The ticks are an offer until the primary answers it: leaving without it leaves nothing on, so Back must not
@@ -446,7 +471,7 @@ struct OnboardingView: View {
             if case .failed(let why) = runner.phase { failure = why; return }
             ownerSaved = true
             startDrops(intake.welcomeDrops.map(\.id))
-            go(.intelligence, input)
+            go(skipsAgents ? .notch : .agents, input)
         }
     }
 
@@ -523,6 +548,7 @@ struct OnboardingView: View {
         guard ownerSaved || OnboardingFlow.canStart(name: name) else { editingName = true; return }
         // The untouched Mac-account suggestion is not the person's answer: Set up later saves no name for it.
         let unconfirmed = WelcomeName.unconfirmed(name: name, suggestion: nameSuggestion, editing: editingName)
+        if mode != .rerun { HomeStart.arm(bank: store.bank, holdsSomething: found != nil) }
         run(OnboardingFlow.laterSteps(name: unconfirmed ? nil : name, ownerSaved: ownerSaved))
     }
 
@@ -540,6 +566,7 @@ struct OnboardingView: View {
             let vm = sleepVM
             Task { await vm.triggerManually() }
         }
+        if mode != .rerun { HomeStart.arm(bank: store.bank, holdsSomething: found != nil) }
         run(OnboardingFlow.finishSteps(recorded: OnboardingFlow.recordedAgents(connected: live.connected)))
     }
 
@@ -563,7 +590,19 @@ struct OnboardingView: View {
     /// R-OB19 — a rerun's Close marks the bank again once something changed (`OnboardingFlow.closeSteps`).
     private func closeRerun() { run(OnboardingFlow.closeSteps(ownerSaved: ownerSaved)) }
 
+    /// What was here before the app. Unknown (no answer yet) is never a found memory; the Welcome then reads as today.
+    private func findMemory() async {
+        guard mode != .rerun else { return }
+        async let health = try? APIClient.shared.fetchHealth()
+        async let agents = try? APIClient.shared.fetchAgentLive()
+        let (h, a) = await (health, agents)
+        if let a { live.apply(a) }
+        found = FoundMemory.of(entities: h?.entityCount, episodes: h?.episodeCount, record: SetupRecord.load(),
+                               live: a?.agents ?? [])
+    }
+
     private func load() async {
+        Task { await findMemory() }
         owner = try? await APIClient.shared.fetchOwnerSettings()
         // A name typed while the GET was in flight wins over the prefill.
         if name.isEmpty {
@@ -578,7 +617,7 @@ struct OnboardingView: View {
         if !sleepVM.scheduleLoaded { Task { await sleepVM.load() } }
         // A person who quit mid-way resumes on the step they reached, once their name is saved (Hyrum mode B:
         // `OnboardingPage(stored:)` maps every name a build stored). Welcome is never a resume point.
-        if mode != .rerun, let saved = OnboardingState.savedStep(bank: store.bank),
+        if mode != .rerun, let saved = OnboardingState.savedStep(bank: store.bank).map(OnboardingPage.resume),
            let savedName = owner?.name, OnboardingFlow.canStart(name: savedName) {
             ownerSaved = true
             furthest = saved
@@ -603,8 +642,8 @@ struct OnboardingView: View {
               let marker = PermissionResume.take(matching: \.isOnboarding) else { return }
         ownerSaved = true
         if marker.place.isPermissionsStep { resumePermissionsStep(marker); return }
-        furthest = max(furthest, .sources)
-        go(.sources, .keyboard)
+        furthest = max(furthest, .agents)
+        go(.agents, .keyboard)
         guard let browser = marker.place.browser,
               let entry = entries.first(where: { $0.id == .browser(browser) }) else { return }
         // Back from the relaunch a grant needed, and the fresh process's preflight sees it: the permission sound.
@@ -615,8 +654,8 @@ struct OnboardingView: View {
     /// The Permissions step's own relaunch lands back on it, and the helper looks again by preflight: it closes at once
     /// when the grant took (the sound with it), or asks again.
     private func resumePermissionsStep(_ marker: PermissionResume) {
-        furthest = max(furthest, .sources)
-        go(.sources, .keyboard)
+        furthest = max(furthest, .agents)
+        go(.agents, .keyboard)
         PermissionDragHelper.present(kind: marker.kind, place: marker.place) { playSound(.permissionGranted) }
     }
 }

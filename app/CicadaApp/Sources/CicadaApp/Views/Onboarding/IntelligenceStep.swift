@@ -9,6 +9,8 @@ import CicadaUI
 /// step keeps the configured engine (R-OB5's rule, kept). DR-5 (no accent but the frame's one primary), DR-11, DR-37,
 /// DR-40, DR-52 (each provider in its own mark, `LogoTile`).
 struct IntelligenceStep: View {
+    /// Off under the agents step's one line, which already says what this is.
+    var showsHeadline = true
     @Environment(Store.self) private var store
     @Environment(SleepEngineViewModel.self) private var engineVM
     @Environment(ConnectionsViewModel.self) private var connectionsVM
@@ -19,7 +21,7 @@ struct IntelligenceStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-            OnboardingHeadline(title: Copy.intelTitle, subline: Copy.intelSubline)
+            if showsHeadline { OnboardingHeadline(title: Copy.intelTitle, subline: Copy.intelSubline) }
             switch state {
             case let .plan(line, runs, mark):
                 // The plan Auto already uses and the key that could read instead are two equal rows, one chosen

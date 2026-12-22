@@ -3,33 +3,22 @@ import XCTest
 @testable import CicadaApp
 @testable import CicadaUI
 
-/// Onboarding v2 (2026-10-22) — six steps since *Meet your bookworm* (owner 2026-10-23), one frame, a visible Skip on
-/// the working steps and the worm's, and the keyboard never animates.
+/// Onboarding v2 (2026-10-22) — one frame, and the keyboard never animates; three steps since the
+/// 2026-12-22 proposal.
 final class OnboardingPagesTests: XCTestCase {
-    /// D2 (owner 2026-12-03): six steps — Permissions joined Sources as Your Mac, Meet your bookworm's line is Done's
-    /// worm's, and Saved lists shows only once an agent is connected on this Mac (seven then).
-    func testSixStepsInTheFlowsOrderWithTheSplitFrameAndSkipOnTheWorkingSteps() {
-        XCTAssertEqual(OnboardingPage.shown(agentConnected: false), [.welcome, .intelligence, .agents, .sources, .memory,
-                                                                     .done])
-        XCTAssertEqual(OnboardingPage.shown(agentConnected: true), [.welcome, .intelligence, .agents, .sources, .memory,
-                                                                    .savedLists, .done])
-        XCTAssertEqual(OnboardingPage.stepCount(agentConnected: false), 6)
-        XCTAssertEqual(OnboardingPage.stepCount(agentConnected: true), 7)
-        XCTAssertEqual(OnboardingPage.shown(agentConnected: false).map { $0.step(agentConnected: false) },
-                       [1, 2, 3, 4, 5, 6])
-        XCTAssertEqual(OnboardingPage.done.step(agentConnected: true), 7)
-        XCTAssertEqual(OnboardingPage.agents.next(agentConnected: false), .sources, "Your Mac asks and reads on one page")
-        XCTAssertEqual(OnboardingPage.welcome.next(agentConnected: false), .intelligence)
-        XCTAssertEqual(OnboardingPage.sources.next(agentConnected: false), .memory,
-                       "another AI app's memory follows Your Mac (owner 2026-12-01)")
-        XCTAssertEqual(OnboardingPage.memory.next(agentConnected: false), .done, "no agent: no saved-lists step")
-        XCTAssertEqual(OnboardingPage.memory.next(agentConnected: true), .savedLists)
-        XCTAssertEqual(OnboardingPage.savedLists.next(agentConnected: true), .done)
-        XCTAssertEqual(OnboardingPage.done.previous(agentConnected: false), .memory)
-        XCTAssertEqual(OnboardingPage.done.previous(agentConnected: true), .savedLists)
-        XCTAssertNil(OnboardingPage.done.next(agentConnected: true))
-        XCTAssertEqual(OnboardingPage.allCases.filter(\.isSplit), [.intelligence, .agents, .sources, .memory, .savedLists])
-        XCTAssertEqual(OnboardingPage.allCases.filter(\.skippable), [.intelligence, .agents, .sources, .memory, .savedLists])
+    /// Proposal 2026-12-22 ("as short and sweet as possible"): three screens, the same with or without an agent. Only the
+    /// middle one is the split frame; the retired steps stay cases so a stored one still resolves.
+    func testThreeStepsInTheFlowsOrder() {
+        for connected in [false, true] {
+            XCTAssertEqual(OnboardingPage.shown(agentConnected: connected), [.welcome, .agents, .notch])
+            XCTAssertEqual(OnboardingPage.stepCount(agentConnected: connected), 3)
+            XCTAssertEqual(OnboardingPage.shown(agentConnected: connected).map { $0.step(agentConnected: connected) }, [1, 2, 3])
+            XCTAssertEqual(OnboardingPage.welcome.next(agentConnected: connected), .agents)
+            XCTAssertEqual(OnboardingPage.agents.next(agentConnected: connected), .notch)
+            XCTAssertNil(OnboardingPage.notch.next(agentConnected: connected))
+            XCTAssertEqual(OnboardingPage.notch.previous(agentConnected: connected), .agents)
+        }
+        XCTAssertEqual(OnboardingPage.shown(agentConnected: false).filter(\.isSplit), [.agents])
     }
 
     /// Hyrum mode B — every step name either flow could have stored maps to a step that exists, and each new step
