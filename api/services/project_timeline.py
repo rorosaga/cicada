@@ -328,6 +328,8 @@ class _Bank:
         self._names_epoch = names_epoch
         self._names: dict[str, str] | None = names_epoch.names
         self._sessions: dict[str, list[str]] | None = None
+        self._owner: object = _MISS
+        self._in_repos: list[tuple[str, dict]] | None = None
         self._parents: tuple[dict[str, str], dict[str, list[str]]] | None = None
         self._citing: dict[str, list[str]] = {}
         # What a claim's day and conversations are, and every episode fact they rest on, depends only on the episodes
@@ -554,6 +556,17 @@ class _Bank:
         return hit
 
     def owner(self) -> str | None:
+        if self._owner is _MISS:
+            self._owner = self._find_owner()
+        return self._owner
+
+    def in_repos(self) -> list[tuple[str, dict]]:
+        """The episodes whose hook saw a folder, with their headers, once per request: the list asks for every project."""
+        if self._in_repos is None:
+            self._in_repos = [(ep, fm) for ep, f in self.episodes.items() if "workspace_identity" in (fm := f.frontmatter or {})]
+        return self._in_repos
+
+    def _find_owner(self) -> str | None:
         for stem in self.stems:
             if (self.entities[stem].frontmatter or {}).get("owner") is True:
                 return stem

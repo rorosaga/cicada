@@ -19,13 +19,15 @@ activity (owner 2026-10-08) and is never a row. Pure and engine-free; writes not
 """
 from __future__ import annotations
 
+import contextlib
+import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from api.models.schemas import ActivityDay, ProjectWork, ProjectWorkGoal, ProjectWorking, ProjectWorkRow
 from api.services import (claim_expiry, continuity_sessions, name_guard, page_relevance, project_birth, project_conversations, project_ownership,
-                          project_timeline, when)
+                          project_timeline, search_index, when)
 from api.services.claims import HAPPENED, MILESTONE, Claim, is_event, is_persons_words
 from api.services.project_timeline import _Bank
 
@@ -308,10 +310,21 @@ def _working(bank: _Bank, root: str, reasons: dict[str, set[str]], now) -> list[
 
 def newest(memory_path: Path, stems: list[str], *, tz_name: str | None) -> dict[str, ProjectWorkRow]:
     """Each project's newest row, for the list: the very one its page's Work opens with, one bank read for all."""
+    if not stems:
+        return {}
     bank = _Bank(memory_path, tz_name, None)
+    try:
+        reader = search_index.Reader(memory_path) if search_index.ensure_fresh(memory_path) == "ready" else None
+    except (sqlite3.Error, OSError):
+        reader = None
+    with contextlib.closing(reader) if reader is not None else contextlib.nullcontext():
+        return _newest(bank, stems, reader)
+
+
+def _newest(bank: _Bank, stems: list[str], reader: search_index.Reader | None) -> dict[str, ProjectWorkRow]:
     out = {}
     for stem in stems:
-        reasons, _ = project_conversations.tie_reasons(memory_path, stem, tz_name=tz_name, bank=bank)
+        reasons, _ = project_conversations.tie_reasons(bank.path, stem, tz_name=bank.tz_name, bank=bank, reader=reader)
         entries = sorted(_entries(bank, stem, project_timeline._tree(bank, stem)[0], reasons), key=_order, reverse=True)
         if entries:
             rows = _Rows(bank, stem, reasons)
