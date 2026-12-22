@@ -172,7 +172,10 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   fade card shows only while it holds a suggestion or a chosen pace. Watched folders are sources (`WatchedFoldersGroup`
   is kept whole for the Sources page). Under *Agent conversations*, *Your agents' notes* (ruling 43, `.agentNotes`) is
   the memory's one switch for the agents' own memory notes (`GET`/`PUT /capture/agent-memory/settings`), on by
-  default, optimistic with rollback; disabled until the backend answers (`capture-and-sleep.md`). Under *Search &
+  default, optimistic with rollback; disabled until the backend answers (`capture-and-sleep.md`). *Keep a training
+  record* (`.trainingRecord`, G283, ruling 115) is this Mac's switch for keeping what Cicada asks its models: off by default, its detail
+  says whose words it holds before it is on, then how much is kept or why nothing new is; *Delete* asks once; the row is
+  absent where the backend refuses it (another device). Under *Search &
   memory*, **Folders its agent may read** (`AgentReadFoldersGroup`, ruling 84, owner 2026-11-26, `.agentReadFolders`):
   one row per folder of the home (name, the backend's reason as secondary text, the system switch), then *Add a folder…*
   through the system folder panel, which sends only the path (the app never reads the folder; the backend resolves it and

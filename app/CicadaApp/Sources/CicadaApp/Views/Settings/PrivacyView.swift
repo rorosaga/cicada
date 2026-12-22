@@ -36,6 +36,10 @@ struct PrivacyView: View {
     @State private var sealProblem: String?
     @State private var sealing = false
     @State private var outbound: OutboundModel
+    /// G283: nil until the backend says, and on a device whose memory lives elsewhere: the row is then not there.
+    @State private var training: TrainingRecordState?
+    @State private var trainingProblem: String?
+    @State private var confirmDeleteTraining = false
 
     /// A test or a render passes its own switches; Settings uses the live ones.
     @MainActor
@@ -157,6 +161,30 @@ struct PrivacyView: View {
                         .labelsHidden()
                         .disabled(agentNotes == nil)
                 }
+                if let training {
+                    SettingsDivider()
+                    SettingsRow(.trainingRecord, title: Copy.TrainingRecord.title,
+                                detail: trainingProblem ?? Copy.TrainingRecord.detail(training)) {
+                        HStack(spacing: CicadaTheme.spacingSM) {
+                            if training.records > 0 {
+                                Button(Copy.TrainingRecord.delete, role: .destructive) { confirmDeleteTraining = true }
+                            }
+                            Toggle(Copy.TrainingRecord.title, isOn: Binding(
+                                get: { training.on },
+                                set: { on in saveTraining { try await APIClient.shared.setTrainingRecord(on: on) } }))
+                                .toggleStyle(.switch)
+                                .controlSize(.mini)
+                                .labelsHidden()
+                        }
+                    }
+                    .confirmationDialog(Copy.TrainingRecord.confirmTitle, isPresented: $confirmDeleteTraining) {
+                        Button(Copy.TrainingRecord.confirm, role: .destructive) {
+                            saveTraining { try await APIClient.shared.deleteTrainingRecord() }
+                        }
+                    } message: {
+                        Text(Copy.TrainingRecord.confirmBody)
+                    }
+                }
             }
         }
         .task { await load() }
@@ -199,6 +227,7 @@ struct PrivacyView: View {
         memoryRoot = (try? await APIClient.shared.fetchHealth())?.memoryRoot
         agentNotes = (try? await APIClient.shared.fetchAgentMemorySettings())?.enabled
         seal = try? await APIClient.shared.fetchSealedKeys()
+        training = try? await APIClient.shared.fetchTrainingRecord()
         if let remote = try? await APIClient.shared.fetchRemoteStatus() {
             if remote.enabled {
                 let live = (try? await APIClient.shared.fetchRemoteConnectors())?.filter(\.isActive).count ?? 0
@@ -220,6 +249,18 @@ struct PrivacyView: View {
             } catch {
                 agentNotes = before
                 agentNotesProblem = AddSourceSheet.friendlyError(error)
+            }
+        }
+    }
+
+    /// The switch and the delete, both shown as the backend answers them.
+    private func saveTraining(_ change: @escaping () async throws -> TrainingRecordState) {
+        Task { @MainActor in
+            do {
+                training = try await change()
+                trainingProblem = nil
+            } catch {
+                trainingProblem = AddSourceSheet.friendlyError(error)
             }
         }
     }

@@ -152,6 +152,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let transcripts = SettingsRowID("transcripts")
     /// Ruling 43: the agents' own memory notes, one switch per memory.
     static let agentNotes = SettingsRowID("agentNotes")
+    /// G283, ruling 115: what Cicada asks its models, kept on this Mac.
+    static let trainingRecord = SettingsRowID("trainingRecord")
     /// Ruling 84 (2026-11-26): the folders Cicada's own agent may read, the person's choice.
     static let agentReadFolders = SettingsRowID("agentReadFolders")
     // Privacy & data → Permissions (owner 2026-11-03): onboarding's Permissions rows, the same component

@@ -462,7 +462,7 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   full device. A phone's `PUT /sleep/engine` is held by `sleep_engine_prefs.phone_choice_refusal`: Auto, or a card that is
   available and connected (the API-key card needs a key on the Mac); never `allowOverage: true`; anything else is 403
   with a sentence and nothing is stored. Each phone write logs `via phone <id>`. Still 403 to a phone, and tested:
-  `/connections*`, `/devices/{id}`, `/storage*`, `/settings/editors`, `/settings/agent-folders`, `POST
+  `/connections*`, `/devices/{id}`, `/storage*`, `/settings/editors`, `/settings/agent-folders`, `/settings/training-record`, `POST
   /sleep/engine/models/refresh`, `/status`.
 - **`GET /inbox/unreadable`** (2026-12-11): `{count, items: [{id, reason}]}`, the open questions whose file the inbox cannot
   show (`reason`: `format`, or `value:<field>`), never a word of them. On demand, like `GET /inbox/settled`: no ETag, no
