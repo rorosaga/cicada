@@ -136,6 +136,44 @@ def test_a_folder_page_met_with_no_open_read_says_nothing_about_what_it_did_not_
     assert ig.held() == {"Few": 3}
 
 
+def test_a_save_missing_from_cicadas_own_short_list_is_not_taken_away(site, monkeypatch):
+    """Cicada's list of its own files once came back short (2026-12-22, `bank_index`). Whatever it lacks, nothing leaves a
+    folder and nothing counts as unsaved: what is taken out is what the site's page did not show, never what a list lacks."""
+    from api.services import bank_index
+
+    site.all(range(40), ["Big", "Small"])
+    site.folder("Big", range(20)), site.folder("Small", range(20, 23))
+    held, real = {i: site.of(i) for i in range(40)}, bank_index.files
+
+    def short(memory, sub):
+        return [f for n, f in enumerate(real(memory, sub)) if sub != "episodes" or n % 3]   # a third is missing
+
+    monkeypatch.setattr(bank_index, "files", short)
+    assert site.held()["Big"] < 20
+    site.all(range(40), ["Big", "Small"])
+    out = site.folder("Big", range(20)) + site.folder("Small", range(20, 23))
+    monkeypatch.undo()
+    assert "taken out" not in out
+    assert {i: site.of(i) for i in range(40)} == held
+    assert not any(history_index.unsaved_at(_episode(site.memory, site.url(i)).frontmatter) for i in range(40))
+
+
+def test_a_save_missing_from_one_answer_of_the_site_is_not_taken_away(site):
+    """A read is many answers. One that lacks a post says nothing: another of the same read shows it, or the read never
+    said it reached the end."""
+    site.all(range(30), ["Big"])
+    site.folder("Big", range(20))
+    site.all(range(30), ["Big"])
+    assert "taken out" not in site.folder("Big", [i for i in range(12) if i != 5], end=False)   # one answer without it
+    assert "taken out" not in site.folder("Big", range(12, 20), end=False)                      # nor in the next
+    assert site.held() == {"Big": 20}
+    assert "taken out" not in site.folder("Big", [5], end=True)                                 # shown late: all of them
+    assert site.held() == {"Big": 20}
+    # the All page the same: a post in no answer of a read that did not reach the end is still saved
+    _record(site.server, site.key, items=site.rows(range(1, 30)))
+    assert not history_index.unsaved_at(_episode(site.memory, site.url(0)).frontmatter)
+
+
 def test_no_folders_named_takes_none_away(ig):
     ig.all(range(5), ["Few"])
     ig.folder("Few", [0, 1])
