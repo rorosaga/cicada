@@ -88,6 +88,18 @@ final class ProjectWorkTests: XCTestCase {
 
     // MARK: Work
 
+    /// DR-58: `DayWords` spells every day here; only a person's own quoted sentence keeps its digits.
+    func testADayReadsInWordsExceptInsideTheirOwnSentence() {
+        let us = Locale(identifier: "en_US")
+        func text(_ row: ProjectWorkRow) -> String { ProjectWorkWords.text(row, today: today, locale: us) }
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+        let told = text(.init(id: "a", day: "2026-09-22", text: "The demo is on \(year)-10-05", app: "telegram"))
+        XCTAssertFalse(told.contains("\(year)-10-05"), told)
+        XCTAssertTrue(text(.init(id: "a", day: "2026-09-22", text: "The demo is on \(year)-10-05", said: "person")).contains("\(year)-10-05"))
+        XCTAssertEqual(ProjectWhen.goalDay(ISODay(year: 2027, month: 1, day: 31), today: today, locale: us), "Jan 31, 2027")
+        XCTAssertEqual(ProjectWhen.goalDay(ISODay(year: 2026, month: 10, day: 5), today: today, locale: us), "Oct 5")
+    }
+
     func testARowSaysTheAppAndTheOneThingThatTellsItApart() {
         func meta(_ row: ProjectWorkRow) -> String? { ProjectWorkWords.meta(row) }
         XCTAssertEqual(meta(.init(id: "a", day: "2026-09-22", text: "x", app: "claude-code", minutes: 118)), "Claude Code, 2 h")
