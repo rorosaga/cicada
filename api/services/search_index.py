@@ -662,6 +662,7 @@ def claim_payload(claim) -> dict:
         # The Projects list's reverse layer keeps page-to-page claims only (2026-10-19). Added without a schema
         # bump: a page indexed before carries no kind until its next edit, and the reader says what that means.
         "object_kind": claim.object_kind,
+        "unsure": claim.unsure,   # `claims.unsure_note`; a page indexed before the mark existed holds none to miss
     }
 
 

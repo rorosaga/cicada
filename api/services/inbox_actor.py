@@ -39,6 +39,8 @@ class Actor:
     fold_pages: bool = False
     #: Set by the commit hook once the commit returned: the resolver committed, and the record rode with it.
     committed: bool = False
+    #: The value the settle keeps is marked unsure (`silence_close`, ``Claim.unsure``).
+    unsure: bool = False
     #: G118 slice 4: why Sleep decided, ``decision_why``'s shape — stamped on what the settle closes or changes (a
     #: claim's ``closed_why``, a page's ``decided`` row) so the person can see it beside the change.
     why: dict | None = None

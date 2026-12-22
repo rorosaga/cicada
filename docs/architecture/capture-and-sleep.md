@@ -4169,6 +4169,22 @@ bank, 7 Dec: of 220 open fading checks, 140 archived and 19 closed on the first 
 clarifications, 43 dropped. A name its own conversation never says (a label made for it) is not dropped: nothing would
 find it.
 
+**Conflicts, "same as?" and page edits nobody answered (ruling 105 amended, owner 2026-12-21, `silence_close`).** The last
+step of move (2), for a question no rule, judge or record search closed (one the judge has not reached or failed on
+waits). `Pass.decide` counts 30 days from `since`: the latest of the day it was raised, the day a "later" ran out, the last
+night it was not served (its page gone or quiet) and, for a conflict, the day its last value was said. A question whose
+subject the person names in a conversation Sleep has not read waits. *Conflict* (`silence_newest`): the last
+said wins (day, then message in one conversation, then turn time); with no order (both in one message too), or with a side
+the person said and a newer one they did not, it stays open. Whose words a side is, `_kind` judges now, not from the claim;
+a bare number or plain word counts only in a sentence that shares a word with the predicate (`_by_chance`). `inbox_service._conflict_plan`
+keeps it without raising its confidence or bumping the page, stamps `Claim.unsure` (not on the person's own word, said last,
+over another's) and writes the other as history. *"Same as?"* (`silence_apart`) and *page edit* (`silence_dropped`) are retired
+with nothing written (an edit whose evidence is the person's own words stays open); `asked_and_quiet` and `dropped_edit` read the settled records so the writers do not raise them again
+(a "same as?" returns when a conversation of the close's day or later raises it). An undo is `sleep_settle: undone`, as for
+every rule. **The first run is held:** `inbox_silence/<bank>.json` in Cicada's home holds the switch and the nights a
+question was hidden (ids and days). With no switch set, a memory with a question of these kinds 30 days old or more is
+`held` and settles none; one without starts by itself. `POST /inbox/silence?on=true|false` sets it, and the next Sleep acts.
+
 **Consolidate reads everything (owner, 2026-09-29; TODO ruling 13; scheduled runs too since 2026-09-30, ruling 16).** "I don't want to cap the max episodes per sleep —
 it's just progress Cicada has to go through." A **person-started** run (`POST /sleep/trigger`, so every Consolidate door:
 the Sleep page, Home's and the intake card's *Read now*, the menu-bar worm) — and, since ruling 16, a **scheduled** one, on the scheduled engine — is a **drain** — `run(..., drain=True)`, one

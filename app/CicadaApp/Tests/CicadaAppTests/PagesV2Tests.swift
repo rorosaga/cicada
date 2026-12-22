@@ -142,6 +142,8 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.sentence(guess), "It seems that the studio seems busy on weekends.")
         let named = PageBlocks.Citations.Belief(claimId: "n", text: "Bob prefers mornings.", inferred: true)
         XCTAssertEqual(PageWords.sentence(named), "It seems that Bob prefers mornings.", "a name keeps its capital")
+        let unsure = PageBlocks.Citations.Belief(claimId: "u", text: "Alpha Place opens at nine.", unsure: true)
+        XCTAssertEqual(PageWords.sentence(unsure), "Alpha Place opens at nine (not confirmed).")
     }
 
     // MARK: Older facts (ruling 94 (d))

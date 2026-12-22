@@ -819,6 +819,8 @@ class PageCitationBelief(CamelModel):
     verbatim: bool = False
     #: ROR-129: the fact has faded; the page draws it dimmed in its older part. It is never closed or hidden.
     faded: bool = False
+    #: Ruling 105 amended (2026-12-21): silence kept this value over another; the sentence says "not confirmed".
+    unsure: bool = False
 
 
 class PageBlockCitations(CamelModel):
@@ -1426,6 +1428,8 @@ class ClaimModel(CamelModel):
     decay_class: Optional[str] = None
     class_by: Optional[str] = None
     faded: bool = False
+    # Ruling 105 amended (2026-12-21) — additive: the day silence kept this value over another (`claims.unsure_note`).
+    unsure: Optional[str] = None
     # G118 slice 3 — additive: the turn that made an agent write this claim (`write_trace`); null when the write named
     # no tool call (Sleep's, the person's, or an agent's from before the trace existed).
     trace: Optional[TraceModel] = None
@@ -2906,6 +2910,8 @@ class SearchHit(CamelModel):
     valid_from: str | None = None
     valid_to: str | None = None
     superseded_by: str | None = None
+    # Ruling 105 amended (2026-12-21) — a current claim silence kept (`claims.unsure_note`): the day it did.
+    unsure: str | None = None
     # G141 — an event claim hit keeps its status, day and closure metadata.
     event_status: str | None = None
     event_day: str | None = None

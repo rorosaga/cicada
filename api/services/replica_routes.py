@@ -292,6 +292,7 @@ ROUTES: dict[str, str] = {
     "DELETE /export-requests/{vendor}": FORWARD,
     "POST /inbox/catchup/record": FORWARD,
     "POST /inbox/settled/{item_id}/undo": FORWARD,
+    "POST /inbox/silence": FORWARD,   # the machine that runs Sleep holds the switch
     "POST /inbox/tidy": FORWARD,
     "POST /inbox/tidy/apply": FORWARD,
     "POST /inbox/web-check": FORWARD,

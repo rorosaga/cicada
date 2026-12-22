@@ -37,7 +37,7 @@ from api.config import Settings
 from api.services import (
     ask_failure, ask_sources, ask_support, json_parse, markdown_parser, saved_words, section_provenance, text_fold,
 )
-from api.services.claims import current_day, is_current, is_event, is_record, parse_claims, stated_end, strip_claims_block
+from api.services.claims import current_day, is_current, is_event, is_record, parse_claims, stated_end, strip_claims_block, unsure_note
 
 RetrieveFn = Callable[[str, int], list[dict]]
 LlmFn = Callable[[str], str]
@@ -112,7 +112,8 @@ answer that admits you don't know, and explain the gap.
 6. Each structured claim carries its validity. Closed claims are history, NEVER \
 current beliefs: use closed beliefs only for questions about the past, explicitly state \
 their dates and distinguish superseded or withdrawn assertions from facts. \
-For current beliefs use only claims with current=true. If only history \
+For current beliefs use only claims with current=true. When the answer rests on one whose validity says unsure, say in \
+it that the person never confirmed the value. If only history \
 supports a value, report that the current value is unknown. A dated event \
 may ground recent progress when labeled with its day, never a continuing state. Unversioned prose \
 is background; structured claim validity takes precedence over it.
@@ -202,6 +203,8 @@ def _claim_context(claim, all_claims) -> dict:
     ~1.7 s for 6,008 claims) an ``{id: claim}`` map."""
     current = is_current(claim)
     validity = "current" if current else "history"
+    if note := unsure_note(claim):
+        validity += f"; {note}"
     if isinstance(all_claims, dict):
         successor = all_claims.get(claim.superseded_by) if claim.superseded_by else None
     else:
