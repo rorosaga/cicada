@@ -7,9 +7,11 @@ import OSLog
 /// sign-in page's own button (`SignInLink`) opens the same box.
 ///
 /// Anyone who knows the connector's address can make a sign-in wait, so what a stranger can do here is bounded:
-/// 1. The notice is one for every waiting sign-in and names no app, unless the person just started one from Cicada.
+/// 1. The notice is one for every waiting sign-in. Its title names an app only when the person just started one from
+///    Cicada, and only the title: whoever's code is typed there is still shown as unknown until the person says.
 /// 2. It shows by itself once per sign-in, longer apart each time it is closed or left (`quiet`), and after three in a
-///    row not at all, until the person opens the box or connects an app.
+///    row not at all, until the person opens the box, connects an app or starts to. Every close counts, also while an
+///    app they started is expected.
 /// 3. It never takes the keyboard by itself, and approves nothing: only the code from the person's own page does.
 /// The box always opens when the person asks for it (the page's button, Settings), so quiet costs them nothing.
 enum SignInPromptPolicy {
@@ -30,11 +32,9 @@ enum SignInPromptPolicy {
         }
     }
 
-    /// Whether the notice may show by itself: a sign-in waits that no notice has shown for, and either the person
-    /// started one from Cicada or the notice is not being quiet.
-    static func shows(waiting: [String], shown: Set<String>, memory: Memory, started: Bool, now: Date) -> Bool {
-        guard waiting.contains(where: { !shown.contains($0) }) else { return false }
-        return started || !memory.isQuiet(now: now)
+    /// Whether the notice may show by itself: a sign-in waits that no notice has shown for, and it is not being quiet.
+    static func shows(waiting: [String], shown: Set<String>, memory: Memory, now: Date) -> Bool {
+        waiting.contains { !shown.contains($0) } && !memory.isQuiet(now: now)
     }
 }
 
@@ -122,8 +122,10 @@ final class SignInPromptCenter {
         }
     }
 
-    /// The person started connecting `provider` from Cicada: its sign-in may come to them by name.
+    /// The person started connecting `provider` from Cicada: the box's title may say so, and a notice that had gone
+    /// quiet may show again. From here every close counts as ever, so a flood gets three, not one every look.
     func expect(_ provider: ConnectProvider) {
+        memory = .init()
         started = provider == .custom ? nil : provider
         startedAt = provider == .custom ? nil : now()
     }
@@ -143,8 +145,7 @@ final class SignInPromptCenter {
         }
         let moment = now()
         let app = provider(now: moment)
-        guard !busy(), SignInPromptPolicy.shows(waiting: waiting, shown: shown, memory: memory, started: app != nil,
-                                                now: moment) else { return }
+        guard !busy(), SignInPromptPolicy.shows(waiting: waiting, shown: shown, memory: memory, now: moment) else { return }
         shown = Set(waiting)
         show(expected: app, asked: false)
     }

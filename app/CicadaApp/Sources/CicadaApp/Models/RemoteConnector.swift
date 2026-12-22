@@ -77,12 +77,17 @@ struct RemoteSignInMatch: Codable, Identifiable, Equatable {
 
     var id: String { ref }
     var remoteApp: RemoteApp { verified ? (RemoteApp(rawValue: app) ?? .other) : .other }
-    /// What the app asked for, else the defaults — the person changes either before approving. An unverified app's ask
-    /// is only a wish, and one that asks for every scope the connector lists (the real Muse, 2026-12-21) would start
-    /// with raw conversations on: it starts within the defaults, and the person adds the rest by hand.
+    /// The apps whose own ask is taken. "Verified" alone means only that some host published a client document, which
+    /// anyone can do, so any other verified app starts like an unverified one (security review of #1524).
+    private static let trustedAsk: Set<RemoteApp> = [.claude, .claudeCode, .chatgpt]
+
+    /// What the app asked for, else the defaults; the person changes either before approving. Any app but Claude and
+    /// ChatGPT starts within the defaults whatever it asked (the real Muse asks for every scope the connector lists), and
+    /// raw conversations never start on, for anyone: the person adds them by hand.
     var initialScopes: Set<RemoteScope> {
         let asked = Set(RemoteScope.allCases.filter { scopesAsked.contains($0.rawValue) })
-        let start = verified ? asked : asked.intersection(RemoteScope.defaults)
+        let start = Self.trustedAsk.contains(remoteApp) ? asked.subtracting([.sources])
+                                                        : asked.intersection(RemoteScope.defaults)
         return start.isEmpty ? RemoteScope.defaults : start
     }
 

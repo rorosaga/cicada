@@ -124,8 +124,8 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   the sheet gives the sentence that makes the app list its tools again. *Enter a code* opens the box for a sign-in page's
   code (`SignInPromptCenter`), the same one `cicada://sign-in` opens and a waiting sign-in shows by itself in the notch
   (ruling 116, `network/connector.md`). Gemini's row carries one line, Google's own limit (personal accounts
-  in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones fold under
-  *N past connections*. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
+  in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones are not
+  shown (owner 2026-12-21), only kept in the data. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
   *More* menu (*Use my own address*, *Connect with a link*, the shown-once token sheet, and *Turn off* behind a
   confirmation, the connector's switch, which also closes the address); set up but not answering, `StatusDot` *Off*
   and the reach steps; never set up, one line, *Set up when you connect your first app*. What can outlive the
@@ -146,8 +146,8 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   Connected Apps, Add a custom app, the address, Next); *Another app* one generic line. The first step's address line
   has *Copy* and the sheet's one `PrimaryActionButton`, *Open <provider>*, which copies the address, opens the vendor's
   page and starts the guide; *Show me* starts the guide alone. The last step is the code (`SignInApprovalPanel`, ruling
-  32's typed code, the only place a sign-in is approved; `expected` is the provider, so a mismatch says so; for Gemini and Muse
-  the approval names the registration, and with no app expected the person names it with one tap, `network.md`), with *Deny all* while any sign-in waits.
+  32's typed code, the only place a sign-in is approved; `expected` is the provider, only to say when the code is another
+  app's; every unverified sign-in keeps the caution and is named by the person's tap alone, `network/connector.md`), with *Deny all* while any sign-in waits.
   **The guide (`ConnectGuideController`, hoff-style, built in the app):** a second cursor, a ring and a speech bubble
   over the vendor's page in the browser in front. `GuideTargetFinder` reads that page through the Accessibility
   permission the person already gave (G221): only the focused window's web area, only when its `AXURL` host is the

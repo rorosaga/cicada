@@ -98,7 +98,6 @@ struct ConnectedAppsView: View {
 
     private var appsCard: some View {
         let custom = ConnectProvider.custom.connections(in: model.connectors)
-        let past = model.connectors.filter { !$0.isActive }
         return SettingsGroupCard(header: Copy.ConnectApps.header) {
             ForEach(Array(ConnectProvider.named.enumerated()), id: \.element) { index, provider in
                 if index > 0 { SettingsDivider() }
@@ -119,19 +118,6 @@ struct ConnectedAppsView: View {
                 .settingsRow(.connectApp(.custom))
             SettingsDivider()
             enterCode
-            if !past.isEmpty {
-                SettingsDivider()
-                DisclosureGroup(Copy.ConnectApps.past(past.count)) {
-                    ForEach(past) { connector in
-                        ConnectionRow(app: connector.remoteApp, title: connector.label,
-                                      detail: RemoteConnectorText.expiry(connector))
-                            .opacity(0.6)
-                    }
-                }
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-                .padding(CicadaTheme.spacingMD)
-            }
         }
     }
 

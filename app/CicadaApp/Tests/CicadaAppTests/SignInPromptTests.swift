@@ -20,7 +20,7 @@ final class SignInPromptTests: XCTestCase {
 
     private func center(attached: Bool = true) -> SignInPromptCenter {
         if suite.isEmpty { suite = "sign-in-prompt-\(UUID().uuidString)" }
-        let made = SignInPromptCenter(defaults: UserDefaults(suiteName: suite)!)
+        let made = SignInPromptCenter(defaults: TestDefaults.suite(suite)!)
         made.now = { self.clock }
         made.load = { self.waiting }
         if attached { made.attach(presenter: presenter) }
@@ -28,7 +28,7 @@ final class SignInPromptTests: XCTestCase {
     }
 
     override func tearDown() {
-        if !suite.isEmpty { UserDefaults().removePersistentDomain(forName: suite) }
+        if !suite.isEmpty { UserDefaults().removePersistentDomain(forName: TestDefaults.path(suite)) }
         super.tearDown()
     }
 
@@ -75,7 +75,7 @@ final class SignInPromptTests: XCTestCase {
         XCTAssertEqual(presenter.shows.count, 2)
     }
 
-    func testAnAppThePersonStartedIsNamedAndNeverQuiet() async {
+    func testAnAppThePersonStartedIsNamedInTheTitleAndWakesAQuietNotice() async {
         let it = center()
         waiting = ["rq_1"]
         await it.check()
@@ -89,6 +89,26 @@ final class SignInPromptTests: XCTestCase {
         waiting = ["rq_3"]
         it.open()
         XCTAssertNil(it.expected)
+    }
+
+    /// Security review of #1524, blocker 3: a flood while the person connects an app is not a new notice every look.
+    func testAFloodWhileAnAppIsExpectedIsCountedToo() async {
+        let it = center()
+        it.expect(.muse)
+        for n in 0..<90 {                    // fifteen minutes, a fresh sign-in and a close every ten seconds
+            waiting = ["rq_\(n)"]
+            await it.check()
+            it.close()
+            clock += SignInPromptCenter.poll
+        }
+        XCTAssertLessThanOrEqual(presenter.shows.count, 2, "the second only after ten quiet minutes")
+        for n in 90..<5000 {
+            waiting = ["rq_\(n)"]
+            await it.check()
+            it.close()
+            clock += SignInPromptCenter.poll
+        }
+        XCTAssertEqual(presenter.shows.count, 3)
     }
 
     func testItWaitsWhileAnotherVoiceHasTheNotch() async {

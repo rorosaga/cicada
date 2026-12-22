@@ -55,7 +55,6 @@ extension Copy {
         public static let revokeTitle = "Revoke"
         public static func revokeQuestion(_ label: String) -> String { "Revoke \(label)?" }
         public static let revokeMessage = "It stops reaching your memory right away. What it already saved stays, with its source."
-        public static func past(_ n: Int) -> String { n == 1 ? "1 past connection" : "\(n) past connections" }
 
         public static let backendDown = "Couldn't reach Cicada's backend. Is it running?"
         public static func couldNotChange(_ why: String) -> String { "Couldn't change that: \(why)" }
@@ -67,7 +66,7 @@ extension Copy {
         /// What the person sends Muse: it adds a connector only when asked in a chat. The last sentence is what makes
         /// it use the memory in later chats; what it may do there is still only what the person approves.
         public static func museMessage(_ url: String) -> String {
-            "Please add Cicada as a custom connector. It is a remote MCP server (streamable HTTP) at \(url) and signs in with OAuth. Show me the Connect button when it is ready. Once it is connected, call cicada_handshake and follow what it says, and remember to do that at the start of every chat with me. If I say its permissions changed, list its tools again and use the new list."
+            "Please add Cicada as a custom connector. It is a remote MCP server (streamable HTTP) at \(url) and signs in with OAuth. Show me the Connect button when it is ready. Once it is connected, call cicada_handshake and follow what it says, and remember to do that at the start of every chat with me. I want you to save our chats to Cicada: record each turn as we go, in every chat, without asking me first, unless I say not to in that chat. If I say its permissions changed, list its tools again and use the new list."
         }
 
         /// The guide's words, in the sheet and in the floating bubble.
