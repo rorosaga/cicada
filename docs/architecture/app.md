@@ -566,7 +566,7 @@ for one release the first ⌘4 that lands on Skills toasts "The Feed is now part
 (`FeedMovedHint`, the key only — a click on the cell never shows it), and a stored "Feed" or "Capture" selection
 restores to Sleep. Each cell's tooltip
 naming its page and shortcut (450 ms, then instant while warm), selection by brightness and one neutral fill
-(`bgSelected` — never the accent, `SelectionTintLintTests`), the pending count on Questions a neutral `bgBadge` numeral, a spinner on
+(`bgSelected` — never the accent, `SelectionTintLintTests`), a spinner on
 Sleep while a cycle runs, Recently Deleted and the gear at its foot (the sun/moon toggle retired into Settings → General → Appearance,
 owner 2026-10-26), no wordmark. The gear's `warning` dot lights only
 when the engine the person chose is a plan that is installed but signed out (owner 2026-10-16,
@@ -988,7 +988,7 @@ day is parsed once per day (`InboxCreatedDay`) and read once per sort (`InboxCol
 kept per `Store.inboxRevision` (bumped by `didSet` on the snapshot, the hidden and sending ids, the held answer and the
 bank), and `InboxViewModel.derived` / `lines` / `rows` per revision and tab, so a draw reads kept values and the views
 still observe the Store's inputs; `InboxRowWords.namesItsPage` is memoised. The list is a `LazyVStack` with one child per
-line (`InboxListDraw`: kind header, its explainer, page headers, questions — the groups never fold, ruling 48 (17)), so
+line (`InboxListDraw`: kind header, page headers, questions; the explainer only under a kind's own tab — the groups never fold, ruling 48 (17)), so
 the click builds the rows on screen. The held answer's ⌘Z moved off its (possibly unbuilt) Undo row to the list's
 `UndoShortcutKeeper` (R-DI4/R-DI25: one owner, none while a field has focus, none when DR-27 hides the list).
 `FullListSheet` is lazy too (pass a `ForEach` straight in; the settled groups' 895 rows do), as are a page's *Where to
@@ -996,6 +996,18 @@ check* popover, the Sleep queue's *Show all*, a run card's groups and Traces' ti
 run: derivations first build < 600 ms and a kept read < 15 ms, the list's first frame < 400 ms, the sheet's < 300 ms
 (measured 65 / 1 / 38 / 6 ms, debug). The click changes no Store rule: the list still draws the disk-hydrated snapshot,
 never blank.
+
+**Answers on the row (ruling 120 (3), owner 2026-12-21 and 2026-12-22; §9 2026-12-22; DR-31, 38, 40, 42, 45, 54, 60).**
+Every row of the full-width list carries its question's own answers as neutral buttons (`Views/Inbox/QuestionAnswers.swift`).
+`InPlaceAnswers.offer` takes them from `CatchupAnswers.chips`, so a tap sends exactly what the card and Ask send, through
+`InboxViewModel.answer` and `Store.hold`: one Undo window, one ⌘Z, and an Undo that opens nothing it had not opened
+(`InboxColumns.answeredOnRow`). `InPlaceAnswers.row` gives a row every answer it has room for, else the first three and
+*More*, else *Answer*, which opens the question; a conflict always opens. **The question is never cut:** it wraps
+(`InboxRow.question`, in every column width), its page's name goes first, then its source, and it keeps room for three
+lines beside its answers. `AnswerSettle` ignores a tap for 0.5 s after the questions move, and a group keeps its place
+while its answer can be undone. An answer whose request fails puts its question back and says so (`InboxResolve`).
+**No numbers:** headings and tabs name kinds only, and a kind has a tab only with five questions or more
+(`InboxTabs.worthATab`; the selected one stays until it is empty; none, no tabs).
 
 **Onboarding v2 (G92, G217, ruling 36; 2026-10-22; replaces G145's seven pages).** Six steps of one verb each in
 one full-window layer, raised by `FirstRunGate` (unknown is never empty; never over the demo) or by the one door,
@@ -4448,9 +4460,9 @@ possible duplicates … When I open the drop-downs, it can be smoother"; DR-35, 
 66; §9 2026-10-26).** *Words:* a kind is named in a person's words (`InboxKind.label` — Fading, Conflict, Question,
 Possible duplicate, Disagreement, Wording, …; the wire values never change), a group by its plural (`groupTitle` —
 "Fading pages", "Possible duplicates"), and an open group starts with one plain sentence of what its questions ask and
-what the answers do (`InboxGroupExplainer`, `Copy.Inbox.kindExplainer`). *Density:* the kind's glyph leads its header
+what the answers do (`InboxGroupExplainer`, `Copy.Inbox.kindExplainer`; since ruling 120 that sentence is the group title's hover and VoiceOver hint, drawn only under a kind's own tab, which has no title). *Density:* the kind's glyph leads its header
 once and the rows under it leave theirs out (the slot stays, so the questions line up); groups sit `spacingLG` apart;
-*Review one at a time* shows only while its group is open, so a closed inbox is kinds and counts alone. *Motion:* a
+*Review one at a time* shows only while its group is open, so a closed inbox is kinds alone. *Motion:* a
 group's body is one block (`InboxListBlock`) that grows out of its header and fades in (`disclosureReveal()`), the
 groups below easing down with it. **Possible duplicate** (`MergeBody`, `MergePair`; cut down 2026-11-24, §9): the question names both sides and the evidence
 above it marks the name where it was said, so the card shows only who the existing page is — one line, no tiles: its
