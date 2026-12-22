@@ -5959,6 +5959,47 @@ class BookmarkRemoveResponse(CamelModel):
     status: str = "archived"
 
 
+class SavesFilter(CamelModel):
+    """Which saves, as ``GET /saved/items`` filters them (`saved_items.SavedFilter`)."""
+
+    model_config = ConfigDict(extra="forbid")
+    source: str | None = Field(None, max_length=120)
+    stream: str | None = Field(None, max_length=120)
+    folder: str | None = Field(None, max_length=200)
+    author: str | None = Field(None, max_length=80)
+    group: str | None = Field(None, max_length=80)
+    q: str | None = Field(None, max_length=200)
+
+
+class SavesRemoveRequest(CamelModel):
+    """G245 — remove many saves from Cicada in one step: ``ids`` (their pages) or everything a ``filter`` keeps.
+    ``expect`` is the number the person confirmed; without it, or when the number is another by now, nothing is
+    written and the answer says how many there are."""
+
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] | None = Field(None, max_length=10_000)
+    filter: SavesFilter | None = None
+    expect: int | None = Field(None, ge=1)
+
+
+class SavesRemoveResponse(CamelModel):
+    #: How many saves the request names now.
+    count: int
+    #: Nothing was written: ask the person about ``count``, then send it as ``expect``.
+    needs_confirm: bool = False
+    #: The saves removed, for an Undo (`POST /sources/saves/restore`).
+    removed: list[str] = Field(default_factory=list)
+
+
+class SavesRestoreRequest(CamelModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] = Field(..., min_length=1, max_length=10_000)
+
+
+class SavesRestoreResponse(CamelModel):
+    restored: int
+
+
 class SavedWhyOption(CamelModel):
     key: str
     label: str

@@ -1571,6 +1571,12 @@
       "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "restore_many",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
     }
   ],
   "services/who_typed.py": [

@@ -979,6 +979,14 @@ saved, or null when nobody can know it (G245, 2026-12-21, `save_dates`; `storage
 `posted` is the post's own day. `latest` is the newest known `day`, or null; a save with no date at all goes last in either
 order. `GET /sources` carries the same `day` and `posted`, with `savedSort` (a number to order by, never shown).** Measured on a bank copy of
 ~5,200 saves in 12 sources, inside the route's shared scans: about 70 ms warm.
+**Removing many (G245, 2026-12-21).** `POST /sources/saves/remove` takes `ids` (saved pages) or a `filter` (the grid's own:
+a `source` with a `folder`, `author`, `stream`, `group` or `q`; a whole source is 422) and `expect`, the number the person
+confirmed. Without `expect`, or when the count is another by now, nothing is written: `{count, needsConfirm: true}`. With
+it, each save goes as one does (`POST /sources/bookmarks/remove`: page archived, episode stamped, every copy of the
+link), in one admission, committed as the person 500 paths a commit, and `removed` lists the ids for
+`POST /sources/saves/restore` `{ids}`, its Undo (only what Cicada removed comes back). The site the post was saved on is
+not touched, and a removed save still on its list stays removed when the list is read again. 409 while Sleep holds the
+pages or in a demo bank; both `FORWARD` on a replica.
 **Look-alikes (G260 S3).** `GET /sources/saved/{media_entity_id}/like?k=` (1–24, default 8): the saves from every
 source that look like this one, best first, `{of, basis, items: [{id, title, url, site, picture, score}]}`. `basis` is
 `picture` (its picture against every other save's, the local picture index) or `words` (its page's words, when it has no

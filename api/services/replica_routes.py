@@ -323,6 +323,8 @@ ROUTES: dict[str, str] = {
     "PUT /sleep/run-options": FORWARD,
     "PUT /sleep/schedule": FORWARD,
     "POST /sources/bookmarks/remove": FORWARD,
+    "POST /sources/saves/remove": FORWARD,
+    "POST /sources/saves/restore": FORWARD,
     "POST /sources/calendars": FORWARD,
     "POST /sources/connectors/{connector_id}/authorize": REFUSE,   # the home's sign-ins
     "POST /sources/connectors/{connector_id}/finish": REFUSE,   # ruling 104: a phone's end of the home's sign-in

@@ -18,6 +18,10 @@ from api.models.schemas import (
     CamelModel,
     BookmarkRemoveRequest,
     BookmarkRemoveResponse,
+    SavesRemoveRequest,
+    SavesRemoveResponse,
+    SavesRestoreRequest,
+    SavesRestoreResponse,
     BookmarkSyncRequest,
     BookmarkSyncResponse,
     BookmarkTreePreview,
@@ -1393,6 +1397,67 @@ async def remove_bookmark(request: BookmarkRemoveRequest,
         raise HTTPException(status_code=e.status, detail=str(e))
     return BookmarkRemoveResponse(episode_id=result["episode_id"], media_entity_id=result["media_entity_id"],
                                   status=result["status"])
+
+
+#: G245 — a removal of many that finds Sleep holding the pages.
+SAVES_REMOVE_BUSY = "Sleep is updating your memory. Nothing was removed. Try again in a moment."
+
+
+@router.post("/sources/saves/remove", response_model=SavesRemoveResponse, dependencies=_DEMO_GATE)
+async def remove_saves(request: SavesRemoveRequest, settings: Settings = Depends(get_settings)) -> SavesRemoveResponse:
+    """G245 (owner 2026-12-21) — remove many saves from Cicada on one confirm: the chosen ``ids``, or every save a
+    ``filter`` keeps (an account's, a folder's; `GET /saved/items`' own filter). Each goes the way one does
+    (`POST /sources/bookmarks/remove`): its page archived, its episode stamped, never deleted, and nothing changed on the
+    site it was saved on. Without ``expect``, or when the count is no longer the one the person confirmed, it writes
+    nothing and answers the count (``needsConfirm``). One admission, committed as the person. 422 for neither or both
+    of ``ids`` and ``filter``, or a filter no narrower than a whole source; 404 for an unknown one; 409 in a demo bank or
+    while Sleep holds the pages."""
+    memory_path = settings.memory_path
+    narrow = request.filter
+    if (request.ids is None) == (narrow is None):
+        raise HTTPException(status_code=422, detail="Send ids or a filter")
+    if narrow is not None and not (narrow.source and any((narrow.stream, narrow.folder, narrow.author, narrow.group,
+                                                          narrow.q))):
+        raise HTTPException(status_code=422, detail="Name a source and a folder, an account, a list or words")
+
+    def work() -> SavesRemoveResponse:
+        ids = request.ids if request.ids is not None else saved_items.ids_of(
+            memory_path, saved_items.SavedFilter(**narrow.model_dump()))
+        ids = bookmark_forget.held(memory_path, ids)
+        if request.expect != len(ids) or not ids:
+            return SavesRemoveResponse(count=len(ids), needs_confirm=bool(ids))
+        paths = bookmark_forget.forget_many(memory_path, ids)
+        _commit_saves(memory_path, paths)
+        return SavesRemoveResponse(count=len(ids), removed=ids)
+
+    try:
+        return await write_admission.run_admitted(memory_path, lambda: run_in_threadpool(work),
+                                                  refuse=lambda: SleepWriting(SAVES_REMOVE_BUSY))
+    except saved_items.UnknownFilter:
+        raise HTTPException(status_code=404, detail="Unknown source, stream or group")
+
+
+@router.post("/sources/saves/restore", response_model=SavesRestoreResponse, dependencies=_DEMO_GATE)
+async def restore_saves(request: SavesRestoreRequest, settings: Settings = Depends(get_settings)) -> SavesRestoreResponse:
+    """G245 — the Undo of `POST /sources/saves/remove`: the saves named come back as they were. One admission, committed as
+    the person. A page Cicada did not remove is left alone."""
+    memory_path = settings.memory_path
+
+    def work() -> SavesRestoreResponse:
+        paths = bookmark_forget.restore_many(memory_path, request.ids)
+        _commit_saves(memory_path, paths, restored=True)
+        back = {f"entities/{i}.md" for i in request.ids}
+        return SavesRestoreResponse(restored=len(back.intersection(paths)))
+
+    return await write_admission.run_admitted(memory_path, lambda: run_in_threadpool(work),
+                                              refuse=lambda: SleepWriting(SAVES_REMOVE_BUSY))
+
+
+def _commit_saves(memory_path: Path, paths: list[str], *, restored: bool = False) -> None:
+    try:
+        bookmark_forget.commit_many(memory_path, paths, restored=restored)
+    except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the change
+        logger.warning(f"saves {'restore' if restored else 'remove'} commit failed: {type(e).__name__}")
 
 
 @router.post("/sources/sync-safari-tabs", response_model=None, dependencies=_DEMO_GATE)

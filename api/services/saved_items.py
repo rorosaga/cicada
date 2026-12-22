@@ -237,6 +237,12 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
             "placed": placed}
 
 
+def ids_of(memory_path: Path, flt: SavedFilter) -> list[str]:
+    """Every save ``flt`` keeps, unpaged and in its order: what "select all" means for a removal of many (G245). The same
+    set the grid shows and counts under that filter."""
+    return [row["id"] for row in _select(Path(memory_path), flt)["kept"]]
+
+
 def _find(memory_path: Path, rows: list[dict], q: str | None) -> list[dict]:
     """The find: the rows whose words match (the source pages' one search), then, G260 S8, the saves whose picture or
     page words the find is close to in the local vectors (``look_alikes.search``). Local; a Mac with no text model or
