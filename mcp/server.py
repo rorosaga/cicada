@@ -10,6 +10,7 @@ Cursor) can connect to. Provides tools for:
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import gc
 import json
 import os
@@ -1826,7 +1827,19 @@ def respond_error(req_id, code, message):
 
 # --- Tool Handlers ---
 
+#: Which banks the tool body running now resolved (`_handle_local_tool`).
+_BANKS_READ: contextvars.ContextVar[list | None] = contextvars.ContextVar("banks_read", default=None)
+
+
 def get_memory_path() -> Path:
+    """:func:`_active_bank`, noted for the check on the answer (`_handle_local_tool`)."""
+    bank = _active_bank()
+    if (read := _BANKS_READ.get()) is not None:
+        read.append(bank)
+    return bank
+
+
+def _active_bank() -> Path:
     """Resolve the *active memory bank* directory.
 
     ``CICADA_MEMORY_PATH`` names the memory **root** (the container of
@@ -2012,7 +2025,16 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
     backend runs (`_proxied`, `_client_tool`) is held there, so this process never reads the bank for it."""
     from api.services import sensitive_hold
 
-    return sensitive_hold.for_agent(_local_body(name, arguments), get_memory_path())
+    read: list[Path] = []
+    token = _BANKS_READ.set(read)
+    try:
+        answer = _local_body(name, arguments)
+    finally:
+        _BANKS_READ.reset(token)
+    # Checked against the bank the body read, never one asked for again: a switch in between would check another's words.
+    for bank in dict.fromkeys(read) or [get_memory_path()]:
+        answer = sensitive_hold.for_agent(answer, bank)
+    return answer
 
 
 def _local_body(name: str, arguments: dict) -> str:

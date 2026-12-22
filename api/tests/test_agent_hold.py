@@ -147,6 +147,16 @@ def test_no_tool_of_the_stdio_server_shows_an_unread_value(bank, monkeypatch):
     assert NEW not in server._handshake_text(delivery="tool")
 
 
+def test_the_stdio_answer_is_checked_against_the_bank_it_was_read_from(bank, tmp_path, monkeypatch):
+    """The active bank can switch while a body runs; the other bank's list would let this one's value through."""
+    from _stdio_server import stdio_server
+
+    server, banks = stdio_server(), [bank, tmp_path / "other"]
+    monkeypatch.setattr(server, "_active_bank", lambda: banks.pop(0) if len(banks) > 1 else banks[0])
+    monkeypatch.setattr(server, "_local_body", lambda *_a: f"{server.get_memory_path().name}: it is {NEW}")
+    assert NEW not in server._handle_local_tool("cicada_sources", {})
+
+
 def test_no_tool_of_the_remote_connector_shows_an_unread_value(bank):
     from api.remote import catalog, tools as remote_tools
     from api.remote.runtime import RemoteRuntime

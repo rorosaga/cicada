@@ -1672,6 +1672,8 @@ same way.
   conversation door leaves out, nothing whose source was deleted, no conversation marked as sensitive, and no turn
   `sensitive_text` finds a value in, since these lines come before Sleep has checked them. Whatever built it, the whole
   note then passes `sensitive_hold.for_agent`, as every tool's answer does (`capture-and-sleep.md`, "What may be sensitive").
+  Measured on a clone of a 16,539-conversation memory, 156 notes each way, interleaved: p50 46 to 72 ms, p95 67 to 91 ms,
+  the same number of notes sent; most of it is the folder's walk.
   An agent that asks can still see a flagged value in a conversation Sleep has read, until the person removes it, and a
   password of letters only in any conversation.
 - **The vectors.** They only re-order pages already named, and only when the on-device embedder is already
