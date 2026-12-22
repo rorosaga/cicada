@@ -2835,7 +2835,9 @@ Credential Manager, never in a file (`trace_keys.CredentialKeyProvider`, as for 
   chunk of 3,000 different words takes 16 KB. At the owner's 1,000 calls on a usual day that is an estimate of 3 to 6 MB a
   day, so the limit is about a year; a day of 3,000 calls, three times that. The call itself is not slower: 13 ms at the seam
   with it on and with it off (the check for what may be sensitive). The thread spends 13 ms of processor time on a call,
-  1.6 s of that Sleep's 622. A delete over 440 records took 0.3 s.
+  1.6 s of that Sleep's 622. A delete over 440 records took 0.3 s. One conversation of that Sleep
+  hard-deleted: none of its words left, and only 3 of 137 records, because the made-up conversations repeat each other's
+  sentences. A chat that repeats text common to many takes many records with it.
 - **Deletes reach it at once**, not after the 30 days of Recently Deleted (`forget`; a restore does not bring records back).
   Callers: `recently_deleted.delete` (the conversation's words, and every line a forget took out of the bank, read from its
   own commit), `hard_delete.outside`, `sensitive_flags.remove_episode` (the values taken out), `bank_trash.trash` and a copy
@@ -2855,6 +2857,12 @@ Credential Manager, never in a file (`trace_keys.CredentialKeyProvider`, as for 
   matched by their words and conversation; a value check names its claims), the feedback rows (G113) for a question, the
   person's same and different answers for a pair, and git for a page's text (`edited` lines and `Undoes:`), judged only
   until the same step wrote the page again. No label: Ask, skills, a call with no id, a question while telemetry is off.
+- **Taking it out** (`python -m api.scripts.export_training_record OUT_DIR`, slice 4): `<step>/train.jsonl` and `test.jsonl`,
+  one `{messages, step, written_by, engine, at, prompt_version, outcome, labels, …}` a line, split **by time** (the newest
+  tenth is the test set). `--model`, `--not-model`, `--step` and `--outcome` choose; `--traces` adds a file of
+  OpenTelemetry-style spans (`gen_ai.*`). By hand only, no route and no tool; 0600; refused inside a memory, Cicada's own
+  folder, a git checkout or a folder with something in it. The files are in the clear and **a delete in Cicada does not
+  reach them**, which the command says.
 - **No backfill.** No past prompt exists. What could be rebuilt: Stage 1's inputs (the conversations, cut as today's code
   cuts them) and, from the bank's git history, the pages before and after each Sleep commit with the model in its trailer.
   Not the exact prompts, the judges' answers, or anything Ask said.
