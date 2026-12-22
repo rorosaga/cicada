@@ -600,15 +600,15 @@ struct ProjectPageView: View {
             ForEach(shown) { row in
                 switch row {
                 case .goal(let goal): goalRow(goal, t)
-                case .event(let event): eventRow(event, t)
+                case .event(let event, let rest): eventRow(event, t, rest: rest)
                 }
             }
             if !held.isEmpty { TextButton(title: Copy.ProjectPages.moreEvents(held.count), inline: true) { eventsShown += Self.eventsAtOnce } }
         }
     }
 
-    private func eventRow(_ event: ProjectEvent, _ t: ProjectTimeline, dayTold: Bool = false) -> some View {
-        ProjectEventRow(title: event.title, meta: ProjectEvents.meta(event, calendars: t.calendars, today: today, dayTold: dayTold)) {
+    private func eventRow(_ event: ProjectEvent, _ t: ProjectTimeline, dayTold: Bool = false, rest: ProjectEvents.Rest? = nil) -> some View {
+        ProjectEventRow(title: event.title, meta: ProjectEvents.meta(event, calendars: t.calendars, today: today, dayTold: dayTold, rest: rest)) {
             Instant.run { provenance.open(ReaderTarget(episode: event.id, subjectId: projectId, knownTitle: event.title, fromProject: projectId)) }
         }
     }

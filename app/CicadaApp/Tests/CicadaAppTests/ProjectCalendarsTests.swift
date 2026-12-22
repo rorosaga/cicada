@@ -43,6 +43,29 @@ final class ProjectCalendarsTests: XCTestCase {
         XCTAssertEqual(next([], [event("a", 1, series: "s"), event("b", 2, series: "s", calendar: "other")]), ["e:a", "e:b"], "two calendars, two series")
     }
 
+    /// One row for what repeats: the same series, or the same title in the same calendar, and how it goes on.
+    func testWhatRepeatsIsOneRowAndSaysHowItGoesOn() {
+        func named(_ title: String, _ days: [Int], series: String? = nil, calendar: String = "cls") -> [ProjectEvent] {
+            days.map { d in
+                var e = event("\(title)-\(series ?? "")-\(d)", d, series: series, calendar: calendar)
+                e.title = title
+                return e
+            }
+        }
+        func rows(_ events: [ProjectEvent]) -> [ProjectEvents.Ahead] { ProjectEvents.ahead(events, today: today, calendar: zone("UTC")) }
+        let weekly = Array(stride(from: 1, through: 57, by: 7))
+        XCTAssertEqual(rows(named("Seminar", weekly, series: "a")).map(\.rest), [.weekly])
+        XCTAssertEqual(rows(named("Seminar", weekly)).map(\.rest), [.weekly], "no series: the title says it")
+        XCTAssertEqual(rows(named("Stand-up", Array(0...59), series: "d")).map(\.rest), [.daily])
+        XCTAssertEqual(rows(named("Seminar", [1, 8, 15], series: "a")).map(\.rest), [.more(2)], "it stops in three weeks: never said to go on")
+        XCTAssertEqual(rows(named("Seminar", weekly, series: "a") + named("seminar ", weekly.map { $0 + 2 }, series: "b")).map(\.rest), [.more(17)],
+                       "Mondays and Wednesdays, two series, one class")
+        XCTAssertEqual(rows(named("Seminar", [1, 8]) + named("Seminar", [2], calendar: "lab")).map(\.rest), [.more(1), nil], "another calendar is another event")
+        XCTAssertEqual(rows([event("", 1), event("", 2)]).count, 2, "two with no title are not the same")
+        XCTAssertEqual(ProjectEvents.meta(event("a", 1), calendars: [], today: today, rest: .weekly, calendar: zone("UTC"), locale: us),
+                       "Tomorrow, all day, then every week")
+    }
+
     func testAFullCalendarNeverHidesTheNextDeadline() {
         let rows = ProjectNext.rows(ProjectPlan.rows([goal("demo", 40), goal("show", 50)], today: today), (1...9).map { event("e\($0)", $0) },
                                     today: today, calendar: zone("UTC"))

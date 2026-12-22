@@ -4633,7 +4633,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    to trust the new hook.
    **Built (slice 3, 2026-12-22): his calendars.** *Calendars* beside Next ticks which of the Mac's calendars a project
    shows, from what Cicada already reads: no new permission, nothing written to a calendar, 60 days ahead (his answer).
-   Events are marked on the days ahead and listed in Next, a repeating one once. **Mine:** a full calendar never hides the
+   Events are marked on the days ahead and listed in Next, a repeating one once (same series, or same title in the same
+   calendar) with how it goes on: "then every week", or "4 more" when it has no plain rhythm or stops. **Mine:** a full calendar never hides the
    next deadline; a calendar macOS gave a new id is followed by its name and account, and one that is gone is said, never
    guessed; no Undo button, since unticking takes a tick back. Writing a deadline into his calendar stays a separate yes.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.

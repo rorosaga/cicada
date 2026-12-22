@@ -14,18 +14,51 @@ enum ProjectEvents {
         events.filter { days($0, calendar: calendar)?.contains(day) == true }
     }
 
-    /// What is still to come, soonest first; one that repeats is there once, on its next day.
-    static func ahead(_ events: [ProjectEvent], today: ISODay, calendar: Calendar = .autoupdatingCurrent) -> [(event: ProjectEvent, day: ISODay)] {
-        var seen: Set<String> = []
-        return events.compactMap { e in days(e, calendar: calendar).flatMap { $0.upperBound >= today ? (e, $0.lowerBound) : nil } }
-            .sorted { ($0.1, $0.0.at ?? "", $0.0.id) < ($1.1, $1.0.at ?? "", $1.0.id) }
-            .filter { row in row.0.series.map { seen.insert("\(row.0.calendar)|\($0)").inserted } ?? true }
-            .map { (event: $0.0, day: $0.1) }
+    /// How an event that repeats goes on after its next day. A rhythm is said only when it runs to the end of what Cicada
+    /// reads ahead; one that stops before is counted.
+    enum Rest: Equatable { case daily, weekly, more(Int) }
+
+    struct Ahead: Equatable {
+        let event: ProjectEvent
+        let day: ISODay
+        var rest: Rest?
+    }
+
+    /// The days a calendar is read ahead (his answer of 22 Dec; the sync's own window).
+    static let window = 60
+
+    /// What is still to come, soonest first. One that repeats is there once, on its next day: the same series, or the same
+    /// title in the same calendar, since a class on Mondays and Wednesdays is often two series.
+    static func ahead(_ events: [ProjectEvent], today: ISODay, calendar: Calendar = .autoupdatingCurrent) -> [Ahead] {
+        let coming = events.compactMap { e in days(e, calendar: calendar).flatMap { $0.upperBound >= today ? (event: e, day: $0.lowerBound) : nil } }
+            .sorted { ($0.day, $0.event.at ?? "", $0.event.id) < ($1.day, $1.event.at ?? "", $1.event.id) }
+        var place: [String: Int] = [:]
+        var groups: [[(event: ProjectEvent, day: ISODay)]] = []
+        for one in coming {
+            let title = one.event.title.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+            let keys = [one.event.series.map { "s|\(one.event.calendar)|\($0)" }, title.isEmpty ? nil : "t|\(one.event.calendar)|\(title)"].compactMap { $0 }
+            let at = keys.compactMap { place[$0] }.first ?? groups.count
+            if at == groups.count { groups.append([]) }
+            groups[at].append(one)
+            for key in keys where place[key] == nil { place[key] = at }
+        }
+        return groups.map { Ahead(event: $0[0].event, day: $0[0].day, rest: rest($0.map(\.day), today: today)) }
+    }
+
+    private static func rest(_ days: [ISODay], today: ISODay) -> Rest? {
+        guard let last = days.last, days.count > 1 else { return nil }
+        let gaps = Set(zip(days.dropFirst(), days).map { $0 - $1 })
+        // It runs to the end when the next one would fall past the window; the last sync may be three days old.
+        if days.count > 2, gaps.count == 1, let gap = gaps.first, last.adding(gap + 3) >= today.adding(window) {
+            if gap == 7 { return .weekly }
+            if gap == 1 { return .daily }
+        }
+        return .more(days.count - 1)
     }
 
     /// "Tomorrow, 15:00", "25 Dec, all day", "24 Dec to 2 Jan"; the calendar's name only when more than one is shown.
     /// Under a day's own heading (`dayTold`) a one-day event does not say the day again.
-    static func meta(_ event: ProjectEvent, calendars: [ProjectCalendar], today: ISODay, dayTold: Bool = false, calendar: Calendar = .autoupdatingCurrent,
+    static func meta(_ event: ProjectEvent, calendars: [ProjectCalendar], today: ISODay, dayTold: Bool = false, rest: Rest? = nil, calendar: Calendar = .autoupdatingCurrent,
                      locale: Locale = .autoupdatingCurrent) -> String {
         guard let span = days(event, calendar: calendar) else { return "" }
         func say(_ day: ISODay) -> String {
@@ -35,6 +68,7 @@ enum ProjectEvents {
                      : "\(ProjectWhen.goalDay(span.lowerBound, today: today, locale: locale)) to \(ProjectWhen.goalDay(span.upperBound, today: today, locale: locale))"]
         if let clock = PersonFacts.clock(event.at, locale: locale, timeZone: calendar.timeZone) { parts.append(clock) }
         else if span.lowerBound == span.upperBound { parts.append(Copy.ProjectPages.allDay) }
+        if let rest { parts.append(Copy.ProjectPages.rest(rest)) }
         if calendars.filter({ !$0.missing }).count > 1, let name = calendars.first(where: { $0.id == event.calendar })?.title, !name.isEmpty { parts.append(name) }
         let line = parts.filter { !$0.isEmpty }.joined(separator: ", ")
         return line.prefix(1).uppercased() + line.dropFirst()
@@ -44,19 +78,19 @@ enum ProjectEvents {
 /// Next, in one order: deadlines and events, nearest first.
 enum ProjectNext: Identifiable, Equatable {
     case goal(ProjectPlan.Row)
-    case event(ProjectEvent)
+    case event(ProjectEvent, ProjectEvents.Rest?)
 
     var id: String {
         switch self {
         case .goal(let row): "g:\(row.id)"
-        case .event(let event): "e:\(event.id)"
+        case .event(let event, _): "e:\(event.id)"
         }
     }
 
     static func rows(_ goals: [ProjectPlan.Row], _ events: [ProjectEvent], today: ISODay, calendar: Calendar = .autoupdatingCurrent) -> [ProjectNext] {
         let later = ISODay(ordinal: .max)
         let dated = goals.map { (ProjectNext.goal($0), ISODay($0.milestone.target) ?? later) }
-            + ProjectEvents.ahead(events, today: today, calendar: calendar).map { (ProjectNext.event($0.event), $0.day) }
+            + ProjectEvents.ahead(events, today: today, calendar: calendar).map { (ProjectNext.event($0.event, $0.rest), $0.day) }
         // A deadline leads the events of its own day; each list keeps its own order.
         return dated.enumerated().sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }.map(\.element.0)
     }

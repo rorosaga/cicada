@@ -81,7 +81,7 @@ final class ProjectPageRenderTests: XCTestCase {
         tied.calendars = [ProjectCalendar(id: "lab", title: "Robotics lab", account: "Google", ticked: true),
                           ProjectCalendar(id: "old", title: "Old lab", account: "Exchange", ticked: true, missing: true)]
         tied.events = [ProjectEvent(id: "e0", title: "Lab closed", day: today.adding(3).description, calendar: "lab")]
-            + [0, 6, 13, 20, 27].map { ProjectEvent(id: "s\($0)", title: "Lab slot", day: today.adding($0).description,
+            + stride(from: 6, through: 55, by: 7).map { ProjectEvent(id: "s\($0)", title: "Lab slot", day: today.adding($0).description,
                                                    at: "\(today.adding($0))T19:00:00Z", calendar: "lab", series: "slot") }
         let shots: [(String, ProjectTimeline, ProjectWork, ProjectPageTab, ISODay?, CGFloat)] = [
             ("now", rover, try ProjectFixtures.work("rover-arm-project"), .now, nil, 1216), ("hundreds", many, busy(), .now, nil, 1216),
