@@ -166,6 +166,7 @@ def _owner_with_noise(memory, n: int = 300):
     return ep
 
 
+@pytest.mark.usefixtures("pinned_clock")
 def test_the_computed_record_is_marked_newer_than_an_agents_earlier_note(tmp_path):
     memory = _bank(tmp_path, git=False)
     _history(memory)
@@ -257,6 +258,7 @@ def test_a_month_with_this_or_last_year_reads_that_months_summary(tmp_path):
     assert watch_history.lookup(memory, "What did I watch on YouTube in March this year?", today=TODAY) == []
 
 
+@pytest.mark.usefixtures("pinned_clock")
 def test_the_record_is_current_only_through_its_last_day_and_never_over_the_persons_later_words(tmp_path):
     memory = _bank(tmp_path, git=False)
     _history(memory)

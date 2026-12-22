@@ -34,6 +34,7 @@ import shutil
 import tempfile
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -457,6 +458,11 @@ def apply_once(*, rewrite: bool = False) -> dict:
                                                     rewrite=rewrite)
         except git_service.NotFastForward as exc:
             return _copy_again_if_purged(mp) or _reconcile(mp, folder, exc, bundle=bundle)
+        except (NoLongerACopy, git_service.DirtyCopy):
+            raise
+        except Exception:
+            _give_back(have, bundle, headers)
+            raise
         timings["applyMs"] = round((time.perf_counter() - t0) * 1000, 1)
         timings["files"] = len(out["changed"]) + len(out["removed"])
         timings["ftsMs"] = round(_index_after(mp, changed=out["changed"]), 1)
@@ -468,6 +474,29 @@ def apply_once(*, rewrite: bool = False) -> dict:
         return timings
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def _give_back(have: str | None, bundle: Path, headers: dict) -> None:
+    """An apply that failed part-way tries again in a second, and the bundle it held may be the only one: a home that is
+    asleep left it with the relay and sends no other until it wakes (dev CI, 21 Dec: a copy stayed behind for good after
+    one error). The link keeps it for the next try. Never raises."""
+    from api.services import sync_transport
+
+    try:
+        link = sync_transport._link()   # noqa: SLF001
+        if link is not None and have:
+            link.keep_again(have, bundle, headers)
+    except Exception as exc:  # noqa: BLE001
+        logger.info(f"replica: the bundle was not kept for the next try ({type(exc).__name__})")
+
+
+def _where(exc: BaseException) -> str:
+    """``file.py:line`` of Cicada's own innermost frame: enough to find a fault once seen, nothing of the memory."""
+    at = "?"
+    for frame in traceback.extract_tb(exc.__traceback__):
+        if f"{os.sep}api{os.sep}" in frame.filename and "site-packages" not in frame.filename:
+            at = f"{os.path.basename(frame.filename)}:{frame.lineno}"
+    return at
 
 
 def _after(mp: Path, seq: int) -> None:
@@ -975,7 +1004,7 @@ def _follower() -> None:
             from api.services import git_service
 
             status = "diverged" if isinstance(exc, (git_service.NotFastForward, git_service.DirtyCopy)) else "error"
-            logger.warning(f"replica: catch-up failed ({type(exc).__name__})")
+            logger.warning(f"replica: catch-up failed ({type(exc).__name__} at {_where(exc)})")
             _set(status=status)
             wait, delay = (BACKOFF_MAX_S, delay) if status == "diverged" else (delay, min(delay * 2, BACKOFF_MAX_S))
         if _STATE.status == "offline":

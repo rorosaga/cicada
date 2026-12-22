@@ -11,7 +11,7 @@ import json
 import os
 import subprocess
 import zlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -649,7 +649,7 @@ def test_an_agent_saves_a_screenshot_it_took_as_itself(server, tmp_path):
     shot.write_bytes(DARK)
     out = srv.handle_tool("cicada_save_design", {"image_path": str(shot), "url": "https://dashboard.example.com",
                                                   "note": "The person likes the calm panels."})
-    assert out.startswith("Saved 2026-") and "dashboard.example.com" in out
+    assert out.startswith(f"Saved {date.today().year}-") and "dashboard.example.com" in out
     head = _git(bank, "log", "-1", "--format=%B")
     assert "Cicada-Author: claude-code" in head and "Cicada-Session: ses_2026-10-14_c0ffee00" in head
     ref = design_refs.list_refs(bank)[0]
