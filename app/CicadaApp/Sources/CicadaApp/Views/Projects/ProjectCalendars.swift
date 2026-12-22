@@ -24,18 +24,20 @@ enum ProjectEvents {
     }
 
     /// "Tomorrow, 15:00", "25 Dec, all day", "24 Dec to 2 Jan"; the calendar's name only when more than one is shown.
-    static func meta(_ event: ProjectEvent, calendars: [ProjectCalendar], today: ISODay, calendar: Calendar = .autoupdatingCurrent,
+    /// Under a day's own heading (`dayTold`) a one-day event does not say the day again.
+    static func meta(_ event: ProjectEvent, calendars: [ProjectCalendar], today: ISODay, dayTold: Bool = false, calendar: Calendar = .autoupdatingCurrent,
                      locale: Locale = .autoupdatingCurrent) -> String {
         guard let span = days(event, calendar: calendar) else { return "" }
         func say(_ day: ISODay) -> String {
             (0...1).contains(day - today) ? RelativeDay.phrase(day, today: today, locale: locale) : ProjectWhen.goalDay(day, today: today, locale: locale)
         }
-        var parts = [span.lowerBound == span.upperBound ? say(span.lowerBound)
+        var parts = [span.lowerBound == span.upperBound ? (dayTold ? "" : say(span.lowerBound))
                      : "\(ProjectWhen.goalDay(span.lowerBound, today: today, locale: locale)) to \(ProjectWhen.goalDay(span.upperBound, today: today, locale: locale))"]
         if let clock = PersonFacts.clock(event.at, locale: locale, timeZone: calendar.timeZone) { parts.append(clock) }
         else if span.lowerBound == span.upperBound { parts.append(Copy.ProjectPages.allDay) }
         if calendars.filter({ !$0.missing }).count > 1, let name = calendars.first(where: { $0.id == event.calendar })?.title, !name.isEmpty { parts.append(name) }
-        return parts.joined(separator: ", ")
+        let line = parts.filter { !$0.isEmpty }.joined(separator: ", ")
+        return line.prefix(1).uppercased() + line.dropFirst()
     }
 }
 

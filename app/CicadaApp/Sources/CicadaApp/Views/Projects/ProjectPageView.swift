@@ -158,6 +158,7 @@ struct ProjectPageView: View {
 
     /// DR-28 — Esc closes the rightmost open thing first; then the day, then the project.
     private func back() {
+        if pickingCalendars { pickingCalendars = false; return }
         if day != nil, !provenance.isPresented, openCard == nil, openItemId == nil { pick(nil) } else { onEscape() }
     }
 
@@ -438,7 +439,7 @@ struct ProjectPageView: View {
         let rows = cache.displayWork(projectId, day: day.description)?.rows ?? []
         let events = day < today ? [] : ProjectEvents.on(day, t.events)
         ForEach(goals) { goalRow($0, t) }
-        ForEach(events) { eventRow($0, t) }
+        ForEach(events) { eventRow($0, t, dayTold: true) }
         ForEach(rows) { workRow($0, t, owner) }
         if goals.isEmpty && events.isEmpty && rows.isEmpty { hint(Copy.ProjectPages.nothingThatDay) }
     }
@@ -606,8 +607,8 @@ struct ProjectPageView: View {
         }
     }
 
-    private func eventRow(_ event: ProjectEvent, _ t: ProjectTimeline) -> some View {
-        ProjectEventRow(title: event.title, meta: ProjectEvents.meta(event, calendars: t.calendars, today: today)) {
+    private func eventRow(_ event: ProjectEvent, _ t: ProjectTimeline, dayTold: Bool = false) -> some View {
+        ProjectEventRow(title: event.title, meta: ProjectEvents.meta(event, calendars: t.calendars, today: today, dayTold: dayTold)) {
             Instant.run { provenance.open(ReaderTarget(episode: event.id, subjectId: projectId, knownTitle: event.title, fromProject: projectId)) }
         }
     }
