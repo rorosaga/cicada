@@ -36,22 +36,6 @@ final class ColumnLayoutTests: XCTestCase {
         }
     }
 
-    /// 2026-12-21 — a detail that asks for a width gets it from the triage list, down to 240; a dragged list never moves.
-    func testAListYieldsToADetailThatNeedsTheWidth() {
-        func plan(_ window: CGFloat, labelled: Bool, dragged: CGFloat? = nil) -> ColumnPlan {
-            let n = nav(labelled: labelled, scale: 1)
-            return ColumnLayout.plan(contentWidth: window - n, navWidth: n, scale: 1, hasDetail: true, hasTrailing: false,
-                                     detailWants: ProjectKnowledgeLayout.columnWants, listWidth: dragged)
-        }
-        let open = plan(1440, labelled: true)
-        XCTAssertEqual([open.list, open.detail], [255, 961])
-        XCTAssertTrue(ProjectKnowledgeLayout.sideBySide(available: open.detail - 2 * open.gutter),
-                      "a project keeps its pages and conversations beside it with the sidebar open")
-        XCTAssertEqual(plan(1440, labelled: false).list, 328, "with the icons there is room, and nothing changes")
-        XCTAssertEqual(plan(1200, labelled: true).list, 280, "no room even at 240: the list keeps the table's width")
-        XCTAssertEqual(plan(1440, labelled: true, dragged: 328).list, 328)
-    }
-
     func testStateZeroIsTheListAloneAtFullWidth() {
         let s0 = plan(1440, detail: false, reader: false)
         XCTAssertEqual([s0.list, s0.detail, s0.trailing], [1384, 0, 0])

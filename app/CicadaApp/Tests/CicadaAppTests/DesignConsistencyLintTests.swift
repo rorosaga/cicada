@@ -41,7 +41,6 @@ final class DesignConsistencyLintTests: XCTestCase {
     /// head line of back · what it is · actions · ×, then the H1 at the same 22 pt) is the one other head, named here.
     func testEverySideColumnOpensOnTheSharedHead() throws {
         let focusCardHeads: Set<String> = [
-            "ProjectDetailColumn.swift",   // a project: Part of · ⋯ · ×, then its name at 22 (Projects v2)
             "FeedItemDetail.swift",        // a saved item: its kind and site · copy · graph · ×, then its title
         ]
         let declares = try NSRegularExpression(pattern: #"^\s*(private )?struct \w+(DetailColumn|ItemColumn)\b"#,
@@ -125,7 +124,6 @@ extension DesignConsistencyLintTests {
             "LinkCards.swift": "a link card resting on bgFocus",
             "PageLinkChip.swift": "an inline link chip resting on bgFocus, not a list row (owner 2026-11-23)",
             "PageCards.swift": "a Related or References card resting on bgFocus, not a list row (owner 2026-11-23)",
-            "ProjectSentence.swift": "a story row: bgFocus and the strong ring while selected, grows in place (Projects v2)",
             "EngineChooser.swift": "a Settings engine card resting on surface",
             "SleepRunDetails.swift": "a parked item's resting emphasis, not a hover",
         ]

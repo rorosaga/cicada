@@ -9,7 +9,6 @@ extension Copy {
         // MARK: The list
         static let newProject = "New project"
         static let newProjectHelp = "Start a project of your own"
-        static let nameField = "Name"
         static let namePlaceholder = "What it's called"
         static let create = "Create"
         static let cancel = "Cancel"
@@ -59,50 +58,12 @@ extension Copy {
             return "Description last edited by \(who)" + (Self.day(day).map { " · \($0)" } ?? "")
         }
 
-        // MARK: Sections
-        static let done = "Done"
-        static let timeline = "Timeline"
-
         // MARK: The knowledge panel
-        static func conversations(_ n: Int) -> String { "Conversations · \(UsageFormat.count(n))" }
-        static let noConversations = "No conversation is tied to this project yet."
         static let notAboutThis = "Not about this project"
         static let tieHelp = "Cicada ties a conversation by its repository, your own words naming the project, what Sleep wrote about it, or your choice, never by a name that happens to come up."
-        static func whyLine(_ counts: [String: Int]) -> String {
-            let order: [(String, String)] = [("named", "you named it in"), ("repo", "in its repository"),
-                                             ("claims", "Sleep tied"), ("added", "added by hand"),
-                                             ("provider", "in your provider's project"), ("relay", "the app said")]
-            return order.compactMap { key, words in
-                guard let n = counts[key], n > 0 else { return nil }
-                return "\(UsageFormat.count(n)) \(words)"
-            }.joined(separator: " · ")
-        }
-        static func why(_ signal: String, provider: String?) -> String {
-            switch signal {
-            case "repo": return "In its repository"
-            case "named": return "You named it"
-            case "claims": return "Sleep tied it"
-            case "added": return "Added by hand"
-            case "provider": return "In your \(provider ?? "app") project"
-            case "relay": return "The app said"
-            default: return signal
-            }
-        }
         static func influences(_ n: Int) -> String { "Sources & influences · \(UsageFormat.count(n))" }
-        static let noInfluences = "Nothing yet. Add a film, a paper, a tool or a person that fed it."
         static let addInfluence = "Add an influence"
-        static func influenceBy(_ by: String, day: String?) -> String {
-            let who: String
-            switch by {
-            case "user": who = "added by you"
-            case "sleep": who = "from Sleep"
-            default: who = "\(AgentName.cap(AgentName.name(harness: by))) wrote"
-            }
-            return who + (Self.day(day).map { " · \($0)" } ?? "")
-        }
         static let undo = "Undo"
-        static let instructions = "Instructions"
-        static let documents = "Documents"
         static func fromProvider(_ provider: String) -> String {
             "From your \(provider == "claude" ? "Claude" : provider == "chatgpt" ? "ChatGPT" : provider) project"
         }

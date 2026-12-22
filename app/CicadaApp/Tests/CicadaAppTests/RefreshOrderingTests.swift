@@ -18,7 +18,7 @@ final class ParkingProjectsAPI: ProjectsAPI {
         try await withCheckedContinuation { timelineWaiters.append($0) }.get()
     }
 
-    func fetchProjectConversations(id: String, etag: String?) async throws -> Conditional<ProjectConversationsPage> {
+    func fetchProjectWork(id: String, day: String?, before: String?, etag: String?) async throws -> Conditional<ProjectWork> {
         throw APIError.serverUnreachable
     }
 

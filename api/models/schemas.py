@@ -2516,6 +2516,51 @@ class ProjectConversations(CamelModel):
     proposed: list[ProjectConversationRow] = []   # ruling 56: an agent's proposals, never counted until the person takes one
 
 
+class ProjectWorkGoal(CamelModel):
+    """A goal set, moved or settled in a conversation: what the app words the row from."""
+    name: str
+    status: str = "planned"
+    target: Optional[str] = None
+    was: Optional[str] = None    # the day it had before, when this change moved it
+
+
+class ProjectWorkRow(CamelModel):
+    """One row of a project's Work (ruling 119, `project_work`): conversations of one app on one day, one of the
+    person's own lines, or something that happened on another day than it was told."""
+    id: str
+    kind: str = "conversation"   # conversation | line | happening
+    day: str
+    at: Optional[str] = None     # the last turn's instant that day; None when only the day is known
+    kept: Optional[str] = None   # when Cicada got it: what "new since you looked" compares
+    text: str = ""
+    said: str = "title"          # sleep (on record from the conversation) | person (their own words) | title
+    app: Optional[str] = None    # harness, else origin
+    chat: Optional[str] = None   # which chat, when the line is not its name already
+    conversations: int = 0       # more than one: a folded row, which its day opens
+    lines: int = 1               # happenings on record behind the row
+    minutes: int = 0             # time between turns no more than half an hour apart
+    conversation: Optional[TimelineConversation] = None
+    claim_id: Optional[str] = None   # the happening the line shows, for "That didn't happen"
+    goal: Optional[ProjectWorkGoal] = None
+    settled: Optional[str] = None    # done | dropped: the person's answer about something under way, whose words `text` is
+    why: list[str] = []          # repo | named | claims | added | provider | relay
+    manual: bool = False
+    by: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class ProjectWork(CamelModel):
+    project: str
+    total: int = 0               # conversations and lines, each once
+    conversations: int = 0
+    days: list[ActivityDay] = []     # every day with a row, counted from the same rows
+    rows: list[ProjectWorkRow] = []
+    next_before: Optional[str] = None    # pass as `before` for the next page; None at the end
+    resume: Optional[ProjectWorkRow] = None      # the newest conversation that can be reopened on this computer
+    proposed: list[ProjectConversationRow] = []
+    partial: bool = False
+
+
 class ProjectCreate(CamelModel):
     name: str
     description: str = ""

@@ -262,6 +262,7 @@ class _EpisodeEpoch:
     held: list = field(default_factory=list)
     ts_days: dict = field(default_factory=dict)
     ep_convs: dict = field(default_factory=dict)
+    work_days: dict = field(default_factory=dict)      # `project_work`: an episode's days, last turns and time at work
 
 
 #: bank -> its current `_EpisodeEpoch`. Bounded by what one bank's requests touch; past ``_EPOCH_HELD_MAX`` claims
@@ -343,6 +344,7 @@ class _Bank:
         self._direct: dict[str, str] = names_epoch.direct
         self._reverse: dict[str, tuple[str | None, bool]] = names_epoch.reverse
         self._ep_convs: dict[str, tuple[tuple[str, str]] | None] = epoch.ep_convs
+        self._work_days: dict[str, list[tuple[str, str, int]]] = epoch.work_days
         self._repo_sessions: list[tuple] | None = None
         self._current_remotes: dict[str, str] | None = None
         self._salt = _UNREAD

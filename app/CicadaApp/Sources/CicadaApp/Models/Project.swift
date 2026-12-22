@@ -184,6 +184,15 @@ struct ProjectConversation: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey { case id, episodeId, title, origin, harness, resumable }
 
+    init(id: String?, episodeId: String, title: String, origin: String? = nil, harness: String? = nil, resumable: Bool = false) {
+        self.id = id
+        self.episodeId = episodeId
+        self.title = title
+        self.origin = origin
+        self.harness = harness
+        self.resumable = resumable
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.lenient(.id)
@@ -587,11 +596,6 @@ struct ProjectTimeline: Decodable, Equatable, Sendable {
     func holds(_ page: String?) -> Bool {
         guard let page else { return true }
         return page == project.id || project.children.contains(page)
-    }
-
-    /// The open thread D may settle: in Now, on a page of the tree.
-    func settleableThread(_ claimId: String) -> ProjectOpenThread? {
-        now.threads.first { $0.claimId == claimId && holds($0.on) }
     }
 }
 
