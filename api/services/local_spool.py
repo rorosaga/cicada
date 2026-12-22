@@ -142,7 +142,8 @@ def drain_once(*, environ=None, settings=None, limit: int = PER_PASS, budget_s: 
         taken = 0
         for path, stamp, entry, local in _entries(home, spool):
             if entry is None:
-                spool.remove(path, stamp)        # an entry nobody can read is never resent (``hook_spool``'s rule)
+                if spool.unreadable_for_good(path):
+                    spool.remove(path, stamp)    # an entry nobody can read is never resent (``hook_spool``'s rule)
                 continue
             target = spool.target_of(entry)
             if not local or target is None or not spool.same_server(target["base"], base):
@@ -160,13 +161,9 @@ def drain_once(*, environ=None, settings=None, limit: int = PER_PASS, budget_s: 
             if outcome == "wait":
                 out["waiting"] += 1
                 continue
-            removed = spool.remove(path, stamp)   # only while it is still the file that was sent
-            if outcome == "done":
-                out["done"] += 1
-            else:
-                out["finished"] += 1
-                if removed:
-                    spool.count_rejected(home)
+            # Only while it is still the file that was sent; one that finishes without a session is counted as it goes.
+            spool.remove(path, stamp, rejected_home=None if outcome == "done" else home)
+            out["done" if outcome == "done" else "finished"] += 1
         if out["done"] or out["finished"]:
             if replica_mode:
                 from api.services import replica

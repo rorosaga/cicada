@@ -545,10 +545,9 @@ def _flush_local(home: Path, post, token: str, *, base: str, key: str, event: st
             left += 1
         elif remote_client.landed(status) or not remote_client.keep(status):
             sent += 1 if remote_client.landed(status) else 0
-            if spool.remove(path, stamp) and not remote_client.landed(status):
-                # landed, or refused for good (the transcript is gone): never resent — unless a newer firing of the
-                # session replaced the entry during the post. A refusal is counted, like the home's (never silent).
-                spool.count_rejected(home)
+            # landed, or refused for good (the transcript is gone): never resent — unless a newer firing of the
+            # session replaced the entry during the post. A refusal is counted, like the home's (never silent).
+            spool.remove(path, stamp, rejected_home=None if remote_client.landed(status) else home)
         else:
             left += 1
     return f"; spool: sent {sent}, {left} waiting" if sent or left else ""
