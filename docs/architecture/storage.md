@@ -54,7 +54,8 @@ logs, contacts and the phone-number vault. Every top-level name Cicada makes the
 what it holds or why: `PRIVATE` (can hold words: through the door), `PLAIN` (never words: model weights, launchers, the
 release, sizes, switches; and every `*.lock` and `*.sock`), `KEYS` (sign-in keys, tokens, salts: their own door, never copied by a
 backup) and `OUTSIDE` (written by another program: an engine's own home, the app's chat pictures). `test_private_home_lint`
-refuses a name in no list. `private_store.home(...)` names a path there without making it; `write_bytes`/`write_text`
+refuses a name in no list. A `PRIVATE` or `OUTSIDE` name also says what a hard delete does with it
+(`forget_reach.HOME`, `test_forget_reach`), and so does every file of a memory (`forget_reach.BANK`). `private_store.home(...)` names a path there without making it; `write_bytes`/`write_text`
 (atomic, 0600), `append_text`, `open_append` and `connect` (the one SQLite open there) join slice 1's calls, which take
 these paths as they are. Nothing is sealed yet. The tripwire also watches a private name under the current
 `$CICADA_HOME` (a hidden temp file beside one counts as it) and `sqlite3.connect`; files not moved yet are on

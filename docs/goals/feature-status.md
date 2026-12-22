@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G255](memory-evolution.md#g255) | A deletion reaches every file that can hold a conversation: one table says what each file of a memory and each of Cicada's own stores does on Delete, on forget and on emptying, old versions and copies too, and a test fails on a file with no row (`forget_reach`) | merged | #1532 | 2026-12-21 |
 | [G91](memory-evolution.md#g91) | The phone searches, asks and lists page names (ruling 117): `/capture/memory`, `/capture/find`, `/capture/ask`; the answer waits for the phone that asked | merged | #1528 | 2026-12-22 |
 | [G91](memory-evolution.md#g91) | A page on the phone reads to its end, and its links carry the names of the pages they open (`GET /capture/pages/{page}`: `?whole=1`, `links`) | merged | #1527 | 2026-12-22 |
 | [G286](memory-evolution.md#g286) | A conversation is never marked read while its facts are lost: what a batch read is saved before it is written, a failed step is written by the next run with no model, each fact once, and the Sleep page says what is owed | merged | #1505 | 2026-12-21 |

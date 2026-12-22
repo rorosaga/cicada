@@ -230,13 +230,16 @@ def stop_saver() -> None:
 
 
 def forget(memory_path: Path) -> None:
-    """A deleted bank's snapshot goes with it. Never raises."""
+    """A deleted bank's snapshot goes with it, and so does what a save that was stopped part way left beside it (a whole
+    copy of every header, 2026-12-21). Never raises."""
     with _lock:
         _LOADED.pop(str(memory_path), None)
         _SAVED.pop(str(memory_path), None)
         _WAITING.pop(str(memory_path), None)
+    target = path_for(memory_path)
     try:
-        path_for(memory_path).unlink(missing_ok=True)
+        for path in (target, *target.parent.glob(f".{target.name}.*.tmp")):
+            path.unlink(missing_ok=True)
     except OSError:
         pass
 
