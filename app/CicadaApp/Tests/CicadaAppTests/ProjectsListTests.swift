@@ -48,6 +48,13 @@ final class ProjectsListTests: XCTestCase {
         XCTAssertEqual(after.moving.map(\.id), ["garden-sensor-project"])
     }
 
+    /// One he has just started has nothing to say yet; it is not quiet until two weeks have passed with nothing.
+    func testAProjectJustStartedIsInMotion() throws {
+        let new = try made([["id": "bike-trailer", "name": "Bike Trailer", "status": "active", "created": today.description]])
+        XCTAssertEqual(ProjectsModel.shelves(new, today: today).moving.map(\.id), ["bike-trailer"])
+        XCTAssertEqual(ProjectsModel.shelves(new, today: today.adding(15)).quiet.map(\.id), ["bike-trailer"])
+    }
+
     /// Finding looks at every project, a part too, and one whose parent is not the person's is never lost.
     func testFindReachesPartsAndNothingIsLost() throws {
         let rows = try rows()

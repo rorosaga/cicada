@@ -54,7 +54,10 @@ enum ProjectsModel {
 
     static func shelf(_ row: ProjectRow, today: ISODay) -> ProjectsShelf {
         if row.finishedOn != nil { return .finished }
-        return state(row, today: today).section == .inMotion ? .moving : .quiet
+        if state(row, today: today).section == .inMotion { return .moving }
+        // Just started and nothing said yet: it is new, not quiet.
+        let new = row.lastMomentDay == nil && ISODay(row.created).map { today - $0 <= ProjectState.quietFloorDays } ?? false
+        return new ? .moving : .quiet
     }
 
     static func shelves(_ rows: [ProjectRow], query: String = "", today: ISODay) -> ProjectShelves {

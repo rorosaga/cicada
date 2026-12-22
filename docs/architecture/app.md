@@ -3622,11 +3622,12 @@ Reader, a backlog item and an entity's card still open as the one trailing colum
 
 **The list (2026-12-22, ruling 119; `ProjectsHome.swift`).** The person's projects on three shelves (`ProjectShelves`, pure):
 - **In motion** is `ProjectState`'s own word, the one an agent is told: activity inside the project's usual rhythm wins over
-  its decay status. Each is a row of one card with its name, the newest line of its work and what is next, its day or how
+  its decay status. One just started, with nothing said yet, is in motion for its first two weeks. Each is a row of one card with its name, the newest line of its work and what is next, its day or how
   late it is. The line is the wire's `last`, the very row its page's Work opens with; a project with none says what it is.
 - **Quiet** (quiet or resting) and **Finished** take one line each, newest first, five shown and *All N* for the rest
   (one more is shown rather than hidden alone). Only the person finishes a project: *Mark as finished* and *Open again* in
-  its ••• menu (`ProjectChange.finish`, painted at once). A finished one leaves the sidebar, asks nothing and has no next.
+  its ••• menu (`ProjectChange.finish`, painted at once). A finished one leaves the sidebar, asks nothing and has no next. Its page
+  has no Now and no strip of days: it opens on Work, and shows Plan only when something was planned (`shownTab`).
 - Past twelve projects the head offers the shelves one at a time (All, In motion, Quiet, Finished).
 - A part of a project is on that project's page, so the list holds it only while a find looks for it; find reads every
   shelf's names and one-liners (`QuickMatch`). Nothing folds: `ProjectWorkTests.testTheProjectsPageHasNoFolds` fails any
