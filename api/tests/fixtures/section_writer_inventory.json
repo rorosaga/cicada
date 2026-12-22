@@ -1571,6 +1571,12 @@
       "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "restore_many",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
     }
   ],
   "services/who_typed.py": [
@@ -2351,6 +2357,20 @@
       "method": "write",
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/late_words.py": [
+    {
+      "function": "_fill_episode",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_fill_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
     }
   ]
 }

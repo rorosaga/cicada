@@ -468,6 +468,32 @@ def pending_text(text: str, plan: Plan) -> tuple[str, int]:
     return ("\n".join(out) + "\n") if out else "", n
 
 
+def facts_text(text: str, plan: Plan) -> tuple[str, int]:
+    """``pending_facts.jsonl`` (`facts_owed`): what a batch read and still owes, without these conversations; a line left
+    with none goes whole."""
+    from api.services import facts_owed
+
+    eps = set(plan._cache()["eps"])
+    out, n = [], 0
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            record = None
+        if not isinstance(record, dict) or not (eps & set(record.get("episodes") or {})):
+            out.append(line)
+            continue
+        n += 1
+        record = facts_owed.without(record, eps)
+        if record["episodes"]:
+            out.append(json.dumps(record, ensure_ascii=False))
+    if not n:
+        return text, 0
+    return ("\n".join(out) + "\n") if out else "", n
+
+
 def redirects_text(text: str, plan: Plan) -> tuple[str, int]:
     try:
         data = markdown_parser.load_yaml(text) or {}
@@ -534,6 +560,9 @@ def transform(rel: str, text: str, plan: Plan) -> tuple[str | None, dict]:
     if rel == "pending_entities.jsonl":
         new, n = pending_text(text, plan)
         return new, {"held_names_changed": n}
+    if rel == "pending_facts.jsonl":
+        new, n = facts_text(text, plan)
+        return new, {"owed_batches_changed": n}
     if rel == "_redirects.yaml":
         new, n = redirects_text(text, plan)
         return new, {"redirects_removed": n}
@@ -565,7 +594,7 @@ def candidate_paths(memory_path: Path, plan: Plan) -> list[str]:
         if base.is_dir():
             out += sorted(p.relative_to(memory_path).as_posix() for p in base.rglob("*")
                           if p.is_file() and not p.name.startswith(".") and p.suffix in (".md", ".jsonl"))
-    out += [rel for rel in ("graph_edges.yaml", "_index.md", "pending_entities.jsonl", "_redirects.yaml")
+    out += [rel for rel in ("graph_edges.yaml", "_index.md", "pending_entities.jsonl", "pending_facts.jsonl", "_redirects.yaml")
             if (memory_path / rel).is_file()]
     return out
 

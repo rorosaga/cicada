@@ -281,7 +281,8 @@ def test_no_route_tool_backup_or_report_reads_a_record():
     """``records`` and the file are this module's; whoever else names them is listed here, with a reason to be."""
     readers = re.compile(r"training_record\.(records|bank_file|_open|_key|_db)\b|[\"']training-record[\"'/]")
     allowed = {"api/services/training_record.py", "api/services/home_areas.py",      # what the folder holds
-               "api/services/storage_usage.py"}                                      # its size
+               "api/services/storage_usage.py",                                      # its size
+               "api/scripts/export_training_record.py"}                              # the person's own export, by hand
     found = {p.relative_to(REPO).as_posix() for top in ("api", "mcp") for p in (REPO / top).rglob("*.py")
              if "/tests/" not in p.as_posix() and "/.venv/" not in p.as_posix() and readers.search(p.read_text(encoding="utf-8"))}
     assert found == allowed

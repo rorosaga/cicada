@@ -386,8 +386,10 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   capture taught (current beliefs, at most 30). Any episode the asking device did not write (another device's, a
   source's, a missing one) is the same 404: a phone reads no other device's or source's capture.
 - **`GET /capture/pages/{page}`** (a device token; ruling 95, owner 2026-12-02, the phone's page view): ONE page of the
-  memory, read-only, as the Mac's card shows it: `{id, name, type, status, prose, claims, whereToCheck, related}`.
-  `prose` is the page's text without its claims fence (`served_prose`, at most 6000 characters), `claims`
+  memory, read-only, as the Mac's card shows it: `{id, name, type, status, prose, claims, whereToCheck, related, links}`.
+  `prose` is the page's text without its claims fence (`served_prose`), at most 6000 characters, or to its end with
+  `?whole=1` (at most 200,000); `links` maps each `[[target]]` in it, as written, to the `{id, name}` it opens, leaving out
+  a target no page or two pages answer to; `claims`
   `[{id, text, predicate, context, observer, validFrom}]` its current beliefs (`/entities/{id}/claims`'s selection,
   events left out, at most 200), `whereToCheck` `[{ref, kind, label, linkKind, proposed, entity}]` its declared sources
   (`/entities/{id}/sources`'s rows, cut), `related` `[{id, name, type}]` the related pages that exist (at most 40). A
@@ -951,13 +953,14 @@ digest of the body and a client caches it in memory only. The DELETE is the pers
 and link the site's file holds (pages keep what they gained), answers `{forgotten: <accounts kept>, bank}`, is `FORWARD` on a
 copy and admitted (409 while Sleep may be reading it). The stream `x.following` (kind `following`) counts the accounts
 followed now (not the gone), and its kind is in `source_streams.KINDS`.
-`POST /sources/streams/check` (body `{sources?: [ids]}`, none or empty = every source; demo bank 409, `FORWARD` on a
+`POST /sources/streams/check` (body `{sources?: [ids], whole?}`, none or empty = every source; `whole` asks for the named sources'
+saved lists to their end once more, `mcp.md`, and needs `sources`; demo bank 409, `FORWARD` on a
 replica) is the backend's half of a check: a browser list that is on and not paused is stamped `check_requested_at` (the
 lists' `due` serves it first, inside the daily bound, never lifting a pause — `mcp.md`), an app's stream is only reported
 (`app`), a stream read through a sign-in runs that connector's own sync once. It answers the rows of the sources asked
 about plus `checked: [{stream, result}]`, `result` one of `requested`, `signed_out`, `couldnt_read`, `paused`, `app`,
 `read`, `failed`, `off`, `not_connected`, `noted`.
-**Every save, one filter (G260 S2, shape `saved-items-3`).** `GET /saved/items` takes `source` (a `/sources/overview`
+**Every save, one filter (G260 S2, shape `saved-items-4`).** `GET /saved/items` takes `source` (a `/sources/overview`
 id holding saves), `stream` (one of that source's stream ids), `folder` (a name, any case), `order` (`newest` |
 `oldest`), `q` (the find, as the items route's), `offset` and `limit` (≤ 200); an unknown source, stream or order is
 404, and a stream without a source is 404 (a stream is always one source's). A source's saves are exactly the rows its
@@ -970,11 +973,22 @@ most 40, biggest first), then `total` (what the filter and find keep), `within` 
 `limit` and `items`: the items route's rows plus `source` and, when the save has a stored picture, `preview`
 (`/entities/{id}/preview?v=…`, `media_preview.served_path`: its own picture, else the tile its list's agent posted, G260 S1). Read-only, engine-free, nothing fetched; NOT a Store
 domain: the ETag rides `sources`, `episodes` and `entities` plus both shapes, the filter, the page, the mention-asks
-stamp and the earned stamp, and the app keeps each answer in memory (`SavedItemsModel`). **A row's `day` is the day it was
+stamp and the earned stamp, and the app keeps each answer in memory (`SavedItemsModel`). **Accounts (G245, 2026-12-21):** `author` keeps one
+account's saves within a source (case and a leading `@` aside; without a source it is 404), a chosen source answers
+`authors` (`[{name, count}]`, most first, at most 60, before the account filter so another can be picked), and the find
+reads the account too. **A row's `day` is the day it was
 saved, or null when nobody can know it (G245, 2026-12-21, `save_dates`; `storage.md`): never the day a list was read;
 `posted` is the post's own day. `latest` is the newest known `day`, or null; a save with no date at all goes last in either
 order. `GET /sources` carries the same `day` and `posted`, with `savedSort` (a number to order by, never shown).** Measured on a bank copy of
 ~5,200 saves in 12 sources, inside the route's shared scans: about 70 ms warm.
+**Removing many (G245, 2026-12-21).** `POST /sources/saves/remove` takes `ids` (saved pages) or a `filter` (the grid's own:
+a `source` with a `folder`, `author`, `stream`, `group` or `q`; a whole source is 422) and `expect`, the number the person
+confirmed. Without `expect`, or when the count is another by now, nothing is written: `{count, needsConfirm: true}`. With
+it, each save goes as one does (`POST /sources/bookmarks/remove`: page archived, episode stamped, every copy of the
+link), in one admission, committed as the person 500 paths a commit, and `removed` lists the ids for
+`POST /sources/saves/restore` `{ids}`, its Undo (only what Cicada removed comes back). The site the post was saved on is
+not touched, and a removed save still on its list stays removed when the list is read again. 409 while Sleep holds the
+pages or in a demo bank; both `FORWARD` on a replica.
 **Look-alikes (G260 S3).** `GET /sources/saved/{media_entity_id}/like?k=` (1–24, default 8): the saves from every
 source that look like this one, best first, `{of, basis, items: [{id, title, url, site, picture, score}]}`. `basis` is
 `picture` (its picture against every other save's, the local picture index) or `words` (its page's words, when it has no
@@ -1997,7 +2011,11 @@ Design in `storage.md`.
   (2026-12-17, slice e): `repeat` may be `monthly` or `yearly`, and a dated row carries `on` (the thing's own time in
   the cycle its next alert belongs to: a deadline, a renewal, an event) and `leadMinutes` (each alert's distance before
   it, largest first; 0 is the moment itself). Its `due` is the next alert, and `upcoming` lists every alert from it on
-  (at most 8, no 48 h horizon), so the phone schedules the week-ahead alert with the month-ahead one.
+  (at most 8, no 48 h horizon), so the phone schedules the week-ahead alert with the month-ahead one. `g272-6`
+  (2026-12-21): `about` and `aboutBy` (what the asking words point at and the assistant that named it) and
+  `conversationTitle` (the title of the conversation it was asked in), each a string or null. A client shows `about`
+  first, else the title, and always as context, never as the person's words. The ETag also covers each row's title and
+  whether it is held back, since both change when a conversation is captured with no item file touched.
 - `later` beside the list (slice c): this week's few saves to come back to (`id`, `title`, `url`, `day`, `folder`,
   `kind` watch | read), shown quietly and never scheduled. `POST /reminders/later/{save_id}/done|skip|drop` is the
   person's tap, on the paired phone's allowlist too; the save is never touched.

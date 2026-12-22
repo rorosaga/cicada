@@ -1063,6 +1063,9 @@ else, below).
   list with more saves than that in memory is not its end either. Every list read's instructions end with
   `FOCUS_WORDS`: keep the tab treated as focused (`Emulation.setFocusEmulationEnabled`) and scroll a few more times
   before `reached_end=true`. Tests: `test_unsaved_saves.py`.
+  **Folders too (G245, 2026-12-21).** A folder's page is read to its end once (`folder_whole`, hashes only; the reply says
+  which are not yet, and `reached_end` on a folder's call says it is), those not yet read whole are opened first, and the
+  read keeps room for 500 calls while any is left.
   Once whole, a read scrolls at most 4 screens (a folder's page: 5) and stops where the
   reply says `Known ground` — a run of 3 posts in a row (a short call: all of them) already on that list and, for a folder page,
   already filed there. Nothing about the lists is claimed to be complete: a post unsaved or unliked on the site stays kept here.
@@ -1072,6 +1075,15 @@ else, below).
   were kept counts as not whole once more (`saved_lists.tiles_pending`) until a read reaches its end again (`tiles` on
   its entry): the same offer, the person's own yes, one site at a time within the day's bound; an unattended read
   never takes that pass.
+* **Who, what and where (G245, owner 2026-12-21).** A grid of pictures writes no account and no caption on the page, and the
+  first reads were told to send the link alone, so thousands of saves shared one title. A grid's read (`GRID_READS`) now
+  takes both from what the page already loaded for the list (a tile's alt text, the list data the page itself fetched),
+  never by opening a post or requesting anything, and leaves out what is not there. The reply counts the rows that named
+  no author. A save kept before as a link alone gains its words once (`late_words`: at the end of the episode, then read
+  in its turn; never over words it has, never a save a model read or the person removed). **Reading it all once more**
+  is asked for, never automatic: `saved_lists.ask_whole` (`POST /sources/streams/check` with `whole`) makes the next
+  watched read go to the end, folders included; nothing kept turns new or is saved twice. Tests:
+  `test_saved_who_where_g245.py`.
 * **What the live lists showed (measured 2026-11-24, values redacted).** X files Bookmarks under History: the old
   address lands on `/i/history`, a page titled History with two tabs, Bookmarks and Likes; the Bookmarks tab has a menu,
   probably the folders. The queue therefore names each X list by what it holds, gives the address as the place to start,
@@ -3136,17 +3148,21 @@ Dry run: `scripts/harness_agent_dry_run.py --memory <bank> [--work N] [--attende
   with no end gets "ask the person now how long it runs" in the reply: the missing fact is asked in the moment, never
   left to Sleep. The reply
   is the sentence to say back ("Set R1 for Thu 10 Dec, 15:00 (Europe/Madrid)"). Refused in a demo bank and while
-  Sleep writes (`write_admission`).
+  Sleep writes (`write_admission`). `about` (2026-12-21) names what their words point at when they leave it open ("hop
+  back into this"), on a new one or with `move=<id>` alone; it is kept as the assistant's words, and the quote stays.
 - **`cicada_reminders`** (read-only, engine-free; the **`reminders`** scope remotely, off by default, which reaches
   this tool and the handshake alone; CLI `cicada reminders`; `/v1/reminders`): due today or overdue, with ids, local
   times, who delivers each, where it was asked and the asking words. `include=upcoming` adds 7 days, `open` all. An
   always-on assistant reads it beside its own memory; a connector given only this scope reads nothing else. The
-  asking words ride under this scope (ruling 108's reading of "`sources` gates every verbatim word").
+  asking words ride under this scope (ruling 108's reading of "`sources` gates every verbatim word"). A row says what it
+  was about and whose words that is: `about` with who named it, else the conversation's title, which is the person's own
+  first message and so needs `sources`.
 - **The prompt hook** files an ask the person typed (`reminder_hook`, below the recall note, never inside its
   budget) and adds one line to the note so the agent says the time back. The rule reads a schedule too, with no model
   ("every 8 hours", "three times a day", "every 7pm", "for 7 days", "until Friday", "until I tell you I've done
   it"), from the ask's sentence or the one just before it; an interval with no time said starts one interval from
-  now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs".
+  now (asked at the first dose), and a repeat with no end adds "ask them now how long it runs". The note also asks the
+  agent to name what the words point at when they won't say it later, and to ask rather than guess.
 - **Long-term (slice e, 2026-12-17).** `cicada_remind(repeat="monthly"|"yearly")` keeps the calendar day (a 31st is
   each month's last day, the hour holds across a clock change). `before="1 month, 1 week"` (also `30d`, `2h`, `0` for
   the moment itself; at most 4, each up to a year) makes `when` the thing's own time and alerts that long before it;

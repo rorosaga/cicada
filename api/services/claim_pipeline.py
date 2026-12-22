@@ -333,14 +333,14 @@ def land_answered(memory_path: Path, release: Release, settings, *,
 def _settle_store(
     memory_path: Path, releases: list[Release], written: set[str],
     offers: dict[str, list[Claim]], stage1_ids: set[str], reserved: frozenset[str] = frozenset(),
-) -> dict[str, int]:
+) -> dict:
     """G141 PJ-0b, after the write: release the lines whose page took their claims
     (R-HP4), then hold what is still page-less (R-HP2) — release first, so no
     line is handed new claims in the pass that retires it. Each store call is
     guarded (R-HP10): a failure is logged and costs only the hold — what could
     not be held is counted page-less by the caller. Returns R-HP12's counts."""
     counts = {"claims_held": 0, "claims_hold_capped": 0, "claims_released": 0, "claims_waiting": 0,
-              "saves_held_capped": 0}
+              "saves_held_capped": 0, "hold_failed": False}
     done = [rel for rel in releases if all(c.subject in written for c in rel.claims)]
     try:
         pending_store.release(memory_path, [rel.name for rel in done])
@@ -362,7 +362,8 @@ def _settle_store(
         # G245: of those, the claims a line only saves named was refused past its three (`saves_bounded.MAX_HELD_CLAIMS`).
         counts["saves_held_capped"] = pending_store.saves_refused(
             memory_path, {s: o.capped for s, o in outcomes.items() if o.capped})
-    except Exception as e:  # noqa: BLE001 - unheld claims are counted page-less, never lost silently
+    except Exception as e:  # noqa: BLE001 - unheld claims are counted page-less, and owed by the caller (G286)
+        counts["hold_failed"] = True
         logger.warning(f"page-less claims not held: {type(e).__name__}: {e}")
     try:
         counts["claims_waiting"] = pending_store.waiting(memory_path)[0]
@@ -549,6 +550,7 @@ def run_claim_pipeline(
     value_reread: Callable[[str], dict] | None = None,
     revision_verdicts: list | None = None,
     revision_support: dict | None = None,
+    skip_written: bool = False,
 ) -> dict:
     """Emit → release → reconcile → write → hold claims over the live entity pages (additive).
 
@@ -584,12 +586,15 @@ def run_claim_pipeline(
         revision_support: ``{claim id: revision_support.Found}`` — where a reading located the words of a claim an edited
             conversation would withdraw or could not place (another conversation, or the version read; read before the
             write window, `revision_support.read`); given to the claims before the re-anchor (G104, 2026-12-06).
+        skip_written: this extraction may be partly on the pages already (`facts_owed`, G286): a claim whose id a page
+            holds, open or closed, is not placed again.
 
     Returns a dict: ``{"nudges": [...], "audit": [...], "claims_written": int,
     "subjects_written": int, "subjects_skipped": int, "claims_page_less": int,
     "page_less_subjects": [ids], "relabelled_events": int, "claims_held": int,
     "claims_hold_capped": int, "claims_released": int, "claims_waiting": int,
     "saves_folded": int, "saves_closed": int, "saves_held_capped": int,
+    "pages_failed": int, "hold_failed": bool (G286: claims the caller must not count as written),
     "revision_closed": {page id: [the revised episodes that closed a claim on it]}}`` (G104).
     ``claims_page_less`` counts claims neither written nor held (G141 PJ-0b);
     ``page_less_subjects`` stays in memory only (R-CS3: a subject id is a slug
@@ -665,6 +670,9 @@ def run_claim_pipeline(
     read_versions: dict[str, bytes | None] = {}
     loaded_versions: dict[str, bytes | None] = {}   # a page as handed out, when `claim_watermarks` moved a date on it
     existing_by_subject = _load_existing_claims_by_subject(memory_path, versions=read_versions, loaded=loaded_versions)
+    if skip_written:
+        on_pages = {c.id for claims in existing_by_subject.values() for c in claims}
+        incoming = [c for c in incoming if c.id not in on_pages]
     releases, released, credit = _releases(memory_path, name_to_id, existing_by_subject, decided_names)
     # G104 (2026-11-25): which line each claim released now left and the page it went to, by the claim object Stage 3 is
     # handed — a verdict made on a held claim is applied to that claim alone (`revision_pairs.apply`).
@@ -772,6 +780,7 @@ def run_claim_pipeline(
     subjects_written = 0
     pages_changed = 0   # files this pass actually wrote; `subjects_written` also counts pages left as they were
     subjects_skipped = 0
+    pages_failed = 0
     written_subjects: list[str] = []
     page_less_subjects: list[str] = []
     page_less_claim_ids: list[str] = []
@@ -851,7 +860,8 @@ def run_claim_pipeline(
             subjects_written += 1
             written_subjects.append(subject)
             claims_written += len(claims)
-        except Exception as e:  # never let a single bad page abort the cycle
+        except Exception as e:  # never let a single bad page abort the cycle; the caller keeps what it owes (G286)
+            pages_failed += 1
             logger.warning(
                 f"claim write-back skipped for {subject}: {type(e).__name__}: {e}"
             )
@@ -927,6 +937,7 @@ def run_claim_pipeline(
         "claims_written": claims_written,
         "subjects_written": subjects_written,
         "pages_changed": pages_changed,
+        "pages_failed": pages_failed,
         "subjects_skipped": subjects_skipped,
         "claims_page_less": claims_page_less,
         "page_less_subjects": sorted(page_less_subjects),
