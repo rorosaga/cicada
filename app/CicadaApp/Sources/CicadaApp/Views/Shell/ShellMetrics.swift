@@ -7,13 +7,25 @@ import CicadaUI
 enum ShellMetrics {
     /// R-DS15 — rail or labelled sidebar, per viewer. A convenience, so `UserDefaults`.
     static let labelledKey = "cicada.shell.labelledSidebar"
+    /// Ruling 116 (3), owner 2026-12-21: the sidebar opens with words; the 56 pt rail is one click away (the titlebar's
+    /// button, ⌃⌘S). `SidebarFold` is its one reader, so no page is laid out for the other width.
+    /// Someone who chose either before keeps what they chose: the key is only written by the toggle.
+    static let labelledDefault = true
     static let railWidth: CGFloat = 56
-    static let sidebarWidth: CGFloat = 208
+    /// Wide enough for a project's name under the pages' (2026-12-21; it was 208).
+    static let sidebarWidth: CGFloat = 224
+    /// Below this window width the sidebar folds to the icons by itself (`SidebarFold`): under it Home's headline, then a
+    /// page's title, are cut beside the words.
+    static let foldBelow: CGFloat = 820
     static let railCell: CGFloat = 36          // at a 40 pt pitch (a 4 pt gap)
     /// Owner 2026-11-23 ("sure", the sidebar wears the soft-card look): taller rows with air between them (was 32).
     static let sidebarRow: CGFloat = 40
     /// The extra space between two groups of pages, never a line (DR-11): the groups sit this far apart.
     static let groupGap: CGFloat = 12
+    /// A project under the Projects row: a shorter row, its name on the page names' edge.
+    static let projectRow: CGFloat = 30
+    /// At most this many projects under the row; the Projects page holds the rest.
+    static let projectLimit = 6
     static let railInset: CGFloat = 10         // (56 − 36) / 2
     /// Owner 2026-11-24 — the icon tile each page wears, in the sidebar and in the rail's 36 pt cell (`NavTilePalette`).
     static let navTile: CGFloat = 24
@@ -26,24 +38,24 @@ enum ShellMetrics {
         CicadaTheme.scaled(labelled ? sidebarWidth : railWidth)
     }
 
-    /// The pages grouped by space, in the rail's own (⌘) order: each group is a contiguous run of `AppTab.allCases`, so
-    /// grouping never moves a page or a digit (DR-22) — what you look at (Home, Graph, Clusters), what feeds and tends
-    /// memory (Sleep, Sources), what acts on it (Projects, Agents, Traces). A hidden page leaves its group
-    /// shorter; a group left empty draws no gap.
+    /// The pages grouped by space (2026-12-21, ruling 116 (3)): what you come back to (Home, Questions, Graph), what
+    /// feeds and tends memory (Sleep, Sources, Agents, Traces), and Projects last, because the person's own projects are
+    /// listed under it. Grouping never moves a ⌘ digit (DR-22): the digits are `AppTab.allCases`' order, whatever row a
+    /// page sits on. A hidden page leaves its group shorter; a group left empty draws no gap.
     static func navGroups(_ shown: [AppTab]) -> [[AppTab]] {
-        let groups: [[AppTab]] = [[.home, .graph, .clusters], [.sleep, .sources], [.projects, .agents, .traces, .chats]]
-        return groups.map { group in shown.filter { group.contains($0) } }.filter { !$0.isEmpty }
+        let groups: [[AppTab]] = [[.home, .inbox, .graph, .clusters], [.sleep, .sources, .agents, .traces, .chats], [.projects]]
+        return groups.map { group in group.filter { shown.contains($0) } }.filter { !$0.isEmpty }
     }
 }
 
-/// One rail cell's words and key — the rail's order is `AppTab.allCases`, which is its ⌘ order.
+/// One rail cell's words and key — the ⌘ digits are `AppTab.allCases`' order; the rows are `ShellMetrics.navGroups`'.
 enum RailItem {
     static func digit(for tab: AppTab) -> Int { (AppTab.allCases.firstIndex(of: tab) ?? 0) + 1 }
     /// The key on the digit row, 1…9 — nine pages since the Feed folded into Sleep (2026-10-16), so every page has one.
     /// A tenth page would get none (⌘0 is Actual Size), and no shortcut moves to make room (DR-22). Never a
     /// two-character key (`Character("10")` would trap).
     static func keyDigit(for tab: AppTab) -> String? {
-        // Ruling 48 (2): ⌘6 stays unused, nothing moves into it. G260 S4: Clusters left the rail for the Graph page's
+        // G260 S4: Clusters left the rail for the Graph page's
         // switch but keeps ⌘3, so a hand on it still lands on Graph › Clusters.
         guard tab.onRail || tab == .clusters else { return nil }
         let n = digit(for: tab)

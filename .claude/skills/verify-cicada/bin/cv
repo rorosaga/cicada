@@ -895,6 +895,8 @@ def app_build(run: dict, args) -> None:
     for key, value in (("CFBundleIdentifier", run["bundle_id"]), ("CFBundleName", VERIFY_APP_NAME),
                        ("CFBundleDisplayName", VERIFY_APP_NAME)):
         subprocess.run(["plutil", "-replace", key, "-string", value, str(plist)], check=True)
+    # `cicada://` belongs to the person's own app: a test copy never answers a link they press.
+    subprocess.run(["plutil", "-remove", "CFBundleURLTypes", str(plist)], capture_output=True)
     lsenv = {k: run["env"][k] for k in ("CICADA_HOME", "CICADA_PORT", "CICADA_MEMORY_PATH", "HOME")}
     lsenv["CFFIXED_USER_HOME"] = run["env"]["HOME"]
     subprocess.run(["plutil", "-replace", "LSEnvironment", "-json", json.dumps(lsenv), str(plist)], check=True)

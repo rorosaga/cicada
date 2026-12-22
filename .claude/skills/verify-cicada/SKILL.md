@@ -162,7 +162,7 @@ $CV app shot projects
 line that reads Connect, Disconnect, Sign in, Sign out, Install, Set up (not `Set up later`), Turn on, Turn off, Get
 started, at login, Update, Restart Cicada, Open in Cursor, Save chats on their own, Remove bookmark, Allow Contacts or
 Allow… (`cv deny`, case-insensitive; the full list is `FORBIDDEN_RE` in `bin/cv`). Sidebar pages are
-buttons with `Description: <Page>,` (Home, Graph, Clusters, Skills, Sleep, Inbox, Sources, Projects, Settings).
+buttons with `Description: <Page>,` (Home, Questions, Graph, Sleep, Sources, Agents, Projects, Settings).
 Numbers change with every page; `vclick` reads fresh each time. When an element ignores an AX press, use the
 screenshot and `$CV app click X Y` (points from the top-left of our window; a `cv app shot` PNG on a Retina screen is
 2 px per point, so halve its pixel coordinates). Graph nodes live in a web view and are clicked this way.

@@ -421,6 +421,12 @@ test_reminders.py::test_held_by_an_assistant_is_never_alerted_by_cicada
 test_reminders.py::test_the_reminders_scope_alone_reaches_todays_list_and_nothing_else
 test_reminders.py::test_a_due_reminder_gets_one_line_in_its_own_harness_once_per_occurrence
 
+## Ruling 98: every file that can hold a conversation says what a deletion does with it; none keeps a trace (G255)
+test_forget_reach.py::test_every_file_a_memory_holds_says_what_a_deletion_does_with_it
+test_forget_reach.py::test_every_file_marked_forget_has_a_rule_and_no_other_does
+test_forget_reach.py::test_every_store_of_cicadas_own_says_what_an_emptying_does_with_it
+test_forget_reach.py::test_forget_then_empty_leaves_no_trace_in_any_file_version_or_store
+
 ## Backups: only the backup computer changes a version; a hard delete reaches every one (G282)
 test_backup.py::test_the_home_has_no_route_that_changes_or_removes_a_version
 test_backup.py::test_a_rewritten_or_emptied_home_arrives_as_one_more_version_and_old_ones_stay_whole

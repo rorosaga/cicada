@@ -11,12 +11,13 @@ final class ConnectGuideTests: XCTestCase {
             let steps = ConnectGuide.steps(for: provider)
             XCTAssertEqual(steps.last?.kind, .code, provider.rawValue)
             XCTAssertEqual(Set(steps.map(\.id)).count, steps.count, provider.rawValue)
-            // Muse and a custom app have no page of the provider's own to point at: the person types into a chat or a form.
-            let noPage = provider == .custom || provider == .muse
+            // A custom app has no page of the provider's own to point at.
+            let noPage = provider == .custom
             XCTAssertTrue(steps.filter { $0.kind == .onPage }.allSatisfy { !$0.targets.isEmpty || noPage })
             if !noPage {
                 XCTAssertEqual(steps.first?.kind, .open, provider.rawValue)
-                XCTAssertNotNil(provider.addConnectorURL)
+                XCTAssertNotNil(provider.openURL(serverURL: "https://mac.example.ts.net/mcp"))
+                XCTAssertFalse(provider.hosts.isEmpty, provider.rawValue)  // else the guide has nothing to run on
             }
             // Owner 2026-12-01: no em dash in anything the app says.
             XCTAssertFalse(steps.contains { $0.text.contains("\u{2014}") }, provider.rawValue)

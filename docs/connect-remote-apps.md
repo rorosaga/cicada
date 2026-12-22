@@ -54,17 +54,26 @@ your address plus `/mcp`, for example `https://<machine>.<tailnet>.ts.net/mcp`.
   endpoint*, paste the URL → Authentication: OAuth → *I understand and want to continue* → *Create as a plugin*. Start
   a new conversation and pick Cicada with `@`. ChatGPT asks before each tool that writes; for capture, allow it always.
 
+- **Muse** (web and phone): it has no field for an address, it adds a connector when asked in a chat. Settings → Devices →
+  Connected apps → **Muse** → *Open Muse* opens a new chat with the request filled in (and copied); send it, wait about a
+  minute for its **Connect** card, press it, then **Connect** again on Meta's notice. Seen on muse.ai on 2026-12-21; on
+  the phone the same link should open the Muse app, not yet seen there, so paste the message if the chat opens empty.
+  Muse asks before writes by default, so the first save may ask: *Always allow* stops it asking.
+
 ## 4. Type the code into Cicada
 
-The app opens a Cicada page showing an eight-character code. On your Mac, the card's third step shows a box for it:
-type that code and press **Find**. Cicada shows who it is (an app that only registered itself is shown as
-*Unverified app*, whatever it calls itself) and where it returns — check it is `claude.ai` or `chatgpt.com` — then
+The app opens a Cicada page showing an eight-character code. Press **Copy code and open Cicada** there, on the Mac or the
+phone, and paste it in the box that opens. While a sign-in waits, Cicada also shows that box at the top of the Mac's screen
+by itself, and one row on the phone's Capture and Home. If nothing opened: Settings → Devices → Connected apps → *Enter a
+code*, on either. Cicada then shows who it is (an app that only registered itself is shown as
+*Unverified app*, whatever it calls itself: say which one you started, *Gemini* or *Muse*) and where it returns, then
 choose what it may do (search, read and record are the defaults; *record* includes keeping each conversation; add
 *read raw conversations* to let the app pick up a conversation you had with Claude Code, Codex or Antigravity, by
 asking "continue the conversation about …") and when
 it expires (7, 30 or 90 days), and **Approve**. The app's page moves on by itself. Only the code on your own page can
 approve a sign-in, so a request someone else started cannot be approved by mistake; if you see requests you didn't
-start, **Deny all**. Nothing is typed into the public page: no password exists there to steal.
+start, **Deny all**. *Permissions* on a connected app's row changes what it may do later, without connecting again; if the
+app doesn't see the change, ask it to list Cicada's tools again. Nothing is typed into the public page: no password exists there to steal.
 
 On a server with no app, approve from the server itself — see `docs/architecture/headless.md` ("Sign-in on a server
 with no app").
@@ -99,7 +108,7 @@ Which door fits which agent (reported by vendor blogs and press as of 2026-10-22
 |---|---|
 | Poke | The connector (step 3): it adds a remote MCP URL in its settings. |
 | Grok Bot (xAI) | The connector by its public URL; the agent API if it is asked to build a client instead. |
-| Meta Muse | The connector (step 3) by chat: ask it to add `<address>/mcp` as a connector with sign-in, press Connect, type the code (step 4) and name it Muse; or the agent API if it can only call HTTP. It runs in Meta's cloud, so only the public address works. |
+| Meta Muse | The connector (step 3) by chat: *Open Muse* on its row in Connected apps fills the request in; press Connect twice and type the code there (step 4), which names it Muse; or the agent API if it can only call HTTP. It runs in Meta's cloud, so only the public address works. |
 | Instinct | The agent API: it says it cannot plug into MCP but can work with an API. Give it the paragraph by message. |
 | Dots (OpenAI) | Through ChatGPT's own connectors (step 3) until OpenAI documents a Dots connector; the agent API if it can call one. |
 

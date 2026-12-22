@@ -106,6 +106,20 @@ def _about(memory_path: Path, episodes: list[str]) -> dict:
     return {"title": "", "day": "", "source": ""}
 
 
+def _own_titles(memory_path: Path, episodes: list[str]) -> list[str]:
+    """Each conversation's own title, never the words shown in place of a sensitive one: those stand for any."""
+    from api.services import markdown_parser
+
+    out = []
+    for eid in episodes:
+        path = private_store.path(Path(memory_path), eid)
+        fm = markdown_parser.header(path)[0] if private_store.exists(path) else {}
+        title = str(fm.get("title") or "")
+        if title and sensitive_titles.title_shown(title, fm) == title:
+            out.append(title[:200])
+    return list(dict.fromkeys(out))
+
+
 def _last_commit(memory_path: Path, trigger: str, rel: str) -> str | None:
     from api.services import git_service
 
@@ -193,6 +207,7 @@ def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "p
         delete_tombstone.add(memory_path, entry_id, names=_tombstone_names(memory_path, plan.pages, eps),
                              ids=[*eps, *plan.pages])
     said = [_words_of(memory_path, e) for e in eps]
+    titles = _own_titles(memory_path, eps)
     out = episode_delete.delete(memory_path, eps, by=by)
     commits = [c for c in dict.fromkeys(_last_commit(memory_path, DELETE_TRIGGER, private_store.rel(e)) for e in eps) if c]
     forgot = 0
@@ -218,6 +233,8 @@ def delete(memory_path: Path, episodes: list[str], *, forget: bool, by: str = "p
     entry = {"id": entry_id, "kind": "forget" if forget else "delete", "state": "deleted",
              "at": now.isoformat(timespec="seconds"), "expires": (now.date() + timedelta(days=DAYS)).isoformat(),
              "episodes": eps, "by": by, "commits": commits, **about,
+             # Every conversation's title: the emptying looks for them in Cicada's own stores (`forget_reach`).
+             "titles": titles,
              # The conversations this deletion masked: the hard delete masks their older versions too.
              "masked": sorted({*masked_before, *masked}),
              "plan": plan.to_dict() if plan is not None else None,

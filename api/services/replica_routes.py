@@ -57,6 +57,7 @@ ROUTES: dict[str, str] = {
     "POST /door/hello": REFUSE,
     "POST /door/frames/{session}": REFUSE,
     "DELETE /remote/connectors/{connector_id}": REFUSE,
+    "PATCH /remote/connectors/{connector_id}": REFUSE,
     "POST /remote/connectors": REFUSE,
     "POST /remote/connectors/{connector_id}/rotate": REFUSE,
     "POST /remote/oauth/approve": REFUSE,
@@ -153,6 +154,10 @@ ROUTES: dict[str, str] = {
     "POST /agent-requests": LOCAL,                        # per device, labelled with the device (coordinator call 6)
     # --- reads computed here (an answer, a preview, a search) — they write nothing -------------------------------------
     "POST /ask": LOCAL,
+    # Ruling 117: a paired phone's question and its search are answered here. Never forwarded: the forwarding keeps the
+    # request, and a question is kept nowhere on disk.
+    "POST /capture/ask": LOCAL,
+    "POST /capture/find": LOCAL,
     "POST /intake/sniff": LOCAL,
     "POST /design/search": LOCAL,
     "POST /inbox/catchup/turn": LOCAL,

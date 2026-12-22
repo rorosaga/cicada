@@ -103,7 +103,8 @@ KINDS = ("full", "capture")
 #: `auth.CAPTURE_ROUTES` gains one no part names, so the sentence moves with the access.
 PHONE_CAN = (
     ("send links, notes and files", ("/sources/save", "/capture/")),
-    ("read every page", ("/capture/pages/",)),
+    ("read and search every page", ("/capture/pages/", "/capture/memory", "/capture/find")),
+    ("ask your memory", ("/capture/ask",)),
     ("answer questions and reminders", ("/inbox/", "/reminders")),
     ("run Sleep and change its schedule and engine", ("/sleep/", "/providers")),
     ("change your name and profile", ("/settings/owner",)),

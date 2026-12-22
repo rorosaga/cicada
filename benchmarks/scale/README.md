@@ -102,6 +102,17 @@ cp -R $S/bank $S/after && api/.venv/bin/python -m benchmarks.scale.sleep_calls r
 api/.venv/bin/python -m benchmarks.scale.sleep_calls diff $S/before $S/after
 ```
 
+## Late facts on long pages (2026-12-21, G288)
+
+`late_facts` builds 1,500 synthetic pages, 61 of them long (200 to 6,000 facts), one planted fact each, and asks about them: long
+pages' late facts by name, bare and in a sentence, then the same about short pages, which long ones must not displace. It also
+says how often recall's reply and Ask's prompt hold the answer. Words only, no model. Run it on two checkouts to compare them:
+
+```sh
+api/.venv/bin/python -m benchmarks.scale.late_facts build --bank $S/late
+api/.venv/bin/python -m benchmarks.scale.late_facts measure --bank $S/late --out $S/late.json
+```
+
 ## The graph's change check with posts drawn as rows (2026-11-24, G246, ruling 81)
 
 `saved_posts_cold` builds a synthetic bank of the measured shape (9,500 pages, 5,000 of them saves, 450 posts, 9,500 save and

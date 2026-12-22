@@ -54,7 +54,8 @@ logs, contacts and the phone-number vault. Every top-level name Cicada makes the
 what it holds or why: `PRIVATE` (can hold words: through the door), `PLAIN` (never words: model weights, launchers, the
 release, sizes, switches; and every `*.lock` and `*.sock`), `KEYS` (sign-in keys, tokens, salts: their own door, never copied by a
 backup) and `OUTSIDE` (written by another program: an engine's own home, the app's chat pictures). `test_private_home_lint`
-refuses a name in no list. `private_store.home(...)` names a path there without making it; `write_bytes`/`write_text`
+refuses a name in no list. A `PRIVATE` or `OUTSIDE` name also says what a hard delete does with it
+(`forget_reach.HOME`, `test_forget_reach`), and so does every file of a memory (`forget_reach.BANK`). `private_store.home(...)` names a path there without making it; `write_bytes`/`write_text`
 (atomic, 0600), `append_text`, `open_append` and `connect` (the one SQLite open there) join slice 1's calls, which take
 these paths as they are. Nothing is sealed yet. The tripwire also watches a private name under the current
 `$CICADA_HOME` (a hidden temp file beside one counts as it) and `sqlite3.connect`; files not moved yet are on
@@ -3389,10 +3390,21 @@ is 25% past its size after the last optimize (`meta.optimized_size`; never optim
 FTS table is merged into one segment and the file vacuumed (`optimize_if_grown`, about 8 s there; readers never wait,
 a writer waits on `busy_timeout`; a busy file or a running build is left for the next refresh). The prefix indexes
 stay: without them the file was 145 MB but type-as-you-go is a range scan.
+**A long page is searched to its end (G288, 2026-12-21).** A page's row holds its first 8,000 characters (`BODY_CHARS`) and
+new facts go last, so on a page of 200 facts a word of the newest one found nothing. What is past the row is in `tail`:
+pieces of whole lines, about 800 characters, each under the page's names; saved pages and backlog items too. It is a table
+of its own because every reader of `ent` (the prompt hook's names, the row counts, bm25's averages) reads one row a page.
+*Ranking* (`search_service._late_pages`): a long page holds nearly every word somewhere, so it is found
+where a piece holds the words, and goes ahead only of pages holding fewer of them than its best single fact does with the
+page's names (counted over the piece, eight unrelated facts outranked the right page); pages found by their own row keep
+their order. The word list keeps its cut: a late page whose fact lands past it has no vote, whatever word its name shares. The hit's snippet is the late fact. *An existing index is not rebuilt:* `fill_tails` reads only the pages
+longer than the row, 25 to a transaction, in the background worker or Sleep's refresh, and search answers as before until
+each lands. `tailed` holds the document state each page's pieces were cut from; pieces count only while it matches `docs`,
+since a process still running older code rewrites a page's rows and never touches `tail` (the next fill cuts them again).
 `api/services/search_index.py`. One `search_index.db` per bank, **beside `vector_index.db` and never
 inside it**: entity names + aliases + prose, every claim (superseded ones kept as history), episode
 titles + 600-character passages that tile the evidence text exactly, media/paper metadata, inbox
-questions and backlog items (G150), in seven per-kind FTS5 tables (`unicode61 remove_diacritics 2`, prefix `2 3 4`; rowid
+questions and backlog items (G150), in seven per-kind FTS5 tables and one for long pages (`unicode61 remove_diacritics 2`, prefix `2 3 4`; rowid
 `doc_id << 16 | n`). `dropped` pages are never indexed. An episode's `docs.meta` carries what a hit shows without
 reading the file — title, harness, origin, conversation id, hash, `index_only` (ruling 30, schema 6) and, for a saved
 link's episode, its `site` key (schema 7, review of #372; `channel_items.saved_episode_url` → `reading_hosts.mark_key`,

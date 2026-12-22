@@ -621,6 +621,9 @@ def _page_lines(ent: dict, terms: set[str], budget: int, similar=None,
             evs = (provenance.get(section, {}).get(item.key) or (None, []))[1]
             rows.append({"section": section, "text": text, "evidence": evs,
                          "score": len(terms & text_fold.subject_terms(text))})
+    # G288: a section's new lines go last, so among lines that answer equally the last is the newest. Page order used to
+    # break the tie: of 60 equal facts the model was shown the oldest 54. An article is written as a whole, not appended.
+    newest = [(_PROSE_SECTIONS.index(r["section"]), i if r["section"] == "article" else -i) for i, r in enumerate(rows)]
     if not rows:
         return _prose_context(ent.get("context_body", ""), ent.get("summary", ""), terms, budget), []
     chosen: set[int] = set()
@@ -636,7 +639,7 @@ def _page_lines(ent: dict, terms: set[str], budget: int, similar=None,
                 break
             chosen.add(i)
             used += len(row["text"]) + 24
-    for i in sorted((i for i, r in enumerate(rows) if r["score"] > 0), key=lambda i: (-rows[i]["score"], i)):
+    for i in sorted((i for i, r in enumerate(rows) if r["score"] > 0), key=lambda i: (-rows[i]["score"], newest[i])):
         if used >= budget:
             break
         if i in chosen:
@@ -645,9 +648,10 @@ def _page_lines(ent: dict, terms: set[str], budget: int, similar=None,
         used += min(len(rows[i]["text"]), _PARAGRAPH_CHARS) + 24
     near: set[int] = set()
     if similar is not None and used < budget:
-        rest = [i for i in range(len(rows)) if i not in chosen and rows[i]["section"] != "links"]
+        # The search model reads a bounded number of lines a question (`ask_sources.SIMILAR_TEXTS`): the newest ones.
+        rest = sorted((i for i in range(len(rows)) if i not in chosen and rows[i]["section"] != "links"), key=newest.__getitem__)
         scores = similar([rows[i]["text"] for i in rest])
-        for score, i in sorted(zip(scores, rest), key=lambda x: (-x[0], x[1])):
+        for score, i in sorted(zip(scores, rest), key=lambda x: (-x[0], newest[x[1]])):
             if used >= budget or score <= 0:
                 break
             chosen.add(i)

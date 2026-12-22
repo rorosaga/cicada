@@ -379,6 +379,8 @@ REMOTE = "remote: runs one remote tool through RemoteRuntime.call, which takes a
 
 ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /ask": (OUTSIDE, None),   # the pages it read are counted in $CICADA_HOME/page-reads (ruling 70)
+    "POST /capture/ask": (OUTSIDE, None),   # ruling 117: the same Ask, and the times this phone asked in $CICADA_HOME
+    "POST /capture/find": (NONE, None),
     "POST /inbox/{item_id}/resolve": (ADMITTED, "api.services.inbox_service.resolve"),
     "POST /sensitive/remove": (ADMITTED, None),   # G235: the person's Remove, run_admitted in the route itself
     "POST /agent-label-pages/archive": (ADMITTED, None),   # G264: the one-time sweep, run_admitted in the route
@@ -777,6 +779,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /remote/settings": (OUTSIDE, None),
     "POST /remote/connectors": (OUTSIDE, None),
     "POST /remote/connectors/{connector_id}/rotate": (OUTSIDE, None),
+    "PATCH /remote/connectors/{connector_id}": (OUTSIDE, None),
     "DELETE /remote/connectors/{connector_id}": (OUTSIDE, None),
     "POST /remote/oauth/match": (OUTSIDE, None),
     "POST /remote/oauth/approve": (OUTSIDE, None),

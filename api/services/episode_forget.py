@@ -20,8 +20,11 @@ What a kept page loses (:func:`page_text`): this conversation in ``source_episod
 removed page; a claim whose every citation is a forgotten conversation, or that points at a removed page; this
 conversation's citations on every other claim and in ``section_provenance``; a prose item (a bullet, an article
 paragraph) every source row of which was a forgotten conversation; a History line dated on a forgotten conversation's
-day that names a removed page; a Links or Related line that names one. Names are matched whole-word, case-insensitive,
-never fuzzy.
+day that names a removed page; a Links or Related line that names one; a link to check it by that only a forgotten
+conversation gave. Names are matched whole-word, case-insensitive, never fuzzy.
+
+**Every file of a bank has a rule or a reason** (``forget_reach.BANK``): :data:`RULES` is the one list of rules, and a
+file no table knows still loses the records naming a removed id (``forget_reach.ids_text``).
 
 Counts only in every report: never a name, a title or a claim's words (the repo is public; the bank is not).
 """
@@ -50,6 +53,10 @@ _HEADING = re.compile(r"^##\s+(.+?)\s*$")
 #: Inbox fields that tie a question to a page or a conversation.
 _INBOX_PAGE_KEYS = ("entity_id", "entity_ids", "page", "pages", "candidates")
 _INBOX_EPISODE_KEYS = ("source_episode", "episode", "episodes", "source_episodes")
+#: A page's frontmatter :func:`page_text` has a rule for; any other list or map only loses the records citing it.
+_PAGE_RULED = ("source_episodes", "related", "section_provenance")
+#: Keys of a page's own record that hold the words of the conversation it names.
+_SAID = ("episode", "quote", "why", "words", "text", "hash", "start", "end")
 
 
 @dataclass
@@ -121,6 +128,23 @@ def _cited(entry: dict) -> set[str]:
     return {e for e in out if e}
 
 
+def _cites_only(plan: Plan):
+    """``forget_reach.scrub``'s test for a file that cites conversations: does this value name a forgotten one?"""
+    eps = plan._cache()["eps"]
+
+    def names_it(value: str) -> bool:
+        ref = _episode_of(value)
+        return ref in eps or (ref.endswith(".md") and private_store.is_rel(ref) and Path(ref).stem in eps)
+
+    return names_it
+
+
+def _names_id(plan: Plan):
+    """The same test for a file of ids: a forgotten conversation, a removed page (by id or name) or a removed claim."""
+    cites, claims = _cites_only(plan), plan._cache()["claims"]
+    return lambda value: value in claims or plan.is_removed_page(value) or cites(value)
+
+
 def _claim_fate(entry: dict, plan: Plan) -> str:
     """``drop`` | ``trim`` | ``keep`` for one claim entry (a decoded JSON line)."""
     c = plan._cache()
@@ -132,7 +156,7 @@ def _claim_fate(entry: dict, plan: Plan) -> str:
     cited = _cited(entry)
     if cited and cited <= c["eps"]:
         return "drop"
-    return "trim" if cited & c["eps"] else "keep"
+    return "trim" if (cited | _closed_by(entry)) & c["eps"] else "keep"
 
 
 def _trimmed(entry: dict, plan: Plan) -> dict:
@@ -143,7 +167,18 @@ def _trimmed(entry: dict, plan: Plan) -> dict:
     if isinstance(out.get("evidence"), list):
         out["evidence"] = [ev for ev in out["evidence"]
                            if not (isinstance(ev, dict) and _episode_of(ev.get("episode")) in eps)]
+    if _episode_of(out.get("closed_by_revision")) in eps:
+        out.pop("closed_by_revision")
+    why = out.get("closed_why")
+    if isinstance(why, dict) and _episode_of(why.get("ref")) in eps:
+        out.pop("closed_why")
     return out
+
+
+def _closed_by(entry: dict) -> set[str]:
+    """The conversations a close names: the edit that withdrew it, and what the model's reason rests on."""
+    why = entry.get("closed_why")
+    return {_episode_of(entry.get("closed_by_revision")), _episode_of(why.get("ref")) if isinstance(why, dict) else ""}
 
 
 def _claim_lines(lines: list[str], plan: Plan) -> tuple[list[str], int, int]:
@@ -244,6 +279,19 @@ def page_text(text: str, plan: Plan, page_id: str) -> tuple[str | None, dict]:
         fm["related"] = [r for r in related if not plan.is_removed_page(r)]
         changed = True
 
+    # Every other list or map: a record only a forgotten conversation gave goes. A link the person added stays, and so
+    # does a record that says what the page is (how a project was born): they lose the citation and its words.
+    for key, value in list(fm.items()):
+        if key in _PAGE_RULED or not isinstance(value, (list, dict)):
+            continue
+        new, n = _record_field(key, value, plan)
+        if n:
+            changed = True
+            if new:
+                fm[key] = new
+            else:
+                fm.pop(key)
+
     # Prose: which items go — by provenance first (rows all forgotten), then by name in dated or derived lines.
     cuts: list[tuple[int, int]] = []
     records = section_provenance.decode(fm.get(section_provenance.FIELD))
@@ -313,6 +361,34 @@ def page_text(text: str, plan: Plan, page_id: str) -> tuple[str | None, dict]:
     if not changed:
         return text, counts
     return _render(fm, body), counts
+
+
+def _record_field(key: str, value, plan: Plan):
+    from api.services import fact_sources, forget_reach
+
+    names_it = _cites_only(plan)
+
+    def bare(record: dict) -> tuple[dict, int]:
+        if not any(isinstance(v, str) and names_it(v) for v in record.values()):
+            new, n = forget_reach.scrub(record, names_it)
+            return (record, 0) if new is forget_reach.GONE else (new, n)
+        return {k: v for k, v in record.items() if k not in _SAID and not (isinstance(v, str) and names_it(v))}, 1
+
+    if isinstance(value, dict):
+        return bare(value)
+    out, total = [], 0
+    for item in value:
+        ev = item.get("evidence") if key == "sources" and isinstance(item, dict) else None
+        if isinstance(ev, dict) and names_it(str(ev.get("episode") or "")):
+            total += 1
+            if str(item.get("added_by") or fact_sources.USER) == fact_sources.USER:
+                out.append({k: v for k, v in item.items() if k != "evidence"})
+            continue
+        new, n = forget_reach.scrub(item, names_it)
+        total += n
+        if new is not forget_reach.GONE:
+            out.append(new)
+    return out, total
 
 
 def ledger_text(text: str, plan: Plan) -> tuple[str | None, dict]:
@@ -459,13 +535,92 @@ def pending_text(text: str, plan: Plan) -> tuple[str, int]:
                                 if not (isinstance(d, dict) and _cited(d) and _cited(d) <= eps)]
         if not entry["held_claims"]:
             entry.pop("held_claims")
-        if isinstance(entry.get("item_inputs"), list):
-            entry["item_inputs"] = [r for r in entry["item_inputs"]
-                                    if not (isinstance(r, dict) and _episode_of(r.get("episode")) in eps)]
+        _drop_heard_items(entry, eps)
         out.append(json.dumps(entry, ensure_ascii=False))
     if not n:
         return text, 0
     return ("\n".join(out) + "\n") if out else "", n
+
+
+def _drop_heard_items(entry: dict, eps: frozenset[str]) -> None:
+    """The held name's own prose (``item_inputs`` says which conversation each item came from): an item every row of which
+    is forgotten goes with its rows. One with no row is attributable to none, and stays (``pending_store.drop_prose``)."""
+    if not isinstance(entry.get("item_inputs"), list):
+        return
+    gone: set[tuple[str, str]] = set()
+    held: set[tuple[str, str]] = set()
+    kept = []
+    for record in entry["item_inputs"]:
+        rows = [r for r in record.get("evidence") or [] if isinstance(r, dict)] if isinstance(record, dict) else []
+        left = [r for r in rows if _episode_of(r.get("episode")) not in eps]
+        item = (str(record.get("field") or ""), str(record.get("text") or "").strip()) if isinstance(record, dict) else ("", "")
+        if rows and not left:
+            gone.add(item)
+            continue
+        held.add(item)
+        kept.append({**record, "evidence": left} if len(left) != len(rows) else record)
+    entry["item_inputs"] = kept
+    for name, text in gone - held:
+        value = entry.get(name)
+        if isinstance(value, str) and value.strip() == text:
+            entry[name] = ""
+        elif isinstance(value, list):
+            entry[name] = [v for v in value if not (isinstance(v, str) and v.strip() == text)]
+
+
+def skills_text(text: str, plan: Plan) -> tuple[str, int]:
+    """``pending_skills.jsonl`` (`skill_hold`): a skill waits there on ONE conversation, so a forgotten one takes the line
+    with it. A line another conversation holds only loses the removed pages among its evidence."""
+    eps = plan._cache()["eps"]
+    out, n = [], 0
+    for line in text.splitlines(keepends=True):
+        try:
+            held = json.loads(line) if line.strip() else None
+        except ValueError:
+            held = None
+        if not isinstance(held, dict):
+            out.append(line)
+            continue
+        if _episode_of(held.get("source_episode")) in eps:
+            n += 1
+            continue
+        ids = held.get("evidence_ids")
+        left = [i for i in ids if not plan.is_removed_page(i)] if isinstance(ids, list) else ids
+        if left != ids:
+            n += 1
+            line = json.dumps({**held, "evidence_ids": left}, ensure_ascii=False) + "\n"
+        out.append(line)
+    return ("".join(out), n) if n else (text, 0)
+
+
+def follows_text(text: str, plan: Plan) -> tuple[str, int]:
+    """``sources/chat-follow.json`` (`chat_follow`): an ask a forgotten conversation raised goes, as its question does. A
+    follow the person said yes to stays (:func:`plan` keeps its page), without the words that asked for it."""
+    from api.services import forget_reach
+
+    try:
+        data = json.loads(text)
+        follows = data["follows"]
+        rows = dict(follows.items())
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return text, 0
+    cites, n, kept = _cites_only(plan), 0, {}
+    for key, rec in rows.items():
+        mine = isinstance(rec, dict) and cites(str(rec.get("episode") or ""))
+        if isinstance(rec, dict) and (mine or plan.is_removed_page(rec.get("page"))):
+            n += 1
+            if rec.get("state") not in FOLLOWED:
+                continue
+            rec = {k: v for k, v in rec.items() if k not in ("episode", "why", "reason")}
+        kept[key] = rec
+    if not n:
+        return text, 0
+    data["follows"] = kept
+    return forget_reach._json_like(text, data, lambda _v: False), n  # noqa: SLF001 - the one JSON layout
+
+
+#: States of a chat the person said yes to following (``chat_follow``).
+FOLLOWED = ("approved", "following")
 
 
 def facts_text(text: str, plan: Plan) -> tuple[str, int]:
@@ -535,40 +690,116 @@ def inbox_goes(text: str, plan: Plan) -> bool:
     return bool(cited) and cited <= eps
 
 
+def inbox_text(text: str, plan: Plan) -> str | None:
+    """An inbox item, open, settled or decided, with the plan applied: ``None`` when it goes (:func:`inbox_goes`, or one of
+    its answers, or the answer it was given, came only from a forgotten conversation: with that side gone it asks
+    nothing). Otherwise the rows citing one leave it."""
+    from api.services import forget_reach
+
+    if inbox_goes(text, plan):
+        return None
+    split = _split(text)
+    if split is None:
+        return text
+    fm, body = split
+    cites = _cites_only(plan)
+    first = fm.get("source_episode")
+    if isinstance(first, str) and cites(first):       # another conversation raised it too: that one stands
+        others = [e for e in fm.get("source_episodes") or [] if isinstance(e, str) and not cites(e)]
+        if not others:
+            return None
+        fm["source_episode"] = others[0]
+    new, n = forget_reach.scrub(fm, cites)
+    if new is forget_reach.GONE:
+        return None
+    for key in ("options", "settled", "decided"):
+        if key in fm and (key not in new or (key == "options" and len(new[key] or []) != len(fm[key] or []))):
+            return None
+    lines = body.split("\n")
+    kept = [line for line in lines if not any(e in line for e in plan.episodes)]
+    if not n and len(kept) == len(lines) and first == fm.get("source_episode"):
+        return text
+    return _render(new, "\n".join(kept))
+
+
 def transform(rel: str, text: str, plan: Plan) -> tuple[str | None, dict]:
     """The one dispatcher: ``(new text or None to remove, counts)`` for any bank-relative path. A path no rule names
     comes back unchanged. Used by :func:`apply` on the working tree and by the hard delete on every older version."""
-    from api.services import claims_ledger
-
-    parts = rel.split("/")
     if rel not in _ALWAYS and not may_touch(text, plan):
         return text, {}
-    if parts[0] == "entities" and len(parts) == 2:
-        if rel.endswith(claims_ledger.SUFFIX):
-            page_id = parts[1][: -len(claims_ledger.SUFFIX)]
-            if page_id in plan.pages:
-                return None, {"claims_dropped": 0}
-            return ledger_text(text, plan)
-        if rel.endswith(".md"):
-            return page_text(text, plan, parts[1][:-3])
-    if rel == "graph_edges.yaml":
-        new, n = edges_text(text, plan)
-        return new, {"edges_removed": n}
-    if (parts[0] == "hubs" and rel.endswith(".md")) or rel == "_index.md":
-        new, n = hub_text(text, plan)
-        return new, {"hub_entries_removed": n}
-    if rel == "pending_entities.jsonl":
-        new, n = pending_text(text, plan)
-        return new, {"held_names_changed": n}
-    if rel == "pending_facts.jsonl":
-        new, n = facts_text(text, plan)
-        return new, {"owed_batches_changed": n}
-    if rel == "_redirects.yaml":
-        new, n = redirects_text(text, plan)
-        return new, {"redirects_removed": n}
-    if parts[0] == "inbox" and rel.endswith(".md"):
-        return (None, {"questions_removed": 1}) if inbox_goes(text, plan) else (text, {})
-    return text, {}
+    rule = rule_for(rel)
+    return rule(rel, text, plan) if rule is not None else (text, {})
+
+
+def _entity_rule(rel: str, text: str, plan: Plan) -> tuple[str | None, dict]:
+    from api.services import claims_ledger
+
+    name = rel.split("/", 1)[1]
+    if name.endswith(claims_ledger.SUFFIX):
+        if name[: -len(claims_ledger.SUFFIX)] in plan.pages:
+            return None, {"claims_dropped": 0}
+        return ledger_text(text, plan)
+    return page_text(text, plan, name[:-3]) if name.endswith(".md") and "/" not in name else (text, {})
+
+
+def _inbox_rule(rel: str, text: str, plan: Plan) -> tuple[str | None, dict]:
+    if not rel.endswith(".md"):
+        return text, {}
+    new = inbox_text(text, plan)
+    return new, {"questions_removed": 1} if new is None else {}
+
+
+def _ids_rule(rel: str, text: str, plan: Plan) -> tuple[str | None, dict]:
+    from api.services import forget_reach
+
+    new, n = forget_reach.ids_text(rel, text, _names_id(plan))
+    return new, {"bookkeeping_removed": n}
+
+
+def _counted(fn, key: str):
+    def rule(_rel: str, text: str, plan: Plan) -> tuple[str | None, dict]:
+        new, n = fn(text, plan)
+        return new, {key: n}
+
+    return rule
+
+
+#: The rule for every file ``forget_reach.BANK`` marks :data:`forget_reach.FORGET`, by its row there (a folder's rule
+#: covers the files in it). The working tree and every older version go through the same one.
+RULES = {
+    "entities": _entity_rule,
+    "hubs": _counted(hub_text, "hub_entries_removed"),
+    "_index.md": _counted(hub_text, "hub_entries_removed"),
+    "graph_edges.yaml": _counted(edges_text, "edges_removed"),
+    "inbox": _inbox_rule,
+    "clarifications": _inbox_rule,
+    "nudges": _inbox_rule,
+    "pending_entities.jsonl": _counted(pending_text, "held_names_changed"),
+    "pending_facts.jsonl": _counted(facts_text, "owed_batches_changed"),
+    "pending_skills.jsonl": _counted(skills_text, "held_skills_changed"),
+    "_redirects.yaml": _counted(redirects_text, "redirects_removed"),
+    "sources/chat-follow.json": _counted(follows_text, "follows_changed"),
+    "_merge_rejected.yaml": _ids_rule,
+    "_same_name_doubts.yaml": _ids_rule,
+    "_claim_watermarks.json": _ids_rule,
+    "_decay_held.json": _ids_rule,
+    "_still_answered.yaml": _ids_rule,
+    "_contacts_rejected.yaml": _ids_rule,
+    "project_groupings.yaml": _ids_rule,
+}
+
+
+def rule_for(rel: str):
+    """The rule for a bank-relative path: its own, :func:`_ids_rule` for a file no table knows, None for one that stays or
+    that another part of the delete takes (``forget_reach.BANK``)."""
+    from api.services import forget_reach
+
+    if any(part.startswith(".") for part in rel.split("/")):
+        return None
+    if forget_reach.bank_rule(rel) is None:
+        return _ids_rule
+    parts = rel.split("/")
+    return RULES.get(parts[0]) or RULES.get("/".join(parts[:2]))
 
 
 #: Files read whole whatever they say (an edge row names a claim by its triple alone).
@@ -589,14 +820,18 @@ def candidate_paths(memory_path: Path, plan: Plan) -> list[str]:
     """The bank-relative files :func:`transform` may change, in a stable order."""
     memory_path = Path(memory_path)
     out: list[str] = []
-    for sub in ("entities", "hubs", "inbox"):
-        base = memory_path / sub
-        if base.is_dir():
-            out += sorted(p.relative_to(memory_path).as_posix() for p in base.rglob("*")
-                          if p.is_file() and not p.name.startswith(".") and p.suffix in (".md", ".jsonl"))
-    out += [rel for rel in ("graph_edges.yaml", "_index.md", "pending_entities.jsonl", "pending_facts.jsonl", "_redirects.yaml")
-            if (memory_path / rel).is_file()]
+    for top in sorted(p.name for p in memory_path.iterdir()):
+        base = memory_path / top
+        if base.is_symlink() or top == private_store.folder(memory_path).name:
+            continue
+        found = [base] if base.is_file() else base.rglob("*") if not top.startswith(".") else ()
+        out += sorted(rel for rel in (p.relative_to(memory_path).as_posix() for p in found if p.suffix in _TEXT)
+                      if rule_for(rel) is not None and (memory_path / rel).is_file())
     return out
+
+
+#: Files a rule can read.
+_TEXT = (".md", ".jsonl", ".json", ".yaml", ".yml")
 
 
 # --------------------------------------------------------------------------- the plan (read-only)
@@ -647,6 +882,10 @@ def plan(memory_path: Path, episode_ids: list[str]) -> Plan:
             continue
         candidates[entry.stem] = (dict(fm), body, page_claims)
 
+    from api.services import chat_follow
+
+    followed = {rec.get("page") for rec in chat_follow.load(memory_path)["follows"].values()
+                if isinstance(rec, dict) and rec.get("state") in FOLLOWED}
     removed: dict[str, tuple[str, ...]] = {}
     for page_id, (fm, body, page_claims) in sorted(candidates.items()):
         surviving = [c for c in page_claims
@@ -658,6 +897,8 @@ def plan(memory_path: Path, episode_ids: list[str]) -> Plan:
         except Exception as exc:  # noqa: BLE001 - when in doubt, the page stays
             logger.info(f"forget: support unreadable ({type(exc).__name__})")
             why = "unreadable"
+        if not why and page_id in followed:
+            why = "followed_chat"      # the person said yes to following this page's chat
         if why:
             result.kept[page_id] = why
         else:
@@ -730,7 +971,7 @@ def preview(memory_path: Path, p: Plan) -> dict:
 def _totals() -> dict:
     return {"pages_removed": 0, "pages_kept": 0, "claims_removed": 0, "claims_trimmed": 0, "lines_removed": 0,
             "edges_removed": 0, "hub_entries_removed": 0, "held_names_changed": 0, "questions_removed": 0,
-            "files_changed": 0}
+            "held_skills_changed": 0, "files_changed": 0}
 
 
 def _add(totals: dict, rel: str, text: str, new: str | None, counts: dict) -> None:
@@ -741,7 +982,8 @@ def _add(totals: dict, rel: str, text: str, new: str | None, counts: dict) -> No
         totals["pages_removed"] += 1
     totals["claims_removed"] += counts.get("claims_dropped", 0)
     totals["claims_trimmed"] += counts.get("claims_trimmed", 0)
-    for key in ("lines_removed", "edges_removed", "hub_entries_removed", "held_names_changed", "questions_removed"):
+    for key in ("lines_removed", "edges_removed", "hub_entries_removed", "held_names_changed", "questions_removed",
+                "held_skills_changed"):
         totals[key] += counts.get(key, 0)
 
 

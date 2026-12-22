@@ -255,7 +255,7 @@ final class AppLockTests: XCTestCase {
     /// Every call that does one of these acts sits just after its question, and numbers have one door.
     func testEverySensitiveActAsksFirst() throws {
         let acts = ["APIClient.shared.createPairing(", "APIClient.shared.createRemoteConnector(",
-                    "APIClient.shared.approveRemoteSignIn(", "model.deleteNow(", "model.deleteAll()",
+                    "APIClient.shared.approveRemoteSignIn(", "APIClient.shared.changeRemotePermissions(", "model.deleteNow(", "model.deleteAll()",
                     "APIClient.shared.deleteBank(", "APIClient.shared.exportBank(", "model.makeHome(", "model.takeOver("]
         var found = Set<String>()
         for file in try ThemeTokenTests.swiftSources() {
@@ -279,7 +279,7 @@ final class AppLockTests: XCTestCase {
             try String(contentsOf: $0, encoding: .utf8).range(of: #"\b[aA]ppLock\b"#, options: .regularExpression) != nil
         }.map(\.lastPathComponent).sorted()
         XCTAssertEqual(readers, ["AppLock.swift", "AppLockCovers.swift", "AppLockScreen.swift", "CicadaApp.swift",
-                                 "ContentView.swift", "Copy+AppLock.swift", "HomeStripView.swift",
+                                 "ConnectionPermissionsSheet.swift", "ContentView.swift", "Copy+AppLock.swift", "HomeStripView.swift",
                                  "NewConnectorSheet.swift", "NumberTokens.swift", "PairDeviceSheet.swift",
                                  "PrivacyView.swift", "QuoteBlock.swift", "RecentlyDeletedPage.swift",
                                  "SettingsIndex.swift", "SettingsRowID.swift", "SignInApprovalPanel.swift"])

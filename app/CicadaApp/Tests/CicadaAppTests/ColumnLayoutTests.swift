@@ -20,9 +20,9 @@ final class ColumnLayoutTests: XCTestCase {
         // window, labelled, S1 list, S1 question, S2 list, S2 question, S2 reader
         let table: [(CGFloat, Bool, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
             (1440, false, 328, 1056, 260, 704, 420),
-            (1440, true, 328, 904, 260, 552, 420),
+            (1440, true, 328, 888, 260, 536, 420),
             (1200, false, 280, 864, 260, 524, 360),
-            (1200, true, 280, 712, 0, 632, 360),
+            (1200, true, 280, 696, 0, 616, 360),
         ]
         for (w, labelled, l1, q1, l2, q2, r2) in table {
             let s1 = plan(w, labelled: labelled, detail: true, reader: false)
@@ -34,6 +34,22 @@ final class ColumnLayoutTests: XCTestCase {
             XCTAssertEqual(s2.listStyle, l2 == 0 ? .hidden : .titles)
             XCTAssertEqual([s2.gutter, s2.cardPadding], [24, 24], "§5.3: the gutter and the card's padding drop to 24")
         }
+    }
+
+    /// 2026-12-21 — a detail that asks for a width gets it from the triage list, down to 240; a dragged list never moves.
+    func testAListYieldsToADetailThatNeedsTheWidth() {
+        func plan(_ window: CGFloat, labelled: Bool, dragged: CGFloat? = nil) -> ColumnPlan {
+            let n = nav(labelled: labelled, scale: 1)
+            return ColumnLayout.plan(contentWidth: window - n, navWidth: n, scale: 1, hasDetail: true, hasTrailing: false,
+                                     detailWants: ProjectKnowledgeLayout.columnWants, listWidth: dragged)
+        }
+        let open = plan(1440, labelled: true)
+        XCTAssertEqual([open.list, open.detail], [255, 961])
+        XCTAssertTrue(ProjectKnowledgeLayout.sideBySide(available: open.detail - 2 * open.gutter),
+                      "a project keeps its pages and conversations beside it with the sidebar open")
+        XCTAssertEqual(plan(1440, labelled: false).list, 328, "with the icons there is room, and nothing changes")
+        XCTAssertEqual(plan(1200, labelled: true).list, 280, "no room even at 240: the list keeps the table's width")
+        XCTAssertEqual(plan(1440, labelled: true, dragged: 328).list, 328)
     }
 
     func testStateZeroIsTheListAloneAtFullWidth() {
@@ -63,7 +79,7 @@ final class ColumnLayoutTests: XCTestCase {
     /// R-DI7 (§9) — when neither floor fits, the question and the Reader share the width 440 : 360.
     func testWhenNeitherFloorFitsTheTwoShareTheWidthAndNothingOverflows() {
         let s2 = plan(1200, labelled: true, scale: 1.4, detail: true, reader: true)
-        let content: CGFloat = 1200 - 291.2
+        let content: CGFloat = 1200 - 313.6
         XCTAssertEqual(s2.listStyle, .hidden)
         XCTAssertEqual(s2.detail + s2.trailing, content, accuracy: 0.01)
         XCTAssertEqual(s2.trailing / content, 360.0 / 800.0, accuracy: 0.01)

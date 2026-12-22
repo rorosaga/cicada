@@ -94,7 +94,7 @@ extension Copy {
             }
         }
         public static let failedTitle = "That didn't go through"
-        public static let failedLine = "The question is still in your Inbox."
+        public static let failedLine = "The question is still in Questions."
         public static let failed = "That didn't go through. Try again."
         public static let working = "Saving your answer…"
         public static let detailsHelp = "What Cicada reads, and for how long"

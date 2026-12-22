@@ -6513,6 +6513,42 @@ the deletion from everywhere Cicada itself keeps a copy:
   refs, indexes) and copies the home again (`replica._copy_again_if_purged`), never a reconcile, which would set the old
   history aside and keep it. The phone keeps no copy (only its pairing).
 
+**Every file has a rule or a reason (21 Dec 2026, `forget_reach`).** The forget had two hand-kept lists of files, and a
+new file joined neither: a held skill (`pending_skills.jsonl`) kept its description, at the tip and in every version, after
+the only conversation behind it was deleted. Now `forget_reach.BANK` names every file a memory holds and `HOME` every
+store in `$CICADA_HOME` that `home_areas` says can hold words, each with what a deletion does and why, and
+`test_forget_reach` fails on one in neither. A bank file nobody declared still loses the records naming a removed id.
+
+| Where | Delete | Delete and forget | Emptying (by hand, or after 30 days) | Older versions |
+| --- | --- | --- | --- | --- |
+| The conversation; a locked note's words set apart (`sources/locked_notes/`) | words go | words go | nothing more | the stub, or gone |
+| Pages, ledgers, hubs, `_index.md`, `graph_edges.yaml`, `_redirects.yaml` | stay (97) | what only it taught goes | nothing more | same rule |
+| Inbox, open, settled and decided; `clarifications/`, `nudges/` | stay | its questions go, and any question an answer of which only it gave | nothing more | same rule |
+| `pending_entities.jsonl`, `pending_facts.jsonl`, `pending_skills.jsonl` | stay | its lines go, and its items in a shared line | nothing more | same rule |
+| `sources/chat-follow.json` | stays | an ask it raised goes; a chat the person said yes to stays, without its words | nothing more | same rule |
+| Bookkeeping by id (`_merge_rejected`, `_same_name_doubts`, `_claim_watermarks`, `_decay_held`, `_still_answered`, `_contacts_rejected`, `project_groupings`) | stays | rows naming a removed page or claim go | nothing more | same rule |
+| `_chats.yaml`, `meetings/speaker-names.yaml` (what the person said about it) | stay, for Restore (a chat's own Delete clears its marks) | the same | its rows go | same rule |
+| `_state.md` (recent titles) | rebuilt | rebuilt | rebuilt first | one naming it becomes today's |
+| Word and meaning index, `.awake/` | forget it | forget it | rebuilt, vacuumed | not in git |
+| Queues, readmes, people's photos, logos, previews, lookups, Sleep's own runs, answers kept for a resend | stay | stay | the smallest record naming it goes, by file, row or database line | not in git |
+| Calls kept for a takeover (`admitted.jsonl`) | stay (8 days at most) | the same | any that carried its words goes | not in git |
+| Primers (`handshake/`), page headers with a stopped save's leftovers, derived stores, the continuity index | stay | stay | dropped, built again | not in git |
+| The number vault | stays | stays | a number only it said goes | not in git |
+| Scratch an engine or an export left over a day ago; the chat's thumbnails | stay | stay | removed | not in git |
+| Logs, telemetry | stay | stay | lines naming it go | not in git |
+
+An id or a title another conversation still has (one chat's other days) is never taken as a sign of the deleted one, and
+a title is matched only as a whole value, except in a file that is rebuilt. **On a copy** (`replica`), the copy is made
+again and this computer's own stores are swept too (`hard_delete.clean_copy`): the home never says what went, so the
+pages are read from the two histories. A plain Delete removes no page, so there a copy drops its caches and nothing else.
+Backups follow the home's purge map (`storage.md`).
+A delete whose commit failed is committed before the rewrite, which keeps what the last commit holds; when it still
+cannot be, nothing is emptied and the app says so.
+**Nothing runs unless a deletion is due**: the timed pass reads the list and writes nothing while it is empty or inside its
+30 days. **Scratch** goes only by the exact names Cicada's own writers give (`forget_reach.LEFTOVERS`): `engine-scratch/codex/call-*.md|json`,
+`engine-scratch/<cursor|opencode|grok|antigravity>/call-*/request.md` and `.cursor/cli.json`, and `exports/cicada-<memory>-<time>.zip[.age]`.
+Any other file there stays, whatever its age, and a link is never followed.
+
 The tombstone stays, keyed hashes only (98 (A)); the entry and its plan go. **Resumable**: a journal
 (`$CICADA_HOME/recently_deleted/<bank key>.purge.json`) holds the entries and the step reached (`rewrite`, `prune`,
 `outside`, `publish`). A stop is taken up by the next emptying or the next pass, and the rewrite itself is all or

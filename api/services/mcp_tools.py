@@ -7131,12 +7131,14 @@ def _about(query: str, eid: str, fm: dict) -> set[str]:
     return text_fold.subject_terms(query) - text_fold.subject_terms(names)
 
 
-#: Bullets a question's pick ranks on one page: past it the rest keep page order (a hub page holds thousands).
-PICK_LINES = 400
+#: Bullets of one page a question's pick ranks by meaning (each costs a run of the search model): the ones sharing most
+#: of its words, then the newest. Every bullet is ranked by its words, however many the page holds (G288).
+PICK_NEAR = 120
+PICK_TRIED = 400   # the best-ranked bullets tried for the room (a page can repeat one fact thousands of times)
 _PICK_RRF = 10
 
 
-def pick_lines(lines: list[str], about: set[str], room: int, similar=None) -> list[str]:
+def pick_lines(lines: list[str], about: set[str], room: int, similar=None, shown: str = "") -> list[str]:
     """The bullets of ``lines`` a question is about, as many as fit ``room`` characters, in page order (G274). A page
     was quoted from its top whatever was asked: on LoCoMo's slept banks the facts 12 questions needed were on their
     page 30 times of 32 and in recall's block 10.
@@ -7144,38 +7146,51 @@ def pick_lines(lines: list[str], about: set[str], room: int, similar=None) -> li
     ``about``: the question's subject words less the page's own names (``text_fold.subject_terms``); a word counts by
     its rarity on the page, so the subject of every line ranks nothing. ``similar`` (texts -> nearness to the
     question, the search model on this machine) is a second ranking, since "which cities" shares no word with
-    "visited Chicago"; the two are rank-fused. No word and no nearness leave the page's own order, and a line the
-    question does not reach is used only to fill what is left."""
+    "visited Chicago"; the two are rank-fused. New facts go last on a page, so among bullets the question reaches
+    equally the newest wins, and what room is left goes to the newest (G288: the first 400 bullets were the only ones
+    looked at, so on a long page nothing said lately could be quoted). ``[]`` when the question reaches no bullet.
+
+    A bullet that only repeats a better one, or ``shown`` (the Summary above it), is passed over
+    (``entity_body.collapse_repeats``), judged against the bullets chosen and not the whole page: every word of a new
+    fact is somewhere among thousands of older ones."""
     import math
 
-    from api.services import text_fold
+    from api.services import entity_body, text_fold
 
-    rows = [(i, ln) for i, ln in enumerate(lines) if ln.lstrip().startswith(("- ", "* "))][:PICK_LINES]
+    rows = [(i, ln) for i, ln in enumerate(lines) if ln.lstrip().startswith(("- ", "* "))]
     terms = [text_fold.subject_terms(ln) for _i, ln in rows]
     held = {w: sum(w in t for t in terms) for w in about}
     weight = {w: math.log(1 + len(rows) / n) for w, n in held.items() if n}
     words = [sum(weight.get(w, 0.0) for w in t & about) for t in terms]
-    near = list(similar([ln.lstrip("-* ") for _i, ln in rows])) if similar is not None and rows else []
+    near = [0.0] * len(rows)
+    if similar is not None and rows:
+        asked = sorted(range(len(rows)), key=lambda k: (-words[k], -k))[:PICK_NEAR]
+        for k, score in zip(asked, similar([rows[k][1].lstrip("-* ") for k in asked])):
+            near[k] = score
     fused = [0.0] * len(rows)
     for scores in (words, near):
-        ranked = sorted((k for k, s in enumerate(scores) if s > 0), key=lambda k: (-scores[k], k))
+        ranked = sorted((k for k, s in enumerate(scores) if s > 0), key=lambda k: (-scores[k], -k))
         for rank, k in enumerate(ranked):
             fused[k] += 1.0 / (_PICK_RRF + rank)
-    chosen: set[int] = set()
+    if not any(fused):
+        return []
+    chosen: list[int] = []
     size = 0
-    for k in sorted(range(len(rows)), key=lambda k: (-fused[k], k)):
+    for k in sorted(range(len(rows)), key=lambda k: (-fused[k], -k))[:PICK_TRIED]:
         cost = len(rows[k][1]) + 1
         if size + cost > room:
             if chosen:
                 break
             continue
-        chosen.add(rows[k][0])
+        if entity_body.collapse_repeats([rows[k][1]], "\n".join([shown, *(rows[c][1] for c in chosen)]))[1]:
+            continue
+        chosen.append(k)
         size += cost
-    return [lines[i] for i in sorted(chosen)]
+    return [rows[k][1] for k in sorted(chosen)]
 
 
-def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> str:
-    """``body`` with its Key Facts cut to the ones nearest the question (:func:`pick_lines`), in the room
+def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> tuple[str, bool]:
+    """``(body, picked)``: ``body`` with its Key Facts cut to the ones nearest the question (:func:`pick_lines`), in the room
     ``entity_body.summarize_for_recall`` gives that section, so the block keeps its size and only its choice of lines
     changes. Unchanged when the section fits or holds prose. A reading copy: the page is never edited."""
     from api.services import entity_body
@@ -7183,19 +7198,18 @@ def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> str:
     sections = entity_body.parse_sections(body)
     summary, facts = sections.get("Summary", "").strip(), sections.get("Key Facts", "").strip()
     if not facts:
-        return body
-    lines, _folded = entity_body.collapse_repeats(facts.splitlines(), summary)
-    lines = [ln for ln in lines if ln.strip()]
+        return body, False
+    lines = [ln for ln in facts.splitlines() if ln.strip()]
     head = "## Key Facts\n"
     room = max(budget - (len("## Summary\n") + len(summary) if summary else 0), budget // 3)
     if len(head) + len("\n".join(lines)) <= room or not all(ln.lstrip().startswith(("- ", "* ")) for ln in lines):
-        return body
-    note = "- … and {:,} more on the full page (these are the nearest to the question)"
-    kept = pick_lines(lines, about, room - len(head) - len(note) - 8, similar)
+        return body, False
+    note = "- … and {:,} more on the full page (these are the nearest to the question, then the newest)"
+    kept = pick_lines(lines, about, room - len(head) - len(note) - 8, similar, summary)
     if not kept:
-        return body
+        return body, False
     picked = "\n".join([*kept, note.format(len(lines) - len(kept))])
-    return body.replace(facts, picked, 1)
+    return body.replace(facts, picked, 1), True
 
 
 def _type_aware_truncate(body: str, entity_type: str, *, max_chars: int | None = None,
@@ -7215,9 +7229,10 @@ def _type_aware_truncate(body: str, entity_type: str, *, max_chars: int | None =
         budget = 2000 if entity_type in MEDIUM_TYPES else 3200
         if max_chars is not None:
             budget = min(budget, max_chars)
+        picked = False
         if about:
-            body = _with_picked_facts(body, budget, about, similar)
-        return summarize_for_recall(body, max_chars=budget, collapse=collapse)
+            body, picked = _with_picked_facts(body, budget, about, similar)
+        return summarize_for_recall(body, max_chars=budget, collapse=collapse, facts_folded=picked)
     except Exception:
         # pyyaml-free fallback: faithful OLD behavior per entity type
         if entity_type in MEDIUM_TYPES:
