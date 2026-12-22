@@ -85,7 +85,7 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.state(source("checked", checked: "2026-10-27"), today: today, locale: en),
                        "checked yesterday")
         XCTAssertEqual(PageWords.state(source("stale", checked: "2026-08-01"), today: today, locale: en),
-                       "looks stale · last checked aug 1")
+                       "looks stale · last checked aug 1st")
         XCTAssertEqual(PageWords.state(source("stale"), today: today, locale: en), "looks stale")
         XCTAssertEqual(PageWords.state(source("changed"), today: today), "the page changed")
         XCTAssertEqual(PageWords.state(source("dead"), today: today), "not reachable")

@@ -112,7 +112,7 @@ final class ProjectStoryTests: XCTestCase {
         XCTAssertEqual(meta(2), "Oct 5th · in 12 days", "no \"on Pick And Place Demo\" when the milestone bears its name")
         XCTAssertEqual(meta(3), "Nov 2nd · in 40 days")
         XCTAssertEqual(ProjectPlan.chain(rows[1].milestone, today: today, locale: us),
-                       ["Sep 9: planned Jul 22nd", "Oct 1: moved by you on Sep 10th"])
+                       ["Sep 9th: planned Jul 22nd", "Oct 1st: moved by you on Sep 10th"])
         XCTAssertEqual(ProjectPlan.diamond(rows[0]), .filled)
         XCTAssertEqual(ProjectPlan.diamond(rows[1]), .hollow)
         XCTAssertFalse(ProjectPlan.canMarkDone(rows[0]))
