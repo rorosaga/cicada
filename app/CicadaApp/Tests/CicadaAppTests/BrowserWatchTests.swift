@@ -446,7 +446,9 @@ final class BrowserWatcherTests: XCTestCase {
             defaults: defaults, channels: [("chrome-bookmarks", .chromeBookmarks)],
             paths: { [dir] _ in [dir!.appendingPathComponent("Bookmarks")] },
             debounce: .milliseconds(60), minimumInterval: .milliseconds(1), activity: activity,
-            performSync: { _, _ in try await Task.sleep(for: .seconds(30)); return "never" })
+            performSync: { _, _ in try await Task.sleep(for: .seconds(30)); return "never" },
+            // No real FSEvents: the write above could be reported during the run and start another one.
+            makeEvents: { _, _, _ in nil })
         watcher.start(store: store)
         let running = Task { try await watcher.syncNow("chrome-bookmarks") }
         try await eventually("the run to register") { activity.run(for: "chrome-bookmarks")?.cancellable == true }
@@ -458,6 +460,40 @@ final class BrowserWatcherTests: XCTestCase {
         XCTAssertNil(watcher.error(for: "chrome-bookmarks"))
         XCTAssertNil(defaults.data(forKey: BrowserWatcher.signatureKey("chrome-bookmarks", bank: "default")),
                      "no signature: the next change re-reads")
+        watcher.stop()
+    }
+
+    /// R-SR11 — a save seen while the run was going is dropped by ×, not started the moment the run stops; a save
+    /// made after × is read as usual. A fake stream: no real FSEvents.
+    func testCancelDropsTheFollowUpASaveDuringTheRunOwed() async throws {
+        try atomicallyReplace(with: "{}")
+        let activity = SyncActivity()
+        var runs = 0
+        var owed = false
+        var handler: (@MainActor (Bool) -> Void)?
+        let watcher = BrowserWatcher(
+            defaults: defaults, channels: [("chrome-bookmarks", .chromeBookmarks)],
+            paths: { [dir] _ in [dir!.appendingPathComponent("Bookmarks")] },
+            debounce: .milliseconds(10), minimumInterval: .milliseconds(1), activity: activity,
+            performSync: { _, _ in runs += 1; try await Task.sleep(for: .seconds(30)); return "never" },
+            peek: { _ in owed = true },
+            makeEvents: { _, _, onEvent in handler = onEvent; return nil })
+        watcher.start(store: store)
+        let running = Task { try await watcher.syncNow("chrome-bookmarks") }
+        try await eventually("the run to start") { runs == 1 }
+        try atomicallyReplace(with: "{\"one\": 1}")
+        handler?(false)
+        try await eventually("the save to wait behind the run") { owed }
+        watcher.cancel("chrome-bookmarks")
+        _ = try? await running.value
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(runs, 1, "the stopped run does not start again")
+        XCTAssertNil(activity.run(for: "chrome-bookmarks"))
+
+        try atomicallyReplace(with: "{\"two\": 22}")
+        handler?(false)
+        try await eventually("a save after × is read") { runs == 2 }
+        watcher.cancel("chrome-bookmarks")
         watcher.stop()
     }
 }
