@@ -60,11 +60,16 @@ struct SettingsPanel: View {
         GeometryReader { geo in
             let size = SettingsPanelLayout.size(container: geo.size)
             ZStack {
-                // Round 6 (ROR-118): the app stays behind the panel (an in-app panel, not a solid field), dimmed far
-                // past legibility: 0.9 black over the scrim leaves page text unreadable in both modes.
+                // Round 6 (ROR-118): the app stays behind the panel (an in-app panel, not a solid field), taken far
+                // past legibility. Dark: 0.9 black over the scrim. Light (owner 2026-12-21): the page fades to the
+                // window's own light ground, so opening Settings never turns a light app black.
                 ZStack {
-                    CicadaTheme.scrimPanel
-                    CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)
+                    if CicadaTheme.mode == .dark {
+                        CicadaTheme.scrimPanel
+                        CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)
+                    } else {
+                        CicadaTheme.bgRail.opacity(SettingsPanelLayout.backdropFade)
+                    }
                 }
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
@@ -245,6 +250,9 @@ enum SettingsPanelLayout {
     static let width: CGFloat = 1080
     /// Black over the scrim behind the panel: dark enough that no page text reads through (round 6).
     static let backdropDim: Double = 0.9
+    /// Light: how far the page behind fades to `bgRail`. Black on white behind it is left at 1.07:1, where round 6's
+    /// black left 1.09:1; at 0.9 it was 1.27:1 and words could still be made out.
+    static let backdropFade: Double = 0.97
     static let height: CGFloat = 780
     static let sidebarWidth: CGFloat = 220
     static let minimumInset: CGFloat = 36

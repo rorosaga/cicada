@@ -18,6 +18,39 @@ final class FindPaletteTests: XCTestCase {
         return model
     }
 
+    /// The index is built for a search, not for every list that moves; another memory and a list's first arrival still
+    /// build it, so the first ⌘K is instant and never shows another memory's pages.
+    func testTheIndexIsBuiltWhenASearchIsAboutToReadIt() async {
+        let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
+        let m = FindPaletteModel(store: store, api: FakeFindSearch(), sleeper: { _ in try Task.checkCancellation() })
+        XCTAssertTrue(m.needsIndex(inUse: false), "never built")
+        await m.rebuildIndex()
+        XCTAssertFalse(m.needsIndex(inUse: false))
+
+        store.sources.value = [FindFixtures.media("media-alpha", title: "Alpha paper notes")]
+        store.sources.loadedAt = Date(timeIntervalSince1970: 1)
+        XCTAssertTrue(m.needsIndex(inUse: false), "a list arrived for the first time")
+        await m.rebuildIndex()
+
+        store.sources.value = [FindFixtures.media("media-beta", title: "Beta field notes")]
+        store.sources.loadedAt = Date(timeIntervalSince1970: 2)
+        XCTAssertFalse(m.needsIndex(inUse: false), "it moved and nobody is searching")
+        XCTAssertFalse(m.isInUse)
+        m.present()
+        XCTAssertTrue(m.isInUse)
+        XCTAssertTrue(m.needsIndex(inUse: m.isInUse))
+        await m.rebuildIndex()
+        XCTAssertFalse(m.needsIndex(inUse: true))
+        m.setQuery("beta")
+        XCTAssertEqual(m.results.topHit?.key, FindRowKey(kind: .media, id: "media-beta"))
+        m.dismissed()
+        XCTAssertFalse(m.isInUse)
+
+        store.bank = "beta-bank"
+        XCTAssertTrue(m.needsIndex(inUse: false), "another memory")
+    }
+
     func testTypingFillsTheGroupsAtOnceAndSelectsTheTopHit() {
         let m = model()
         m.setQuery("alpha")

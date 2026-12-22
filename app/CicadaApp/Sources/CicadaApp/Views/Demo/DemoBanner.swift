@@ -18,22 +18,13 @@ struct DemoBanner: View {
     var body: some View {
         if DemoMode.isActive(store.banks.value) {
             HStack(spacing: CicadaTheme.spacingMD) {
-                Image(systemName: "sparkles")
-                    .font(CicadaTheme.icon(.list))
-                    .foregroundStyle(CicadaTheme.textSecondary)
-                    .frame(width: CicadaTheme.scaled(32), height: CicadaTheme.scaled(32))
-                    .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(CicadaTheme.bgButton))
-                    .ringed(in: CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                    Text(Copy.Demo.bannerTitle)
-                        .font(CicadaTheme.rowFont)
-                        .foregroundStyle(CicadaTheme.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(Copy.Demo.bannerLine)
-                        .font(CicadaTheme.metaFont)
-                        .foregroundStyle(CicadaTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                // One line where it fits (owner 2026-12-21): the bar is under every page of the demo, so it takes a
+                // row's height and not a card's. Where it does not, the words wrap and are never cut.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) { words.lineLimit(1) }
+                    VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                        words.fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: CicadaTheme.spacingMD)
                 TextButton(title: Copy.Demo.restartTour, help: Copy.Demo.restartTourHelp) { tour.requestStart() }
@@ -42,14 +33,24 @@ struct DemoBanner: View {
                     .pillButtons()   // DR-85: the banner's one action
             }
             .padding(.horizontal, CicadaTheme.spacingLG)
-            .padding(.vertical, CicadaTheme.spacingMD)
+            .padding(.vertical, CicadaTheme.scaled(6))
             .floatingSurface(in: CicadaTheme.shape(CicadaTheme.cornerRadius))
             .padding(.horizontal, CicadaTheme.spacingLG)
-            .padding(.vertical, CicadaTheme.spacingMD)
+            .padding(.vertical, CicadaTheme.spacingSM)
             .frame(maxWidth: .infinity)
             .background(CicadaTheme.bgBase)
             .accessibilityElement(children: .contain)
         }
+    }
+
+    @ViewBuilder private var words: some View {
+        Text(Copy.Demo.bannerTitle)
+            .font(CicadaTheme.rowFont)
+            .foregroundStyle(CicadaTheme.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+        Text(Copy.Demo.bannerLine)
+            .font(CicadaTheme.metaFont)
+            .foregroundStyle(CicadaTheme.textSecondary)
     }
 
     /// The tour belongs to the demo it was showing, so it ends first (nothing remembered — the person decided nothing).

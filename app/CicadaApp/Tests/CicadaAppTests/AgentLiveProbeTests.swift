@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 @testable import CicadaApp
 
@@ -37,5 +38,18 @@ final class AgentLiveProbeTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(50))
         task.cancel()
         XCTAssertEqual(probe.rows["codex"]?.connected, true)
+    }
+
+    /// The Sources page asks every 3 s while it shows; an answer that changed nothing must not redraw it (2026-12-21).
+    func testTheSameAnswerWritesNothing() {
+        let probe = AgentLiveProbe(fetch: { AgentLiveResponse() }, interval: .seconds(3))
+        probe.apply(response(["codex"]))
+        final class Flag: @unchecked Sendable { var moved = false }
+        let flag = Flag()
+        withObservationTracking { _ = probe.rows; _ = probe.justConnected } onChange: { flag.moved = true }
+        probe.apply(response(["codex"]))
+        XCTAssertFalse(flag.moved)
+        probe.apply(response(["codex", "grok"]))
+        XCTAssertTrue(flag.moved)
     }
 }
