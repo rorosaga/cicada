@@ -186,7 +186,8 @@ def test_one_shape_for_the_validator_the_tool_schemas_and_the_docs():
     capture = tools["cicada_record_capture"]["inputSchema"]["properties"]
     assert capture["design"] is schema and capture["pages"]["items"]["properties"]["design"] is schema
     assert "look" in tools["cicada_explore_start"]["inputSchema"]["properties"]
-    doc = (Path(__file__).resolve().parents[2] / "docs" / "architecture" / "storage.md").read_text()
+    topics = (Path(__file__).resolve().parents[2] / "docs" / "architecture" / "storage").glob("*.md")
+    doc = "\n".join(p.read_text(encoding="utf-8") for p in sorted(topics))
     assert design_tokens.SHAPE in doc and all(f"`{r}`" in doc for r in design_tokens.TYPE_ROLES)
 
 
