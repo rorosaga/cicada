@@ -135,6 +135,9 @@ work, update both.
 
 - **Five stages** (extract → resolve/dedup → conflicts/decay → patterns/skills → nudges + commit) plus an
   **engine-independent tail** on every exit path, in a clean-tree-guarded slot, each step committing only its own paths.
+  **What was read is never lost (G286):** a batch's extraction is saved before Stage 5's first write and leaves that file only
+  when every step landed; a failed step is written by the next run, with no model, and said on the Sleep page. An error that
+  would lose memory is never only a log line (`facts_owed`, `capture-and-sleep.md`).
 - **Consolidate reads everything** (rulings 13, 16; 80's older-saves allowance awaits the owner): every run — the person's and a
   scheduled one — is a drain over the ids frozen at its start, in committed batches (ruling 62), so a stop loses at most the batch in progress. Decay and the
   page reads run once per drain. A plan limit is a pause, not a failure (only saves left: finished). **Ruling 4: a scheduled run uses a Claude or ChatGPT plan only

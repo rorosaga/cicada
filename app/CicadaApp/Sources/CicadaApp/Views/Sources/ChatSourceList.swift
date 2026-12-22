@@ -51,11 +51,26 @@ struct ChatSourceRow: View {
         }
     }
 
+    private var read: ChatRead? {
+        switch channel {
+        case WhatsAppWatcher.channel: whatsApp?.chatRead(item.id)
+        case MessagesWatcher.channel: messages?.chatRead(item.id)
+        default: nil
+        }
+    }
+
+    private var problem: Bool {
+        switch read {
+        case .failed, .notFound: item.ticked == true
+        case .read, nil: false
+        }
+    }
+
     private var selected: Bool { panel?.target?.item.id == item.id && panel?.target?.channel == channel }
 
     var body: some View {
         let pinned = item.pinned == true
-        let sync = ChatSourcePage.syncLine(item, check: check, now: now)
+        let sync = ChatSourcePage.syncLine(item, check: check, read: read, now: now)
         let recency = ChatSourcePage.recency(item, now: now)
         Button(action: open) {
             HStack(spacing: CicadaTheme.scaled(10)) {
@@ -69,7 +84,7 @@ struct ChatSourceRow: View {
                             .truncationMode(.tail)
                         if item.group == true { Tag(text: Copy.Chats.group) }
                     }
-                    StatusWord(word: sync.text, tone: sync.synced ? .on : .off)
+                    StatusWord(word: sync.text, tone: problem ? .attention : sync.synced ? .on : .off)
                 }
                 Spacer(minLength: CicadaTheme.spacingSM)
                 VStack(alignment: .trailing, spacing: CicadaTheme.scaled(3)) {

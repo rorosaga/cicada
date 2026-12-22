@@ -296,6 +296,189 @@ final class ChatFollowReadBackTests: XCTestCase {
         }
     }
 
+    // One person under two ids (21 Dec 2026)
+
+    private let friendLid = "900000000000002@lid"   // placeholder linked id
+    @MainActor
+    private func stanzas(_ api: FakeChatSourcesAPI) -> [String] {
+        api.posts.flatMap { ($0["messages"] as? [[String: Any]]) ?? [] }.compactMap { $0["stanza"] as? String }
+    }
+    @MainActor
+    private func whatsAppWatcher(_ api: FakeChatSourcesAPI, _ defaults: UserDefaults) -> WhatsAppWatcher {
+        WhatsAppWatcher(api: api, reader: reader(), defaults: defaults, folder: whatsApp.dir,
+                        debounce: .milliseconds(20), minimumInterval: .zero, makeWatch: { _, _ in nil },
+                        lookUpCards: { handles in
+                            handles.contains("+15550000002") ? ["+15550000002": MessagesContactCard(name: "Bob Example")] : [:]
+                        }, lookUpContactsAllowed: { true })
+    }
+
+    /// 21 Dec 2026 — found on a made-up store: WhatsApp keeps the same person's chat twice, an old session under the phone id
+    /// and the live one under the linked id (`@lid`), whose name is not the Contacts card's. The follow matched the old
+    /// one, whose newest row is weeks old, and never posted a message or said so.
+    @MainActor
+    func testAFollowReadsTheMessagesKeptUnderThePersonsLinkedId() async throws {
+        let old = whatsApp.session(friendJid, name: "Bob Example")
+        whatsApp.message(old, "O1", at: day(1), text: "old one")
+        let live = whatsApp.session(friendLid, name: "bobby")
+        whatsApp.message(live, "L0", at: day(10), text: "before the window")
+        whatsApp.message(live, "L1", at: day(20), text: "recent one")
+        whatsApp.message(live, "L2", at: day(25), text: "recent two")
+        whatsApp.addressBook([(friendJid, friendLid)])
+        let api = FakeChatSourcesAPI()
+        let id = WhatsAppReader.chatId(jid: friendJid)
+        let watcher = whatsAppWatcher(api, try XCTUnwrap(TestDefaults.suite("whatsapp-follow-\(UUID().uuidString)")))
+        let found = try await watcher.followCandidates()
+        XCTAssertEqual(found.filter(\.isPerson).count, 1, "one person, one chat")
+        guard case .one(let chat) = ChatFollowMatcher.match(names: ["Bob Example"], among: found) else {
+            return XCTFail("the one chat is found by its Contacts name")
+        }
+        XCTAssertEqual(chat.id, id)
+        api.ticked = [chat.id]   // the backend ticks it for the follow
+        await watcher.beginFollow(chatId: chat.id, readsFrom: Date(timeIntervalSinceReferenceDate: day(16)), tickedBefore: false)
+        XCTAssertEqual(stanzas(api), ["L1", "L2"])
+        XCTAssertEqual(Set(api.posts.compactMap { ($0["conversation"] as? [String: Any])?["id"] as? String }), [id])
+    }
+
+    /// The same for a chat ticked before WhatsApp moved it: its session's id becomes the linked one, so the ticked id
+    /// matched no session and the chat went silent.
+    @MainActor
+    func testATickedChatWhatsAppMovesToItsLinkedIdIsStillRead() async throws {
+        let friend = whatsApp.session(friendJid, name: "Bob Example")
+        whatsApp.message(friend, "O1", at: day(1), text: "old one")
+        let api = FakeChatSourcesAPI()
+        let watcher = whatsAppWatcher(api, try XCTUnwrap(TestDefaults.suite("whatsapp-follow-\(UUID().uuidString)")))
+        await watcher.loadList()
+        try await watcher.setTicked(try XCTUnwrap(watcher.chats.first), true)
+        whatsApp.exec("UPDATE ZWACHATSESSION SET ZCONTACTJID = ? WHERE Z_PK = ?", [friendLid, friend])
+        whatsApp.addressBook([(friendJid, friendLid)])
+        whatsApp.message(friend, "N1", at: day(29), text: "after the move")
+        _ = try await watcher.syncNow()
+        XCTAssertTrue(stanzas(api).contains("N1"))
+    }
+
+    /// The person's two ids only join when WhatsApp's address book ties them one to one, and never when both are ticked.
+    func testTwoIdsJoinOnlyWhenTheAddressBookTiesThemOneToOne() throws {
+        let old = whatsApp.session(friendJid, name: "Bob Example")
+        whatsApp.message(old, "O1", at: day(1), text: "old one")
+        let live = whatsApp.session(friendLid, name: "bobby")
+        whatsApp.message(live, "L1", at: day(20), text: "recent one")
+        XCTAssertEqual(try reader().chats().count, 2, "no address book: nothing ties them")
+        whatsApp.addressBook([(friendJid, friendLid), ("15550000007@s.whatsapp.net", friendLid)])
+        XCTAssertEqual(try reader().chats(lids: reader().lidAccounts()).count, 2, "two numbers claim the id: never guessed")
+        let lids = ["15550000002": "900000000000002"]
+        let one = try XCTUnwrap(try reader().chats(lids: lids).first)
+        XCTAssertEqual(one.id, WhatsAppReader.chatId(jid: friendJid))
+        XCTAssertEqual(one.sessions.map(\.pk), [live, old], "the most recent session first")
+        XCTAssertEqual(one.lastActivity, Date(timeIntervalSinceReferenceDate: day(20)))
+        XCTAssertEqual(one.partnerName, "Bob Example")
+        let lidId = WhatsAppReader.chatId(jid: friendLid)
+        XCTAssertEqual(try reader().chats(ids: [lidId], lids: lids).map(\.id), [lidId], "a tick under the linked id stands")
+        let both = try reader().chats(ids: [one.id, lidId], lids: lids)
+        XCTAssertEqual(Set(both.map(\.id)), [one.id, lidId])
+        XCTAssertEqual(both.map(\.sessions.count), [1, 1], "both ticked: each reads its own, nothing twice")
+    }
+
+    /// Two people are never one chat: every shape in which the address book is not one number to one id joins nothing.
+    func testTwoPeopleNeverJoinWhateverTheAddressBookHolds() throws {
+        let other = "15550000007@s.whatsapp.net", otherLid = "900000000000007@lid"
+        for jid in [friendJid, other, friendLid, otherLid] { whatsApp.session(jid, name: "Same Name") }
+        let books: [([(String, String)], Int)] = [
+            ([], 4),                                                                    // nothing ties them, not even a name
+            ([(friendJid, friendLid), (other, friendLid)], 4),                           // two numbers, one id
+            ([(friendJid, friendLid), (friendJid, otherLid)], 4),                        // one number, two ids
+            ([(friendJid, friendLid), (other, friendLid), (other, otherLid)], 4),        // one id, and one of its numbers torn
+            ([(friendJid, friendLid), (other, otherLid)], 2),                            // two people, each their own two ids
+        ]
+        for (rows, count) in books {
+            try? FileManager.default.removeItem(at: whatsApp.dir.appendingPathComponent("ContactsV2.sqlite"))
+            whatsApp.addressBook(rows)
+            let chats = try reader().chats(lids: reader().lidAccounts())
+            XCTAssertEqual(chats.count, count, "\(rows.count) rows")
+            for chat in chats where chat.sessions.count > 1 {
+                XCTAssertEqual(Set(chat.sessions.map { $0.jid.split(separator: "@")[0].suffix(1) }).count, 1)
+            }
+        }
+    }
+
+    /// A follow accepted while a pass runs joined that pass, which had already taken its list: the chat was not read
+    /// until WhatsApp next wrote.
+    @MainActor
+    func testAFollowMadeWhileAPassRunsIsReadWhenThatPassEnds() async throws {
+        let other = whatsApp.session("15550000004@s.whatsapp.net", name: "Dave Example")
+        whatsApp.message(other, "D1", at: day(29), text: "hello")
+        let friend = whatsApp.session(friendJid, name: "Bob Example")
+        whatsApp.message(friend, "R1", at: day(20), text: "recent one")
+        let api = FakeChatSourcesAPI()
+        let id = WhatsAppReader.chatId(jid: friendJid)
+        api.ticked = [WhatsAppReader.chatId(jid: "15550000004@s.whatsapp.net")]
+        let watcher = whatsAppWatcher(api, try XCTUnwrap(TestDefaults.suite("whatsapp-follow-\(UUID().uuidString)")))
+        api.holdPost = true
+        let first = Task { await watcher.bankChanged() }
+        while api.postGate == nil { await Task.yield() }   // the pass has its list and is posting
+        api.ticked.insert(id)
+        let follow = Task {
+            await watcher.beginFollow(chatId: id, readsFrom: Date(timeIntervalSinceReferenceDate: self.day(16)), tickedBefore: false)
+        }
+        while !watcher.isTicked(id) { try await Task.sleep(for: .milliseconds(5)) }
+        api.holdPost = false
+        api.postGate?.resume()
+        await first.value
+        await follow.value
+        for _ in 0..<150 where !stanzas(api).contains("R1") { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(stanzas(api).contains("R1"))
+    }
+
+    /// One refused chat neither hides itself nor stops the others; a chat gone from the store says so.
+    @MainActor
+    func testEachChatSaysWhatItsLastReadDid() async throws {
+        for (jid, name) in [(friendJid, "Bob Example"), ("15550000004@s.whatsapp.net", "Dave Example")] {
+            whatsApp.message(whatsApp.session(jid, name: name), "M-\(name)", at: day(29), text: "hello")
+        }
+        let ids = [friendJid, "15550000004@s.whatsapp.net", "15550000009@s.whatsapp.net"].map(WhatsAppReader.chatId(jid:))
+        let api = FakeChatSourcesAPI()
+        api.ticked = Set(ids)
+        api.refusePosts = 1
+        let watcher = whatsAppWatcher(api, try XCTUnwrap(TestDefaults.suite("whatsapp-follow-\(UUID().uuidString)")))
+        await watcher.bankChanged()
+        XCTAssertEqual(api.posts.count, 1, "the other chat is still read")
+        XCTAssertEqual(ids.prefix(2).filter { if case .failed = watcher.chatRead($0) { true } else { false } }.count, 1)
+        XCTAssertEqual(watcher.chatRead(ids[2]), .notFound)
+        if case .failed = watcher.status {} else { XCTFail("the page says it too: \(watcher.status)") }
+    }
+
+    /// The backend restarting when the app asks which chats are ticked read as "none", for as long as the app ran.
+    @MainActor
+    func testTicksTheBackendCouldNotGiveAreAskedAgainOnTheNextBeat() async throws {
+        whatsApp.message(whatsApp.session(friendJid, name: "Bob Example"), "R1", at: day(29), text: "hello")
+        let api = FakeChatSourcesAPI()
+        let id = WhatsAppReader.chatId(jid: friendJid)
+        api.ticked = [id]
+        api.refuseTicks = 1
+        let watcher = whatsAppWatcher(api, try XCTUnwrap(TestDefaults.suite("whatsapp-follow-\(UUID().uuidString)")))
+        await watcher.bankChanged()
+        XCTAssertTrue(watcher.tickedIds.isEmpty)
+        watcher.catchUp()
+        for _ in 0..<150 where !stanzas(api).contains("R1") { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(stanzas(api), ["R1"])
+    }
+
+    func testAChatThatSentNothingSaysWhyInWords() {
+        let from = Date(timeIntervalSinceReferenceDate: day(16)), now = Date(timeIntervalSinceReferenceDate: day(30))
+        func note(_ read: ChatRead, messages: Int = 0) -> ChatReadNote? {
+            ChatReadText.note(read, app: "WhatsApp", readsFrom: from, messages: messages, now: now)
+        }
+        let since = MessagesRowText.lastActivity(from, now: now)!
+        let old = Date(timeIntervalSinceReferenceDate: day(1))
+        XCTAssertEqual(note(.read(newest: old)), ChatReadNote(
+            text: "No messages since \(since). The newest in WhatsApp on this Mac is from \(MessagesRowText.lastActivity(old, now: now)!)",
+            attention: false))
+        XCTAssertEqual(note(.read(newest: nil))?.text, "WhatsApp on this Mac has no messages in this chat")
+        XCTAssertNil(note(.read(newest: Date(timeIntervalSinceReferenceDate: day(20)))))
+        XCTAssertNil(note(.read(newest: old), messages: 3))
+        XCTAssertEqual(note(.failed("why"), messages: 3), ChatReadNote(text: "why", attention: true))
+        XCTAssertEqual(note(.notFound)?.text, "Cicada can't find this chat in WhatsApp on this Mac")
+    }
+
     // Messages
 
     private func minute(_ n: Int) -> Date { Date(timeIntervalSinceReferenceDate: base + Double(n) * 60) }
@@ -344,6 +527,27 @@ final class ChatFollowReadBackTests: XCTestCase {
         let again = make(FakeMessagesAPI())
         await again.beginFollow(chatId: id, readsFrom: minute(0), tickedBefore: true)
         XCTAssertEqual(again.cursor(bank: "default", id: id).rowid, 6, "a ticked conversation keeps its own cursor")
+    }
+
+    @MainActor
+    func testATickedConversationSaysWhenItCannotBeSentOrIsGone() async throws {
+        let chat = messages.chat("+15550000001")
+        messages.message(chat, minute: 0, fromMe: true, text: "hello")
+        let id = MessagesReader.conversationId(chatGuid: "iMessage;-;+15550000001")
+        let gone = MessagesReader.conversationId(chatGuid: "iMessage;-;+15550000009")
+        let api = FakeMessagesAPI()
+        api.ticked = [id, gone]
+        api.refuseSync = URLError(.cannotConnectToHost)
+        let defaults = try XCTUnwrap(TestDefaults.suite("messages-follow-\(UUID().uuidString)"))
+        let watcher = MessagesWatcher(api: api, reader: MessagesReader(database: messages.url), defaults: defaults,
+                                      folder: messages.dir, debounce: .milliseconds(10), minimumInterval: .zero,
+                                      makeWatch: { _, _ in nil }, lookUpCards: { _ in [:] }, lookUpContactsAllowed: { false })
+        await watcher.bankChanged()
+        XCTAssertEqual(watcher.chatRead(gone), .notFound)
+        guard case .failed = watcher.chatRead(id) else { return XCTFail("\(String(describing: watcher.chatRead(id)))") }
+        api.refuseSync = nil
+        _ = try await watcher.syncNow()
+        guard case .read = watcher.chatRead(id) else { return XCTFail("\(String(describing: watcher.chatRead(id)))") }
     }
 
     @MainActor

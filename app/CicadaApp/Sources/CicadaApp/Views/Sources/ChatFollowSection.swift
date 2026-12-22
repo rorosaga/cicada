@@ -72,6 +72,7 @@ struct ChatFollowSection: View {
 
     private func rowView(_ row: ChatFollowRow, _ model: ChatFollowModel, closing: (() -> Void)? = nil) -> some View {
         ChatFollowRowView(row: row, unavailable: model.unavailable[row.source], error: model.errors[row.key],
+                          note: model.readNote(for: row),
                           busy: model.working.contains(row.key),
                           onStop: { Task { await model.stop(row) } },
                           onExtend: { length, day in Task { await model.extend(row, length, picked: day) } },
@@ -110,6 +111,8 @@ struct ChatFollowRowView: View {
     let row: ChatFollowRow
     var unavailable: String? = nil
     var error: String? = nil
+    /// Why a followed chat has sent nothing.
+    var note: ChatReadNote? = nil
     var busy = false
     let onStop: () -> Void
     var onExtend: (ChatFollowLength, Date?) -> Void = { _, _ in }
@@ -139,6 +142,11 @@ struct ChatFollowRowView: View {
                 if let detail = ChatFollowText.detail(row) {
                     Text(detail).font(CicadaTheme.captionFont).monospacedDigit()
                         .foregroundStyle(CicadaTheme.textTertiary).lineLimit(1).help(detail)
+                }
+                if let note {
+                    Text(note.text).font(CicadaTheme.captionFont).monospacedDigit()
+                        .foregroundStyle(note.attention ? CicadaTheme.warning : CicadaTheme.textSecondary)
+                        .lineLimit(2).help(note.text)
                 }
                 if let error {
                     Text(error).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.warning).lineLimit(2)

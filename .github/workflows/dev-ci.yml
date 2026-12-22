@@ -7,7 +7,9 @@ name: Dev CI
 
 on:
   push:
-    branches: ["dev"]
+    # `full/**`: the whole suite on a branch before it merges, without loading the owner's Mac (push the same commit
+    # there, read the run, delete the branch).
+    branches: ["dev", "full/**"]
   pull_request:
     branches: ["dev"]
 

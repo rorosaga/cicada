@@ -18,6 +18,10 @@ from api.models.schemas import (
     CamelModel,
     BookmarkRemoveRequest,
     BookmarkRemoveResponse,
+    SavesRemoveRequest,
+    SavesRemoveResponse,
+    SavesRestoreRequest,
+    SavesRestoreResponse,
     BookmarkSyncRequest,
     BookmarkSyncResponse,
     BookmarkTreePreview,
@@ -1395,6 +1399,67 @@ async def remove_bookmark(request: BookmarkRemoveRequest,
                                   status=result["status"])
 
 
+#: G245 — a removal of many that finds Sleep holding the pages.
+SAVES_REMOVE_BUSY = "Sleep is updating your memory. Nothing was removed. Try again in a moment."
+
+
+@router.post("/sources/saves/remove", response_model=SavesRemoveResponse, dependencies=_DEMO_GATE)
+async def remove_saves(request: SavesRemoveRequest, settings: Settings = Depends(get_settings)) -> SavesRemoveResponse:
+    """G245 (owner 2026-12-21) — remove many saves from Cicada on one confirm: the chosen ``ids``, or every save a
+    ``filter`` keeps (an account's, a folder's; `GET /saved/items`' own filter). Each goes the way one does
+    (`POST /sources/bookmarks/remove`): its page archived, its episode stamped, never deleted, and nothing changed on the
+    site it was saved on. Without ``expect``, or when the count is no longer the one the person confirmed, it writes
+    nothing and answers the count (``needsConfirm``). One admission, committed as the person. 422 for neither or both
+    of ``ids`` and ``filter``, or a filter no narrower than a whole source; 404 for an unknown one; 409 in a demo bank or
+    while Sleep holds the pages."""
+    memory_path = settings.memory_path
+    narrow = request.filter
+    if (request.ids is None) == (narrow is None):
+        raise HTTPException(status_code=422, detail="Send ids or a filter")
+    if narrow is not None and not (narrow.source and any((narrow.stream, narrow.folder, narrow.author, narrow.group,
+                                                          narrow.q))):
+        raise HTTPException(status_code=422, detail="Name a source and a folder, an account, a list or words")
+
+    def work() -> SavesRemoveResponse:
+        ids = request.ids if request.ids is not None else saved_items.ids_of(
+            memory_path, saved_items.SavedFilter(**narrow.model_dump()))
+        ids = bookmark_forget.held(memory_path, ids)
+        if request.expect != len(ids) or not ids:
+            return SavesRemoveResponse(count=len(ids), needs_confirm=bool(ids))
+        paths = bookmark_forget.forget_many(memory_path, ids)
+        _commit_saves(memory_path, paths)
+        return SavesRemoveResponse(count=len(ids), removed=ids)
+
+    try:
+        return await write_admission.run_admitted(memory_path, lambda: run_in_threadpool(work),
+                                                  refuse=lambda: SleepWriting(SAVES_REMOVE_BUSY))
+    except saved_items.UnknownFilter:
+        raise HTTPException(status_code=404, detail="Unknown source, stream or group")
+
+
+@router.post("/sources/saves/restore", response_model=SavesRestoreResponse, dependencies=_DEMO_GATE)
+async def restore_saves(request: SavesRestoreRequest, settings: Settings = Depends(get_settings)) -> SavesRestoreResponse:
+    """G245 — the Undo of `POST /sources/saves/remove`: the saves named come back as they were. One admission, committed as
+    the person. A page Cicada did not remove is left alone."""
+    memory_path = settings.memory_path
+
+    def work() -> SavesRestoreResponse:
+        paths = bookmark_forget.restore_many(memory_path, request.ids)
+        _commit_saves(memory_path, paths, restored=True)
+        back = {f"entities/{i}.md" for i in request.ids}
+        return SavesRestoreResponse(restored=len(back.intersection(paths)))
+
+    return await write_admission.run_admitted(memory_path, lambda: run_in_threadpool(work),
+                                              refuse=lambda: SleepWriting(SAVES_REMOVE_BUSY))
+
+
+def _commit_saves(memory_path: Path, paths: list[str], *, restored: bool = False) -> None:
+    try:
+        bookmark_forget.commit_many(memory_path, paths, restored=restored)
+    except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the change
+        logger.warning(f"saves {'restore' if restored else 'remove'} commit failed: {type(e).__name__}")
+
+
 @router.post("/sources/sync-safari-tabs", response_model=None, dependencies=_DEMO_GATE)
 async def sync_safari_tabs(
     request: SafariTabsSyncRequest,
@@ -2037,6 +2102,9 @@ async def get_source_streams(request: Request, response: Response, settings: Set
 class StreamsCheck(BaseModel):
     #: The source ids to check; none, or empty, checks every source.
     sources: list[str] | None = Field(None, max_length=200)
+    #: G245 (2026-12-21): read the named sources' saved lists to their end once more, for the account, words and folders
+    #: an earlier read did not keep. Needs ``sources``: never every list at once.
+    whole: bool = False
 
 
 @router.post("/sources/streams/check", dependencies=_DEMO_GATE)
@@ -2047,8 +2115,11 @@ async def check_source_streams(body: StreamsCheck | None = None, settings: Setti
     app reads is reported, never run; a stream read through a sign-in the person gave runs that connector's own sync,
     their click. A demo bank answers 409."""
     ids = list(dict.fromkeys(body.sources)) if body and body.sources else None
+    if body and body.whole and not ids:
+        raise HTTPException(status_code=422, detail="Name the sources to read in full")
     rows, connected, feed_fetch = await run_in_threadpool(_stream_rows, settings)
-    checked = await source_streams.check(settings.memory_path, ids, channels=rows, connectors_connected=connected)
+    checked = await source_streams.check(settings.memory_path, ids, channels=rows, connectors_connected=connected,
+                                         whole=bool(body and body.whole))
 
     def build() -> dict:
         with sync_ticker.request_scans(settings.memory_path):
@@ -2171,12 +2242,13 @@ async def list_saved_items(
     order: str = Query("newest", max_length=20),
     q: str | None = Query(None, max_length=channel_items.Q_MAX),
     group: str | None = Query(None, max_length=80),
+    author: str | None = Query(None, max_length=80),
     offset: int = Query(0, ge=0),
     limit: int = Query(saved_items.LIMIT_DEFAULT, ge=1, le=saved_items.LIMIT_MAX),
     settings: Settings = Depends(get_settings),
 ):
     """G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES") — every save from every source, one filter
-    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `order` newest|oldest|look, `q`) that Sources › Saved and
+    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `author`, `order` newest|oldest|look, `q`) that Sources › Saved and
     Graph › Grid share. A source's saves are the rows its own page lists, so its "All N" and this grid filtered
     to it agree. The body carries the sources holding saves (the filter's rows), a chosen source's stream and folder
     chips, and one page of rows, each naming its `source`. An unknown source, stream or order answers 404.
@@ -2185,7 +2257,7 @@ async def list_saved_items(
     which rides the items route's components and inputs plus the filter and the page (the find rides only the digest)."""
     memory_path = settings.memory_path
     flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
-                                  order=order or "newest", q=q or None, group=group or None)
+                                  order=order or "newest", q=q or None, group=group or None, author=author or None)
     # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
     look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order, flt.q)
     with sync_ticker.request_scans(memory_path):

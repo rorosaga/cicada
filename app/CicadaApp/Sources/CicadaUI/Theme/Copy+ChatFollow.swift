@@ -55,6 +55,12 @@ extension Copy {
 
         // The WhatsApp and Messages chats Cicada cannot look at yet.
         public static func cannotRead(_ source: String) -> String { "Waiting: Cicada can't read \(source) on this Mac yet" }
+        // A followed chat that sends nothing says why (21 Dec 2026).
+        public static func chatNotFound(_ source: String) -> String { "Cicada can't find this chat in \(source) on this Mac" }
+        public static func nothingSince(_ day: String, newest: String?, app: String) -> String {
+            guard let newest else { return "\(app) on this Mac has no messages in this chat" }
+            return "No messages since \(day). The newest in \(app) on this Mac is from \(newest)"
+        }
         public static let telegramNotConnected = "Waiting: Telegram isn't connected"
 
         // Allow all.

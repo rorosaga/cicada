@@ -17,6 +17,11 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// The providers that always have a row in Connected apps: every one but `custom`, whose connections are listed one
+    /// by one. Never a list written out by hand: Muse was missing from one, so its live connection had no row and no
+    /// Revoke (0.9.2). With `connections(in:)` every live connection is in exactly one place.
+    static let named: [ConnectProvider] = allCases.filter { $0 != .custom }
+
     /// The app its sign-in names (`RemoteSignInMatch.app`) and its connectors carry.
     var app: RemoteApp {
         switch self {

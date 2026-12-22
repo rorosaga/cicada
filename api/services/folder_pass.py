@@ -35,11 +35,14 @@ def folder_hash(name) -> str:
     return hashlib.sha256(" ".join(str(name or "").split()).casefold().encode("utf-8")).hexdigest()[:12]
 
 
-def order(names: list[str], stamps) -> list[str]:
+def order(names: list[str], stamps, whole=None) -> list[str]:
     """At most :data:`FOLDERS_PER_PASS` of ``names`` to open next: the folders never read first, in the order the site
-    listed them, then the least recently read. ``stamps`` is ``{hash: iso time}`` (anything else reads as empty)."""
+    listed them, then the least recently read. ``stamps`` is ``{hash: iso time}`` (anything else reads as empty).
+    ``whole`` (the hashes of folders read to their end once), for a list that keeps it: the others come before them."""
     stamps = stamps if isinstance(stamps, dict) else {}
-    ranked = sorted(range(len(names)), key=lambda i: (str(stamps.get(folder_hash(names[i])) or ""), i))
+    done = set(whole or ())
+    ranked = sorted(range(len(names)), key=lambda i: (folder_hash(names[i]) in done,
+                                                      str(stamps.get(folder_hash(names[i])) or ""), i))
     return [names[i] for i in ranked[:FOLDERS_PER_PASS]]
 
 

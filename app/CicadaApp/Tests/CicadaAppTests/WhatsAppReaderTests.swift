@@ -98,7 +98,12 @@ final class FakeChatSourcesAPI: ChatSourcesAPI {
         ChatTickAnswer(conversations: ticked.map { ChatTickState(id: $0, ticked: true, history: history.contains($0)) })
     }
 
-    func fetchChatTicks(source: String) async throws -> ChatTickAnswer { answer() }
+    /// Refuse that many reads of the ticks first (the backend restarting).
+    var refuseTicks = 0
+    func fetchChatTicks(source: String) async throws -> ChatTickAnswer {
+        if refuseTicks > 0 { refuseTicks -= 1; throw URLError(.cannotConnectToHost) }
+        return answer()
+    }
     func describeChats(source: String, ids: [(id: String, group: Bool)]) async throws -> ChatTickAnswer { answer() }
     func updateChat(source: String, id: String, name: String?, group: Bool?, ticked: Bool?, history: Bool?) async throws
         -> ChatTickAnswer {
