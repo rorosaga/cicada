@@ -123,7 +123,7 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   the app may do without connecting again: less saves at once, more is asked in words and behind the app lock, and then
   the sheet gives the sentence that makes the app list its tools again. *Enter a code* opens the box for a sign-in page's
   code (`SignInPromptCenter`), the same one `cicada://sign-in` opens and a waiting sign-in shows by itself in the notch
-  (ruling 116, `network/connector.md`). Gemini's row carries one line, Google's own limit (personal accounts
+  (ruling 118, `network/connector.md`). Gemini's row carries one line, Google's own limit (personal accounts
   in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones are not
   shown (owner 2026-12-21), only kept in the data. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
   *More* menu (*Use my own address*, *Connect with a link*, the shown-once token sheet, and *Turn off* behind a
