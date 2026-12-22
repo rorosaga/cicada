@@ -636,6 +636,25 @@ PREDICATE_PHRASES: dict[str, str] = {
 }
 
 
+def in_words(text: str, *, subject: str, predicate: str, name: str, names: dict[str, str] | None = None) -> str:
+    """A fact's text as a person says it (orchestrator, 2026-12-22): a write that sent no text stored the bare triple
+    ("dana-example works-at Globex Example"), and a page drew it so. Only a text that opens with the subject's id (or its
+    name) and the predicate's own slug is reworded; any other text comes back as it is. For showing, never for storing."""
+    raw = " ".join((text or "").split())
+    slug = (predicate or "").strip()
+    if not slug:
+        return raw
+    for who in (subject, name):
+        opening = f"{who} {slug} "
+        if who and raw.startswith(opening):
+            rest = raw[len(opening):]
+            obj = (names or {}).get(rest, rest)
+            if slug.lower() in PREDICATE_PHRASES:
+                return predicate_phrase(slug, name or subject, obj)
+            return f"{name or subject} {slug.replace('-', ' ').replace('_', ' ')} {obj}"
+    return raw
+
+
 def predicate_phrase(predicate: str, name: str, obj: str) -> str:
     """A grammatical sentence for a resolved ``(name, predicate, obj)`` claim.
 
