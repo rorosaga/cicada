@@ -105,6 +105,27 @@ def test_words_spread_over_neighbouring_facts_do_not_outrank_a_page_that_holds_t
     assert ranked[:2] == ["beta-studio", "alpha-project"]
 
 
+def test_a_late_page_past_a_full_candidate_list_has_no_vote_and_ties_keep_their_names(bank):
+    for i in range(12):
+        _page(bank, f"other-{i:02d}", ["- It keeps copper lanterns."], name=f"Other {chr(ord('z') - i)}")
+    _page(bank, "alpha-project", [*_notes(500), "- Alpha project saw copper.", "- Alpha project saw lanterns."])
+    _page(bank, "copper-lab", [*_notes(500, "Copper lab"), "- Copper lab bought lanterns."])
+    _fresh(bank)
+    with search_index.Reader(bank) as reader:
+        def leg(per_kind):
+            ctx = search_service._Ctx(bank, reader, "something about those copper lanterns", ["copper", "lanterns"], ["entity"],
+                                      per_kind, "hybrid", terms=["copper", "lanterns"])
+            assert ctx.described
+            return [p.doc.ref for p in search_service._lexical_pages(ctx, ["ent"])]
+        full, whole = leg(2), leg(8)
+    others = [r for r in whole if r.startswith("other-")]
+    assert others == [f"other-{i:02d}" for i in reversed(range(12))], "equal pages are ordered by name, as before"
+    assert whole[0] == "copper-lab", "a late fact of a page the query names still leads"
+    assert whole[-1] == "alpha-project"
+    # Twelve pages hold as much, so both facts land past the cut; sharing a name word must not lift one back in.
+    assert full and all(r.startswith("other-") for r in full)
+
+
 def test_two_fills_at_once_cut_each_page_once(bank):
     import threading
 

@@ -433,13 +433,21 @@ def _lexical_pages(ctx: _Ctx, tables: list[str]) -> list[_Page]:
     (``dropped`` = user-dismissed, never resurfaced)."""
     rows: list[tuple[int, float]] = []
     seen: set[int] = set()
+    limit, full = ctx.per_kind * CANDIDATE_FACTOR, False
     for match in ctx.matches:
         for table in tables:
-            for d, bm in ctx.reader.ranked(table, match, ctx.per_kind * CANDIDATE_FACTOR):
+            found = ctx.reader.ranked(table, match, limit)
+            full = full or len(found) == limit
+            for d, bm in found:
                 if d not in seen:
                     seen.add(d)
                     rows.append((d, bm))
     pieces = _late_pages(ctx, tables, rows)
+    if full:
+        # The list is cut at its limit before names reorder it, and a page past the cut has no vote in the fusion: nor has
+        # a late page whose fact lands there, whatever word its name shares with the query.
+        inside = {d for d, _ in sorted(rows, key=lambda r: r[1])[:len(seen)]} | seen
+        rows = [r for r in rows if r[0] in inside]
     docs = ctx.reader.docs([d for d, _ in rows])
     # G259: a described thing ranks names by its content words only: "post" or "saved" in a sentence never makes a
     # stand-in name ("Post by @x", "Instagram post") an exact hit, nor a page a read gave its real title a miss.
@@ -489,11 +497,14 @@ def _late_pages(ctx: _Ctx, tables: list[str], rows: list[tuple[int, float]]) -> 
             table, [d << search_index.ROW_BITS for d, _ in rows], words).items()})
     pieces = {d: p for d, p in pieces.items() if late.get(p, 0) > own.get(d, 0)}
     # Each page's place by its own row, then the place its late fact earns: ahead of the first page holding fewer words.
-    place = {d: (i, 1, 0) for i, (d, _) in enumerate(rows)}
+    # Equal scores share a place, so their names still order them (`_page`).
+    first = {bm: i for i, (_, bm) in reversed(list(enumerate(rows)))}
+    place = {d: (first[bm], 1, 0) for d, bm in rows}
     for n, (d, piece) in enumerate(sorted(pieces.items(), key=lambda kv: -late[kv[1]])):
         ahead_of = next((i for i, (e, _) in enumerate(rows) if e != d and own.get(e, 0) < late[piece]), len(rows))
         place[d] = min(place.get(d, (ahead_of, 0, n)), (ahead_of, 0, n))
-    rows[:] = [(d, float(i)) for i, d in enumerate(sorted(place, key=place.__getitem__))]
+    order = {p: float(i) for i, p in enumerate(sorted(set(place.values())))}
+    rows[:] = [(d, order[p]) for d, p in place.items()]
     return pieces
 
 

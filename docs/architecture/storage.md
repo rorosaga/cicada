@@ -3396,7 +3396,7 @@ of its own because every reader of `ent` (the prompt hook's names, the row count
 *Ranking* (`search_service._late_pages`): a long page holds nearly every word somewhere, so it is found
 where a piece holds the words, and goes ahead only of pages holding fewer of them than its best single fact does with the
 page's names (counted over the piece, eight unrelated facts outranked the right page); pages found by their own row keep
-their order. The hit's snippet is the late fact. *An existing index is not rebuilt:* `fill_tails` reads only the pages
+their order. The word list keeps its cut: a late page whose fact lands past it has no vote, whatever word its name shares. The hit's snippet is the late fact. *An existing index is not rebuilt:* `fill_tails` reads only the pages
 longer than the row, 25 to a transaction, in the background worker or Sleep's refresh, and search answers as before until
 each lands. `tailed` holds the document state each page's pieces were cut from; pieces count only while it matches `docs`,
 since a process still running older code rewrites a page's rows and never touches `tail` (the next fill cuts them again).
