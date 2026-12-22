@@ -267,7 +267,7 @@ enum FindDates {
         return formatter.date(from: String(iso.prefix(10)))
     }
 
-    static func short(_ iso: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func short(_ iso: String?, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                       calendar: Calendar = .current) -> String? {
         guard let date = parse(iso) else { return nil }
         return DayWords.day(date, now: now, locale: locale, timeZone: calendar.timeZone)

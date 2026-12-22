@@ -5091,4 +5091,6 @@ on every pass.
 - **Digits stay** in what is stored, sent, copied or used as an id, and in a page's source view.
 - **`DayWordsLintTests`** fails on a formatter that says a month, weekday or year outside `DayWords`, a `YYYY-MM-DD` inside
   a string, and a stored day field put straight into a `Text`, a tooltip or a VoiceOver label.
+- **A test that expects a date in words** is a `DatedTestCase`: it runs with `DayWords.today` on 22 December 2026, so what it
+  expects holds in any year. A function that passes `now:` on to `DayWords` defaults it to `DayWords.today`, never `Date()`.
 - A test pins `now:` and `locale:`; one that relies on the real year breaks each January.

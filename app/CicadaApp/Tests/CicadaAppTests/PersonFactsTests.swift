@@ -3,7 +3,7 @@ import XCTest
 @testable import CicadaUI
 
 /// F-12 (plan R-PE16) — the facts strip, pure: every cell from something true, never a placeholder.
-final class PersonFactsTests: XCTestCase {
+final class PersonFactsTests: DatedTestCase {
     private let us = Locale(identifier: "en_US")
     private let utc = TimeZone(identifier: "UTC")!
     private let today = ISODay(year: 2026, month: 9, day: 24)

@@ -3,7 +3,7 @@ import XCTest
 @testable import CicadaUI
 
 /// R-DL13…R-DL16 — the Feed's kinds, words and landing, pure (and one view-model test on a real `Store`).
-final class FeedListTests: XCTestCase {
+final class FeedListTests: DatedTestCase {
     private func item(_ id: String, url: String = "https://example.com/a", type: String = "url", origin: String? = nil,
                       folder: String? = nil, kind: String? = nil, savedAt: String = "2026-09-13T10:00:00Z",
                       about: [String]? = nil, why: String? = nil, relevance: Double = 0.5) -> MediaFeedItem {

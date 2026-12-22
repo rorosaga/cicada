@@ -211,7 +211,7 @@ enum HistoryRowWords {
     }
 
     /// The day group a row sits under: Today, Yesterday, or the day.
-    static func day(_ e: EntityHistoryEntry, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func day(_ e: EntityHistoryEntry, now: Date = DayWords.today, calendar: Calendar = .current) -> String {
         let date = instant(e) ?? e.dateValue
         if calendar.isDate(date, inSameDayAs: now) { return Copy.Graph.historyToday }
         if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) {

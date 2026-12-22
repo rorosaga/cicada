@@ -5,7 +5,7 @@ import XCTest
 /// G166 — the app half of reading with the person's own agent: the `read` block decodes leniently, the `reading`
 /// sync component refreshes the Feed, the Read section's words and controls are pure functions of the block, and the
 /// Settings model turns the switch on only with an acknowledgement.
-final class ReadingAgentTests: XCTestCase {
+final class ReadingAgentTests: DatedTestCase {
     private func decode(_ json: String) throws -> MediaFeedItem {
         try JSONDecoder().decode(MediaFeedItem.self, from: Data(json.utf8))
     }

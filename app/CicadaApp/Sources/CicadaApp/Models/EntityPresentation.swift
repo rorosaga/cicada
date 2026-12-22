@@ -212,7 +212,7 @@ enum EntityTabs {
 /// DR-58 — an absolute day, with the year only when it is not this one. A stored day is a calendar day, so it is shown
 /// as it is and never slips a day west of Greenwich; a timestamp is shown where the reader is.
 enum EntityDates {
-    static func day(_ iso: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
+    static func day(_ iso: String?, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String? {
         guard let iso else { return nil }
         if iso.count > 10, let date = InboxAge.date(iso) { return DayWords.day(date, now: now, locale: locale) }
         return DayWords.day(iso: iso, now: now, locale: locale)

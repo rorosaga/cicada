@@ -65,7 +65,7 @@ enum FeedEyebrow {
 /// in; computed at read, never stored.
 enum FeedDates {
     static func day(_ item: MediaFeedItem, locale: Locale = .autoupdatingCurrent,
-                    timeZone: TimeZone = .autoupdatingCurrent, now: Date = Date()) -> String? {
+                    timeZone: TimeZone = .autoupdatingCurrent, now: Date = DayWords.today) -> String? {
         guard let date = item.savedDate else { return nil }
         return DayWords.day(date, now: now, locale: locale, timeZone: timeZone)
     }

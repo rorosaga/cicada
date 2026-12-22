@@ -684,7 +684,7 @@ final class MenuBarManager: NSObject {
 
     /// "Slept 2 hours ago · next Tomorrow, 3:00 AM": the day in the app's one day grammar (`RelativeDay`, DR-58) and
     /// the time in the viewer's own clock style.
-    nonisolated static func sleepTimesLine(last: String?, next date: Date?, now: Date = Date(),
+    nonisolated static func sleepTimesLine(last: String?, next date: Date?, now: Date = DayWords.today,
                                            calendar: Calendar = .autoupdatingCurrent,
                                            locale: Locale = .autoupdatingCurrent) -> String {
         guard let date else { return Copy.MenuBar.sleepTimes(last: last, nextDay: nil, nextTime: nil) }

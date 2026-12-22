@@ -73,7 +73,7 @@ struct BringInHistoryRows: View {
         .accessibilityElement(children: .combine)
     }
 
-    static func detail(_ row: BringInHistoryRow, undoing: Bool, now: Date = Date()) -> String? {
+    static func detail(_ row: BringInHistoryRow, undoing: Bool, now: Date = DayWords.today) -> String? {
         if undoing { return Copy.BringIn.undoing(row.name) }
         if row.state == "undone" { return row.sourceRestored == false ? Copy.BringIn.notReached(row.name) : nil }
         guard row.canUndo(now: now), let until = row.undoUntil else { return nil }

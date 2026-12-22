@@ -6,7 +6,7 @@ import SwiftUI
 /// Links show as what they are (owner rulings 2026-10-14): one grammar on both sides, pinned by
 /// `api/tests/fixtures/link_views.json`; bare URLs are live links shown as their address; titled links and images
 /// keep their URL; a picture on the web is never loaded by the app. Synthetic URLs only.
-final class LinkViewTests: XCTestCase {
+final class LinkViewTests: DatedTestCase {
     private struct Fixture: Decodable {
         struct TitleCase: Decodable { let title: String?; let view: String?; let day: String? }
         struct Link: Decodable, Equatable {

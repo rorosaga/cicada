@@ -6,7 +6,7 @@ import XCTest
 /// resolved once from fixtures. The SSE-over-REST precedence the Store has
 /// always had is asserted here for the page as a whole, so a later task
 /// cannot quietly read one half from SSE and the other from REST.
-final class SleepPageModelTests: XCTestCase {
+final class SleepPageModelTests: DatedTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let utc = TimeZone(identifier: "UTC")!

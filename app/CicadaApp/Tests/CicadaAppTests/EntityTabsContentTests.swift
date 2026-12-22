@@ -2,7 +2,7 @@ import XCTest
 @testable import CicadaApp
 
 /// R-DG22 … R-DG24 — Perspectives, History and Timeline, pure.
-final class EntityTabsContentTests: XCTestCase {
+final class EntityTabsContentTests: DatedTestCase {
     private func claim(_ id: String, predicate: String = "uses", context: String = "engineering",
                        observer: String = "agent", object: String = "sqlite-vec", validFrom: String = "2026-04-01",
                        validTo: String? = nil) throws -> Claim {

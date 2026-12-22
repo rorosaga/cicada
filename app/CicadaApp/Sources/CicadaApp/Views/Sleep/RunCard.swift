@@ -133,7 +133,7 @@ struct RunCardModel: Equatable, Identifiable {
     }
 
     /// "Nov 22" style heading parts: the day and the time, each in the reader's zone.
-    func dayText(now: Date = Date(), locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> String {
+    func dayText(now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> String {
         SleepHistoryPresentation.dateText(ranAt, now: now, locale: locale, timeZone: timeZone)
     }
     func timeText(locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> String {
@@ -142,14 +142,14 @@ struct RunCardModel: Equatable, Identifiable {
 
     /// The card's first words (owner 2026-11-24): "Today, 2:10 AM", "Yesterday, 11:40 PM", else "Nov 22, 3:00 AM". A
     /// legacy date with no hour says the day alone, never a fabricated midnight.
-    func whenText(now: Date = Date(), locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> String {
+    func whenText(now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> String {
         let time = timeText(locale: locale, timeZone: timeZone)
         let day = Self.dayWord(ranAt, now: now, timeZone: timeZone) ?? dayText(now: now, locale: locale, timeZone: timeZone)
         return time.isEmpty ? day : "\(day), \(time)"
     }
 
     /// "Today" / "Yesterday" for an instant in the reader's zone; nil for any other day.
-    static func dayWord(_ iso: String, now: Date = Date(), timeZone: TimeZone = .current) -> String? {
+    static func dayWord(_ iso: String, now: Date = DayWords.today, timeZone: TimeZone = .current) -> String? {
         guard iso.contains("T"), let date = SleepHistoryPresentation.parsed(iso) else { return nil }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone

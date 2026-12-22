@@ -178,7 +178,7 @@ struct ChatRowView: View {
     }
 
     /// "14:32" today, else "Mon", else "3 Nov".
-    static func when(_ date: Date?, now: Date = .now, calendar: Calendar = .current) -> String? {
+    static func when(_ date: Date?, now: Date = DayWords.today, calendar: Calendar = .current) -> String? {
         guard let date else { return nil }
         if calendar.isDate(date, inSameDayAs: now) { return DayWords.time(date, timeZone: calendar.timeZone) }
         if let w = calendar.date(byAdding: .day, value: -6, to: now), date > w {

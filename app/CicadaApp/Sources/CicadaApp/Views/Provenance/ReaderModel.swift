@@ -160,7 +160,7 @@ enum ReaderTime {
     /// "3 Sep" for the header's meta line (the year when it is another one), from the episode's timestamp
     /// or, failing that, the date in its id (`ep_YYYY-MM-DD_nnn`, G114).
     static func day(timestamp: String?, episode: String, locale: Locale = .autoupdatingCurrent,
-                    timeZone: TimeZone = .autoupdatingCurrent, now: Date = Date()) -> String? {
+                    timeZone: TimeZone = .autoupdatingCurrent, now: Date = DayWords.today) -> String? {
         let date = timestamp.flatMap { instant($0, timeZone: timeZone) } ?? episodeDate(episode, timeZone: timeZone)
         guard let date else { return nil }
         return DayWords.day(date, now: now, locale: locale, timeZone: timeZone)
@@ -530,7 +530,7 @@ enum ReaderHeader {
 
     /// "Claude Code · 3 Sep · 42 turns". A page has no turns to count.
     /// G181 phase 3 — `device` is the word for where it came from (`DeviceDirectory.label`), last and quiet.
-    static func meta(_ doc: EpisodeText, device: String? = nil, now: Date = Date(),
+    static func meta(_ doc: EpisodeText, device: String? = nil, now: Date = DayWords.today,
                      locale: Locale = .autoupdatingCurrent,
                      timeZone: TimeZone = .autoupdatingCurrent) -> String {
         if ReaderChat.isChat(doc) { return chatMeta(doc, device: device) }

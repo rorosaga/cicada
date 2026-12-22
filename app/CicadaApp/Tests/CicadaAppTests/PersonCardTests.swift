@@ -4,7 +4,7 @@ import XCTest
 
 /// F-12 (plan R-PE17 … R-PE19) — the person card's body, pure: the signed line, the order of beliefs, the map and what
 /// is happening.
-final class PersonCardTests: XCTestCase {
+final class PersonCardTests: DatedTestCase {
     private let us = Locale(identifier: "en_US")
 
     private func claim(_ id: String, author: String, kind: String?, model: String? = nil, effort: String? = nil,

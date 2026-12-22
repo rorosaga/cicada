@@ -6,7 +6,7 @@ import XCTest
 /// match never says "You said"; an agent with no known harness is "The
 /// agent"; a legacy claim gets derived chips, capped; and the footer's author
 /// and trust pills speak plain words.
-final class EvidenceChipLabelTests: XCTestCase {
+final class EvidenceChipLabelTests: DatedTestCase {
 
     private let utc = TimeZone(identifier: "UTC")!
     private let us = Locale(identifier: "en_US")

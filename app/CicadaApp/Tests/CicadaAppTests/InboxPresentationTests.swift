@@ -5,7 +5,7 @@ import XCTest
 /// G115 Phase 1 — the pure half of the card: cause line, age phrase, bolded
 /// excerpt ranges, and the collapse rule that closes the owner's "list of
 /// URLs that doesn't end" defect (2026-09-03).
-final class InboxPresentationTests: XCTestCase {
+final class InboxPresentationTests: DatedTestCase {
 
     private func decode(_ json: String) throws -> InboxItem {
         try JSONDecoder().decode(InboxItem.self, from: Data(json.utf8))

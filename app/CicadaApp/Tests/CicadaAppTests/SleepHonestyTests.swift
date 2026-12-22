@@ -4,7 +4,7 @@ import XCTest
 
 /// Track Z, Z0 — the honesty fixes (design §13.1–§13.3) and the hoists later
 /// tasks read. Every case asserts an exact value.
-final class SleepHonestyTests: XCTestCase {
+final class SleepHonestyTests: DatedTestCase {
 
     private func status(_ json: String) throws -> SleepStatusResponse {
         try JSONDecoder().decode(SleepStatusResponse.self, from: Data(json.utf8))

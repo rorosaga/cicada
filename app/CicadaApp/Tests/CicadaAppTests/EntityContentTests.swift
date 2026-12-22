@@ -2,7 +2,7 @@ import XCTest
 @testable import CicadaApp
 
 /// R-DG18 … R-DG22 — the Content tab's words, pure.
-final class EntityContentTests: XCTestCase {
+final class EntityContentTests: DatedTestCase {
     private let us = Locale(identifier: "en_US")
 
     private func source(_ json: String) throws -> EntitySource {

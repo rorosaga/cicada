@@ -7,7 +7,7 @@ import XCTest
 /// Chrome's bookmark bubble as measured on the owner's Mac (448 × 224, layer 0). Synthetic files, synthetic window
 /// lists and placeholder sites only — no real browser is read.
 @MainActor
-final class BookmarksV4Tests: XCTestCase {
+final class BookmarksV4Tests: DatedTestCase {
     private var dirs: [URL] = []
 
     override func tearDown() async throws {

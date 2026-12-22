@@ -108,7 +108,7 @@ enum SourcePageStatus: Equatable {
 
     /// What follows the word on the same line — never a sentence about the source (DR-38): the last item's day, the
     /// run's own progress, or the one action. Off says only what it still holds (the settings below hold the switch).
-    func detail(today: ISODay, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
+    func detail(today: ISODay, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String? {
         switch self {
         case .checked(let check):
             let checked = Copy.SourcePage.checked(SourceCatalog.ago(check.at, now: now, locale: locale))
@@ -155,7 +155,7 @@ enum SourcePageStatus: Equatable {
     }
 
     /// The line spoken and shown: "Connected · last item today".
-    func line(today: ISODay, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+    func line(today: ISODay, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String {
         [word, detail(today: today, now: now, locale: locale)].compactMap { $0 }.joined(separator: " · ")
     }
 }
