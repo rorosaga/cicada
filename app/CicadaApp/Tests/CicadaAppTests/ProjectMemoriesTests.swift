@@ -24,8 +24,8 @@ final class ProjectMemoriesTests: XCTestCase {
         XCTAssertEqual(try why(["id": "a", "name": "A", "tie": "agent", "by": "claude-code", "reason": "It holds the parts.", "group": "saves",
                                 "origin": "youtube"]), "From YouTube. Claude Code added it: “It holds the parts.”")
         XCTAssertNil(try why(["id": "a", "name": "A", "tie": "user", "group": "saves", "origin": "url"]), "a pasted link came from no app")
-        XCTAssertEqual(try why(["id": "a", "name": "A", "tie": "said", "lastSeen": "2026-09-22"]), "Last Sep 22")
-        XCTAssertEqual(try why(["id": "a", "name": "A", "tie": "said", "fact": "example.com", "lastSeen": "2026-09-22"]), "example.com, last Sep 22")
+        XCTAssertEqual(try why(["id": "a", "name": "A", "tie": "said", "lastSeen": "2026-09-22"]), "Last Sep 22nd")
+        XCTAssertEqual(try why(["id": "a", "name": "A", "tie": "said", "fact": "example.com", "lastSeen": "2026-09-22"]), "example.com, last Sep 22nd")
         XCTAssertEqual(try why(["id": "a", "name": "A", "type": "person", "tie": "agent", "by": "claude-code"]), "Claude Code added them")
         XCTAssertEqual(try why(["id": "ep_1", "name": "tray.md", "group": "files", "folder": "Bench notes", "episodeId": "ep_1",
                                 "lastSeen": "2026-09-22"]), "In Bench notes, changed yesterday")
