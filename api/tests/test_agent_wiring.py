@@ -362,6 +362,27 @@ def test_the_three_new_agents_are_read_only_rows(tmp_path):
         assert row.get("autorecall", "n/a") == "n/a"
 
 
+def test_every_installed_agent_fits_the_response(tmp_path, monkeypatch):
+    """2026-12-22: Antigravity's step was named `plugin`, which the response did not list, so with it installed and
+    not yet connected the whole answer failed and the app listed no agent. Every agent installed, none wired; then with
+    every row's parts reported on, so the turn-off steps are there too."""
+    from api.hooks import antigravity_plugin, cursor_registry
+    from api.models.schemas import AgentWiringResponse
+    for folder in (".cursor", ".gemini/config", ".config/opencode"):
+        (tmp_path / folder).mkdir(parents=True)
+
+    def steps() -> set[str]:
+        data = AgentWiringResponse(**_probe(tmp_path, resolve=lambda name: f"/opt/homebrew/bin/{name}"))
+        assert all(row.installed for row in data.agents)
+        return {step.step for row in data.agents
+                for part in (row.connect, row.autorecall_on, row.autorecall_off) for step in part}
+
+    assert {"mcp", "hook", "plugin"} <= steps()
+    monkeypatch.setattr(cursor_registry, "status", lambda *a, **k: "present")
+    monkeypatch.setattr(antigravity_plugin, "status", lambda **k: {"capture": "absent", "recall": "present", "mcp": "on"})
+    assert {"autorecall-off", "plugin", "plugin-off"} <= steps()
+
+
 def test_the_row_order_keeps_gemini_where_it_was(tmp_path):
     ids = [row["id"] for row in _probe(tmp_path)["agents"]]
     assert ids == ["claude-code", "codex", "gemini-cli", "opencode", "hermes", "openclaw", "cursor", "antigravity"]
