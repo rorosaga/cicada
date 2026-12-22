@@ -57,6 +57,24 @@ final class ConnectProviderTests: XCTestCase {
         XCTAssertEqual(ConnectProvider.custom.connections(in: list).count, 2)
     }
 
+    /// 0.9.2: a live Muse connection had no row, so it could not be seen or revoked. Every app, signed in or by link,
+    /// is listed exactly once while it is live, and only a dead one is left to the past.
+    func testEveryLiveConnectionIsListedExactlyOnceWhateverItsApp() {
+        for app in RemoteApp.allCases {
+            for auth in ["oauth", "link"] {
+                let live = [connector(app.rawValue, auth: auth)]
+                let rows = (ConnectProvider.named + [.custom]).flatMap { $0.connections(in: live) }
+                XCTAssertEqual(rows.count, 1, "\(app.rawValue) \(auth)")
+                for state in ["revoked", "expired"] {
+                    let dead = [connector(app.rawValue, state: state, auth: auth)]
+                    XCTAssertTrue((ConnectProvider.named + [.custom]).allSatisfy { $0.connections(in: dead).isEmpty })
+                    XCTAssertFalse(dead[0].isActive, "\(app.rawValue) \(state)")
+                }
+            }
+        }
+        XCTAssertEqual(Set(ConnectProvider.named + [.custom]), Set(ConnectProvider.allCases))
+    }
+
     func testTheRowIDRoundTrips() {
         for provider in ConnectProvider.allCases {
             XCTAssertEqual(SettingsRowID.connectApp(provider).connectProvider, provider)
