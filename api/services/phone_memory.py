@@ -1,4 +1,4 @@
-"""What a paired phone may look for in the memory (ruling 116, owner 2026-12-21: "the phone may search, ask and list page
+"""What a paired phone may look for in the memory (ruling 117, owner 2026-12-21: "the phone may search, ask and list page
 names"; amends rulings 38 and 95): page names by group, pages that match some words, and a question answered by Cicada's
 own Ask.
 

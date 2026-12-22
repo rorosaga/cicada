@@ -1,4 +1,4 @@
-"""The phone's Ask, its search and its Memory tab (ruling 116, owner 2026-12-21): `phone_memory` with a device's own token.
+"""The phone's Ask, its search and its Memory tab (ruling 117, owner 2026-12-21): `phone_memory` with a device's own token.
 
 Words travel in a body, never in an address, so no access log holds what a person looked for.
 """

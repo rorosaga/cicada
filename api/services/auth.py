@@ -328,7 +328,7 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             # Ruling 108 (G272, owner 2026-12-09: "i would only have notifications appear from my
                             # cicada phone app"): the reminders the phone schedules as local notifications.
                             ("GET", "/reminders"),
-                            # Ruling 116 (owner 2026-12-21, amending 38 and 95): the phone may search, ask and list page
+                            # Ruling 117 (owner 2026-12-21, amending 38 and 95): the phone may search, ask and list page
                             # names. Names, titles and what Ask wrote; never a conversation's text (`phone_memory`).
                             ("GET", "/capture/memory"), ("POST", "/capture/find"), ("POST", "/capture/ask")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
@@ -340,7 +340,7 @@ CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1
                           # Ruling 97: a phone deletes only what it sent (the route answers 404 for any other).
                           ("DELETE", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),
                           ("GET", re.compile(r"/capture/pages/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}")),
-                          # Ruling 116: one group's page names, and the asking phone's own question.
+                          # Ruling 117: one group's page names, and the asking phone's own question.
                           ("GET", re.compile(r"/capture/memory/[a-z]{1,20}")),
                           ("GET", re.compile(r"/capture/ask/[A-Za-z0-9-]{8,64}")),
                           # 2026-12-06 (phone parity slice 4, owner D2): answering one of Sleep's questions, by its

@@ -1,4 +1,4 @@
-"""Ruling 116 (owner 2026-12-21): a paired phone may search, ask and list page names. Names, titles and what Ask wrote
+"""Ruling 117 (owner 2026-12-21): a paired phone may search, ask and list page names. Names, titles and what Ask wrote
 reach it, never a conversation's text; an answer is kept for the phone that asked and nobody else. Synthetic bank."""
 from __future__ import annotations
 

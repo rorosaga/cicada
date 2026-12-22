@@ -397,7 +397,7 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
   one, bearer and relay alike.
 - **`GET /capture/memory`, `GET /capture/memory/{group}`, `POST /capture/find`, `POST /capture/ask`, `GET /capture/ask/{id}`**
-  (a device token tied to its key; ruling 116, `phone_memory`): the phone's Memory tab, box and Ask. `memory` answers
+  (a device token tied to its key; ruling 117, `phone_memory`): the phone's Memory tab, box and Ask. `memory` answers
   `{groups: [{key, count, pages: [{id, name, type, lastHeard}]}]}` (projects, people, ideas, saved, tools, organizations,
   places; five pages each, most recently heard first, archived and dropped left out), `/{group}` one of them by `offset` and
   `limit`. `find` takes `{query, whole}` and answers `{pages: [{id, name, type}]}`: names as the person types, by meaning too
