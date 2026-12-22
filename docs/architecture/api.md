@@ -386,8 +386,10 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   capture taught (current beliefs, at most 30). Any episode the asking device did not write (another device's, a
   source's, a missing one) is the same 404: a phone reads no other device's or source's capture.
 - **`GET /capture/pages/{page}`** (a device token; ruling 95, owner 2026-12-02, the phone's page view): ONE page of the
-  memory, read-only, as the Mac's card shows it: `{id, name, type, status, prose, claims, whereToCheck, related}`.
-  `prose` is the page's text without its claims fence (`served_prose`, at most 6000 characters), `claims`
+  memory, read-only, as the Mac's card shows it: `{id, name, type, status, prose, claims, whereToCheck, related, links}`.
+  `prose` is the page's text without its claims fence (`served_prose`), at most 6000 characters, or to its end with
+  `?whole=1` (at most 200,000); `links` maps each `[[target]]` in it, as written, to the `{id, name}` it opens, leaving out
+  a target no page or two pages answer to; `claims`
   `[{id, text, predicate, context, observer, validFrom}]` its current beliefs (`/entities/{id}/claims`'s selection,
   events left out, at most 200), `whereToCheck` `[{ref, kind, label, linkKind, proposed, entity}]` its declared sources
   (`/entities/{id}/sources`'s rows, cut), `related` `[{id, name, type}]` the related pages that exist (at most 40). A
