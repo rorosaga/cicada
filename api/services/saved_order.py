@@ -52,6 +52,7 @@ def order(memory_path: Path, ids: list[str], *, old_bulk_last: bool = False) -> 
     from api.services import light_reads
 
     memory_path = Path(memory_path)
+    rank = save_dates.ranker(memory_path)
     other: list[str] = []
     talked: list[tuple[tuple[float, str], str]] = []
     background: dict[str, list[tuple[tuple[float, str], str]]] = {}
@@ -63,11 +64,11 @@ def order(memory_path: Path, ids: list[str], *, old_bulk_last: bool = False) -> 
         if c == OTHER:
             other.append(ep_id)
         elif c == TALKED:
-            talked.append((save_dates.rank(memory_path, fm, ep_id), ep_id))
+            talked.append((rank(fm, ep_id), ep_id))
         else:
             origin = str(fm.get("origin") or fm.get("source") or "")
             into = old if old_bulk_last and light_reads.is_old_bulk(fm) else background
-            into.setdefault(origin, []).append((save_dates.rank(memory_path, fm, ep_id), ep_id))
+            into.setdefault(origin, []).append((rank(fm, ep_id), ep_id))
     talked.sort(reverse=True)
     groups = [*_groups(background), *_groups(old)]
     ordered = [*other, *(i for _k, i in talked), *(i for rows in groups for _k, i in rows)]

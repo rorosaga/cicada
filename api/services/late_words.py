@@ -21,7 +21,7 @@ from api.services import (episode_ids, episode_scrub, evidence, history_index, l
 
 HEADING = "## Description"
 #: Where a save may stand and still be given words: not read by a model yet, still on its list.
-FILLABLE = ("pile", "waiting", "no-words")
+FILLABLE = ("pile", "waiting", "no-words", "kept")
 
 
 def is_bare_title(url: str, title, author: str | None = None) -> bool:
@@ -29,7 +29,8 @@ def is_bare_title(url: str, title, author: str | None = None) -> bool:
     return media_ingestor.is_placeholder_title(url, title) or bool(author) and str(title or "") == f"Post by {author}"
 
 
-def _fill_episode(path: Path, *, text: str, title: str | None, url: str, author: str | None, bulk: bool, bank: str) -> bool:
+def _fill_episode(path: Path, *, text: str, title: str | None, url: str, author: str | None, bulk: bool, bank: str,
+                  keep: bool = False) -> bool:
     if not path.is_file():
         return False
     with episode_ids.episode_lock(path.parent):
@@ -46,9 +47,9 @@ def _fill_episode(path: Path, *, text: str, title: str | None, url: str, author:
             body, changed = f"{body.rstrip(chr(10))}\n\n{HEADING}\n{words}\n", True
             if state == "no-words":      # it holds something to read now
                 fm.pop("processed_by", None)
-                fm["processed"] = bulk
-                if bulk:
-                    fm["processed_by"] = history_index.INDEXED_BY
+                fm["processed"] = bulk or keep
+                if bulk or keep:
+                    fm["processed_by"] = history_index.KEPT_BY if keep else history_index.INDEXED_BY
         if changed:
             markdown_parser.write(path, fm, body)
         return changed
@@ -71,15 +72,16 @@ def _fill_page(path: Path, *, text: str, title: str | None, url: str, author: st
 
 
 def give(memory_path: Path, entry: dict, *, url: str, title: str | None, text: str, author: str | None,
-         bulk: bool) -> list[str]:
+         bulk: bool, keep: bool = False) -> list[str]:
     """Give the save ``entry`` (its url-index row, changed here; the caller saves the index) the words and the title its
-    list shows now. Returns the memory-relative paths that changed, empty when it had them. The page keeps its id."""
+    list shows now. ``keep``: one that had nothing to read is kept with its words, never queued (``history_index.KEPT_BY``).
+    Returns the memory-relative paths that changed, empty when it had them. The page keeps its id."""
     memory_path = Path(memory_path)
     paths: list[str] = []
     episode_id, page_id = str(entry.get("episode_id") or ""), str(entry.get("media_entity_id") or "")
     if episode_id and "/" not in episode_id and _fill_episode(
             private_store.path(memory_path, episode_id), text=text, title=title, url=url, author=author, bulk=bulk,
-            bank=memory_path.name):
+            bank=memory_path.name, keep=keep):
         paths.append(private_store.rel(episode_id))
     if page_id and "/" not in page_id and _fill_page(
             memory_path / "entities" / f"{page_id}.md", text=text, title=title, url=url, author=author):

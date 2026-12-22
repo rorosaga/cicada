@@ -71,7 +71,13 @@ repointed}`; 400 nothing picked or a type outside the set, 404 no such page or n
 or already undone. History rows (`?summary=true`) add `join` and `undoable`. `GET /entities/{retired-id}` answers the
 page it became, `X-Cicada-Redirected-From: <retired-id>` (`page_redirects`).
 
-**A list of saved posts' block (G246, ruling 81; `page_blocks` `blocks-8`).** `blocks.list` is present on a list's own page only (`list_pages.block`,
+**A fact is served in words (2026-12-22; `page_blocks` `blocks-9`).** A claim whose stored text is the bare triple
+(`<subject id> <predicate slug> <object>`, what a write that sent no text keeps) is reworded where a page shows it, with
+the pages' names (`page_relevance.said`, `predicates.in_words`): in the why-it-matters line, the belief sentences and the
+sources overview, all alike, so the card can tell when the line repeats the article. The stored claim is untouched, and
+the person's own words are never reworded.
+
+**A list of saved posts' block (G246, ruling 81; `page_blocks`, since `blocks-8`).** `blocks.list` is present on a list's own page only (`list_pages.block`,
 `media.kind: list`): `{site, stream, folder, channel, label, source, count, newest, lastReadAt, why, recent}` read from the saves on every serve and never
 stored on the page — `count` and `newest` are the items route's `all` and `latest` for `stream=`/`folder=`, `lastReadAt` this Mac's last read of the list (outside
 every bank), `why` the folder's reason in the person's words, `recent` the five newest rows (`title`, `author`, `posted`, `saved`, `host`) for an agent and the CLI (the app
@@ -418,6 +424,7 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   id twice is one question) and answers 202; the answer is read at `ask/{id}`: `{id, state: working | done, answer: {text,
   confidence, gaps, pages: [{id, name}], conversations: [{title, day}], conversationCount, failure, resetsAt}}`, by the asking
   device only, for 15 minutes, in memory only. 429 past two at once or 40 an hour. Never a conversation's text or id.
+  `text` and `gaps` are for a person, so their days are in words (`day_words`); agents' `/ask` keeps them exact.
   The times a phone asked are in `$CICADA_HOME/devices/phone_asks.json` (ids and times only). These routes are answered
   where they arrive (`replica_routes` `LOCAL`), never forwarded.
 - **422** (every route, 2026-12-22): `detail` is `[{type, loc, msg}]`; what was sent is never repeated.
@@ -978,8 +985,8 @@ digest of the body and a client caches it in memory only. The DELETE is the pers
 and link the site's file holds (pages keep what they gained), answers `{forgotten: <accounts kept>, bank}`, is `FORWARD` on a
 copy and admitted (409 while Sleep may be reading it). The stream `x.following` (kind `following`) counts the accounts
 followed now (not the gone), and its kind is in `source_streams.KINDS`.
-`POST /sources/streams/check` (body `{sources?: [ids], whole?}`, none or empty = every source; `whole` asks for the named sources'
-saved lists to their end once more, `mcp.md`, and needs `sources`; demo bank 409, `FORWARD` on a
+`POST /sources/streams/check` (body `{sources?: [ids], whole?, keepOnly?}`, none or empty = every source; `whole` asks for the named sources'
+saved lists to their end once more, `mcp.md`, and needs `sources`; `keepOnly` keeps what that read finds out of Sleep's queue; demo bank 409, `FORWARD` on a
 replica) is the backend's half of a check: a browser list that is on and not paused is stamped `check_requested_at` (the
 lists' `due` serves it first, inside the daily bound, never lifting a pause — `mcp.md`), an app's stream is only reported
 (`app`), a stream read through a sign-in runs that connector's own sync once. It answers the rows of the sources asked

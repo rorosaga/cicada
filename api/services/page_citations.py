@@ -211,8 +211,10 @@ def inferred(claim) -> bool:
 
 def _belief_rows(claims, sources: _Sources, *, faded_only: bool = False,
                  cap: int = MAX_BELIEFS) -> tuple[list[dict], int, dict[str, dict[int, list]]]:
+    from api.services import page_relevance
     from api.services.claims import Evidence, is_current, is_event, is_faded, is_mark, is_persons_words, is_record
 
+    names = page_relevance.page_names(sources._memory_path)
     kept = []
     for c in claims or []:
         # A passage the person marked is the `marks` block's (`book_marks`), never a belief of the page.
@@ -232,7 +234,7 @@ def _belief_rows(claims, sources: _Sources, *, faded_only: bool = False,
         evs += [Evidence(episode=e) for e in (c.source_episodes or []) if e and e not in cited]
         grouped = _group(sources, evs)
         evidence_by[c.id] = grouped
-        rows.append({"claimId": c.id, "text": str(c.text or "").strip(), "refs": list(grouped),
+        rows.append({"claimId": c.id, "text": page_relevance.said(c, names), "refs": list(grouped),
                      "until": str(c.valid_to)[:10] if c.valid_to else None, "inferred": inferred(c),
                      "verbatim": bool(is_persons_words(c)),
                      # ROR-129: a fact that has faded is drawn dimmed in the page's older part (never hidden).

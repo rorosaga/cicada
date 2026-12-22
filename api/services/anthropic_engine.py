@@ -286,6 +286,9 @@ def _translate(exc: Exception) -> engine_errors.EngineError:
         return engine_errors.EngineTimeout(TIMED_OUT)
     if isinstance(exc, (anthropic.APIConnectionError, httpx2.TransportError)):
         return engine_errors.EngineConnectionLost(LOST)
+    cause = engine_cause.classify(exc)
+    if cause == "network_blocked":
+        return engine_errors.EngineBlocked(engine_cause.sentence(cause))
     if isinstance(exc, WorkloadIdentityError):
         # The sign-in's renewal (`POST /v1/oauth/token`): an answer that refused it is an expired sign-in; no answer at
         # all is the network's doing, never the person's to fix by signing in.
@@ -296,9 +299,10 @@ def _translate(exc: Exception) -> engine_errors.EngineError:
         return engine_errors.EngineSignedOut(SIGNED_OUT)   # the profile went away or became unreadable mid-run
     if not isinstance(exc, anthropic.APIStatusError):
         return engine_errors.EngineConnectionLost(SERVICE_FAILED)
-    cause = engine_cause.classify(exc)
     if cause == "spending_limit" or status == 402:
         return _key_limit(engine_errors.EngineExhausted(engine_cause.sentence("spending_limit")))
+    if status == 403 and kind in (None, "forbidden"):   # not the key's own `permission_error`: the network was refused
+        return engine_errors.EngineBlocked(engine_cause.sentence("network_blocked"))
     if status in (401, 403) or cause == "auth":
         # 2026-12-05: a refused key read "isn't signed in" in Ask. Each credential says its own fix.
         if signin:

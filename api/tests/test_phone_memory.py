@@ -177,12 +177,13 @@ def test_never_more_than_two_run_at_once_however_many_are_kept(tmp_path, monkeyp
 
 
 def test_an_answer_names_no_episode_id(tmp_path):
-    text = ("It ships in May (ep_2026-12-02_900, ep_2026-12-18_001). In ep_2026-12-02_900 he said so [`ep_2026-12-02_900`]; "
-            "the conversation ep_2026-12-18_001 agrees. See (May, June) and step_1.")
-    got = phone_memory.shown(tmp_path, {"answer": text, "gaps": ["Episode ep_x.y says nothing."]})
-    assert got["text"] == ("It ships in May. In a conversation from 2026-12-02 he said so; "
-                           "a conversation from 2026-12-18 agrees. See (May, June) and step_1.")
-    assert got["gaps"] == ["a conversation says nothing."]
+    # 2020 ids: their days always carry the year, whatever day this runs.
+    text = ("It ships in May (ep_2020-12-02_900, ep_2020-12-18_001). In ep_2020-12-02_900 he said so [`ep_2020-12-02_900`]; "
+            "the conversation ep_2020-12-18_001 agrees. See (May, June) and step_1.")
+    got = phone_memory.shown(tmp_path, {"answer": text, "gaps": ["Episode ep_x.y says nothing since 2020-12-18."]})
+    assert got["text"] == ("It ships in May. In a conversation from 2 December 2020 he said so; "
+                           "a conversation from 18 December 2020 agrees. See (May, June) and step_1.")
+    assert got["gaps"] == ["a conversation says nothing since 18 December 2020."]
 
 
 @pytest.mark.parametrize("path, body", [("/capture/ask", {"id": "question-1", "query": "\ud83d quaggaword"}),

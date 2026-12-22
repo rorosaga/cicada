@@ -564,11 +564,12 @@ def _again(entry: dict) -> bool:
     return bool(entry.get("whole_asked_at"))
 
 
-def ask_whole(memory_path: Path, key: str, now: datetime | None = None) -> bool:
+def ask_whole(memory_path: Path, key: str, now: datetime | None = None, *, keep: bool = False) -> bool:
     """The person asked for ``key``'s list to be read to its end once more, folders too (G245, 2026-12-21: saves kept before
     a read took the account, the words and the folder gain them from one). Only on their word, never by itself. The
     list keeps what it knows (:data:`Platform`'s own ``whole`` stays, so nothing it shows turns new); ``False`` for a
-    list that is off, paused, or not one of posts with an end."""
+    list that is off, paused, or not one of posts with an end. ``keep``: what this
+    read finds is kept and searchable, never queued for Sleep (:func:`keeps_only`)."""
     p = PLATFORMS.get(key)
     if p is None or p.kind != "posts" or p.bounded or not request_check(memory_path, key, now):
         return False
@@ -576,7 +577,22 @@ def ask_whole(memory_path: Path, key: str, now: datetime | None = None) -> bool:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
         entry["whole_asked_at"] = _now(now).isoformat()
         entry.pop("folder_whole", None)
+        entry.pop("folder_count", None)
+        entry.pop("keep_only", None)
+        if keep:
+            entry["keep_only"] = True
     return True
+
+
+def keeps_only(memory_path: Path, key: str, *, continues: bool = False) -> bool:
+    """Is the read being recorded the one the person asked to have kept and not read (:func:`ask_whole`'s ``keep``)? From
+    their word until that read reached the end of the list and of each of its folders, over as many passes as it takes; a later,
+    ordinary read is not it."""
+    entry = last(memory_path, key)
+    if entry.get("keep_only") is not True:
+        return False
+    return (_again(entry) or (continues and bool((entry.get("pass") or {}).get("asked")))
+            or int(entry.get("folder_count") or 0) > len(entry.get("folder_whole") or ()))
 
 
 def _is_whole(key: str, entry: dict) -> bool:
@@ -746,6 +762,15 @@ def hold_end(memory_path: Path, key: str, ids: list[str], *, shown: int, before:
                                  "shown": int(shown), "pass": pass_id}
 
 
+def hold_tail(memory_path: Path, key: str, ids: list[str], *, shown: int, pass_id: str | None,
+              now: datetime | None = None) -> None:
+    """A read reached the end of ``key``'s list and a few saves from the very bottom were not shown: the list is whole, and
+    those wait as a pending check for another whole read (``unsaved_lists.look``)."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        entry["pending_gone"] = {"ids": [str(i) for i in ids], "at": _now(now).isoformat(), "shown": int(shown), "pass": pass_id}
+
+
 def clear_pending(memory_path: Path, key: str) -> None:
     """G262: a later whole read settled the held end."""
     with _locked() as data:
@@ -757,29 +782,10 @@ def clear_pending(memory_path: Path, key: str) -> None:
 def note_folders(memory_path: Path, key: str, listed: folder_pass.Named) -> tuple[bool, dict[str, str]]:
     """The folders the site listed on the All page (none for a site or account with none): how many there are, a hash of
     each name and, where the site gave them, its number of saves and a hash of its own id. Never a name. Returns
-    ``(changed, renamed)``: whether they are other folders than the last time, and ``{hash of the old name: new name}`` for
-    each whose id is known under another name. A folder is its id; what is known of its old name follows it."""
-    hashes = {folder_pass.folder_hash(n): n for n in listed.names}
+    ``(changed, renamed)`` as :func:`folder_pass.note_listed` answers."""
     with _locked() as data:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
-        before, ids = entry.get("folder_set"), dict(entry.get("folder_ids") or {})
-        renamed: dict[str, str] = {}
-        for name, own in listed.ids.items():
-            i = folder_pass.folder_hash(own)
-            if ids.get(i) and ids[i] != folder_pass.folder_hash(name):
-                renamed[ids[i]] = name
-            ids[i] = folder_pass.folder_hash(name)
-        entry["folder_ids"] = {i: h for i, h in ids.items() if h in hashes}
-        entry["folder_count"] = len(listed.names)
-        entry["folder_set"] = sorted(hashes)
-        entry["folder_counts"] = {folder_pass.folder_hash(n): c for n, c in listed.counts.items()}
-        if renamed:
-            to = {old: folder_pass.folder_hash(new) for old, new in renamed.items()}
-            entry["folder_whole"] = [to.get(h, h) for h in entry.get("folder_whole") or []]
-            for held in ("folder_reads", "folder_doubt"):
-                if isinstance(entry.get(held), dict):
-                    entry[held] = {to.get(h, h): v for h, v in entry[held].items()}
-        return before is not None and before != entry["folder_set"], renamed
+        return folder_pass.note_listed(entry, listed)
 
 
 def folder_count(memory_path: Path, key: str) -> int:
@@ -837,17 +843,9 @@ def folder_read(memory_path: Path, key: str, name: str, shown: list[str], *, ope
 def folder_settled(memory_path: Path, key: str, name: str, *, held: list[str], shown: int, pass_id: str | None) -> None:
     """What a folder's read to its end left open (``held``: ids not shown, too many for one read to take out), kept for
     the next one; or nothing, and an older doubt goes."""
-    h = folder_pass.folder_hash(name)
     with _locked() as data:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
-        doubts = {k: v for k, v in (entry.get("folder_doubt") or {}).items() if k != h}
-        if held:
-            doubts[h] = {"ids": held, "shown": int(shown), "pass": pass_id}
-            entry["folder_whole"] = [x for x in entry.get("folder_whole") or [] if x != h]
-        if doubts:
-            entry["folder_doubt"] = doubts
-        else:
-            entry.pop("folder_doubt", None)
+        folder_pass.note_settled(entry, name, held=held, shown=shown, pass_id=pass_id)
 
 
 def folder_whole(memory_path: Path, key: str, name: str) -> bool:

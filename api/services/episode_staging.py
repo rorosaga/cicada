@@ -617,7 +617,8 @@ MAX_REPLACED = 20
 #: nothing, so it leaves every waiting queue and Sleep never consolidates it — the file stays, still marked
 #: ``source_deleted_at``. The source posted again re-queues it (`_requeue_for_authorship`).
 DELETED_UNREAD = "source-deleted"
-_NOT_CONSOLIDATED_BY = frozenset({PARSED_ONLY, history_index.INDEXED_BY, history_index.NO_WORDS_BY, DELETED_UNREAD,
+_NOT_CONSOLIDATED_BY = frozenset({PARSED_ONLY, history_index.INDEXED_BY, history_index.NO_WORDS_BY,
+                                  history_index.KEPT_BY, DELETED_UNREAD,
                                   history_index.UNSAVED_BY})
 
 
