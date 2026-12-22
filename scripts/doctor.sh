@@ -257,7 +257,7 @@ if [ "$PLUGIN_ON" -eq 1 ]; then
   LEFT=""
   for pair in "Stop:$HOOK_CMD" "PreCompact:$HOOK_CMD" "SessionEnd:$HOOK_CMD" \
               "SessionStart:$RECALL_CMD" "UserPromptSubmit:$RECALL_CMD" \
-              "Interrupt:$RECALL_CMD" "StopFailure:$RECALL_CMD"; do
+              "Interrupt:$RECALL_CMD" "StopFailure:$RECALL_CMD" "PostToolBatch:$RECALL_CMD"; do
     ev="${pair%%:*}"; cmd="${pair#*:}"
     "$REG_PY" -B "$REPO/api/hooks/registry.py" status --settings "$CLAUDE_SETTINGS" --event "$ev" --command "$cmd" \
       >/dev/null 2>&1; rc=$?

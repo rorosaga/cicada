@@ -116,7 +116,7 @@ server's own address — an `http://` base the server sends to `https://` is the
 |---|---|
 | Claude Code / Codex Stop hook | Reads the session here with Cicada's own extractor and posts the scrubbed, capped turns to `/capture/session`; ids are minted on the server (one episode per session). A server that is away: the post waits in `~/.cicada/spool/capture/` and a later firing — or any MCP call or command that reaches the server — sends it (`capture-and-sleep.md`, "What waits goes only where it was meant" below) |
 | Cursor / Gemini CLI hooks | Post turns to `/capture/turn` as before, spooled in order when the server is away |
-| Recall hooks (SessionStart, UserPromptSubmit; Interrupt, StopFailure) | Ask the server's `/capture/hook-context` |
+| Recall hooks (SessionStart, UserPromptSubmit; a turn's times: Interrupt, StopFailure, PostToolBatch) | Ask the server's `/capture/hook-context` |
 | stdio MCP server | Every tool runs on the server through `POST /tools/call` (the same bodies); pictures named by path are read here and sent as base64; `cicada_repo_context` probes git here (`mcp.md`) |
 | `cicada` command | Tool mirrors through the server, `backend` commands to its routes, the bank pinned by name and id; commands that read the memory folder refuse `on_server`; refuses `backend_down` when the server is away |
 

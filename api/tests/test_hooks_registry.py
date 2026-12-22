@@ -146,8 +146,9 @@ def test_a_bare_uninstall_removes_both_scripts(tmp_path):
     ("claude-code", "Interrupt", (2, 1, 335), True), ("claude-code", "StopFailure", (2, 1, 355), True),
     ("claude-code", "Interrupt", (2, 1, 334), False), ("claude-code", "Interrupt", None, False),
     ("codex", "Interrupt", (0, 179, 0), True), ("codex", "Interrupt", (0, 178, 9), False),
-    ("codex", "StopFailure", (9, 0, 0), False)])
-def test_a_turn_end_event_is_written_only_for_a_harness_that_knows_it(tmp_path, monkeypatch, capsys, harness, event, version, written):
+    ("claude-code", "PostToolBatch", (2, 1, 335), True), ("codex", "PostToolUse", (0, 179, 0), True),
+    ("codex", "StopFailure", (9, 0, 0), False), ("claude-code", "PostToolUse", (9, 0, 0), False)])
+def test_a_turn_event_is_written_only_for_a_harness_that_knows_it(tmp_path, monkeypatch, capsys, harness, event, version, written):
     """Ruling 119: an older version warns at every start about an event it does not know, so nothing is written."""
     monkeypatch.setattr(reg, "harness_version", lambda h: version)
     p = tmp_path / "settings.json"
@@ -155,9 +156,15 @@ def test_a_turn_end_event_is_written_only_for_a_harness_that_knows_it(tmp_path, 
     assert reg.main(["install", "--settings", str(p), "--event", event, "--command", command]) == 0
     assert p.exists() is written and ("unsupported" in capsys.readouterr().out) is not written
     if written:
+        hook = _read(p)["hooks"][event][0]["hooks"][0]
+        assert hook.get("async", False) is (event in ("PostToolBatch", "PostToolUse")), "no tool waits for Cicada"
         assert reg.uninstall(p, hook="recall") == 1
 
 
 def test_no_other_event_asks_a_harness_its_version(tmp_path, monkeypatch):
     monkeypatch.setattr(reg, "harness_version", lambda h: pytest.fail("asked"))
-    assert reg.main(["install", "--settings", str(tmp_path / "s.json"), "--event", "UserPromptSubmit", "--command", RECALL]) == 0
+    p = tmp_path / "s.json"
+    assert reg.main(["install", "--settings", str(p), "--event", "UserPromptSubmit", "--command", RECALL]) == 0
+    edit = RECALL.replace("recall.py", "source_edit.py")
+    assert reg.main(["install", "--settings", str(p), "--event", "PostToolUse", "--command", edit]) == 0
+    assert "async" not in _read(p)["hooks"]["PostToolUse"][0]["hooks"][0], "the source-edit hook is as it was"

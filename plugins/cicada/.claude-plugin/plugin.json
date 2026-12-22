@@ -10,7 +10,7 @@
   "homepage": "https://github.com/rorosaga/cicada",
   "repository": "https://github.com/rorosaga/cicada",
   "license": "MIT",
-  "hooks": "./hooks/turn-end.json",
+  "hooks": "./hooks/turn.json",
   "keywords": [
     "memory",
     "knowledge-graph",

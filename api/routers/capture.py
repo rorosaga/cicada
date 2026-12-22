@@ -290,13 +290,13 @@ def transcript_job(req: "TranscriptCaptureRequest", settings: Settings):
     return target, memory_path, _capture, _after_write(memory_path, target, req, settings)
 
 
-def _turn_over(memory_root, harness: str, session_id: str, at: str) -> None:
-    """Ruling 119 (2): keep when a session's turn ended, so a project's page stops showing it at work. A time only; a
-    failure costs nothing (`continuity_sessions.apply` never raises)."""
+def _turn_time(memory_root, harness: str, session_id: str, events: dict) -> None:
+    """Ruling 119 (2): keep when a session's turn ended, or when it was last seen going, so a project's page says it is at
+    work only while it is. A time only; a failure costs nothing (`continuity_sessions.apply` never raises)."""
     target = bank_registry.capture_bank(memory_root)
     if target is not None:
-        continuity_sessions.turn_ended(target.path, bank_paths=continuity_sessions.bank_paths_for(memory_root),
-                                       harness=harness, session_id=session_id, at=at)
+        continuity_sessions.apply(target.path, bank_paths=continuity_sessions.bank_paths_for(memory_root), harness=harness,
+                                  session_id=session_id, events=events, deadline=None)
 
 
 def _ending(work, req, settings: Settings):
@@ -307,7 +307,7 @@ def _ending(work, req, settings: Settings):
     at = episode_ids.utc_now_iso()
 
     def run():
-        _turn_over(settings.memory_root, req.harness, req.session_id, at)
+        _turn_time(settings.memory_root, req.harness, req.session_id, {"ended_at": at})
         return work()
     return run
 
@@ -536,9 +536,9 @@ class HookContextRequest(BaseModel):
     ``source`` is the harness's SessionStart kind; it is ``Any`` so a value a
     newer harness invents still answers 200 (normalized in the handler)."""
 
-    #: Ruling 119 (2): ``turn_interrupted`` and ``turn_failed`` carry the harness and the session id and nothing else; the
-    #: time is when they arrive.
-    event: Literal["session_start", "user_prompt_submit", "turn_interrupted", "turn_failed"]
+    #: Ruling 119 (2): ``turn_interrupted``, ``turn_failed`` and ``at_work`` carry the harness and the session id and
+    #: nothing else; the time is when they arrive.
+    event: Literal["session_start", "user_prompt_submit", "turn_interrupted", "turn_failed", "at_work"]
     harness: Literal[*continuity_sessions.HARNESSES]
     session_id: str = Field(..., min_length=1, max_length=200)
     cwd: str | None = Field(None, max_length=4096)
@@ -608,9 +608,11 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
     it (the recall process, whose one job is this answer)."""
     started = time.perf_counter()
     arrived = episode_ids.utc_now_iso()   # G110: the event's own time, before any work
-    if req.event in ("turn_interrupted", "turn_failed"):
-        await asyncio.to_thread(_turn_over, memory_root, req.harness, req.session_id, arrived)
-        return {"additionalContext": None, "injected": [], "reason": "turn_over", "shown": None,
+    if req.event in ("turn_interrupted", "turn_failed", "at_work"):
+        going = req.event == "at_work"
+        await asyncio.to_thread(_turn_time, memory_root, req.harness, req.session_id,
+                                {"seen_at" if going else "ended_at": arrived})
+        return {"additionalContext": None, "injected": [], "reason": "at_work" if going else "turn_over", "shown": None,
                 "latencyMs": int((time.perf_counter() - started) * 1000)}
     source = req.source if isinstance(req.source, str) and req.source in hook_recall.SESSION_SOURCES else None
     budget = hook_recall.PRIMER_BUDGET_S if req.event == "session_start" else hook_recall.PROMPT_BUDGET_S

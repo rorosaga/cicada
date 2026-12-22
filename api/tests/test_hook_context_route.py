@@ -264,6 +264,10 @@ def test_a_prompt_then_an_interruption_moves_the_sessions_signal_there_and_back(
     assert sessions() == "0"
     client.post(URL, json=_body(session=sid))
     assert sessions() != "0" and [r["session_id"] for r in continuity_sessions.working(bank)] == [sid]
+    busy = sessions()
+    r = client.post(URL, json={"event": "at_work", "harness": "claude-code", "session_id": sid})
+    assert r.json()["reason"] == "at_work" and r.json()["additionalContext"] is None and sessions() == busy, \
+        "still going: kept, and no page is asked to look again"
     r = client.post(URL, json={"event": "turn_interrupted", "harness": "claude-code", "session_id": sid})
     assert r.status_code == 200 and r.json()["additionalContext"] is None and r.json()["reason"] == "turn_over"
     assert sessions() == "0"

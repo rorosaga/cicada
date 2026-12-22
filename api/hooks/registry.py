@@ -60,10 +60,11 @@ Stdlib only; run by path (no ``api.*`` import).
     registry.py agents-md-status    --settings <AGENTS.md>
         exit 0 present · 1 absent · 2 stale (a Cicada block with other words) · 3 unreadable / unpaired markers
 
-**A turn's end (ruling 119, slice 2).** ``Interrupt`` (both harnesses) and ``StopFailure`` (Claude Code) carry the
-recall command too: they tell when a turn ended with no reply. A harness that does not know an event warns about it at
+**A turn's times (ruling 119, slice 2).** ``Interrupt`` (both harnesses) and ``StopFailure`` (Claude Code) carry the
+recall command too: they tell when a turn ended with no reply. ``PostToolBatch`` (Claude Code) and ``PostToolUse``
+(Codex) carry it with ``"async": true``, so no tool waits: they tell that a long turn is still going (`at_work.py`). A harness that does not know an event warns about it at
 every start (Claude Code's docs), so ``install`` writes one only when the installed harness is at least
-:data:`TURN_END_MIN`, and answers ``unsupported`` (exit 0, nothing written) for an older one or one whose version cannot
+:data:`TURN_MIN`, and answers ``unsupported`` (exit 0, nothing written) for an older one or one whose version cannot
 be read: a session's work then clears at the cap instead.
 
 The AGENTS.md block (2026-10-23): Codex reads ``~/.codex/AGENTS.md`` on every session, and a live test showed Codex
@@ -116,10 +117,12 @@ PLUGIN_ID = "cicada@cicada"
 CODEX_SESSION_END_TIMEOUT_S = 3
 
 
-#: The events that tell a turn ended with no reply, per harness, and the first version that knows them. Claude Code's
+#: The events that tell a turn ended with no reply or is still going, per harness, and the first version that knows them. Claude Code's
 #: is its documentation's; Codex's is the version the name was found in (2026-12-22), its first is not documented.
-TURN_END_EVENTS = {"claude-code": ("Interrupt", "StopFailure"), "codex": ("Interrupt",)}
-TURN_END_MIN = {"claude-code": (2, 1, 335), "codex": (0, 179, 0)}
+TURN_EVENTS = {"claude-code": ("Interrupt", "StopFailure", "PostToolBatch"), "codex": ("Interrupt", "PostToolUse")}
+#: The ones run in the background; the recall command's alone (the source-edit hook has a ``PostToolUse`` of its own).
+BACKGROUND_EVENTS = frozenset({"PostToolBatch", "PostToolUse"})
+TURN_MIN = {"claude-code": (2, 1, 335), "codex": (0, 179, 0)}
 _BINARIES = {"claude-code": "claude", "codex": "codex"}
 #: Where a harness lives when the app, whose PATH is the bare system one, runs this script.
 _BIN_DIRS = ("~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin")
@@ -141,15 +144,15 @@ def harness_version(harness: str) -> tuple[int, ...] | None:
 
 
 def knows_event(event: str, command: str) -> bool:
-    """Whether the harness this command names can be given ``event``. Every event but a turn's end always was."""
-    if not any(event in events for events in TURN_END_EVENTS.values()):
+    """Whether the harness this command names can be given ``event``. Every one but a turn's times always was."""
+    if _markers_for(command) is not MARKERS["recall"] or not any(event in events for events in TURN_EVENTS.values()):
         return True
     named = re.search(r"--harness ([a-z-]+)", command)
     harness = named.group(1) if named else ""
-    if event not in TURN_END_EVENTS.get(harness, ()):
+    if event not in TURN_EVENTS.get(harness, ()):
         return False
     version = harness_version(harness)
-    return version is not None and version >= TURN_END_MIN[harness]
+    return version is not None and version >= TURN_MIN[harness]
 
 
 def default_timeout(event: str) -> int:
@@ -214,8 +217,10 @@ def _entries(data: dict, event: str) -> list:
     return entries
 
 
-def _entry(command: str, timeout: int, matcher: str | None) -> dict:
+def _entry(event: str, command: str, timeout: int, matcher: str | None) -> dict:
     entry: dict = {"hooks": [{"type": "command", "command": command, "timeout": timeout}]}
+    if event in BACKGROUND_EVENTS and _markers_for(command) is MARKERS["recall"]:
+        entry["hooks"][0]["async"] = True
     if matcher:
         entry = {"matcher": matcher, **entry}   # a tool event (PostToolUse) says which tools it fires for
     return entry
@@ -239,10 +244,10 @@ def install(path: Path, *, event: str, command: str, timeout: int | None = None,
             if isinstance(e, dict):
                 e["hooks"] = [h for h in (e.get("hooks") or []) if not _ours(h, mine)]
         _prune(data, event)
-        _entries(data, event).append(_entry(command, timeout, matcher))
+        _entries(data, event).append(_entry(event, command, timeout, matcher))
         _save(path, data)
         return "updated"
-    entries.append(_entry(command, timeout, matcher))
+    entries.append(_entry(event, command, timeout, matcher))
     _save(path, data)
     return "added"
 

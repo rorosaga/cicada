@@ -32,7 +32,7 @@ PLUGIN = ROOT / "plugins" / "cicada"
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 MANIFEST = PLUGIN / ".claude-plugin" / "plugin.json"
 HOOKS = PLUGIN / "hooks" / "hooks.json"
-TURN_END_HOOKS = PLUGIN / "hooks" / "turn-end.json"
+TURN_HOOKS = PLUGIN / "hooks" / "turn.json"
 MCP = PLUGIN / ".mcp.json"
 HOOK_SHIM = PLUGIN / "scripts" / "cicada-hook"
 MCP_SHIM = PLUGIN / "scripts" / "cicada-mcp"
@@ -43,8 +43,8 @@ RECALL_EVENTS = {"SessionStart", "UserPromptSubmit"}
 SOURCE_EDIT_EVENTS = {"PostToolUse"}
 SOURCE_EDIT_MATCHER = "Edit|Write|MultiEdit|NotebookEdit"
 ALL_EVENTS = CAPTURE_EVENTS | RECALL_EVENTS | SOURCE_EDIT_EVENTS
-#: Ruling 119: a turn that ended with no reply; the registry leaves one out for a version that does not know it.
-TURN_END_EVENTS = set(hook_registry.TURN_END_EVENTS["claude-code"])
+#: Ruling 119: a turn that ended with no reply, or is still going; the registry leaves one out for a version that does not know it.
+TURN_TIMES = set(hook_registry.TURN_EVENTS["claude-code"])
 USER_CONFIG_FIELDS = {"type", "title", "description", "required", "default", "options", "multiple", "sensitive",
                       "min", "max"}
 
@@ -137,16 +137,18 @@ def test_every_capture_and_recall_event_runs_the_plugin_s_own_hook_script():
             assert all(h["timeout"] == hook_registry.DEFAULT_TIMEOUT_S for h in entry["hooks"])
 
 
-def test_the_turn_end_events_live_in_a_file_of_their_own():
+def test_the_turn_events_live_in_a_file_of_their_own():
     """Ruling 119: a Claude Code that does not know an event drops the whole file naming it (seen on 2.1.120: no hook of
     the plugin ran), so the new events never share a file with capture and recall."""
-    assert _json(MANIFEST)["hooks"] == "./hooks/turn-end.json"
-    hooks = _json(TURN_END_HOOKS)["hooks"]
-    assert set(hooks) == set(hook_registry.TURN_END_EVENTS["claude-code"]) and not set(hooks) & set(_commands())
-    for entries in hooks.values():
+    assert _json(MANIFEST)["hooks"] == "./hooks/turn.json"
+    hooks = _json(TURN_HOOKS)["hooks"]
+    assert set(hooks) == set(hook_registry.TURN_EVENTS["claude-code"]) and not set(hooks) & set(_commands())
+    for event, entries in hooks.items():
         [entry] = entries
-        assert entry == {"hooks": [{"type": "command", "timeout": hook_registry.DEFAULT_TIMEOUT_S,
-                                    "command": '"${CLAUDE_PLUGIN_ROOT}"/scripts/cicada-hook recall --harness claude-code'}]}
+        behind = {"async": True} if event == "PostToolBatch" else {}
+        assert entry == {"hooks": [{"type": "command", "timeout": hook_registry.DEFAULT_TIMEOUT_S, **behind,
+                                    "command": '"${CLAUDE_PLUGIN_ROOT}"/scripts/cicada-hook recall --harness claude-code'}]}, \
+            "no tool ever waits for Cicada"
 
 
 def test_the_hook_and_mcp_scripts_exist_are_executable_and_reach_cicada_s_own_scripts():
@@ -476,7 +478,7 @@ def test_an_enabled_plugin_that_cannot_run_keeps_install_sh_s_entries(tmp_path, 
     capture and no tools. They stay, and install.sh says how to finish the switch."""
     out, settings = _install(tmp_path, plugin=True, installed=installed, launcher=launcher)
     events = sorted(re.search(r"--event (\S+)", line).group(1) for line in _claude_registrations(out, settings))
-    assert events == sorted(ALL_EVENTS | TURN_END_EVENTS), "install.sh registers Claude Code as before"
+    assert events == sorted(ALL_EVENTS | TURN_TIMES), "install.sh registers Claude Code as before"
     assert f"registry.py uninstall --settings {settings}" not in out and "claude mcp remove" not in out
     assert "enabled but" in out and why in out and "keeping this script's Claude Code entries" in out
     assert "fix: /plugin install cicada@cicada" in out
@@ -499,7 +501,7 @@ def test_handing_over_keeps_a_recall_off_choice(tmp_path):
 def test_with_the_plugin_off_install_sh_registers_claude_code_as_before(tmp_path):
     out, settings = _install(tmp_path, plugin=False)
     events = sorted(re.search(r"--event (\S+)", line).group(1) for line in _claude_registrations(out, settings))
-    assert events == sorted(ALL_EVENTS | TURN_END_EVENTS)
+    assert events == sorted(ALL_EVENTS | TURN_TIMES)
     assert any("--event PostToolUse" in line and f"--matcher {SOURCE_EDIT_MATCHER}" in line and "source_edit.py" in line
                for line in _claude_registrations(out, settings)), "with the file tools' matcher"
     assert "claude mcp remove" not in out and "through its plugin" not in out

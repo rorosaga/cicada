@@ -201,7 +201,7 @@ def test_recall_is_its_own_two_steps_and_connect_is_unchanged(tmp_path):
     assert row["autorecall"] == "off" and row["autorecall_off"] == []
     assert [s["argv"] for s in row["autorecall_on"]] == [
         [PY, f"{REPO}/api/hooks/registry.py", "install", "--settings", settings, "--event", ev, "--command", RECALL_CMD]
-        for ev in ("SessionStart", "UserPromptSubmit", "Interrupt", "StopFailure")]
+        for ev in ("SessionStart", "UserPromptSubmit", "Interrupt", "StopFailure", "PostToolBatch")]
     for step in row["autorecall_on"]:
         assert step["step"] == "autorecall" and step["display"] == shlex.join(step["argv"])
         assert step["touches"] == ["~/.claude/settings.json"]
@@ -221,7 +221,7 @@ def test_recall_on_offers_only_turn_off(tmp_path):
 def test_half_registered_or_moved_recall_is_stale_and_offers_both(tmp_path):
     _recall_on(tmp_path / ".claude/settings.json", events=("SessionStart",))
     row = _row(_probe(tmp_path), "claude-code")
-    assert row["autorecall"] == "stale" and len(row["autorecall_on"]) == 4 and len(row["autorecall_off"]) == 1
+    assert row["autorecall"] == "stale" and len(row["autorecall_on"]) == 5 and len(row["autorecall_off"]) == 1
     _recall_on(tmp_path / ".codex/hooks.json", command='"/old/python" "/old/api/hooks/recall.py" --harness codex')
     assert _row(_probe(tmp_path), "codex")["autorecall"] == "stale"
 

@@ -53,11 +53,18 @@ Stdlib only, run by path: a hook has no cwd guarantee and no venv on its
 
 from __future__ import annotations
 
+import os
+import sys
+
+if __name__ == "__main__":   # a tool's event comes often and ends here, before the rest is loaded (`at_work.py`)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import at_work
+
+    _INPUT = at_work.standard_input()
+
 import io
 import json
-import os
 import re
-import sys
 import time
 import urllib.error
 import urllib.request
@@ -72,10 +79,10 @@ LOG_MAX_BYTES = 1024 * 1024
 HEAD_CHARS = 6000
 TAIL_CHARS = 2000
 EVENTS = {"SessionStart": "session_start", "UserPromptSubmit": "user_prompt_submit",
-          "Interrupt": "turn_interrupted", "StopFailure": "turn_failed"}
-#: Ruling 119 (2): a turn that ended with no reply. Which app, which session and which event leave this script, never
+          "Interrupt": "turn_interrupted", "StopFailure": "turn_failed", "AtWork": "at_work"}
+#: Ruling 119 (2): a turn that ended with no reply, or one still under way (`at_work.py`). Which app, which session and which event leave this script, never
 #: the rest of the payload (a path, a folder, the error's words); the backend's clock is the time. Nothing is printed.
-TURN_OVER = ("turn_interrupted", "turn_failed")
+TURN_TIMES = ("turn_interrupted", "turn_failed", "at_work")
 
 
 def antigravity_payload(payload: dict) -> dict:
@@ -294,7 +301,7 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
         if event == "user_prompt_submit" and payload.get("agent_id"):
             _log(log_path, f"{tag} {event} skipped: a sub-agent's prompt")
             return 0
-        if event in TURN_OVER and payload.get("agent_id"):
+        if event in TURN_TIMES and payload.get("agent_id"):
             _log(log_path, f"{tag} {event} skipped: a sub-agent's turn")
             return 0
         if event == "session_start":
@@ -327,7 +334,7 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
             _log(log_path, f"{tag} {event} skipped: no api_token at {token_path.name}")
             _emit(stdout, hook_event, browser_line, harness)
             return 0
-        if event in TURN_OVER:
+        if event in TURN_TIMES:
             status, _ = post(url, json.dumps({"event": event, "harness": harness, "session_id": session_id}).encode("utf-8"),
                              token, TIMEOUT_S)
             _log(log_path, f"{tag} {event} http {status}")
@@ -399,4 +406,4 @@ def main(argv=None, *, stdin=None, stdout=None, environ=None, post=None, log_pat
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(stdin=io.StringIO(_INPUT.decode("utf-8", "replace"))))

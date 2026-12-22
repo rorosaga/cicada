@@ -234,10 +234,10 @@ def test_a_session_works_from_a_prompt_to_the_end_of_its_turn(env):
     assert _working(env, 1) == [], "a session nobody has asked anything is not at work"
     _apply(env, {"last_prompt_at": _t(1)})
     assert _working(env, 2) == [(SID, _t(1))]
-    cs.turn_ended(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, at=_t(5))
+    cs.apply(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, events={"ended_at": _t(5)}, deadline=None)
     assert _working(env, 6) == []
     _apply(env, {"last_prompt_at": _t(7)})
-    cs.turn_ended(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, at=_t(4))
+    cs.apply(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, events={"ended_at": _t(4)}, deadline=None)
     assert _working(env, 8) == [(SID, _t(7))], "an older end that arrives late ends nothing"
 
 
@@ -248,6 +248,19 @@ def test_a_turn_with_no_sign_of_its_end_stops_counting_at_the_cap_with_nothing_w
     assert _file(env).read_bytes() == before
 
 
+def test_an_agent_working_alone_for_hours_stays_at_work_while_its_tools_are_heard(env):
+    _apply(env, {"last_prompt_at": _t(0)})
+    for minute in range(20, 200, 20):
+        _apply(env, {"seen_at": _t(minute)})
+    assert _working(env, 209) == [(SID, _t(0))], "since the prompt, not since the last tool"
+    assert _working(env, 210) == []
+    _apply(env, {"ended_at": _t(185)})
+    _apply(env, {"seen_at": _t(186)})
+    assert _working(env, 187) == [], "a word that comes in late does not bring an ended turn back"
+    _apply(env, {"seen_at": _t(1)}, sid=SID2)
+    assert _get(env, sid=SID2) is None, "nor does it make a session"
+
+
 def test_the_change_signal_moves_when_work_starts_and_ends_and_on_nothing_else(env, monkeypatch):
     monkeypatch.setattr(cs, "WORKING_CAP", timedelta(days=3650))   # the stamp reads the real clock
     _apply(env, {"last_prompt_at": _t(0)})
@@ -255,12 +268,12 @@ def test_the_change_signal_moves_when_work_starts_and_ends_and_on_nothing_else(e
     assert busy != "0"
     _apply(env, {"started_at": _t(0)}, sid=SID2)
     assert cs.working_stamp(env["bank"]) == busy, "another session's start is not work"
-    cs.turn_ended(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, at=_t(1))
+    cs.apply(env["bank"], bank_paths=env["paths"], harness="claude-code", session_id=SID, events={"ended_at": _t(1)}, deadline=None)
     assert cs.working_stamp(env["bank"]) == "0"
 
 
 def test_an_end_makes_no_row_and_an_app_that_never_tells_one_is_never_at_work(env):
-    assert cs.turn_ended(env["bank"], bank_paths=env["paths"], harness="codex", session_id=SID, at=_t(0)) == "ok"
+    assert cs.apply(env["bank"], bank_paths=env["paths"], harness="codex", session_id=SID, events={"ended_at": _t(0)}, deadline=None) == "ok"
     assert _get(env, harness="codex") is None
     other = next(h for h in cs.HARNESSES if h not in cs.WORKING_HARNESSES)
     _apply(env, {"last_prompt_at": _t(0)}, harness=other)

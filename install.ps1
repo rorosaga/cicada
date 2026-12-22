@@ -172,11 +172,11 @@ if (Have $ClaudeCli) {
 
 foreach ($event in @('Stop', 'PreCompact', 'SessionEnd')) { Register-Hook $ClaudeSettings $event (Hook-Command 'capture' 'claude-code') }
 Register-Hook $ClaudeSettings 'PostToolUse' (Hook-Command 'source_edit' 'claude-code') $SourceEditMatcher
-if (-not $RecallOff) { foreach ($event in @('SessionStart', 'UserPromptSubmit', 'Interrupt', 'StopFailure')) { Register-Hook $ClaudeSettings $event (Hook-Command 'recall' 'claude-code') } }
+if (-not $RecallOff) { foreach ($event in @('SessionStart', 'UserPromptSubmit', 'Interrupt', 'StopFailure', 'PostToolBatch')) { Register-Hook $ClaudeSettings $event (Hook-Command 'recall' 'claude-code') } }
 
 if (Have 'codex') {
     foreach ($event in @('Stop', 'PreCompact', 'SessionEnd')) { Register-Hook $CodexHooks $event (Hook-Command 'capture' 'codex') }
-    if (-not $RecallOff) { foreach ($event in @('SessionStart', 'UserPromptSubmit', 'Interrupt')) { Register-Hook $CodexHooks $event (Hook-Command 'recall' 'codex') } }
+    if (-not $RecallOff) { foreach ($event in @('SessionStart', 'UserPromptSubmit', 'Interrupt', 'PostToolUse')) { Register-Hook $CodexHooks $event (Hook-Command 'recall' 'codex') } }
 }
 
 # ============================================================ 7. the backend at sign-in

@@ -61,12 +61,12 @@ final class AgentConnectTests: XCTestCase {
         }
     }
 
-    /// Ruling 119: the recall command is also allowed under the two events that tell a turn ended with no reply, and the
+    /// Ruling 119: the recall command is also allowed under the events that tell a turn's times, and the
     /// capture command there never is.
-    func testTheTurnEndEventsAreAllowedForTheRecallCommandOnly() {
+    func testTheTurnEventsAreAllowedForTheRecallCommandOnly() {
         let dev = CicadaRuntime.developer(codeRoot: root)
         let recall = "\"\(python)\" \"\(root.path)/api/hooks/recall.py\" --harness claude-code"
-        for event in ["Interrupt", "StopFailure"] {
+        for event in ["Interrupt", "StopFailure", "PostToolBatch", "PostToolUse"] {
             XCTAssertTrue(AgentConnectPolicy.isAllowed(hookStep(command: recall, event: event).argv, runtime: dev, binaries: [claude]), event)
             XCTAssertFalse(AgentConnectPolicy.isAllowed(hookStep(event: event).argv, runtime: dev, binaries: [claude]), event)
         }
