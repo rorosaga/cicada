@@ -11,6 +11,8 @@ from api.tests import test_inbox_tend as ti
 from api.tests.test_inbox_tend import memory  # noqa: F401 - the shared fixture
 from api.tests.test_question_meaning import _fake_embed
 
+pytestmark = pytest.mark.usefixtures("pinned_clock")   # `RAISED` is fewer than 30 days before that day
+
 #: Raised before the first offer, and fewer than 30 days before the pinned day (ruling 105's close waits 30).
 RAISED = "2026-11-30"
 DECAY = {"kind": "decay", "status": "pending", "entity_id": "tool-a", "entity_name": "Tool A"}

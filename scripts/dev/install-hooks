@@ -1,0 +1,15 @@
+#!/bin/bash
+# One pre-push hook for this clone and all its worktrees: it runs the pushed worktree's own `scripts/dev/pre-push`.
+# A pre-push hook that is already there is left alone.
+set -e
+hook="$(cd "$(git rev-parse --git-common-dir)" && pwd)/hooks/pre-push"
+[ -e "$hook" ] && exit 0
+mkdir -p "$(dirname "$hook")"
+cat > "$hook" <<'HOOK'
+#!/bin/sh
+check="$(git rev-parse --show-toplevel)/scripts/dev/pre-push"
+[ -x "$check" ] || exit 0
+exec "$check" "$@"
+HOOK
+chmod +x "$hook"
+echo "pre-push hook installed: $hook"

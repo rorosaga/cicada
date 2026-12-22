@@ -30,8 +30,11 @@ def test_writer_calls_have_an_explicit_preserve_refresh_or_uninstrumented_dispos
             self.generic_visit(node)
     for directory in ('services', 'routers'):
         for path in sorted((root / directory).glob('*.py')):
+            text = path.read_text(encoding='utf-8')
+            if 'markdown_parser' not in text or 'write' not in text:
+                continue            # it cannot hold such a call: not parsed (this runs before every push)
             visitor = Calls()
-            visitor.visit(ast.parse(path.read_text()))
+            visitor.visit(ast.parse(text))
             if visitor.rows:
                 actual[path.relative_to(root).as_posix()] = visitor.rows
     assert actual == {path: [(row['function'], row['method'], row['frontmatter']) for row in rows]
