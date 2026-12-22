@@ -159,6 +159,26 @@ def test_a_phone_reads_any_page_read_only(server):
     assert client.post("/capture/pages/alpha-project", headers=_auth(token)).status_code in (403, 405)
 
 
+def test_a_pages_links_carry_names_and_a_long_page_reads_to_its_end(server):
+    client, master, memory = server
+    _, token = _pair(client, master, "Phone A")
+    _alpha_page(memory)
+    for stem in ("sam-one", "sam-two"):
+        markdown_parser.write(memory / "entities" / f"{stem}.md",
+                              {"name": "Sam Example", "type": "person", "status": "active"}, "# Sam Example\n")
+    markdown_parser.write(memory / "entities" / "long-page.md", {"name": "Long Page", "type": "concept", "status": "active"},
+                          "# Long Page\n\n[[beta-team]] and [[Beta Team|the team]] met [[Sam Example]] at [[nowhere]].\n\n"
+                          "## Later\n\n" + "word " * 3000 + "the end\n")
+    bank_index.invalidate()
+    cut = client.get("/capture/pages/long-page", headers=_auth(token)).json()
+    assert len(cut["prose"]) <= 6000 and cut["prose"].endswith("…")   # what an older phone app expects
+    page = client.get("/capture/pages/long-page?whole=1", headers=_auth(token)).json()
+    assert page["prose"].endswith("the end") and "## Later" in page["prose"]
+    beta = {"id": "beta-team", "name": "Beta Team"}
+    # Two pages share the one name and no page has the other: neither is guessed at.
+    assert page["links"] == {"beta-team": beta, "Beta Team": beta}
+
+
 def test_revoking_the_phone_ends_its_reading_at_once(server):
     client, master, memory = server
     phone, token = _pair(client, master, "Phone A")
