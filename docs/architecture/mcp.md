@@ -1040,7 +1040,7 @@ else, below).
   being read is recommended, and that Cicada cannot limit what their AI app does in their browser. The remote door never
   offers a list, with or without the flag.
 * **Folders are their own pages; one read is a pass** (`folder_pass`, `saved_lists.PASS_*`). For a site whose list has folders
-  (`Platform.folders`: X bookmark folders, Instagram collections) the All page's call sends `folder_names` (the site's folder
+  (`Platform.folders`: X bookmark folders, Instagram collections, Pinterest boards, TikTok collections) the All page's call sends `folder_names` (the site's folder
   names, `[]` when it shows none — a site or account with none reports none and `folder_count` stays 0; a list with no folders
   ignores the argument and says so). The reply names at most **12** folders to open next, never-read first then the least
   recently read, so a long list of folders is covered over several reads; each folder's page is a call with `folder` (its name),
@@ -1051,6 +1051,17 @@ else, below).
   round the 10 a day. The day's bound itself is unchanged; a login wall closes the pass. Machine state keeps a short hash of each
   folder name and when it was read, never a name (`folder_pass.folder_hash`; the names the agent sends are echoed back in the
   reply and kept nowhere). The folders' names in the bank are the posts' own `save_folders`, as before.
+* **The folders are the site's, as they are now (owner 2026-12-21; `mcp_tools._folders_as_listed`, `_folder_as_shown`).** An entry
+  of `folder_names` is a name, or `{name, count, id}` where the site gives how many it holds and its own number or link. *A
+  folder is its id:* known by its id under another name, it is renamed on every save filed in it and its reason moves along
+  (`save_folders.rename`); with no id a new name is a new folder. *A folder left out of the list is gone:* its saves leave it
+  (never on an empty list, nor on one of 1,000 names, which may be cut). *A folder's page read to its end is what it holds:* a
+  save held in it and not shown leaves it (`folder_pass.leaving`), only when the read began at the folder's top and said
+  `reached_end`; an unfinished read adds and takes nothing. What tells the end from a page that stopped loading: the site's
+  `count` when given (fewer shown is not the end); else up to `unsaved_lists.cap` of them at once; anything more is held until
+  a later read, gone at least as far, does not show them either. Leaving a folder is filing alone: the save stays, in its other
+  folders or none. When the set of folders changed, or a folder's count is not what is held, those folders are read to their
+  end again. A read the person asked for (`ask_whole`) opens every folder, not 12.
 * **Catching up: a list is read to its end once (ruling 78 as amended 2026-11-24).** Measured on a real list of 377 posts:
   its end was about 190 screens down, so a bound in screens kept a tenth of it. Until a call of a read carries
   `reached_end=true` (the list's own page stopped growing; a folder's page never counts, an empty list does), the list is

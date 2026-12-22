@@ -219,10 +219,12 @@ PLATFORMS: dict[str, Platform] = {
                                ("reddit.com",), base="reddit"),
     "pinterest": Platform("pinterest", "Pinterest", "Saved Pins", "https://www.pinterest.com/",
                           ": open the person's profile, then Saved, then All Pins", "pinterest-saved", "Saved",
-                          "pinterest.com", "to read your saved Pins", ("pinterest.com",), names_author=False),
+                          "pinterest.com", "to read your saved Pins", ("pinterest.com",), names_author=False,
+                          folders=True, folder_words="boards, listed on the same Saved page, each with its number of Pins"),
     "tiktok": Platform("tiktok", "TikTok", "Favorites", "https://www.tiktok.com/",
                        ": open the person's profile, then the Favorites tab (videos)", "tiktok-saved", "Favorites",
-                       "tiktok.com", "to read your favorite videos", ("tiktok.com",)),
+                       "tiktok.com", "to read your favorite videos", ("tiktok.com",), folders=True,
+                       folder_words="collections, on the Favorites tab beside Videos"),
     "spotify": Platform("spotify", "Spotify", "Library", "https://open.spotify.com/",
                         ": open Your Library, then Liked Songs, then each playlist, album and podcast listed",
                         "spotify-saved", "Library", "spotify.com", "to read your library", ("spotify.com",),
@@ -682,6 +684,7 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
                                  "started": moment.isoformat(), "from_top": bool(from_top),
                                  # G262: this pass was asked for the whole list, so what it does not show counts
                                  "full": not _is_whole(key, entry),
+                                 "asked": _again(entry),
                                  "id": secrets.token_hex(6)}
                 _count(data, bank, moment)
                 counted = True
@@ -751,12 +754,32 @@ def clear_pending(memory_path: Path, key: str) -> None:
             entry.pop("pending_gone", None)
 
 
-def note_folders(memory_path: Path, key: str, names: list[str]) -> None:
-    """The folders the site listed on the All page (``names``, cleaned; empty for a site or account with none): how many
-    there are, kept as a count. Nothing else of them is kept here."""
+def note_folders(memory_path: Path, key: str, listed: folder_pass.Named) -> tuple[bool, dict[str, str]]:
+    """The folders the site listed on the All page (none for a site or account with none): how many there are, a hash of
+    each name and, where the site gave them, its number of saves and a hash of its own id. Never a name. Returns
+    ``(changed, renamed)``: whether they are other folders than the last time, and ``{hash of the old name: new name}`` for
+    each whose id is known under another name. A folder is its id; what is known of its old name follows it."""
+    hashes = {folder_pass.folder_hash(n): n for n in listed.names}
     with _locked() as data:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
-        entry["folder_count"] = len(names)
+        before, ids = entry.get("folder_set"), dict(entry.get("folder_ids") or {})
+        renamed: dict[str, str] = {}
+        for name, own in listed.ids.items():
+            i = folder_pass.folder_hash(own)
+            if ids.get(i) and ids[i] != folder_pass.folder_hash(name):
+                renamed[ids[i]] = name
+            ids[i] = folder_pass.folder_hash(name)
+        entry["folder_ids"] = {i: h for i, h in ids.items() if h in hashes}
+        entry["folder_count"] = len(listed.names)
+        entry["folder_set"] = sorted(hashes)
+        entry["folder_counts"] = {folder_pass.folder_hash(n): c for n, c in listed.counts.items()}
+        if renamed:
+            to = {old: folder_pass.folder_hash(new) for old, new in renamed.items()}
+            entry["folder_whole"] = [to.get(h, h) for h in entry.get("folder_whole") or []]
+            for held in ("folder_reads", "folder_doubt"):
+                if isinstance(entry.get(held), dict):
+                    entry[held] = {to.get(h, h): v for h, v in entry[held].items()}
+        return before is not None and before != entry["folder_set"], renamed
 
 
 def folder_count(memory_path: Path, key: str) -> int:
@@ -766,9 +789,57 @@ def folder_count(memory_path: Path, key: str) -> int:
 
 def next_folders(memory_path: Path, names: list[str], key: str) -> list[str]:
     """The folders to open after the All page: at most :data:`FOLDERS_PER_PASS` of ``names``, the ones never read to their
-    end first, then the least recently read."""
+    end first, then the least recently read. All of those not read to their end when the person asked for the whole list
+    once more (:func:`ask_whole`): that is their word for this one read."""
     entry = last(memory_path, key)
+    if (entry.get("pass") or {}).get("asked"):
+        return [n for n in folder_pass.order(names, entry.get("folder_reads"), entry.get("folder_whole"), None)
+                if folder_pass.folder_hash(n) not in (entry.get("folder_whole") or ())]
     return folder_pass.order(names, entry.get("folder_reads"), entry.get("folder_whole"))
+
+
+def read_folders_again(memory_path: Path, key: str, names) -> None:
+    """These folders changed on the site since they were read (their count differs, or the folders themselves did): the
+    next read of each goes to its end again, so a save moved deep inside one is not missed."""
+    stale = {folder_pass.folder_hash(n) for n in names}
+    if not stale:
+        return
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        entry["folder_whole"] = [h for h in entry.get("folder_whole") or [] if h not in stale]
+
+
+def folder_read(memory_path: Path, key: str, name: str, shown: list[str], *, opens: bool) -> dict:
+    """One call of a folder's own page: its saves join what this pass has shown of that folder. ``opens``: this call
+    started the pass itself, so nothing says it began at the folder's top. Returns ``{shown, top, count, pending, pass}``
+    for ``folder_pass.leaving``: hashes, ids and numbers, never a name."""
+    h = folder_pass.folder_hash(name)
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        held = entry.setdefault("pass", {})
+        mine = held.get("folder") if isinstance(held.get("folder"), dict) and held["folder"].get("h") == h else None
+        mine = mine or {"h": h, "top": not opens, "shown": []}
+        mine["shown"] = list(dict.fromkeys([*mine["shown"], *(str(i) for i in shown if i)]))
+        held["folder"] = mine
+        return {"shown": list(mine["shown"]), "top": bool(mine["top"]), "pass": held.get("id"),
+                "count": (entry.get("folder_counts") or {}).get(h),
+                "pending": (entry.get("folder_doubt") or {}).get(h)}
+
+
+def folder_settled(memory_path: Path, key: str, name: str, *, held: list[str], shown: int, pass_id: str | None) -> None:
+    """What a folder's read to its end left open (``held``: ids not shown, too many for one read to take out), kept for
+    the next one; or nothing, and an older doubt goes."""
+    h = folder_pass.folder_hash(name)
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        doubts = {k: v for k, v in (entry.get("folder_doubt") or {}).items() if k != h}
+        if held:
+            doubts[h] = {"ids": held, "shown": int(shown), "pass": pass_id}
+            entry["folder_whole"] = [x for x in entry.get("folder_whole") or [] if x != h]
+        if doubts:
+            entry["folder_doubt"] = doubts
+        else:
+            entry.pop("folder_doubt", None)
 
 
 def folder_whole(memory_path: Path, key: str, name: str) -> bool:
@@ -1036,7 +1107,9 @@ def _queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = 
     if p.folders:
         lines.append(
             f"If {p.name} lets the person keep these posts in folders ({p.folder_words}), "
-            f"each folder is its own page: after the All page, send the folders' names as `folder_names` (an empty list "
+            f"each folder is its own page: after the All page, send every folder's name as `folder_names`, all of them, as "
+            "`{name, count, id}` where the site gives how many it holds and its own number or link for it, which stays when the "
+            "name changes (a folder left out is taken as gone; an empty list "
             f"when there are none, which is common), and the reply names the {FOLDERS_PER_PASS} at most to open next. "
             "Open each and record it with `folder=\"<its name>\"` and `continues=true` (its posts need no `folders`). "
             "The reply says which folders have not been read to their end: scroll those until they stop growing, and any "
