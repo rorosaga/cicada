@@ -248,24 +248,52 @@ def accept(path: Path, entry: dict, stamp) -> None:
     _accept(path, entry, stamp)
 
 
-def remove(path: Path, stamp) -> bool:
-    """Unlink ``path`` only if it is still the file ``stamp`` names. True when it was removed."""
+def remove(path: Path, stamp, *, rejected_home: Path | None = None) -> bool:
+    """Unlink ``path`` only if it is still the file ``stamp`` names. True when it was removed.
+
+    ``rejected_home``: the entry leaves without having landed, so it is counted in that home's ``rejected`` number
+    **before** it is unlinked, under the same lock: an entry is never gone and not yet counted (a backend restarted
+    between the two lost the number for good). A count that cannot be written leaves the entry for a later pass."""
     with _marking(path.parent) as held:
         if not held or stamp is None or signature(path) != stamp:
+            return False
+        if rejected_home is not None and not _count(rejected_home, "rejected"):
             return False
         try:
             door().remove(path)
         except OSError:
+            if rejected_home is not None:
+                _count(rejected_home, "rejected", -1)      # still there: it is counted when it does leave
             return False
         return True
 
 
-def _atomic(path: Path, obj) -> None:
-    """Write ``obj`` as JSON to ``path`` atomically (an unconditional write: the counters)."""
+def unreadable_for_good(path: Path) -> bool:
+    """The file was read and is no entry. False when it could not be read at all (gone, or a passing ``OSError``: on
+    Windows a file another process holds): that entry is left, never deleted for one bad moment."""
     try:
-        door().write_bytes(path, json.dumps(obj).encode("utf-8"))
+        return not isinstance(json.loads(door().read_text(path)), dict)
+    except ValueError:
+        return True
     except OSError:
-        pass
+        return False
+
+
+#: A counter write refused for a moment is tried this often (Windows refuses to replace a file another process has open).
+COUNT_WRITE_TRIES = 5
+
+
+def _atomic(path: Path, obj) -> bool:
+    """Write ``obj`` as JSON to ``path`` atomically (an unconditional write: the counters). False when it could not."""
+    for attempt in range(COUNT_WRITE_TRIES):
+        try:
+            door().write_bytes(path, json.dumps(obj).encode("utf-8"))
+            return True
+        except PermissionError:
+            time.sleep(0.02 * (attempt + 1))
+        except OSError:
+            break
+    return False
 
 
 def _stamp(path: Path, entry: dict, stamp) -> None:
@@ -444,21 +472,15 @@ COUNTERS_FILE = ".counters"
 COUNT_READ_MAX = 200
 
 
-def count_rejected(home: Path, n: int = 1) -> None:
-    """An entry left without landing, refused for good (its transcript is gone or holds nothing): counted in the
-    ``rejected`` number a machine reports, never silent."""
-    _count(home, "rejected", n)
-
-
-def _count(home: Path, reason: str, n: int = 1) -> None:
+def _count(home: Path, reason: str, n: int = 1) -> bool:
     folder = spool_dir(home)
     try:
         data = json.loads(door().read_text(folder / COUNTERS_FILE))
         data = data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         data = {}
-    data[reason] = int(data.get(reason) or 0) + n
-    _atomic(folder / COUNTERS_FILE, data)
+    data[reason] = max(0, int(data.get(reason) or 0) + n)
+    return _atomic(folder / COUNTERS_FILE, data)
 
 
 def counts(home: Path, *, other_than: str | None = None) -> dict:
@@ -572,7 +594,9 @@ def _flush_locked(home, send, *, deadline, keep, size_of, base, only_routes=None
             stamp = signature(path)
             entry = json.loads(door().read_text(path))
             route, body = entry["route"], entry["body"]
-        except (OSError, ValueError, KeyError, TypeError):
+        except OSError:
+            continue                     # could not be read this time: left for the next flush
+        except (ValueError, KeyError, TypeError):
             try:
                 door().remove(path)      # an entry nobody can read is never resent
             except OSError:
@@ -618,6 +642,8 @@ def _flush_locked(home, send, *, deadline, keep, size_of, base, only_routes=None
             continue
         else:
             final += 1
-            _count(home, "rejected")   # refused for good: the home is told how many (counts only), never silent
+            # Refused for good: the home is told how many (counts only), never silent.
+            remove(path, stamp, rejected_home=home)
+            continue
         remove(path, stamp)   # a newer post for the same session replaced it meanwhile: that one is kept
     return sent, final

@@ -1,0 +1,3 @@
+# Sponsors who agreed to be named (G268). How to add or remove one: docs/RELEASING.md, "Naming a sponsor".
+# One line each, in alphabetical order: the GitHub name, then where it shows: app, readme, or both.
+# Nothing else about a person goes here: no amount, no date, no real name.

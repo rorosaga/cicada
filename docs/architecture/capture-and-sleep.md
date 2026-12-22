@@ -47,9 +47,15 @@ Seven rails hold across all of them:
   notes nothing. The first edit of a note whose latest episode an earlier version wrote (it carries `note_id`, no
   `source_id`; the index points at it) adopts it (`episode_staging.adopt_source`, one frontmatter key) and edits it in
   place: its old `content_hash` hashed the key and the date, not the words, so it reads as changed once, and the version
-  Sleep read (git) still holds the old `**Modified:**` line, which the revision sees as one removed line and reads nothing
-  for. Older episodes of the same note stay as they are (not repaired). A retired locked stub drops `source_id` with the
+  Sleep read (git) still holds the old `**Modified:**` line, which is Cicada's own and nobody's edit (below): nothing is read or
+  withdrawn for it. Older episodes of the same note stay as they are (not repaired). A retired locked stub drops `source_id` with the
   rest of what named it, so a note unlocked later is new. A note deleted from Notes is not noticed (no tombstone), as before.
+  **Cicada's own wrapper is never the source's edit (G104, 2026-12-22, every synced source).** A synced record is a title,
+  `**Field:**` lines, `## Section` headings and the text. When Cicada stops writing one of those lines, moves it or gives it
+  another label, the revision ignores the loss (`record_wrapper`): no engine call, nothing withdrawn, and a quote that ran
+  across the line becomes the exact pieces still there. A field the source cleared or changed is still its edit. A line
+  Cicada stops writing goes in `record_wrapper.RETIRED`; `test_record_wrapper.py` pins what each writer writes and fails
+  until it does. Before, dropping the `**Modified:**` line withdrew facts from notes nobody had touched.
   **Locked notes (G234, 2026-11-04).** Every property the script reads is asked through `whose password protected is
   false`, evaluated inside Notes, so no event names a locked note's body (the view-time `body` of the note on screen too,
   ROR-15, held in memory and never posted, `app.md`); a locked note gives its id and its name, its
@@ -2250,7 +2256,10 @@ extractor keeps crosses the wire:
   around its rename (`.mark.lock`, never held across a post, a hook never waits past 1 s), that the file is still the
   one that was sent (`hook_spool.signature`: mtime + inode), so a newer snapshot of the session is never overwritten
   and a dropped entry never comes back — in `_flush_local` too. (3) *Said, not silent*: the spool counts what was refused for good or dropped by its bounds
-  (`.counters`), and every session post carries `unsent` (`{waiting, held, rejected}`, counts only). (4) A hook that
+  (`.counters`), and every session post carries `unsent` (`{waiting, held, rejected}`, counts only). An entry that
+  leaves without landing is counted **before** it is unlinked, under the same lock (`hook_spool.remove(rejected_home=)`):
+  it is never gone and uncounted, and a count that cannot be written keeps it for a later pass. An entry that could not
+  be read this once (an `OSError`) is left, never deleted; only one that was read and is no entry goes. (4) A hook that
   posts a path to a copy's own backend is answered by `replica_gateway` instead of `409 replica_read_only` (`headless.md`).
   (5) *A local entry never waits for a hook (2026-11-25)*: the entries `_flush_local` resends (`/capture/transcript`, the
   loopback port) are also sent by the backend itself once it is up (`local_spool`, a thread from the lifespan: first pass

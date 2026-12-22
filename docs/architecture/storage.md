@@ -830,7 +830,10 @@ question (a page's lead sentence) is not a claim and is not reached here.
 **A stated day (W7, 2026-10-23):** a Stage 1 relationship may carry `ends`, an absolute day the model resolves from the
 conversation's day ("my last day is a week from today"); anything but a real ISO date is dropped, so nothing relative is
 stored (`entity_extractor._stated_day`). On an `over` label it dates the ending (the job closes on the last day, not
-the day it was said); on any other label it is the claim's `expected_end`. An ending still ahead of the day Sleep reads
+the day it was said); on any other label it is the claim's `expected_end`. **One already past when it was said**
+(2026-12-22: "works at Acme, June to August 2024" on a CV) is history whatever its verb, closed on that day
+(`claim_reconciler._place_over`): never a second current job, and never a restatement of the same job said since, which is
+a later period. An open belief last said by that day is what it ends. An ending still ahead of the day Sleep reads
 it sets `expected_end` on what it would close instead of a future `valid_to`, and expiry closes it on the day.
 **What rests on a job (W7):** the seed's `dependents` under `works-at` (`reports-to`, `managed-by`, `manages`,
 `managed`, and their qualified labels; `EndingFn.depends_on`). Stage 1 gives such a relationship the organisation it
@@ -852,7 +855,10 @@ commit (found by bisecting the page's history, its claims ledger included); no s
 not past tense or an ending and the page does not say the person left that place; and it is the newest closed copy of a
 place not already current. Everything else stays closed, counted by reason — when in doubt, history. It refuses unless
 Sleep is idle (admission held, the backend must answer `writing: false`), skips a dirty page, writes through the one
-claims writer and deletes nothing: the close stays in git.
+claims writer and deletes nothing: the close stays in git. **`--only <claim id>`** (repeated, 2026-12-22) weighs the named
+facts and nothing else, and may also name a `runs-on` or `part-of` the old rule closed, or a fact withdrawn as "edited and
+no longer says it" when only Cicada's own wrapper had changed: today's rule reads the two versions again (`record_wrapper`),
+and one the source did edit stays withdrawn.
 **Repairing past roles (2026-10-27):** `python -m api.services.past_roles_repair --bank <path> [--plan <file>]
 [--apply]` applies the two rules above to claims written before them, on every page (archived ones too: a mention
 brings a page back with its claims). An open claim under one of a person's states (`STATES`: works-at, works-on,

@@ -21,6 +21,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let runSetup = SettingsRowID("runSetup")
     // General → the app's version (G182)
     static let appVersion = SettingsRowID("appVersion")
+    // General → Credits (G268), under the version; only while a sponsor is named, so never in `staticIDs`
+    static let credits = SettingsRowID("credits")
     // General → Install updates automatically (G182 phase 5), in the Version row's card
     static let autoUpdate = SettingsRowID("autoUpdate")
     // General → Report a problem… (tester readiness 2026-10-26), in the Version row's card

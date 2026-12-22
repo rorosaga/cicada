@@ -6,11 +6,14 @@ wrote it before the fix — `_close` on a different object, in a `Sleep cycle` c
 from __future__ import annotations
 
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from api.services import claim_reconciler, coexist_reopen, git_service, markdown_parser, predicates
+from api.services import (
+    agentic_write, claim_reconciler, coexist_reopen, episode_revision, evidence, git_service, markdown_parser, predicates,
+)
 from api.services.claims import Claim, parse_claims, write_claims
 
 PAGE = "entities/bob-example.md"
@@ -214,3 +217,61 @@ def test_the_cli_window_defaults_to_180_days_and_all_lifts_it(bank, capsys):
     assert coexist_reopen.main(["--bank", str(bank), "--all"]) == 0
     assert "would reopen: 1 on 1 pages" in capsys.readouterr().out
     assert coexist_reopen.main(["--bank", str(bank), "--all", "--said-since", new_day]) == 2
+
+
+# --- named facts (2026-12-22) ---------------------------------------------------------------------------------------
+
+
+def test_a_named_runs_on_reopens_and_nothing_else_does(bank):
+    old = replace(_w("clm_r1", "laptop-example", "2026-10-22"), predicate="runs-on", text="Bob Example runs on a laptop")
+    new = replace(_w("clm_r2", "server-example", "2026-10-30"), predicate="runs-on", text="Bob Example runs on a server")
+    _sleep(bank, "2026-10-22", [old])
+    _close(old, new)
+    _sleep(bank, "2026-10-30", [old, new])
+    assert not coexist_reopen.analyze(bank).items, "only by name: nobody read the others"
+    result = coexist_reopen.apply(bank, only=frozenset({"clm_r1"}))
+    now = _now(bank)
+    assert result.reopened == 1 and now["clm_r1"].valid_to is None and now["clm_r2"].valid_to is None
+
+
+def test_a_name_never_reopens_a_past_job(bank):
+    old = replace(_w("clm_a1", "acme-example", "2026-06-01"), text="Bob Example interned at Acme Example")
+    _sleep(bank, "2026-06-01", [old])
+    new = _w("clm_b1", "lab-example", "2026-06-02")
+    _close(old, new)
+    _sleep(bank, "2026-06-02", [old, new])
+    plan = coexist_reopen.analyze(bank, only=frozenset({"clm_a1"}))
+    assert [(i.claim_id, i.reason) for i in plan.items] == [("clm_a1", "said_past")]
+
+
+@pytest.mark.parametrize("now_says, reason", [("Tent\nLighter", "reopen"), ("Lighter", "edited")])
+def test_a_fact_withdrawn_over_cicadas_own_header_comes_back_and_the_sources_edit_stays(bank, now_says, reason):
+    ep, head = "ep_2026-11-03_001", "# Packing list\n\n**Folder:** Trips\n"
+    old_body, new_body = f"{head}**Modified:** Friday\n\nTent\nLighter", f"{head}\n{now_says}"
+    fm = {"id": ep, "source": "apple-notes", "timestamp": "2026-11-03T10:00:00"}
+    path = bank / "episodes" / f"{ep}.md"
+    markdown_parser.write(path, fm, old_body)
+    said = markdown_parser.parse(path).body
+    end = said.index("Tent") + len("Tent")
+    claim = replace(_w("clm_n1", "packing-list", "2026-11-03"), predicate="keeps", text="Bob Example keeps a packing list",
+                    evidence=[evidence.Evidence(ep, 0, end, "user", evidence.body_hash(said))])
+    _write(bank, [claim])
+    _commit(bank, "Sleep cycle 2026-11-03", [PAGE, f"episodes/{ep}.md"])
+    markdown_parser.write(path, fm, new_body)
+    # What the withdrawal looked like before `record_wrapper`: the record, and this revision's mark on the close.
+    record = agentic_write._withdrawal_record(claim, [claim], reason=episode_revision.WITHDRAW_REASON, author="cicada",
+                                              origin=None, session_id=None, spans=[], day="2026-12-19")
+    claim.valid_to, claim.superseded_by = "2026-12-19", record.id
+    claim.closed_by_revision = ep
+    _write(bank, [claim, record])
+    _commit(bank, "Sleep cycle 2026-12-19", [PAGE, f"episodes/{ep}.md"])
+
+    result = coexist_reopen.apply(bank, only=frozenset({"clm_n1"}))
+    assert [i.reason for i in result.plan.items] == [reason]
+    now = _now(bank)
+    assert record.id in now, "the record stays, as history"
+    assert (now["clm_n1"].valid_to is None) == (reason == "reopen")
+    if reason == "reopen":
+        body = evidence.source_document(bank, ep)[1]
+        assert {e.hash for e in now["clm_n1"].evidence} == {evidence.body_hash(body)}
+        assert not coexist_reopen.analyze(bank, only=frozenset({"clm_n1"})).reopen, "a second run finds nothing"

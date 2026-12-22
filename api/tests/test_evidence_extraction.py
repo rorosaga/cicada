@@ -182,7 +182,7 @@ def test_reinforce_merges_spans_and_drops_a_redundant_reasoning_entry():
         Evidence(episode="ep_b", start=4, end=12, kind="assistant", hash="h2"),   # new span -> kept
         Evidence(episode="ep_c", start=-1, end=-1, kind="reasoning", hash=""),    # new doc reasoning -> kept
     ])
-    _reinforce(existing, incoming)
+    _reinforce(existing, incoming, None)
     assert existing.evidence == [
         span,
         Evidence(episode="ep_b", start=4, end=12, kind="assistant", hash="h2"),
