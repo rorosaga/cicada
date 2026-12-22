@@ -260,8 +260,10 @@ enum SettingsIndex {
 
     /// Names and ids only: a connection's account line and any token stay out, so typing in Settings never matches —
     /// or displays — a secret. D6: channels, harnesses, agents and skills left with their pages.
-    static func dynamicEntries(connections: [ConnectionStatus]) -> [SettingsEntry] {
-        connections.map { SettingsEntry(.connection($0.id), .sleep, $0.label,
+    /// Credits (G268) is found only while there is someone to name.
+    static func dynamicEntries(connections: [ConnectionStatus], sponsors: [String] = SponsorCredits.names) -> [SettingsEntry] {
+        (sponsors.isEmpty ? [] : [SettingsEntry(.credits, .general, Copy.creditsTitle, keywords: ["sponsors", "thanks", "about"])])
+            + connections.map { SettingsEntry(.connection($0.id), .sleep, $0.label,
                                         keywords: [$0.planLabel ?? "", "sign in", "key", "plan"].filter { !$0.isEmpty }) }
     }
 
