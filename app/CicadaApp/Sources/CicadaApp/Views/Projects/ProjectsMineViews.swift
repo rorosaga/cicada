@@ -60,9 +60,10 @@ struct ProjectHeaderEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .onTapGesture { begin(.description, text) }
                     .help(blocked ? Copy.Projects.sleepBusy : about + "\n" + Copy.ProjectsMine.editDescriptionHelp)
-            } else if !ref.oneLiner.isEmpty {
+            } else if showsName || ref.oneLiner.contains("\n"), !ref.oneLiner.isEmpty {
                 // Sleep's first line stands in until the person writes theirs; a click starts their own (Projects v3:
-                // one line here, never the line plus an "Add a description" button).
+                // one line here, never the line plus an "Add a description" button). Under the page's own title that line is
+                // already there, so About says it again only when there is more of it.
                 Text(ref.oneLiner)
                     .font(CicadaTheme.detailBodyFont)
                     .foregroundStyle(CicadaTheme.textTertiary)

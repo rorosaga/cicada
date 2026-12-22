@@ -283,7 +283,7 @@ struct ProjectPageView: View {
     @ViewBuilder
     private func summary(_ t: ProjectTimeline) -> some View {
         // A page nobody described answers with its own name: the title already said it.
-        let line = tab == .memories ? nil : t.project.oneLiner.split(separator: "\n").first.map(String.init)
+        let line = t.project.oneLiner.split(separator: "\n").first.map(String.init)
             .flatMap { $0.caseInsensitiveCompare(t.project.name) == .orderedSame ? nil : $0 }
         let finished = ISODay(t.project.finishedOn).map { Copy.ProjectPages.finishedOn(RelativeDay.absolute($0, today: today)) }
         if parentName != nil || finished != nil || !(line ?? "").isEmpty {
