@@ -64,6 +64,14 @@ final class ProjectCalendarsTests: XCTestCase {
         XCTAssertEqual(rows([event("", 1), event("", 2)]).count, 2, "two with no title are not the same")
         XCTAssertEqual(ProjectEvents.meta(event("a", 1), calendars: [], today: today, rest: .weekly, calendar: zone("UTC"), locale: us),
                        "Tomorrow, all day, then every week")
+        // Owner's example, 2026-12-22: a class as a person says it.
+        func timed(_ rest: ProjectEvents.Rest) -> String {
+            ProjectEvents.meta(event("a", 1, at: "2026-12-23T10:00:00Z"), calendars: [], today: today, rest: rest, calendar: zone("UTC"), locale: us)
+                .replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        XCTAssertEqual(timed(.more(15)), "Tomorrow at 10:00 AM, then 15 more times")
+        XCTAssertEqual(timed(.more(1)), "Tomorrow at 10:00 AM, then once more")
+        XCTAssertEqual(timed(.weekly), "Tomorrow at 10:00 AM, then every week")
     }
 
     func testAFullCalendarNeverHidesTheNextDeadline() {
@@ -90,14 +98,15 @@ final class ProjectCalendarsTests: XCTestCase {
         func say(_ e: ProjectEvent, _ calendars: [ProjectCalendar]) -> String {
             ProjectEvents.meta(e, calendars: calendars, today: today, calendar: zone("America/Caracas"), locale: us).replacingOccurrences(of: "\u{202F}", with: " ")
         }
-        XCTAssertEqual(say(event("a", 1, at: "2026-12-23T19:00:00Z"), one), "Tomorrow, 3:00 PM")
-        XCTAssertEqual(say(event("a", 3), two), "Dec 25, all day, Robotics lab")
-        XCTAssertEqual(say(event("a", 3, last: 11), one), "Dec 25 to Jan 2, 2027")
+        XCTAssertEqual(say(event("a", 1, at: "2026-12-23T19:00:00Z"), one), "Tomorrow at 3:00 PM")
+        XCTAssertEqual(say(event("a", 1, at: "2026-12-23T19:00:00Z", last: 2), one), "Dec 23rd at 3:00 PM to Dec 24th", "the clock is its first day's")
+        XCTAssertEqual(say(event("a", 3), two), "Dec 25th, all day, Robotics lab")
+        XCTAssertEqual(say(event("a", 3, last: 11), one), "Dec 25th to Jan 2nd, 2027")
         // Under the day's own heading a one-day event does not say the day again; a longer one still says its span.
         XCTAssertEqual(ProjectEvents.meta(event("a", 3), calendars: two, today: today, dayTold: true, calendar: zone("UTC"), locale: us),
                        "All day, Robotics lab")
         XCTAssertEqual(ProjectEvents.meta(event("a", 3, last: 11), calendars: one, today: today, dayTold: true, calendar: zone("UTC"), locale: us),
-                       "Dec 25 to Jan 2, 2027")
+                       "Dec 25th to Jan 2nd, 2027")
     }
 
     func testATickSendsTheWholeListAndAnUntickedCalendarsEventsLeaveAtOnce() async throws {

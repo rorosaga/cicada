@@ -56,7 +56,7 @@ enum ProjectEvents {
         return .more(days.count - 1)
     }
 
-    /// "Tomorrow, 15:00", "25 Dec, all day", "24 Dec to 2 Jan"; the calendar's name only when more than one is shown.
+    /// "Tomorrow at 10:00 AM, then 15 more times", "Dec 25th, all day", "Dec 24th to Jan 2nd"; the calendar's name only when more than one is shown.
     /// Under a day's own heading (`dayTold`) a one-day event does not say the day again.
     static func meta(_ event: ProjectEvent, calendars: [ProjectCalendar], today: ISODay, dayTold: Bool = false, rest: Rest? = nil, calendar: Calendar = .autoupdatingCurrent,
                      locale: Locale = .autoupdatingCurrent) -> String {
@@ -64,10 +64,14 @@ enum ProjectEvents {
         func say(_ day: ISODay) -> String {
             (0...1).contains(day - today) ? RelativeDay.phrase(day, today: today, locale: locale) : ProjectWhen.goalDay(day, today: today, locale: locale)
         }
-        var parts = [span.lowerBound == span.upperBound ? (dayTold ? "" : say(span.lowerBound))
-                     : "\(ProjectWhen.goalDay(span.lowerBound, today: today, locale: locale)) to \(ProjectWhen.goalDay(span.upperBound, today: today, locale: locale))"]
-        if let clock = PersonFacts.clock(event.at, locale: locale, timeZone: calendar.timeZone) { parts.append(clock) }
-        else if span.lowerBound == span.upperBound { parts.append(Copy.ProjectPages.allDay) }
+        let clock = PersonFacts.clock(event.at, locale: locale, timeZone: calendar.timeZone)
+        func at(_ day: String) -> String { clock.map { day.isEmpty ? $0 : Copy.ProjectPages.at(day, $0) } ?? day }
+        var parts: [String]
+        if span.lowerBound == span.upperBound {
+            parts = [at(dayTold ? "" : say(span.lowerBound)), clock == nil ? Copy.ProjectPages.allDay : ""]
+        } else {
+            parts = ["\(at(ProjectWhen.goalDay(span.lowerBound, today: today, locale: locale))) to \(ProjectWhen.goalDay(span.upperBound, today: today, locale: locale))"]
+        }
         if let rest { parts.append(Copy.ProjectPages.rest(rest)) }
         if calendars.filter({ !$0.missing }).count > 1, let name = calendars.first(where: { $0.id == event.calendar })?.title, !name.isEmpty { parts.append(name) }
         let line = parts.filter { !$0.isEmpty }.joined(separator: ", ")

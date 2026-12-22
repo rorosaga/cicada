@@ -3611,7 +3611,7 @@ Reader, a backlog item and an entity's card still open as the one trailing colum
   as the whole list, in order. It never asks for a permission: with Calendar not connected it opens Sources. An event is
   not work: it marks days ahead only, as an outline with a dot (a deadline on the same day wins), stands in Next once however
   often it repeats (`ProjectEvents.ahead`: one series, or one title in one calendar), saying "then every week" only when it
-  runs to the end of the 60 days read and "4 more" otherwise, and opens the Reader. A timed event is on the viewer's own day, an all-day one on
+  runs to the end of the 60 days read and "then 4 more times" otherwise, and opens the Reader. A timed event is on the viewer's own day, an all-day one on
   its written days. A calendar full of events never hides the next deadline (`ProjectNext.first`); Plan shows thirty events at a time.
 - **Arrival:** the version vector moving `episodes`, `entities` or `sessions` asks for the newest page again with its ETag, so a kept
   conversation appears by itself. `ProjectsCache` holds the newest page and the older ones apart, and drops an older page

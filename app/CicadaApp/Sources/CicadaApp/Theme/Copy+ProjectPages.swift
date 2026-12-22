@@ -82,11 +82,12 @@ extension Copy {
         static let goneFromMac = "No longer on this Mac"
         static func calendarGone(_ name: String) -> String { "\(name) is no longer on this Mac." }
         static let allDay = "all day"
+        static func at(_ day: String, _ clock: String) -> String { "\(day) at \(clock)" }
         static func rest(_ rest: ProjectEvents.Rest) -> String {
             switch rest {
             case .daily: "then every day"
             case .weekly: "then every week"
-            case .more(let n): "\(UsageFormat.count(n)) more"
+            case .more(let n): n == 1 ? "then once more" : "then \(UsageFormat.count(n)) more times"
             }
         }
         static func moreEvents(_ n: Int) -> String { n == 1 ? "1 more event" : "\(UsageFormat.count(n)) more events" }
