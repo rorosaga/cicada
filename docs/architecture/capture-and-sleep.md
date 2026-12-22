@@ -4541,8 +4541,10 @@ lines or the two before; an agent's reply or a code fence only on the checksum.
   `/v1`), the note beside a message or at a session's start, `GET /handshake`, and the command line in an agent's shell
   (`AGENT_DOORS`). It holds back, by value as above, the confident hits of unchecked conversations alone: `processed` is not
   true, or an agent or a parser retired it (`processed_by` other than `sleep`). Text, `data` and segments alike, and a value
-  an excerpt cut at either end. An unsure hit is read, as an engine reads it; the unasked note keeps its stricter bar
-  (`may_volunteer`). Once Sleep has read it, or the person chose Leave it, it reads as stored. The person's app, phone and
+  an excerpt cut at either end. The unasked note keeps its stricter bar (`may_volunteer`).
+  **What an agent can still see:** a password or number in a conversation Sleep has read and flagged, shown as written when
+  the agent asks, until the person chooses Remove (ruling 60); and, read or not, an unsure hit such as a password of letters
+  only. The person's app, phone and
   own terminal always show their words. A bank that cannot be read: the text is read by itself, closed; a note not checked
   before the hook's client stops waiting (`HOLD_NOTE_BY_S`) is not sent. Whether a token is common is asked of the word index, so no answer waits for
   the bank to be read. `test_agent_hold` sweeps every tool at each door with an unread and a read conversation, and fails
