@@ -575,6 +575,7 @@ struct EntityDetailCard: View {
                 }
             }
             if let openLookAlike, entity.type == .media, listBlock == nil, !showRawMarkdown {
+                if let media = entity.media { SaveFactsRows(facts: SaveFacts.rows(media)) }   // G245: who, where, when
                 SavedGroupRow(entityId: entity.id)   // G260 S5: the save's group, his to change
                 LookAlikesRow(entityId: entity.id, open: openLookAlike)
             }

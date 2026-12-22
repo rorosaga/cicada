@@ -89,8 +89,7 @@ enum BookmarkHistory {
     /// The newest moment it was saved: the browser's own instant (the record's `lastSavedAt`), else the save date.
     static func when(_ item: MediaFeedItem) -> Date? {
         if let last = item.lastSavedAt, let date = ISO8601DateFormatter().date(from: last) { return date }
-        let recency = item.recencyDate
-        return recency == .distantPast ? nil : recency
+        return item.savedDate
     }
 
     /// The row's picture (see the type's note): capture, then stored preview, then a monogram — never a web URL.

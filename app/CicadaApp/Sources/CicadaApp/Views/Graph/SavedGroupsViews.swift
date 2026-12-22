@@ -253,6 +253,51 @@ struct SavedMoveItems: View {
     }
 }
 
+/// G245: what a save's own page says about it: who posted it, the site's folders it is in, and one day (the day it was
+/// saved when that is known, else the day it was posted, else none).
+enum SaveFacts {
+    struct Row: Equatable, Identifiable { let label: String; let value: String; var id: String { label } }
+
+    static func rows(_ media: MediaBlock, today: ISODay = .today(), locale: Locale = .autoupdatingCurrent) -> [Row] {
+        var rows: [Row] = []
+        // A video's block names its channel under the player already (DR-38).
+        if let author = media.channel, !author.isEmpty, VideoRef.resolve(media.url) == nil {
+            rows.append(Row(label: Copy.Saved.postedBy, value: author))
+        }
+        if !media.folders.isEmpty {
+            rows.append(Row(label: Copy.Saved.inFolders(media.folders.count), value: media.folders.joined(separator: ", ")))
+        }
+        if let day = ISODay(media.savedDay) {
+            rows.append(Row(label: Copy.Saved.savedOn, value: RelativeDay.phrase(day, today: today, locale: locale)))
+        } else if let day = ISODay(media.posted) {
+            rows.append(Row(label: Copy.Saved.postedOn, value: RelativeDay.phrase(day, today: today, locale: locale)))
+        }
+        return rows
+    }
+}
+
+/// Those facts as the Group row draws its own: a label, then the words.
+struct SaveFactsRows: View {
+    let facts: [SaveFacts.Row]
+
+    var body: some View {
+        ForEach(facts) { fact in
+            HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                Text(fact.label)
+                    .font(CicadaTheme.metaMediumFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                Text(fact.value)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 /// A save's card: its Group row, a menu that moves it. Reads the save's group on its own (`GET /saved/groups/of/{id}`),
 /// and again after each change to his groups.
 struct SavedGroupRow: View {
