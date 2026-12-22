@@ -14,6 +14,28 @@ struct AskTurn: Identifiable, Equatable {
     let id = UUID()
     let question: String
     var state: State = .asking
+    /// The answer to the open question under this one (ruling 120), kept so its line and Undo stay where they were tapped.
+    var noted: Noted?
+    /// *Not now*: it leaves this conversation. Nothing is sent and the question stays open.
+    var passed = false
+
+    struct Noted: Equatable {
+        let item: InboxItem
+        let label: String
+        var at = Date()
+    }
+
+    /// The open question to draw under the answer, among those still open. Nil is the usual case.
+    func openQuestion(in open: [InboxItem]) -> InboxItem? {
+        guard !passed, let id = answer?.question?.id else { return nil }
+        return open.first { $0.id == id && HomeQuestions.askable($0) }
+    }
+
+    /// What was noted. An answer that was undone or not saved puts its question back among the open ones, and then
+    /// nothing is noted.
+    func noted(in open: [InboxItem]) -> Noted? {
+        noted.flatMap { n in open.contains { $0.id == n.item.id } ? nil : n }
+    }
 
     var answer: AskResponse? { if case .answered(let answer) = state { answer } else { nil } }
 
@@ -50,10 +72,12 @@ final class AskViewModel {
     var answer: AskResponse? { turns.last?.answer }
     var history: [AskHistoryEntry] = []
 
-    @ObservationIgnored private let send: @MainActor (String) async throws -> AskResponse
+    /// The question, and the open questions this conversation has shown, which do not come up in it again.
+    typealias Send = @MainActor (_ question: String, _ shown: [String]) async throws -> AskResponse
+    @ObservationIgnored private let send: Send
 
     /// `send` is injected so a test asks nobody (`APIClient.shared` on a dev machine is the owner's live backend).
-    init(store: Store, send: @escaping @MainActor (String) async throws -> AskResponse = { try await APIClient.shared.ask(query: $0) }) {
+    init(store: Store, send: @escaping Send = { try await APIClient.shared.ask(query: $0, shown: $1) }) {
         self.store = store
         self.send = send
     }
@@ -87,7 +111,7 @@ final class AskViewModel {
     private func run(_ turn: AskTurn) async {
         let bank = store.bank
         do {
-            let response = try await send(turn.question)
+            let response = try await send(turn.question, turns.compactMap { $0.answer?.question?.id })
             set(.answered(response), on: turn)
             // A failure is no answer to come back to: it would sit in Recent and show the same wall tomorrow. An answer
             // that lands after a switch belongs to the memory it was asked in, never to the one on screen.
@@ -97,6 +121,17 @@ final class AskViewModel {
         } catch {
             set(.failed(Self.describe(error)), on: turn)
         }
+    }
+
+    /// The open question under `turn`, answered with one tap or passed over.
+    func note(_ item: InboxItem, as label: String, on turn: AskTurn) {
+        guard let at = held.firstIndex(where: { $0.id == turn.id }) else { return }
+        held[at].noted = AskTurn.Noted(item: item, label: label)
+    }
+
+    func passOver(_ turn: AskTurn) {
+        guard let at = held.firstIndex(where: { $0.id == turn.id }) else { return }
+        held[at].passed = true
     }
 
     private func append(_ turn: AskTurn) {

@@ -8825,32 +8825,16 @@ ASK_NEEDS_TOPIC = ("Pass `topic` with the person's own words this turn: mode=\"a
                    "what they are talking about. When they ask what is in their inbox, use mode=\"list\".")
 
 
-def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = None) -> str:
-    """``cicada_check_nudges(mode="ask")`` — the open questions about what the person is talking about NOW
-    (owner, 2026-10-14; ``inbox_ask_gate`` is the rule, this is its reader).
+def questions_about(memory_path: Path, topic: str, wanted: set[str], *, today: str, skipped=frozenset(),
+                    reads: bool = True, verbatim_ok: bool = True) -> list[tuple]:
+    """The open questions about what the person is talking about now, best first: ``(rank, id, item, cause, recommended
+    key, family)``. The one check behind an agent's ``mode="ask"`` and the question under an answer in Cicada's own Ask
+    (ruling 120, `ask_question`): every visibility rule of the list, then ``inbox_ask_gate``, then ``question_order``,
+    with at most one fading question, last. ``reads=False`` leaves the read counter out of the order."""
+    from api.services import inbox_ask_gate, inbox_service, question_order
 
-    Every visibility rule of the list path still holds (skipped this session, deferred, ``normalization``); then
-    the gate keeps an item only when the conversation is about the question's own subject — its page in scope AND
-    its predicate, options or question words in what the person said. "Recall touched the page" alone is never
-    enough. At most :data:`ASK_LIMIT`, the biggest expected change in what gets read first (``question_order``).
-
-    The rendering is written for an agent to weave a question in, not to read one out: the question, the
-    possible answers in words, Cicada's current guess said once, and why it is open marked as context. No
-    ``Cause:`` banner, no option letters to recite. The resolve line sits on its own line so a remote connection
-    without the ``answer`` scope drops it (``runtime.strip_unavailable``)."""
-    from api.services import inbox_ask_gate
-
-    topic = str(topic or "").strip()
-    if not topic:
-        return ASK_NEEDS_TOPIC
-    memory_path = ctx.memory_path()
-    wanted = {str(e).strip() for e in (entity_ids or []) if str(e).strip()}
-    today = str(date.today())
     inbox_ctx = _inbox_ctx(memory_path, today)
-    from api.services import inbox_service, question_order
-
-    # The remote door's order is computed WITHOUT the read counter, so nothing derived from it crosses that door.
-    order = question_order.tables(memory_path, reads=not ctx.is_remote)
+    order = question_order.tables(memory_path, reads=reads)
     # Ruling 86 (d): each question's margin by meaning, when the search model can answer (`question_meaning`).
     from api.services import question_meaning
 
@@ -8858,7 +8842,7 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
     passed: list[tuple[float, str, dict, dict | None, str | None]] = []
     fading: list[tuple] = []
     for filepath in _inbox_files(memory_path):
-        if filepath.stem in ctx.skipped_inbox_ids:
+        if filepath.stem in skipped:
             continue
         fm, _body = read_inbox_item(filepath)
         if not nudge_visible(fm, wanted=frozenset(), today=today, memory_path=memory_path):
@@ -8875,7 +8859,7 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
                 continue
         elif margin < question_meaning.NAMED_MARGIN:
             continue
-        fm, cause, rec = _agent_question(memory_path, fm, today, ctx=inbox_ctx, verbatim_ok=ctx.raw_excerpts)
+        fm, cause, rec = _agent_question(memory_path, fm, today, ctx=inbox_ctx, verbatim_ok=verbatim_ok)
         full = {**fm, "aliases": named.get("aliases") or []}
         ok, _reason = inbox_ask_gate.relevant(full, topic, wanted, everyday=inbox_ask_gate.everyday(memory_path, full),
                                               margin=margin)
@@ -8892,14 +8876,39 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
         passed_fading = (float("inf"), *best[1:])
     else:
         passed_fading = None
-    if not passed and passed_fading is None:
-        return ("No open question is about what the person is talking about now. Ask nothing. "
-                "(If they ask what is in their inbox, mode=\"list\" lists it.)")
     # The key `load_inbox` sorts by, so two picked from a tie are the two the inbox would show first.
     passed.sort(key=lambda row: (row[0], inbox_service._neg_date_key(str(row[2].get("created_date") or "")), row[1]))
     passed = question_order.spaced(passed, lambda row: row[5])
     if passed_fading is not None:
         passed.append(passed_fading)
+    return passed
+
+
+def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = None) -> str:
+    """``cicada_check_nudges(mode="ask")`` — the open questions about what the person is talking about NOW
+    (owner, 2026-10-14; ``inbox_ask_gate`` is the rule, this is its reader).
+
+    Every visibility rule of the list path still holds (skipped this session, deferred, ``normalization``); then
+    the gate keeps an item only when the conversation is about the question's own subject — its page in scope AND
+    its predicate, options or question words in what the person said. "Recall touched the page" alone is never
+    enough. At most :data:`ASK_LIMIT`, the biggest expected change in what gets read first (``question_order``).
+
+    The rendering is written for an agent to weave a question in, not to read one out: the question, the
+    possible answers in words, Cicada's current guess said once, and why it is open marked as context. No
+    ``Cause:`` banner, no option letters to recite. The resolve line sits on its own line so a remote connection
+    without the ``answer`` scope drops it (``runtime.strip_unavailable``)."""
+    topic = str(topic or "").strip()
+    if not topic:
+        return ASK_NEEDS_TOPIC
+    memory_path = ctx.memory_path()
+    wanted = {str(e).strip() for e in (entity_ids or []) if str(e).strip()}
+    today = str(date.today())
+    # The remote door's order is computed WITHOUT the read counter, so nothing derived from it crosses that door.
+    passed = questions_about(memory_path, topic, wanted, today=today, skipped=ctx.skipped_inbox_ids,
+                             reads=not ctx.is_remote, verbatim_ok=ctx.raw_excerpts)
+    if not passed:
+        return ("No open question is about what the person is talking about now. Ask nothing. "
+                "(If they ask what is in their inbox, mode=\"list\" lists it.)")
     blocks = []
     from api.services import fading_offers
 

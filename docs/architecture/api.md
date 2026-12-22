@@ -244,6 +244,14 @@ state the fact in one sentence and the span's visible words must carry it. `conv
 sentences, of those the model was shown, that share at least two things with the question and the answer, one of them what
 the answer adds. No model call; a paraphrase or another language finds none.
 
+**`POST /ask` can name an open question** (2026-12-22, ruling 120, `ask_question`). With `withQuestion: true` (off by
+default, so agents' replies are unchanged) the answer carries `question: {id, gaps} | null`: the inbox id of the one open
+question about the same subject, chosen by `mcp_tools.questions_about`, the check behind `cicada_check_nudges(mode="ask")`,
+over the query and the cited pages, and the lines of `gaps` that say the same thing (the client leaves them out while the
+question shows; `gaps` itself is whole). `skipQuestions` (at most 200 ids) are the ones this conversation has shown. `null`
+when nothing is about it, when `failure` is set and on any fault; the client reads the question from `GET /inbox` and answers
+it at `/inbox/{id}/resolve`. No model call beyond the search model's; not counted as a fading question's offer.
+
 **Schedule and reading options (ruling 4b, owner decision 2).** `GET/PUT /sleep/schedule` answer the schedule plus,
 while it runs on its own, `warning` and `warningCode` when a scheduled run would have no engine it may use
 (`ScheduleResponse`, `engine_readiness`); the PUT body is unchanged and the app never sends them back.

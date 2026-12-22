@@ -1,0 +1,63 @@
+"""The open question that may stand under an answer in Cicada's own Ask (ruling 120, owner 2026-12-22; G115, G98).
+
+A question comes up in conversation about its own subject, and Ask is a conversation. The backend chooses it, never the
+app: :func:`mcp_tools.questions_about`, the check behind an agent's ``cicada_check_nudges(mode="ask")``, over the
+person's words and the pages the answer cites. One question at most, and none is the usual case.
+
+Only its id crosses the wire: the app holds the question already (``GET /inbox``) and answers it there. ``gaps`` names
+the answer's own "not in memory" lines that say the same thing, which the app leaves out while the question shows, so
+nothing is said twice.
+
+A fading question shown here is not counted as an offer (`fading_offers`): Ask is not captured, so counting it would
+park a page because the person asked about it.
+
+Engine-free and derived on read. It never costs the answer: any fault is no question."""
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable
+from datetime import date
+from pathlib import Path
+
+from api.services import inbox_ask_gate, text_fold
+
+logger = logging.getLogger(__name__)
+
+#: A gap line says what a question asks when they share this many subject words, and that share of the shorter one.
+SAME_WORDS = 2
+SAME_SHARE = 0.5
+
+
+def for_answer(memory_path: Path, query: str, result: dict, *, skip: Iterable[str] = ()) -> dict | None:
+    """``{"id", "gaps"}`` for the question that belongs under ``result``, or None. ``skip``: the questions this
+    conversation has shown already."""
+    if result.get("failure") or not str(query or "").strip():
+        return None
+    from api.services import mcp_tools
+
+    pages = {str(c.get("entity_id") or "") for c in result.get("citations") or []} - {""}
+    try:
+        rows = mcp_tools.questions_about(Path(memory_path), query, pages, today=str(date.today()), skipped=frozenset(skip))
+        if not rows:
+            return None
+        _rank, item_id, fm, *_ = rows[0]
+        fm = inbox_ask_gate.with_page_names(Path(memory_path), fm)
+        return {"id": item_id, "gaps": [g for g in result.get("gaps") or [] if says_the_same(fm, g)]}
+    except Exception as exc:  # noqa: BLE001 - the answer is written; a question is never worth losing it
+        logger.warning("no question under an answer: %s", type(exc).__name__)
+        return None
+
+
+def says_the_same(fm: dict, gap: str) -> bool:
+    """Does the "not in memory" line say what the question asks? It must name the question's page and share what is
+    asked, not only the page's name, which every line about it carries."""
+    if not inbox_ask_gate.named_in(fm, gap):
+        return False
+    asked = text_fold.subject_terms(str(fm.get("question") or fm.get("title") or ""))
+    said = text_fold.subject_terms(gap)
+    shared = asked & said
+    if str(fm.get("kind") or "") not in inbox_ask_gate.IDENTITY_KINDS:
+        own = {t for name in inbox_ask_gate.names(fm) for t in text_fold.subject_terms(name)}
+        if not shared - own:
+            return False
+    return len(shared) >= max(SAME_WORDS, SAME_SHARE * min(len(asked), len(said)))
