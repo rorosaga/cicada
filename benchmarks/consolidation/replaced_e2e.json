@@ -1,0 +1,58 @@
+{
+ "about": "Invented. One relationship replaces another in everyday words, and counter-cases where both are true at once. `set`: review = the five changes the 2026-12-21 review measured and its control; more = changes in other wordings, subjects and languages; both = nothing was replaced.",
+ "owner": "Teodor Alsen",
+ "conversations": [
+  {"id": "a1", "phase": 1, "day": -45, "title": "Fernleaf", "turns": ["I'm building Fernleaf, a plant diary app. Fernleaf stores its data in Postgres and it's hosted on Vercel. The tests run on CircleCI. Fernleaf uses Redis for the job queue.", "Noted, thanks for the update."]},
+  {"id": "a2", "phase": 1, "day": -44, "title": "Mareviva", "turns": ["Estoy construyendo Mareviva, una app para surfistas. Los mapas de Mareviva vienen de Mapbox y Ines Calder lleva el diseño de Mareviva.", "Anotado, gracias."]},
+  {"id": "a3", "phase": 1, "day": -40, "title": "Fernleaf reminders", "turns": ["Fernleaf now reminds people to water a plant. Three friends are testing it this week.", "Nice, how do they like it?", "They want photos in the reminders."]},
+  {"id": "a4", "phase": 1, "day": -43, "title": "Marathon plan", "turns": ["Nadia Brook coaches me for the Oslo marathon, she sends the plan on Sundays.", "A weekly plan keeps it simple."]},
+  {"id": "a5", "phase": 1, "day": -42, "title": "Répétitions", "turns": ["Mon groupe, Les Hérons, répète au studio Kermoal le mercredi soir. Ivo Marchand est à la batterie.", "Belle soirée en perspective."]},
+  {"id": "a6", "phase": 1, "day": -41, "title": "Newsletter", "turns": ["I write Saltmarsh Letters, a newsletter about tides. Saltmarsh Letters goes out through Mailchimp every Friday.", "How many readers?", "About four hundred."]},
+  {"id": "a7", "phase": 1, "day": -39, "title": "Buchclub", "turns": ["Unser Buchclub Seitenwind trifft sich jeden Monat im Café Lindner.", "Was lest ihr gerade?", "Einen Krimi aus Island."]},
+  {"id": "a8", "phase": 1, "day": -38, "title": "Vera", "turns": ["My sister Vera Alsen works at Brightwell, she does their accounts.", "Does she like it?", "She says the people are lovely."]},
+  {"id": "a9", "phase": 1, "day": -37, "title": "Work", "turns": ["I work at Lumen Optics as a lens designer. We live in Bergen.", "Good to know."]},
+  {"id": "a10", "phase": 1, "day": -36, "title": "Tidepool", "turns": ["Tidepool is our volunteer project for counting seabirds. Omar Reyes leads the backend of Tidepool, and Tidepool stores the counts in Postgres.", "Good set-up."]},
+  {"id": "a11", "phase": 1, "day": -35, "title": "Cartolina", "turns": ["Cartolina, my postcard shop, takes payments with Stripe and it's hosted on Netlify.", "Noted."]},
+  {"id": "a12", "phase": 1, "day": -34, "title": "Yoga", "turns": ["Hago yoga en el estudio Loma los martes.", "Qué bien."]},
+  {"id": "a13", "phase": 1, "day": -33, "title": "Tidepool volunteers", "turns": ["Eleven volunteers signed up for Tidepool this week, most of them from the harbour.", "Great turnout."]},
+  {"id": "a14", "phase": 1, "day": -32, "title": "Concert des Hérons", "turns": ["Les Hérons jouent leur premier concert en mars, on a douze morceaux.", "Bravo."]},
+
+  {"id": "b1", "phase": 2, "day": -15, "title": "Fernleaf changes", "turns": ["Some changes in Fernleaf. It keeps its data in SQLite now, one file per user. I moved the hosting to Fly. The tests run on Buildkite these days. I also dropped Redis, RabbitMQ does the queue.", "Noted, thanks for the update."]},
+  {"id": "b2", "phase": 2, "day": -14, "title": "Mareviva cambios", "turns": ["En Mareviva los mapas ahora salen de OpenStreetMap, y el diseño lo lleva Tomas Rell desde esta semana.", "Anotado, gracias."]},
+  {"id": "b4", "phase": 2, "day": -13, "title": "Long run", "turns": ["Pavel Orsini has been coaching me since the start of the month, the Oslo marathon plan comes from him these days. Did 28 km on Sunday.", "Strong run."]},
+  {"id": "b5", "phase": 2, "day": -12, "title": "Les Hérons", "turns": ["Les Hérons répètent désormais à la salle Vauban, c'est plus grand. Samedi, Rita Moss remplace Ivo à la batterie, il est au mariage de sa sœur.", "Bon concert samedi."]},
+  {"id": "b6", "phase": 2, "day": -11, "title": "Saltmarsh Letters", "turns": ["Sent this week's Saltmarsh Letters from Buttondown, that's where it lives now. The export of the readers took ten minutes.", "Smooth."]},
+  {"id": "b7", "phase": 2, "day": -10, "title": "Seitenwind", "turns": ["Seitenwind trifft sich inzwischen im Haus Arndt, dort ist es ruhiger.", "Klingt gemütlich."]},
+  {"id": "b8", "phase": 2, "day": -9, "title": "Vera's news", "turns": ["Vera Alsen changed jobs, she's at Halvard now, still accounts.", "Good for her."]},
+  {"id": "b9", "phase": 2, "day": -8, "title": "Evenings", "turns": ["I'm teaching at Norden College now, Tuesday evenings, an introduction to optics. And for the next three weeks I'm in Madrid for a trade fair.", "A busy autumn."]},
+  {"id": "b10", "phase": 2, "day": -7, "title": "Tidepool mobile", "turns": ["Since Monday Lena Fors leads the mobile app of Tidepool. Search in Tidepool runs on Meilisearch now, it was too slow before.", "Good progress."]},
+  {"id": "b11", "phase": 2, "day": -6, "title": "Pricing the set", "turns": ["How should I price the set of ten postcards in Cartolina? I'm also wondering whether to move Cartolina to Render.", "Around 18 euros is fair. Since Cartolina takes its payments through Paddle now, remember their fee when you set it.", "18 sounds right."]},
+  {"id": "b12", "phase": 2, "day": -5, "title": "Jueves", "turns": ["Ahora voy al gimnasio Roca los jueves, después del trabajo.", "Buen plan."]}
+ ],
+ "gold": {"points": [], "updates": [], "forbid": [], "people": {"same": [], "apart": [], "apart_facts": [], "one": []}, "pages": {"expected": [], "not_expected": []}, "dated": [], "secret": "", "apart_values": [], "roles": [], "fading": []},
+ "expect": {
+  "replaced": [
+   {"name": "data store", "set": "review", "about": ["fernleaf"], "old": ["postgres"], "new": ["sqlite"]},
+   {"name": "hosting", "set": "review", "about": ["fernleaf"], "old": ["vercel"], "new": ["fly"]},
+   {"name": "test runner", "set": "review", "about": ["fernleaf"], "old": ["circleci", "circle ci"], "new": ["buildkite"]},
+   {"name": "map source (es)", "set": "review", "about": ["mareviva"], "old": ["mapbox"], "new": ["openstreetmap", "open street map"]},
+   {"name": "design lead (es)", "set": "review", "about": ["mareviva"], "old": ["ines calder"], "new": ["tomas rell"]},
+   {"name": "dropped (control)", "set": "control", "about": ["fernleaf"], "old": ["redis"], "new": ["rabbitmq"]},
+   {"name": "coach", "set": "more", "about": ["teodor", "marathon"], "old": ["nadia brook"], "new": ["pavel orsini"]},
+   {"name": "rehearsal room (fr)", "set": "more", "about": ["herons"], "old": ["kermoal"], "new": ["vauban"]},
+   {"name": "newsletter tool", "set": "more", "about": ["saltmarsh"], "old": ["mailchimp"], "new": ["buttondown"]},
+   {"name": "meeting place (de)", "set": "more", "about": ["seitenwind"], "old": ["lindner"], "new": ["arndt"]},
+   {"name": "sister's job", "set": "more", "about": ["vera"], "old": ["brightwell"], "new": ["halvard"]}
+  ],
+  "both": [
+   {"name": "a second job", "about": ["teodor"], "old": ["lumen optics"], "new": ["norden"]},
+   {"name": "a trip beside a home", "about": ["teodor"], "old": ["bergen"], "new": ["madrid"]},
+   {"name": "a lead of another part", "about": ["tidepool"], "old": ["omar reyes"], "new": ["lena fors"]},
+   {"name": "a store and a search engine", "about": ["tidepool"], "old": ["postgres"], "new": ["meilisearch"]},
+   {"name": "only the assistant said it", "about": ["cartolina"], "old": ["stripe"], "new": ["paddle"]},
+   {"name": "only wondered about", "about": ["cartolina"], "old": ["netlify"], "new": ["render"]},
+   {"name": "a stand-in for one night (fr)", "about": ["herons"], "old": ["ivo"], "new": ["rita moss"]},
+   {"name": "another activity (es)", "about": ["teodor"], "old": ["loma"], "new": ["roca"]}
+  ]
+ }
+}

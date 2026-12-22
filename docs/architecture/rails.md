@@ -186,6 +186,9 @@ work, update both.
   the value said last, marked unsure at every door (`Claim.unsure`); a "same as?" keeps the pages apart; a page edit
   suggestion is dropped. The person's own words are never closed by silence for someone else's. Undoable; not asked again
   without a new conversation; the first run on a memory with an old backlog waits for a go.
+  **One fact closes another only when the words say it changed (G289; owner 2026-10-14):** a second job, place or tool
+  never ends the first by being mentioned. Stage 1's mark, then every answer yes (a wider fact stays when a detail inside it changes) (`replaced_relations`), never the person's
+  words on an assistant's say-so, always undoable (`storage.md`).
 - **An edited conversation is a revision of itself (G104, owner 2026-11-03):** diffed against the version Sleep read
   (git), only what changed is read, spans re-anchored never fuzzily; what only removed text said is superseded by the
   same revision's value (no question) or withdrawn by a record, never deleted; still one conversation for every count;

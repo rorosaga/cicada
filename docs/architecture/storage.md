@@ -827,6 +827,26 @@ replays the call on invented cases (the title, the project, the page's lead line
 landlord, a platform's other use must close; a friend still there, a skill learned there, history, a degree, a flatmate,
 a home near the office, a mentee, a lesson, an own-page friendship must stay). A prose summary written from a settled
 question (a page's lead sentence) is not a claim and is not reached here.
+**One fact took another's place (G289, 2026-12-21; `replaced_relations`):** "it keeps its data in SQLite now" after "stores
+its data in Postgres" left both current: the wording gives another predicate, or a predicate that may hold several objects
+(a second job never closes the first, owner 2026-10-14), and only an `over` label ("dropped") ended anything. Now Stage 1
+marks a relationship or a value `replaces` when the **words say it changed** ("now", "these days", "desde esta semana"), in
+any language: what it took the place of, by name or by the part it plays. The mark is read once and never stored on the
+claim, and a fact without it closes nothing, so a second job, home or tool that is only mentioned stays beside the first.
+For each marked claim, one call to Sleep's small judge lists the open older claims that share one of its two ends (the
+named one first, then the same predicate, the same kind of thing, the newest; 30 at most; other pages and claims held under
+a name with no page included) and asks which it replaced; each one named is then checked alone, with the located words
+behind both, and a yes is asked once more from the other side: read alone, as worded, is the old fact false today? (A
+promotion does not end working there, nor a new address living in that city.) **Every answer must be yes**; a no, a failed call or an unusable reply keeps the old fact. Code refuses first and
+Stage 3 refuses again (`_may_end`): a change with no located words; an assistant's words against the person's
+(`inbox_tend.may_close`); the person's own or picked claim; one true for life, an event, a number; another observer's or
+context's; one from the change's own conversation or said again since. A close is `valid_to` and `superseded_by` (audit
+`replaced`), on whichever page the old fact lives, or where it is held: it then reaches its page as history. Each leaves
+`inbox/settled/chg-<n>.md` (`group: sleep`, `rule: replaced`) under "Settled by Sleep"; its Undo (`Change undone`, as `user`)
+reopens the old fact and marks it `picked`, so Sleep never closes it again. Bounds: no call without a mark; 24 lists and 40
+checks a batch, inside `value_match`'s spend line. **Not covered:** a mark is not kept, so a change read before the fact it
+replaced (an old export brought in later) closes nothing, and nor does one said within a single conversation unless its
+words name the ending. `benchmarks/consolidation/replaced_e2e.py` runs the whole Sleep, `replaced_battery.py` the answers alone.
 **A stated day (W7, 2026-10-23):** a Stage 1 relationship may carry `ends`, an absolute day the model resolves from the
 conversation's day ("my last day is a week from today"); anything but a real ISO date is dropped, so nothing relative is
 stored (`entity_extractor._stated_day`). On an `over` label it dates the ending (the job closes on the last day, not

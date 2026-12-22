@@ -1471,6 +1471,7 @@ def reconcile_stage3(
     redated: dict[str, str] | None = None,
     ended_values: dict[str, set[str]] | None = None,
     revising: dict | None = None,
+    replaced: dict[str, set[str]] | None = None,
 ) -> tuple[dict[str, list[Claim]], list[dict], list[dict]]:
     """Trust-gated invalidate-and-supersede over claims. Nothing deleted.
 
@@ -1478,7 +1479,8 @@ def reconcile_stage3(
     claims an edited conversation now dates differently (G104 slice 3, review). ``revising``: ``{episode id:
     episode_revision.Revision}``, the revisions read in this pass that may close (:func:`_edited_back`). ``ended_values``: ``{ending claim id:
     {value claim ids}}`` — values the judge said that ending made out of date (`value_ended`); :func:`_place_ending`
-    closes them with the link, on the same guards.
+    closes them with the link, on the same guards. ``replaced``: ``{claim id: {ids of older claims it took the place of}}``,
+    said by the words and by every answer (`replaced_relations.plan`); closed once every claim is placed.
 
     ``decay=False`` skips ``_decay_claims`` only (a drain's batches before the
     last; see ``sleep_drain``).
@@ -1555,7 +1557,9 @@ def reconcile_stage3(
     # G104 (review 6): the claims the revisions read now state, by id, before any is placed (`_edited_back`).
     said_now = (frozenset(c.id for c in incoming_claims if set(c.source_episodes or []) & set(revising))
                 if revising else frozenset())
+    landed: dict[str, Claim] = {}   # incoming claim id -> the claim its page keeps for it (read by ``replaced``)
     for new in incoming_claims:
+        new_id = new.id
         sub = new.subject
         referenced_subjects.add(sub)
         # Age counts from when it was said (owner ruling 2026-10-09; mirrors the
@@ -1567,6 +1571,12 @@ def reconcile_stage3(
         # before any branch, so every path that stores `new` carries it.
         new.decayed_through = _max_date(new.decayed_through, _said(new, untimed) or today)
         slot = reconciled.setdefault(sub, [])
+
+        if new.valid_to and new.superseded_by and not is_event(new):
+            # Closed while it waited under its name (`replaced_relations`, G289): it reaches its page as the history it is.
+            if all(c.id != new.id for c in slot):
+                slot.append(new)
+            continue
 
         if is_event(new):
             # G141 §5.1: an event has its own rules (span identity, the
@@ -1615,6 +1625,8 @@ def reconcile_stage3(
         over = getattr(endings_fn, "over", {}).get(canonical, frozenset())
         kept = _place_claim(new, slot, settings, today, cardinality_fn, nudges, audit, untimed, over, canonical,
                             revised=revised, redated=redated, revising=revising, said_now=said_now)
+        if replaced and kept is not None:
+            landed[new_id] = kept
         if (revised and kept is not None and kept is not new and kept.id in revised
                 and revised[kept.id] in (new.source_episodes or [])):
             # G104: the revision said a marked claim again — whatever its evidence (an unlocatable quote is a
@@ -1628,6 +1640,11 @@ def reconcile_stage3(
                 entry = folds.setdefault((raw_slug, new.predicate), {"raw": str(raw_label), "kept": []})
                 if kept is not None and all(k is not kept for k in entry["kept"]):
                     entry["kept"].append(kept)
+
+    if replaced:
+        from api.services import replaced_relations
+
+        replaced_relations.close(replaced, landed, reconciled, audit, lambda c: _said(c, untimed), memory_path)
 
     for sub, slot in reconciled.items():
         for c in slot:
