@@ -1511,7 +1511,7 @@ only it holds the chat lists (the G179 rail). `ChatFollowModel` (environment; no
 ships no ETag — so it holds the list in memory per memory and re-reads it on launch, on a memory switch, when the inbox's
 count moves (at most every 10 s), when a chat page opens, and every 5 minutes at most every 3) takes each `approved` request
 and matches its `names` (the page's title and aliases) against that source's own list through `ChatFollowSource`, which
-`WhatsAppWatcher`, `MessagesWatcher` and `TelegramChats` conform to: the name the app shows (the Contacts card's, else the
+`WhatsAppWatcher`, `MessagesWatcher` and `TelegramChats` conform to. **Only a live chat is offered (owner 2026-12-21):** for each `noticed` request, and every 6 hours for each open question, the model posts `…/live` with a yes or no: whether a chat of those names had a message in the last 14 days (`ChatFollowMatcher.isLive`). No date or name leaves the app; when it cannot tell it never offers: a list it cannot read says nothing, and no such chat, no date, or several chats the names fit of which some are quiet is a no. The match is on the name the app shows (the Contacts card's, else the
 chat's own — a chat known only by its number has no name and never matches), over every chat the store keeps, not the
 picker's capped list. `ChatFollowMatcher`: one-to-one chats only (never a group, a bot or the person's own chat), exact after
 whitespace, case and composed-letter folding, never fuzzy. One match → `POST …/chat`; none or several → `POST …/unmatched`
@@ -1528,7 +1528,7 @@ ties one to one; the chat keeps the id that was ticked, else the phone session's
 (`WhatsAppWatcher.cursorId`), a session it gains later starting at the backend's `readsFrom`. An id two numbers claim, or a
 number with two ids, joins nothing. Found on a made-up store: before this a follow could match the stale phone session and
 post nothing, and a chat ticked earlier went silent when it moved. **A chat that sends nothing says why:** a pass keeps a `ChatRead` per ticked chat (read, failed, not found); the
-Followed row says a failure, a chat gone from the app, or "No messages since <day>" (`ChatReadText`), and the chat list's row
+Followed row and the chat's panel say a failure, a chat gone from the app, or "Its newest message is from <day>. Cicada reads from <day>." with **Read earlier messages** (`ChatReadText`; `POST …/earlier` opens the chat, then `ChatFollowSource.readEarlier` reads it from its first row; WhatsApp and Messages, Telegram has Read history in its own list), and the chat list's row
 says "Couldn't read this chat" or "Not found on this Mac" instead of looking synced. One chat's failure no longer stops the
 others, a chat ticked or followed while a pass runs is read when it ends, and ticks the backend could not give at launch are
 asked for again on the next beat (WhatsApp and Messages alike). **Still open:** Messages keeps a number's iMessage and SMS

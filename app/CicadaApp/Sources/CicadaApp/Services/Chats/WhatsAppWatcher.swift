@@ -556,6 +556,20 @@ final class WhatsAppWatcher: ChatFollowSource {
 
     func ticksChanged() async { await bankChanged() }
 
+    /// The follow's "Read earlier messages": the backend opened the chat, so every session starts from its first row.
+    func readEarlier(chatId: String) async {
+        let bank = self.bank(), reader = self.reader
+        let lids = await currentLids(urgent: true)
+        let chat = try? await Task.detached(priority: .userInitiated) { try reader.chats(ids: [chatId], lids: lids).first }.value
+        if let chat {
+            for session in chat.allSessions { save(0, bank: bank, id: Self.cursorId(chat, session)) }
+        } else {
+            save(0, bank: bank, id: chatId)
+        }
+        rewound = running != nil
+        await bankChanged(urgent: true)
+    }
+
     // MARK: Watching
 
     private func arm() {

@@ -165,6 +165,7 @@ struct ChatConversationColumn: View {
     let onClose: () -> Void
 
     @Environment(ChannelItemsCache.self) private var cache: ChannelItemsCache?
+    @Environment(ChatFollowModel.self) private var follow: ChatFollowModel?
     @State private var docs: [String: EpisodeText] = [:]
     @State private var failed: Set<String> = []
     @State private var pages = 1
@@ -239,7 +240,7 @@ struct ChatConversationColumn: View {
                 InPlaceNote(text: Copy.ChatPage.notTicked).padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
                 Spacer(minLength: 0)
             } else if shown.isEmpty {
-                InPlaceNote(text: Copy.ChatPage.empty).padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
+                emptyNote.padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
@@ -271,6 +272,29 @@ struct ChatConversationColumn: View {
         } else {
             InPlaceNote(text: Copy.ChatPage.loading).padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
             Spacer(minLength: 0)
+        }
+    }
+
+    /// A followed chat with nothing in its window says why, as its Followed row does, and offers what came before.
+    @ViewBuilder
+    private var emptyNote: some View {
+        if let follow, let row = follow.following(ChatFollowPage.source(forEntry: target.channel), chat: item.id), let note = follow.readNote(for: row) {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                InPlaceNote(text: note.text)
+                if note.earlier {
+                    NeutralButton(title: Copy.ChatFollow.readEarlier, size: .compact,
+                                  isDisabled: follow.working.contains(row.key), help: Copy.ChatFollow.readEarlierHelp) {
+                        Task {
+                            await follow.readEarlier(row)
+                            await cache?.refreshSittings(item.id)
+                            await loadShown()
+                        }
+                    }
+                }
+                if let error = follow.errors[row.key] { InPlaceNote(text: error) }
+            }
+        } else {
+            InPlaceNote(text: Copy.ChatPage.empty)
         }
     }
 
