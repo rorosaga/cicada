@@ -259,7 +259,7 @@ def _scan_uncached(directory: Path) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     ledgers: dict[str, tuple[int, int]] = {}
     try:
-        for name, stamp in private_store.listing(directory, (".md", LEDGER_SUFFIX)).items():
+        for name, stamp in private_store.listing(directory, (".md", *LEDGER_SUFFIXES)).items():
             (out if name.endswith(".md") else ledgers)[name] = stamp
     except OSError:
         # Missing, a plain file, unreadable: an empty listing, never a raise into
@@ -272,8 +272,8 @@ def _scan_uncached(directory: Path) -> dict[str, tuple[int, int]]:
     return out
 
 
-#: ``claims_ledger.SUFFIX``: a page's claims past 64k characters (`entities/<id>.claims.jsonl`).
-LEDGER_SUFFIX = ".claims.jsonl"
+#: ``page_ledgers.SUFFIXES``: a page's claims past 64k characters and its older facts, beside it.
+LEDGER_SUFFIXES = (".claims.jsonl", ".facts.jsonl")
 #: directory -> the last few (listing, {ledger file: (mtime_ns, size)}) the scan saw together. The same scan stats both,
 #: so a listing shared under :func:`shared_scans` — or seeded from the SSE tick's walk — has its ledgers for free.
 _LEDGERS: dict[str, list[tuple[dict, dict[str, tuple[int, int]]]]] = {}
@@ -281,7 +281,7 @@ _LEDGERS_KEPT = 4
 
 
 def ledger_fingerprint(directory: Path) -> str:
-    """The folder's claims ledgers as a change stamp (``""`` for none), seen by the same scan as its pages.
+    """The folder's page ledgers as a change stamp (``""`` for none), seen by the same scan as its pages.
 
     A page write moves the page first and shrinks its ledger just after (``markdown_parser.write``: lines the ledger
     loses go after the page, so a crash never loses a claim). A read between the two folds a line the page now holds,

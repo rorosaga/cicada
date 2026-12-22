@@ -5,10 +5,10 @@ import CicadaUI
 
 /// Settings → Privacy & data (G139, design §2.2): where the memory lives, its
 /// banks and how to take one away or put one in the trash (R-O18…R-O20), what
-/// reaches the internet (the three gates, R-O21), the usage ledger, keys,
+/// Cicada asks for online with a switch for each (`OutboundGroup`), the usage ledger, keys,
 /// access from other apps, and the transcript rail stated as a fact. Every line is in words: no file path and no
-/// environment variable is shown (settings defaults, owner 2026-10-22) — the gates and the ledger are facts read from
-/// `/status`, and how to change them lives in the docs, for whoever set them.
+/// environment variable is shown (settings defaults, owner 2026-10-22) — a switch the setup holds off says so, and the
+/// docs say where to change it.
 ///
 /// It exports and deletes; it never switches (R-O18). Switch, new, copy and
 /// rename stay in the command bar's `BankSwitcher`, whose switch reloads the
@@ -35,12 +35,20 @@ struct PrivacyView: View {
     @State private var seal: SealedKeysState?
     @State private var sealProblem: String?
     @State private var sealing = false
+    @State private var outbound: OutboundModel
+    /// G283: nil until the backend says, and on a device whose memory lives elsewhere: the row is then not there.
+    @State private var training: TrainingRecordState?
+    @State private var trainingProblem: String?
+    @State private var confirmDeleteTraining = false
+
+    /// A test or a render passes its own switches; Settings uses the live ones.
+    @MainActor
+    init(outbound: OutboundModel? = nil) { _outbound = State(initialValue: outbound ?? OutboundModel()) }
 
     private var banks: [MemoryBank] { store.banks.value?.banks ?? [] }
     /// The active bank and the one that IS the memory folder are never
     /// offered; the backend 409s on both anyway (R-O18).
     private var deletable: [MemoryBank] { banks.filter { !$0.active && !$0.legacy } }
-    private var status: StatusSnapshot? { store.status.value }
     private var keyed: [ConnectionStatus] { (store.connections.value ?? []).filter { $0.isKeyBased && $0.connected } }
 
     var body: some View {
@@ -117,28 +125,9 @@ struct PrivacyView: View {
                     MacPermissionsRows(place: .settings)
                 }
             }
-            SettingsGroupCard(header: Copy.reachingTheInternet) {
-                // Spelled out, not through a helper: `SettingsRowLintTests` finds a
-                // row by its literal `SettingsRow(.<id>,`.
-                SettingsRow(.outboundConnectors, title: Copy.outboundConnectorsTitle) {
-                    gateValue(status?.gates?.connectorFetch)
-                }
-                SettingsDivider()
-                SettingsRow(.outboundFeeds, title: Copy.outboundFeedsTitle) {
-                    gateValue(status?.gates?.feedFetch)
-                }
-                SettingsDivider()
-                SettingsRow(.outboundLogos, title: Copy.outboundLogosTitle) {
-                    gateValue(status?.gates?.logoFetch)
-                }
-            }
+            OutboundGroup(model: outbound)
             SettingsGroupCard {
-                // Settings defaults pass 2: the ledger is switched where the backend starts, never here; the row's one
-                // link says where (the docs page that names the step).
-                SettingsRow(.telemetry, title: Copy.telemetryTitle) {
-                    SettingsHelpLink(url: Copy.SettingsHelp.usageLedger,
-                                     label: Copy.SettingsHelp.usageLedgerLink(off: status?.telemetry == "off"))
-                }
+                usageRow
                 SettingsDivider()
                 SettingsRow(.credentials, title: Copy.credentialsTitle) {
                     Button(Copy.removeAllKeys, role: .destructive) { confirmRemoveKeys = true }
@@ -172,6 +161,30 @@ struct PrivacyView: View {
                         .labelsHidden()
                         .disabled(agentNotes == nil)
                 }
+                if let training {
+                    SettingsDivider()
+                    SettingsRow(.trainingRecord, title: Copy.TrainingRecord.title,
+                                detail: trainingProblem ?? Copy.TrainingRecord.detail(training)) {
+                        HStack(spacing: CicadaTheme.spacingSM) {
+                            if training.records > 0 {
+                                Button(Copy.TrainingRecord.delete, role: .destructive) { confirmDeleteTraining = true }
+                            }
+                            Toggle(Copy.TrainingRecord.title, isOn: Binding(
+                                get: { training.on },
+                                set: { on in saveTraining { try await APIClient.shared.setTrainingRecord(on: on) } }))
+                                .toggleStyle(.switch)
+                                .controlSize(.mini)
+                                .labelsHidden()
+                        }
+                    }
+                    .confirmationDialog(Copy.TrainingRecord.confirmTitle, isPresented: $confirmDeleteTraining) {
+                        Button(Copy.TrainingRecord.confirm, role: .destructive) {
+                            saveTraining { try await APIClient.shared.deleteTrainingRecord() }
+                        }
+                    } message: {
+                        Text(Copy.TrainingRecord.confirmBody)
+                    }
+                }
             }
         }
         .task { await load() }
@@ -195,26 +208,26 @@ struct PrivacyView: View {
         }
     }
 
-    /// "—" until the status snapshot says (a value with no guess behind it); once known, a dot and one word like every
-    /// other state in Settings (looks pass 2026-10-23).
-    @ViewBuilder
-    private func gateValue(_ on: Bool?) -> some View {
-        if let on {
-            StatusDot(word: on ? Copy.gateOn : Copy.gateOff, on: on)
-        } else {
-            Text(Copy.notKnownYet)
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
+    /// The usage ledger asks nobody, so it sits apart from the online group and Turn all off never touches it.
+    private var usageRow: some View {
+        let held = outbound[OutboundSwitch.ID.usage]
+        return SettingsRow(.telemetry, title: Copy.Outbound.usage,
+                           detail: held?.fixed == true ? Copy.Outbound.fixed : Copy.Outbound.usageDetail) {
+            if held?.fixed == true { SettingsHelpLink(url: Copy.SettingsHelp.usageLedger) }
+            OutboundToggle(title: Copy.Outbound.usage, isOn: Binding(
+                get: { held?.on ?? false },
+                set: { on in Task { await outbound.set([OutboundSwitch.ID.usage: on]) } }))
+                .disabled(held == nil || held?.fixed == true || outbound.saving)
         }
     }
 
     private func load() async {
-        // A status snapshot cached before the gates existed would read "—"
-        // until the next sync tick; one refresh on open costs a single request.
+        await outbound.load()
         await store.refresh([.status, .banks])
         memoryRoot = (try? await APIClient.shared.fetchHealth())?.memoryRoot
         agentNotes = (try? await APIClient.shared.fetchAgentMemorySettings())?.enabled
         seal = try? await APIClient.shared.fetchSealedKeys()
+        training = try? await APIClient.shared.fetchTrainingRecord()
         if let remote = try? await APIClient.shared.fetchRemoteStatus() {
             if remote.enabled {
                 let live = (try? await APIClient.shared.fetchRemoteConnectors())?.filter(\.isActive).count ?? 0
@@ -236,6 +249,18 @@ struct PrivacyView: View {
             } catch {
                 agentNotes = before
                 agentNotesProblem = AddSourceSheet.friendlyError(error)
+            }
+        }
+    }
+
+    /// The switch and the delete, both shown as the backend answers them.
+    private func saveTraining(_ change: @escaping () async throws -> TrainingRecordState) {
+        Task { @MainActor in
+            do {
+                training = try await change()
+                trainingProblem = nil
+            } catch {
+                trainingProblem = AddSourceSheet.friendlyError(error)
             }
         }
     }

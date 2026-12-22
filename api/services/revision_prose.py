@@ -258,7 +258,7 @@ def page_job(memory_path: Path, entity_id: str, path: Path, revisions: dict, cha
     blame says. Such a passage saying a removed word is only ever *asked about* (held: the writer's proposal becomes the
     page's one question). Rows are never handed to a line that had none (`section_provenance.refresh`), so a line stays
     protected however often a conversation repeats it."""
-    parsed = markdown_parser.parse(path, ledger=False)
+    parsed = markdown_parser.parse(path, ledger=False, facts=True)
     fm, body = parsed.frontmatter, parsed.body
     records = section_provenance.matched(fm, body)
     scanned = section_provenance.scan(body)
@@ -631,7 +631,7 @@ def write(memory_path: Path, job: Job, edits: dict[int, str], events: list[str],
           today: str) -> bool:
     """The page with its rewritten passages and History line, its pinned fixes applied again, its stamp carried and
     its provenance moved. Re-reads the page: one written since the job was built is left (``False``)."""
-    current = markdown_parser.parse(job.path, ledger=False)
+    current = markdown_parser.parse(job.path, ledger=False, facts=True)
     if current.body != job.body:
         return False
     fm = dict(current.frontmatter)
@@ -771,7 +771,7 @@ async def run(memory_path: Path, settings, revisions: dict, *, closed: dict[str,
         # Every page citing a revised conversation: its provenance rows onto the new body.
         for path in pages:
             def move(path=path):
-                parsed = markdown_parser.parse(path, ledger=False)
+                parsed = markdown_parser.parse(path, ledger=False, facts=True)
                 fm = dict(parsed.frontmatter)
                 n = reanchor_rows(fm, parsed.body, revisions, gone)
                 if n:

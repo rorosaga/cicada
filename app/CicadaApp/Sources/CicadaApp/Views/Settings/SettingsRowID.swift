@@ -21,6 +21,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let runSetup = SettingsRowID("runSetup")
     // General → the app's version (G182)
     static let appVersion = SettingsRowID("appVersion")
+    // General → Credits (G268), under the version; only while a sponsor is named, so never in `staticIDs`
+    static let credits = SettingsRowID("credits")
     // General → Install updates automatically (G182 phase 5), in the Version row's card
     static let autoUpdate = SettingsRowID("autoUpdate")
     // General → Report a problem… (tester readiness 2026-10-26), in the Version row's card
@@ -130,15 +132,28 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     /// Ruling 98: a way to Recently Deleted that does not need the sidebar.
     static let recentlyDeleted = SettingsRowID("recentlyDeleted")
     static let telemetry = SettingsRowID("telemetry")
+    /// What Cicada asks for online, one row each (`OutboundGroup`). `outboundConnectors` is the read-only row
+    /// Lookups replaced; `SettingsIndex.retiredRows` still lands it.
     static let outboundConnectors = SettingsRowID("outboundConnectors")
+    static let outboundAll = SettingsRowID("outboundAll")
+    static let outboundLookups = SettingsRowID("outboundLookups")
+    static let outboundAgent = SettingsRowID("outboundAgent")
     static let outboundFeeds = SettingsRowID("outboundFeeds")
     static let outboundLogos = SettingsRowID("outboundLogos")
+    static let outboundPeople = SettingsRowID("outboundPeople")
+    static let outboundProfiles = SettingsRowID("outboundProfiles")
+    static let outboundMaps = SettingsRowID("outboundMaps")
+    static let outboundWeather = SettingsRowID("outboundWeather")
+    static let outboundUpdates = SettingsRowID("outboundUpdates")
+    static let outboundSkills = SettingsRowID("outboundSkills")
     static let credentials = SettingsRowID("credentials")
     static let sealKeys = SettingsRowID("sealKeys")
     static let remoteAccess = SettingsRowID("remoteAccess")
     static let transcripts = SettingsRowID("transcripts")
     /// Ruling 43: the agents' own memory notes, one switch per memory.
     static let agentNotes = SettingsRowID("agentNotes")
+    /// G283, ruling 115: what Cicada asks its models, kept on this Mac.
+    static let trainingRecord = SettingsRowID("trainingRecord")
     /// Ruling 84 (2026-11-26): the folders Cicada's own agent may read, the person's choice.
     static let agentReadFolders = SettingsRowID("agentReadFolders")
     // Privacy & data → Permissions (owner 2026-11-03): onboarding's Permissions rows, the same component

@@ -1195,7 +1195,7 @@ def _phone_page(memory_path: Path, entity_id: str, whole: bool) -> dict | None:
     """What :func:`phone_page` answers, or None when there is no such page."""
     from api.routers.claims import _claims_response
     from api.routers.entities import _sources_payload
-    from api.services import bank_index, markdown_parser
+    from api.services import bank_index, facts_ledger, markdown_parser
     from api.services.claims import served_prose
     from api.services.id_utils import resolve_entity_file
 
@@ -1209,10 +1209,12 @@ def _phone_page(memory_path: Path, entity_id: str, whole: bool) -> dict | None:
         page = resolve_entity_file(memory_path, moved) if moved else None
         if page is None or not page.exists():
             return None
-    parsed = markdown_parser.parse(page)
+    parsed = markdown_parser.parse(page, facts=False)
     fm = parsed.frontmatter or {}
     pid = page.stem
     prose = (served_prose(parsed.body)[0] or "").strip()
+    if whole and (older := facts_ledger.read_facts(page)):   # last and newest first, so the size limit cuts the oldest
+        prose += "\n\n## Older facts\n" + "\n".join(f"- {f.text}" for f in reversed(older))
     # The page's own "# Name" heading is the title the phone already draws.
     prose = re.sub(r"\A#[ \t]+[^\n]*\n*", "", prose).strip()
     limit = PAGE_PROSE_WHOLE_MAX if whole else PAGE_PROSE_MAX

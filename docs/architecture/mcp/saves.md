@@ -172,7 +172,7 @@ else, below).
   folder is its id:* known by its id under another name, it is renamed on every save filed in it and its reason moves along
   (`save_folders.rename`); with no id a new name is a new folder. *A folder left out of the list is gone* once the lists of
   two reads in a row lack it (`folder_pass.missing_twice`): its saves leave it (never on an empty list, nor on one of 1,000
-  names, which may be cut). *A folder's page read to its end is what it holds:* a
+  names, which may be cut, nor while the read is not this list's: *Another account's list* below). *A folder's page read to its end is what it holds:* a
   save held in it and not shown leaves it (`folder_pass.leaving`), only when the read began at the folder's top and said
   `reached_end`; an unfinished read adds and takes nothing. What tells the end from a page that stopped loading: the site's
   `count` when given (fewer shown is not the end); else, however few are missing, they are held until the next read to the
@@ -199,6 +199,18 @@ else, below).
   saves unseen at the very bottom. More than 5 missing below everything the read showed (`save_dates.rank`) wait as
   `pending_gone` (`saved_lists.hold_tail`; the list still counts as whole) until another whole read does not show them either;
   those missing between shown ones are marked at once.
+  **Another account's list (2026-12-22, `test_another_accounts_list_g245.py`).** A browser can be signed in to another account of
+  the person's, and two reads of its short list agree with each other. So an account is part of what a list is
+  (`unsaved_lists.same_list`): a read of the top must show 3 of the saves held before it (or all it showed), a whole read at
+  least half of its rows or of the held ones, whichever are fewer. One that does not, or an empty first page, takes nothing
+  away however often it is repeated: no mark, no end, no order, no folder or rename, and the reply says another account may
+  be open. The doubt (`strange_since`) is measured against what was held before it began, so what such a read saved never
+  vouches for the next; the first read that shows the held list again ends it. When a read names another `handle` than
+  the last one, its rows must say as much as a whole read's, and the first name is kept. A list of at most 5 saves is too short for
+  that; a whole read that shares nothing with it still marks nothing. The same guard elsewhere: YouTube's index of playlists
+  (none in common by name or id), followed accounts (`follows_people._finish`), a browser's bookmarks
+  (`bookmark_seen.diff_removed`) and GitHub (an account unstars only what it had starred itself, and tombstones no
+  repository held under another owner). The posts such a read showed are still saved.
   **Folders too (G245, 2026-12-21).** A folder's page is read to its end once (`folder_whole`, hashes only; the reply says
   which are not yet, and `reached_end` on a folder's call says it is), those not yet read whole are opened first, and the
   read keeps room for 500 calls while any is left.

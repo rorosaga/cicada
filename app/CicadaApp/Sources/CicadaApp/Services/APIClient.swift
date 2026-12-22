@@ -2292,6 +2292,11 @@ actor APIClient {
         return response.rawMarkdown
     }
 
+    /// `GET /entities/{id}/facts/older` (G290): read when the person opens the row, never with the card.
+    func fetchOlderFacts(id: String, offset: Int) async throws -> OlderFacts {
+        try await get("/entities/\(encodedID(id))/facts/older?offset=\(offset)")
+    }
+
     /// `PUT /entities/{id}/decay` (G66 §1.7) — the user's decay override.
     /// The backend writes the class plus its mapped numeric rate and commits as
     /// `Cicada-Author: user`, then returns the refreshed entity. Errors
@@ -3292,6 +3297,17 @@ actor APIClient {
 
     func setSealedKeys(on: Bool) async throws -> SealedKeysState {
         try await put("/connections/sealed-keys", body: ["on": on])
+    }
+
+    /// G283, ruling 115: `/settings/training-record`. Counts and sizes only; no route answers a record.
+    func fetchTrainingRecord() async throws -> TrainingRecordState { try await get("/settings/training-record") }
+
+    func setTrainingRecord(on: Bool) async throws -> TrainingRecordState {
+        try await put("/settings/training-record", body: ["on": on])
+    }
+
+    func deleteTrainingRecord() async throws -> TrainingRecordState {
+        try JSONDecoder().decode(TrainingRecordState.self, from: await delete("/settings/training-record"))
     }
 
     func fetchAgentMemorySettings() async throws -> AgentMemorySettings {
@@ -4587,6 +4603,14 @@ actor APIClient {
     /// whose `detail` is the sentence to show.
     func setPageEditor(_ harness: String, trusted: Bool) async throws -> PageEditorsResponse {
         try await put("/settings/editors", body: ["trusted": [harness: trusted]])
+    }
+
+    /// `GET /settings/outbound`: each switch for what the backend asks public services for on its own, as its gate reads it.
+    func fetchOutbound() async throws -> OutboundResponse { try await get("/settings/outbound") }
+
+    /// `PUT /settings/outbound`: one switch or several in one write.
+    func saveOutbound(_ changes: [String: Bool]) async throws -> OutboundResponse {
+        try await put("/settings/outbound", body: ["switches": changes])
     }
 
     /// Ruling 84 (2026-11-26) — `GET /settings/agent-folders`: the folders Cicada's own agent may read, each with its state and

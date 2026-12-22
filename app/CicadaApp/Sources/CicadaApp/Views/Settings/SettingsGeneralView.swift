@@ -42,6 +42,10 @@ struct SettingsGeneralView: View {
     /// G182 — `/healthz`'s version, read once per visit; nil until it answers (never a mismatch).
     @State private var backendVersion: String?
     private let appVersion = AppVersion.current()
+    /// G268 — who the Credits line names; a test passes made-up names.
+    private let sponsors: [String]
+
+    init(sponsors: [String] = SponsorCredits.names) { self.sponsors = sponsors }
 
     private var appearance: Binding<AppearancePreference> {
         Binding(get: { AppearancePreference.stored(appearanceRaw) }, set: { appearanceRaw = $0.rawValue })
@@ -213,6 +217,7 @@ struct SettingsGeneralView: View {
                         .foregroundStyle(CicadaTheme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                CreditsLine(names: sponsors)
             }
             .padding(.leading, CicadaTheme.spacingMD)
             .padding(.trailing, max(0, CicadaTheme.spacingMD - TextButton.inset(inline: false)))

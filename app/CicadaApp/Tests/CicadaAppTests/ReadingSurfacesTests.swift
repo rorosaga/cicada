@@ -277,8 +277,11 @@ final class ReadingSurfacesTests: XCTestCase {
     }
 
     func testNoRuntimeNetworkForIcons() throws {
+        // Settings says who gets a site's address (G139): that one sentence may name the service, nothing else may.
+        let said = Copy.Outbound.logosDetail
+        XCTAssertFalse(said.contains("://") || said.lowercased().contains("duckduckgo."), "a name, never an address")
         for file in try ThemeTokenTests.swiftSources() {
-            let text = try String(contentsOf: file, encoding: .utf8).lowercased()
+            let text = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(of: said, with: "").lowercased()
             XCTAssertFalse(text.contains("duckduckgo"), "\(file.lastPathComponent) names the icon service")
             XCTAssertFalse(text.contains("favicon.ico"), "\(file.lastPathComponent) requests a favicon itself")
             XCTAssertFalse(text.contains("apple-touch-icon"), "\(file.lastPathComponent) requests a site's icon itself")

@@ -66,7 +66,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
-from api.services import agent_name
+from api.services import agent_name, page_ledgers
 from api.services import bank_index, page_relevance, promotion, text_fold, web_settle
 
 STAGE = "web_context"
@@ -1234,7 +1234,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn:
     """Look up this run's due public pages and write what changed. Never raises; the caller commits
     ``report.paths`` (and on a failed commit calls ``web_lookup.restore(memory_path, report)``)."""
     from api.services import org_sites
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
     report = report if report is not None else Report()
     memory_path = Path(memory_path)
@@ -1244,7 +1244,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn:
     if cap <= 0:
         report.reason = "off"
         return report
-    if not network_allowed():
+    if not lookups_allowed():
         report.reason = "gate"
         return report
     resolved, label, why = engine if engine is not None else await engine_for(settings, user_triggered=user_triggered)
@@ -1288,7 +1288,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn:
                                     by_kind="sleep", reason=looked.reason, engine=label)
             continue
         by = looked.model or label or "agent"
-        _snapshot(memory_path, report, [f"entities/{page.entity_id}.md", f"entities/{page.entity_id}.claims.jsonl"])
+        _snapshot(memory_path, report, page_ledgers.files(page.entity_id))
         try:
             done = await asyncio.to_thread(apply, memory_path, page, looked.facts, checker=by, origin="sleep",
                                            engine=label, undone=set(memo["undone"].get(page.entity_id) or []))

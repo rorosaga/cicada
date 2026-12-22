@@ -109,9 +109,11 @@ def test_an_ending_is_dated_by_the_day_it_ended_and_any_other_label_gets_a_state
     assert (relative.valid_from, relative.expected_end) == ("2026-09-04", None), "nothing relative is stored"
 
 
-def test_a_stated_end_before_the_belief_began_is_ignored():
+def test_a_stated_end_before_the_day_it_was_said_dates_it_and_one_before_its_start_is_ignored():
     (works,) = _emit(_rel("works at", "Acme Example", ends="2026-08-01"))
-    assert works.expected_end is None
+    assert (works.valid_from, works.expected_end) == ("2026-08-01", "2026-08-01")
+    (muddled,) = _emit(_rel("works at", "Acme Example", starts="2026-08-20", ends="2026-08-01"))
+    assert (muddled.valid_from, muddled.expected_end) == ("2026-09-04", None)
 
 
 def test_at_rides_only_on_a_working_relationship():

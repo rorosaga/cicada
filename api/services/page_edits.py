@@ -545,8 +545,8 @@ class Outcome:
 
 
 def plan(frontmatter: dict, body: str, request: Request, *, author: str, day: str | None = None) -> Outcome:
-    """The page after ``request``: pure, writes nothing. ``body`` is the page file's own (``parse(ledger=False)``),
-    so its fence is exactly what is on disk and comes back untouched. Raises :class:`EditError`."""
+    """The page after ``request``: pure, writes nothing. ``body`` is the page's prose with the file's own fence
+    (:func:`read`), so its fence is exactly what is on disk and comes back untouched. Raises :class:`EditError`."""
     day = day or date.today().isoformat()
     fm = dict(frontmatter or {})
     original = body or ""
@@ -703,8 +703,9 @@ def plan(frontmatter: dict, body: str, request: Request, *, author: str, day: st
 
 
 def read(page: Path):
-    """The page as this tool edits it: the file's own body, its ledger never opened (``ledger=False``)."""
-    return markdown_parser.parse(page, ledger=False)
+    """The page as this tool edits it: its whole prose, the older facts beside it included (``facts_ledger``), and the file's
+    own claims fence, its claims ledger never opened (``ledger=False``)."""
+    return markdown_parser.parse(page, ledger=False, facts=True)
 
 
 def write(page: Path, outcome: Outcome) -> None:

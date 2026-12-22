@@ -148,6 +148,7 @@ ROUTES: dict[str, str] = {
     "PUT /skills/kinds": LOCAL,
     "PUT /skills/{name}/agents/{agent}": LOCAL,
     "PUT /settings/editors": LOCAL,
+    "PUT /settings/outbound": LOCAL,     # what THIS computer asks for on its own
     "PUT /agents/browser": LOCAL,
     "PUT /agents/harness": LOCAL,  # G92: this computer's own choices and its agents' skill folders, outside every bank
     "PUT /sources/chat-window": LOCAL,   # ruling 96: this Mac's own switch for reading a chat app's window, no bank   # ROR-162: this computer's own agent browser switch, outside every bank
@@ -389,6 +390,9 @@ ROUTES: dict[str, str] = {
     "PUT /settings/agent-folders": REFUSE,
     "POST /settings/agent-folders": REFUSE,
     "POST /settings/agent-folders/remove": REFUSE,
+    # G283: what this computer's own calls were; a copy that makes some keeps and deletes its own.
+    "PUT /settings/training-record": LOCAL,
+    "DELETE /settings/training-record": LOCAL,
     # G258, Settings → Storage: this computer's own disk, measured and cleared here (caches and derived indexes only).
     "POST /storage/refresh": LOCAL,
     "POST /storage/clear": LOCAL,

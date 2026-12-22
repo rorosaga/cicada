@@ -205,7 +205,7 @@ def test_only_the_person_saying_it_again_since_clears_the_mark(memory, kind, day
     again = Claim(id="clm_c", text=claim.text, subject=claim.subject, predicate=claim.predicate, object=claim.object,
                   valid_from=said, recorded_at=said, source_trust="user_stated" if kind == "user" else "agent_extracted",
                   evidence=[Evidence(episode=f"ep_{said}_009", start=0, end=9, kind=kind)], source_episodes=[f"ep_{said}_009"])
-    claim_reconciler._reinforce(claim, again)
+    claim_reconciler._reinforce(claim, again, memory)
     assert bool(claim.unsure) is kept
 
 

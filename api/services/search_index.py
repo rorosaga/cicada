@@ -893,7 +893,7 @@ def _tail_source(memory_path: Path, doc_key: str, stamp: tuple[int, int]):
     f = bank_index.file(memory_path, subdir, filename)
     if f is None or (f.mtime_ns, f.size) != stamp:
         return None
-    parsed = markdown_parser.parse(f.path, ledger=False)
+    parsed = markdown_parser.parse(f.path, ledger=False, facts=True)
     fm = parsed.frontmatter or {}
     if subdir.split("/", 1)[0] == BACKLOG_SUBDIR:
         return f, str(fm.get("title") or f.path.stem), [f.path.stem], _backlog_text(parsed.body)

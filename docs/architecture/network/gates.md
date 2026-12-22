@@ -3,6 +3,30 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
 
 # The fetch gates and model downloads
 
+**The person's Off for each (2026-12-22, G139; `api/services/outbound.py`).** Settings → Privacy & data → *What Cicada
+asks for online* has one row per thing Cicada asks a public service for on its own: who is asked, what they get, a
+switch, and one button that turns them all off. Seven are the backend's (`lookups`, `agent`, `feeds`, `logos`, `people`,
+`profiles`, `skills`; `GET`/`PUT /settings/outbound`), kept in `$CICADA_HOME/outbound.json` (0600, outside every bank),
+which every gate reads again each time it is asked, in the MCP server and the CLI too, so a switch holds without a
+restart. The usage ledger's switch (`usage`) is in the same file; it asks nobody, so *Turn all off* leaves it. Three are
+the Mac app's own: Maps (`MapsGate`, below), the weather and updates, the last two being the settings Sleep and General
+already had. The rules:
+
+- **A variable's Off fixes the switch** (`fixed`; the row says so and links `docs/settings-outside-the-app.md`). A
+  variable's On is only the default, so the person's Off always holds. A file that cannot be read is every switch off.
+- **`lookups` is Sleep's own lookups** (`connectors.base.lookups_allowed`: page reads, the site check, the source
+  refresh, the web check, light context, papers, books, the covers Sleep warms), not the poll of an account the person
+  connected, which stays on `network_allowed` and has its own Disconnect. The gate is asked at the start of each step, so
+  a step under way finishes its bounded list; the agent is asked again before each question.
+- **`people` and `logos` are apart** as switches (the logo *variable* still closes both); `profiles` is off while
+  `people` is.
+- **`skills`** gates only the check the Skills page makes when it opens; a click on Check for updates is the person's.
+- **What the person asks for is not gated** by any of these: a link they save, Sync now, Check for Updates.
+- A new fetch Cicada starts on its own gets a row here, or goes behind one of these, in the same PR.
+
+**Maps (Mac app only).** `cicada.maps.online`, on by default. Off, `MacPlaceGeocoder` and `PlaceStill` ask Apple nothing
+(no place search, no map tiles, no background pass) and a place's page says *Maps are off.* with a link to the switch.
+
 Three backend gates, and a separate app-side scenery gate below. They do **not** mean the same thing:
 
 - **`CICADA_ALLOW_CONNECTOR_FETCH`** gates the default transport of every fetch Sleep starts on its
@@ -46,10 +70,10 @@ Three backend gates, and a separate app-side scenery gate below. They do **not**
   LaunchAgent plist sets it; `install.sh` never rewrites a plist behind a running backend, so an
   older plist needs the key added by hand. While it is off a subscribed feed's Sources row is not connected and says
   why (`channel_registry.FEED_FETCH_OFF`, 2026-10-23) — it read Connected over a poll that never ran. The sentence names
-  no variable since ROR-41 (2026-11-05): the one action is Settings → General → *Keep memory working when Cicada is
-  closed*, which installs the agent whose plist sets the gate, and the feed's page links to that row while `gates.feed_fetch`
-  is off. No setting flips the gate itself: Privacy's *Feeds and calendars* row only shows it. A backend the app spawns
-  (`BackendProcess`, no agent installed) runs with it off. The feed poll,
+  no variable since ROR-41 (2026-11-05): the one action is Privacy's *Feeds and calendars* switch (2026-12-22; it was
+  the background service's, whose plist sets the variable), and the feed's page links to that row while
+  `gates.feed_fetch` is off. A backend the app spawns (`BackendProcess`, no agent installed) has the variable unset, so
+  feeds are off there until the person turns the switch on. The feed poll,
   the ICS poll and `POST /sources/rss`'s `feedUrl` fetch go through `net_guard` on every hop since 2026-10-23 (they
   used a bare client, so a subscribed URL or a redirect could reach loopback, the LAN or a tailnet peer).
 - **`CICADA_ALLOW_LOGO_FETCH=off`** disables logo fetching entirely, and media previews with it (below). The test suite runs that way

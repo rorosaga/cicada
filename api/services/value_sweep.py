@@ -28,8 +28,9 @@ from typing import Callable
 
 from loguru import logger
 
+from api.services import page_ledgers
 from api.services import (
-    claim_reconciler as reconciler, claims_ledger, git_service, inbox_generator, inbox_questions, markdown_parser, page_lock,
+    claim_reconciler as reconciler, git_service, inbox_generator, inbox_questions, markdown_parser, page_lock,
     value_alignment as va, write_admission,
 )
 from api.services.claims import parse_claims, write_claims
@@ -411,7 +412,7 @@ class Undo:
 
     def remember(self, path) -> None:
         path = Path(path)
-        for p in (path, claims_ledger.path_for(path)) if path.suffix == ".md" else (path,):
+        for p in (path, *page_ledgers.paths(path)) if path.suffix == ".md" else (path,):
             if p not in self.saved:
                 self.saved[p] = p.read_bytes() if p.is_file() else None
 

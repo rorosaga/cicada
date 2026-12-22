@@ -59,7 +59,7 @@ def big_run(tmp_path, *, pages: int = 2000, per_page: int = 3, faded_every: int 
         old = [claim_entry(pid, 100 + k) for k in range(ledger_claims)]
         ledger_lines = [claims._jsonl_line(e) for e in old]
         fm, body = page_text(pid, kept)
-        fm["claims_ledger"] = {"claims": len(old), "hash": claims_ledger._stamp(ledger_lines)[0]["hash"]}
+        fm["claims_ledger"] = {"claims": len(old), "hash": claims_ledger.stamp_of(ledger_lines)[0]["hash"]}
         (memory / "entities" / f"{pid}.md").write_text(
             "---\n" + _yaml(fm) + "---\n\n" + body + "\n", encoding="utf-8")
         (memory / "entities" / f"{pid}{claims_ledger.SUFFIX}").write_text("\n".join(ledger_lines) + "\n", encoding="utf-8")
@@ -90,7 +90,7 @@ def big_run(tmp_path, *, pages: int = 2000, per_page: int = 3, faded_every: int 
         if i == 0 and big_ledger:
             old = [claim_entry(pid, 100 + k, decayed=DAY, confidence=0.5) for k in range(ledger_claims)]
             new_lines = [claims._jsonl_line(e) for e in old]
-            fm["claims_ledger"] = {"claims": len(old), "hash": claims_ledger._stamp(new_lines)[0]["hash"]}
+            fm["claims_ledger"] = {"claims": len(old), "hash": claims_ledger.stamp_of(new_lines)[0]["hash"]}
             (memory / "entities" / f"{pid}{claims_ledger.SUFFIX}").write_text("\n".join(new_lines) + "\n", encoding="utf-8")
             (memory / "entities" / f"{pid}.md").write_text("---\n" + _yaml(fm) + "---\n\n" + body + "\n", encoding="utf-8")
         elif i >= pages - stamp_only:

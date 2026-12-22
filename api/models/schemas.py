@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_serializer, model_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -921,6 +921,8 @@ class EntityResponse(CamelModel):
     # is the prose without the claims fence (the claims are ``/claims``).
     raw_markdown: str = ""
     raw_omitted: bool = False
+    #: Facts kept beside the page (``facts_ledger``), read with ``GET /entities/{id}/facts/older``.
+    older_facts: int = 0
     history: list[EntityHistoryEntry]
     # Review round 1: more touching commits than `MAX_PROVENANCE_COMMITS` — `history` is the newest ones plus every
     # commit whose lines survive; the rest via `GET /entities/{id}/history?skip=N`. Additive (an older client ignores it).
@@ -3043,6 +3045,14 @@ class EntityRawResponse(CamelModel):
     raw_markdown: str
 
 
+class OlderFactsResponse(CamelModel):
+    """``GET /entities/{id}/facts/older``: a part of the facts kept beside a very long page, newest first."""
+
+    id: str
+    total: int
+    facts: list[str] = []
+
+
 class EntityContextResponse(CamelModel):
     id: str
     name: str
@@ -5098,8 +5108,40 @@ class AgentFolder(CamelModel):
     reason: str = ""
 
 
+class OutboundSwitch(CamelModel):
+    """One thing Cicada asks for on its own (``services/outbound.py``): whether it is on, and what holds it off."""
+    id: str
+    on: bool
+    fixed: bool = False
+    off_with: str | None = None
+
+
+class OutboundResponse(CamelModel):
+    switches: list[OutboundSwitch] = Field(default_factory=list)
+
+
+class OutboundUpdate(CamelModel):
+    switches: dict[str, StrictBool] = Field(..., min_length=1, max_length=32)
+
+
 class AgentFoldersResponse(CamelModel):
     folders: list[AgentFolder] = Field(default_factory=list)
+
+
+class TrainingRecordStatus(CamelModel):
+    """``GET /settings/training-record`` (G283, ruling 115): counts and sizes, never a word of a record."""
+    on: bool = False
+    records: int = 0
+    since: str | None = None
+    bytes: int = 0
+    max_bytes: int = 0
+    #: ``full``, ``disk`` or ``key`` when nothing new is kept although it is on.
+    stopped: str | None = None
+    missed: int = 0
+
+
+class TrainingRecordUpdate(CamelModel):
+    on: bool
 
 
 class AgentFolderChange(CamelModel):

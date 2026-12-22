@@ -1325,6 +1325,13 @@ async def session_engine(settings, *, user_triggered: bool) -> tuple[object | No
     return beside, engine_select.engine_label(beside), "plan"
 
 
+def switched_on(settings) -> bool:
+    """``CICADA_HARNESS_AGENT`` and the person's switch in Settings → Privacy & data (``outbound``), read each time."""
+    from api.services import outbound
+
+    return bool(getattr(settings, "harness_agent", True)) and outbound.chosen(outbound.AGENT)
+
+
 async def run_tail(memory_path: Path, settings, *, user_triggered: bool, today: date | None = None, per_run: int = PER_RUN,
                    runner=None, env: dict | None = None, roots: tuple[str, ...] | None = None,
                    browse: Browse | None = None) -> Report:
@@ -1337,8 +1344,8 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, today: 
     report = Report()
     today = today or date.today()
     try:
-        if not getattr(settings, "harness_agent", True) or demo_guard.is_demo(memory_path):
-            report.skip("off" if not getattr(settings, "harness_agent", True) else "demo")
+        if not switched_on(settings) or demo_guard.is_demo(memory_path):
+            report.skip("off" if not switched_on(settings) else "demo")
             return report
         await asyncio.to_thread(ha.reap_orphans)
         rows = await asyncio.to_thread(candidates, memory_path, today=today)
@@ -1361,6 +1368,9 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, today: 
             path, fm = planned.path, planned.fm
             if report.worked >= per_run:
                 report.skip("per_run")
+                break
+            if not switched_on(settings):    # turned off while it worked: the question under way was the last
+                report.skip("off")
                 break
             report.looked += 1
             if write_admission.probe():
@@ -1413,7 +1423,7 @@ def start_run(memory_path, settings, *, user_triggered: bool, delay_s: float = 5
     """After a cycle, outside its window: one background run per bank at a time. Never raises."""
     try:
         memory_path = Path(memory_path)
-        if not getattr(settings, "harness_agent", True) or not (memory_path / ".git").exists():
+        if not switched_on(settings) or not (memory_path / ".git").exists():
             return False
         key = str(memory_path.resolve())
         with _GUARD:

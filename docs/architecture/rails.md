@@ -186,9 +186,13 @@ work, update both.
   the value said last, marked unsure at every door (`Claim.unsure`); a "same as?" keeps the pages apart; a page edit
   suggestion is dropped. The person's own words are never closed by silence for someone else's. Undoable; not asked again
   without a new conversation; the first run on a memory with an old backlog waits for a go.
+  **One fact closes another only when the words say it changed (G289; owner 2026-10-14):** a second job, place or tool
+  never ends the first by being mentioned. Stage 1's mark, then every answer yes (a wider fact stays when a detail inside it changes) (`replaced_relations`), never the person's
+  words on an assistant's say-so, always undoable (`storage.md`).
 - **An edited conversation is a revision of itself (G104, owner 2026-11-03):** diffed against the version Sleep read
   (git), only what changed is read, spans re-anchored never fuzzily; what only removed text said is superseded by the
   same revision's value (no question) or withdrawn by a record, never deleted; still one conversation for every count;
+  a wrapper line Cicada itself dropped, moved or renamed is no edit, and a dropped one is listed (`record_wrapper`);
   another conversation's word stays an update or a conflict (`episode_revision`, `capture-and-sleep.md`). **Slice 2:** the
   passages that said the removed words are rewritten or removed, one call a page at most, never History (it gains the
   change, dated) and never a passage the person or an agent wrote or pinned — that is one inbox question a page (`revision_prose`).
@@ -227,6 +231,8 @@ work, update both.
   A speaker's self-reference ("the user", "me", "yo"…) is the owner's page, never a page of its own (G169).
   **"Same person?" (2026-11-04):** never the owner's page without the person's own words naming themselves so;
   two people only on a conversation naming both, its evidence, and names sharing nothing only on a line that suggests one person (ruling 65); the guess ≤ 0.8 (`pair_evidence`, `capture-and-sleep.md`).
+  **Two people a name tells apart are never put to a model (G209, 2026-12-22):** one surname and first names that cannot be one
+  name ("Vera Alsen" / "Teodor Alsen") is two people, in code (`given_names.apart`); only what could be one name is judged.
   A person known only by a relation to the owner is titled by the relation, never the owner's name, and asked their
   name on a second mention (41a); merged only on their answer or recorded evidence (`role_people`, `capture-and-sleep.md`).
   Sleep folds one by rule only on the person's own words naming the one holder (`already_named`, G274).
@@ -247,6 +253,11 @@ work, update both.
   2026-10-14): `markdown_parser` folds it on read and splits on write; a write never drops a ledger line; a claim
   read never takes the fence alone (`claim_reads.page_claims`, lint `test_claims_one_read.py`); git commits and
   restores a page with its ledger (`storage.md`).
+- **A page's facts are its list plus, past 500, its facts ledger** `entities/<id>.facts.jsonl` (G290): folded and split by
+  `markdown_parser` too, never a dropped line; what stays is what lasts and what was said
+  last (`facts_rank`: the claims' own classes, no model), never by confidence. A page and
+  its ledgers are one unit, listed once in `page_ledgers` (lint `test_facts_ledger.py`). A memory
+  moves nothing until the person runs `api.scripts.move_older_facts`.
 - **Entity types are a closed set of 10**; Stage 1 never produces `deadline` or `media`; a model's word is mapped into the
   set at extraction and again where a page is born (`entity_types`). Status: active → decaying → archived → dropped.
 - **Decay classes (G66):** one resolver; Stage 1 proposes `durable|active|volatile` for a page, **never `evergreen`**,
@@ -480,6 +491,9 @@ work, update both.
   the person made never is; `CICADA_ALLOW_FEED_FETCH` (opt-in) gates RSS/ICS; `CICADA_ALLOW_LOGO_FETCH=off` disables
   logos and media previews.
   Every server-side fetch of someone else's URL goes through `net_guard`.
+  **Each has the person's Off (2026-12-22):** Settings → Privacy & data, one switch per thing asked (`outbound`), read at
+  the gate each time; a variable's Off fixes it, never its On; an unreadable file is Off. A new fetch Cicada starts on its
+  own gets a row or goes behind one (`network/gates.md`).
 - **Update check (G182):** release builds only, behind *Install updates automatically* (on by default); a download installs only after its sha256 and Ed25519 signature verify and, for a copy signed by an Apple team, only
   from that same team (`AppleTeam`). A download that went on after a drop is checked whole, from its first byte, and bytes of two different files are never joined.
 - **Search model download (2026-10-09):** EmbeddingGemma 2 is fetched only on the person's click or command — one pinned

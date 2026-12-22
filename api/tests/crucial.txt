@@ -138,6 +138,7 @@ test_silence_close.py::test_the_persons_own_words_beat_silence
 test_silence_close.py::test_the_first_run_waits_for_a_go_where_old_questions_were_already_open
 test_silence_close.py::test_a_conflict_keeps_the_value_said_last_marked_unsure_and_undo_holds
 test_silence_close.py::test_only_the_person_saying_it_again_since_clears_the_mark
+test_whose_words.py::test_a_value_silence_kept_is_confirmed_by_the_persons_words_as_they_read_now
 
 ## Temporal decay: evergreen never decays or is proposed; a mention never lowers; age counts from when it was said
 test_decay_policy.py::test_agent_producible_set_excludes_evergreen
@@ -175,6 +176,12 @@ test_claim_recovery.py::test_every_reopen_in_the_code_consults_the_recovered_his
 ## A page's claims ledger: a write never drops a ledger line; git commits and restores a page with its ledger
 test_hub_pages.py::test_a_write_from_the_page_alone_never_drops_a_ledger_line
 test_hub_pages.py::test_a_commit_naming_the_page_takes_its_ledger_and_a_checkout_puts_it_back
+
+## A page's facts ledger: no fact lost, doubled or moved before the person runs it; one list of a page's files (G290)
+test_facts_ledger.py::test_a_long_list_splits_and_reads_back_whole_in_order_with_its_sources
+test_facts_ledger.py::test_a_writer_that_read_the_page_alone_never_drops_an_older_fact
+test_facts_ledger.py::test_an_existing_memory_moves_nothing_until_the_person_runs_it
+test_facts_ledger.py::test_every_module_that_names_the_claims_ledger_file_is_known
 
 ## The telemetry ledger is ids and enums only, never text
 test_cycle_usage.py::test_the_llm_call_ledger_row_stays_ids_enums_and_numbers
@@ -431,6 +438,9 @@ test_forget_reach.py::test_every_file_marked_forget_has_a_rule_and_no_other_does
 test_forget_reach.py::test_every_store_of_cicadas_own_says_what_an_emptying_does_with_it
 test_forget_reach.py::test_forget_then_empty_leaves_no_trace_in_any_file_version_or_store
 
+## Two people who share a surname are never one person, whatever a model says (G209)
+test_given_names.py::test_a_judge_that_always_says_same_never_joins_two_relatives
+
 ## Backups: only the backup computer changes a version; a hard delete reaches every one (G282)
 test_backup.py::test_the_home_has_no_route_that_changes_or_removes_a_version
 test_backup.py::test_a_rewritten_or_emptied_home_arrives_as_one_more_version_and_old_ones_stay_whole
@@ -445,5 +455,13 @@ test_agent_hold.py::test_every_door_to_an_agent_is_named_and_goes_through_the_ho
 ## Rulings: every one has its row in the index (docs/goals/TODO.md)
 test_rulings_index.py
 
+## Sponsors: named only in the one file, in its format, and the README agrees (G268)
+test_sponsors.py
+
 ## Docs a worker is told to read stay short enough to read, and their links resolve (G287)
 test_area_docs.py
+
+## A fact closes another only when the person's words say it changed, on yes answers alone, undoably (G289)
+test_replaced_relations.py::test_a_change_said_closes_the_old_line_keeps_the_rest_and_deletes_nothing
+test_replaced_relations.py::test_only_mentioned_said_by_the_assistant_pasted_or_refused_once_both_stay
+test_replaced_relations.py::test_the_undo_reopens_it_and_sleep_never_closes_it_again

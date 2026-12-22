@@ -608,10 +608,10 @@ def _link_summarizer():
     stamped ``no_description`` as in any hermetic run, which retires nothing:
     ``scan_backfill`` never reads ``enrichment_attempted``.
     """
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
     from api.services.link_enrichment import default_summarize
 
-    if network_allowed():
+    if lookups_allowed():
         return default_summarize
     logger.info("Stage 5.57: page read skipped, CICADA_ALLOW_CONNECTOR_FETCH is off (reuse still runs)")
     return None
@@ -647,7 +647,7 @@ async def _backfill_links_safely(memory_path: Path, settings: Settings, *, user_
     """
     try:
         from api.services import agent_engine, engine_select, link_enrichment
-        from api.services.connectors.base import network_allowed
+        from api.services.connectors.base import lookups_allowed
         from api.services.link_recon import scan_recon
 
         if not bool(getattr(settings, "link_enrich_enabled", True)):
@@ -673,10 +673,9 @@ async def _backfill_links_safely(memory_path: Path, settings: Settings, *, user_
             resolved, why = await engine_select.resolve_settings(settings, user_triggered=user_triggered)
             engine = engine_select.engine_label(resolved)
             logger.info(f"Link backfill engine: {engine} ({why})")
-        # `network_allowed()` with no argument reads CICADA_ALLOW_CONNECTOR_FETCH
-        # exactly as the connector poll does — this is the same unattended
-        # transport the gate exists for.
-        fetch_ok = needs_llm and network_allowed()
+        # `lookups_allowed()` reads CICADA_ALLOW_CONNECTOR_FETCH as the connector poll
+        # does, and the person's Lookups switch: this is the unattended transport both exist for.
+        fetch_ok = needs_llm and lookups_allowed()
         if needs_llm and not fetch_ok:
             logger.info(
                 "Link backfill: page fetch skipped, CICADA_ALLOW_CONNECTOR_FETCH is off "
@@ -726,7 +725,7 @@ async def _resolve_papers_safely(memory_path: Path) -> None:
     engine is resolved (TODO.md ruling 4 is untouched)."""
     try:
         from api.services import folder_source, paper_metadata, papers, sync_state
-        from api.services.connectors.base import network_allowed
+        from api.services.connectors.base import lookups_allowed
 
         deferred = await asyncio.to_thread(papers.reconcile_pending, memory_path)
         if deferred["folders"]:
@@ -735,7 +734,7 @@ async def _resolve_papers_safely(memory_path: Path) -> None:
                                                  channel="papers")
         if not await asyncio.to_thread(paper_metadata.has_pending, memory_path):
             return
-        if not network_allowed():
+        if not lookups_allowed():
             sync_state.record_skip(memory_path, "papers", "network fetch disabled")
             logger.info("Paper details skipped: CICADA_ALLOW_CONNECTOR_FETCH is off")
             return
@@ -1705,9 +1704,9 @@ async def _site_sources_safely(memory_path: Path) -> None:
     path-scoped `cicada` commit (`Site check <date>`, trigger `sleep/site-check`, no engine trailer); pages dirty
     before it ran are skipped and a failed commit restores them. Never raises."""
     from api.services import site_sources
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
-    if not network_allowed():
+    if not lookups_allowed():
         logger.info("site check skipped: unattended fetches are off (CICADA_ALLOW_CONNECTOR_FETCH)")
         return
     skip: frozenset[str] = frozenset()
@@ -1755,9 +1754,9 @@ async def _source_refresh_safely(memory_path: Path) -> None:
     `CICADA_ALLOW_CONNECTOR_FETCH`; one path-scoped `cicada` commit (`Source refresh <date>`, trigger
     `sleep/source-refresh`); pages dirty before it ran are skipped and a failed commit restores them. Never raises."""
     from api.services import source_refresh
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
-    if not network_allowed():
+    if not lookups_allowed():
         logger.info("source refresh skipped: unattended fetches are off (CICADA_ALLOW_CONNECTOR_FETCH)")
         return
     skip: frozenset[str] = frozenset()

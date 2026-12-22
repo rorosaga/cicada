@@ -107,3 +107,15 @@ def test_the_label_stands_when_nothing_can_be_read_against_it(memory):  # noqa: 
 def test_words_typed_around_a_paste_stay_the_persons(memory):  # noqa: F811
     _own(memory, "ep_2026-10-01_001", f'<pasted_content id="1">\nthe manual\n</pasted_content>\n{SAID}')
     assert inbox_tend.persons_words(_claim(memory, "clm_a", "ep_2026-10-01_001", SAID, "40 bar"), memory)
+
+
+@pytest.mark.parametrize("write, confirms", [(_own, True), *[(w, False) for w in NOT_THEIRS]])
+def test_a_value_silence_kept_is_confirmed_by_the_persons_words_as_they_read_now(memory, write, confirms):  # noqa: F811
+    """A paste, or another agent's turn, is labelled theirs and still confirms nothing (ruling 105)."""
+    _own(memory, "ep_2026-10-01_001", SAID)
+    kept = _claim(memory, "clm_a", "ep_2026-10-01_001", SAID, "40 bar")
+    kept.unsure = "2026-10-02"
+    write(memory, "ep_2026-10-03_001", SAID)
+    again = _claim(memory, "clm_b", "ep_2026-10-03_001", SAID, "40 bar")
+    claim_reconciler._reinforce(kept, again, memory)
+    assert bool(kept.unsure) is not confirms

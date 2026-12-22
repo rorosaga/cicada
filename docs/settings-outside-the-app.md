@@ -36,34 +36,35 @@ To choose in the app again (*This Mac* or *A server*), remove `CICADA_API_BASE` 
 with and open Cicada again. The address and device token the app saved itself are kept in `$CICADA_HOME/api_base` and
 `$CICADA_HOME/device_token`; see "The Mac app as a client" in [headless.md](architecture/headless.md).
 
+## What Cicada asks for online
+
+Settings → Privacy & data has a switch for each thing Cicada asks a public service for on its own. A switch set in the
+app holds at once, with no restart. A row that says *"Cicada's setup on this Mac keeps this off."* is held off by one of
+these, set to `off`:
+
+| Row | Variable |
+|---|---|
+| Lookups during Sleep | `CICADA_ALLOW_CONNECTOR_FETCH` (also stops accounts you connected from syncing on their own) |
+| Cicada's own agent | `CICADA_HARNESS_AGENT` |
+| Feeds and calendars | `CICADA_ALLOW_FEED_FETCH` (any value but `1`) |
+| Logos and previews | `CICADA_ALLOW_LOGO_FETCH` (also stops both kinds of photo) |
+| Photos of people | `CICADA_ALLOW_PERSON_PHOTO_FETCH` (also stops photos from social profiles) |
+| Photos from social profiles | `CICADA_ALLOW_PERSON_PHOTO_PROXY` |
+
+To choose in the app again, remove the variable and restart Cicada. A variable set to `on` is only the default: Off in
+the app still holds. On a server without the app, these variables are the way to turn each one off.
+
 ## The usage ledger
 
-Settings → Privacy & data shows whether the usage ledger is on. The ledger records ids, counts and durations of what
+Settings → Privacy & data turns the usage ledger on and off. The ledger records ids, counts and durations of what
 Cicada did — never your words, never in a memory bank or git ([storage.md](architecture/storage.md), "Telemetry
 ledger"). It is on by default and stays on this machine.
 
-To turn it off, set `CICADA_TELEMETRY=off` in the environment the backend starts with and restart Cicada. To turn it
-on again, remove the variable (or set it to `on`). The app shows the new state after the restart.
-
-## Reading from the outside world
-
-Each switch below is on unless it says otherwise. To turn one off, set it to `off` in the environment the backend
-starts with and restart Cicada; to turn it on again, remove it.
-
-| Variable | On (default) | Off |
-|---|---|---|
-| `CICADA_ALLOW_CONNECTOR_FETCH` | Sleep goes to the web on its own: the services you connected, the links you saved, checks on pages | Sleep fetches nothing on its own. A sync or sign-in you start still works |
-| `CICADA_ALLOW_LOGO_FETCH` | Logos, and previews of what you saved | Neither is fetched; a page with no picture of its own shows initials |
-| `CICADA_ALLOW_PERSON_PHOTO_FETCH` | Photos of the people in your memory | No photo is fetched. Also off when logos are off |
-| `CICADA_ALLOW_PERSON_PHOTO_PROXY` | X, Instagram and LinkedIn photos, asked through a third-party picture service | That service is never asked. Also off when photos are off |
-
-One is off until you turn it on: `CICADA_ALLOW_FEED_FETCH=1` (exactly `1`) lets Cicada read your RSS and calendar
-feeds by itself.
+On a server without the app, set `CICADA_TELEMETRY=off` in the environment the backend starts with and restart Cicada.
+While that is set, the switch in the app is off and can't be turned on; remove the variable to choose in the app.
 
 ## Cicada's own agent
 
 Cicada can work an open question with your files, the web and your browser, as a Claude Code session on your plan
-(ruling 84 in [TODO.md](goals/TODO.md)). It is on by default.
-
-- `CICADA_HARNESS_AGENT=false` turns the agent off.
-- `CICADA_HARNESS_SIGNED_IN=false` keeps the agent, and stops it reading through your signed-in browser.
+(ruling 84 in [TODO.md](goals/TODO.md)). Its switch is in the table above. `CICADA_HARNESS_SIGNED_IN=false` keeps the
+agent, and stops it reading through your signed-in browser; it has no switch in the app.

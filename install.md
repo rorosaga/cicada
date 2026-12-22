@@ -13,9 +13,9 @@ curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/instal
 
 It downloads the latest release, checks it, puts Cicada in `~/Applications` and opens it. The app
 carries everything it needs — its own Python, git and a small search model — so there is nothing else
-to install, and it updates itself (Settings → General → *Install updates automatically*). Downloading
-the zip from the Releases page in a browser works too, but because the app isn't notarized yet macOS
-asks once: System Settings → Privacy & Security → **Open Anyway**. Details: [`docs/RELEASING.md`](docs/RELEASING.md).
+to install, and it updates itself (Settings → General → *Install updates automatically*). Or download
+the disk image from the [Releases page](https://github.com/rorosaga/cicada/releases/latest), open it and
+drag Cicada onto Applications: it is signed and notarized by Apple. Details: [`docs/RELEASING.md`](docs/RELEASING.md).
 
 ## A server, or Homebrew (no app)
 

@@ -163,11 +163,19 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   Accessibility*, and the bubble alone follows. It stops when a sign-in arrives, on Close, or when the sheet goes. The
   three panels are non-activating; cursor and ring are click-through; all come forward through `AppScreen`, so a test
   never shows one. A verify copy alone may point it at a local mock page (`cicada.verify.guideHost`).
+- **What Cicada asks for online (2026-12-22, `OutboundGroup`)** replaces Privacy's three read-only rows: *Turn all off*,
+  then one row per thing Cicada asks a public service for, with who is asked and what they get (`Copy.Outbound`) and a
+  switch. The backend's come from `OutboundModel` (never optimistic: a switch moves once the backend holds it; "Unknown"
+  until it answers; not a Store domain); Maps, the weather and updates write the defaults their own gates read. A switch
+  the setup holds off is drawn off, unavailable, with the reason and a link. The usage ledger's switch is in the next card.
 - **Privacy & data** gains Search & memory's one row (*Search runs on this Mac* and the sharper-model download); the
   fade card shows only while it holds a suggestion or a chosen pace. Watched folders are sources (`WatchedFoldersGroup`
   is kept whole for the Sources page). Under *Agent conversations*, *Your agents' notes* (ruling 43, `.agentNotes`) is
   the memory's one switch for the agents' own memory notes (`GET`/`PUT /capture/agent-memory/settings`), on by
-  default, optimistic with rollback; disabled until the backend answers (`capture-and-sleep.md`). Under *Search &
+  default, optimistic with rollback; disabled until the backend answers (`capture-and-sleep.md`). *Keep a training
+  record* (`.trainingRecord`, G283, ruling 115) is this Mac's switch for keeping what Cicada asks its models: off by default, its detail
+  says whose words it holds before it is on, then how much is kept or why nothing new is; *Delete* asks once; the row is
+  absent where the backend refuses it (another device). Under *Search &
   memory*, **Folders its agent may read** (`AgentReadFoldersGroup`, ruling 84, owner 2026-11-26, `.agentReadFolders`):
   one row per folder of the home (name, the backend's reason as secondary text, the system switch), then *Add a folder…*
   through the system folder panel, which sends only the path (the app never reads the folder; the backend resolves it and
@@ -275,7 +283,9 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   `set` in `logos.manifest.json`); `codex`/`chatgpt` draw OpenAI's mark and `gemini-cli` Gemini's through `BrandMark`; **Antigravity (G248) draws its own
   mark** (Google's press-kit icon, `antigravity`, rendered by headless Chrome because AppKit drops its blur), is a pill, and reads
   "Antigravity" on every origin; it is in `capturingHarnesses` (its transcript carries each turn's model).
-  A listed connection's mark sits in `LogoTile` (26 pt in a 36 pt ring tile; `.dense` 18 in 24); a status is
+  A listed connection's mark sits in `LogoTile` (26 pt in a 36 pt ring tile; `.dense` 18 in 24). A mark that is a tile
+  already (an installed app's icon, Cursor, X) fills it to the same corner instead: `MarkOnTile` decides for every tile the
+  app draws, from the picture's own shape (`MarkShape`), never from names (DR-52, 2026-12-22). A status is
   `StatusDot`; a row is `ConnectionLine` (DESIGN_RULES §9, 2026-10-22). **Freshness** (vision item 4, 2026-10-28):
   `scripts/logo-freshness.py` asks each set mark's own `source_url` once and reports `same` (bytes, or pixels for a
   re-encoded PNG — a pure-stdlib decoder, Adam7 included), `changed` (the fetched file kept under `--save-dir` for
@@ -1015,7 +1025,7 @@ a chevron, no box); the engine choice is two 144 pt rows (the open circle in `te
 ring over `bgSelected` with a filled check, the key row's glyph at full strength. Welcome is wider (round 3: 960 pt over a 6 pt-a-cell room, was 800 over 5)
 (`OnboardingRoomLayout.heroCell`), the room framed in a ring and the card's radius so its own trim reads as a picture's
 edge; its greeting is 44 pt (owner 2026-11-06: "the letters there are huge"), its line 24, and the name carries a small pencil (label *Edit your name*, also its hover words) that turns the name into a plain line to fill in place — same type, a hairline under it, no box, as wide as its words; ⏎ keeps it, Esc puts back what it was (`WelcomePage.greeting`, `nameLine`), and one action line: a large Continue and *Try the demo* outlined. Headlines are 40 pt over a 19 pt medium line; the topbar's segments are 22 × 5 (round 5), a
-reached step in `textSecondary`, one still to come in `textTertiary`, the count in 15 pt `textSecondary`. Every mark in a roomy tile takes the one 36 pt box in the 48 pt tile (round 5), a vendor icon published finished (`LogoSet.fullBleed`: OpenCode, Hermes) keeping its own curvature inside it; elsewhere (regular, dense) it still fills its tile edge to edge. What each step shows is pure data in
+reached step in `textSecondary`, one still to come in `textTertiary`, the count in 15 pt `textSecondary`. A bare mark takes a 36 pt box in the 48 pt tile; one that is a tile already fills it, as everywhere (`MarkOnTile`, 2026-12-22). What each step shows is pure data in
 `Support/OnboardingSteps.swift` (`OnboardingStepsTests`), each step's fixed words under 40.
 *Welcome*: the greeting (saved name, else the Mac account's; the pencil beside it edits it in place), one sentence, Continue — the owner
 PUT alone and first (G117 R1; a file dropped here waits for it) — *Try the demo*; *Set up later* is the top-corner exit.
@@ -1264,7 +1274,7 @@ A preview line or the Sleep page's button that runs on an `openrouter/` model na
 
 **Look-alikes on a save's card (G260 S3; `LookAlikesRow.swift`, `Models/LookAlikes.swift`).** On Sources › Saved the
 card beside the grid shows a **Look-alikes** row under the save's own head: "Look-alikes" and, once, its basis ("By
-picture", or "By words" for a save with no picture yet), then up to eight 4:5 tiles, four to a line, each the save's
+picture", or "By words" for a save with no picture yet), then up to eight square tiles, four to a line, each the save's
 stored picture (its site's mark on the fill when it has none), the resting ring and the strong ring on hover (DR-9), no
 accent (DR-5), no rule above it (DR-11). A click opens that save's card in the same column and moves the grid's
 selection to it. Nothing alike, or no basis: no row at all. Only the Saved card asks (`EntityDetailCard.openLookAlike`,
@@ -5019,6 +5029,8 @@ write of a launch and every 50th trim); a logo that went is fetched again when i
 **Resizable columns (G249, owner 2026-11-30; DESIGN_RULES §9 2026-11-30).** `ColumnResizeHandle` (`Views/Common/ColumnResize.swift`) is the one line a pointer drags: an overlay on the leading edge of the column to its right, 9 pt wide and centred on the rule. `ColumnLayout.plan(listWidth:trailingWidth:)` takes the dragged widths in units, keeps DR-27's floors and hands back what a drag may reach (`ColumnPlan.listRange` / `trailingRange`, nil where an edge cannot move); `GraphColumns.plan(entityWidth:)` does the same for the Graph's card. `PanelWidths.shared` holds the widths per panel key (`<page>.list`, `<page>.reader`, `shell.<tab>.reader`, `graph.entity`) in `UserDefaults` under `panelWidth.<key>`, written when a drag ends; a double-click removes the key. `ProgressiveColumns` and `ShellReaderHost` take the page's key as `panel:`.
 
 **A saved post is drawn as a post (G249, owner 2026-11-30; DESIGN_RULES §9 2026-11-30).** The backend reads a save's episode once (`api/services/post_card.py`: the body's `**Field:**` lines and `## ` sections, the save's page for a stored picture and `media.channel`, `saved_why.reason_of` for the reason) and serves it as `EpisodeText.post` and, on a `GET /sleep/episodes` row, `EpisodePostBrief` (episodes-11). The app draws it: `PostCard` (`Views/Common/PostCard.swift`) in the Reader in place of the text unless a cited span is the focus, `PostCardCompact` in `EpisodeCard`; `PostPlatform` (`Models/PostCardModel.swift`) is the one table of what differs by site (name, noun, the button's words, whether its pictures stay there). A placeholder address (`site_later`, ruling 77e) is `placeholder: true` with `url: null`: the card says the link comes after the saved list is read, the row's footer says the same and its "Open in" menu item is withheld. `unsavedAt` (notch_posts, ruling 87) is drawn as one `Tag` ("Unsaved Nov 30", `PostCardText.unsaved`) on the card, a Sleep row (`/sleep/episodes`, episodes-12) and a Sources save card (`FeedListRow`).
+
+**Credits (G268).** Sponsors who agreed to be named are one line each in `Resources/credits/sponsors.txt`: a GitHub name and where it shows (`app`, `readme` or both), alphabetical, nothing else. `SponsorCredits` reads it from the app's own bundle, never the network, and `CreditsLine` names them under the version in Settings → General; with nobody to name there is no line and Settings search has no Credits entry. `scripts/sponsors.py` writes the README's Sponsors section from the same file, and `api/tests/test_sponsors.py` holds the format and that the two agree. How to add or remove a name: [`RELEASING.md`](../RELEASING.md).
 
 **Licence (G268, built off, unreleased).** A build made with `CICADA_LICENSING=1` carries `CicadaLicencePublicKey` (from `scripts/release/licence-public-key.txt`, or `CICADA_LICENCE_PUBLIC_KEY_FILE` for a test key), `CicadaBuildDate` and, when set, `CicadaBuyURL`; no other build has them, and without the key `LicenceModel` reads and writes nothing and `LicenceCard` renders nothing (no Settings search entry until it ships). A key is verified on the Mac (`LicenceKey`, CryptoKit Ed25519, like `UpdateVerifier`), kept in the login keychain (`KeychainLicenceStore`), and never sent anywhere. `LicenceStatus` is computed: trial (the build's `CicadaTrialDays`, 30 when unset, from the first licensing launch), trial ended, licensed, or not covered (the key's last day of updates is before the build day). No state locks, hides or blanks anything; what one should stop is the owner's open call. No price shows in the app.
 

@@ -444,10 +444,12 @@ def _star_left(memory_path: Path, fm: dict, left: bool) -> list[str]:
 
 
 def apply_stars(memory_path: Path, stars: list[tuple[Repo, str | None]], *, login: str = "",
-                complete: bool = True) -> dict:
+                complete: bool = True, before: set[int] | None = None) -> dict:
     """A sync's starred list onto the graph (run inside the sync's admitted transaction, ``tier2.Batch.after``): a
     page per starred repository, made or updated in place; with the whole list read (``complete``), a page whose
-    repository is no longer starred is marked so and kept. Returns ``{paths, created, updated, live, unstarred}``."""
+    repository is no longer starred is marked so and kept. ``before``: the repositories this same account had starred at its
+    last whole read, the only ones it can unstar. Without it (a first read, or another account connected) the list must
+    show at least half of the stars held to say anything about the others. Returns ``{paths, created, updated, live, unstarred}``."""
     from api.services import media_ingestor
     from api.services.connectors import github
 
@@ -456,6 +458,7 @@ def apply_stars(memory_path: Path, stars: list[tuple[Repo, str | None]], *, logi
     with page_lock.page_lock(memory_path):
         idx = media_ingestor.load_url_index(memory_path)
         known = _pages_by_id(memory_path)
+        held = {i for i, entity_id in known.items() if _starred(memory_path, entity_id)}
         seen: set[int] = set()
         # Ruling 80: a first whole read of the stars is a bulk, each one waiting its turn in the pile.
         with media_ingestor.bulk_door(sum(1 for repo, _ in stars if _known_entity(memory_path, repo, idx, known) is None)):
@@ -470,9 +473,11 @@ def apply_stars(memory_path: Path, stars: list[tuple[Repo, str | None]], *, logi
                     continue
                 out["paths"] += paths
                 out[status] = out.get(status, 0) + 1
+        if complete and before is None:
+            complete = len(held & seen) >= len(held) / 2
         if complete:
             for repo_id, entity_id in known.items():
-                if repo_id in seen:
+                if repo_id in seen or (before is not None and repo_id not in before):
                     continue
                 page = memory_path / "entities" / f"{entity_id}.md"
                 parsed = markdown_parser.parse(page)
@@ -496,6 +501,11 @@ def apply_stars(memory_path: Path, stars: list[tuple[Repo, str | None]], *, logi
         out["words"] = (f"{n} {'repository is' if n == 1 else 'repositories are'} no longer starred on GitHub; "
                         f"{'its page stays' if n == 1 else 'their pages stay'}.")
     return out
+
+
+def _starred(memory_path: Path, entity_id: str) -> bool:
+    fm = (entry.frontmatter if (entry := bank_index.file(memory_path, "entities", f"{entity_id}.md")) else None) or {}
+    return bool((fm.get(GITHUB_KEY) or {}).get("starred"))
 
 
 def apply_owned(memory_path: Path, repos: list[Repo], *, readmes: dict[int, str] | None = None) -> dict:

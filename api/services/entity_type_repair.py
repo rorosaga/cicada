@@ -26,7 +26,7 @@ from typing import Callable
 
 from loguru import logger
 
-from api.services import entity_types, git_service, markdown_parser, page_lock, write_admission
+from api.services import entity_types, git_service, markdown_parser, page_ledgers, page_lock, write_admission
 
 TRIGGER = "maintenance/entity-types"
 
@@ -115,8 +115,8 @@ def survey(memory_path, *, overrides: dict[str, str] | None = None) -> Survey:
             if entity_types._key(raw) not in entity_types.SYNONYMS:
                 result.fallback += 1
         mapped[f"{old.lower()} -> {new}"] += 1
-        if f"entities/{path.name}" in dirty or f"entities/{path.stem}.claims.jsonl" in dirty:
-            # The page or its claims ledger holds someone else's uncommitted change: committing it would put that
+        if any(rel in dirty for rel in page_ledgers.files(path.stem)):
+            # The page or a ledger of it holds someone else's uncommitted change: committing it would put that
             # change under this repair's name.
             result.dirty += 1
             continue
@@ -147,8 +147,7 @@ def apply(memory_path, *, sleep_running: Callable[[], bool], overrides: dict[str
             rels = [f"entities/{p.name}" for p, _ in written]
             result.repaired = len(rels)
             if rels and (memory_path / ".git").exists():
-                ledgers = [f"entities/{p.stem}.claims.jsonl" for p, _ in written
-                           if (p.parent / f"{p.stem}.claims.jsonl").exists()]
+                ledgers = [f"entities/{f.name}" for p, _ in written for f in page_ledgers.paths(p) if f.exists()]
                 message = git_service.build_commit_message(
                     f"Page types brought into the closed set: {len(rels)} page(s)",
                     [f"{rel}: retyped (trigger: {TRIGGER})" for rel in rels],

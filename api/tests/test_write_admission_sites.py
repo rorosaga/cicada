@@ -522,10 +522,14 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /banks/{name}/export": (OUTSIDE, None),     # ruling 111d: a file in $CICADA_HOME/exports, the bank only read
     "PUT /settings/owner": (ADMITTED, None),
     "PUT /settings/editors": (OUTSIDE, None),         # G198: $CICADA_HOME/editors.json, never the bank
+    "PUT /settings/outbound": (OUTSIDE, None),        # G139: $CICADA_HOME/outbound.json, never the bank
     # Ruling 84 (2026-11-26): $CICADA_HOME/agent_folders.json, never the bank
     "PUT /settings/agent-folders": (OUTSIDE, None),
     "POST /settings/agent-folders": (OUTSIDE, None),
     "POST /settings/agent-folders/remove": (OUTSIDE, None),
+    # G283: a switch file and the sealed store in $CICADA_HOME, never the bank
+    "PUT /settings/training-record": (OUTSIDE, None),
+    "DELETE /settings/training-record": (OUTSIDE, None),
     # G258: Settings → Storage. A snapshot and the app's totals in $CICADA_HOME; Clear empties caches outside the bank
     # and the word index, a derived file never tracked, removed under its own index lock.
     "POST /storage/refresh": (OUTSIDE, None),
@@ -1073,6 +1077,7 @@ def test_a_stdio_save_the_backend_refused_is_not_written_directly(tmp_path, monk
 #: A GET whose code names a write (the pattern below) is listed here with its class. A new one fails until classified.
 GET_WRITE_PATTERN = r"commit|markdown_parser\.write|\.save\(|save_|write_|ensure_fresh|record\(|\.write\(|unlink|mkdir"
 GET_ROUTES: dict[str, tuple[str, str]] = {
+    "GET /settings/training-record": (NONE, "G283: counts and sizes of the sealed store in $CICADA_HOME; writes nothing"),
     "GET /agents/harness": (NONE, "G92: names `set_choice` and `_store` in its module only — reads the person's two "
                                   "choices, the catalog and uv's versions; writes nothing"),
     "GET /state": (HELD, "refreshes and commits _state.md (a cursor) inside admission; skipped while Sleep holds "

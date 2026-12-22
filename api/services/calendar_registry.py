@@ -38,7 +38,6 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
-import os
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -478,9 +477,9 @@ def _commit_ics_ingest_sync(memory_path: Path, count: int) -> None:
 
 
 def _network_allowed(allow_fetch: bool | None) -> bool:
-    if allow_fetch is not None:
-        return bool(allow_fetch)
-    return os.environ.get("CICADA_ALLOW_FEED_FETCH") == "1"
+    from api.services import feed_registry
+
+    return feed_registry._network_allowed(allow_fetch)
 
 
 async def _default_fetch(url: str) -> str:

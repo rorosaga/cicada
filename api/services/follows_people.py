@@ -296,6 +296,7 @@ class ReadReport:
     full: int = 0          # accounts past the row cap, not kept
     over_cap: bool = False  # this pass reached the cap: it says "more than N" and marks nothing gone
     finished: bool = False  # the agent said it reached the end and the pass was whole (it could judge a "gone")
+    strange: bool = False   # it shared almost nothing with the accounts kept before it: another account's list
     trusted: bool = False   # the finished pass was large enough to count toward "gone"
     short: bool = False     # the finished pass was much smaller than the last trusted one
     first_whole: bool = False
@@ -413,8 +414,13 @@ def _finish(held: dict, out: dict, rows: list[Row], seen: set[str], report: Read
     previous = held.get("whole_count")
     count = len(seen)
     if isinstance(previous, int) and previous > 0:
-        report.trusted = count >= previous * TRUSTED_SHARE
-        report.short = not report.trusted
+        # Another account of the person's has a list of its own, as long and as steady: only the accounts kept up to the
+        # last trusted whole read say whose this is, never the ones a doubtful read brought (22 Dec, G245).
+        own = {hashlib.sha256(r.handle.lower().encode("utf-8")).hexdigest()[:12] for r in rows
+               if not r.gone_on and r.first_seen <= str(held.get("whole_on") or read_day)}
+        report.strange = bool(own) and len(own & seen) < min(len(own), count) / 2
+        report.trusted = not report.strange and count >= previous * TRUSTED_SHARE
+        report.short = not report.trusted and not report.strange
     else:
         report.first_whole = True   # nothing to compare with: it judges nobody, and becomes the reference
     if report.trusted:

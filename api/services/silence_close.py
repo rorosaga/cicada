@@ -328,6 +328,7 @@ class Pass:
         self.dry_run = dry_run
         self.hidden: dict[str, str] = {str(k): str(v) for k, v in (_load(memory_path).get("hidden") or {}).items()}
         self._unread: list[str] | None = None
+        self._asked: set[str] | None = None
 
     def start(self, rows: list) -> bool:
         """May this pass over ``rows`` (`inbox_tend.pending`) settle? The first one on a memory with nothing older than 30 days starts the rule there; one with a
@@ -353,7 +354,7 @@ class Pass:
 
     def decide(self, path: Path, fm: dict) -> tuple[object | None, str]:
         """The settle for one open question, or why it waits."""
-        from api.services import inbox_tend
+        from api.services import alias_collisions, inbox_tend
 
         kind = str(fm.get("kind") or "")
         if kind not in KINDS or str(fm.get("status") or "pending") != "pending":
@@ -373,6 +374,10 @@ class Pass:
         if kind == "page_edit":
             if any(isinstance(ev, dict) and ev.get("kind") == "user" for ev in fm.get("evidence") or []):
                 return None, "persons_words"   # it carries what they said to the page: silence never beats their words
+            if self._asked is None and fm.get("origin"):
+                self._asked = alias_collisions.asked_pairs(self.memory_path)
+            if alias_collisions.stays_open(self.memory_path, path, fm, asked=self._asked):
+                return None, "wrong_name"   # Cicada takes the name off itself, or the person decides: never dropped
             return inbox_tend.Decision(path.stem, kind, DROPPED, None, answer="Left the page as it is"), ""
         if self.named_unread(fm):
             return None, "unread"
