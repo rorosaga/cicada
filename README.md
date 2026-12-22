@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Cicada is open-source memory for you and your AI agents.</strong><br />
-  It remembers what you say, save and decide, as plain markdown files on your own computer,<br />
+  It remembers what you say, save and decide, as plain markdown files on your own computer,
   and shares them with Claude Code, Codex, Cursor, ChatGPT and others over <a href="https://modelcontextprotocol.io">MCP</a>.
 </p>
 
