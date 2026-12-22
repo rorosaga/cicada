@@ -24,7 +24,7 @@ fail() { printf '\033[31mFAIL\033[0m %s\n' "$1" >&2; for f in "$OUT"/*.txt; do e
 if [ "$(uname -s)" = Darwin ]; then OS=Mac; CLI="$HOME/.cicada/bin/cicada"; else OS=Linux; CLI="$HOME/.local/bin/cicada"; fi
 line="$(sed -n "s/^   $OS: \(f=.*\)$/\1/p" "$REPO/install.md" | head -1)"
 [ -n "$line" ] || fail "install.md has no $OS line"
-grep -qF "${CLI/#$HOME/~} connect" "$REPO/install.md" || fail "install.md does not name $CLI connect"
+grep -qF "~${CLI#"$HOME"} connect" "$REPO/install.md" || fail "install.md does not name $CLI connect"
 
 # 1. the installer, as the prompt has it
 echo "\$ $line"

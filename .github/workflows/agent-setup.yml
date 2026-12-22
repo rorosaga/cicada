@@ -5,12 +5,12 @@
 #   macos:  this commit's app, built ad hoc in one job and installed in another that hides the developer tools and
 #           Homebrew, from a release served on the runner; and the published release, whose notarization is checked.
 #
-# Runs on a push to `ci/agent-setup`, or by hand.
+# Runs on a push to `ci/agent-setup` (or to `ci/agent-setup-linux`, without the Macs), or by hand.
 name: Agent setup
 
 on:
   push:
-    branches: ["ci/agent-setup"]
+    branches: ["ci/agent-setup", "ci/agent-setup-linux"]
   workflow_dispatch:
 
 permissions:
@@ -47,6 +47,7 @@ jobs:
         run: scripts/dev/test-agent-setup.sh
 
   macos-build:
+    if: github.ref != 'refs/heads/ci/agent-setup-linux'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
