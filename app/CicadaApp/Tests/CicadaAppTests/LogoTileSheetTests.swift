@@ -22,7 +22,7 @@ final class LogoTileSheetTests: XCTestCase {
         let held = CicadaTheme.mode
         defer { CicadaTheme.mode = held }
         let names = try MarkOnTileTests.names()
-        for (suffix, mode, scheme) in [("light", CicadaTheme.Mode.light, ColorScheme.light), ("dark", .dark, .dark)] {
+        for (suffix, mode, scheme) in [("light", AppColorScheme.light, ColorScheme.light), ("dark", .dark, .dark)] {
             CicadaTheme.mode = mode
             let cells = Self.apps.map { ("\($0.0) app", Optional($0.1), "") } + names.map { ($0, nil, $0) }
             let columns = Array(repeating: GridItem(.fixed(118), spacing: 0), count: 10)

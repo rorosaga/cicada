@@ -45,7 +45,7 @@ final class MarkOnTileTests: XCTestCase {
         let names = try Self.names()
         XCTAssertGreaterThan(names.count, 60)
         let ring = outline(radius: 0.25)
-        for mode in [CicadaTheme.Mode.light, .dark] {
+        for mode in [AppColorScheme.light, .dark] {
             CicadaTheme.mode = mode
             for name in names {
                 let picture = try XCTUnwrap(MarkPicture.bundled(name), name)
