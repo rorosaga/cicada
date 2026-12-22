@@ -12,7 +12,7 @@ import pytest
 
 from api.services import bank_index, folder_list
 
-SUFFIXES = (".md", bank_index.LEDGER_SUFFIX)
+SUFFIXES = (".md", *bank_index.LEDGER_SUFFIXES)
 bulk_only = pytest.mark.skipif(folder_list._BULK is None, reason="this system has no bulk listing")
 
 
@@ -36,7 +36,7 @@ def _odd_folder(root):
         os.utime(path, ns=(1_700_000_000_000_000_000 + i * 1_000_000_007,) * 2)   # nanoseconds that round nowhere
     os.utime(folder / "page-0001.md", ns=(-1_500_000_000, -1_500_000_000))   # before 1970
     for name in ("página-é.md", "日本語.md", "😀.md", "a b 'c'.md", ".md", ".hidden.md", "n" * 240 + ".md",
-                 f"page-0001{bank_index.LEDGER_SUFFIX}", "notes.txt", "page.md.tmp", "UPPER.MD"):
+                 f"page-0001{bank_index.LEDGER_SUFFIXES[1]}", "notes.txt", "page.md.tmp", "UPPER.MD"):
         (folder / name).write_text(name)
     (folder / "folder.md").mkdir()
     (folder / "folder.md" / "inside.md").write_text("not this folder's")

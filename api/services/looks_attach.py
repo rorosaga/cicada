@@ -28,6 +28,7 @@ from typing import Callable
 
 from loguru import logger
 
+from api.services import page_ledgers
 from api.services import bank_index, design_refs, git_service, markdown_parser, page_edits, page_lock, write_admission
 
 TRIGGER = "maintenance/attach-looks"
@@ -176,7 +177,7 @@ def survey(memory_path, *, strict: bool = False) -> Survey:
         page = memory_path / "entities" / f"{eid}.md"
         rel = f"entities/{eid}.md"
         text = page.read_text(encoding="utf-8")
-        if f"entities/{eid}.claims.jsonl" in dirty or (rel in dirty and not _page_ours(memory_path, rel, text)):
+        if any(r in dirty for r in page_ledgers.rels(rel)) or (rel in dirty and not _page_ours(memory_path, rel, text)):
             out.dirty += 1                       # the page or its ledger holds someone else's change
             continue
         if rel in dirty:

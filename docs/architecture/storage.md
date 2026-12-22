@@ -118,6 +118,7 @@ tags: []                   # open set, freeform; never a saved list's name (that
 related: []                # duplicates wikilinks for programmatic access
 version: 3
 claims_ledger: {claims: 5835, hash: 1a2b3c4d5e6f}  # only on a page whose older claims live in its ledger
+facts_ledger: {facts: 1200, hash: 1a2b3c4d5e6f}    # only on a page whose older facts live in its facts ledger
 ---
 ```
 
@@ -520,6 +521,36 @@ claims, paid by every full-bank reader); a JSON line is ~3 µs (`benchmarks/scal
 evidence offset points into the body with the fence stripped, which is the same text in either form.
 A predicate the vocabulary marks multi-valued (`predicates.cardinality`) never opens a conflict.
 
+**The facts ledger: a very long page's older facts, beside it (G290, 2026-12-22).** Key Facts only grew, and the longest
+pages held thousands of lines that every reader and writer moved and nobody could read. Past `facts_ledger.FACTS_MAX` (500)
+a write keeps the `SPILL_TO` (300) that matter most now on the page and puts the rest, word for word, in
+`entities/<id>.facts.jsonl`, one JSON line a fact in the page's own order: its text, its source rows (`section_provenance`,
+the conversation spelled out) and a hash of the page fact it stood before.
+- **Read.** `parse` puts each fact back where it stood and its rows back on the frontmatter, so search, Ask, a merge, a
+  revision and the article writer see one list. `parse(..., ledger=False)` is the page alone (the card);
+  `ledger=False, facts=True` is the whole prose with the claims left alone (an edit, a revision, the search pieces).
+- **What stays** (`facts_rank`, no model; confidence is never read). First the basics: the plainest line of each claim the
+  ledger holds as lasting and heard in two conversations or more (where the person lives, what they studied), a third of
+  the page at most. Once is enough for who is who to them, for a place or a date true for life on a person's page (when the
+  line opens with that statement and little else), and for a fact the person kept (`fact_keep`). A line no claim states has
+  no such door. Then every other fact by its age, at the pace of its class (`decay_policy`'s
+  multipliers): the class of the claim the line states, else what the memory's own classed claims teach about its words
+  (plain counts over the owner's page and this one; no word is listed, so no language is favoured; under 200 classed claims
+  every fact ages alike). A thing said over many weeks ages slower, and each further line about one thing counts as older.
+  Of near-copies the newest is ranked and the others go after every other fact: nothing is joined or reworded. A bare
+  question and one more line introducing the memory's owner go last. A fact with no source row takes the day its words
+  name, else 60 days before the fact above it. **A fact said again in a new conversation comes back to the page.**
+- **Never a dropped line.** The rules are the claims ledger's below: a write that did not read the whole list leaves every
+  ledger fact, what the ledger gains is written before the page and what it loses after, a damaged line is kept, and a
+  list this module cannot read as one plain list is left whole.
+- **One unit.** `page_ledgers` lists a page's files for git, a settle's put-back, a merge, a rename, caches and stamps, history
+  (a move is not a change of the page), forget and hard delete. Sync to another machine, backup and bring-in take the folder.
+- **Every memory waits for the person.** While no page has a facts ledger, writes move nothing, however long a page is or
+  grows (`facts_ledger.held`), so updating the app starts nothing. `python -m api.scripts.move_older_facts --bank <path>`
+  counts; `--apply` moves in one `cicada` commit, refused while Sleep runs, each page read back (same facts in order, prose,
+  claims, source rows, frontmatter) or put back as it was; `--undo` returns every fact at any later time. After the first
+  run a page that passes the limit splits as it is written.
+
 **The claims ledger — a very large page's older claims, beside it (owner page, 2026-10-14).** A page's claims are
 its fence **plus**, once the fence passes `claims_ledger.FENCE_MAX_CHARS` (64,000 characters — a median page holds a
 few KB), `entities/<id>.claims.jsonl`: the fence's own JSON lines, oldest first, tracked by git with the page. Why: the
@@ -539,7 +570,7 @@ fence, and when the fence is over the budget lines move to the ledger until it i
 under `SPILL_TO` (half), in order: closed claims, then a log's (`entity_body.is_log`: a predicate the stems positively call
 activity, in a family the page holds for more than 3 objects; when unsure, a fact), then the rest, each oldest first — so what stays on the page
 is what it says about its subject plus the newest activity. **A write never removes a ledger line** (a body read
-without the ledger leaves it as it is); only `claims_ledger.remove` (a merged-away page, after its claims moved) and
+without the ledger leaves it as it is); only `page_ledgers.remove` (a merged-away page, after its claims moved) and
 `move` (the inbox's rename) take one away. The ledger is written before the page (a crash leaves a line in both, never
 in neither) and the stamp changes with every ledger write, so every cache keyed on the page's bytes sees it. A page
 and its ledger are one unit to git: `commit_paths_sync`, `commit_touched_sync` and a `checkout --` restore through

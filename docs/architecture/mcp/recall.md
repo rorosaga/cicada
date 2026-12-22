@@ -9,7 +9,9 @@ handshake as `instructions`. A client that cuts them gets the contract there in 
 disclosure (cluster pages → entity pages → episodic sources).
 Recall prose summaries, including related-page blurbs, strip closed claims fences
 before truncation; `cicada_recall_detail` returns the complete page for structured reads — the file, then, when
-its older claims live in its ledger (`claims_ledger`, `storage.md`), a `## Claims ledger` block with those lines. A
+it keeps older facts beside it (`facts_ledger`, `storage.md`), a `## Older facts` block, and, when
+its older claims live in its ledger (`claims_ledger`), a `## Claims ledger` block with those lines. `cicada_recall`
+answers a question from every fact and a bare name from the page's own list, what matters now. A
 page over the caller's budget answers first with its prose (`_page_digest`, owner page 2026-10-14): a header (name,
 type, status, aliases, how many conversations, related pages and claims it rests on), then the body from Summary
 on, in page order, without the frontmatter lists or the claims — on the owner's page three quarters of the old first

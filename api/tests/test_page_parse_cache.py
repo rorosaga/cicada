@@ -36,10 +36,10 @@ def counted(monkeypatch):
             ours.add(self)
         real_start(self)
 
-    def spy(filepath, *, ledger=True):
+    def spy(filepath, **which):
         if threading.current_thread() in ours:
             calls.append(Path(filepath).name)
-        return real(filepath, ledger=ledger)
+        return real(filepath, **which)
 
     monkeypatch.setattr(threading.Thread, "start", start)
     monkeypatch.setattr(markdown_parser, "_parse", spy)

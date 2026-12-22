@@ -66,7 +66,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
-from api.services import agent_name
+from api.services import agent_name, page_ledgers
 from api.services import bank_index, page_relevance, promotion, text_fold, web_settle
 
 STAGE = "web_context"
@@ -1288,7 +1288,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn:
                                     by_kind="sleep", reason=looked.reason, engine=label)
             continue
         by = looked.model or label or "agent"
-        _snapshot(memory_path, report, [f"entities/{page.entity_id}.md", f"entities/{page.entity_id}.claims.jsonl"])
+        _snapshot(memory_path, report, page_ledgers.files(page.entity_id))
         try:
             done = await asyncio.to_thread(apply, memory_path, page, looked.facts, checker=by, origin="sleep",
                                            engine=label, undone=set(memo["undone"].get(page.entity_id) or []))

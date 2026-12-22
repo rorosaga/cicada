@@ -42,6 +42,29 @@ function article(entity, names) {
   return html ? h("div", { class: "prose article", html }) : null;
 }
 
+// The facts a very long page keeps beside it (G290): one closed row, read a part at a time, newest first.
+function olderFacts(entity, names) {
+  const count = entity.olderFacts || 0;
+  if (!count) return null;
+  const list = h("div", { class: "prose article" });
+  const words = (n) => `${n.toLocaleString()} older ${n === 1 ? "fact" : "facts"}`;
+  const facts = [];
+  const more = h("button", { class: "button", type: "button" }, words(count));
+  more.addEventListener("click", () => {
+    more.disabled = true;
+    get(`/entities/${encodeURIComponent(entity.id)}/facts/older`, { query: { offset: String(facts.length) } }).then((part) => {
+      facts.push(...part.facts);
+      list.replaceChildren(h("div", { html: render(facts.map((fact) => `- ${fact}`).join("\n"), { refs: {}, names }) }));
+      const left = part.facts.length ? part.total - facts.length : 0;
+      if (left > 0) more.textContent = `${left.toLocaleString()} more`; else more.remove();
+    }).catch((err) => {
+      if (!(err instanceof ApiError)) throw err;
+      more.textContent = "The older facts can't be read right now. Try again.";
+    }).finally(() => { more.disabled = false; });
+  });
+  return h("section", { class: "block" }, list, more);
+}
+
 function head(entity) {
   const blocks = entity.blocks || {};
   const avatar = h("div", { class: "avatar", "aria-hidden": "true" });
@@ -80,7 +103,7 @@ export function pageView(id) {
     for (const name of ["ongoing", "citations"]) if (!order.includes(name)) order.push(name);
     document.title = `${entity.displayName || entity.name} · Cicada`;
     const parts = [head(entity), article(entity, known) || h("p", { class: "secondary" }, "Nothing written here yet."),
-      ...order.map((name) => drawn[name]()), related(entity, known)];
+      olderFacts(entity, known), ...order.map((name) => drawn[name]()), related(entity, known)];
     body.replaceChildren(...parts.filter(Boolean)); // a section with nothing in it is not drawn (DR-81)
   }).catch((err) => {
     if (!(err instanceof ApiError)) throw err;

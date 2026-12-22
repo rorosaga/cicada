@@ -5789,7 +5789,8 @@ The owner, on a clean run: "the markdowns of each page are too short and some sa
 read like a short wiki article about the thing as it figures in the person's life — what it is, what it is to them,
 where it stands, the facts worth remembering once each. What changed, besides promotion and summaries above:
 - **Stage 1's prompt** asks for that article: the person's relation first; facts about the thing, never about the
-  conversation ("the assistant suggested …", "was mentioned in a conversation", "the user asked about …"); no
+  conversation ("the assistant suggested …", "was mentioned in a conversation", "the user asked about …"), nor a question or
+  request in any wording (G290: the conversation holds it; `fact_policy.only_a_question` drops a line that says only that one was asked); no
   implementation trivia of one debugging session (an artifact name, an action version, an error message) unless the
   person said it matters; one fact once, as many as the conversation establishes (the "usually 0-5" was lifted
   2026-10-17, below); a detail of the assistant's answer is not an entity unless the

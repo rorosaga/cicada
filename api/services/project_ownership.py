@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from api.services import bank_index, decay_policy, markdown_parser, page_lock, project_birth
+from api.services import bank_index, decay_policy, markdown_parser, page_ledgers, page_lock, project_birth
 from api.services import private_store
 from api.services.id_utils import sanitize_id
 
@@ -828,8 +828,8 @@ def create_with_pages(memory_path: Path, name: str, desc: str, pages, *, via: st
 
 @page_lock.locked
 def _take_back(memory_path: Path, eid: str | None, saved: dict) -> None:
-    for suffix in (".md", ".claims.jsonl") if eid else ():
-        (Path(memory_path) / "entities" / f"{eid}{suffix}").unlink(missing_ok=True)
+    for rel in page_ledgers.files(eid) if eid else ():
+        (Path(memory_path) / rel).unlink(missing_ok=True)
     for f, data in saved.items():
         tmp = f.with_name(f".{f.name}.restore")
         tmp.write_bytes(data)

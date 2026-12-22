@@ -377,9 +377,9 @@ def merge_footprint(memory_path: Path, loser_id: str, winner_id: str, *, by_slee
     from api.services import merge_closes
 
     paths += [p for p in merge_closes.footprint(memory_path, loser_id, winner_id) if p not in paths]
-    from api.services import claims_ledger
+    from api.services import page_ledgers
 
-    return claims_ledger.with_ledgers(memory_path, paths, existing_only=True)
+    return page_ledgers.with_ledgers(memory_path, paths, existing_only=True)
 
 
 def carry_in_edges(memory_path: Path, rows: list[dict]) -> int:
@@ -727,12 +727,11 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     # G230: each repository page names the merged project, never the page that is gone (its projects re-derived).
     if repo_pages:
         paths += [p for p in github_repos.sync_backlinks(memory_path, repo_pages) if p not in paths]
-    # The loser's ledger claims were read with its page (`markdown_parser.parse` folds them in) and now sit on the
-    # winner's page or its ledger; git keeps the loser's file.
-    from api.services import claims_ledger
+    # The loser's ledgers were read with its page (`markdown_parser.parse` folds them in) and what they held now sits on the
+    # winner's page or its ledgers; git keeps the loser's files.
+    from api.services import page_ledgers
 
-    if claims_ledger.remove(lp):
-        paths.append(claims_ledger.rel_for(f"entities/{loser_id}.md"))
+    paths += page_ledgers.remove(lp)
     # 2026-11-23: a pair of people held in doubt (`same_name_doubts`) that this merge settles is gone, the loser's other
     # doubts are now the winner's, and a person page something was folded into is one Sleep never splits again.
     from api.services import same_name_doubts

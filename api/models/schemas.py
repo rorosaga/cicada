@@ -921,6 +921,8 @@ class EntityResponse(CamelModel):
     # is the prose without the claims fence (the claims are ``/claims``).
     raw_markdown: str = ""
     raw_omitted: bool = False
+    #: Facts kept beside the page (``facts_ledger``), read with ``GET /entities/{id}/facts/older``.
+    older_facts: int = 0
     history: list[EntityHistoryEntry]
     # Review round 1: more touching commits than `MAX_PROVENANCE_COMMITS` — `history` is the newest ones plus every
     # commit whose lines survive; the rest via `GET /entities/{id}/history?skip=N`. Additive (an older client ignores it).
@@ -3041,6 +3043,14 @@ class EntityRawResponse(CamelModel):
 
     id: str
     raw_markdown: str
+
+
+class OlderFactsResponse(CamelModel):
+    """``GET /entities/{id}/facts/older``: a part of the facts kept beside a very long page, newest first."""
+
+    id: str
+    total: int
+    facts: list[str] = []
 
 
 class EntityContextResponse(CamelModel):

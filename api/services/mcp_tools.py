@@ -3838,11 +3838,16 @@ _DIGEST_ALIASES = 12
 
 
 def _with_ledger(path: Path, text: str) -> str:
-    """The page as an agent reads it: the file, then — when its older claims live in its ledger (``claims_ledger``) —
-    those claims after it, oldest first, one per line, under a heading that says where they are kept. Every claim
+    """The page as an agent reads it: the file, then its older facts (``facts_ledger``) when it has any, then — when its
+    older claims live in its ledger (``claims_ledger``) — those claims after it, oldest first, one per line, under a heading that says where they are kept. Every claim
     the page holds is in this text, so a read in parts reaches each id, its evidence and its history."""
-    from api.services import claims_ledger
+    from api.services import claims_ledger, facts_ledger
 
+    older = facts_ledger.read_facts(path)
+    if older:
+        text = (f"{text.rstrip()}\n\n## Older facts\n\nThis page's {len(older):,} older facts, in the page's order, kept "
+                f"beside it in `entities/{facts_ledger.path_for(path).name}`.\n\n"
+                + "\n".join(f"- {f.text}" for f in older) + "\n")
     lines = claims_ledger.ledger_lines(path)
     if not lines:
         return text
@@ -3858,7 +3863,7 @@ def _page_digest(ctx: ToolContext, path: Path, text: str, fm: dict, total: int) 
     the whole first part (on the owner's page, three quarters of it was ``related:`` and ``source_episodes:``).
     Nothing is left out of reach: the footer names the call that reads the page whole, line by line, from line 1, and
     the line where the prose shown stops."""
-    from api.services import claims, claims_ledger
+    from api.services import claims, claims_ledger, facts_ledger
 
     budget = REMOTE_DETAIL_BUDGET if ctx.is_remote else RECALL_DETAIL_BUDGET
     lines = text.splitlines(keepends=True)   # the page file alone; ``total`` counts the page with its ledger
@@ -3877,6 +3882,9 @@ def _page_digest(ctx: ToolContext, path: Path, text: str, fm: dict, total: int) 
             facts.append(f"{key} {fm.get(key)}")
     counts = [f"{len(fm.get('source_episodes') or []):,} conversation(s)", f"{len(fm.get('related') or []):,} related "
               f"page(s)", f"{on_page:,} claim(s) on the page" + (f" and {in_ledger:,} in its ledger" if in_ledger else "")]
+    older = len(facts_ledger.read_facts(path))
+    if older:
+        counts.append(f"{older:,} older fact(s) beside the page")
     head = [f"# {name}{' (the owner)' if fm.get('owner') else ''}\n", "; ".join(facts) + ".\n"]
     if aliases:
         more = f" (+{len(aliases) - _DIGEST_ALIASES:,} more)" if len(aliases) > _DIGEST_ALIASES else ""
@@ -3897,7 +3905,7 @@ def _page_digest(ctx: ToolContext, path: Path, text: str, fm: dict, total: int) 
         tail = f"the prose shown stops at line {i} of {total}; it continues with {rest}"
     else:
         tail = "that is all of its prose"
-    footer = (f"\n\n(The whole page: frontmatter, prose, claims{' and its ledger' if in_ledger else ''}, "
+    footer = (f"\n\n(The whole page: frontmatter, prose, claims{', older facts' if older else ''}{' and its ledger' if in_ledger else ''}, "
               f"{total:,} lines, reads in parts from {whole}. Shown here: its prose first ({tail}).)")
     return "".join(head) + prose + footer
 
@@ -7362,8 +7370,13 @@ def _render_entity_summary(entities_dir: Path, hit: dict, *, ranked_ids: frozens
         said = f"{listing['count']} saved" + (f", newest {listing['newest']}" if listing["newest"] else "")
     related = fm.get("related", []) or []
 
+    about = _about(query, eid, fm)
+    if about and "facts_ledger" in fm:   # a question is answered from every fact; the bare name, from what matters now
+        from api.services import facts_ledger
+
+        body = facts_ledger.merged(body, facts_ledger.read_facts(path))
     truncated = _type_aware_truncate(body, etype, max_chars=body_max, collapse=body_max is not None,
-                                     about=_about(query, eid, fm), similar=similar)
+                                     about=about, similar=similar)
     if etype == "media":
         truncated = _without_saved_lead(truncated)
 

@@ -48,7 +48,7 @@ KEPT = "kept"          # stays, and why
 #: is another store and has its own.
 BANK: dict[str, tuple[str, str]] = {
     "episodes": (STUB, "the conversation"),
-    "entities": (FORGET, "pages, their claims and claims ledgers"),
+    "entities": (FORGET, "pages, their claims, and the claims and facts ledgers beside them"),
     "hubs": (FORGET, "lists of pages"),
     "_index.md": (FORGET, "the list of hubs and pages"),
     "graph_edges.yaml": (FORGET, "links between pages"),
