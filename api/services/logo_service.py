@@ -116,7 +116,10 @@ MAX_REDIRECTS = 3
 
 
 def fetch_allowed() -> bool:
-    return os.environ.get("CICADA_ALLOW_LOGO_FETCH", "on").strip().lower() not in {"off", "0", "false"}
+    """``CICADA_ALLOW_LOGO_FETCH`` and the person's own switch in Settings → Privacy & data (``outbound``)."""
+    from api.services import outbound
+
+    return outbound.allowed(outbound.LOGOS)
 
 
 #: G61 S3-b — the logo RULE. Version 2: a picture is drawn from a trusted ``website`` source and never from a guess. A

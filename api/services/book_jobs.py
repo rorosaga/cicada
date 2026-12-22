@@ -57,13 +57,13 @@ async def apply_admitted(memory_path: Path, *, author: str, trigger: str) -> dic
 
 async def lookup_waiting(memory_path: Path, *, fetch=None) -> dict | None:
     """Ask about the ISBNs that wait, when the gate allows; None when it does not or nothing waits."""
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
     isbns = await asyncio.to_thread(books.waiting_isbns, Path(memory_path))
     titles = await asyncio.to_thread(books.title_candidates, Path(memory_path))
     if not isbns and not titles:
         return None
-    if not network_allowed():
+    if not lookups_allowed():
         from api.services import sync_state
 
         sync_state.record_skip(Path(memory_path), CHANNEL, "network fetch disabled")

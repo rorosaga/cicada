@@ -275,6 +275,7 @@ extension Copy.Graph {
     public static let placeOnMap = "Place on the map"
     public static let placeOnMapHelp = "Look this place up with your Mac's own maps and keep its position on the page"
     public static let placePrivate = "This looks like a private place, so it was not looked up."
+    public static let mapsOff = "Maps are off."
     public static let placeNotFound = "Your Mac's maps found no place by this name."
     public static let placeLooking = "Finding it on the map…"
     public static let openInMaps = "Open in Maps"

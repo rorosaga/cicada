@@ -25,7 +25,11 @@ protocol PlaceGeocoding: Sendable {
 }
 
 struct MacPlaceGeocoder: PlaceGeocoding {
+    struct Off: Error {}
+    var isOn: @Sendable () -> Bool = { MapsGate.isOn() }
+
     func locate(_ query: String) async throws -> CLLocationCoordinate2D? {
+        guard isOn() else { throw Off() }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = query
         request.resultTypes = [.pointOfInterest, .address]
@@ -48,6 +52,8 @@ struct PlaceServices {
     var unplaced: () async throws -> [UnplacedPlace]
     var geocoder: PlaceGeocoding
     var still: (PlaceStill.Request) async -> NSImage?
+    /// The person's Maps switch (Settings → Privacy & data): off, nothing here asks Apple anything.
+    var isOn: () -> Bool = { MapsGate.isOn() }
 
     static let live = PlaceServices(
         load: { try await APIClient.shared.fetchPlace(id: $0) },
@@ -104,7 +110,7 @@ enum PlaceStill {
             await MainActor.run { memory[key] = image }
             return image
         }
-        guard let image = await snapshot(request) else { return nil }
+        guard MapsGate.isOn(), let image = await snapshot(request) else { return nil }
         await MainActor.run { memory[key] = image }
         if let url = cacheURL(key), let tiff = image.tiffRepresentation,
            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
@@ -180,6 +186,7 @@ enum PlaceBackfill {
             guard let todo = try? await services.unplaced() else { return }
             for place in todo.prefix(perSession) {
                 try? await Task.sleep(for: .seconds(1.2))   // Apple's geocoder is rate-limited; a pass never hurries
+                guard services.isOn() else { return }
                 let found: CLLocationCoordinate2D?
                 do { found = try await services.geocoder.locate(place.query) } catch { return }   // offline: next session
                 if let c = found {
@@ -204,6 +211,7 @@ enum PlacePhase: Equatable {
     case ask(reason: String) // a private place, or one taken back: "Place on the map"
     case notFound
     case failed
+    case off                // the person's Maps switch is off: nothing is looked up or drawn
 
     static func initial(_ served: PageBlocks.Coordinates?) -> PlacePhase {
         served.map { .placed($0) } ?? .reading
@@ -221,6 +229,7 @@ struct PlaceMap: View {
     @State private var showLive = false
     @State private var stillWidth: CGFloat = 640
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(MapsGate.defaultsKey) private var mapsOn = true
 
     private var served: PageBlocks.Coordinates? {
         if let c = entity.blocks?.coordinates { return c }
@@ -234,7 +243,8 @@ struct PlaceMap: View {
             frame
             caption
         }
-        .task(id: entity.id) { await read() }
+        // The switch is part of the task's identity, so turning Maps on or off in Settings redraws an open page.
+        .task(id: "\(entity.id)#\(mapsOn)") { await read() }
         .task(id: stillRequest) { await drawStill() }
         .sheet(isPresented: $showLive) {
             if case .placed(let c) = phase {
@@ -287,6 +297,11 @@ struct PlaceMap: View {
                     Task { await locate(by: "person") }
                 }
             }
+        case .off:
+            VStack(spacing: CicadaTheme.spacingSM) {
+                Text(Copy.Graph.mapsOff).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                SettingsInlineLink(section: .privacy, row: .outboundMaps, label: Copy.Catalog.feedsTurnOn)
+            }
         case .looking:
             Text(Copy.Graph.placeLooking).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
         default:
@@ -329,9 +344,10 @@ struct PlaceMap: View {
         // begins its body as the view appears, in the layout pass) gives the pass back before it touches state or asks.
         await Task.yield()
         guard !Task.isCancelled else { return }
-        phase = PlacePhase.initial(served)
         nearby = []
         still = nil
+        guard services.isOn() else { phase = .off; return }
+        phase = PlacePhase.initial(served)
         let id = entity.id
         guard let state = try? await services.load(id), id == entity.id else { return }
         apply(state)

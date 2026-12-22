@@ -23,7 +23,6 @@ than raising, so one bad subscription never blocks the rest of the poll.
 from __future__ import annotations
 
 import inspect
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -254,7 +253,9 @@ def unsubscribe_feed(memory_path: Path, url: str) -> bool:
 def _network_allowed(allow_fetch: bool | None) -> bool:
     if allow_fetch is not None:
         return bool(allow_fetch)
-    return os.environ.get("CICADA_ALLOW_FEED_FETCH") == "1"
+    from api.services import outbound
+
+    return outbound.allowed(outbound.FEEDS)
 
 
 def fetch_allowed() -> bool:

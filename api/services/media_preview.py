@@ -516,9 +516,9 @@ def fetch_allowed(*, unattended: bool = False) -> bool:
     if not logo_service.fetch_allowed():
         return False
     if unattended:
-        from api.services.connectors.base import network_allowed
+        from api.services.connectors.base import lookups_allowed
 
-        return network_allowed()
+        return lookups_allowed()
     return True
 
 

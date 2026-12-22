@@ -266,7 +266,7 @@ def test_an_app_read_stream_takes_its_state_from_its_channel_row(bank):
 def test_a_feed_stream_is_unavailable_with_its_reason_while_feeds_are_not_fetched(bank):
     rows = [{"id": "rss", "connected": False, "count": 2, "count_is_delta": False, "last_sync": None}]
     rss = _sources(bank, channels=rows, feed_fetch=False)["rss"]["streams"][0]
-    assert rss["state"] == "unavailable" and "Keep memory working" in rss["why"]
+    assert rss["state"] == "unavailable" and "Privacy & data" in rss["why"]
     assert _sources(bank, channels=rows)["rss"]["streams"][0]["why"] is None
 
 

@@ -163,6 +163,11 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   Accessibility*, and the bubble alone follows. It stops when a sign-in arrives, on Close, or when the sheet goes. The
   three panels are non-activating; cursor and ring are click-through; all come forward through `AppScreen`, so a test
   never shows one. A verify copy alone may point it at a local mock page (`cicada.verify.guideHost`).
+- **What Cicada asks for online (2026-12-22, `OutboundGroup`)** replaces Privacy's three read-only rows: *Turn all off*,
+  then one row per thing Cicada asks a public service for, with who is asked and what they get (`Copy.Outbound`) and a
+  switch. The backend's come from `OutboundModel` (never optimistic: a switch moves once the backend holds it; "Unknown"
+  until it answers; not a Store domain); Maps, the weather and updates write the defaults their own gates read. A switch
+  the setup holds off is drawn off, unavailable, with the reason and a link. The usage ledger's switch is in the next card.
 - **Privacy & data** gains Search & memory's one row (*Search runs on this Mac* and the sharper-model download); the
   fade card shows only while it holds a suggestion or a chosen pace. Watched folders are sources (`WatchedFoldersGroup`
   is kept whole for the Sources page). Under *Agent conversations*, *Your agents' notes* (ruling 43, `.agentNotes`) is

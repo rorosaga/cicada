@@ -130,9 +130,20 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     /// Ruling 98: a way to Recently Deleted that does not need the sidebar.
     static let recentlyDeleted = SettingsRowID("recentlyDeleted")
     static let telemetry = SettingsRowID("telemetry")
+    /// What Cicada asks for online, one row each (`OutboundGroup`). `outboundConnectors` is the read-only row
+    /// Lookups replaced; `SettingsIndex.retiredRows` still lands it.
     static let outboundConnectors = SettingsRowID("outboundConnectors")
+    static let outboundAll = SettingsRowID("outboundAll")
+    static let outboundLookups = SettingsRowID("outboundLookups")
+    static let outboundAgent = SettingsRowID("outboundAgent")
     static let outboundFeeds = SettingsRowID("outboundFeeds")
     static let outboundLogos = SettingsRowID("outboundLogos")
+    static let outboundPeople = SettingsRowID("outboundPeople")
+    static let outboundProfiles = SettingsRowID("outboundProfiles")
+    static let outboundMaps = SettingsRowID("outboundMaps")
+    static let outboundWeather = SettingsRowID("outboundWeather")
+    static let outboundUpdates = SettingsRowID("outboundUpdates")
+    static let outboundSkills = SettingsRowID("outboundSkills")
     static let credentials = SettingsRowID("credentials")
     static let sealKeys = SettingsRowID("sealKeys")
     static let remoteAccess = SettingsRowID("remoteAccess")

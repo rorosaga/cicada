@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_serializer, model_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -5096,6 +5096,22 @@ class AgentFolder(CamelModel):
     locked: bool = False
     added: bool = False
     reason: str = ""
+
+
+class OutboundSwitch(CamelModel):
+    """One thing Cicada asks for on its own (``services/outbound.py``): whether it is on, and what holds it off."""
+    id: str
+    on: bool
+    fixed: bool = False
+    off_with: str | None = None
+
+
+class OutboundResponse(CamelModel):
+    switches: list[OutboundSwitch] = Field(default_factory=list)
+
+
+class OutboundUpdate(CamelModel):
+    switches: dict[str, StrictBool] = Field(..., min_length=1, max_length=32)
 
 
 class AgentFoldersResponse(CamelModel):

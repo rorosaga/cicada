@@ -479,6 +479,9 @@ work, update both.
   the person made never is; `CICADA_ALLOW_FEED_FETCH` (opt-in) gates RSS/ICS; `CICADA_ALLOW_LOGO_FETCH=off` disables
   logos and media previews.
   Every server-side fetch of someone else's URL goes through `net_guard`.
+  **Each has the person's Off (2026-12-22):** Settings → Privacy & data, one switch per thing asked (`outbound`), read at
+  the gate each time; a variable's Off fixes it, never its On; an unreadable file is Off. A new fetch Cicada starts on its
+  own gets a row or goes behind one (`network/gates.md`).
 - **Update check (G182):** release builds only, behind *Install updates automatically* (on by default); a download installs only after its sha256 and Ed25519 signature verify and, for a copy signed by an Apple team, only
   from that same team (`AppleTeam`). A download that went on after a drop is checked whole, from its first byte, and bytes of two different files are never joined.
 - **Search model download (2026-10-09):** EmbeddingGemma 2 is fetched only on the person's click or command — one pinned

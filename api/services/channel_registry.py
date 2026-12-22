@@ -130,8 +130,8 @@ def _latest(values: list[str | None]) -> str | None:
 
 #: What a subscribed feed row says while this backend does not fetch feeds (the opt-in gate, `network.md`): nothing
 #: will arrive, so the row is not connected and the person reads why — never "Connected" over a poll that never runs.
-#: The one action: that switch installs the background service, whose plist sets the gate (ROR-41).
-FEED_FETCH_OFF = "Feeds and calendar links aren't being checked: turn on Keep memory working in Settings → General."
+#: The one action is the person's own switch (`outbound.FEEDS`), whichever way the backend was started.
+FEED_FETCH_OFF = "Feeds and calendar links aren't being checked: turn on Feeds and calendars in Settings → Privacy & data."
 
 
 def _subscription_channel(

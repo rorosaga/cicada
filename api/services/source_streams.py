@@ -60,6 +60,7 @@ from api.services import (
     watch_history,
     youtube_lists,
 )
+from api.services.channel_registry import FEED_FETCH_OFF
 
 SHAPE = "streams-1"
 
@@ -806,7 +807,7 @@ def _folder_count(spec: Spec, mem: Members, eps: Episodes, origins: frozenset[st
 
 _NO_VIEW = {"present": False, "connected": False, "last": None, "error": None, "signin": False, "count": None,
             "parts": {}, "why": None}
-_FEEDS_OFF = "Feeds and calendar links aren't being checked: turn on Keep memory working in Settings → General."
+_FEEDS_OFF = FEED_FETCH_OFF
 
 
 def _stream(spec: Spec, memory_path: Path, rows, connected, mem, eps, origins, now, feed_fetch: bool) -> dict:

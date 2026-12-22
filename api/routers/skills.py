@@ -82,7 +82,7 @@ async def check(body: CheckBody | None = None) -> dict:
     floor = skill_inventory.AUTO_CHECK_AFTER_S if (body and body.auto) else skill_inventory.CLICK_CHECK_MIN_S
     if age is not None and age < floor:
         return {**skill_store.updates(), "skipped": True}
-    return await skill_inventory.check_updates()
+    return await skill_inventory.check_updates(auto=bool(body and body.auto))
 
 
 class PreviewBody(CamelModel):

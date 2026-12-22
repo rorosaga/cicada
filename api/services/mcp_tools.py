@@ -4674,10 +4674,10 @@ def add_book(ctx: ToolContext, isbn: str, preview: bool = False) -> str:
 
 def _book_preview(number: str) -> str:
     from api.services import book_lookup
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
     hit = None
-    if network_allowed():
+    if lookups_allowed():
         _run_async(lambda: book_lookup.resolve([number]))
         hit = book_lookup.cached(number)
     if not hit or not hit.get("found"):
