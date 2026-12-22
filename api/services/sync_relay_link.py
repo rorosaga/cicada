@@ -509,6 +509,25 @@ class Link:
                 os.unlink(self._pushed.pop(first)["file"])
         self._wake_follower()
 
+    def keep_again(self, base: str, bundle, headers: dict) -> None:
+        """A bundle the follower took and could not apply waits here again for its next try (any thread). A newer one
+        already waiting for the same base stays."""
+        file = spool_dir(self.memory_path) / f"bundle-{secrets.token_hex(8)}.bundle"
+        shutil.move(str(bundle), str(file))
+        lower = {k.lower(): v for k, v in headers.items()}
+        meta = {"seq": int(lower.get("x-cicada-seq") or 0), "head": lower.get("x-cicada-head") or None, "base": base,
+                "coalesced": None}
+
+        def keep() -> None:
+            if base in self._pushed:
+                with contextlib.suppress(OSError):
+                    os.unlink(file)
+                return
+            self._pushed[base] = {"file": str(file), "meta": meta}
+            self._save()
+
+        self.loop.call_soon_threadsafe(keep)
+
     def _wake_follower(self) -> None:
         from api.services import replica
 
