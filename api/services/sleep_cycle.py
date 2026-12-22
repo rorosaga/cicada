@@ -13,7 +13,7 @@ from loguru import logger
 from api.config import Settings
 from api.services import authorship, bank_index, episode_ids, episode_revision, episode_scrub, evidence, git_service, machine_state, markdown_parser
 from api.services import corrections_record, grouped_save_read, question_steps, sleep_drain, sleep_reserve, sleep_spend, source_edits
-from api.services import claim_reads, private_store, save_dates, tail_reads
+from api.services import claim_reads, facts_owed, private_store, save_dates, tail_reads
 
 
 @dataclass
@@ -2881,6 +2881,7 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
                 sleep_catch_up.note_run_started(memory_path)
                 sleep_catch_up.clear_refused(memory_path)
             await _flush_pending_commits_safely(memory_path)
+            await _write_owed_facts_safely(memory_path, settings)
             # Owner ruling 2026-10-18: before anything is frozen, what is only ever looked up is marked read.
             await _index_without_model_safely(memory_path, tail_only=tail_only)
         if window_refused:
@@ -3020,6 +3021,55 @@ def _reset_batch_counters() -> None:
     _state.held_prose_dropped = 0
     _state.prose_deferred = 0
     _state.write_started = False
+
+
+#: Said on the Sleep page when a correction's follow-up steps failed: the facts are right, a page's text may not be.
+UNCORRECTED = ("A conversation you changed was read and its facts corrected, but the text of a page about it may still say "
+               "the old version.")
+
+
+async def _write_owed_facts_safely(memory_path: Path, settings: Settings) -> None:
+    """G286: what an earlier run read and could not write goes onto the pages before this run reads anything, in its own
+    commit under the models that read it. No model is asked, so it runs on every run that holds the bank. Never raises: what
+    still cannot be written stays owed, and the Sleep page says so."""
+    if not facts_owed.path(memory_path).exists():
+        return
+    has_git = (memory_path / ".git").exists()
+    try:
+        before = await _dirty_paths(memory_path) if has_git else frozenset()
+        done = await asyncio.to_thread(facts_owed.pay, memory_path, settings)
+        await asyncio.to_thread(_refresh_views, memory_path, settings)
+        if has_git:
+            after = await _dirty_paths(memory_path)
+            # A run that died or could not commit left its own pages in the tree: they land here, as its commit would have.
+            paths = sorted(after if done.sweep else (after - before) | (after & {facts_owed.FILE}))
+            merged = {k: list(dict.fromkeys(v for t in done.trailers for v in t.get(k) or ())) for k in ("authors", "sessions")}
+            message = git_service.build_commit_message(
+                f"Sleep: written late {date.today()}",
+                [f"{p}: updated (source: n/a, trigger: {_infer_trigger_for_path(p)})" for p in paths], **merged,
+                engine=next((t["engine"] for t in done.trailers if t.get("engine")), None))
+            async with _lock:
+                if done.sweep:
+                    await git_service.commit_changes(memory_path, message)
+                else:
+                    await git_service.commit_paths(memory_path, message, paths)
+        logger.info(f"Owed facts: {done.paid} batch(es) written, {done.owed} still owed")
+    except Exception as e:  # noqa: BLE001 - the file still holds what is owed
+        logger.error(f"Owed facts not written: {type(e).__name__}: {e}")
+    _state.index_warning = await asyncio.to_thread(facts_owed.sentence, memory_path)
+
+
+def _refresh_views(memory_path: Path, settings: Settings) -> None:
+    """The derived views Stage 5 rebuilds after its claims, for claims written outside a batch. Each can be rebuilt."""
+    from api.services import graph_builder, hub_builder, search_index
+
+    for step in (lambda: hub_builder.regenerate_hubs_and_index(memory_path, settings),
+                 lambda: graph_builder.regenerate_edges_from_claims(memory_path),
+                 lambda: _sync_vector_indexes(memory_path), lambda: search_index.refresh(memory_path)):
+        try:
+            step()
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"A view was not refreshed: {type(e).__name__}")
 
 
 async def _run_batch(
@@ -4504,6 +4554,17 @@ async def _run_stages(
     # Stage 5: Nudge Generation & Versioning
     _say("Stage 5/5: Writing changes...")
     logger.info("Stage 5: Writing entities, nudges, clarifications, and relationships")
+    # G286: what this batch read is saved before its first write, and leaves that file only once every step below landed.
+    # A disk that cannot take it raises here: nothing is written, nothing is marked read.
+    from api.services import agent_engine
+
+    owed = await asyncio.to_thread(
+        facts_owed.begin, memory_path, settings, cycle_id, episodes, extracted, resolved_result,
+        revised=revisions or (), skills=skill_plan, changes=[*changes, *skill_changes],
+        trailers={"engine": _state.last_engine, "sessions": _collect_session_ids(episodes),
+                  "authors": agent_engine.models_used() or (
+                      [settings.litellm_model] if _state.last_engine == "litellm" and settings.litellm_model else [])})
+    reread: set[str] = set()   # edited conversations a failed step leaves unread (`facts_owed`: never replayed)
     # Fix round 1, M3: the FIRST real disk write in the pipeline — everything
     # before this point (Stages 1-4) only computed `changes` in memory. Flip
     # this before the write so a raised exception anywhere from here through
@@ -4517,6 +4578,7 @@ async def _run_stages(
     decay_budget = DecayBudget(getattr(settings, "decay_inbox_cap_per_cycle", 10))
     await generate(changes, skill_changes, memory_path, relationships=resolved_edges,
                    decay_budget=decay_budget)
+    await asyncio.to_thread(owed.note, pages=True)   # from here a run that dies is finished by the next, never read again
     # The pending lines Stage 2 promoted leave the store only now that their pages carry what they held
     # (page quality, 2026-10-09): a cancel before Stage 5 kept them. A line holding claims stays until
     # Stage 5.56 writes those claims (`pending_store.take`).
@@ -4541,6 +4603,7 @@ async def _run_stages(
                         f"{taken} held skill(s) written to their page")
         except Exception as e:
             logger.warning(f"Stage 5 skill hold failed: {type(e).__name__}: {e}")
+            owed.fail(facts_owed.SKILLS, e)
 
     # Stage 5.4: a person known only by their relation to the owner ("Partner") is asked about once its page is
     # written — "What's the name of your partner?" (`role_people`; one question per page, never after "I'd rather
@@ -4581,6 +4644,7 @@ async def _run_stages(
             logger.info(f"Stage 5.4c: asked who {len(asked_speakers)} unnamed meeting speaker(s) were")
     except Exception as e:
         logger.warning(f"Stage 5.4c meeting speaker questions failed: {type(e).__name__}: {e}")
+        owed.fail(facts_owed.SPEAKERS, e)
 
     # Stage 5.5: Materialize entity-body wikilinks as `mentions` edges so the
     # graph stops ignoring them. Runs after relationships are written so the
@@ -4602,6 +4666,7 @@ async def _run_stages(
         logger.info(f"Stage 5.55: injected {n_media} media `about` edges")
     except Exception as e:
         logger.warning(f"Stage 5.55 media edge injection failed: {type(e).__name__}: {e}")
+        owed.fail(facts_owed.MEDIA, e)
 
     # Stage 5.56 (M5f): CLAIM LAYER — load-bearing in the live cycle now.
     # Runs AFTER the entity path's Stage-5 page writes (so create-pages exist
@@ -4619,6 +4684,7 @@ async def _run_stages(
     revisions_read = {i: r for i, r in revisions.items()
                       if i in {e.get("episode_id") for e in extracted}} if revisions else {}
     claim_result: dict = {}
+    writing: str | None = facts_owed.CLAIMS   # which part of what was read an error below would lose
     try:
         from api.services import value_alignment
         from api.services.claim_pipeline import run_claim_pipeline
@@ -4642,6 +4708,9 @@ async def _run_stages(
             **({"revision_support": revision_support} if revision_support and revisions_read else {}),
             **decay_kw,
         )
+        if why := facts_owed.unwritten(claim_result):
+            owed.fail(facts_owed.CLAIMS, why)
+        writing, owed.record["nudges"] = facts_owed.QUESTIONS, claim_result.get("nudges") or []
         _state.claims_page_less = int(claim_result.get("claims_page_less", 0) or 0)
         _state.subjects_page_less = int(claim_result.get("subjects_skipped", 0) or 0)
         _state.claims_held = int(claim_result.get("claims_held", 0) or 0)
@@ -4654,6 +4723,7 @@ async def _run_stages(
         nudge_result = await asyncio.to_thread(
             write_claim_nudges, claim_result.get("nudges", []), memory_path, decay_budget=decay_budget
         )
+        writing, owed.record["nudges"] = None, []
 
         # G60 §2.3 — re-score the OPEN questions against the freshly-written
         # claims (bump/re-order, organic resolution, stale escalation). Runs
@@ -4696,6 +4766,8 @@ async def _run_stages(
         )
     except Exception as e:
         logger.warning(f"Stage 5.56 claim pipeline failed: {type(e).__name__}: {e}")
+        if writing:
+            owed.fail(writing, e)
 
     # Stage 5.565 (ruling 61): what the person said about a book's status, through the book writers, on the claim layer
     # above so a page's fence is read as it now stands. The batch's commit carries it.
@@ -4707,6 +4779,12 @@ async def _run_stages(
             logger.info(f"Stage 5.565: book statuses said in a conversation, {len(said_paths)} file(s) written")
     except Exception as e:
         logger.warning(f"Stage 5.565 book statuses failed: {type(e).__name__}")
+        owed.fail(facts_owed.BOOKS, e)
+    if facts_owed.CLAIMS in owed.failed and revisions_read:
+        # An edited conversation is read again where it changed (git holds the version it is compared with), never
+        # replayed: it stays unread, and gets its second try or is parked like any conversation that failed.
+        reread, revisions_read = set(revisions_read), {}
+    await asyncio.to_thread(owed.retry)   # once more now; what fails again is written by the next run
 
     # The decay questions this cycle opened, refreshed or turned away — the cap
     # never drops one silently: a deferred page is still below its threshold and
@@ -4726,6 +4804,7 @@ async def _run_stages(
     # `revision_prose` no engine call. The questions it would withdraw are only returned: they are settled after the
     # commit by `inbox_tend`'s `source_corrected` rule (the cascade never writes `inbox/`).
     corrected_questions: dict[str, str] = {}
+    uncorrected: str | None = None
     _state.revision_cascade = None
     if revisions_read:
         try:
@@ -4740,10 +4819,12 @@ async def _run_stages(
             if cascade.revised:
                 _state.revision_cascade = cascade.as_dict()
                 corrected_questions = cascade.corrected()
+            uncorrected = UNCORRECTED if cascade.failed else None
             if cascade:
                 logger.info(f"Stage 5.575: corrections reached {cascade.counts()}")
         except Exception as e:  # noqa: BLE001 - the cascade never costs the cycle
             logger.warning(f"Stage 5.575 revision cascade failed: {type(e).__name__}")
+            uncorrected = UNCORRECTED
 
     # Stage 5.58 (G104 slice 2, owner 2026-11-03): a page whose prose was written from a conversation that has since
     # revised itself says what the conversation says now — the passages that carried the old words, one engine call a
@@ -4758,10 +4839,13 @@ async def _run_stages(
             prose_report = await revision_prose.run(
                 memory_path, settings, revisions_read, closed=claim_result.get("revision_closed") or {},
                 days=revision_prose.revised_days(episodes))
+            if prose_report.failed or prose_report.left:
+                uncorrected = UNCORRECTED   # a page whose call failed, or past the batch's bound, keeps the old words
             if prose_report.calls or prose_report.rows_moved:
                 logger.info(f"Stage 5.58: revised conversations, {revision_prose.summary(prose_report)}")
         except Exception as e:  # noqa: BLE001 - prose correction never costs the cycle
             logger.warning(f"Stage 5.58 revision prose failed: {type(e).__name__}")
+            uncorrected = UNCORRECTED
 
     # Stage 5.585 (G104 slice 3, T4): the person is told, not asked — this batch's Corrections record (folded into the run
     # when the batch commits, listed in the commit body) and one dated History line on every page a correction changed,
@@ -4842,10 +4926,12 @@ async def _run_stages(
     # re-spending the whole batch. (Empty-content episodes return a
     # zero-entity result, so they ARE here — done, nothing to retry.)
     extracted_ids = {r["episode_id"] for r in extracted if r.get("episode_id")}
-    processed_episodes = [ep for ep in episodes if ep["id"] in extracted_ids]
+    processed_episodes = [ep for ep in episodes if ep["id"] in extracted_ids - reread]
+    unread_content.update({i: "other" for i in reread})
     requeued = len(episodes) - len(processed_episodes)
     _state.episodes_processed = await asyncio.to_thread(_mark_episodes_processed, processed_episodes)
     _state.episodes_requeued = requeued
+    await asyncio.to_thread(owed.close)
     # Ruling 62: a bare save these conversations name in the person's own words gets its one real read, next run.
     # Inside the batch's window, committed with it (`_finalize`).
     try:
@@ -4900,6 +4986,9 @@ async def _run_stages(
         logger.warning(warning)
         index_warnings.append(warning)
 
+    # Never silent (G286): facts still owed, and a correction that could not reach every page.
+    index_warnings[:0] = [w for w in (await asyncio.to_thread(facts_owed.sentence, memory_path) if owed.failed else None,
+                                      uncorrected) if w]
     if index_warnings:
         _state.index_warning = "; ".join(index_warnings)
 
@@ -4913,39 +5002,43 @@ async def _run_stages(
             logger.warning(f"Sensitive sweep skipped: {type(exc).__name__}")
 
     # Commit
-    from api.services import agent_engine, engine_select
+    from api.services import engine_select
 
     engine = _state.last_engine or "litellm"
     engine_models = agent_engine.models_used()
     plan = engine_select.PLAN_ENGINES.get(engine)
-    await _finalize(
-        memory_path,
-        cycle_id,
-        # A skill's line names its conversations and their sessions like any page's (G112).
-        [*changes, *skill_changes],
-        settings,
-        organic_resolution_paths=organic_resolution_paths,
-        # This batch's own clock (`_run_batch`); a plain cycle's is its run's.
-        started=_state.batch_started_monotonic or _state.started_monotonic,
-        engine=engine,
-        # A plan cycle belongs to its plan's card and is billed against the
-        # subscription, not as money (PLAN_ENGINES, R-E22).
-        connection=plan[0] if plan else None,
-        billing=plan[1] if plan else None,
-        # The models the engine ACTUALLY used this cycle — the CLI may
-        # route an internal side-call to a different model than the one we
-        # asked for (V1d), and the trailer should say so.
-        authors=engine_models or None,
-        sessions=_collect_session_ids(processed_episodes),
-        episode_sessions=_episode_session_map(processed_episodes),
-        corrections=_state.corrections_batch,
-        lighter=bool(batch is not None and batch.lighter),
-        **({} if batch is None else {
-            "drain": (batch.drain_id, batch.index, batch.of),
-            "subject_suffix": (" (finishing)" if decay_only else
-                               f" (batch {batch.index} of {batch.of})" if batch.of > 1 else ""),
-        }),
-    )
+    try:
+        await _finalize(
+            memory_path,
+            cycle_id,
+            # A skill's line names its conversations and their sessions like any page's (G112).
+            [*changes, *skill_changes],
+            settings,
+            organic_resolution_paths=organic_resolution_paths,
+            # This batch's own clock (`_run_batch`); a plain cycle's is its run's.
+            started=_state.batch_started_monotonic or _state.started_monotonic,
+            engine=engine,
+            # A plan cycle belongs to its plan's card and is billed against the
+            # subscription, not as money (PLAN_ENGINES, R-E22).
+            connection=plan[0] if plan else None,
+            billing=plan[1] if plan else None,
+            # The models the engine ACTUALLY used this cycle — the CLI may
+            # route an internal side-call to a different model than the one we
+            # asked for (V1d), and the trailer should say so.
+            authors=engine_models or None,
+            sessions=_collect_session_ids(processed_episodes),
+            episode_sessions=_episode_session_map(processed_episodes),
+            corrections=_state.corrections_batch,
+            lighter=bool(batch is not None and batch.lighter),
+            **({} if batch is None else {
+                "drain": (batch.drain_id, batch.index, batch.of),
+                "subject_suffix": (" (finishing)" if decay_only else
+                                   f" (batch {batch.index} of {batch.of})" if batch.of > 1 else ""),
+            }),
+        )
+    except Exception:
+        await asyncio.to_thread(owed.uncommitted)   # it is all on disk: the next run commits it as this batch's
+        raise
 
     # Ruling 29 (owner, 2026-10-17): Sleep tends the inbox — after the batch's own commit, still inside its write
     # window, so no person's answer can land between its read and its settle. Questions this batch's conversations

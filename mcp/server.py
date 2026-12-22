@@ -1225,19 +1225,20 @@ TOOLS = [
     {
         # G272 (ruling 108): a reminder the person asked for; `record` scope remotely; the harness is the author.
         "name": "cicada_remind",
-        "description": "Record a reminder they asked for; say its time back. quote: their words. when: ISO, local. every: 8h. before: 1 month, 1 week (when: the thing). close=<id>+outcome(+at). move=<id>+when.",
+        "description": "Record a reminder they asked for; say the time. quote: their words. when: ISO, local. every: 8h. before: 1 month, 1 week (when: the thing). about: what 'this' is. close=<id>+outcome(+at). move=<id>+when/about.",
         "inputSchema": {"type": "object", "properties": {
             "what": {"type": "string"}, "when": {"type": "string"}, "quote": {"type": "string"},
             "repeat": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"]}, "held_by": {"type": "string"},
             "close": {"type": "string"}, "outcome": {"type": "string", "enum": ["done", "dropped"]},
             "move": {"type": "string"}, "every": {"type": "string"}, "until": {"type": "string"},
             "count": {"type": "integer"}, "anchor": {"type": "string", "enum": ["clock", "taken"]},
-            "ends_on_done": {"type": "boolean"}, "at": {"type": "string"}, "before": {"type": "string"}}},
+            "ends_on_done": {"type": "boolean"}, "at": {"type": "string"}, "before": {"type": "string"},
+            "about": {"type": "string"}}},
     },
     {
         # G272: read-only, engine-free; the `reminders` scope remotely.
         "name": "cicada_reminders",
-        "description": "The person's reminders due today or overdue: id, time, what, who delivers it, their words.",
+        "description": "The person's reminders due today or overdue.",
         "inputSchema": {"type": "object", "properties": {
             "include": {"type": "string", "enum": ["today", "upcoming", "open", "later"]}, "you": {"type": "string"}}},
     },
@@ -2031,7 +2032,8 @@ def _handle_local_tool(name: str, arguments: dict) -> str:
                                 arguments.get("outcome"), arguments.get("move"), every=arguments.get("every"),
                                 until=arguments.get("until"), count=arguments.get("count"),
                                 anchor=arguments.get("anchor"), ends_on_done=arguments.get("ends_on_done"),
-                                at=arguments.get("at"), before=arguments.get("before"))
+                                at=arguments.get("at"), before=arguments.get("before"),
+                                about=arguments.get("about"))
     elif name == "cicada_reminders":
         return mcp_tools.reminders_today(_ctx(), arguments.get("include"), arguments.get("you"))
     elif name == "cicada_backlog":

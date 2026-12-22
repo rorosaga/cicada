@@ -713,8 +713,10 @@ def resolve_llm_fn(
             training_record.note(
                 getattr(settings, "memory_path", None), sent=sent, resp=resp, error=error, stage=stage or "unknown",
                 shape=shape, engine=engine_label, connection=connection, billing=billing,
-                asked_model=argv_model or None, duration_ms=int((time.perf_counter() - started) * 1000),
-                run=_with_cycle({}) or None, **kept)
+                asked_model=argv_model or kept.get("model"), duration_ms=int((time.perf_counter() - started) * 1000),
+                run=_with_cycle({}) or None,
+                # Who wrote the answer is what the answer says, when it says: a gateway may send a call to another model.
+                **{**kept, "model": getattr(resp, "model", None) or kept.get("model")})
 
     def _emit_throttle(reason, stream=None) -> None:
         """The first ``kind="throttle"`` event this codebase has ever written.

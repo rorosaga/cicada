@@ -1935,7 +1935,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     Ruling 78 as amended 2026-11-24: **a list is read to its end once.** Until a call says ``reached_end`` (the list's
     own page stopped growing; a folder's page never counts), the pass may take ``saved_lists.WHOLE_PASS_CALLS`` calls
     and the reply never says to stop at posts already in memory."""
-    from api.services import (folder_pass, media_ingestor, reading_settings, save_dates, save_folders, saved_at, saved_lists,
+    from api.services import (folder_pass, late_words, media_ingestor, reading_settings, save_dates, save_folders, saved_at, saved_lists,
                               site_saves, unsaved_lists)
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
@@ -1975,7 +1975,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # The end of the list's own page, never of one folder's.
     at_end = _truthy(reached_end) and not folder_name
     was_whole = saved_lists.whole(memory_path, key)
-    before = {name: saved_lists.last(memory_path, key).get(name) for name in ("whole", "tiles", "read_at")}   # G262: a held end
+    before = {name: saved_lists.last(memory_path, key).get(name) for name in ("whole", "tiles", "read_at", "whole_asked_at")}   # G262: a held end
     if outcome in saved_lists.PAUSING:
         saved_lists.note(memory_path, key, outcome, **who)
         _ask_sign_in_for_list(ctx, memory_path, p)
@@ -2000,9 +2000,12 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         if not names:
             return " No folders on this list; nothing more to open."
         nxt = saved_lists.next_folders(memory_path, names, key)
+        unread = [n for n in nxt if not saved_lists.folder_whole(memory_path, key, n)]
+        deep = (" Read " + ("each" if len(unread) == len(nxt) else "; ".join(f"\u201c{n}\u201d" for n in unread))
+                + " to its end this time, and set `reached_end=true` on that folder's last call." if unread else "")
         return (f" {len(names)} folder(s) on this list. Open these next, one page each, least recently read first "
-                f"(at most {saved_lists.FOLDERS_PER_PASS}): " + "; ".join(f"\u201c{n}\u201d" for n in nxt) +
-                f". Record each with `folder` set to its name and `continues=true`. They count with this read, not "
+                f"(at most {saved_lists.FOLDERS_PER_PASS}): " + "; ".join(f"\u201c{n}\u201d" for n in nxt) + "." + deep +
+                f" Record each with `folder` set to its name and `continues=true`. They count with this read, not "
                 "again.")
 
     # A closing call of a read over several calls may carry no row at all (the page showed nothing new): for the accounts
@@ -2017,7 +2020,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         saved_lists.note(memory_path, key, "read", items=0, new=0, continues=continuing,
                          reached_end=not folder_name and kept <= unsaved_lists.cap(kept), **who)
         if folder_name:
-            saved_lists.stamp_folder(memory_path, key, folder_name)
+            saved_lists.stamp_folder(memory_path, key, folder_name, whole=True)
         return (f"Recorded: the person's {p.name} {p.label} is empty"
                 + (f" in \u201c{folder_name}\u201d" if folder_name else "")
                 + ". Nothing was written; it is checked again later." + folders_said() + started + unkept)
@@ -2070,7 +2073,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # here that shows that post gives the save its link first, so the row below is that save and never a second.
     linked, unstored = _link_held_saves(memory_path, key, rows, idx)
     bulk = media_ingestor.is_bulk(rows, idx)   # ruling 80: a first whole read of a list waits its turn in the pile
-    created = duplicates = listed = dropped = refiled = dated = named = own = 0
+    created = duplicates = listed = dropped = refiled = dated = named = own = worded = 0
+    nameless = 0   # posts nobody is named on, in the row or in memory
     seen: set[str] = set()
     known: list[bool] = []
     paths: list[str] = list(linked)
@@ -2127,6 +2131,14 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                 named += 1
                 if f"entities/{res.media_entity_id}.md" not in paths:
                     paths.append(f"entities/{res.media_entity_id}.md")
+            # G245 (2026-12-21): a save kept as a link alone gains the words and the title its list shows now, once.
+            held = media_ingestor.index_entry(idx, link)
+            filled = late_words.give(memory_path, held, url=url, text=text, title=title if text or author else None,
+                                     author=author or None, bulk=len(rows) > history_index.BULK_ITEMS) \
+                if (text or author) and isinstance(held, dict) else []
+            if filled:
+                worded += 1
+                paths += [path for path in filled if path not in paths]
             if posted and _give_posted(memory_path, res.episode_id, posted):
                 dated += 1
                 if private_store.rel(res.episode_id) not in paths:
@@ -2147,6 +2159,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         known.append(res.status != "created" and not res.collection_added and not moved and not back)
         if res.episode_id:
             shown_ids.append(res.episode_id)
+        # A folder's page need not name again whom the list's own page already named.
+        nameless += int(not author and not media_ingestor.channel_of(memory_path, res.media_entity_id))
     index_file = memory_path / "sources" / "url_index.json"
     index_changed = False
     if created or duplicates or linked:
@@ -2170,7 +2184,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         memory_path, key, p, whole=at_end, before=before)
     paths += [path for path in unsaved_now if path not in paths]
     if folder_name:
-        saved_lists.stamp_folder(memory_path, key, folder_name)
+        saved_lists.stamp_folder(memory_path, key, folder_name, whole=_truthy(reached_end))
     ordered = _note_list_order(memory_path, key, p, folder=folder_name, before=before, whole=at_end and not end_held)
     if ordered:
         paths.append(save_dates.FILE)
@@ -2181,6 +2195,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             [f"{refiled} saved post(s) filed in more folders (trigger: {ctx.trigger})"] if refiled else []) + (
             [f"{dated} saved post(s) given the day they were posted (trigger: {ctx.trigger})"] if dated else []) + (
             [f"{named} saved post(s) given who posted them (trigger: {ctx.trigger})"] if named else []) + (
+            [f"{worded} saved post(s) given the words their list shows (trigger: {ctx.trigger})"] if worded else []) + (
             [f"{save_dates.FILE}: the list's own order (trigger: {ctx.trigger})"] if ordered else []) + (
             ["a save named by its words given its link (trigger: {})".format(ctx.trigger)] if linked else []) + (
             [f"{len(unsaved_now)} saved post(s) no longer on the list (trigger: {ctx.trigger})"] if unsaved_now else []) + (
@@ -2209,10 +2224,17 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         # The list has never been read to its end: posts already kept are where an earlier read stopped, not the end.
         stop = (" This list has not been read to its end yet: keep scrolling and recording (`continues=true`) until it "
                 "stops growing, and set `reached_end=true` on the last call.")
+    elif folder_name and not saved_lists.folder_whole(memory_path, key, folder_name):
+        stop = (f" \u201c{folder_name}\u201d has not been read to its end yet: keep scrolling it, and set `reached_end=true` "
+                "on its last call.")
     elif folder_pass.known_ground(known):
         stop = (f" Known ground: {sum(known)} of these {len(known)} post(s) were already in memory"
                 + (f" and filed in \u201c{folder_name}\u201d" if folder_name else "")
                 + ", so you have caught up with this list; stop scrolling it. A later read starts again from the top.")
+    # A post nobody is named on cannot be found, filtered or told from the next one: say so while the page is still open.
+    unnamed = (f" {nameless} of these {len(seen)} post(s) named no author. If the page already holds it (a tile's alt "
+               "text, the list's own loaded data), send those rows again with `author`; never open a post for it."
+               if nameless and p.names_author else "")
     more = (f" Filed in \u201c{folder_name}\u201d." if folder_name else "") + (
         " This call continued the read: it was not counted again today." if continuing else "")
     left = (f" {len(unsaved_now)} post(s) saved before are no longer on this list: marked as unsaved, nothing removed."
@@ -2222,7 +2244,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         f" {resaved} post(s) held as unsaved are on this list again: saved once more." if resaved else "")
     return (f"Recorded the person's {p.name} {p.label}. {created} new post(s) saved; {duplicates} already in memory"
             + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.recorded_posts()}"
-            f"{more}{stop}{left}{folders_said()}{started}{extra}{unkept}")
+            f"{more}{stop}{left}{unnamed}{folders_said()}{started}{extra}{unkept}")
 
 
 def _note_list_order(memory_path: Path, key: str, p, *, folder: str | None, before: dict, whole: bool) -> bool:
@@ -4949,10 +4971,10 @@ def _asked_words(memory_path: Path, item, tz: str) -> str:
 
 def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held_by=None, close=None, outcome=None,
            move=None, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
-           before=None) -> str:
+           before=None, about=None) -> str:
     """``cicada_remind`` (G272): the person asked to be reminded. Files the item with their words, or with ``close``
     marks one done or dropped on their word, or with ``move`` gives one a new time. The author is the harness; the
-    words are the person's, quoted. No model runs: an assistant resolves the time, or the rule does."""
+    words are the person's, quoted; ``about`` is the assistant's own naming of what they point at, kept as its. No model runs: an assistant resolves the time, or the rule does."""
     from api.services import reminders as store
 
     memory_path = ctx.memory_path()
@@ -4963,7 +4985,7 @@ def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held
             return Reply(REMINDER_SLEEPING, code="sleep_writing")
         return _remind_admitted(ctx, memory_path, what, when, quote, repeat, held_by, close, outcome, move,
                                 every=every, until=until, count=count, anchor=anchor, ends_on_done=ends_on_done,
-                                at=at, before=before)
+                                at=at, before=before, about=about)
 
 
 REMINDER_SLEEPING = "Sleep is consolidating memory right now. Try again in a minute. Nothing was written."
@@ -5037,10 +5059,11 @@ def _course_words(it, tz: str) -> str:
 
 def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, repeat, held_by, close, outcome,
                      move, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
-                     before=None) -> str:
+                     before=None, about=None) -> str:
     from api.services import reminders as store
 
     tz = _reminder_tz()
+    about = str(about or "").strip() or None
     if close:
         outcome = str(outcome or "done").strip().lower()
         if outcome not in store.OUTCOMES:
@@ -5087,18 +5110,23 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
             return Reply(problem, code="invalid_arguments")
         if leaded:
             new_due = None    # it is the thing's own time (``sched.on``); the alert is worked out from it
-        if new_due is None and sched == store.Schedule():
-            return Reply("Give the new time as when, or a schedule change (until, count, every).",
+        naming = new_due is None and sched == store.Schedule()
+        if naming and about is None:
+            return Reply("Give the new time as when, a schedule change (until, count, every), or about.",
                          code="invalid_arguments")
-        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched)
+        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched, about=about)
         if got.get("action") == "not_found":
             return Reply(f"No reminder {move}.", code="not_found")
+        if got.get("action") == "unchanged" and naming:
+            return f"{got['item'].id} already says that; nothing was written."
         if got.get("action") == "unchanged":
             return f"{got['item'].id} is already set for {store.local_when(got['item'], tz)}; nothing was written."
         if got.get("action") != "updated":
             return Reply(f"Not moved: {got.get('error')}.", code=_store_code(got))
         it = got["item"]
-        _commit_reminder(ctx, memory_path, got["paths"], "moved", it)
+        _commit_reminder(ctx, memory_path, got["paths"], "named" if naming else "moved", it)
+        if naming:
+            return f"{it.id} ({it.what}) now says what it is about: {it.about}. Their own words are unchanged."
         return (f"Moved {it.id} ({it.what}) to {store.local_when(it, tz)} ({tz}){_course_words(it, tz)}. Say it back "
                 "to the person.")
     if not str(quote or "").strip():
@@ -5119,7 +5147,7 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
     holder = str(held_by or "").strip()[:80] or store.CICADA
     got = store.add(memory_path, what=str(what or ""), quote=str(quote), due=first, tz=tz, made_by=ctx.author,
                     via="tool", holder=holder, harness=ctx.harness, session=ctx.session_id or None,
-                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched)
+                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched, about=about)
     action = got.get("action")
     if action not in ("added", "filled", "unchanged"):
         return Reply(f"Not set: {got.get('error') or 'unknown error'}.", code=_store_code(got))
@@ -5203,7 +5231,10 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
         if r.last_done_at:
             last = store.parse_when(r.last_done_at).astimezone(store.zone(tz))
             rep += f" · last done {last.strftime('%a %d %b, %H:%M').replace(' 0', ' ')}"
-        lines.append(f"- {r.id} · {when_words}{rep} · {r.what} · {_holder_words(r, you=you)} · "
+        # A conversation is titled by the person's own first words, so its title sits behind `sources` like them.
+        title = store.conversation_title(memory_path, r) if not r.about and ctx.can("cicada_sources") else None
+        lines.append(f"- {r.id} · {when_words}{rep} · {r.what}{store.context_words(r, title)} · "
+                     f"{_holder_words(r, you=you)} · "
                      f"{_asked_words(memory_path, r, tz)}. Asked: \"{r.quote}\"")
     if len(shown) > REMINDER_ROWS:
         lines.append(f"...and {len(shown) - REMINDER_ROWS} more.")

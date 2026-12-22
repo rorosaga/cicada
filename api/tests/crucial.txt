@@ -73,6 +73,13 @@ test_server_readers.py::test_with_the_switch_a_scheduled_run_uses_the_claude_pla
 test_server_readers.py::test_the_switch_is_stored_beside_the_reading_options_and_reads_off_when_corrupt
 test_sleep_scheduled_drain.py::test_a_scheduled_drain_reads_every_batch_but_never_selects_a_plan
 
+## What Sleep read is never lost: a failed step is owed, said, and written once by the next run (G286)
+test_facts_owed.py::test_a_failed_fact_step_is_said_and_paid_by_the_next_run_once
+test_facts_owed.py::test_one_page_that_cannot_be_written_is_owed_alone
+test_facts_owed.py::test_a_disk_that_cannot_keep_the_promise_stops_the_batch_before_it_writes
+test_facts_owed.py::test_a_failed_commit_loses_nothing_and_the_next_run_commits_it
+test_facts_owed.py::test_a_run_killed_in_the_fact_step_is_finished_by_the_next
+
 ## Ruling 62: a save with no reason is indexed with no engine, found, and read once when the person talks about it
 test_lean_pass.py::test_a_first_run_commits_alone_with_no_engine_and_no_model_ever_sees_a_save
 test_lean_pass.py::test_a_batch_wakes_what_its_conversation_named_and_the_next_run_reads_it

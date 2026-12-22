@@ -201,7 +201,7 @@ ROWS: tuple[Row, ...] = (
     Row(("remind",), "cicada_remind", "Record a reminder the person asked for, or close or move one.",
         (_f("what"), _f("when"), _f("quote"), _f("repeat"), _f("held_by"), _f("close"), _f("outcome"), _f("move"),
          _f("every"), _f("until"), _f("count", "int"), _f("anchor"), _f("ends_on_done", "bool"), _f("at"),
-         _f("before")),
+         _f("before"), _f("about")),
         mutates=True),
     Row(("reminders",), "cicada_reminders", "The person's reminders due today or overdue.",
         (_f("include"), _f("you"))),

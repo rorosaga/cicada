@@ -2640,6 +2640,31 @@ hook hears nothing rather than a refusal. A Stop gives up at 3 s and spools; a p
 spool. Both still land once, because the loop serves a request the client abandoned when it wakes, and the writers are
 idempotent. Only a backend that dies before it wakes loses an unspooled turn.
 
+**A conversation is never marked read while its facts are lost (G286, 2026-12-21).** Stage 5 writes what Stage 1 read in
+several steps, each behind its own `except`, and then marks the conversations read. A failed claim step used to be one log
+line: the facts were gone and the run said "Completed". Now (`api/services/facts_owed.py`):
+- **Saved first.** Before Stage 5's first write the batch's extraction, Stage 2's name map and Stage 4's held skills go to
+  `<bank>/pending_facts.jsonl`, one line a batch. If that write fails the batch stops there: no page is touched and every
+  conversation still waits. The line leaves only when every step it covers has landed: held skills, unnamed meeting
+  voices, a save's `about` links, the claims (one page or the waiting-names list failing counts), the questions the claims
+  raised (a value in conflict may live only there), and book statuses.
+- **Tried again at once, then by the next run.** What fails twice stays owed, and the next run of any kind writes it before
+  it reads anything (`_write_owed_facts_safely`), in its own commit under the models that read it. No model is asked, so a
+  night with no engine or a paused run still pays it. One conversation that can never be written holds up no other.
+- **Replayed, not read again.** The pages' prose is already written by then, so a second read would say it twice and pay
+  twice. A claim id is a hash of what it says, and one already on a page is skipped (`skip_written`), so facts arrive once.
+  The exception is an edited conversation: it stays unread and is read again where it changed, with the usual second try
+  and parking.
+- **A run that dies.** Killed after the pages were written, the next run finishes the batch and marks it read; killed
+  before, the conversations are simply still waiting. A commit git refused is made by the next run, as Sleep's.
+- **Said.** `/sleep/status` carries it as `indexWarning` ("Some of what Cicada read in 3 conversations could not be written
+  to your pages yet…"), read from the file, so a restart still says it. A correction that could not reach a page's text is
+  said the same way for that run.
+- **Deleted with its conversation:** `episode_forget.facts_text`, on the file and on its history.
+
+Of the caught errors in `sleep_cycle.py`, only what can be rebuilt may be silent: a derived view, a poll or an upkeep step
+that finds its own work again by scanning the bank, a picture, a count.
+
 **An edited conversation is read as a revision of itself (G104, owner 2026-11-03).** Many sources re-stage an episode
 Sleep already consolidated — an edited note or meeting transcript, a chat whose 48 h window is re-posted, a re-imported
 export upgrading in place, a resumed session — and `episode_staging` rewrites it in place with `processed: false`.

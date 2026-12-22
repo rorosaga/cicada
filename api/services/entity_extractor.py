@@ -1384,6 +1384,11 @@ async def extract(
         masked = evidence.relabel_agent_turns(masked, authorship.of_episode(episode))
         if book:
             masked = book_marks.mask_status(masked)   # already records: Stage 1 never restates them
+        if saved_reading.applies(episode):
+            # G245 (2026-12-21): the folder a save sits in is filing, whoever named it (his folders were made by an agent he
+            # asked). A name is no word of the post's and none of his, so the model never sees one; a folder's reason is
+            # his, and is read as his (`saved_why`).
+            masked = evidence.mask_labels(masked)
         # G235: what these windows hold that is likely sensitive, found with no model before any is sent. Ruling 60: the
         # engine reads a typed mark where a confident hit was; the stored body and every offset stay as they are.
         guard = sensitive_flags.Guard.of(episode, spans)
