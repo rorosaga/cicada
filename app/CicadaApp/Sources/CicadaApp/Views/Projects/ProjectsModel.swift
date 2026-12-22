@@ -93,7 +93,7 @@ enum ProjectsModel {
     /// What the project is, in one line — the server's one-liner, or nothing (never a guess).
     static func oneLine(_ row: ProjectRow) -> String? {
         let text = row.oneLiner.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+        return text.isEmpty ? nil : DayWords.inText(text)
     }
 
     /// The goal the row says is next, and when: "29 Dec, in 8 days", or "2 days late". A goal named after its own project
@@ -101,7 +101,7 @@ enum ProjectsModel {
     static func next(_ row: ProjectRow, today: ISODay, locale: Locale = .autoupdatingCurrent) -> (name: String?, due: String?, late: Bool)? {
         guard row.finishedOn == nil, let slug = state(row, today: today).next,
               let goal = row.milestones.first(where: { $0.slug == slug }) else { return nil }
-        let name = milestoneName(goal.name, project: row.name)
+        let name = milestoneName(goal.name, project: row.name).map { DayWords.inText($0) }
         guard let target = ISODay(goal.target) else { return (name ?? goal.name, nil, false) }
         let toGo = ProjectWhen.toGo(target, today: today)
         if let toGo, toGo.late { return (name, toGo.text, true) }
