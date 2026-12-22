@@ -7,7 +7,7 @@ import NaturalLanguage
 enum AskDays {
     private static let days = try! NSRegularExpression(pattern: [
         "```[\\s\\S]*?```", "`[^`\\n]*`", "https?://\\S+", "\\]\\([^)\\n]*\\)", "\\[\\[[^\\]\\n]*\\]\\]",
-        "\"[^\"\\n]*\"", "\u{201C}[^\u{201D}\\n]*\u{201D}",
+        "\"[^\"\\n]*\"", "\u{201C}[^\u{201D}\\n]*\u{201D}", "\u{AB}[^\u{BB}\\n]*\u{BB}", "(?m:^[ \\t]*>.*)",
         "(?<![\\w/.:=#-])(\\d{4})-(\\d{2})-(\\d{2})(?![\\w/=-]|[.:]\\w)",
     ].joined(separator: "|"))
 

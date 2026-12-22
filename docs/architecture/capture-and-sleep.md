@@ -4252,7 +4252,9 @@ and Cicada never reads the profile's credentials file. Same fixed host, same sea
 sign-in with none is no engine. Each credential says its own failure: a 401 or 403 on a key is `EngineKeyRefused` (Ask's
 `key_refused`, "the API key was refused"; until this date it read as `engine_unavailable`, "isn't signed in"); a refused
 sign-in, or one whose renewal the token endpoint refuses, is `EngineSignInExpired` (Ask's `signin_expired`, "Your API
-sign-in has expired"); a renewal that never reached the endpoint is the network's. Measured on the pinned SDK 2.1.0: a
+sign-in has expired"); a renewal that never reached the endpoint is the network's. A 403 that refuses where the request
+came from (a region, a VPN, a block page; `forbidden`, not the key's `permission_error`) is `EngineBlocked` on either
+credential, and on the plan too (`engine_cause`'s `network_blocked`, 2026-12-22): Ask and Sleep name the network, never the key. Measured on the pinned SDK 2.1.0: a
 key also goes out as `Authorization: Bearer` (the open check below).
 **Caching.** One breakpoint at the end of the system prompt, TTL 1 hour: the same bytes every call of a stage, and a user
 message that differs every call, so anything marked later would be written and never read. A drain's next batch reaches the

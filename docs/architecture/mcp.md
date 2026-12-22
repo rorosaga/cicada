@@ -2417,11 +2417,16 @@ clipped to 600 characters; and Ask never read an episode although every claim ca
 - **Cost.** On the benchmark bank the context build is ~20 ms (p95 ~30 ms, warm); the prompt grew from ~6–8k to
   ~8–17k characters. `api/tests/test_ask_source_words.py`.
 
+**Ask's days (G136, 2026-12-22).** Every agent door keeps a day exact (`2026-12-19`): `cicada_ask`, `/v1` and `POST /ask`
+send the model's words as written. A person's surface says it in words as it shows it: the Mac as it draws
+(`AskDays.swift`), the phone's door as it answers (`day_words`, only `phone_memory.shown`). The year is said only when it
+isn't this one, and a quote, code, a link, a file name or an id keeps the day as written. The notch has no Ask.
+
 **Ask failure words (G148, 2026-11-06).** When Ask's model call raises, `ask_failure` sorts the exception with the
 classifiers Sleep uses (`engine_errors` classes, `agent_engine.limit_kind_of`, `engine_cause`, `sleep_drain.offline_cause`
 — no keyword list of its own) into a closed code and `answer` becomes one sentence: what happened, what to do, and when it
 resets only when the vendor gave the time (`plan_window`, `plan_weekly`, `overage`, `plan_limit`, `key_limit`,
-`rate_limited`, `key_refused`, `model_unknown`, `engine_unavailable`, `timeout`, `offline`; `no_engine` is told before a
+`rate_limited`, `key_refused`, `network_blocked`, `model_unknown`, `engine_unavailable`, `timeout`, `offline`; `no_engine` is told before a
 call). The retrieved pages are still named, confidence is 0, no figure or price appears (ruling 12), an exception's message
 never does (G199: class and code in the log only), and a named failure is not asked twice (the reply retry is for a reply
 that could not be read). A reply that could not be read twice, or an exception that names none of the codes, degrades as

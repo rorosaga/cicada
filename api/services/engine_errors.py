@@ -30,6 +30,11 @@ class EngineKeyRefused(EngineUnavailable):
     key was refused" rather than "isn't signed in" (2026-12-05: a key refused overnight read as a sign-out)."""
 
 
+class EngineBlocked(EngineUnavailable):
+    """The provider refused where the request came from (a region, a VPN, a proxy's block page): the key and the
+    sign-in are not the fault."""
+
+
 class EngineSignedOut(EngineUnavailable):
     """The person chose to sign in for the API and this machine holds no sign-in (no profile, or an unreadable one)."""
 
