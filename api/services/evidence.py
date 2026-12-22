@@ -577,7 +577,7 @@ def whose_now(memory_path: Path | None, ev: Evidence) -> str:
     """:func:`kind_now` for one stored span, its conversation found by id: what a rule that acts on "the person's own words"
     asks, so an old label settles nothing. Judged on read, never written: the ledger keeps what it said. The label stands
     when nothing can be read against it: no bank, a conversation that is gone, or a span whose text moved (it is never
-    re-anchored), unless the whole conversation is one agent's note."""
+    re-anchored), unless the whole conversation is one agent's note. Text the person pasted is :data:`PASTED`."""
     from api.services import authorship, bank_index
 
     if ev.kind != "user" or not ev.is_span() or memory_path is None or not is_episode_id(ev.episode):
@@ -589,7 +589,23 @@ def whose_now(memory_path: Path | None, ev: Evidence) -> str:
     override = authorship.of(held.frontmatter)
     if override != AGENT_KIND and span_status(text, end=ev.end, hash=ev.hash) == SPAN_STALE:
         return ev.kind
-    return kind_now(ev.kind, text, ev.start, override, gap_ranges(held.frontmatter, text))
+    gaps = gap_ranges(held.frontmatter, text)
+    kind = kind_now(ev.kind, text, ev.start, override, gaps)
+    return PASTED if kind == "user" and in_paste(text, ev.start, gaps) else kind
+
+
+#: What :func:`whose_now` answers for words the person pasted into their own message: someone else's, or another agent's,
+#: until they say otherwise. That they pasted it stays on record (the stored kind, the Reader); no rule settles on it.
+PASTED = "pasted"
+
+
+def in_paste(text: str, start: int, gaps: Gaps = ()) -> bool:
+    """Does ``start`` stand inside a ``<pasted_content>`` block of its own turn? One left open runs to the turn's end."""
+    from api.services import who_typed
+
+    turn = next((t for t in reversed(turns(text, gaps=gaps)) if t.start <= start), None)
+    return turn is not None and any(m.start() <= start - turn.start < m.end()
+                                    for m in who_typed._PASTE.finditer(text[turn.start:turn.end]))
 
 
 def kind_for(doc_id: str, text: str, start: int, override: str | None = None, gaps: Gaps = ()) -> str:

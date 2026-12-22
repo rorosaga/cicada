@@ -439,7 +439,8 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   agent's saved note or a saved page. So every rule that asks whether a claim rests on the person's own words
   (`inbox_tend.persons_words`, `may_close`: Stage 3, the inbox rules and judge, relations, standing rules) reads the
   conversation's record now, by the rule a new span gets (`kind_for`), and the Reader's citations do the same
-  (`kind_now`). Nothing is rewritten: the ledger keeps what it said and no span moves. The label stands when the
+  (`kind_now`). Text inside a `<pasted_content>` block of their message is not their words for any of these rules (`in_paste`);
+  that they pasted it stays on record. Nothing is rewritten: the ledger keeps what it said and no span moves. The label stands when the
   conversation is gone or the cited text changed, except in an agent's note, which is the agent's throughout.
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that

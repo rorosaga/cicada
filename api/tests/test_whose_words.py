@@ -43,7 +43,11 @@ def _why(memory, eid, words):
          url="https://example.com/a")
 
 
-NOT_THEIRS = [_typed, _note, _save]
+def _paste(memory, eid, words):
+    _own(memory, eid, f'look at this\n<pasted_content id="1">\n{words}\n</pasted_content>\nwhat do you think?')
+
+
+NOT_THEIRS = [_typed, _note, _save, _paste]
 
 
 def _claim(memory, cid, eid, words, value, *, origin="", hash=None):  # noqa: A002
@@ -98,3 +102,8 @@ def test_the_label_stands_when_nothing_can_be_read_against_it(memory):  # noqa: 
     _note(memory, "ep_2026-10-01_002", SAID)
     whole = _claim(memory, "clm_b", "ep_2026-10-01_002", SAID, "40 bar", hash="0" * 12)
     assert not inbox_tend.persons_words(whole, memory), "all of an agent's note is the agent's, wherever the span stands"
+
+
+def test_words_typed_around_a_paste_stay_the_persons(memory):  # noqa: F811
+    _own(memory, "ep_2026-10-01_001", f'<pasted_content id="1">\nthe manual\n</pasted_content>\n{SAID}')
+    assert inbox_tend.persons_words(_claim(memory, "clm_a", "ep_2026-10-01_001", SAID, "40 bar"), memory)
