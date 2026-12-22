@@ -13,7 +13,7 @@ from loguru import logger
 from api.config import Settings
 from api.services import authorship, bank_index, episode_ids, episode_revision, episode_scrub, evidence, git_service, machine_state, markdown_parser
 from api.services import corrections_record, grouped_save_read, question_steps, sleep_drain, sleep_reserve, sleep_spend, source_edits
-from api.services import claim_reads, facts_owed, private_store, save_dates, tail_reads
+from api.services import claim_reads, facts_owed, private_store, run_finish, save_dates, tail_reads
 
 
 @dataclass
@@ -934,6 +934,8 @@ class BatchPlan:
     #: person's model (merged now, written once when the run finishes), ``own`` on the lighter model (its own pages
     #: only), ``all`` for the last batch and the finishing pass (every page still owed too).
     prose: str = "all"
+    #: One slice of the finishing pass (`run_finish`, behind ``sleep_finish_once``): the pages it may take, and took.
+    finish: "run_finish.Slice | None" = None
 
 
 def _words_taken(rev) -> frozenset[str]:
@@ -3272,7 +3274,11 @@ async def _drain(
         # A fresh run replaces any paused one (no-body trigger); the replaced run is ended in
         # Past nights too, its open pause closed, never left 'paused' forever.
         _drop_paused_record(memory_path)
-    if not remaining:
+    # `run_finish`: a run cut after its last conversation was read left pages marked; the next one finishes them, with
+    # nothing to read too.
+    owed_only = bool(not remaining and only_ids is None and run_finish.on(settings)
+                     and await asyncio.to_thread(run_finish.waiting, memory_path, settings))
+    if not remaining and not owed_only:
         if continue_from:
             _drop_paused_record(memory_path)   # a Continue with nothing left ends the run
         logger.info("No unprocessed episodes found, skipping")
@@ -3397,6 +3403,7 @@ async def _drain(
 
     last = _StageOutcome()
     stop: "sleep_drain.DrainStop | None" = None
+    once = run_finish.on(resolved[0])
     offline_streak = 0          # network waits in a row; a committed batch starts it over
 
     def _park(i: str, reason: str) -> None:
@@ -3440,7 +3447,50 @@ async def _drain(
                 ds.unread[i] = reason
         ds.batch_counted = True
 
-    while True:
+    async def _finish(*, first: bool = False) -> tuple[_StageOutcome, "sleep_drain.DrainStop | None"]:
+        """`run_finish`: what the batches left for the end, over all the run touched, one committed slice at a time. A line
+        the person set, a pause or a limit ends it between two slices, and the pages still marked wait for the next run.
+        ``first``: what an earlier run left, before this one reads anything; the once-per-run work stays for its end."""
+        out, seen, n = last, set(), 0
+        while True:
+            line = ds.guard or ds.spend
+            decays, links = not first and not ds.decay_ran, not first and not ds.links_ran
+            reached = line is not None and line.is_reached()
+            if reached and not decays:
+                return out, None
+            part = run_finish.Slice(seen=seen, limit=0 if reached else run_finish.SLICE)
+            before_read, before_total = dict(_state.read_by_origin), _state.episodes_total
+            _reset_batch_counters()
+            ds.batch_counted = False
+            ds.live = sleep_drain.BatchLive(index=ds.batch, total=0)
+            n += 1
+            out = await _run_batch(
+                settings, f"{cycle_id}_finish{n:02d}", memory_path, user_triggered=user_triggered, batch=BatchPlan(
+                    only_ids=[], resolved=resolved, decay=decays, links=links, keep_cancel=True, label="Finishing · ",
+                    index=ds.batch, of=ds.batches, drain_id=ds.drain_id, decay_only=True, ds=ds, prose="all", finish=part))
+            if not out.committed:
+                _state.read_by_origin, _state.episodes_total = before_read, before_total
+            batches = ds.committed_batches
+            _fold(out, [], decays=decays, links=links)
+            ds.committed_batches = batches   # a slice reads nothing: it is no batch of the run's count
+            if out.stop is not None or not out.committed:
+                return out, out.stop
+            if out.breaker:
+                return out, sleep_drain.DrainStop("plan_limit", out.breaker, out.breaker_resets_at,
+                                                  out.breaker_kind or "unknown")
+            if not part.full:
+                return out, None
+            if _state.cancel_requested:
+                return out, sleep_drain.DrainStop("cancelled")
+
+    if owed_only:
+        ds.decay_ran = ds.links_ran = True   # a run that reads nothing decays nothing
+    elif once and not continue_from and (ds.guard or ds.spend) and await asyncio.to_thread(
+            run_finish.waiting, memory_path, settings):
+        # With a line set, reading may end at it night after night and the end of the run never come.
+        last, stop = await _finish(first=True)
+
+    while stop is None:
         # Between batches, and while the next one only reads episodes and calls the
         # engine, no page is held (`is_writing`); Stage 2 of the batch opens the window.
         _state.writing = False
@@ -3524,7 +3574,8 @@ async def _drain(
             index=ds.batch, of=ds.batches, drain_id=ds.drain_id, ds=ds,
             # Cost lever 1: a page's prose once per run. The batches before the last merge and leave it owed; the last
             # (on the person's model) writes every page owed, and a batch on the lighter model writes only its own.
-            prose="own" if on_lighter else ("all" if is_last else "defer"),
+            # `run_finish`: with ``sleep_finish_once`` the last one leaves it too, to the finishing pass below.
+            prose="own" if on_lighter else ("all" if is_last and not once else "defer"),
         )
         last = await _run_batch(
             settings, f"{cycle_id}_b{ds.batch:03d}", memory_path, user_triggered=user_triggered, batch=plan)
@@ -3598,9 +3649,13 @@ async def _drain(
 
     # Cost lever 1: pages the batches left owed their prose are written in the finishing pass, unless a line the person
     # set is reached (they stay owed, merged and complete, for the next run).
+    if once and stop is None and (ds.committed_batches or owed_only):
+        if not ds.decay_ran or await asyncio.to_thread(run_finish.waiting, memory_path, settings):
+            last, stop = await _finish()
+        ds.prose_owed = 0
     line = ds.guard or ds.spend
     prose_left = bool(ds.prose_owed) and not (line is not None and line.is_reached())
-    if stop is None and ds.committed_batches and (not ds.decay_ran or prose_left):
+    if stop is None and not once and ds.committed_batches and (not ds.decay_ran or prose_left):
         # The batch planned as last read nothing (its ids were read elsewhere
         # mid-run), so decay and the page reads have not run: one pass without
         # episodes gives them their once. It also writes the pages owed their prose.
@@ -4499,7 +4554,8 @@ async def _run_stages(
         # A pause must be able to land between pages (each is a paid call), and the strip counts them.
         **(_accepting(resolve_and_prune, cancel_check=_cancel_requested,
                       progress_callback=_decide_progress(live)) if live is not None else {}),
-        **(_accepting(resolve_and_prune, prose=batch.prose) if batch is not None else {}))
+        **(_accepting(resolve_and_prune, prose=batch.prose) if batch is not None else {}),
+        **(_accepting(resolve_and_prune, finish=batch.finish) if batch is not None and batch.finish is not None else {}))
     from api.services import prose_owed
     # A page whose article waits for a read (`lazy_articles`, ruling 70 amended 2026-12-09) is not owed to this run's finishing pass.
     _state.prose_deferred = sum(1 for c in changes if c.get(prose_owed.KEY) and not c[prose_owed.KEY].get("waits"))

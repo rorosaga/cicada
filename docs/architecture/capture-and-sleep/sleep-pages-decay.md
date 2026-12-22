@@ -107,6 +107,21 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   clears it, whatever the answer, so a failed write is never retried in a loop. A page edited by hand since, or one
   with articles switched off, is owed no more with no call. The Writer's light tier still writes its pages in their own
   batch (cheaper there than owed to the person's model). A plain cycle writes as before. *Measured:* see the G237 row.
+- **Page text and the check for repeated facts, once per run on every path (G237, 2026-12-22; `run_finish`, behind
+  `CICADA_SLEEP_FINISH_ONCE`, off).** Lever 1 above covers pages with an article; with the switch on it covers every page a
+  batch updates, and the fact fold too. A batch on the person's model merges by code, stamps `prose_owed` with the day each
+  line it added was said (`on`, a hash per line, not capped) and lists the bullets it added under `repeats_owed`; no batch,
+  the last one included, makes those calls. The **finishing pass** then does each page once, in committed slices of
+  `run_finish.SLICE` pages, so a limit late in it loses one slice: first the check (`fact_fold_heal.plan_page` with
+  `only=` the run's bullets, a few at a time against all the page says, asking only about a bullet the guard would let fold
+  with some line), then the text (`_owed_job`: the page as it stood before the run, and beside it every line the run added
+  with its day, oldest first; past `OWED_INFO_CHARS` the oldest are left out of the input and stay on the page). A page the
+  person edited is checked in its batch, as before, and never folded or rewritten later; a page whose article waits for a
+  read keeps that mark through its check. **The marks are the queue:** a run that is stopped, meets a limit or dies leaves
+  them, and the next run finishes them, with nothing to read too; with a spending or reserve line set it does so before it
+  reads, or a line reached every night would starve them. A check whose call failed stays listed; a text that came back
+  unusable is tried by one more run. On a batch read by the lighter model a page keeps today's in-batch work unless the run
+  already owes it its text. Off, nothing is stamped and every call is as it was.
 - **An article waits for a read (G256 step 3, ruling 70 amended 2026-12-09; `lazy_articles.LIVE_RULE`).** On top of lever 1,
   in every mode: a page the writer would be called for whose reads (`page_reads.last_read`, up to and including the
   night, so a page opened today is written tonight) are under `lazy_articles.FAINT` (the shadow's `faint` rule: not
