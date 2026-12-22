@@ -15,7 +15,8 @@ PY=api/.venv/bin/python
 
 # Named one by one: these files hold hundreds of other tests, which GitHub runs. A name that is gone fails here.
 LISTS="rulings_index claude_md_size
-  agent_skill::test_the_committed_skill_and_the_plugin_copy_are_what_the_code_renders"
+  agent_skill::test_the_committed_skill_and_the_plugin_copy_are_what_the_code_renders
+  name_guard::test_natural_queries_and_links_pass_on_a_real_sized_corpus_and_a_name_in_it_is_still_blocked"
 base=$(git merge-base origin/dev HEAD 2>/dev/null)
 if [ -z "$base" ] || git diff --name-only "$base" | grep -qE '\.(py|json|txt)$'; then
   W=write_admission_sites
