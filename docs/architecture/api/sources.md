@@ -270,8 +270,9 @@ the detail keeps the series (`PROJECT_SHAPE` g141-4, 2026-10-19: 40 % of the lis
 while Sleep runs and each commits alone over its own pages as `Cicada-Author: user`,
 `user/companion_app`.
 **g141-7 (2026-10-27, ruling 45).** A row and the detail's `project` carry `mine`, `mineVia`, `description` and
-`descriptionBy` {by, day, session?}, and `oneLiner` is the person's description when there is one. `GET /projects` (g141-10, ruling 56) sends
-only the person's own rows; `project_timeline.list_projects`, which `followups` reads, still holds every page. `suggested`
+`descriptionBy` {by, day, session?}, and `oneLiner` is the person's description when there is one. `GET /projects` (ruling 56) sends
+only the person's own rows, each since g141-12 with `last`, the newest row of its Work (`project_work.newest`; null with none), and
+`finishedOn`; `project_timeline.list_projects`, which `followups` reads, still holds every page. `suggested`
 and `dismissed` are always empty, kept one release for a client built against g141-7..9 (remove after 0.9). A page not
 started answers on `GET /projects/{id}/timeline` as before, `mine: false`.
 The detail adds `influences` [{id, source, label, url, entity, entityType, tag, how, by, day, claimId, predicate, ref,
@@ -287,7 +288,7 @@ page writes nothing; a GitHub repository page joins `repositories:` through `git
 a refusal that can only be checked once the page exists, such as a `part-of` claim naming the new project, or any other
 failure while attaching removes the new page and restores each back-link, `project_ownership.create_with_pages`; the
 description is scrubbed on every door, `clean_description`, its count ledgered as `project`), `POST /projects/{id}/accept` {name?} ("Add to my projects": a fallback page is retyped in place; a `g-p-` id is a 404
-since ruling 56), `POST /projects/{id}/dismiss` ("Remove from my projects"), `PATCH /projects/{id}` {name?, description?},
+since ruling 56), `POST /projects/{id}/dismiss` ("Remove from my projects"), `PATCH /projects/{id}` {name?, description?, finished?},
 `POST /projects/{id}/pages` {entity, remove?} (Pages in this project; a repository page is one of its repositories,
 ruling 53, and its removal unlinks it — remembered — and says "Not part of it"; `project_ownership.attach`),
 `POST /projects/{id}/conversations` {episode, remove?} (the whole conversation — every episode of its session or source

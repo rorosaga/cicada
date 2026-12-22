@@ -7,75 +7,74 @@ enum ProjectLayout {
     static let textMaxWidth: CGFloat = 760
 }
 
-/// Projects v2 (owner 2026-10-19, DESIGN_RULES §9) — the page's two tabs: what the person is doing now, and what they
-/// did. Current holds the projects in motion and, under a static "Gone quiet" label, the ones fading (Projects v3,
-/// decision 17: never a fold); Past holds the rest, paged.
-enum ProjectsTab: Hashable, Sendable { case current, past }
+enum ProjectsShelf: Hashable, Sendable { case moving, quiet, finished }
 
-/// Where a project's derived section (`ProjectState`, the agent's own rule) puts it on the page: in motion → Current,
-/// quiet → Fading (under Current), resting — a decaying or archived page, or nothing heard for 90 days — → Past.
-enum ProjectsGroup: Hashable, Sendable {
-    case current, fading, past
+/// The person's projects as the page shows them (ruling 119): in motion, quiet, finished. In motion is `ProjectState`'s
+/// own word, the one an agent is told; only the person finishes one. A part of a project is on that project's page, so a
+/// shelf holds it only while a find is looking for it.
+struct ProjectShelves: Equatable {
+    var moving: [ProjectRow] = []
+    var quiet: [ProjectRow] = []
+    var finished: [ProjectRow] = []
 
-    init(_ section: ProjectState.Section) {
-        switch section {
-        case .inMotion: self = .current
-        case .quiet: self = .fading
-        case .resting: self = .past
+    /// Quiet and finished show this many until the person asks for all of a shelf.
+    static let cap = 5
+    /// Past this many projects the page offers the shelves one at a time.
+    static let many = 12
+
+    var count: Int { moving.count + quiet.count + finished.count }
+
+    subscript(shelf: ProjectsShelf) -> [ProjectRow] {
+        switch shelf {
+        case .moving: moving
+        case .quiet: quiet
+        case .finished: finished
         }
     }
 
-    var tab: ProjectsTab { self == .past ? .past : .current }
-}
-
-/// One list row: the project, its derived state on the viewer's today, its depth under its parent, and how many
-/// sub-projects sit under it in its group — always shown, indented, never folded (Projects v3, decision 9).
-struct ProjectLine: Identifiable, Equatable {
-    let row: ProjectRow
-    let state: ProjectState.Output
-    let depth: Int
-    var children: Int = 0
-    var id: String { row.id }
-    var group: ProjectsGroup { ProjectsGroup(state.section) }
-}
-
-/// What the list column draws, top to bottom: rows, the static "Gone quiet" label, Past's year labels and its
-/// "Show more".
-enum ProjectsEntry: Identifiable, Equatable {
-    case line(ProjectLine)
-    case quiet(count: Int)
-    case year(String)
-    case more(Int)
-
-    var id: String {
-        switch self {
-        case .line(let line): line.id
-        case .quiet: "projects.quiet"
-        case .year(let label): "projects.year.\(label)"
-        case .more: "projects.more"
-        }
+    /// What one shelf draws: the rows in motion in full, a few of the others; "All 6" would hide a single row, so one more shows.
+    func shown(_ shelf: ProjectsShelf, chosen: ProjectsShelf?) -> [ProjectRow] {
+        guard chosen == nil || chosen == shelf else { return [] }
+        let rows = self[shelf]
+        return shelf == .moving || chosen == shelf || rows.count <= Self.cap + 1 ? rows : Array(rows.prefix(Self.cap))
     }
 
-    var line: ProjectLine? { if case .line(let line) = self { line } else { nil } }
+    /// The rows on screen in order: what the arrow keys walk.
+    func ids(chosen: ProjectsShelf?) -> [String] {
+        [ProjectsShelf.moving, .quiet, .finished].flatMap { shown($0, chosen: chosen) }.map(\.id)
+    }
 }
 
-/// How much of Past the list draws (the only thing the viewer grows; nothing on the list folds — decision 17).
-struct ProjectsListOptions: Equatable {
-    var pastLimit = ProjectsModel.pageSize
-}
-
-/// G141 PJ-5, v2 — what the Projects list shows, pure (the `ClustersModel` pattern). Every word that depends on today
-/// is computed here from the absolute days the server sent (R-PJ6, DR-58); `today` is an argument, so a test pins it
-/// and midnight re-derives the list with no network.
+/// G141 — what the Projects list shows, pure. Every word that depends on today is computed here from the absolute days
+/// the server sent (R-PJ6, DR-58); `today` is an argument, so a test pins it and midnight re-derives the list with no network.
 enum ProjectsModel {
-    /// Past draws this many rows at a time — never 600 at once.
-    static let pageSize = 50
-
     static func state(_ row: ProjectRow, today: ISODay) -> ProjectState.Output {
         ProjectState.state(ProjectState.Input(row), today: today)
     }
 
-    static func group(_ row: ProjectRow, today: ISODay) -> ProjectsGroup { ProjectsGroup(state(row, today: today).section) }
+    static func shelf(_ row: ProjectRow, today: ISODay) -> ProjectsShelf {
+        if row.finishedOn != nil { return .finished }
+        return state(row, today: today).section == .inMotion ? .moving : .quiet
+    }
+
+    static func shelves(_ rows: [ProjectRow], query: String = "", today: ISODay) -> ProjectShelves {
+        let ids = Set(rows.map(\.id))
+        let finding = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shown = rows.filter { row in
+            finding ? matches(row, query: query) : row.parent.map { $0 == row.id || !ids.contains($0) } ?? true
+        }
+        let by = Dictionary(grouping: shown) { shelf($0, today: today) }
+        return ProjectShelves(moving: by[.moving] ?? [], quiet: newestFirst(by[.quiet] ?? []) { $0.last?.day ?? $0.lastMomentDay },
+                              finished: newestFirst(by[.finished] ?? [], \.finishedOn))
+    }
+
+    /// Newest first; one with no day comes last; ties keep the server's order.
+    private static func newestFirst(_ rows: [ProjectRow], _ day: (ProjectRow) -> String?) -> [ProjectRow] {
+        rows.enumerated().sorted { a, b in
+            let (x, y) = (day(a.element) ?? "", day(b.element) ?? "")
+            return x == y ? a.offset < b.offset : x > y
+        }.map(\.element)
+    }
 
     /// DR-46 — find matches a project's name and one-liner, folded as the palette folds (one ranker, `QuickMatch`).
     static func matches(_ row: ProjectRow, query: String) -> Bool {
@@ -85,164 +84,10 @@ enum ProjectsModel {
                                              QuickMatch.Field(row.oneLiner, weight: QuickMatch.Weight.keyword)])
     }
 
-    private static func states(_ rows: [ProjectRow], today: ISODay) -> [String: ProjectState.Output] {
-        Dictionary(rows.map { ($0.id, state($0, today: today)) }, uniquingKeysWith: { first, _ in first })
-    }
-
-    /// The rows of one group in the given order, each parent followed by its sub-projects in the same group, indented
-    /// and always shown (decision 9). A child whose parent is elsewhere sits flat; a cycle never hides a row.
-    static func nest(_ rows: [ProjectRow], states: [String: ProjectState.Output]) -> [ProjectLine] {
-        let ids = Set(rows.map(\.id))
-        var kids: [String: [ProjectRow]] = [:]
-        for row in rows {
-            if let parent = row.parent, parent != row.id, ids.contains(parent) { kids[parent, default: []].append(row) }
-        }
-        let roots = rows.filter { row in row.parent.map { $0 == row.id || !ids.contains($0) } ?? true }
-        // Everything a root reaches, folded or not: what is left after is a cycle, drawn flat so it never vanishes.
-        var reached = Set<String>()
-        var stack = roots.map(\.id)
-        while let id = stack.popLast() {
-            guard reached.insert(id).inserted else { continue }
-            stack += (kids[id] ?? []).map(\.id)
-        }
-        var out: [ProjectLine] = []
-        var placed = Set<String>()
-        func append(_ row: ProjectRow, depth: Int) {
-            guard placed.insert(row.id).inserted else { return }
-            let children = (kids[row.id] ?? []).filter { !placed.contains($0.id) }
-            out.append(ProjectLine(row: row, state: states[row.id] ?? state(row, today: .today()), depth: depth,
-                                   children: children.count))
-            for child in children { append(child, depth: depth + 1) }
-        }
-        for row in roots { append(row, depth: 0) }
-        for row in rows where !reached.contains(row.id) { append(row, depth: 0) }
-        return out
-    }
-
-    /// The list, top to bottom. Current: the projects in motion, then a static "Gone quiet" label over the ones fading
-    /// (never a fold, decision 17). Past: newest heard first, under year labels, `pastLimit` rows and a "Show more" for
-    /// the rest.
-    static func entries(_ rows: [ProjectRow], tab: ProjectsTab, query: String, today: ISODay,
-                        options: ProjectsListOptions = ProjectsListOptions()) -> [ProjectsEntry] {
-        let states = states(rows, today: today)
-        func members(_ g: ProjectsGroup) -> [ProjectRow] {
-            rows.filter { row in states[row.id].map { ProjectsGroup($0.section) } == g && matches(row, query: query) }
-        }
-        func lines(_ rows: [ProjectRow]) -> [ProjectLine] { nest(rows, states: states) }
-        switch tab {
-        case .current:
-            var out = lines(members(.current)).map(ProjectsEntry.line)
-            let fading = members(.fading)
-            if !fading.isEmpty {
-                out.append(.quiet(count: fading.count))
-                out += lines(fading).map(ProjectsEntry.line)
-            }
-            return out
-        case .past:
-            let past = lines(pastOrder(members(.past)))
-            var out: [ProjectsEntry] = []
-            var label: String?
-            for line in past.prefix(max(options.pastLimit, 1)) {
-                if line.depth == 0 {
-                    let year = yearLabel(line.row)
-                    if year != label { out.append(.year(year)) }
-                    label = year
-                }
-                out.append(.line(line))
-            }
-            if past.count > options.pastLimit { out.append(.more(past.count - options.pastLimit)) }
-            return out
-        }
-    }
-
-    /// Past reads newest heard first; a project never heard from comes last; ties keep the server's order.
-    static func pastOrder(_ rows: [ProjectRow]) -> [ProjectRow] {
-        rows.enumerated().sorted { a, b in
-            switch (a.element.lastMomentDay, b.element.lastMomentDay) {
-            case let (x?, y?) where x != y: return x > y
-            case (.some, nil): return true
-            case (nil, .some): return false
-            default: return a.offset < b.offset
-            }
-        }.map(\.element)
-    }
-
-    /// A Past label: the year the project was last heard from, or "Nothing heard yet".
-    static func yearLabel(_ row: ProjectRow) -> String {
-        ISODay(row.lastMomentDay).map { String($0.civil.year) } ?? Copy.Projects.nothingHeard
-    }
-
-    static func counts(_ rows: [ProjectRow], today: ISODay) -> [ProjectsGroup: Int] {
-        var out: [ProjectsGroup: Int] = [.current: 0, .fading: 0, .past: 0]
-        // A sub-project sits inside its parent's card, so the tabs count the cards, not the sub-projects (ROR-118).
-        let byId = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for row in rows {
-            let g = group(row, today: today)
-            if let parent = row.parent.flatMap({ byId[$0] }), group(parent, today: today).tab == g.tab { continue }
-            out[g, default: 0] += 1
-        }
-        return out
-    }
-
-    /// Current counts everything it holds, fading included; Past the rest. `counts` is computed once per render.
-    static func tabs(_ c: [ProjectsGroup: Int]) -> [TextTab<ProjectsTab>] {
-        [TextTab(id: .current, label: Copy.Projects.current, count: (c[.current] ?? 0) + (c[.fading] ?? 0)),
-         TextTab(id: .past, label: Copy.Projects.past, count: (c[.past] ?? 0) == 0 ? nil : c[.past])]
-    }
-
-    /// Current, unless nothing is current and something is past.
-    static func defaultTab(_ c: [ProjectsGroup: Int]) -> ProjectsTab {
-        (c[.current] ?? 0) + (c[.fading] ?? 0) == 0 && (c[.past] ?? 0) > 0 ? .past : .current
-    }
-
-    /// DR-25 — "Projects", and R-PP8's "still indexing" while the server says `partial`. The tabs carry the counts
-    /// and the open project says where it stands, so the eyebrow repeats neither (owner: avoid repetition).
-    static func eyebrow(partial: Bool) -> String {
-        Eyebrow.text(Copy.Projects.page, partial ? Copy.Projects.stillIndexing : "")
-    }
-
     /// A milestone named after its own project ("Pick And Place Demo" on Pick And Place Demo) says only its day.
     static func milestoneName(_ name: String, project: String) -> String? {
         name.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(project.trimmingCharacters(in: .whitespaces))
             == .orderedSame ? nil : name
-    }
-
-    /// Where a project stands, as ONE signal (owner 2026-10-19: "one signal, not five"). In motion: the next
-    /// milestone (overdue said so, never red — DR-7), else the plan's count, else when it was last heard. Fading: how
-    /// long it has been quiet. Past: the day it was last heard — its year is the label above it, and a project never
-    /// heard from says nothing (its label already does).
-    static func standing(_ line: ProjectLine, today: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
-        let row = line.row
-        let last = ISODay(row.lastMomentDay)
-        switch line.group {
-        case .current:
-            if let slug = line.state.next, let m = row.milestones.first(where: { $0.slug == slug }) {
-                let name = milestoneName(m.name, project: row.name)
-                guard let target = ISODay(m.target) else { return Copy.Projects.next(name, nil) }
-                let day = RelativeDay.absolute(target, today: today, locale: locale)
-                return target < today ? Copy.Projects.nextOverdue(name, since: day) : Copy.Projects.next(name, day)
-            }
-            if row.planned { return Copy.Projects.doneOf(row.progress) }
-            return last.map { Copy.Projects.heard(RelativeDay.distance($0, today: today)) } ?? Copy.Projects.nothingHeard
-        case .fading:
-            return Copy.Projects.quietFor(days: last.map { today - $0 } ?? 0)
-        case .past:
-            return last.map { RelativeDay.dayInYear($0, locale: locale) } ?? ""
-        }
-    }
-
-    /// A row's second line: what it is at rest, where it stands beside an open project — and nothing on the open row
-    /// itself, whose detail says it beside it.
-    static func secondLine(_ line: ProjectLine, style: ColumnPlan.ListStyle, selected: Bool, today: ISODay,
-                           locale: Locale = .autoupdatingCurrent) -> String? {
-        switch style {
-        case .wide: return oneLine(line.row)
-        case .triage:
-            guard !selected else { return nil }
-            let text = standing(line, today: today, locale: locale)
-            return text.isEmpty ? nil : text
-        case .titles, .hidden: return nil
-        }
     }
 
     /// What the project is, in one line — the server's one-liner, or nothing (never a guess).
@@ -251,59 +96,38 @@ enum ProjectsModel {
         return text.isEmpty ? nil : text
     }
 
-    static func accessibilityLabel(_ line: ProjectLine, today: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
-        let standing = standing(line, today: today, locale: locale)
-        return Copy.Projects.rowLabel(line.row.name, standing: standing.isEmpty ? Copy.Projects.nothingHeard : standing,
-                                      parts: line.children)
+    /// The goal the row says is next, and when: "29 Dec, in 8 days", or "2 days late". A goal named after its own project
+    /// says only its day.
+    static func next(_ row: ProjectRow, today: ISODay, locale: Locale = .autoupdatingCurrent) -> (name: String?, due: String?, late: Bool)? {
+        guard row.finishedOn == nil, let slug = state(row, today: today).next,
+              let goal = row.milestones.first(where: { $0.slug == slug }) else { return nil }
+        let name = milestoneName(goal.name, project: row.name)
+        guard let target = ISODay(goal.target) else { return (name ?? goal.name, nil, false) }
+        let toGo = ProjectWhen.toGo(target, today: today)
+        if let toGo, toGo.late { return (name, toGo.text, true) }
+        return (name, [ProjectWhen.goalDay(target, today: today, locale: locale), toGo?.text].compactMap { $0 }.joined(separator: ", "), false)
     }
 
-    // MARK: - Keys (DR-68; every key path runs in `Instant.run`, DR-60)
+    /// The newest line of its Work, in the words its page opens with; a project with none says what it is.
+    static func sentence(_ row: ProjectRow, today: ISODay, links: PageLinkIndex = .empty, locale: Locale = .autoupdatingCurrent) -> String {
+        row.last.map { ProjectWorkWords.text($0, today: today, links: links, locale: locale) } ?? oneLine(row) ?? ""
+    }
 
-    /// ↑/↓ from the open row; past Past's last drawn row it draws the next page and moves on — so every project is
-    /// reachable by keyboard.
-    static func step(_ delta: Int, openId: String?, rows: [ProjectRow], tab: ProjectsTab, query: String,
-                     today: ISODay, options: ProjectsListOptions) -> (open: String?, options: ProjectsListOptions) {
-        var options = options
-        var ids = entries(rows, tab: tab, query: query, today: today, options: options).compactMap(\.line).map(\.id)
-        guard !ids.isEmpty else { return (nil, options) }
-        guard let id = openId, let i = ids.firstIndex(of: id) else {
-            return (delta >= 0 ? ids.first : ids.last, options)
+    static func accessibilityLabel(_ row: ProjectRow, today: ISODay, links: PageLinkIndex = .empty, isNew: Bool = false,
+                                   locale: Locale = .autoupdatingCurrent) -> String {
+        func day(_ raw: String?) -> String? { ISODay(raw).map { RelativeDay.phrase($0, today: today, locale: locale) } }
+        let next = next(row, today: today, locale: locale).map { goal in
+            Copy.ProjectPages.nextIs([goal.name, goal.due].compactMap { $0 }.joined(separator: ", "))
         }
-        if delta > 0, i == ids.count - 1 {
-            if tab == .past { options.pastLimit += pageSize }
-            ids = entries(rows, tab: tab, query: query, today: today, options: options).compactMap(\.line).map(\.id)
-        }
-        return (ids[min(max(i + delta, 0), ids.count - 1)], options)
+        return [row.name, isNew ? Copy.ProjectPages.newMark : nil, sentence(row, today: today, links: links, locale: locale),
+                row.finishedOn == nil ? day(row.last?.day) : day(row.finishedOn).map(Copy.ProjectPages.finishedOn), next]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    enum Side: Equatable { case open(String), none }
-
-    /// ← on a sub-project goes to its parent; nothing folds, so → has nothing to do (decision 9).
-    static func side(_ delta: Int, line: ProjectLine?) -> Side {
-        guard let line, delta < 0, line.depth > 0, let parent = line.row.parent else { return .none }
-        return .open(parent)
-    }
-
-    /// How to show a project the list hides (a ⌘K landing): its tab, and enough of Past drawn to reach it. Nil when
-    /// the project is not in the list.
-    struct Reveal: Equatable {
-        let tab: ProjectsTab
-        let pastLimit: Int?
-    }
-
-    static func reveal(_ id: String, rows: [ProjectRow], today: ISODay, pastLimit: Int) -> Reveal? {
-        guard let row = rows.first(where: { $0.id == id }) else { return nil }
-        let states = states(rows, today: today)
-        let g = group(row, today: today)
-        var limit: Int?
-        if g == .past {
-            let members = rows.filter { states[$0.id].map { ProjectsGroup($0.section) } == .past }
-            let lines = nest(pastOrder(members), states: states)
-            if let index = lines.firstIndex(where: { $0.id == id }), index >= pastLimit {
-                limit = (index / pageSize + 1) * pageSize
-            }
-        }
-        return Reveal(tab: g.tab, pastLimit: limit)
+    /// ↑/↓ among the rows on screen (DR-68); the first press lands on an end.
+    static func step(_ delta: Int, from id: String?, in ids: [String]) -> String? {
+        guard let at = id.flatMap(ids.firstIndex) else { return delta >= 0 ? ids.first : ids.last }
+        return ids[min(max(at + delta, 0), ids.count - 1)]
     }
 
     /// A moved milestone's previous target: the newest earlier claim in its chain — a `milestone`'s `target`, or a

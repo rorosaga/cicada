@@ -218,6 +218,11 @@ struct ProjectPageView: View {
                     Button(Copy.Projects.openCard) { openEntity(projectId) }
                     if let t, t.project.mine {
                         Divider()
+                        Button(t.project.finishedOn == nil ? Copy.ProjectPages.markFinished : Copy.ProjectPages.reopen) {
+                            let day = t.project.finishedOn == nil ? today.description : nil
+                            Task { await change(.finish(id: projectId, day: day)) }
+                        }
+                        .disabled(blocked)
                         Button(Copy.ProjectsMine.removeFromMine) {
                             Task { if await change(.dismiss(id: projectId))?.retyped == true { onClose() } }
                         }
@@ -265,13 +270,17 @@ struct ProjectPageView: View {
         // A page nobody described answers with its own name: the title already said it.
         let line = tab == .memories ? nil : t.project.oneLiner.split(separator: "\n").first.map(String.init)
             .flatMap { $0.caseInsensitiveCompare(t.project.name) == .orderedSame ? nil : $0 }
-        if parentName != nil || !(line ?? "").isEmpty {
+        let finished = ISODay(t.project.finishedOn).map { Copy.ProjectPages.finishedOn(RelativeDay.absolute($0, today: today)) }
+        if parentName != nil || finished != nil || !(line ?? "").isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
                 if let parentName, let parent = t.project.parent {
                     InlineLink(title: Copy.ProjectPages.partOf(parentName), help: Copy.Projects.openHelp) { openProject(parent) }
                 }
                 if let line {
                     Text(DayWords.inText(line)).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(2)
+                }
+                if let finished {
+                    Text(finished).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).fixedSize()
                 }
             }
             .padding(.horizontal, gutter).padding(.top, -CicadaTheme.scaled(8))
@@ -651,7 +660,7 @@ struct ProjectPageView: View {
     private func toDos(_ t: ProjectTimeline, limit: Int?) -> some View {
         let state = ProjectState.state(ProjectState.Input(t), today: today)
         let threads = ProjectAsk.order(t.now.threads, state)
-        let asked = ProjectAsk.pick(t.now.threads, state)
+        let asked = t.project.finishedOn == nil ? ProjectAsk.pick(t.now.threads, state) : nil
         let items = (backlogCache.list(projectId)?.items ?? []).filter { $0.backlogStatus == .open || $0.backlogStatus == .doing }
         let total = threads.count + items.count
         let room = limit ?? total

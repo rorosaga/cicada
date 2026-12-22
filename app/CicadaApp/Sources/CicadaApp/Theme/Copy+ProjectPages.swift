@@ -10,6 +10,17 @@ extension Copy {
         static let memories = "Memories"
         static func allOf(_ n: Int) -> String { "All \(UsageFormat.count(n))" }
 
+        // MARK: The list
+        static let last = "Last"
+        static let everyShelf = "All"
+        static let inMotion = "In motion"
+        static let quiet = "Quiet"
+        static let finished = "Finished"
+        static func nextIs(_ goal: String) -> String { "Next: \(goal)" }
+        static func started(_ day: String) -> String { "Started \(day)" }
+        static func finishedOn(_ day: String) -> String { "Finished \(day)" }
+        static let markFinished = "Mark as finished"
+
         // MARK: Days
         static let days = "Days"
         static let keysHint = "Left and right go through the days, up and down through the work, Return opens"
