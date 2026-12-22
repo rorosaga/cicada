@@ -50,7 +50,9 @@ def for_answer(memory_path: Path, query: str, result: dict, *, skip: Iterable[st
 
 def says_the_same(fm: dict, gap: str) -> bool:
     """Does the "not in memory" line say what the question asks? It must name the question's page and share what is
-    asked, not only the page's name, which every line about it carries."""
+    asked, not only the page's name, which every line about it carries. By words alone: tried by meaning on 2026-12-22
+    (20 made-up lines, both search models), "where <name> lives" came as close to "who is <name>?" as "who <name> is",
+    and a line kept twice costs less than one the person never sees."""
     if not inbox_ask_gate.named_in(fm, gap):
         return False
     asked = text_fold.subject_terms(str(fm.get("question") or fm.get("title") or ""))

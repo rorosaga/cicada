@@ -23,6 +23,8 @@ struct AskTurn: Identifiable, Equatable {
         let item: InboxItem
         let label: String
         var at = Date()
+
+        static func == (a: Noted, b: Noted) -> Bool { a.item.id == b.item.id && a.label == b.label && a.at == b.at }
     }
 
     /// The open question to draw under the answer, among those still open. Nil is the usual case.
