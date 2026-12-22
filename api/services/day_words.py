@@ -39,14 +39,15 @@ def _spanish(text: str) -> bool:
     return sum(w in _ES for w in words) > sum(w in _EN for w in words)
 
 
-def say(day: date, *, today: date | None = None, spanish: bool = False, short: bool = False, weekday: bool = False) -> str:
+def say(day: date, *, today: date | None = None, spanish: bool = False, short: bool = False, weekday: bool = False,
+        tight: bool = False) -> str:
     """One day in words: "September 17th", "Sep 17th" (``short``), "Thu, Sep 17th" (``weekday`` too), with the year when it
-    is not this year."""
+    is not this year. ``tight`` is for a row that pays for each letter: "Sep 17"."""
     year = "" if day.year == (today or date.today()).year else str(day.year)
     if spanish:
         return f"{day.day} de {_ES_MONTHS[day.month - 1]}" + (f" de {year}" if year else "")
-    month = _EN_MONTHS[day.month - 1][:3 if short else None]
-    return (f"{day:%a}, " if weekday else "") + f"{month} {day.day}{ending(day.day)}" + (f", {year}" if year else "")
+    month = _EN_MONTHS[day.month - 1][:3 if short or tight else None]
+    return (f"{day:%a}, " if weekday else "") + f"{month} {day.day}{'' if tight else ending(day.day)}" + (f", {year}" if year else "")
 
 
 def in_words(text: str, *, today: date | None = None) -> str:

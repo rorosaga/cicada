@@ -313,4 +313,6 @@ stdio table.
 - **Dates said as a person would (`CONTRACT_VERSION` 34, `REMOTE_CONTRACT_VERSION` 25, 2026-12-22).** Item 1 of every form
   of the contract, and the footers of the two recall notes, ask the agent to say dates as people do ("May 17th")
   (`handshake.SAY_DATES`). A question card's "Ask it like" sentence and its reason come with their days already in words.
+  A standing rule's day in the primer is the
+  tight form ("Oct 10", the year once it is a year ago): the primer is counted in letters and must keep six rules.
   Every other tool result keeps the exact day, and so do the tools' arguments: an agent needs it to reason and to call.

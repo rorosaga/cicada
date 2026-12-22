@@ -749,13 +749,15 @@ def _rules_mark(rules: list[dict]) -> str:
     return "from " + " and ".join(agent_name.possessive(n) for n in names) + " notes" if names else "written by them"
 
 
-def _short_day(day: str) -> str:
-    """"Oct 14th", with the year when it is another one."""
+def _short_day(day: str, *, today: date | None = None) -> str:
+    """"Oct 14", with the year once it is a year ago. The primer is counted in letters: "14th" on each rule cost a rule,
+    and so would the year on each from every 1 January."""
     try:
         d = date.fromisoformat(day)
     except ValueError:
         return "no date"
-    return day_words.say(d, short=True)
+    now = today or date.today()
+    return day_words.say(d, today=d if 0 <= (now - d).days < 365 else now, tight=True)
 
 
 def _preference(p: dict) -> str:
