@@ -204,6 +204,52 @@ def test_a_phone_reads_the_save_sheets_choices_and_nothing_wider(server):
     assert client.get("/sources/saved-why/options", headers=_auth(token)).status_code == 403
 
 
+def test_a_page_a_phone_keeps_is_called_changed_or_gone(server, monkeypatch):
+    from api.routers import capture
+
+    client, master, memory = server
+    assert auth.capture_route("POST", "/capture/pages/check") and ("POST", "/capture/pages/check") not in auth.UNBOUND_PHONE_ROUTES
+    phone, token = _pair(client, master, "Phone A")
+    _alpha_page(memory)
+    held = {p: client.get(f"/capture/pages/{p}?whole=1", headers=_auth(token)).json()["version"]
+            for p in ("alpha-project", "beta-team")}
+
+    def send(body):
+        return client.post("/capture/pages/check", json=body, headers=_auth(token))
+
+    assert send({"held": list(held), "pages": held}).json() == {"gone": [], "changed": []}
+    page = markdown_parser.parse(memory / "entities" / "beta-team.md")
+    markdown_parser.write(memory / "entities" / "beta-team.md", page.frontmatter, page.body + "\nOne more line.\n")
+    (memory / "entities" / "alpha-project.md").unlink()
+    bank_index.invalidate()
+    assert send({"pages": {**held, "../secrets": "x"}}).json() == {"gone": ["alpha-project", "../secrets"], "changed": ["beta-team"]}
+    # Every kept page by id alone: the deleted ones, with no page read to find them.
+    with monkeypatch.context() as m:
+        m.setattr(capture, "_phone_page", lambda *a: pytest.fail("read a page to say what is gone"))
+        assert send({"held": list(held)}).json() == {"gone": ["alpha-project"], "changed": []}
+    assert send({"held": [f"p{i}" for i in range(61)]}).status_code == 422
+    assert send({"pages": {f"p{i}": "x" for i in range(6)}}).status_code == 422
+    capture._checking.add(phone["id"])
+    assert send({"held": list(held)}).status_code == 429
+    capture._checking.discard(phone["id"])
+    assert send({"held": list(held)}).status_code == 200
+
+
+@pytest.mark.parametrize("broken", [b"---\nname: [never closed\n---\nText.\n", b"---\n- a\n- list\n---\nText.\n",
+                                    b"---\nname: Beta\nrelated: 5\n---\nText.\n", b"---\nname: Beta\n---\n\xff\xfe not text\n"])
+def test_one_unreadable_page_is_changed_and_the_rest_of_its_batch_is_still_answered(server, broken):
+    """A page the Mac can't read stopped every page after it from being compared, at every check (ruling 117)."""
+    client, master, memory = server
+    _phone, token = _pair(client, master, "Phone A")
+    _alpha_page(memory)
+    (memory / "entities" / "beta-team.md").write_bytes(broken)
+    bank_index.invalidate()
+    alpha = client.get("/capture/pages/alpha-project?whole=1", headers=_auth(token)).json()["version"]
+    held = {"beta-team": "as it was", "alpha-project": alpha}
+    got = client.post("/capture/pages/check", json={"pages": held}, headers=_auth(token))
+    assert got.status_code == 200 and got.json() == {"gone": [], "changed": ["beta-team"]}
+
+
 def test_a_run_of_brackets_that_never_closes_is_read_quickly():
     import time
 

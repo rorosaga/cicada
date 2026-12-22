@@ -107,7 +107,9 @@ ledger, which the card never reads). **Ruling 94 (d):** each belief row also say
 cites carries its faded facts (at most five, newest said first, same row shape) in `older` with `olderTotal`; `for_caller`
 drops `older`, so an agent reads the facts through the claims as before. Nothing is matched by similarity: which line a source backs was decided when the
 page was written; the numbering is derived on read and cached per page by its file, ledger and `episodes` stamps (cold
-p50 0.21 ms / p95 1.4 ms, held 0.03 ms on an owner-scale copy). **`GET /episodes/{id}/spans`** (ROR-16, `source_spans.for_source`, `storage.md`): every span pointing into one source,
+p50 0.21 ms / p95 1.4 ms, held 0.03 ms on an owner-scale copy). **`GET /episodes/{id}/span`** also names the speaker
+(2026-12-21, for the words behind an answer): `harness`, `origin`, `source`, `correspondent` as `/text` has them
+(`provenance.speaker_header`), and `typedByAgent` when another agent typed the turn, so `harness` is only the app that received it. **`GET /episodes/{id}/spans`** (ROR-16, `source_spans.for_source`, `storage.md`): every span pointing into one source,
 grouped by page, each page's spans in document order and the pages by where they first point. Offsets and ids, no words
 (the words are `/text`'s); what cannot be drawn stays in its group with no `at`. 404 for an unknown, non-bare or locked
 document. ETag over `episodes`+`entities` with `spans|<id>|source_spans.SHAPE|<today>` in `extra`. **Client mapping: not a
@@ -228,6 +230,13 @@ longer than a file name (255 bytes, decoded) is **404** before routing — a 3,0
 (24 MB) refuse a body past their ceiling with **413**, at once from a declared `Content-Length` and, without one, the
 moment the streamed bytes pass it; a Messages photo whose base64 is longer than a 256 KB photo can be is refused
 before it is decoded (`messages_photos.B64_MAX`, 422 as before).
+
+**`POST /ask` citations carry `support`** (2026-12-21, ruling 116, `ask_support`): the spans of the page whose own words
+support this answer, best first, at most three, `[]` when none does. `evidence` stays the claim nearest the question, so it
+is never quoted under an answer. Picked after the answer from the claims and lines the model was shown: the answer must
+state the fact in one sentence and the span's visible words must carry it. `conversations` carry it too: their own
+sentences, of those the model was shown, that share at least two things with the question and the answer, one of them what
+the answer adds. No model call; a paraphrase or another language finds none.
 
 **Schedule and reading options (ruling 4b, owner decision 2).** `GET/PUT /sleep/schedule` answer the schedule plus,
 while it runs on its own, `warning` and `warningCode` when a scheduled run would have no engine it may use
@@ -396,6 +405,10 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   merged-away id answers the page it became; anything else missing is 404. It writes nothing, and every page write stays
   403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
   one, bearer and relay alike.
+- **`POST /capture/pages/check`** `{held: [id], pages: {id: version}}` (a device token; ruling 117): `{gone, changed}` for the
+  pages a phone keeps. `held` (at most 60) is answered by whether each page is still there, so deleted ones leave the phone
+  first; `pages` (at most 5) are compared by `version`, the hash each `GET /capture/pages/{page}` answer carries; one
+  the Mac can't read counts as changed, so it never costs the others their answer. One at a time per phone (429).
 - **`GET /capture/memory`, `GET /capture/memory/{group}`, `POST /capture/find`, `POST /capture/ask`, `GET /capture/ask/{id}`**
   (a device token tied to its key; ruling 117, `phone_memory`): the phone's Memory tab, box and Ask. `memory` answers
   `{groups: [{key, count, pages: [{id, name, type, lastHeard}]}]}` (projects, people, ideas, saved, tools, organizations,

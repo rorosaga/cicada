@@ -104,8 +104,13 @@ final class ProvenanceCache {
 
     init(api: any ProvenanceAPI = APIClient.shared) { self.api = api }
 
+    /// Moves whenever the spans are forgotten, so words drawn on a page (an answer's sources) are asked for again and
+    /// leave with a conversation that was deleted or held back.
+    private(set) var spansRevision = 0
+
     /// Forget everything — called on a bank switch (`ContentView`, R-PU26).
     func reset() {
+        spansRevision &+= 1
         spans = LRUCache(capacity: Self.spanCapacity)
         documents = LRUCache(capacity: Self.documentCapacity)
         provenances = LRUCache(capacity: Self.provenanceCapacity)
@@ -124,6 +129,7 @@ final class ProvenanceCache {
     /// case §4.9 and `classify` rule out. Documents, provenance and citations
     /// need no such hook: they revalidate by ETag on every ask.
     func forgetSpans() {
+        spansRevision &+= 1
         spans = LRUCache(capacity: Self.spanCapacity)
     }
 

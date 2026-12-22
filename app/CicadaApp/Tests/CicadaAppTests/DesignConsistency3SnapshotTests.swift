@@ -30,9 +30,11 @@ final class DesignConsistency3SnapshotTests: XCTestCase {
                     badge: "Tool", mark: .symbol("wrench.and.screwdriver"), destination: .entity(id: "tool-beta")),
         ]
 
-        let asking = AskViewModel(store: store)
+        let asking = AskViewModel(store: store, send: { _ in try await Task.sleep(for: .seconds(600)); throw CancellationError() })
         asking.question = "What does alpha-project use?"
-        asking.isAsking = true
+        let pending = Task { await asking.ask() }
+        defer { pending.cancel() }
+        while !asking.isAsking { await Task.yield() }
         let recent = AskViewModel(store: store)
         recent.history = [
             AskHistoryEntry(question: "What does alpha-project use?", askedAt: Date(timeIntervalSince1970: 1_790_000_000), answer: nil),

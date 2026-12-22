@@ -34,7 +34,9 @@ from typing import Callable
 from loguru import logger
 
 from api.config import Settings
-from api.services import ask_failure, ask_sources, json_parse, markdown_parser, saved_words, section_provenance, text_fold
+from api.services import (
+    ask_failure, ask_sources, ask_support, json_parse, markdown_parser, saved_words, section_provenance, text_fold,
+)
 from api.services.claims import current_day, is_current, is_event, is_record, parse_claims, stated_end, strip_claims_block
 
 RetrieveFn = Callable[[str, int], list[dict]]
@@ -660,6 +662,7 @@ def _page_lines(ent: dict, terms: set[str], budget: int, similar=None,
     lines: list[str] = []
     found: list = []
     section = None
+    ent["shown_lines"] = [(rows[i]["text"], rows[i]["evidence"]) for i in sorted(chosen)]   # `ask_support` reads them
     for i in sorted(chosen):
         row = rows[i]
         if row["section"] != section:
@@ -907,6 +910,7 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
         # The conversations behind what this page put in front of the model, by the question's words they share:
         # what its citation names (`_cited_episodes`), never every conversation that ever touched the page.
         grounds: dict[str, int] = {}
+        shown_claims = ent["shown_claims"] = []   # what an answer could rest on (`ask_support`)
         similar = searched.similar if searched is not None and rank < _FULL_BUDGET_PAGES else None
         near_claims = _near_claims(rows, ent.get("claims", []), similar) if meaning and similar is not None else set()
         for i, claim in enumerate(ent.get("claims", [])):
@@ -917,6 +921,7 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
             remaining -= len(line) + 1
             if i < len(rows):
                 row = rows[i]
+                shown_claims.append(row)
                 words = text_fold.subject_terms(f"{row.text} {row.predicate} {row.object}")
                 weight = len(terms & words) or (1 if i in near_claims else 0)
                 pointed = ask_sources.pointers(row.evidence, weight, words)
@@ -1839,10 +1844,11 @@ def answer_query(
     return {
         "answer": answer,
         "confidence": confidence,
-        "citations": _citations_for(entities, cite_ids),
+        "citations": _with_support(memory_path, _citations_for(entities, cite_ids), entities, answer, query),
         "gaps": gaps,
         "used_entities": cite_ids,
-        "conversations": _conversation_list(conversations, used_conversations),
+        "conversations": _with_words(memory_path, _conversation_list(conversations, used_conversations), answer, query,
+                                     prompt),
     }
 
 
@@ -1871,6 +1877,33 @@ def _found_names(entities: list[dict], watched: list[str], conversations: dict[s
 
 def _conversation_list(conversations: dict[str, dict], ids: list[str]) -> list[dict]:
     return [{"episode_id": ep, **conversations[ep]} for ep in ids if ep in conversations]
+
+
+def _with_support(memory_path: Path, citations: list[dict], entities: list[dict], answer: str,
+                  query: str) -> list[dict]:
+    """Each citation with ``support``: the spans of its page whose own words support this answer (:mod:`ask_support`)."""
+    by_id = {e["entity_id"]: e for e in entities}
+    for citation in citations:
+        try:
+            citation["support"] = ask_support.supporting(memory_path, by_id[citation["entity_id"]], answer, query,
+                                                         only_page=len(citations) == 1)
+        except Exception as exc:  # noqa: BLE001 — a quote is an extra; its absence never fails an answer
+            logger.debug(f"ask support skipped ({type(exc).__name__})")
+            citation["support"] = []
+    return citations
+
+
+def _with_words(memory_path: Path, conversations: list[dict], answer: str, query: str, seen: str) -> list[dict]:
+    """Each conversation the answer used with ``support``: its own sentences that support it, of those the model was
+    shown (``seen``)."""
+    for conversation in conversations:
+        try:
+            conversation["support"] = ask_support.in_conversation(memory_path, conversation["episode_id"], answer, query,
+                                                                  seen)
+        except Exception as exc:  # noqa: BLE001 — a quote is an extra; its absence never fails an answer
+            logger.debug(f"ask support skipped ({type(exc).__name__})")
+            conversation["support"] = []
+    return conversations
 
 
 def _claim_evidence(body: str, claim_id: str, claims: list | None = None) -> list[dict]:

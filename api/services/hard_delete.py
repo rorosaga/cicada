@@ -25,7 +25,8 @@ reached; a stop at any step is taken up again by the next emptying or at the bac
 is all or nothing (``history_purge``).
 
 **What Cicada cannot reach** is said in the docs and in the app: the original source (the export, the chat app), Time
-Machine or any backup the person made themselves, and anything already sent to a model provider. Cicada's own backup
+Machine or any backup the person made themselves, a page kept on a phone out of reach (until it next connects, or 30
+days: ruling 117), and anything already sent to a model provider. Cicada's own backup
 on another of the person's computers (``backup``) is reached: the emptying keeps its commit map for it.
 
 The caller holds nothing; :func:`empty` takes the bank's write admission, its page lock and its git writer lock for
