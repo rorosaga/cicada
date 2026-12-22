@@ -57,6 +57,7 @@ ROUTES: dict[str, str] = {
     "POST /door/hello": REFUSE,
     "POST /door/frames/{session}": REFUSE,
     "DELETE /remote/connectors/{connector_id}": REFUSE,
+    "PATCH /remote/connectors/{connector_id}": REFUSE,
     "POST /remote/connectors": REFUSE,
     "POST /remote/connectors/{connector_id}/rotate": REFUSE,
     "POST /remote/oauth/approve": REFUSE,

@@ -52,7 +52,11 @@ times — and Ask said "the assistant" where the episode recorded a Claude Code 
   ones nearest the question (`mcp_tools.pick_lines`: its words weighted by rarity on the page, rank-fused, on the best page,
   with nearness by the on-device search model), in page order, at the same size. Until then it quoted the page's first ones:
   on LoCoMo's slept banks 12 questions needed 32 facts, the pages held 31 and the block showed 10. A query that is only the
-  page's name keeps page order, and without an index the words alone choose.
+  page's name keeps page order, and without an index the words alone choose. **Every bullet is ranked (G288, 2026-12-21):**
+  only the first 400 were, so on a page of 1,000 facts the one said lately could not be quoted. The search model still reads a
+  bounded number (`PICK_NEAR`, 120: the best word matches, then the newest), equal bullets go newest first, the room left goes
+  to the newest, and a bullet is a repeat only of the Summary or a bullet already chosen: judged against the whole page, a new
+  fact made of old words was folded away. A question that reaches no bullet reads the page as before.
 - **The extras earn their place.** "Related (one hop out)" only when a single page passed the floor (160 characters a
   head); excerpts one passage per conversation, a passage that is mostly a link skipped, each naming who the person
   was talking to (`episode_actor`), and one line naming the read (`cicada_sources`, only for a caller holding it).
@@ -2023,6 +2027,10 @@ retrieved page; ranked by words shared with the question, then by where they wer
 owner's page is never a source of links (it links to everyone) nor a linked person. Linked people are citable. The
 synthesis rule 7 says what `also called` and `LINKED PEOPLE` are. `_claim_context` takes an id map (a scan per claim
 was ~1.7 s on a 6,008-claim page). `api/tests/test_ask_hub_context.py` reproduces both at hub scale.
+
+**Among equal lines the newest is shown (G288, 2026-12-21).** Page lines sharing as many of the question's words were taken in
+page order, so of 60 equal facts the model saw the oldest 54. Within Key Facts and History (new lines go last) a tie now goes to
+the last line, and the search model's allowance (`SIMILAR_TEXTS`) starts at the newest; an article keeps page order.
 
 **A request for help is not a question of fact (G148, 2026-11-06, reworked 2026-11-07).** Asked for a recommendation, Ask answered as if
 the answer were on the record: "memory has no inventory of your photography gear", though the lines showed the gear. The first fix was a

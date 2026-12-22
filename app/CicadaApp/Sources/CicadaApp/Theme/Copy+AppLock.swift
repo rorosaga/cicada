@@ -16,6 +16,7 @@ extension Copy {
         /// Ruling 111c: asked again right before the act.
         static let pairReason = "pair a device"
         static let approveReason = "let this app in"
+        static let permissionsReason = "let this app do more"
         static let linkReason = "make a connection link"
         static let deleteReason = "delete this for good"
         static let exportReason = "export your memory"

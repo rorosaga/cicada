@@ -777,6 +777,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /remote/settings": (OUTSIDE, None),
     "POST /remote/connectors": (OUTSIDE, None),
     "POST /remote/connectors/{connector_id}/rotate": (OUTSIDE, None),
+    "PATCH /remote/connectors/{connector_id}": (OUTSIDE, None),
     "DELETE /remote/connectors/{connector_id}": (OUTSIDE, None),
     "POST /remote/oauth/match": (OUTSIDE, None),
     "POST /remote/oauth/approve": (OUTSIDE, None),

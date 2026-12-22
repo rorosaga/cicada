@@ -377,6 +377,7 @@ class _Page:
     label: str
     sort: tuple = ()
     reason: str | None = None  # the claim text, when reached through a claim
+    piece: int | None = None  # the row of `tail` that matched, when the words are past the page's own row
 
 
 def _page_fields(meta: dict) -> list[tuple[str, float, str]]:
@@ -424,24 +425,87 @@ def _page_hit(page: _Page, tokens: list[str], score: float, snippet_src: str, ki
     )
 
 
+_TABLE_KIND = {"ent": "entity", "med": "media"}
+
+
 def _lexical_pages(ctx: _Ctx, tables: list[str]) -> list[_Page]:
     """Entity or media pages, QuickMatch-ranked, archived last, dropped never
     (``dropped`` = user-dismissed, never resurfaced)."""
     rows: list[tuple[int, float]] = []
     seen: set[int] = set()
+    limit, full = ctx.per_kind * CANDIDATE_FACTOR, False
     for match in ctx.matches:
         for table in tables:
-            for d, bm in ctx.reader.ranked(table, match, ctx.per_kind * CANDIDATE_FACTOR):
+            found = ctx.reader.ranked(table, match, limit)
+            full = full or len(found) == limit
+            for d, bm in found:
                 if d not in seen:
                     seen.add(d)
                     rows.append((d, bm))
+    pieces = _late_pages(ctx, tables, rows)
+    if full:
+        # The list is cut at its limit before names reorder it, and a page past the cut has no vote in the fusion: nor has
+        # a late page whose fact lands there, whatever word its name shares with the query.
+        inside = {d for d, _ in sorted(rows, key=lambda r: r[1])[:len(seen)]} | seen
+        rows = [r for r in rows if r[0] in inside]
     docs = ctx.reader.docs([d for d, _ in rows])
     # G259: a described thing ranks names by its content words only: "post" or "saved" in a sentence never makes a
     # stand-in name ("Post by @x", "Instagram post") an exact hit, nor a page a read gave its real title a miss.
     named_by = ctx.terms if ctx.described else ctx.tokens
     pages = [_page(docs[d], named_by, bm) for d, bm in rows if d in docs and docs[d].meta.get("status") != "dropped"]
+    for page in pages:
+        page.piece = pieces.get(page.doc.id)
     pages.sort(key=lambda p: p.sort)
     return pages
+
+
+def _fact_holds(meta: dict, piece: str, words: list[str]) -> int:
+    """The most of ``words`` (as word starts) one line of ``piece`` holds together with its page's names."""
+    names = text_fold.words(" ".join([str(meta.get("name") or ""), *meta.get("aliases", [])]))
+    best = 0
+    for line in piece.split("\n"):
+        said = {*names, *text_fold.words(line)}
+        best = max(best, sum(any(s.startswith(w) for s in said) for w in words))
+    return best
+
+
+def _late_pages(ctx: _Ctx, tables: list[str], rows: list[tuple[int, float]]) -> dict[int, int]:
+    """G288: put the pages whose words are past their own row (a long page's later facts, ``Reader.tails``) into ``rows``,
+    and return ``{doc_id: the piece that matched}``.
+
+    A long page holds nearly every word somewhere, so it must not win by being long: it is found where a piece holds the
+    words, and it goes ahead only of pages that hold FEWER of them than its best single fact does with the page's names
+    (:func:`_fact_holds`; counted over the piece, eight unrelated facts outranked the right page). Pages found by their own
+    row keep their order among themselves, so a search that already found its page finds it in the same place unless a
+    late fact says more of what was asked."""
+    words = ctx.terms if ctx.described else ctx.tokens
+    kinds = tuple(_TABLE_KIND[t] for t in tables)
+    pieces: dict[int, int] = {}
+    for match in ctx.matches:
+        for d, piece, _bm in ctx.reader.tails(match, words, kinds, ctx.per_kind * CANDIDATE_FACTOR):
+            pieces.setdefault(d, piece)
+    if not pieces:
+        return {}
+    held = ctx.reader.words_held("tail", list(pieces.values()), words)
+    pieces = {d: p for d, p in pieces.items() if held.get(p, 0) >= min(REASON_WORDS, len(words))}
+    docs = ctx.reader.docs(list(pieces))
+    late = {p: _fact_holds(docs[d].meta, ctx.reader.tail_text(p), words) for d, p in pieces.items() if d in docs}
+    rows.sort(key=lambda r: r[1])
+    own: dict[int, int] = {}
+    for table in tables:
+        own.update({r >> search_index.ROW_BITS: n for r, n in ctx.reader.words_held(
+            table, [d << search_index.ROW_BITS for d, _ in rows], words).items()})
+    pieces = {d: p for d, p in pieces.items() if late.get(p, 0) > own.get(d, 0)}
+    # Each page's place by its own row, then the place its late fact earns: ahead of the first page holding fewer words.
+    # Equal scores share a place, so their names still order them (`_page`).
+    first = {bm: i for i, (_, bm) in reversed(list(enumerate(rows)))}
+    place = {d: (first[bm], 1, 0) for d, bm in rows}
+    for n, (d, piece) in enumerate(sorted(pieces.items(), key=lambda kv: -late[kv[1]])):
+        ahead_of = next((i for i, (e, _) in enumerate(rows) if e != d and own.get(e, 0) < late[piece]), len(rows))
+        place[d] = min(place.get(d, (ahead_of, 0, n)), (ahead_of, 0, n))
+    order = {p: float(i) for i, p in enumerate(sorted(set(place.values())))}
+    rows[:] = [(d, order[p]) for d, p in place.items()]
+    return pieces
 
 
 def _by_reason(ctx: _Ctx, kind: str, lexical: list[_Page]) -> list[str]:
@@ -534,6 +598,11 @@ def _pages_kind(ctx: _Ctx, kind: str, lexical: list[_Page], claims: list["_Claim
             src = _media_snippet_source(page.doc.meta, body, ctx.tokens + ctx.terms)
         elif not text_fold.match_offsets(src, ctx.tokens) and text_fold.match_offsets(body, ctx.tokens):
             src = body  # the snippet shows where the words are
+        if page.piece is not None:
+            # G288: the late fact itself, the line of the piece holding most of the words.
+            words = ctx.terms if ctx.described else ctx.tokens
+            src = max(ctx.reader.tail_text(page.piece).split("\n"),
+                      key=lambda ln: sum(bool(text_fold.match_offsets(ln, [w])) for w in words))
         hits.append(_page_hit(page, ctx.tokens + [t for t in ctx.terms if t not in ctx.tokens], scores.get(page.doc.ref, page.score), src, kind))
     return hits
 
@@ -919,6 +988,10 @@ def _backlog_kind(ctx: _Ctx) -> tuple[list[SearchHit], int | None]:
     over title, id and keywords, then bm25 — with a dropped item after every
     live one. The palette groups them as "Backlog" and opens the item."""
     rows = ctx.reader.ranked("blg", ctx.match, BACKLOG_SCAN)
+    seen = {d for d, _ in rows}
+    # G288: an item found only past its own row (a long description's end, a late note) comes after the ones it ties with.
+    rows += [(d, float(i)) for i, (d, _piece, _bm) in enumerate(ctx.reader.tails(ctx.match, ctx.tokens, ("backlog",), BACKLOG_SCAN))
+             if d not in seen]
     docs = ctx.reader.docs([d for d, _ in rows])
     ranked: list[tuple[tuple, SearchHit]] = []
     for doc_id, bm in rows:
@@ -955,7 +1028,7 @@ def _search_indexed(ctx: _Ctx) -> tuple[dict[str, list[SearchHit]], dict[str, in
         lexical = _lexical_pages(ctx, tables) if tokens else []
         out["entity"] = _pages_kind(ctx, "entity", lexical, claims)
         if tokens:
-            totals["entity"] = sum(ctx.reader.count(t, ctx.match) for t in tables)
+            totals["entity"] = sum(ctx.reader.count_pages(t, _TABLE_KIND[t], ctx.match, ctx.tokens) for t in tables)
     if "claim" in ctx.kinds:
         order, scores = _claim_order(ctx, claims)
         out["claim"] = _claims_kind(ctx, claims, order, scores)
@@ -968,7 +1041,7 @@ def _search_indexed(ctx: _Ctx) -> tuple[dict[str, list[SearchHit]], dict[str, in
     if "media" in ctx.kinds:
         out["media"] = _pages_kind(ctx, "media", _lexical_pages(ctx, ["med"]) if tokens else [], claims)
         if tokens:
-            totals["media"] = ctx.reader.count("med", ctx.match)
+            totals["media"] = ctx.reader.count_pages("med", "media", ctx.match, ctx.tokens)
     if "inbox" in ctx.kinds and tokens:
         out["inbox"], total = _inbox_kind(ctx)
         if total is not None:
