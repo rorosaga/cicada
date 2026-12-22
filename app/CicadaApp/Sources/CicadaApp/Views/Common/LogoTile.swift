@@ -6,10 +6,9 @@ import CicadaUI
 ///
 /// One size per density, never a per-call number: `.regular` is a 26 pt mark in a 36 pt tile, `.dense` an 18 pt mark
 /// in a 24 pt tile for long lists, and `.roomy` (ROR-118 round 3, onboarding's rows alone) a 36 pt mark in a 48 pt tile. The tile is the neutral elevated surface with the resting 1 pt ring (DR-9, never a
-/// tint and never a shadow), its radius concentric with the mark's clip (DR-12), and every size scales with `uiScale`
-/// (DR-70). The mark itself is never altered (DR-52): it is drawn as the vendor published it, clipped to the tile's own
-/// curvature so a vendor that publishes a tiled app icon (Grok, OpenCode, Amp …) and one that publishes a bare glyph
-/// (Claude, Gemini …) read as one family.
+/// tint and never a shadow), and every size scales with `uiScale` (DR-70). The mark itself is never altered (DR-52): a
+/// bare glyph (Claude, Gemini …) keeps its margin, and a vendor's own app icon (Chrome, Cursor, Grok …) fills the tile
+/// to the same corner, in every density (`MarkOnTile`, 2026-12-22).
 ///
 /// The lookup order is DR-52's: the app installed on this Mac (`bundleId` — Apple's apps are never bundled, R-L3),
 /// then the bundled mark (`logo`, a slug in the shared set, resolved through `BrandMark` so `codex` draws OpenAI's
@@ -54,24 +53,8 @@ struct LogoTile: View {
 
     @ViewBuilder
     private var content: some View {
-        if let bundleId, let icon = InstalledAppIcon.image(bundleId: bundleId, size: mark) {
-            // A white app icon (Reminders, Notes) on the light tile had no edge and read as nothing; a hairline on the
-            // icon's own squircle gives it one, and is invisible on a dark icon.
-            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
-                .frame(width: mark, height: mark)
-                .overlay(CicadaTheme.shape(mark * 0.225).strokeBorder(CicadaTheme.border, lineWidth: 0.75))
-        } else if let logo, LogoImage.exists(name: logo) {
-            if LogoSet.fullBleed.contains(logo), density != .roomy {
-                // A vendor that published its mark as a finished icon (its own square or squircle ground) fills the
-                // tile: set in the padded mark box it read as a dark or white tile inside a tile (ROR-118 round 4). The
-                // roomy tile (onboarding's rows) is the exception since round 5: there four rows sit together, and a
-                // finished icon filling its tile beside bare glyphs on the same tile read as two kinds, so every mark
-                // takes the one box and a finished icon keeps its own curvature inside it.
-                LogoImage(name: logo, size: tile).clipShape(CicadaTheme.shape(radius))
-            } else {
-                LogoImage(name: logo, size: mark)
-                    .clipShape(CicadaTheme.shape(radius * (mark / tile)))
-            }
+        if let picture = MarkPicture.mark(bundleId: bundleId, logo: logo, tile: tile) {
+            MarkOnTile(picture: picture, tile: tile, radius: radius, mark: mark)
         } else if !name.isEmpty, systemFallback == Self.monogramFallback {
             Text(LogoImage.monogram(for: name))
                 .font(CicadaTheme.font(size: mark * 0.5, weight: .semibold))
@@ -96,9 +79,6 @@ enum LogoSet {
         "devin", "warp", "amp", "instinct", "openrouter", "fireworks", "deepinfra", "together", "groq", "mistral",
         "t3",   // G228 follow-up (2026-10-29): T3 Code's own mark, from its repository at a pinned commit
     ]
-    /// Marks the vendor published as a finished icon with its own ground (`opencode`: a dark square; `hermes`: a white
-    /// squircle). They fill the tile edge to edge; a bare glyph keeps its padding. The files are untouched (DR-52).
-    static let fullBleed: Set<String> = ["opencode", "hermes"]
     static let sourceMarks: [String] = [
         "x", "instagram", "youtube", "linkedin", "reddit", "tiktok", "github", "scholar", "telegram", "whatsapp",
         "spotify", "pinterest", "chrome", "firefox", "arc", "brave", "rss", "gmail", "google-calendar", "google-drive", "wispr",
