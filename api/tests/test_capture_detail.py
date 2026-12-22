@@ -202,3 +202,15 @@ def test_a_phone_reads_the_save_sheets_choices_and_nothing_wider(server):
     assert [r["key"] for r in body["reasons"]] == ["design", "product", "read_later", "someday"]
     assert [c["label"] for c in body["taste"]["feels"]][:2] == ["Calm", "Playful"]
     assert client.get("/sources/saved-why/options", headers=_auth(token)).status_code == 403
+
+
+def test_a_run_of_brackets_that_never_closes_is_read_quickly():
+    import time
+
+    from api.routers.capture import _PAGE_LINK
+
+    started = time.perf_counter()
+    for text in ("[" * 200_000, "[[a" * 66_000, "[[" + "a" * 199_000, "[[a|" + "b" * 199_000):
+        assert not list(_PAGE_LINK.finditer(text))
+    assert time.perf_counter() - started < 2
+    assert [m.group(1) for m in _PAGE_LINK.finditer("[[[beta-team|the team]] and [[Beta Team#Later]]")] == ["beta-team", "Beta Team"]
