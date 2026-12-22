@@ -24,11 +24,11 @@ final class ProjectBandTests: XCTestCase {
         XCTAssertTrue(band.span.planned)
         XCTAssertEqual(band.todayX, 600 * 70 / 110, accuracy: 0.01)
         XCTAssertEqual(band.months.map(\.label), ["Jul", "Aug", "Sep", "Oct", "Nov"])
-        XCTAssertEqual(band.months[1].x, 600 * 17 / 110, accuracy: 0.01, "Aug 1")
+        XCTAssertEqual(band.months[1].x, 600 * 17 / 110, accuracy: 0.01, "Aug 1st")
         XCTAssertEqual(band.words.map(\.label), ["2 weeks ago", "in 2 weeks"])
         XCTAssertEqual(band.next?.label, "First grasp · in 8 days")
         XCTAssertEqual(band.accessibility,
-                       "Progress of Rover Arm Project, 1 of 4 milestones done. You are here, today, September 23.")
+                       "Progress of Rover Arm Project, 1 of 4 milestones done. You are here, today, September 23rd.")
     }
 
     /// §3.8 — done milestones filled inside the green, planned ones hollow past today, a moved one with a dashed ghost at
@@ -39,14 +39,14 @@ final class ProjectBandTests: XCTestCase {
             band.nodes.first { $0.key == .milestone(slug) && $0.mark == kind }
         }
         let arm = try XCTUnwrap(mark("arm-assembled", .milestoneDone))
-        XCTAssertEqual(arm.x, 600 * 25 / 110, accuracy: 0.01, "placed at its done day, Aug 9")
+        XCTAssertEqual(arm.x, 600 * 25 / 110, accuracy: 0.01, "placed at its done day, Aug 9th")
         XCTAssertEqual(arm.lane, .track)
-        XCTAssertEqual(arm.when, "done Aug 9")
+        XCTAssertEqual(arm.when, "done Aug 9th")
         let grasp = try XCTUnwrap(mark("first-grasp", .milestonePlanned))
         XCTAssertEqual(grasp.x, 600 * 78 / 110, accuracy: 0.01)
         let ghost = try XCTUnwrap(mark("first-grasp", .ghost))
-        XCTAssertEqual(ghost.x, 600 * 56 / 110, accuracy: 0.01, "Sep 9, its earlier date")
-        XCTAssertEqual(ghost.when, "Sep 9, moved Sep 10")
+        XCTAssertEqual(ghost.x, 600 * 56 / 110, accuracy: 0.01, "Sep 9th, its earlier date")
+        XCTAssertEqual(ghost.when, "Sep 9th, moved Sep 10th")
         XCTAssertEqual(band.brackets.count, 1)
         XCTAssertEqual(band.brackets[0].x0, ghost.x, accuracy: 0.01)
         XCTAssertEqual(band.brackets[0].x1, grasp.x, accuracy: 0.01)
@@ -61,7 +61,7 @@ final class ProjectBandTests: XCTestCase {
         XCTAssertEqual(started.lane, .track)
         XCTAssertEqual(started.mark, .done)
         let assembled = try XCTUnwrap(node(try item(t, "happening", "2026-08-09")))
-        XCTAssertEqual(assembled.lane, .below, "the arm-assembled milestone holds the track on Aug 9")
+        XCTAssertEqual(assembled.lane, .below, "the arm-assembled milestone holds the track on Aug 9th")
         let guide = try XCTUnwrap(node(try item(t, "happening", "2026-09-22")))
         XCTAssertEqual(guide.lane, .track)
         XCTAssertEqual(guide.label, "Bob got the lab cluster onboarding…")
@@ -82,7 +82,7 @@ final class ProjectBandTests: XCTestCase {
         XCTAssertEqual(quiet.x1, band.todayX, accuracy: 0.01)
         XCTAssertEqual(quiet.solid, 0, accuracy: 0.0001, "quiet since the day it started: all dashed")
         XCTAssertEqual(quiet.cap, .open)
-        XCTAssertEqual(quiet.when, "since Aug 30 · quiet 24 days")
+        XCTAssertEqual(quiet.when, "since Aug 30th · quiet 24 days")
         let live = try XCTUnwrap(band.threads.first { $0.key == .thread(connecting.claimId) })
         XCTAssertEqual(live.solid, 1)
         XCTAssertEqual(live.when, "started today")

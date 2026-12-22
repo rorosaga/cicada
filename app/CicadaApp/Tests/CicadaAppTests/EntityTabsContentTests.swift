@@ -26,7 +26,7 @@ final class EntityTabsContentTests: DatedTestCase {
         let claims = [try claim("a", validFrom: "2026-04-01"), try claim("b", validFrom: "2026-01-05", validTo: "2026-04-01")]
         XCTAssertEqual(TimelineKeys.summary(BeliefKey(predicate: "uses", context: "engineering"), claims: claims,
                                             locale: Locale(identifier: "en_US")),
-                       "2 beliefs since Jan 5")
+                       "2 beliefs since Jan 5th")
     }
 
     /// R-DG24 — straight to the Reader when every session maps to one episode here; the chooser otherwise.

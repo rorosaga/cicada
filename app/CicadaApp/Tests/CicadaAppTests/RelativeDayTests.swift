@@ -36,9 +36,9 @@ final class RelativeDayTests: XCTestCase {
         XCTAssertEqual(RelativeDay.phrase(t.adding(-1), today: t, locale: us), "Yesterday")
         XCTAssertEqual(RelativeDay.phrase(t.adding(1), today: t, locale: us), "Tomorrow")
         XCTAssertEqual(RelativeDay.phrase(t.adding(-2), today: t, locale: us), "Monday")
-        XCTAssertEqual(RelativeDay.phrase(t.adding(-14), today: t, locale: us), "Sep 9")
-        XCTAssertEqual(RelativeDay.phrase(ISODay(year: 2025, month: 9, day: 9), today: t, locale: us), "Sep 9, 2025")
-        XCTAssertEqual(RelativeDay.spoken(t, locale: us), "September 23")
+        XCTAssertEqual(RelativeDay.phrase(t.adding(-14), today: t, locale: us), "Sep 9th")
+        XCTAssertEqual(RelativeDay.phrase(ISODay(year: 2025, month: 9, day: 9), today: t, locale: us), "Sep 9th, 2025")
+        XCTAssertEqual(RelativeDay.spoken(t, locale: us), "September 23rd")
         XCTAssertEqual(RelativeDay.month(t, locale: us), "Sep")
     }
 

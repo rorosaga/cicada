@@ -5079,8 +5079,9 @@ whole decision, with macOS behind one seam (`AppLockSystem`), so `AppLockTests` 
 ## Dates a person reads (G136, DR-58, 2026-12-22)
 
 `DayWords` (`CicadaUI/Common`) is the one place the app spells a day. `day(_:)` takes an instant or a stored `YYYY-MM-DD`
-(a calendar day: no time zone moves it), with a length (`short`, `long`, `weekday`, `full`), the reader's order from the
-locale and the year only when it is not this one. `RelativeDay` adds "Today", "Yesterday" and the weekdays and spells
+(a calendar day: no time zone moves it), with a length (`short`, `long`, `weekday`, `full`) and the year only when it is
+not this one. English is "May 17th" in every region (`ending`: 1st, 2nd, 3rd, 4th, 11th to 13th); another language keeps
+macOS's form, and a time keeps the region's clock. `RelativeDay` adds "Today", "Yesterday" and the weekdays and spells
 nothing itself. Formatters are cached by template, locale, clock and zone under one lock, because lists format every row
 on every pass.
 

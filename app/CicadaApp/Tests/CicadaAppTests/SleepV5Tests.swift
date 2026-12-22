@@ -1122,7 +1122,7 @@ final class SleepCatchUpRowTests: DatedTestCase {
         var nextDay = ref
         nextDay.catchUpFor = "2026-10-18T03:00:00+00:00"
         nextDay.startedAt = "2026-10-19T01:05:00+00:00"
-        XCTAssertEqual(RunPresentation.catchUp(nextDay, locale: us, timeZone: utc), "Missed Oct 18, 3:00 AM: caught up at 1:05 AM")
+        XCTAssertEqual(RunPresentation.catchUp(nextDay, locale: us, timeZone: utc), "Missed Oct 18th, 3:00 AM: caught up at 1:05 AM")
     }
 
     func test_anyOtherRunSaysNothing() throws {

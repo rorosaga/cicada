@@ -64,7 +64,7 @@ def _day(stamp) -> date | None:
 
 
 def when_words(stamp, today: str) -> str | None:
-    """"today", "yesterday", "on Monday" (this week), "on 3 Nov" (this year), "in February 2025" (before)."""
+    """"today", "yesterday", "on Monday" (this week), "on Nov 3rd" (this year), "in February 2025" (before)."""
     day, now = _day(stamp), _day(today)
     if day is None or now is None:
         return None
@@ -76,7 +76,7 @@ def when_words(stamp, today: str) -> str | None:
     if delta < 7:
         return f"on {day.strftime('%A')}"
     if day.year == now.year:
-        return f"on {day.day} {day.strftime('%b')}" if delta < 60 else f"in {day.strftime('%B')}"
+        return f"on {day_words.say(day, today=now, short=True)}" if delta < 60 else f"in {day.strftime('%B')}"
     return f"in {day.strftime('%B')} {day.year}"
 
 

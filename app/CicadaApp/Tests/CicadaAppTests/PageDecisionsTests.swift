@@ -117,8 +117,8 @@ final class PageDecisionsTests: DatedTestCase {
 
     func testTheDetailNamesTheModelOrARuleAndTheDay() throws {
         let d = try Self.overview().decisions
-        XCTAssertEqual(PageDecisionWords.detail(d[0], locale: en), "claude-sonnet-5-5 · Dec 3")
-        XCTAssertEqual(PageDecisionWords.detail(d[3], locale: en), "By a rule · Nov 28")
+        XCTAssertEqual(PageDecisionWords.detail(d[0], locale: en), "claude-sonnet-5-5 · Dec 3rd")
+        XCTAssertEqual(PageDecisionWords.detail(d[3], locale: en), "By a rule · Nov 28th")
         XCTAssertEqual(PageDecisionWords.avatarKind(d[0]), "model")
         XCTAssertEqual(PageDecisionWords.avatarKind(d[3]), "system")
         XCTAssertEqual(PageDecisionWords.detail(PageDecision(what: "close", why: "w", by: "m"), locale: en), "m")

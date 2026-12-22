@@ -276,7 +276,7 @@ stdio table.
   "20 min ago"), and the reply says the shift ("Done 2 h 10 min late, so the times after it moved with it"). A repeat
   with no end gets "ask the person now how long it runs" in the reply: the missing fact is asked in the moment, never
   left to Sleep. The reply
-  is the sentence to say back ("Set R1 for Thu 10 Dec, 15:00 (Europe/Madrid)"). Refused in a demo bank and while
+  is the sentence to say back ("Set R1 for Thu, Dec 10th, 15:00 (Europe/Madrid)"). Refused in a demo bank and while
   Sleep writes (`write_admission`). `about` (2026-12-21) names what their words point at when they leave it open ("hop
   back into this"), on a new one or with `move=<id>` alone; it is kept as the assistant's words, and the quote stays.
 - **`cicada_reminders`** (read-only, engine-free; the **`reminders`** scope remotely, off by default, which reaches
@@ -310,7 +310,9 @@ stdio table.
   stays the only alert.
 - **Read/watch-later (slice c).** `cicada_reminders(include="later")` lists this week's few saves to come back to
   (`later_pick`). It is quiet, and an assistant mentions one only when it fits, never as a reminder.
-- **Dates said as a person would (`CONTRACT_VERSION` 33, `REMOTE_CONTRACT_VERSION` 24, 2026-12-22).** Item 1 of every form
-  of the contract, and the footers of the two recall notes, ask the agent to say dates as people do ("May 17")
+- **Dates said as a person would (`CONTRACT_VERSION` 34, `REMOTE_CONTRACT_VERSION` 25, 2026-12-22).** Item 1 of every form
+  of the contract, and the footers of the two recall notes, ask the agent to say dates as people do ("May 17th")
   (`handshake.SAY_DATES`). A question card's "Ask it like" sentence and its reason come with their days already in words.
+  A standing rule's day in the primer is the
+  tight form ("Oct 10", the year once it is a year ago): the primer is counted in letters and must keep six rules.
   Every other tool result keeps the exact day, and so do the tools' arguments: an agent needs it to reason and to call.

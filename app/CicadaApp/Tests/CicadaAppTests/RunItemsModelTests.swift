@@ -210,8 +210,8 @@ final class RunItemsModelTests: XCTestCase {
     }
 
     func testARowsQuietLineIsTheMachineAndTheDayWhenTheyAreNotTheRuns() {
-        XCTAssertEqual(RunItemsModel.rowMeta(machineName: "device-a", day: "Nov 22"), "device-a · Nov 22")
-        XCTAssertEqual(RunItemsModel.rowMeta(machineName: nil, day: "Nov 22"), "Nov 22")
+        XCTAssertEqual(RunItemsModel.rowMeta(machineName: "device-a", day: "Nov 22nd"), "device-a · Nov 22nd")
+        XCTAssertEqual(RunItemsModel.rowMeta(machineName: nil, day: "Nov 22nd"), "Nov 22nd")
         XCTAssertNil(RunItemsModel.rowMeta(machineName: nil, day: nil))
     }
 

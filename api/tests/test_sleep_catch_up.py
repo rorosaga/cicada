@@ -622,7 +622,7 @@ def test_the_notice_names_the_run_by_when_it_was_and_never_says_last_night_for_a
         (due + timedelta(hours=11), "Last night's 03:00 run"),
         (due + timedelta(hours=19), "Today's 03:00 run"),
         (due + timedelta(days=1, hours=5), "Yesterday's 03:00 run"),
-        (due + timedelta(days=3, hours=5), "The Nov 24 03:00 run"),
+        (due + timedelta(days=3, hours=5), "The Nov 24th 03:00 run"),
     ]
     for now, lead in cases:
         wire = sleep_catch_up.refusal(n.memory, now=now)

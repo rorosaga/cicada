@@ -109,10 +109,10 @@ final class AskTurnsTests: XCTestCase {
             DayWords.inText(text, now: now, locale: Locale(identifier: "en_\(region)"))
         }
         XCTAssertEqual(read("The arm was assembled on 2026-11-07, and the demo is due (2027-01-02)."),
-                       "The arm was assembled on 7 November, and the demo is due (2 January 2027).")
-        XCTAssertEqual(read("The arm was assembled on **2026-11-07**.", "US"), "The arm was assembled on **November 7**.")
+                       "The arm was assembled on November 7th, and the demo is due (January 2nd, 2027).")
+        XCTAssertEqual(read("The arm was assembled on **2026-11-07**.", "US"), "The arm was assembled on **November 7th**.")
         XCTAssertEqual(read("The arm was tested from 2026-11-07 to 2026-11-09."),
-                       "The arm was tested from 7 November to 9 November.")
+                       "The arm was tested from November 7th to November 9th.")
         XCTAssertEqual(read("El brazo quedó montado el 2026-11-07 y la cámara se movió después.", "ES"),
                        "El brazo quedó montado el 7 de noviembre y la cámara se movió después.")
         for kept in ["The plan says \u{201C}assembled by 2026-11-09\u{201D}.", "See https://example.com/2026-11-07 for it.",

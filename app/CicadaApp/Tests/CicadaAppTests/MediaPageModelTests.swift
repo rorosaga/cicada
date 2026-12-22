@@ -33,11 +33,11 @@ final class MediaPageModelTests: XCTestCase {
 
     func testTheFactsAreKindLengthAndItsOwnDateAndNothingElse() throws {
         let rec = try block(#"{"url":"","mediaType":"recording","kind":"file","fileId":"0123456789abcdef","durationS":65,"recordedAt":"2026-03-02T10:00:00+00:00"}"#)
-        XCTAssertEqual(MediaPageModel.facts(rec, today: today, locale: en), "Recording · 1:05 · Mar 2")
+        XCTAssertEqual(MediaPageModel.facts(rec, today: today, locale: en), "Recording · 1:05 · Mar 2nd")
         let photo = try block(#"{"url":"","mediaType":"photo","kind":"file","fileId":"0123456789abcdef"}"#)
         XCTAssertEqual(MediaPageModel.facts(photo, today: today, locale: en), "Photo", "a photo has no length, an undated one no date")
         let hour = try block(#"{"url":"","mediaType":"video","kind":"file","fileId":"0123456789abcdef","durationS":3725,"recordedAt":"2025-12-30T08:00:00+00:00"}"#)
-        XCTAssertEqual(MediaPageModel.facts(hour, today: today, locale: en), "Video · 1:02:05 · Dec 30, 2025")
+        XCTAssertEqual(MediaPageModel.facts(hour, today: today, locale: en), "Video · 1:02:05 · Dec 30th, 2025")
     }
 
     func testAStampSeeksOnlyWhereAPlayerIs() {

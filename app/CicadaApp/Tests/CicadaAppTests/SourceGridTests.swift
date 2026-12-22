@@ -143,12 +143,12 @@ final class SourceGridTests: XCTestCase {
         let row = rows(localReaders: [id: true], waitingOn: [id: Copy.sourceNeedsAccess]).first { $0.id == id }!
         XCTAssertEqual(row.status, .connected, "the switch stays on while macOS refuses the read")
         XCTAssertEqual(row.word, Copy.Catalog.needsAccess)
-        let page = SourcePageStatus.of(row: row.status, run: .idle, latest: "Oct 28", waitingOn: row.waitingOn)
+        let page = SourcePageStatus.of(row: row.status, run: .idle, latest: "Oct 28th", waitingOn: row.waitingOn)
         XCTAssertEqual(page, .needsYou(Copy.SourcePage.allowAccess))
-        XCTAssertEqual(SourcePageStatus.of(row: .connected, run: .idle, latest: "Oct 28", waitingOn: "Sign in again"),
+        XCTAssertEqual(SourcePageStatus.of(row: .connected, run: .idle, latest: "Oct 28th", waitingOn: "Sign in again"),
                        .needsYou("Sign in again"), "any reason, in its own words")
-        XCTAssertEqual(SourcePageStatus.of(row: .connected, run: .idle, latest: "Oct 28"),
-                       .connected(lastItem: "Oct 28"), "nothing waiting: still Connected")
+        XCTAssertEqual(SourcePageStatus.of(row: .connected, run: .idle, latest: "Oct 28th"),
+                       .connected(lastItem: "Oct 28th"), "nothing waiting: still Connected")
     }
 
     func testAnAppThatIsGoneNeverWaitsOnThePerson() {

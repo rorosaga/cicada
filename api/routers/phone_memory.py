@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from api.config import Settings, get_settings
-from api.services import day_words, phone_memory
+from api.services import phone_memory
 
 router = APIRouter()
 _running: set[asyncio.Task] = set()
@@ -64,7 +64,6 @@ async def phone_ask(body: PhoneAskRequest, request: Request, settings: Settings 
     from api.services import engine_select
 
     device, memory = _device(request), str(settings.memory_path)
-    us = day_words.month_first(request.headers.get("accept-language"))   # the phone's own region, sent by its system
     try:
         new = phone_memory.asks.start(device.id, body.id, memory)
     except phone_memory.TooMany as exc:
@@ -73,7 +72,7 @@ async def phone_ask(body: PhoneAskRequest, request: Request, settings: Settings 
         async def run() -> None:
             try:
                 resolved, _why = await engine_select.resolve_settings(settings, user_triggered=True)
-                got = await asyncio.to_thread(phone_memory.answer, Path(memory), body.query, resolved=resolved, us=us)
+                got = await asyncio.to_thread(phone_memory.answer, Path(memory), body.query, resolved=resolved)
             except Exception:  # noqa: BLE001 - no engine to resolve: said as any other fault
                 got = phone_memory.failed()
             phone_memory.asks.finish(device.id, body.id, got)

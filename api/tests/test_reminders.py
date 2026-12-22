@@ -235,13 +235,13 @@ def _ctx(bank, scopes=None, harness="claude-code"):
 def test_a_reminder_for_another_year_says_the_year(bank):
     reply = mcp_tools.remind(_ctx(bank), what="renew the badge", when="2027-02-01T09:00",
                              quote="remind me on 1 February to renew the badge")
-    assert reply.startswith("Set R1 for Mon 1 Feb 2027, 9:00 (Europe/Madrid)")
+    assert reply.startswith("Set R1 for Mon, Feb 1st, 2027, 9:00 (Europe/Madrid)")
 
 
 def test_an_assistant_records_a_reminder_says_the_time_back_and_it_commits_as_the_harness(bank):
     reply = mcp_tools.remind(_ctx(bank), what="call the bank", when="2026-12-10T15:00",
                              quote="remind me tomorrow at 3 to call the bank")
-    assert reply.startswith("Set R1 for Thu 10 Dec, 15:00 (Europe/Madrid): call the bank.")
+    assert reply.startswith("Set R1 for Thu, Dec 10th, 15:00 (Europe/Madrid): call the bank.")
     assert "Cicada's phone app will alert them" in reply
     log = _git(bank, "log", "-1", "--format=%B")
     assert "Cicada-Author: claude-code" in log and "Cicada-Session: ses_test" in log
@@ -264,7 +264,7 @@ def test_held_by_an_assistant_is_never_alerted_by_cicada(bank):
 def test_close_and_move_on_the_persons_word(bank):
     mcp_tools.remind(_ctx(bank), what="call home", when="2026-12-09T18:00", quote="remind me at 6 to call home")
     assert mcp_tools.remind(_ctx(bank), move="R1", when="2026-12-09T19:30").startswith(
-        "Moved R1 (call home) to Wed 9 Dec, 19:30")
+        "Moved R1 (call home) to Wed, Dec 9th, 19:30")
     assert mcp_tools.remind(_ctx(bank), close="R1", outcome="done") == "R1 (call home) is done."
     assert "already done" in mcp_tools.remind(_ctx(bank), close="R1", outcome="done")
     assert mcp_tools.remind(_ctx(bank), close="R9").code == "not_found"
@@ -309,7 +309,7 @@ def hooked(bank, monkeypatch):
 def test_the_hook_files_the_persons_ask_with_no_model_and_says_it_back(hooked, monkeypatch):
     filed = reminder_hook.file_from_prompt(hooked.parent, "Thanks. Remind me in an hour to call the bank.",
                                            harness="claude-code", session_id="ses_h", now=NOW)
-    assert filed is not None and "R1: call the bank, Wed 9 Dec, 18:00 (Europe/Madrid)" in filed.note
+    assert filed is not None and "R1: call the bank, Wed, Dec 9th, 18:00 (Europe/Madrid)" in filed.note
     assert filed.note.startswith("From Cicada (the person's memory; added by Cicada's hook")
     (item,) = reminders.list_items(hooked)
     assert (item.via, item.made_by, item.session, item.quote) == ("hook", "cicada", "ses_h",
@@ -545,7 +545,7 @@ def test_a_course_said_a_sentence_before_the_ask_is_one_reminder_with_its_end(ho
     assert reminders.parse_when(item.due) == NOW + timedelta(hours=8)          # asked at the first dose
     assert reminders.parse_when(item.until) == NOW + timedelta(days=7)
     assert item.quote == COURSE and "tablets" in item.what
-    assert "then every 8 h until Wed 16 Dec 17:00" in filed.note and "how long it runs" not in filed.note
+    assert "then every 8 h until Wed, Dec 16th, 17:00" in filed.note and "how long it runs" not in filed.note
     open_ended = reminder_hook.file_from_prompt(hooked.parent, "remind me every 6 hours to take a daily medicine",
                                                 harness="claude-code", session_id="ses_d", now=NOW)
     assert "ask them now how long it runs" in open_ended.note    # the missing fact, asked in the moment
@@ -596,14 +596,14 @@ def test_an_assistant_sets_a_course_asks_its_length_then_logs_a_late_dose(bank):
                              quote="remind me every 8 hours to take it")
     assert "then every 8 h" in reply and "ask the person now how long it runs" in reply
     reply = mcp_tools.remind(_ctx(bank), move="R1", until="7 days")
-    assert "until Wed 16 Dec 17:00" in reply and "how long" not in reply
+    assert "until Wed, Dec 16th, 17:00" in reply and "how long" not in reply
     mcp_tools.remind(_ctx(bank), move="R1", when="2026-12-09T14:00")
     reply = mcp_tools.remind(_ctx(bank), close="R1", at="16:10")      # due 14:00, taken 2 h 10 min late
     assert "Done 2 h 10 min late, so the times after it moved with it" in reply
-    assert "comes back Thu 10 Dec, 0:10" in reply and "(1 done)" in reply
+    assert "comes back Thu, Dec 10th, 0:10" in reply and "(1 done)" in reply
     assert mcp_tools.remind(_ctx(bank), what="x", quote="remind me", every="often").code == "invalid_arguments"
     listed = mcp_tools.reminders_today(_ctx(bank), include="open")
-    assert "every 8 h until" in listed and "last done Wed 9 Dec, 16:10" in listed
+    assert "every 8 h until" in listed and "last done Wed, Dec 9th, 16:10" in listed
 
 
 def test_a_due_reminder_gets_one_line_in_its_own_harness_once_per_occurrence(hooked, tmp_path, monkeypatch):
@@ -617,7 +617,7 @@ def test_a_due_reminder_gets_one_line_in_its_own_harness_once_per_occurrence(hoo
                   made_by="claude-code", harness="claude-code", now=NOW)
     line = reminder_hook.due_line(hooked.parent, "morning, what's next?", harness="claude-code", session_id="s1",
                                   now=NOW)
-    assert line is not None and "R1: a daily medicine, due Wed 9 Dec, 16:55" in line
+    assert line is not None and "R1: a daily medicine, due Wed, Dec 9th, 16:55" in line
     assert "R2" not in line and "R3" not in line    # another app holds R2; R3 is not due yet
     assert reminder_hook.due_line(hooked.parent, "and now?", harness="claude-code", session_id="s2", now=NOW) is None
     assert reminder_hook.due_line(hooked.parent, "hi", harness="codex", session_id="s3", now=NOW) is None

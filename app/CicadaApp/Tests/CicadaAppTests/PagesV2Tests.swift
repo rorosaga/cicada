@@ -85,7 +85,7 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.state(source("checked", checked: "2026-10-27"), today: today, locale: en),
                        "checked yesterday")
         XCTAssertEqual(PageWords.state(source("stale", checked: "2026-08-01"), today: today, locale: en),
-                       "looks stale · last checked aug 1")
+                       "looks stale · last checked aug 1st")
         XCTAssertEqual(PageWords.state(source("stale"), today: today, locale: en), "looks stale")
         XCTAssertEqual(PageWords.state(source("changed"), today: today), "the page changed")
         XCTAssertEqual(PageWords.state(source("dead"), today: today), "not reachable")
@@ -122,8 +122,8 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertTrue(PageWords.refWho(texted).hasSuffix(" · with Bob Example"))
         XCTAssertEqual(PageWords.refWho(.init(n: 3, kind: "web", title: "Opening hours")), "Looked up")
         XCTAssertEqual(PageWords.refWhen(first: "2026-06-04T10:00:00Z", last: "2026-10-27", today: today, locale: en),
-                       "Jun 4 – yesterday")
-        XCTAssertEqual(PageWords.refWhen(first: "2026-10-09", last: "2026-10-09", today: today, locale: en), "Oct 9")
+                       "Jun 4th – yesterday")
+        XCTAssertEqual(PageWords.refWhen(first: "2026-10-09", last: "2026-10-09", today: today, locale: en), "Oct 9th")
     }
 
     func testReferencesCloseWithTheCountsInAll() {
@@ -185,7 +185,7 @@ final class PagesV2Tests: XCTestCase {
     func testOngoingSaysSinceOrPlanned() {
         let open = PageBlocks.Ongoing(claimId: "a", kind: "happening", status: "ongoing", text: "Building it.",
                                       since: "2026-06-04", target: "", verbatim: true)
-        XCTAssertEqual(PageWords.ongoingMeta(open, today: today, locale: en), "Since Jun 4 · in your words")
+        XCTAssertEqual(PageWords.ongoingMeta(open, today: today, locale: en), "Since Jun 4th · in your words")
         let planned = PageBlocks.Ongoing(claimId: "b", kind: "milestone", status: "planned", text: "Open it.",
                                          since: "2026-10-02", target: "2026-10-29", verbatim: false)
         XCTAssertEqual(PageWords.ongoingMeta(planned, today: today, locale: en), "planned for Tomorrow")

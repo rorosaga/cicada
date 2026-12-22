@@ -242,15 +242,15 @@ final class SourcesV3Tests: XCTestCase {
         let item = { (day: String) in ChannelItem(kind: .media, id: "m", title: "T", day: day) }
         XCTAssertEqual(SavedItemText.day(item("2026-10-19"), today: today, locale: us)?.text, "Today")
         XCTAssertEqual(SavedItemText.day(item("2026-10-18"), today: today, locale: us)?.text, "Yesterday")
-        XCTAssertEqual(SavedItemText.day(item("2026-09-03"), today: today, locale: us)?.text, "Sep 3")
-        XCTAssertEqual(SavedItemText.day(item("2026-09-03"), today: today, locale: us)?.help, "Thursday, September 3, 2026")
+        XCTAssertEqual(SavedItemText.day(item("2026-09-03"), today: today, locale: us)?.text, "Sep 3rd")
+        XCTAssertEqual(SavedItemText.day(item("2026-09-03"), today: today, locale: us)?.help, "Thursday, September 3rd, 2026")
         XCTAssertNil(SavedItemText.day(ChannelItem(kind: .media, id: "m", title: "T"), today: today))
     }
 
     func testTheRowIsSpokenWithItsWhy() {
-        XCTAssertEqual(Copy.savedRowLabel("A design system", day: "Monday, October 19, 2026", why: "the type scale",
+        XCTAssertEqual(Copy.savedRowLabel("A design system", day: "Monday, October 19th, 2026", why: "the type scale",
                                           host: "example.com", left: nil),
-                       "A design system, saved Monday, October 19, 2026, why: the type scale, example.com")
+                       "A design system, saved Monday, October 19th, 2026, why: the type scale, example.com")
     }
 
     /// Owner ruling 2026-10-19 — a saved row asks its own site's icon by its media id, once per site; never the

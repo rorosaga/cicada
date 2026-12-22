@@ -55,7 +55,7 @@ final class ListPageCardTests: XCTestCase {
         list.lastReadAt = nil
         XCTAssertEqual(ListPageCard.stats(list, today: today, locale: Locale(identifier: "en_US")), "204 saved", "no day the list has not reached is invented")
         list.newest = "2026-09-09"
-        XCTAssertEqual(ListPageCard.stats(list, today: today, locale: Locale(identifier: "en_US")), "204 saved · newest Sep 9")
+        XCTAssertEqual(ListPageCard.stats(list, today: today, locale: Locale(identifier: "en_US")), "204 saved · newest Sep 9th")
     }
 
     func testTheLineIsTheFirstSentenceTheListSaysAboutItself() {

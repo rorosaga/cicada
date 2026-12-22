@@ -64,7 +64,7 @@ final class EntityContentTests: DatedTestCase {
         XCTAssertTrue(line.isLink)
         XCTAssertEqual(line.forFact, "For works at")
         XCTAssertNil(line.readBy)
-        XCTAssertEqual(line.addedBy, "Found by an unknown agent · Aug 30")
+        XCTAssertEqual(line.addedBy, "Found by an unknown agent · Aug 30th")
         XCTAssertEqual(line.note, "You chose to use this")
         XCTAssertTrue(line.help.contains("gpt-5.4-mini"), "the id is reachable in help only (DR-54)")
         XCTAssertEqual(FactSourceWords.note(accepted: true, onlyMe: true), "Only you know this", "only-me wins")
@@ -101,7 +101,7 @@ final class EntityContentTests: DatedTestCase {
         XCTAssertEqual(DetailsWords.fades(.active), "If it stops coming up")
         XCTAssertEqual(DetailsWords.fades(.volatile), "Quickly, it's expected to change")
         let now = ISO8601DateFormatter().date(from: "2026-09-22T12:00:00Z")!
-        XCTAssertEqual(DetailsWords.lastMentioned("2026-08-25", now: now, locale: us), "Aug 25 · 4 weeks ago")
+        XCTAssertEqual(DetailsWords.lastMentioned("2026-08-25", now: now, locale: us), "Aug 25th · 4 weeks ago")
         XCTAssertEqual(DetailsWords.lastMentioned("", now: now, locale: us), "Unknown")
         let pages = [Entity(id: "bob-example", name: "Bob Example", type: .person, status: .active, confidence: 0.9,
                             created: "", lastReferenced: "", decayRate: 0, sourceEpisodes: [], tags: [], related: [],
@@ -121,7 +121,7 @@ final class EntityContentTests: DatedTestCase {
         let now = ISO8601DateFormatter().date(from: "2026-09-22T12:00:00Z")!
         let age = try XCTUnwrap(BeliefWords.age(c, now: now, locale: us))
         XCTAssertEqual(age.text, "6mo")
-        XCTAssertTrue(age.help.hasPrefix("True since Apr 1;"))
-        XCTAssertTrue(age.help.contains("noted Aug 10"))
+        XCTAssertTrue(age.help.hasPrefix("True since Apr 1st;"))
+        XCTAssertTrue(age.help.contains("noted Aug 10th"))
     }
 }

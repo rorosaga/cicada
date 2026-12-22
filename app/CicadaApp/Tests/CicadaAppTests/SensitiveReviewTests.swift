@@ -33,9 +33,9 @@ final class SensitiveReviewTests: XCTestCase {
         func line(_ row: SensitiveRow) -> String {
             SensitiveRow.line(row, now: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!, locale: Locale(identifier: "en_US"))
         }
-        XCTAssertEqual(line(rows[0]), "A card number held back from Claude plan · A password read by Claude plan · Nov 1")
-        XCTAssertEqual(line(rows[1]), "An ID number read by an earlier Sleep · Oct 1")
-        XCTAssertEqual(line(rows[2]), "A bank account held back from ChatGPT plan · Sep 1")
+        XCTAssertEqual(line(rows[0]), "A card number held back from Claude plan · A password read by Claude plan · Nov 1st")
+        XCTAssertEqual(line(rows[1]), "An ID number read by an earlier Sleep · Oct 1st")
+        XCTAssertEqual(line(rows[2]), "A bank account held back from ChatGPT plan · Sep 1st")
     }
 
     func testAnOlderServersItemWithNoRowsStillDecodes() throws {

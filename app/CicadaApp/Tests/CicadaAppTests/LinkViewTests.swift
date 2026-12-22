@@ -282,8 +282,8 @@ final class LinkViewTests: DatedTestCase {
     func testOneDatePerCardTheDateOfWhatIsShown() {
         let locale = Locale(identifier: "en_US")
         XCTAssertEqual(LinkCardModel.dateLine(LinkFact(url: seats, savedAt: "2026-10-02", readAt: "2026-10-03T08:00:00Z"),
-                                              locale: locale), "Read Oct 3")
-        XCTAssertEqual(LinkCardModel.dateLine(LinkFact(url: seats, savedAt: "2026-10-02"), locale: locale), "Saved Oct 2")
+                                              locale: locale), "Read Oct 3rd")
+        XCTAssertEqual(LinkCardModel.dateLine(LinkFact(url: seats, savedAt: "2026-10-02"), locale: locale), "Saved Oct 2nd")
         XCTAssertNil(LinkCardModel.dateLine(LinkFact(url: seats)))
     }
 
@@ -301,10 +301,10 @@ final class LinkViewTests: DatedTestCase {
         let now = try XCTUnwrap(InboxAge.date("2026-12-20"))
         let shot = LinkCardModel.Shot(image: "/x", day: "2026-10-14", asked: nil, fromLook: false)
         XCTAssertEqual(LinkCardModel.capturedLine(shot, now: now, locale: Locale(identifier: "en_US")),
-                       "Captured Oct 14 · 2 months ago")
+                       "Captured Oct 14th · 2 months ago")
         let older = LinkCardModel.Shot(image: "/x", day: "2025-10-14", asked: nil, fromLook: false)
         XCTAssertEqual(LinkCardModel.capturedLine(older, now: now, locale: Locale(identifier: "en_US")),
-                       "Captured Oct 14, 2025 · a year ago")
+                       "Captured Oct 14th, 2025 · a year ago")
     }
 
     func testTheMenuOffersAViewOnlyWhereCicadaHasSomethingForIt() {
