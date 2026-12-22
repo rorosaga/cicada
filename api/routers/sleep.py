@@ -275,6 +275,13 @@ def _remembered_embedding_problem(state, settings: Settings) -> str | None:
     return embedding_health.sentence(problem["kind"]) if problem else None
 
 
+def _facts_owed(state, settings: Settings) -> str | None:
+    """What Sleep read and could not write yet (G286), read from its file so a restart still says it."""
+    from api.services import facts_owed
+
+    return None if state.status == "running" else facts_owed.sentence(settings.memory_path)
+
+
 def _remembered_refusal(state, settings: Settings) -> dict | None:
     """A scheduled run the write window refused before it read, said as a calm `notice` until a run reads — never as
     `error`: nothing was read or used. It lives in the machine-local schedule stamps, so it survives a restart and an
@@ -323,7 +330,7 @@ def _sleep_status_body(state, settings: Settings, debt, last_finished) -> SleepS
         progress=state.progress,
         error=state.error,
         notice=_remembered_refusal(state, settings),
-        index_warning=state.index_warning or _remembered_embedding_problem(state, settings),
+        index_warning=state.index_warning or _facts_owed(state, settings) or _remembered_embedding_problem(state, settings),
         stage=state.stage,
         total_stages=state.total_stages,
         episodes_total=state.episodes_total,
