@@ -27,9 +27,19 @@ class Engine:
         self.asked: list[str] = []
         self.fail_text_after: int | None = None
         self.judge_down = False
+        self.habit_prompts: list[str] = []
+        self.habits_down = False
+        self.habits = lambda prompt: []
 
     async def text(self, **kw):
         prompt = kw["messages"][-1]["content"]
+        if kw["messages"][0]["role"] == "system" and "find how this person works" in kw["messages"][0]["content"]:
+            self.calls["habits"] += 1
+            self.habit_prompts.append(prompt)
+            if self.habits_down:
+                raise engine_errors.EngineError("plan limit")
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+                content=json.dumps({"skills": self.habits(prompt)})))])
         if self.fail_text_after is not None and self.calls["text"] >= self.fail_text_after:
             raise engine_errors.EngineError("plan limit")
         self.calls["text"] += 1
@@ -96,7 +106,12 @@ def run(tmp_path, monkeypatch):
             merged.setdefault(c["id"], c)
         return {"changes": list(merged.values()), "relationships": [], "episode_cooccurrences": {}}
 
+    async def each_batch(*_a, **_k):
+        engine.calls["habits"] += 1
+        return []
+
     monkeypatch.setattr("api.services.entity_resolver.resolve", resolve)
+    monkeypatch.setattr("api.services.skill_extractor.detect_patterns", each_batch)
 
     def seed(memory):
         for page in (HOT, *(f"side-{c}" for c in SIDES)):
@@ -304,9 +319,10 @@ def test_calls_over_a_run_of_many_batches(run, once):
     print(f"once={once}: {calls}")
     if once:
         assert calls["text"] == 13, "a page is written once"
+        assert calls["habits"] == 1
         assert calls["repeats"] <= BATCHES, "against more than two a batch without the switch"
     else:
-        assert calls["text"] == 2 * BATCHES
+        assert calls["text"] == 2 * BATCHES and calls["habits"] == BATCHES
         assert calls["repeats"] > 2 * BATCHES
     kept = [f for f in _facts(run.memory) if "server" in f]
     assert len(kept) == BATCHES * 3 // 4, "each fact once, none lost"

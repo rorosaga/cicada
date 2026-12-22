@@ -107,7 +107,7 @@ class Settings(BaseSettings):
     # Off writes every page as before (benchmarks that judge the prose turn it off).
     page_articles_lazy: bool = True          # CICADA_PAGE_ARTICLES_LAZY
     # G237, step 1 (2026-12-22): the steps that ran after every batch of a Sleep run (page text, the check for repeated
-    # facts) run once, when the run has read everything, over all it touched (`run_finish`). Off until the benchmark shows
+    # facts, habits, open questions) run once, when the run has read everything, over all it touched (`run_finish`). Off until the benchmark shows
     # answers no worse over three runs; then it goes on for everybody. No screen.
     sleep_finish_once: bool = False          # CICADA_SLEEP_FINISH_ONCE
     page_article_min_material: int = 4       # CICADA_PAGE_ARTICLE_MIN_MATERIAL (1 = every page with anything to say)
