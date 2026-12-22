@@ -220,8 +220,7 @@ private struct ProjectHomeRow<Content: View>: View {
                             .help(Copy.ProjectPages.newMark)
                     }
                 }
-                .background(selected ? CicadaTheme.bgSelected : hovering ? CicadaTheme.bgHover : .clear,
-                            in: CicadaTheme.shape(tall ? 0 : CicadaTheme.cornerRadiusSmall))
+                .rowHoverFill(hovering: hovering, selected: selected, cornerRadius: tall ? 0 : CicadaTheme.cornerRadiusSmall)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.cicadaPlain)

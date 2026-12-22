@@ -33,7 +33,9 @@ final class ProjectsListTests: XCTestCase {
         let now = ProjectsModel.shelves(rows, today: today)
         XCTAssertEqual(now.moving.map(\.id), ["rover-arm-project", "garden-sensor-project"], "a part is on its project's page")
         XCTAssertTrue(now.quiet.isEmpty && now.finished.isEmpty)
-        for later in [30, 400] {
+        // Heard from every three weeks, the garden is in motion for 43 days: a project is quiet by its own pace.
+        XCTAssertEqual(ProjectsModel.shelves(rows, today: today.adding(30)).moving.map(\.id), ["garden-sensor-project"])
+        for later in [60, 400] {
             let then = ProjectsModel.shelves(rows, today: today.adding(later))
             XCTAssertTrue(then.moving.isEmpty)
             XCTAssertEqual(then.quiet.map(\.id), ["rover-arm-project", "garden-sensor-project"], "newest line first")
