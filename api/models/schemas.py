@@ -2315,6 +2315,7 @@ class ProjectRef(CamelModel):
     mine_via: Optional[str] = None   # app | cli | agent | accepted | folder | import | progress
     description: Optional[str] = None
     description_by: Optional[ProjectDescriptionBy] = None
+    finished_on: Optional[str] = None  # g141-12 (ruling 119): the day the person called it finished
 
 
 class ProjectNow(CamelModel):
@@ -2387,6 +2388,8 @@ class ProjectRow(ProjectRef):
     progress: ProjectProgress = Field(default_factory=ProjectProgress)
     activity: list[ActivityDay] = []
     followups: int = 0
+    # Ruling 119: the newest row of its Work, the same one its page opens with. Only on `GET /projects`.
+    last: Optional["ProjectWorkRow"] = None
 
 
 class SuggestedProject(CamelModel):
@@ -2627,6 +2630,7 @@ class ProjectAccept(CamelModel):
 class ProjectPatch(CamelModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    finished: Optional[bool] = None
 
 
 class ConversationTie(CamelModel):

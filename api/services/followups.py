@@ -73,13 +73,13 @@ def _days_since(day: str | None, today: date) -> int | None:
 def _eligible(memory_path: Path, today: date, tz_name: str) -> list[tuple[str, list[str], list[_Candidate], int]]:
     """`[(project, tree, candidates in priority order, quiet days of its
     quietest eligible thread)]` for every ACTIVE project the person started
-    (ruling 56). Read-only."""
+    (ruling 56) and has not called finished (ruling 119). Read-only."""
     rows = project_timeline.list_projects(memory_path, tz_name=tz_name).projects
     bank = project_timeline._Bank(memory_path, tz_name)
     owner = bank.owner()
     out: list[tuple[str, list[str], list[_Candidate], int]] = []
     for row in rows:
-        if str(row.status or "active") != "active" or not row.mine:
+        if str(row.status or "active") != "active" or not row.mine or row.finished_on:
             continue
         tree, _ = project_timeline._tree(bank, row.id)
         milestones = project_timeline._milestones(bank, tree)

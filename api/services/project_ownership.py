@@ -63,9 +63,10 @@ PROVIDER_KEY = "provider_projects"
 PAGES_ADDED_KEY = "entities_added"
 PAGES_REMOVED_KEY = "entities_removed"
 CALENDARS_KEY = "calendars"
+FINISHED_KEY = "finished_on"
 #: Every key the person's doors write and Sleep must never drop (carried on a merge, never moved by a split).
 PERSON_KEYS = (MINE_KEY, NOT_MINE_KEY, DESCRIPTION_KEY, DESCRIPTION_BY_KEY, ADDED_KEY, REMOVED_KEY, PROVIDER_KEY,
-               PAGES_ADDED_KEY, PAGES_REMOVED_KEY, CALENDARS_KEY)
+               PAGES_ADDED_KEY, PAGES_REMOVED_KEY, CALENDARS_KEY, FINISHED_KEY)
 
 #: How a project came to be the person's (``mine.via``).
 VIA_APP, VIA_CLI, VIA_AGENT, VIA_ACCEPTED, VIA_FOLDER, VIA_IMPORT, VIA_PROGRESS = (
@@ -672,6 +673,35 @@ def set_calendars(memory_path: Path, stem: str, ids: list[str], *, today: date |
             fm[CALENDARS_KEY] = rows
         else:
             fm.pop(CALENDARS_KEY, None)
+        return None
+
+    return _rewrite(memory_path, stem, change)
+
+
+# --- finished (ruling 119, slice 4) ------------------------------------------------------------------------------------
+
+
+def finished_on(fm: dict | None) -> str | None:
+    """The day the person called it finished, or None. Nothing else finishes a project: a quiet one is only quiet."""
+    try:
+        return date.fromisoformat(str((fm or {}).get(FINISHED_KEY) or "")[:10]).isoformat()
+    except ValueError:
+        return None
+
+
+@page_lock.locked
+def set_finished(memory_path: Path, stem: str, finished: bool, *, today: date | None = None) -> list[str]:
+    """The person called the project finished, or opened it again. Their click alone writes this; its page, its memories
+    and what Sleep reads stay as they are."""
+    def change(fm: dict):
+        if not is_project_like(fm):
+            raise OwnershipError(f"{stem!r} is not a project.")
+        if finished == (finished_on(fm) is not None):
+            return False
+        if finished:
+            fm[FINISHED_KEY] = _today(today)
+        else:
+            fm.pop(FINISHED_KEY, None)
         return None
 
     return _rewrite(memory_path, stem, change)

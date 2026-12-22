@@ -306,6 +306,20 @@ def _working(bank: _Bank, root: str, reasons: dict[str, set[str]], now) -> list[
     return out
 
 
+def newest(memory_path: Path, stems: list[str], *, tz_name: str | None) -> dict[str, ProjectWorkRow]:
+    """Each project's newest row, for the list: the very one its page's Work opens with, one bank read for all."""
+    bank = _Bank(memory_path, tz_name, None)
+    out = {}
+    for stem in stems:
+        reasons, _ = project_conversations.tie_reasons(memory_path, stem, tz_name=tz_name, bank=bank)
+        entries = sorted(_entries(bank, stem, project_timeline._tree(bank, stem)[0], reasons), key=_order, reverse=True)
+        if entries:
+            rows = _Rows(bank, stem, reasons)
+            key = rows.fold_key(entries[0])
+            out[stem] = rows.row([e for e in entries if e.day == entries[0].day and rows.fold_key(e) == key])
+    return out
+
+
 def build(memory_path: Path, stem: str, *, tz_name: str | None, day: str | None = None, before: str | None = None,
           limit: int = PAGE_ROWS, transcript_exists=None, now=None) -> ProjectWork:
     """``GET /projects/{id}/work``. ``before`` is the day a page ended on (exclusive); ``day`` one day, unfolded."""

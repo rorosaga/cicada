@@ -74,7 +74,8 @@ from api.services import sensitive_titles
 # g141-10 (ruling 56, 2026-11-04): `GET /projects` carries only the person's own rows and `suggested` is always empty; a
 # conversation row adds `by` and `reason`, the conversations read adds `proposed`, a page row adds `reason`.
 # g141-11 (ruling 119, 2026-12-22): the timeline adds `calendars` (the ones the person ticked) and `events`.
-PROJECT_SHAPE = "g141-11"
+# g141-12 (ruling 119, slice 4): `finishedOn` on a project, `last` on the list.
+PROJECT_SHAPE = "g141-12"
 TREE_DEPTH = 2
 MAX_SCAN_PAGES = 200          # §6.6: raw scans are capped; hitting the cap sets `partial`
 COMMONS_DEGREE = 12           # R-PJ20
@@ -801,6 +802,7 @@ def _header(bank: _Bank, eid: str) -> dict:
             "description_by": ProjectDescriptionBy(**{k: str(v) for k, v in by.items()
                                                       if k in ("by", "day", "session") and v})
             if by and desc else None,
+            "finished_on": project_ownership.finished_on(fm),
             "one_liner": project_ownership.first_line(desc)[:120] if desc else _one_liner(bank, eid)}
 
 
