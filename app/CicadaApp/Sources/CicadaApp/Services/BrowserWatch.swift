@@ -551,8 +551,16 @@ final class BrowserWatcher {
     }
 
     /// R-SR11 — × on a browser row: cancels the in-flight read-and-post. The watch, the consent and the last
-    /// recorded signature are untouched, so the next change (or launch) reads the file again.
-    func cancel(_ channel: String) { running[channel]?.cancel() }
+    /// recorded signature are untouched, so the next change (or launch) reads the file again. A save already owed
+    /// (seen while the run was going) is dropped with it: before, the run the person had just stopped started again.
+    func cancel(_ channel: String) {
+        guard let run = running[channel] else { return }
+        owed[channel] = nil
+        pending[channel]?.cancel()
+        pending[channel] = nil
+        settling[channel] = nil
+        run.cancel()
+    }
 
     /// R-OB8 — an untick on the Import page: the run in flight stops (R-SR11) and the watch stops reading this
     /// browser. What came in stays; a later Turn on or Sync now records consent again and reads.
