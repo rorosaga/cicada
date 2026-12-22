@@ -39,7 +39,22 @@ final class SignInApprovalPanelTests: XCTestCase {
         let connector = try JSONDecoder().decode(RemoteConnector.self, from: Data("""
         {"id":"ab12cd34","label":"ChatGPT","app":"chatgpt","scopes":["search"],"createdAt":"x","state":"active"}
         """.utf8))
+        var muse = try Self.match(app: "other", host: "agent.meta.ai", verified: false)
+        muse.earlier = [.init(id: "aaaa1111", label: "Muse", app: "muse", createdAt: "2026-12-21T20:54:00Z")]
+        let live = RemoteConnector(id: "aaaa1111", label: "Muse", app: "muse", scopes: ["search", "read", "ask"],
+                                   createdAt: "2026-12-21T20:54:00Z", state: "active", auth: "oauth")
+        let center = SignInPromptCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: "signin-render")))
+        let grown = SaveWhyNotchModel()
+        grown.grown = true
         let states: [(String, SignInApprovalPanel.Style, AnyView)] = [
+            ("settings-unknown", .settings, AnyView(SignInApprovalPanel(rendering: muse))),
+            ("settings-muse", .settings, AnyView(SignInApprovalPanel(rendering: muse, expected: .muse))),
+            ("notch-unknown", .notch, AnyView(SignInApprovalPanel(rendering: muse, style: .notch))),
+            ("notch-muse", .notch, AnyView(SignInApprovalPanel(rendering: muse, expected: .muse, style: .notch))),
+            ("notch-prompt", .notch, AnyView(SignInPromptView(center: center, notch: grown))),
+            ("permissions", .settings, AnyView(ConnectionPermissionsSheet(connector: live, onChanged: { _ in }, close: {}))),
+            ("permissions-saved", .settings,
+             AnyView(ConnectionPermissionsSheet(connector: live, saved: true, onChanged: { _ in }, close: {}))),
             ("settings-entry", .settings, AnyView(SignInApprovalPanel(rendering: nil))),
             ("settings-found", .settings, AnyView(SignInApprovalPanel(rendering: match, expected: .claude))),
             ("settings-done", .settings, AnyView(SignInApprovalPanel(rendering: match, approved: connector))),
