@@ -1,11 +1,12 @@
 # The app's whole Swift suite on a hosted macOS runner, for a branch before it merges, without loading the owner's Mac
-# (G185): push the commit to `full/<name>` (with Dev CI's whole backend suite) or to `swift/<name>` (this alone), read the
-# run, delete the branch. Never on a PR or on `dev`: `swift-lint` in dev-ci.yml is the check a PR waits for.
+# (G185): push the commit to `swift/<name>`, read the run, delete the branch (`full/<name>` runs Dev CI's whole backend
+# suite). Only for a change to the app: GitHub gives this account five macOS runners at a time, and `swift-lint` on every
+# open PR waits for the same five. Never on a PR or on `dev`: `swift-lint` in dev-ci.yml is the check a PR waits for.
 name: Swift suite
 
 on:
   push:
-    branches: ["full/**", "swift/**"]
+    branches: ["swift/**"]
 
 permissions:
   contents: read
