@@ -103,13 +103,13 @@ def find(memory_path: Path, query: str, *, whole: bool = False) -> list[dict]:
 
 def _conversations(memory_path: Path, result: dict) -> tuple[list[dict], int]:
     """The conversations an answer rests on, by title and day, newest first, and how many there are in all."""
-    from api.services import bank_index, sensitive_titles
+    from api.services import bank_index, episode_ids, sensitive_titles
 
     days = {c["episode_id"]: c.get("day") or "" for c in result.get("conversations") or [] if c.get("episode_id")}
     ids = list(dict.fromkeys([e for c in result.get("citations") or [] for e in c.get("source_episodes") or []] + list(days)))
     rows = []
     for eid in ids:
-        entry = bank_index.file(memory_path, "episodes", f"{eid}.md") if re.fullmatch(r"ep_[A-Za-z0-9._-]{1,200}", str(eid)) else None
+        entry = bank_index.file(memory_path, "episodes", f"{eid}.md") if episode_ids.EPISODE_STEM_RE.fullmatch(str(eid)) else None
         fm = dict(entry.frontmatter or {}) if entry is not None else {}
         if not fm or fm.get("deleted"):
             continue
