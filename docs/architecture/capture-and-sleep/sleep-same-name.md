@@ -307,3 +307,11 @@ in both a later conversation says which it was, and the tail does not read it. T
 the page, the old page held none of the finance lead's facts and the thin slides conversation went with him; two held him on a
 line and split nothing. The 3-run benchmark does not exercise a split (no `Split a page` commit in any of its six banks), so it
 shows nothing here but that the rest did not move.
+
+**One pet, one page (2026-12-22, `same_name_people.PETS`; behind `sleep_fewer_name_questions`, off).** A conversation rarely says
+what kind of animal a pet is, so a description guesses, and the judge read "a cat" beside "a dog" as two things that cannot be
+one: one made-up dog had three pages. When a description speaks of an animal, the judge is now told that its kind is often a
+guess and that a home does not keep two pets of one name; somebody else's animal and a person of the name stay others. A
+prompt with no animal in it is word for word what it was. `benchmarks/consolidation/one_pet_cases.json`, Haiku on the Claude
+plan, three repeats: one pet cut in two in 9 of 15 runs before and 0 of 15 after; two that are really two kept apart in 12 of 12
+both times.

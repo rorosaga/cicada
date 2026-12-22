@@ -222,6 +222,9 @@ class Settings(BaseSettings):
     # order). 1 = one call after another. A plan engine is further capped,
     # process-wide, by `agent_max_concurrency`, which Stage 1 already runs under.
     sleep_resolve_concurrency: int = 3              # CICADA_SLEEP_RESOLVE_CONCURRENCY
+    # Stage 2 leaves out of the judge's list the pages that share only a common word with a new name
+    # (`services/candidate_filter.py`). Off until a benchmark shows no loss.
+    sleep_fewer_name_questions: bool = False                 # CICADA_SLEEP_FEWER_NAME_QUESTIONS
     decay_nudge_threshold: float = 0.4
     archive_threshold: float = 0.2
 
