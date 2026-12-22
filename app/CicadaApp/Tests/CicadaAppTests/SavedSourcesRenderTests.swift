@@ -74,7 +74,7 @@ final class SavedSourcesRenderTests: XCTestCase {
                     TextTab<String>(id: "d", label: "Documents", count: 5), TextTab<String>(id: "s", label: "Saved", count: 9),
                     TextTab<String>(id: "m", label: "Media", count: 3)]
         let one = SavedFilter(source: "instagram"), folder = SavedFilter(source: "instagram", folder: "Kitchen")
-        for (name, filter) in [("all", SavedFilter()), ("instagram", one), ("picking", one), ("picking-all", folder),
+        for (name, filter) in [("all", SavedFilter()), ("instagram", one), ("folder", folder), ("picking", one), ("picking-all", folder),
                                ("removed", folder)] {
             let model = await model(filter)
             if name == "picking" { model.startSelecting("save-1"); model.toggle("save-4") }
