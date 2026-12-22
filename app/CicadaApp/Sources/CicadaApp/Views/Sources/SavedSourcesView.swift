@@ -121,14 +121,17 @@ struct SavedSourcesBrowser<Kinds: View>: View {
 }
 
 enum SavedLayout {
-    static let railWidth: CGFloat = 240
+    static let railWidth: CGFloat = 264
     /// G260 S5: the groups column of Graph › Grid.
     static let groupsWidth: CGFloat = 220
     static let cardWidth: CGFloat = 340
-    /// A tile's picture: 4:5, the shape a saved post's tile has on the sites it comes from.
-    static let tileMin: CGFloat = 140
-    static let tileMax: CGFloat = 190
-    static let tileAspect: CGFloat = 4.0 / 5.0
+    /// A tile's picture: square, and large enough to recognise a page by (owner 2026-12-21, ruling 116 (4); it was 4:5
+    /// at 140).
+    static let tileMin: CGFloat = 200
+    static let tileMax: CGFloat = 260
+    static let tileAspect: CGFloat = 1
+    /// A save is told from its neighbours by its title, so it gets a second line before it is cut.
+    static let tileTitleLines = 2
 }
 
 /// The sources holding saves, as narrow rows: *All saves* first, then each source with its count. Picking a row is the
@@ -157,12 +160,6 @@ struct SavedSourceRail: View {
                             Button(Copy.Saved.openSourcePage(source.label)) { open(source) }
                         }
                     }
-                    Text(Copy.Saved.railHint)
-                        .font(CicadaTheme.metaFont)
-                        .foregroundStyle(CicadaTheme.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, CicadaTheme.spacingMD)
-                        .padding(.horizontal, CicadaTheme.spacingSM)
                 } else {
                     ListSkeleton(message: Copy.Saved.reading, rows: 6)
                 }
@@ -171,6 +168,7 @@ struct SavedSourceRail: View {
             .padding(.bottom, CicadaTheme.spacingLG)
         }
         .accessibilityLabel(Copy.Saved.railLabel)
+        .accessibilityHint(Copy.Saved.railHint)   // on screen the chosen source's name over the grid is the way in
     }
 
     private func row<Mark: View>(id: String?, label: String, count: Int, @ViewBuilder mark: () -> Mark) -> some View {
@@ -418,7 +416,8 @@ struct SavedTile: View {
                     Text(save.item.title)
                         .font(CicadaTheme.metaMediumFont)
                         .foregroundStyle(CicadaTheme.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(SavedLayout.tileTitleLines)
+                        .multilineTextAlignment(.leading)
                         .truncationMode(.tail)
                     if !who.line.isEmpty {
                         // A long account gives way; the folder stays readable.
@@ -460,7 +459,7 @@ struct SavedTile: View {
                 StoredPreview(path: SavedGrid.picture(save)) {
                     ZStack {
                         CicadaTheme.surfaceHover
-                        if let mark { SourceLogoTile(origin: mark, size: .dense) }
+                        if let mark { SourceLogoTile(origin: mark) }
                     }
                 }
             }

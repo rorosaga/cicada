@@ -1256,7 +1256,7 @@ A preview line or the Sleep page's button that runs on an `openrouter/` model na
 
 **Look-alikes on a save's card (G260 S3; `LookAlikesRow.swift`, `Models/LookAlikes.swift`).** On Sources › Saved the
 card beside the grid shows a **Look-alikes** row under the save's own head: "Look-alikes" and, once, its basis ("By
-picture", or "By words" for a save with no picture yet), then up to eight 4:5 tiles, four to a line, each the save's
+picture", or "By words" for a save with no picture yet), then up to eight square tiles, four to a line, each the save's
 stored picture (its site's mark on the fill when it has none), the resting ring and the strong ring on hover (DR-9), no
 accent (DR-5), no rule above it (DR-11). A click opens that save's card in the same column and moves the grid's
 selection to it. Nothing alike, or no basis: no row at all. Only the Saved card asks (`EntityDetailCard.openLookAlike`,

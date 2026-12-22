@@ -4631,7 +4631,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    enough that nothing behind can be read (black on white left at 1.07:1; round 6's black left 1.09:1); dark is unchanged.
    An entity page does not say a fact in *In short* that its article says right below, and each fact ends like a sentence.
    What is not connected on Sources is a grid of tiles. Sleep opens on its title, the Devices row after the room. The demo
-   bar is one line where it fits.
+   bar is one line where it fits. On Saved a tile's picture is square and larger (200 to 260 points across, from 4:5 at 140)
+   and its title has two lines before it is cut; the account, the folder and the days stay under it.
    *Revisit (3) when:* he collapses the sidebar and leaves it so, or the design of the open questions says what their row should be.
    *Revisit (2) when:* a quote he reads does not support its answer, or he misses the confidence number.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
