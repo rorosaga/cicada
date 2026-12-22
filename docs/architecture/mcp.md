@@ -862,7 +862,7 @@ paused and not read for this bank in 20 hours; `cicada_reading_queue` (stdio onl
 (`https://www.youtube.com/playlist?list=WL`, `https://www.youtube.com/feed/history`), what to read (link, title,
 channel, and for history the day the page files it under), never click anything that changes a list, never sign in —
 and `reading_queue.counts` counts a due list as one of the person's asks, so the recall hook's "N links are waiting"
-hears it. **`cicada_record_youtube_list(list, outcome, videos?, via?, playlist_names?)`** (`record` scope, stdio only —
+hears it. **`cicada_record_youtube_list(list, outcome, videos?, via?, playlist_names?, playlist?, reached_end?)`** (`record` scope, stdio only —
 `catalog.NEVER_REMOTE`, the re-check's seat; a proposed CLI row `read youtube`, not exposed) under one admission and
 page lock: refused, writing nothing, in a demo bank, with reading off, for an unknown list or outcome, or a list not
 turned on; `needs_login`/`blocked` pause both lists for 7 days (no bank write; turning a list on again, or a later
@@ -879,7 +879,11 @@ history, so `list_defaults` never turns either on; `GET /reading/settings` `yout
 Both save under `youtube-playlist`, read by Sleep like Watch later (ruling 80): Liked videos under the folder `Liked videos`, a playlist's
 video under **the playlist's own name** (a `playlist` on each row, the label a Takeout's playlist file gives — a row naming
 none is left out and said), so a video in two lists is one page on both (`collections:`, the reply says "now on this list
-too"). Playlists are a pass: a call with `playlist_names` (what the index shows, `[]` for an account with none) and no
+too"). Playlists are YouTube's as they are now (2026-12-21,
+`youtube_playlists`): one renamed (known by its `id`, the `list=` part of its link) is renamed on its videos' pages and
+saves and its reason moves along; one the index no longer lists, or a video its playlist's page read to its end
+(`reached_end`) does not show, leaves it, by the same rule as a site's folders (`folder_pass.leaving`, `missing_twice`: two reads in a row); every video stays
+saved, and Watch later, Liked videos and any list that is no playlist are never touched. Playlists are a pass: a call with `playlist_names` (what the index shows, `[]` for an account with none) and no
 videos keeps the count and answers which at most 12 to open next, never-read first then least recently read; it is not yet
 a read. Machine state keeps a short hash of each playlist name and the time it was read, never the name
 (`folder_pass`). The YouTube lists stay **outside the saved lists' daily bound**, as Watch later and history always were: they
@@ -1079,6 +1083,10 @@ else, below).
   list with more saves than that in memory is not its end either. Every list read's instructions end with
   `FOCUS_WORDS`: keep the tab treated as focused (`Emulation.setFocusEmulationEnabled`) and scroll a few more times
   before `reached_end=true`. Tests: `test_unsaved_saves.py`.
+  **Gone, or not reached (2026-12-21).** Few enough to be marked is not enough: a read that stopped just short leaves a run of
+  saves unseen at the very bottom. More than 5 missing below everything the read showed (`save_dates.rank`) wait as
+  `pending_gone` (`saved_lists.hold_tail`; the list still counts as whole) until another whole read does not show them either;
+  those missing between shown ones are marked at once.
   **Folders too (G245, 2026-12-21).** A folder's page is read to its end once (`folder_whole`, hashes only; the reply says
   which are not yet, and `reached_end` on a folder's call says it is), those not yet read whole are opened first, and the
   read keeps room for 500 calls while any is left.
@@ -1098,8 +1106,11 @@ else, below).
   no author. A save kept before as a link alone gains its words once (`late_words`: at the end of the episode, then read
   in its turn; never over words it has, never a save a model read or the person removed). **Reading it all once more**
   is asked for, never automatic: `saved_lists.ask_whole` (`POST /sources/streams/check` with `whole`) makes the next
-  watched read go to the end, folders included; nothing kept turns new or is saved twice. Tests:
-  `test_saved_who_where_g245.py`.
+  watched read go to the end, folders included; nothing kept turns new or is saved twice. **Kept, not read** (`keepOnly`,
+  `saved_lists.keeps_only`): what that read finds, new saves and words for old ones alike, is stamped `processed_by: kept`
+  (`capture-and-sleep.md`) and never queued, over as many passes as the list and its folders take; the next ordinary read is
+  as before. **What the person removed stays removed:** a row whose save has `source_deleted_at` is passed over whole (no
+  words, name or folder) and the reply counts them. Tests: `test_saved_who_where_g245.py`, `test_whole_read_kept_g245.py`.
 * **What the live lists showed (measured 2026-11-24, values redacted).** X files Bookmarks under History: the old
   address lands on `/i/history`, a page titled History with two tabs, Bookmarks and Likes; the Bookmarks tab has a menu,
   probably the folders. The queue therefore names each X list by what it holds, gives the address as the place to start,
@@ -1657,6 +1668,9 @@ same way.
   questions with an answer turn in the note, 1 note with none among 17, 0 of 14 abstention questions spoke; LoCoMo 0 → 37 of
   375. Everyday coding asks on clones of two real banks: 0 of 36 got a line (an earlier, looser version got 16 of 36 on the
   bank with 713 unread); p50 45 / p95 62 ms on the largest. Personal-topic reach on a real bank was not measured.
+  A line nobody asked for holds a stricter bar than a search (2026-12-22, `ask_sources.may_volunteer`): nothing the
+  conversation door leaves out, nothing whose source was deleted, no conversation marked as sensitive, and no turn
+  `sensitive_text` finds a value in, since these lines come before Sleep has checked them.
 - **The vectors.** They only re-order pages already named, and only when the on-device embedder is already
   loaded. A hosted embedder is never sent a prompt.
 - **Repeats.** A per-session window keeps a page from being re-sent on consecutive turns.
@@ -2407,11 +2421,16 @@ clipped to 600 characters; and Ask never read an episode although every claim ca
 - **Cost.** On the benchmark bank the context build is ~20 ms (p95 ~30 ms, warm); the prompt grew from ~6–8k to
   ~8–17k characters. `api/tests/test_ask_source_words.py`.
 
+**Ask's days (G136, 2026-12-22).** Every agent door keeps a day exact (`2026-12-19`): `cicada_ask`, `/v1` and `POST /ask`
+send the model's words as written. A person's surface says it in words as it shows it: the Mac as it draws
+(`AskDays.swift`), the phone's door as it answers (`day_words`, only `phone_memory.shown`). The year is said only when it
+isn't this one, and a quote, code, a link, a file name or an id keeps the day as written. The notch has no Ask.
+
 **Ask failure words (G148, 2026-11-06).** When Ask's model call raises, `ask_failure` sorts the exception with the
 classifiers Sleep uses (`engine_errors` classes, `agent_engine.limit_kind_of`, `engine_cause`, `sleep_drain.offline_cause`
 — no keyword list of its own) into a closed code and `answer` becomes one sentence: what happened, what to do, and when it
 resets only when the vendor gave the time (`plan_window`, `plan_weekly`, `overage`, `plan_limit`, `key_limit`,
-`rate_limited`, `key_refused`, `model_unknown`, `engine_unavailable`, `timeout`, `offline`; `no_engine` is told before a
+`rate_limited`, `key_refused`, `network_blocked`, `model_unknown`, `engine_unavailable`, `timeout`, `offline`; `no_engine` is told before a
 call). The retrieved pages are still named, confidence is 0, no figure or price appears (ruling 12), an exception's message
 never does (G199: class and code in the log only), and a named failure is not asked twice (the reply retry is for a reply
 that could not be read). A reply that could not be read twice, or an exception that names none of the codes, degrades as

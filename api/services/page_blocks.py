@@ -32,7 +32,7 @@ from api.services import bank_index, book_marks, design_refs, page_citations
 from api.services import private_store
 
 #: The wire's version; it rides the card's ETag, so a new shape revalidates every held card.
-SHAPE = "blocks-8"
+SHAPE = "blocks-9"
 #: Every block, in the order a page reads them — the redesign proposal's page order (2026-10-28 §0/§1): why it matters,
 #: In short (part B, 2026-10-29: Sleep's summary of a long, busy page, ``in_short``), where to check, the type block
 #: (a map from stored coordinates, a look), what is ongoing, what the person marked in a book (ruling 64,
@@ -339,12 +339,12 @@ def card_etag(memory_path: Path, entity_id: str, *, extra: str = "") -> str:
     (the relations its relevance reads), stat'ed directly; the ``entities``, ``episodes`` and looks directories by their
     own mtime (any page, conversation or look written, added or removed — the names a relevance line uses, the
     conversations decay and relevance count); the bank's git head (its history and every committed file, the decay
-    tuning among them); the logo and people-photo caches outside the bank (the picture); the day (bands, a source's
+    tuning among them); the logo, people-photo and saved-picture caches outside the bank (the picture); the day (bands, a source's
     due date, an event's tense) and :data:`SHAPE`. ``extra``: the caller's own varying state.
 
     What it cannot see: a hand edit made in place (not renamed) to ANOTHER page or a conversation, which a running
     card never reads more than a name or a kind from — the next real write, commit or day moves it."""
-    from api.services import logo_service, messages_photos, person_photo, sync_service
+    from api.services import logo_service, media_preview, messages_photos, person_photo, sync_service
 
     mp = Path(memory_path)
     entities = mp / "entities"
@@ -360,6 +360,7 @@ def card_etag(memory_path: Path, entity_id: str, *, extra: str = "") -> str:
         "design": _dir(mp / design_refs.DESIGN_DIR),
         "git": sync_service.git_head(mp),
         "logos": sync_service._logos_component(mp),
+        "tile": _stat(media_preview.meta_file(mp, entity_id) or entities / "-"),   # a list read's picture, outside the bank
         "photos": f"{person_photo.stamp(bank)}:{messages_photos.stamp(mp)}",
         "day": date.today().isoformat(),
         "page": f"{mp}|{entity_id}|{SHAPE}|{extra}",

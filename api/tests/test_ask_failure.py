@@ -65,10 +65,12 @@ CLASSES = [
     (_Signal("Incorrect API key provided"), "key_refused"),
     (_Signal("Key limit exceeded (total limit)"), "key_limit"),
     (_Signal("429 Too many requests"), "rate_limited"),
+    (_Signal('403 {"error":{"type":"forbidden","message":"Request not allowed"}}'), "network_blocked"),
+    (engine_errors.EngineBlocked("x"), "network_blocked"),
 ]
 
 
-@pytest.mark.parametrize("exc,code", CLASSES, ids=[c for _, c in CLASSES])
+@pytest.mark.parametrize("exc,code", CLASSES, ids=[f"{i}-{c}" for i, (_, c) in enumerate(CLASSES)])
 def test_a_failed_call_is_told_with_its_cause(bank, exc, code):
     result, calls = _ask(bank, exc)
     assert result["failure"] == code

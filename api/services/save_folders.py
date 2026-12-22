@@ -72,6 +72,8 @@ CONFIRM_ABOVE = 100
 #: Origins whose own ``folder`` field is already the site's folder (a Takeout playlist, Watch later included).
 OWN_FOLDER_ORIGINS = frozenset({"youtube-playlist"})
 _LOCK = threading.Lock()
+#: ``processed_by`` of a save no model has read.
+_NO_MODEL_BY = (history_index.INDEXED_BY, history_index.NO_WORDS_BY, history_index.KEPT_BY)
 
 
 # ---- names -----------------------------------------------------------------------------------------------------------
@@ -114,6 +116,15 @@ def clean_names(raw) -> list[str]:
         if name and not any(_same(name, seen) for seen in out):
             out.append(name)
     return out[:MAX_PER_SAVE]
+
+
+def unique(names) -> list[str]:
+    """``names`` without the empty ones and without repeats (a folder in any case is one)."""
+    out: list[str] = []
+    for name in names:
+        if name and not any(_same(name, seen) for seen in out):
+            out.append(name)
+    return out
 
 
 def same(a: str, b: str) -> bool:
@@ -267,13 +278,13 @@ def reconcile_fm(fm: dict, table: dict, now: str) -> tuple[bool, bool]:
             return True, False
         # Ruling 80: a save waiting for tonight carries the folder's reason too (the stamp makes the reason the person's
         # words when it is read); only one in the pile is queued by it.
-        if history_index.save_state(fm) not in ("pile", "waiting", "no-words") if history_index.SAVES_READ \
+        if history_index.save_state(fm) not in ("pile", "waiting", "no-words", "kept") if history_index.SAVES_READ \
                 else history_index.kind(fm) not in ("list", "saved"):
             return False, False
-        if fm.get("processed", False) and fm.get("processed_by") not in (history_index.INDEXED_BY, history_index.NO_WORDS_BY):
+        if fm.get("processed", False) and fm.get("processed_by") not in _NO_MODEL_BY:
             return False, False     # a model read it: it keeps what it made
         fm[STAMP_KEY] = {"at": now, "folders": hit}
-        if fm.get("processed_by") in (history_index.INDEXED_BY, history_index.NO_WORDS_BY):
+        if fm.get("processed_by") in _NO_MODEL_BY:
             fm["processed"] = False     # the index's read was of the words alone: queue the real one
             fm.pop("processed_by", None)     # G114 R6: written only beside processed: true
             return True, True

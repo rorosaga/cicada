@@ -324,6 +324,25 @@ async def tidy_status(settings: Settings = Depends(get_settings)):
     return inbox_tend.tidy_status(settings.memory_path)
 
 
+@router.get("/inbox/silence")
+async def silence_status(settings: Settings = Depends(get_settings)):
+    """Ruling 105 amended (2026-12-21) — may 30 days of silence settle conflicts, "same as?" questions and page edits here:
+    ``state`` ``on``, ``off`` or ``held`` (questions older than that were already open when the rule arrived, so its first run
+    waits for a go), with counts of what it would settle now. Never a title, a name or any text."""
+    from api.services import silence_close
+
+    return await asyncio.to_thread(silence_close.status, settings.memory_path)
+
+
+@router.post("/inbox/silence")
+async def silence_switch(on: bool = Query(...), settings: Settings = Depends(get_settings)):
+    """The go (``on=true``) or stop for those three rules. Settles nothing itself: the next Sleep does, undoably."""
+    from api.services import silence_close
+
+    await asyncio.to_thread(silence_close.switch, settings.memory_path, on)
+    return await asyncio.to_thread(silence_close.status, settings.memory_path)
+
+
 @router.post("/inbox/web-check")
 async def web_check_sweep(
     dry_run: bool = Query(True, alias="dryRun"),

@@ -81,7 +81,7 @@ final class FeedIdentityTests: XCTestCase {
     func testReadingASaveDateBuildsNoFormatter() throws {
         let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.lastPathComponent == "APIClient.swift" })
         let text = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(text.contains("var recencyDate: Date { ISOStamp.sourceDate(contentSavedAt)"))
+        XCTAssertTrue(text.contains("return ISOStamp.sourceDate(contentSavedAt) ?? ISOStamp.sourceDate(savedAt) ?? .distantPast"))
         for source in try ThemeTokenTests.swiftSources() {
             let body = try String(contentsOf: source, encoding: .utf8)
             XCTAssertFalse(body.contains("$0.recencyDate > $1.recencyDate"), "\(source.lastPathComponent) parses dates in a comparator")

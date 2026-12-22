@@ -242,6 +242,13 @@ def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, un
     * a memory export entry alone, or a conversation the claim already credits, gains the source only.
     """
     _merge_fact_class(existing, incoming)
+    if existing.unsure:
+        from api.services.inbox_tend import persons_words
+
+        # Said again by the person since silence kept it (`silence_close`): confirmed. An agent's restatement, or an older
+        # conversation read late, confirms nothing.
+        if persons_words(incoming) and str(_said(incoming, untimed) or incoming.valid_from or "")[:10] >= existing.unsure:
+            existing.unsure = None
     if today is None:
         existing.confidence = max(existing.confidence, incoming.confidence)
         _merge_episodes(existing, incoming)

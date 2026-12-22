@@ -53,9 +53,11 @@ def cap(held: int) -> int:
 @dataclass(frozen=True)
 class Look:
     """What one pass says about its list's saves: ``ids`` are off it now; ``held`` looked gone but were too many for
-    one read (:func:`cap`), the pending check of a held end; ``settled`` says a pending check was answered."""
+    one read (:func:`cap`), the pending check of a held end; ``tail`` sit below everything the read showed, where a read
+    that stopped just short of the end would leave them; ``settled`` says a pending check was answered."""
     ids: list[str] = field(default_factory=list)
     held: list[str] = field(default_factory=list)
+    tail: list[str] = field(default_factory=list)
     settled: bool = False
 
 
@@ -158,4 +160,20 @@ def look(memory_path: Path, *, key: str, origin: str, seen: dict, whole: bool, f
     rest = [eid for eid in out if eid not in confirmed]
     if len(rest) > cap(len(held)):
         return Look(ids=confirmed, held=rest, settled=settled)
-    return Look(ids=confirmed + rest, settled=settled)
+    # Gone, or never reached (owner 2026-12-21: a read must tell the two apart)? A page loads its rows many at a time, so a
+    # read that stopped short leaves a run of them unseen at the very bottom: those wait for a second read to agree.
+    below = _below(memory_path, held, shown).intersection(rest) if whole and len(rest) > MAX_GONE else set()
+    if len(below) <= MAX_GONE:
+        below = set()
+    return Look(ids=confirmed + [i for i in rest if i not in below], tail=[i for i in rest if i in below], settled=settled)
+
+
+def _below(memory_path: Path, held: list[tuple[str, dict]], shown: set[str]) -> set[str]:
+    """The held saves that sit under every one the read showed, in the list's own order as Cicada knows it
+    (``save_dates.rank``)."""
+    from api.services import save_dates
+
+    rank = save_dates.ranker(memory_path)
+    order = sorted(held, key=lambda s: rank(s[1], s[0]), reverse=True)
+    last = max((n for n, (i, _) in enumerate(order) if i in shown), default=-1)
+    return {i for i, _ in order[last + 1:]}

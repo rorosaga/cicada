@@ -18,7 +18,7 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 
-from api.services import device_tokens, private_store
+from api.services import day_words, device_tokens, private_store
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +140,11 @@ def shown(memory_path: Path, result: dict) -> dict:
     pages = {c["entity_id"]: c.get("display_name") or c.get("entity_name") or c["entity_id"]
              for c in result.get("citations") or [] if c.get("entity_id")}
     conversations, total = _conversations(memory_path, result)
-    return {"text": _without_ids(str(result.get("answer") or "")), "confidence": float(result.get("confidence") or 0),
-            "gaps": [_without_ids(str(g)) for g in result.get("gaps") or []],
+    def said(text) -> str:
+        return day_words.in_words(_without_ids(str(text)))
+
+    return {"text": said(result.get("answer") or ""), "confidence": float(result.get("confidence") or 0),
+            "gaps": [said(g) for g in result.get("gaps") or []],
             "pages": [{"id": i, "name": n} for i, n in list(pages.items())[:PAGES_MAX]],
             "conversations": conversations, "conversationCount": total,
             "failure": result.get("failure"), "resetsAt": result.get("resets_at")}

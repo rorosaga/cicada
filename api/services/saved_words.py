@@ -9,6 +9,7 @@ What a save is, by where it stands (:func:`history_index.save_state`):
   night, newest first, and reads one first when the person talks about it.
 * ``no-words``: a title and a link, nothing for a model to read. Read when the person talks about it or their own
   agent opens it.
+* ``kept``: it holds the post's words and is found by them. Sleep reads it only once the person talks about it.
 * ``read``: an ordinary item; it says nothing special.
 * ``record``: another service's record (a repository the person owns, a joined community, a tab open on another
   device) and, outside the bank, watch history and follows. Kept and never read, because the person did not save it.
@@ -44,6 +45,7 @@ def tag(state: str | None) -> str:
     """The short word a line about a save carries when it is not read; nothing for a read one (an ordinary item). A
     record another service keeps says it is kept and never read."""
     return {"waiting": "not read yet", "pile": "not read yet", "no-words": "nothing to read yet",
+            "kept": "not read yet",
             "record": "kept, never read"}.get(state or "", "")
 
 
@@ -56,6 +58,8 @@ def about(state: str | None) -> str:
     if state == "no-words":
         return ("it holds only a title and a link, so there is nothing to read yet: Sleep reads it when the person talks "
                 "about it or their own agent opens it")
+    if state == "kept":
+        return "kept with its words, not read yet: Sleep reads it when the person talks about it"
     if state == "record":
         return "a record another service keeps for the person, not something they saved: kept, never read"
     return "read by Sleep"
@@ -108,3 +112,8 @@ def not_a_save(what: str) -> str:
 def recorded_posts() -> str:
     """What a record tool says of the posts it just saved: they are saved, and when Sleep reads them."""
     return f"Saved posts are read by Sleep: {clause()}."
+
+
+def kept_posts() -> str:
+    """What a record tool says of a whole read the person asked to have kept and not read."""
+    return "The person asked for this read to be kept and searchable: Sleep reads one of these when they talk about it."

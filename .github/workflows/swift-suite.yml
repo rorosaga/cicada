@@ -1,11 +1,12 @@
 # The app's whole Swift suite on a hosted macOS runner, for a branch before it merges, without loading the owner's Mac
-# (G185): push the commit to `full/<name>` (with Dev CI's whole backend suite) or to `swift/<name>` (this alone), read the
-# run, delete the branch. Never on a PR or on `dev`: `swift-lint` in dev-ci.yml is the check a PR waits for.
+# (G185): push the commit to `swift/<name>`, read the run, delete the branch (`full/<name>` runs Dev CI's whole backend
+# suite). Only for a change to the app: GitHub gives this account five macOS runners at a time, and `swift-lint` on every
+# open PR waits for the same five. Never on a PR or on `dev`: `swift-lint` in dev-ci.yml is the check a PR waits for.
 name: Swift suite
 
 on:
   push:
-    branches: ["full/**", "swift/**"]
+    branches: ["swift/**"]
 
 permissions:
   contents: read
@@ -37,13 +38,14 @@ jobs:
 
       # Each test's line goes to a file, so a test that never ends is the last one named there. What a hosted runner can't
       # judge is left out and runs on a Mac before a release: the scroll tests never end without a screen, the pixel tests
-      # draw differently, two check a time, and one reads the Mac's own appearance.
+      # draw differently, some check a stopwatch, and one reads the Mac's own appearance.
       - name: The whole suite
         timeout-minutes: 25
         run: |
           set -o pipefail
           cd app/CicadaApp
           skip=(ChatThreadScrollTests BookwormRendererTests test_aCitedPassageIsWashedAndUnderlined
+                EnginePickerTimingTests QuickIndexLatencyTests
                 testAnalysisTimeOfOneFrame testTheModelWaitsThenOpensThenSwapsAtOnce
                 test_the_persisted_choice_is_read_at_launch_not_mirrored_from_a_view)
           NSUnbufferedIO=YES swift test --skip-build "${skip[@]/#/--skip=}" > "$RUNNER_TEMP/swift.log" 2>&1

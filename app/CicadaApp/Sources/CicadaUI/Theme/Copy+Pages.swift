@@ -72,6 +72,7 @@ extension Copy {
         public static func linesCite(_ n: Int) -> String { n == 1 ? "cited on 1 line" : "cited on \(UsageFormat.count(n)) lines" }
         public static func until(_ when: String) -> String { "until \(when)" }
         public static let itSeems = "It seems that"
+        public static let notConfirmed = "not confirmed"
         public static let morePerspectives = "More in Perspectives"
         public static func moreBeliefs(_ n: Int) -> String { n == 1 ? "1 more in Perspectives" : "\(UsageFormat.count(n)) more in Perspectives" }
 

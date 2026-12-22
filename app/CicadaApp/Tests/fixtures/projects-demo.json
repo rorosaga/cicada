@@ -1071,6 +1071,7 @@
       "target": null,
       "text": "Bob is connecting to Lab Cluster Example to run the Pick And Place Demo",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-09-23",
       "validTo": null
      },
@@ -1210,6 +1211,7 @@
       "target": null,
       "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-09-22",
       "validTo": "2026-09-22"
      },
@@ -1559,6 +1561,7 @@
        "target": null,
        "text": "Pick And Place Demo due 2026-10-05",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-07-22",
        "validTo": null
       }
@@ -1657,6 +1660,7 @@
       "target": null,
       "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-09-22",
       "validTo": "2026-09-22"
      },
@@ -1779,6 +1783,7 @@
        "target": null,
        "text": "Pick And Place Demo due 2026-10-05",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-07-22",
        "validTo": null
       }
@@ -2417,6 +2422,7 @@
       "target": null,
       "text": "Bob is connecting to Lab Cluster Example to run the Pick And Place Demo",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-09-23",
       "validTo": null
      },
@@ -2556,6 +2562,7 @@
       "target": null,
       "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-09-22",
       "validTo": "2026-09-22"
      },
@@ -2823,6 +2830,7 @@
       "target": null,
       "text": "Bob started calibrating the gripper camera",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-08-30",
       "validTo": null
      },
@@ -2969,6 +2977,7 @@
       "target": null,
       "text": "The arm is fully assembled",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-08-09",
       "validTo": "2026-08-09"
      },
@@ -3131,6 +3140,7 @@
       "target": null,
       "text": "Bob started the Rover Arm Project",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-07-15",
       "validTo": "2026-07-15"
      },
@@ -3246,6 +3256,7 @@
        "target": "2026-10-01",
        "text": "First grasp",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-09-10",
        "validTo": null
       },
@@ -3296,6 +3307,7 @@
        "target": null,
        "text": "First grasp due 2026-09-09",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-07-22",
        "validTo": "2026-09-09"
       }
@@ -3359,6 +3371,7 @@
        "target": null,
        "text": "Pick And Place Demo due 2026-10-05",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-07-22",
        "validTo": null
       }
@@ -3422,6 +3435,7 @@
        "target": null,
        "text": "Lab showcase due 2026-11-02",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-07-22",
        "validTo": null
       }
@@ -3483,6 +3497,7 @@
        "target": "2026-08-12",
        "text": "Arm assembled",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-08-09",
        "validTo": null
       },
@@ -3533,6 +3548,7 @@
        "target": null,
        "text": "Arm assembled due 2026-08-12",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-07-22",
        "validTo": "2026-08-12"
       }
@@ -3635,6 +3651,7 @@
       "target": null,
       "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
       "trace": null,
+      "unsure": null,
       "validFrom": "2026-09-22",
       "validTo": "2026-09-22"
      },
@@ -3755,6 +3772,7 @@
        "target": "2026-10-01",
        "text": "First grasp",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-09-10",
        "validTo": null
       },
@@ -3805,6 +3823,7 @@
        "target": null,
        "text": "First grasp due 2026-09-09",
        "trace": null,
+       "unsure": null,
        "validFrom": "2026-07-22",
        "validTo": "2026-09-09"
       }

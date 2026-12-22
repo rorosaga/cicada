@@ -148,7 +148,7 @@ shell. The tool's own description says the rest; a tool your connection does not
 | `cicada_refresh_claim` | `limit?`, `release?` | not yet |
 | `cicada_record_refresh` | `entity_id`, `source`, `lease_token`, `outcome`, `predicate?`, `value?`, `ended?`, `quotes?`, `captured_at?`, `summary?`, `via?` | not yet |
 | `cicada_reading_queue` | `limit?`, `unattended?` | not yet |
-| `cicada_record_youtube_list` | `list`, `outcome`, `videos?`, `via?`, `playlist_names?` | not yet |
+| `cicada_record_youtube_list` | `list`, `outcome`, `videos?`, `via?`, `playlist_names?`, `playlist?`, `reached_end?` | not yet |
 | `cicada_record_saved_list` | `platform`, `outcome`, `items?`, `via?`, `handle?`, `profile_url?`, `continues?`, `folder?`, `folder_names?`, `reached_end?` | not yet |
 | `cicada_record_substack_list` | `list`, `outcome`, `items?`, `via?`, `reached_end?` | not yet |
 | `cicada_record_profile` | `entity_id`, `url`, `outcome`, `company?`, `position?`, `quotes?`, `summary?`, `via?` | not yet |

@@ -75,9 +75,11 @@ from api.services import (
     quiet_pages,
     repo_context,
     repo_observations,
+    save_dates,
     saved_posts,
     same_name,
     source_refresh,
+    source_streams,
     sync_service,
     sync_ticker,
     telemetry,
@@ -250,7 +252,7 @@ def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_ma
             "markdown_content": saved_posts.filter_related(memory_path, served_prose(parsed.body)[0]),
             "raw_markdown": raw,
             "raw_omitted": raw_omitted,
-            "media": _build_media_block(fm, parsed.body, entity_id=entity_id),
+            "media": _saved_facts(memory_path, entity_id, fm, _build_media_block(fm, parsed.body, entity_id=entity_id)),
             "is_owner": bool(fm.get("owner")),
             "decay": EntityDecay(
                 decay_class=effective.decay_class,
@@ -590,6 +592,22 @@ def _chapters(raw) -> list[VideoChapter] | None:
            if isinstance(c, dict) and isinstance(c.get("t"), int) and not isinstance(c.get("t"), bool)
            and c["t"] >= 0 and str(c.get("title") or "").strip()]
     return out or None
+
+
+def _saved_facts(memory_path: Path, entity_id: str, fm: dict, block: EntityMedia | None) -> EntityMedia | None:
+    """G245: a save's own facts on its page: the folders it is in on its site, the day it was posted, and the day it was
+    saved when that is known (``save_dates``, the one answer the grid gives too)."""
+    if block is None or not block.url:
+        return block
+    held = source_streams.episodes(memory_path).folders_of
+    names = [n for ep in fm.get("source_episodes") or [] for n in held.get(str(ep), ())]
+    when = save_dates.of(memory_path, entity_id)
+    # The grid's own picture: the tile a list read brought stands in for a page with none, unless the person chose initials.
+    preview = block.preview
+    if preview is None and entity_picture.inputs_for(fm).choice != "initials":
+        preview = media_preview.served_path(memory_path, entity_id, fm)
+    return block.model_copy(update={"folders": list(dict.fromkeys(names)), "posted": when.posted, "saved_day": when.day,
+                                    "preview": preview})
 
 
 def _build_media_block(frontmatter: dict, body: str, *, entity_id: str | None = None) -> EntityMedia | None:

@@ -75,6 +75,44 @@ def named(raw) -> Named:
     return out
 
 
+def note_listed(entry: dict, listed: Named) -> tuple[bool, dict[str, str]]:
+    """Keep in a list's own ``entry`` the folders its site listed: hashes and numbers alone. ``(changed, renamed)``: whether
+    they are other folders than the last time, and ``{hash of the old name: new name}`` for each whose id is known under
+    another name. A folder is its id; what is known of its old name follows it."""
+    hashes = {folder_hash(n) for n in listed.names}
+    before, ids = entry.get("folder_set"), dict(entry.get("folder_ids") or {})
+    renamed: dict[str, str] = {}
+    for name, own in listed.ids.items():
+        i, h = folder_hash(own), folder_hash(name)
+        if ids.get(i) and ids[i] != h:
+            renamed[ids[i]] = name
+        ids[i] = h
+    entry["folder_ids"] = {i: h for i, h in ids.items() if h in hashes}
+    entry["folder_count"] = len(listed.names)
+    entry["folder_set"] = sorted(hashes)
+    entry["folder_counts"] = {folder_hash(n): c for n, c in listed.counts.items()}
+    if renamed:
+        to = {old: folder_hash(new) for old, new in renamed.items()}
+        entry["folder_whole"] = [to.get(h, h) for h in entry.get("folder_whole") or []]
+        for held in ("folder_reads", "folder_doubt"):
+            if isinstance(entry.get(held), dict):
+                entry[held] = {to.get(h, h): v for h, v in entry[held].items()}
+    return before is not None and before != entry["folder_set"], renamed
+
+
+def note_settled(entry: dict, name: str, *, held: list[str], shown: int, pass_id: str | None) -> None:
+    """Keep in a list's own ``entry`` what a folder's read to its end left open (``held``), or drop an older doubt."""
+    h = folder_hash(name)
+    doubts = {k: v for k, v in (entry.get("folder_doubt") or {}).items() if k != h}
+    if held:
+        doubts[h] = {"ids": held, "shown": int(shown), "pass": pass_id}
+        entry["folder_whole"] = [x for x in entry.get("folder_whole") or [] if x != h]
+    if doubts:
+        entry["folder_doubt"] = doubts
+    else:
+        entry.pop("folder_doubt", None)
+
+
 @dataclass(frozen=True)
 class Leaving:
     """What one read of a folder's own page says about the saves Cicada holds in it: ``out`` are no longer in it;

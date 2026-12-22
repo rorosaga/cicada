@@ -66,8 +66,7 @@ enum FeedEyebrow {
 enum FeedDates {
     static func day(_ item: MediaFeedItem, locale: Locale = .autoupdatingCurrent,
                     timeZone: TimeZone = .autoupdatingCurrent, withYear: Bool = false) -> String? {
-        let date = item.recencyDate
-        guard date != .distantPast else { return nil }
+        guard let date = item.savedDate else { return nil }
         var style = withYear ? Date.FormatStyle().day().month(.abbreviated).year()
                              : Date.FormatStyle().day().month(.abbreviated)
         style.locale = locale
@@ -76,8 +75,7 @@ enum FeedDates {
     }
 
     static func age(_ item: MediaFeedItem, now: Date) -> String? {
-        let date = item.recencyDate
-        guard date != .distantPast else { return nil }
+        guard let date = item.savedDate else { return nil }
         return InboxAge.compact(days: max(0, Int(now.timeIntervalSince(date) / 86_400)))
     }
 }

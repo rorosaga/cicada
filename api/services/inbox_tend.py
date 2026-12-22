@@ -95,7 +95,7 @@ from typing import Any
 from loguru import logger
 
 from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
-from api.services import name_or_thing, private_store, training_record
+from api.services import name_or_thing, private_store, silence_close, training_record
 
 GROUP = "sleep"
 #: ``claim_reconciler.SAID_LATER``.
@@ -178,6 +178,8 @@ RULES: dict[str, str] = {
     "fading_closed": "Not answered in 30 days; the page stays as it is, and it is asked again if it fades further",
     "fading_archived": "Faded with nothing new said about it; archived, and a later mention brings it back",
     "name_quiet": "Not said in 30 days; the name is still findable, and it is asked again if it comes up",
+    # Ruling 105 amended (owner 2026-12-21, `silence_close`): a conflict, a "same as?" and a page edit nobody answered.
+    **silence_close.RULES,
 }
 #: What the settled list says each retired "same as?" question became (owner 2026-11-04, `pair_evidence`).
 RETIRED = {"owner_unsaid": "Not asked: nothing you said names you that",
@@ -194,7 +196,7 @@ ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed
                          "already_known", "same_value", "moved_on",
                          "own_bookkeeping", "prose_compare", "already_described", "not_fading", "source_corrected",
                          "already_one_page", "already_a_name", "names_one_page", "which_one_folded",
-                         "fading_closed", "fading_archived", "name_quiet"})
+                         "fading_closed", "fading_archived", "name_quiet", *silence_close.RULES})
 #: The judged kinds (owner, 2026-10-17: the inbox keeps only what genuinely needs the person). Not ``decay`` since ruling
 #: 105 (owner 2026-12-07): every fading check is settled by a rule (archived, or closed after 30 days) or waits for the
 #: person, so the judge's reads go to the questions it can close (24 of a night's 30 had gone to fading checks).
@@ -276,6 +278,8 @@ class Decision:
     #: ``found_by_agent`` only (ruling 84): ``{"episode": the citations' episode, "evidence": [{where, quote}], "trail": [the
     #: audit of the session]}``. The claim's span points into the episode; the record keeps the evidence and the trail.
     found: dict | None = None
+    #: ``silence_newest`` only: the value kept is marked unsure (``Claim.unsure``).
+    unsure: bool = False
     #: G118 slice 4: the judging model's own one line, when ``reason`` is a template built from the person's words (a
     #: join's, a revisit's). Empty: a model's decision keeps ``reason`` as its why; an engine-free rule keeps none.
     why: str = ""
@@ -2482,6 +2486,9 @@ def decision_why_of(d: Decision, *, engine: str | None = None) -> dict | None:
         # The same ``closed_why`` Stage 3 leaves when it closes a value this way, the conversation as ``ref``.
         return decision_why.make(RULES[SAID_LATER], by=decision_why.RULE, at=date.today().isoformat(), rule=SAID_LATER,
                                  what="close", ref=d.spans[0]["episode"])
+    if d.rule == silence_close.NEWEST:
+        return decision_why.make(d.reason or RULES[d.rule], by=decision_why.RULE, at=date.today().isoformat(), rule=d.rule,
+                                 what="close")
     if not d.model:
         return None
     return decision_why.make(d.why or d.reason, by=d.model, at=_now(), rule=d.rule, engine=engine)
@@ -2498,6 +2505,8 @@ def still_holds(memory_path: Path, d: Decision) -> bool:
     rule decides the same again. Asked inside the settle's own hold (Sleep's window or the tidy's admission)."""
     if not guard_holds(memory_path, d):
         return False
+    if d.rule in silence_close.RULES:
+        return silence_close.still_holds(memory_path, d)
     if d.rule == "full_name_one":
         # Ruling 74b (2026-11-24): a model read twice; what is re-checked here is everything that is not a reading.
         from api.services import full_name_join
@@ -2585,7 +2594,7 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
                                                    if found_rel else [])],
                               record=(record_path, {**fm, "settled": _record(fm, d, authors[0], span,
                                                                              engine if d.model else None)}, body),
-                              fold_pages=bool(d.request and d.request.get("action") == "merge"),
+                              fold_pages=bool(d.request and d.request.get("action") == "merge"), unsure=d.unsure,
                               why=decision_why_of(d, engine=engine if d.model else None))
     held = _BATCH.get()
     joins = False
@@ -2605,8 +2614,8 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
     token = inbox_actor.set_actor(actor)
     found_quote = ([{"episode": d.found["episode"], "quote": d.found["evidence"][0]["quote"]}]
                    if d.found and d.found.get("evidence") else None)
-    if d.rule == SAID_LATER:
-        # Where the later value was said: the kept claim's evidence span, and the day the earlier one closes.
+    if d.rule in (SAID_LATER, silence_close.NEWEST) and d.spans:
+        # Where the kept value was said: the kept claim's evidence span, and the day the earlier one closes.
         said = d.spans[0]
         text = evidence.source_document(memory_path, said["episode"])[1]
         found_quote = [{"episode": said["episode"], "quote": text[said["start"]:said["end"]],
@@ -3108,6 +3117,9 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
     searched = 0
     seen = 0
     judge_seen = _load_judged(memory_path) if judge_cap is not None and not dry_run else {}
+    silence = silence_close.Pass(memory_path, today=today, dry_run=dry_run)
+    rows = await asyncio.to_thread(pending, memory_path)
+    silent = await asyncio.to_thread(silence.start, rows)
     judge_dirty = False
     verdicts: list[dict] = []
     call_fn = llm_fn
@@ -3118,7 +3130,7 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             resp = llm_fn(*args, **kwargs)
             verdicts.append(json_parse.parse_json_object_or(_content(resp), {}))
             return resp
-    for path, _fm, _body in await asyncio.to_thread(pending, memory_path):
+    for path, _fm, _body in rows:
         if kinds is not None and str(_fm.get("kind") or "") not in kinds:
             continue
         if limit is not None and seen >= limit:
@@ -3181,6 +3193,12 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                 d, why = found, ""
             elif rwhy not in ("not_on_record",):
                 why = f"{why}+record:{rwhy}" if why else f"record:{rwhy}"
+        owed = judge and llm_fn is not None and any(w in why for w in ("needs_judge", "judge_failed", "record_failed"))
+        if d is None and silent and kind in silence_close.KINDS and not report.stopped and not owed:
+            # Ruling 105 amended (2026-12-21): last, once nothing on the record could close it. A question the judge has not
+            # come to yet, or failed on, waits for it.
+            d, quiet = await asyncio.to_thread(silence.decide, path, fm)
+            why = "" if d is not None else why if quiet == "waiting" else f"{why}+silence:{quiet}"
         if trace is not None:
             trace(trace_row(memory_path, path.stem, fm, d, why, verdicts, fingerprint, engine=engine))
         if d is None:
@@ -3704,6 +3722,8 @@ def vetted_decision(memory_path: Path, row: dict) -> tuple[Decision, str | None]
 
     if rule == SAID_LATER:
         fresh = said_later_decision(memory_path, item_id, fm)
+    if rule in silence_close.RULES and fresh is None:
+        fresh = silence_close.Pass(memory_path, today=today).decide(path, fm)[0]
     if rule in ENGINE_FREE or rule == SAID_LATER:
         if fresh is None or fresh.rule != rule or fresh.request != request:
             raise Unvetted("changed")

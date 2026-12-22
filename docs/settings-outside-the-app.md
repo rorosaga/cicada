@@ -44,3 +44,26 @@ ledger"). It is on by default and stays on this machine.
 
 To turn it off, set `CICADA_TELEMETRY=off` in the environment the backend starts with and restart Cicada. To turn it
 on again, remove the variable (or set it to `on`). The app shows the new state after the restart.
+
+## Reading from the outside world
+
+Each switch below is on unless it says otherwise. To turn one off, set it to `off` in the environment the backend
+starts with and restart Cicada; to turn it on again, remove it.
+
+| Variable | On (default) | Off |
+|---|---|---|
+| `CICADA_ALLOW_CONNECTOR_FETCH` | Sleep goes to the web on its own: the services you connected, the links you saved, checks on pages | Sleep fetches nothing on its own. A sync or sign-in you start still works |
+| `CICADA_ALLOW_LOGO_FETCH` | Logos, and previews of what you saved | Neither is fetched; a page with no picture of its own shows initials |
+| `CICADA_ALLOW_PERSON_PHOTO_FETCH` | Photos of the people in your memory | No photo is fetched. Also off when logos are off |
+| `CICADA_ALLOW_PERSON_PHOTO_PROXY` | X, Instagram and LinkedIn photos, asked through a third-party picture service | That service is never asked. Also off when photos are off |
+
+One is off until you turn it on: `CICADA_ALLOW_FEED_FETCH=1` (exactly `1`) lets Cicada read your RSS and calendar
+feeds by itself.
+
+## Cicada's own agent
+
+Cicada can work an open question with your files, the web and your browser, as a Claude Code session on your plan
+(ruling 84 in [TODO.md](goals/TODO.md)). It is on by default.
+
+- `CICADA_HARNESS_AGENT=false` turns the agent off.
+- `CICADA_HARNESS_SIGNED_IN=false` keeps the agent, and stops it reading through your signed-in browser.

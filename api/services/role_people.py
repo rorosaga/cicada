@@ -805,8 +805,11 @@ def ask_same(memory_path: Path, page_id: str, other_id: str, context: str, *,
     """One "Is <A> the same as <B>?" question between two pages that both exist, answered by folding one page into the
     other (``fold_page``) — never a merge without the person's answer. ``None`` when the pair is already asked, or the
     person said they are different (``ClarificationManager.create``)."""
+    from api.services import silence_close
     from api.services.clarification_manager import ClarificationManager
 
+    if silence_close.asked_and_quiet(memory_path, page_id, other_id):
+        return None   # by id: a name may not round-trip to it, so `create` alone could miss the pair
     name, other_name = _page_name(memory_path, page_id), _page_name(memory_path, other_id)
     item = ClarificationManager(Path(memory_path)).create(
         entity_name=name, source_episode="", uncertainty_type=f"Possible duplicate of {other_name}",

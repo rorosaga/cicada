@@ -1512,11 +1512,13 @@ writes every save index-only, `take_turns` releases nothing, `retire` retires a 
   however its slices fall, a connector poll, an agent's list pass, the stars of a first GitHub sync, a browser's first set of
   tab groups), and a save received more than `LATE_DAYS = 30` after the day it was saved, whatever its door. *Nothing to read*
   (`processed_by: no-words`): a title, a link and a site on a link no page is read from (`link_enrichment._excluded_media`:
-  a walled site, a video, a paper), alone or in a bulk. A *record* (his own repository, a joined community, an open tab) is
+  a walled site, a video, a paper), alone or in a bulk. *Kept* (`processed_by: kept`, `history_index.KEPT_BY`, owner 2026-12-21):
+  a whole read he asked to have kept and searchable at no cost; no night releases it, and only his talking about it, a reason or
+  a folder's reason queues it. A *record* (his own repository, a joined community, an open tab) is
   index-only as before, never released, never woken (`history_index.is_record`). A feed item is as the code read it. The bulk
   decision rides a context variable (`media_ingestor.bulk_door`, `is_bulk`), so no door's signature moved.
 - **`kind` names a save only while it is index-only** (`pile` or a record). `save_state` says where a save stands (`waiting`,
-  `pile`, `no-words`, `read`, `record`) and `not_read` is the one place "not read yet" comes from. Every save already kept in a
+  `pile`, `no-words`, `kept`, `read`, `record`) and `not_read` is the one place "not read yet" comes from. Every save already kept in a
   bank is stored `processed: true, processed_by: index`, so it is in the pile with nothing migrated.
 - **The day's number** (`take_turns`, run by `_index_without_model_safely` at the start of every run that reads, never a tidy-up
   run): `SAVES_PER_DAY = 100` less what was released today (`turn_released_on`), newest saved day first, ties by id, flipped to
@@ -4167,6 +4169,22 @@ bank, 7 Dec: of 220 open fading checks, 140 archived and 19 closed on the first 
 clarifications, 43 dropped. A name its own conversation never says (a label made for it) is not dropped: nothing would
 find it.
 
+**Conflicts, "same as?" and page edits nobody answered (ruling 105 amended, owner 2026-12-21, `silence_close`).** The last
+step of move (2), for a question no rule, judge or record search closed (one the judge has not reached or failed on
+waits). `Pass.decide` counts 30 days from `since`: the latest of the day it was raised, the day a "later" ran out, the last
+night it was not served (its page gone or quiet) and, for a conflict, the day its last value was said. A question whose
+subject the person names in a conversation Sleep has not read waits. *Conflict* (`silence_newest`): the last
+said wins (day, then message in one conversation, then turn time); with no order (both in one message too), or with a side
+the person said and a newer one they did not, it stays open. Whose words a side is, `_kind` judges now, not from the claim;
+a bare number or plain word counts only in a sentence that shares a word with the predicate (`_by_chance`). `inbox_service._conflict_plan`
+keeps it without raising its confidence or bumping the page, stamps `Claim.unsure` (not on the person's own word, said last,
+over another's) and writes the other as history. *"Same as?"* (`silence_apart`) and *page edit* (`silence_dropped`) are retired
+with nothing written (an edit whose evidence is the person's own words stays open); `asked_and_quiet` and `dropped_edit` read the settled records so the writers do not raise them again
+(a "same as?" returns when a conversation of the close's day or later raises it). An undo is `sleep_settle: undone`, as for
+every rule. **The first run is held:** `inbox_silence/<bank>.json` in Cicada's home holds the switch and the nights a
+question was hidden (ids and days). With no switch set, a memory with a question of these kinds 30 days old or more is
+`held` and settles none; one without starts by itself. `POST /inbox/silence?on=true|false` sets it, and the next Sleep acts.
+
 **Consolidate reads everything (owner, 2026-09-29; TODO ruling 13; scheduled runs too since 2026-09-30, ruling 16).** "I don't want to cap the max episodes per sleep —
 it's just progress Cicada has to go through." A **person-started** run (`POST /sleep/trigger`, so every Consolidate door:
 the Sleep page, Home's and the intake card's *Read now*, the menu-bar worm) — and, since ruling 16, a **scheduled** one, on the scheduled engine — is a **drain** — `run(..., drain=True)`, one
@@ -4250,7 +4268,9 @@ and Cicada never reads the profile's credentials file. Same fixed host, same sea
 sign-in with none is no engine. Each credential says its own failure: a 401 or 403 on a key is `EngineKeyRefused` (Ask's
 `key_refused`, "the API key was refused"; until this date it read as `engine_unavailable`, "isn't signed in"); a refused
 sign-in, or one whose renewal the token endpoint refuses, is `EngineSignInExpired` (Ask's `signin_expired`, "Your API
-sign-in has expired"); a renewal that never reached the endpoint is the network's. Measured on the pinned SDK 2.1.0: a
+sign-in has expired"); a renewal that never reached the endpoint is the network's. A 403 that refuses where the request
+came from (a region, a VPN, a block page; `forbidden`, not the key's `permission_error`) is `EngineBlocked` on either
+credential, and on the plan too (`engine_cause`'s `network_blocked`, 2026-12-22): Ask and Sleep name the network, never the key. Measured on the pinned SDK 2.1.0: a
 key also goes out as `Authorization: Bearer` (the open check below).
 **Caching.** One breakpoint at the end of the system prompt, TTL 1 hour: the same bytes every call of a stage, and a user
 message that differs every call, so anything marked later would be written and never read. A drain's next batch reaches the
