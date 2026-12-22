@@ -29,7 +29,7 @@ import re
 import threading
 from collections import Counter, OrderedDict
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -73,7 +73,8 @@ from api.services import sensitive_titles
 # `displayName` (`same_name`).
 # g141-10 (ruling 56, 2026-11-04): `GET /projects` carries only the person's own rows and `suggested` is always empty; a
 # conversation row adds `by` and `reason`, the conversations read adds `proposed`, a page row adds `reason`.
-PROJECT_SHAPE = "g141-10"
+# g141-11 (ruling 119, 2026-12-22): the timeline adds `calendars` (the ones the person ticked) and `events`.
+PROJECT_SHAPE = "g141-11"
 TREE_DEPTH = 2
 MAX_SCAN_PAGES = 200          # §6.6: raw scans are capped; hitting the cap sets `partial`
 COMMONS_DEGREE = 12           # R-PJ20
@@ -1658,7 +1659,7 @@ def _cluster(bank: _Bank, tree: list[str], neighbours: dict[str, dict], commons:
 
 
 def build(memory_path: Path, project_id: str, *, tz_name: str | None, since: str | None = None,
-          transcript_exists: Callable | None = None) -> ProjectTimeline | None:
+          transcript_exists: Callable | None = None, now: datetime | None = None) -> ProjectTimeline | None:
     bank = _Bank(memory_path, tz_name, transcript_exists)
     root = bank.resolve(project_id)
     if root is None or bank.type_of(root) != "project" or not bank.live(root):
@@ -1706,8 +1707,9 @@ def build(memory_path: Path, project_id: str, *, tz_name: str | None, since: str
                      status=str(fm.get("status") or "active"), created=created, **_header(bank, root))
     from api.services import project_conversations, project_influences
 
-    from api.services import project_pages
+    from api.services import project_calendars, project_pages
 
+    calendars, calendar_events = project_calendars.build(bank, root, now=now)
     reasons, _ = project_conversations.tie_reasons(memory_path, root, tz_name=tz_name, bank=bank)
     tied_count = project_conversations.count(memory_path, root, tz_name=tz_name, bank=bank, reasons=reasons)
     pages, pages_total, page_counts = project_pages.build(bank, root, tree, around, _commons(bank, around), owner,
@@ -1738,7 +1740,7 @@ def build(memory_path: Path, project_id: str, *, tz_name: str | None, since: str
         knowledge=_knowledge(memory_path, fm),
         # Decisions 9 and 10 (2026-10-28): the pulse's weekly bars and Pages in this project.
         conversation_days=project_conversations.days(bank, reasons), pages=pages, pages_total=pages_total,
-        page_counts=page_counts)
+        page_counts=page_counts, calendars=calendars, events=calendar_events)
 
 
 def now_next(memory_path: Path, project_id: str) -> tuple[dict | None, dict | None]:

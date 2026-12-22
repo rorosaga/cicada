@@ -277,7 +277,7 @@ def test_a_merge_carries_the_persons_keys(tmp_path):
 
 
 def test_the_shape_moves_so_caches_refetch_once():
-    assert project_timeline.PROJECT_SHAPE == "g141-10"   # g141-10: ruling 56
+    assert project_timeline.PROJECT_SHAPE == "g141-11"   # g141-10: ruling 56
 
 
 def test_removing_a_project_moves_the_lists_etag(client):

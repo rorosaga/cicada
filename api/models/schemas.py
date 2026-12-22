@@ -2449,6 +2449,42 @@ class ProjectTimeline(CamelModel):
     pages: list["ProjectPageRow"] = []
     pages_total: int = 0
     page_counts: dict[str, int] = {}
+    # Ruling 119 (3): the calendars the person ticked for it and their events from yesterday on, soonest first.
+    calendars: list["ProjectCalendar"] = []
+    events: list["ProjectEvent"] = []
+
+
+class ProjectCalendar(CamelModel):
+    """A calendar of this Mac a project may show. ``missing``: ticked, and no longer there to follow."""
+    id: str
+    title: str = ""
+    account: Optional[str] = None
+    provider: Optional[str] = None
+    ticked: bool = False
+    missing: bool = False
+
+
+class ProjectEvent(CamelModel):
+    """An event of a ticked calendar: not work, not a mention. ``at`` is None for an all-day one."""
+    id: str                     # its episode
+    title: str = ""
+    day: str
+    end_day: str
+    at: Optional[str] = None
+    calendar: str               # the ticked calendar's id
+    series: Optional[str] = None     # one value for every time a repeating event comes round
+
+
+class ProjectCalendars(CamelModel):
+    """What the picker lists. ``synced``: Cicada has read this Mac's calendars at least once into this memory."""
+    project: str
+    synced: bool = False
+    calendars: list[ProjectCalendar] = []
+
+
+class CalendarsPut(CamelModel):
+    """The whole list as it should be: the ids of the ticked calendars."""
+    ids: list[str]
 
 
 class ProjectPageRow(CamelModel):
