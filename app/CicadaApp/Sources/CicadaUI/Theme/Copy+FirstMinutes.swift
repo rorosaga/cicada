@@ -20,7 +20,7 @@ extension Copy {
         public static let openIt = "Open it"
 
         // Agents, and who reads
-        public static let agentsSubline = "They remember what you tell them, and share it."
+        public static let agentsSubline = "What you tell one, the others know."
         public static let whatConnectRuns = "What Connect runs"
         public static func planReads(_ plan: String) -> String { "Your \(plan) reads what comes in" }
         public static func when(_ phrase: String) -> String { phrase.prefix(1).uppercased() + phrase.dropFirst() }
@@ -32,7 +32,7 @@ extension Copy {
         // The notch
         public static let notchTitle = "I'll ask from the notch"
         public static let topTitle = "I'll ask from the top of your screen"
-        public static let notchSubline = "Bookmark something and I ask why. Open an app I can read and I offer to."
+        public static let notchSubline = "I ask why you saved something, and offer to read the apps you use."
         public static func readsBookmarks(_ browsers: [String]) -> String {
             "Turning it on brings in your \(ListFormatter.localizedString(byJoining: browsers)) bookmarks."
         }

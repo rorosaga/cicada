@@ -365,7 +365,7 @@ struct OnboardingView: View {
                             onGetStarted: { advance(.pointer) }, onTryDemo: tryDemo)
             } else if page == .notch {
                 NotchStep(width: width, hasNotch: NSScreen.screens.contains { $0.safeAreaInsets.top > 0 },
-                          browsers: notchBrowsers.map(\.name), waiting: store.status.value?.waitingForSleep,
+                          browsers: notchBrowsers.map(\.name),
                           alreadyOn: SaveWhyPrefs(defaults: .standard).enabled && NotchSwitch.isOn(.standard),
                           busy: busy, failure: failure,
                           onBack: { go(skipsAgents ? .welcome : .agents, .pointer) },

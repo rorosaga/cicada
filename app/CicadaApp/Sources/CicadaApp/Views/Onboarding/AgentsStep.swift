@@ -64,7 +64,7 @@ struct AgentsStep: View {
         let status = AgentStepRows.status(row, started: started.contains(row.id))
         return OnboardingRowLine(logo: AgentStepRows.umbrellaLogo(row.id), name: row.name, systemFallback: "sparkles",
                                  detail: outcome[row.id],
-                                 status: status.word == Copy.Status.notConnected ? nil : status, detailLines: 2) {
+                                 status: status.word == Copy.Status.notConnected ? nil : status, detailLines: 2, minHeight: 56) {
             if !started.contains(row.id) { action(row) }
         }
     }
@@ -200,7 +200,7 @@ struct WhoReadsRow: View {
 
     private func line(_ logo: String?, _ title: String, _ detail: String, _ button: String) -> some View {
         OnboardingRowLine(logo: logo, name: title, systemFallback: "moon", prominentGlyph: logo == nil, detail: detail,
-                          detailLines: 2) {
+                          detailLines: 2, minHeight: 64) {
             OnboardingRowAction(title: open ? Copy.agentsDone : button) { open.toggle() }
         }
     }

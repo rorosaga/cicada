@@ -10,8 +10,6 @@ struct NotchStep: View {
     let hasNotch: Bool
     /// The browsers *Turn on* starts reading, by name: only those that need no permission (`NotchTurnOn`).
     let browsers: [String]
-    /// The menu bar's own number, so the worm here is the one that flies up.
-    let waiting: Int?
     let alreadyOn: Bool
     let busy: Bool
     let failure: String?
@@ -25,8 +23,10 @@ struct NotchStep: View {
     @State private var focus = SaveWhyFocus()
     @State private var anchor = ScreenFrameAnchor.Holder()
 
-    static let pictureHeight: CGFloat = 330
+    static let pictureHeight: CGFloat = 230
     static let barHeight: CGFloat = 30
+    /// The picture is a sample, its bookmark and its number both: the line under it says what the number counts.
+    static let sampleWaiting = 3
     private static let notchWidth: CGFloat = 170
 
     private static func drawnNotch() -> SaveWhyNotchModel {
@@ -55,7 +55,7 @@ struct NotchStep: View {
             Rectangle().fill(CicadaTheme.bgFocus.opacity(0.7)).frame(height: CicadaTheme.scaled(Self.barHeight))
             HStack {
                 Spacer()
-                BookwormView(state: (waiting ?? 0) > 0 ? .curious(count: waiting ?? 0) : .happy, pointSize: 18, artSet: .small)
+                BookwormView(state: .curious(count: Self.sampleWaiting), pointSize: 22, artSet: .small)
                     .background(ScreenFrameAnchor(holder: anchor))
                     .padding(.trailing, CicadaTheme.spacingLG)
             }
@@ -106,7 +106,7 @@ struct NotchStep: View {
             .disabled(busy)
             .padding(.top, CicadaTheme.spacingSM)
         }
-        .padding(CicadaTheme.spacingXL)
+        .padding(CicadaTheme.scaled(40))   // Welcome's card, so the words start at one edge
         .frame(maxWidth: .infinity, alignment: .leading)
         .onboardingCard()
     }
