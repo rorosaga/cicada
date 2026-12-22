@@ -430,11 +430,17 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   `who_typed.mark` marks the turns that are such a text whole (spacing aside: a terminal splits one mid-word), sent by a
   session that had it first. A turn with other words in it stays the person's, and so does a text that an earlier turn,
   not an agent's, already held: their words, passed on. The pass looks only at sessions Sleep has not read and that carry
-  the key; no transcript is read again, for anyone. A claim whose stored evidence says `user` inside a turn marked later
-  is served as the agent's (`evidence.kind_now`); the file keeps what it said.
+  the key; no transcript is read again, for anyone.
   The Reader is told which turns those are and who sent them: `GET /episodes/{id}/text` turns carry `typedByAgent` and
   `sender`, the harness of the one session that had sent that whole text by then (`who_typed.sent_from`: worked out on
   read, never stored; null when no session's record matches or two harnesses' do).
+- **A stored `user` label is judged when it is used (2026-12-22, `evidence.whose_now`).** A claim keeps the kind its span
+  had the night it was written; since then its turn may have been marked as an agent's, or its conversation be known as an
+  agent's saved note or a saved page. So every rule that asks whether a claim rests on the person's own words
+  (`inbox_tend.persons_words`, `may_close`: Stage 3, the inbox rules and judge, relations, standing rules) reads the
+  conversation's record now, by the rule a new span gets (`kind_for`), and the Reader's citations do the same
+  (`kind_now`). Nothing is rewritten: the ledger keeps what it said and no span moves. The label stands when the
+  conversation is gone or the cited text changed, except in an agent's note, which is the agent's throughout.
 - **A captured session's title is the person's own words, never a wrapper tag** (2026-10-14, `episode_title`). The
   first person message can open with a wrapper — `<pasted_content id="…">` around a paste, or a harness block that
   arrived inside the person's text (G110 gate C) — and the old first-line rule (G105 R12) titled the session by the
