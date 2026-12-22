@@ -1929,6 +1929,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
 | 114 | Skills are pages like any other type; the Skills page is gone | In force |
 | 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
+| 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 | 116 | The Mac app redesign: a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 
 ### The rulings
@@ -4584,6 +4585,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    too narrow for words and a page (under 820 pt) it folds to the icons by itself and comes back, his choice untouched; and a project's list narrows so its pages and conversations stay beside it with the sidebar open.
    *Revisit when:* he collapses the sidebar and leaves it so, or the design of the open questions says what their row should be.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
+118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
    have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model
    call Cicada makes itself is recorded whole on his Mac: the input, the reply with its tool calls, the model, the step, the

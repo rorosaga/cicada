@@ -50,7 +50,8 @@ final class RemoteConnectorTests: XCTestCase {
         XCTAssertEqual(unverified.title(now: now), "Unverified app (registered 3 min ago)")
         XCTAssertEqual(unverified.remoteApp, .other)  // no brand mark from where it returns
         XCTAssertEqual(unverified.detail, "Returns to claude.ai")
-        XCTAssertEqual(unverified.initialScopes, [.search, .sources])
+        // An unverified app's ask never starts raw conversations on: only what is within the defaults is.
+        XCTAssertEqual(unverified.initialScopes, [.search])
         let verified = try JSONDecoder().decode(RemoteSignInMatch.self, from: Data("""
         {"ref":"rq_2","verified":true,"clientName":"Claude Code","clientKind":"cimd","clientHost":"claude.ai",
          "redirectHost":"localhost","loopback":true,"app":"claude-code","scopesAsked":[],
