@@ -118,7 +118,7 @@ async def get_project_timeline(project_id: str, request: Request, response: Resp
 
 async def _project_timeline(project_id: str, request: Request, response: Response, since: Optional[str],
                             settings: Settings):
-    from api.services import project_calendars
+    from api.services import project_calendars, project_pages
 
     mp, tz = settings.memory_path, _tz()
     since_day = None
@@ -130,7 +130,8 @@ async def _project_timeline(project_id: str, request: Request, response: Respons
     stem = _project_stem(mp, project_id)
     etag = await sync_service.etag_for_async(mp, "entities", "episodes", "inbox",
                                              extra=f"project|{stem}|{since_day or ''}|{project_timeline.PROJECT_SHAPE}|{git_service.AUTHOR_SHAPE}|{tz}"
-                                                   f"|{project_timeline.owner_token(mp)}|{project_calendars.token(mp)}")
+                                                   f"|{project_timeline.owner_token(mp)}|{project_calendars.token(mp)}"
+                                                   f"|{project_pages.folders_token(mp)}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     index_state = await run_in_threadpool(_index_state, mp)
@@ -667,7 +668,8 @@ async def tie_conversation(project_id: str, body: ConversationTie, settings: Set
     async with _write_lock:
         stem = _project_stem(mp, project_id)
         try:
-            paths = await run_in_threadpool(project_ownership.tie, mp, stem, body.episode, remove=body.remove)
+            paths = await run_in_threadpool(project_ownership.tie, mp, stem, body.episode, remove=body.remove,
+                                            undo=body.undo)
         except project_ownership.OwnershipError as exc:
             raise _refuse(exc)
         if paths:
@@ -688,7 +690,8 @@ async def tie_page(project_id: str, body: PageTie, settings: Settings = Depends(
         stem = _project_stem(mp, project_id)
         try:
             # A repository page is one of the project's repositories (ruling 53); any other page a hand tie.
-            paths = await run_in_threadpool(project_ownership.attach, mp, stem, body.entity, remove=body.remove)
+            paths = await run_in_threadpool(project_ownership.attach, mp, stem, body.entity, remove=body.remove,
+                                            undo=body.undo)
         except project_ownership.OwnershipError as exc:
             raise _refuse(exc)
         if paths:
