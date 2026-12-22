@@ -608,7 +608,7 @@ struct ProjectPageView: View {
     }
 
     private func eventRow(_ event: ProjectEvent, _ t: ProjectTimeline, dayTold: Bool = false, rest: ProjectEvents.Rest? = nil) -> some View {
-        ProjectEventRow(title: event.title, meta: ProjectEvents.meta(event, calendars: t.calendars, today: today, dayTold: dayTold, rest: rest)) {
+        ProjectEventRow(title: DayWords.inText(event.title), meta: ProjectEvents.meta(event, calendars: t.calendars, today: today, dayTold: dayTold, rest: rest)) {
             Instant.run { provenance.open(ReaderTarget(episode: event.id, subjectId: projectId, knownTitle: event.title, fromProject: projectId)) }
         }
     }

@@ -92,12 +92,12 @@ final class ProjectCalendarsTests: XCTestCase {
         }
         XCTAssertEqual(say(event("a", 1, at: "2026-12-23T19:00:00Z"), one), "Tomorrow, 3:00 PM")
         XCTAssertEqual(say(event("a", 3), two), "Dec 25, all day, Robotics lab")
-        XCTAssertEqual(say(event("a", 3, last: 11), one), "Dec 25 to Jan 2")
+        XCTAssertEqual(say(event("a", 3, last: 11), one), "Dec 25 to Jan 2, 2027")
         // Under the day's own heading a one-day event does not say the day again; a longer one still says its span.
         XCTAssertEqual(ProjectEvents.meta(event("a", 3), calendars: two, today: today, dayTold: true, calendar: zone("UTC"), locale: us),
                        "All day, Robotics lab")
         XCTAssertEqual(ProjectEvents.meta(event("a", 3, last: 11), calendars: one, today: today, dayTold: true, calendar: zone("UTC"), locale: us),
-                       "Dec 25 to Jan 2")
+                       "Dec 25 to Jan 2, 2027")
     }
 
     func testATickSendsTheWholeListAndAnUntickedCalendarsEventsLeaveAtOnce() async throws {
