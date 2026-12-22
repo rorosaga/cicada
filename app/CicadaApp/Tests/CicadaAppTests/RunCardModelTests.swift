@@ -88,7 +88,7 @@ final class RunCardModelTests: XCTestCase {
         XCTAssertEqual(card.durationText, "2 h 14 m")
         XCTAssertEqual(card.outcome, .finished)
         XCTAssertEqual(card.ranAt, "2026-09-30T10:14:00+00:00")
-        XCTAssertEqual(card.timeText(timeZone: utc), "10:14 AM")
+        XCTAssertEqual(card.timeText(locale: us, timeZone: utc), "10:14 AM")
         XCTAssertNotNil(card.usageLine(locale: us), "ruling 12: the run's usage, with its basis")
     }
 
@@ -141,9 +141,9 @@ final class RunCardModelTests: XCTestCase {
     func testTheHeadSaysTodayAndYesterdayInWords() throws {
         let card = try XCTUnwrap(RunCardModel.cards([try plainCycle()], locale: us, timeZone: utc).first)
         func at(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
-        XCTAssertEqual(card.whenText(now: at("2026-10-26T20:00:00+00:00"), timeZone: utc), "Today, 1:18 PM")
-        XCTAssertEqual(card.whenText(now: at("2026-10-27T01:00:00+00:00"), timeZone: utc), "Yesterday, 1:18 PM")
-        XCTAssertEqual(card.whenText(now: at("2026-11-02T20:00:00+00:00"), timeZone: utc), "Oct 26, 1:18 PM")
+        XCTAssertEqual(card.whenText(now: at("2026-10-26T20:00:00+00:00"), locale: us, timeZone: utc), "Today, 1:18 PM")
+        XCTAssertEqual(card.whenText(now: at("2026-10-27T01:00:00+00:00"), locale: us, timeZone: utc), "Yesterday, 1:18 PM")
+        XCTAssertEqual(card.whenText(now: at("2026-11-02T20:00:00+00:00"), locale: us, timeZone: utc), "Oct 26, 1:18 PM")
         XCTAssertTrue(card.isSameDay(as: "2026-10-26T01:00:00+00:00", timeZone: utc))
         XCTAssertFalse(card.isSameDay(as: "2026-10-25T23:00:00+00:00", timeZone: utc))
         XCTAssertEqual(card.metaLine, "Read for 23 s", "a plain cycle never recorded who started it")

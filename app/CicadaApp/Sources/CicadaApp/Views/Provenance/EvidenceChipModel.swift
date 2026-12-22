@@ -198,7 +198,7 @@ enum EvidenceLabel {
                          timeZone: TimeZone = .autoupdatingCurrent) -> String {
         let label = said ?? Self.label(chip, meta: meta)
         guard let day = ReaderTime.day(timestamp: nil, episode: chip.episode, locale: locale,
-                                       timeZone: timeZone, withYear: false) else { return label }
+                                       timeZone: timeZone) else { return label }
         return "\(label) · \(day)"
     }
 
@@ -209,13 +209,10 @@ enum EvidenceLabel {
                               timeZone: TimeZone = .autoupdatingCurrent) -> String {
         var parts = [said ?? label(chip, meta: meta)]
         if let date = ReaderTime.episodeDate(chip.episode, timeZone: timeZone) {
-            var style = Date.FormatStyle().day().month(.wide)
-            style.locale = locale
-            style.timeZone = timeZone
-            parts.append(date.formatted(style))
+            parts.append(DayWords.day(date, .long, locale: locale, timeZone: timeZone))
         }
         var sentence = parts.joined(separator: ", ")
-        if let title = meta?.title, !title.isEmpty { sentence += ", in \(title)" }
+        if let title = meta?.title, !title.isEmpty { sentence += ", in \(DayWords.inText(title))" }
         sentence += "."
         if opens { sentence += " \(Copy.Provenance.opensTheConversation)" }
         return sentence

@@ -180,7 +180,7 @@ struct WhereThisCameFromSection: View {
 
     private func conversationRow(_ row: ProvenanceConversation) -> some View {
         let title = row.title.isEmpty ? Copy.Provenance.untitled : row.title
-        let day = ReaderTime.day(timestamp: row.timestamp, episode: row.episodeId, withYear: false)
+        let day = ReaderTime.day(timestamp: row.timestamp, episode: row.episodeId)
         return Button {
             open(row)
         } label: {

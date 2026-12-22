@@ -105,7 +105,9 @@ final class AskTurnsTests: XCTestCase {
     /// The rows say "7 Nov", so the answer over them says the day in words too.
     func testAnAnswersDaysReadInWords() throws {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T12:00:00Z"))
-        func read(_ text: String, _ region: String = "GB") -> String { AskDays.inWords(text, now: now, region: region) }
+        func read(_ text: String, _ region: String = "GB") -> String {
+            DayWords.inText(text, now: now, locale: Locale(identifier: "en_\(region)"))
+        }
         XCTAssertEqual(read("The arm was assembled on 2026-11-07, and the demo is due (2027-01-02)."),
                        "The arm was assembled on 7 November, and the demo is due (2 January 2027).")
         XCTAssertEqual(read("The arm was assembled on **2026-11-07**.", "US"), "The arm was assembled on **November 7**.")

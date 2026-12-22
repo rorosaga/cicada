@@ -170,20 +170,14 @@ enum VideoWords {
     static func recordedDay(_ iso: String?, locale: Locale = .autoupdatingCurrent,
                             timeZone: TimeZone = .autoupdatingCurrent) -> String? {
         guard let iso, let date = VideoStateCache.parse(iso) else { return nil }
-        var style = Date.FormatStyle().day().month(.abbreviated)
-        style.locale = locale
-        style.timeZone = timeZone
-        return date.formatted(style)
+        return DayWords.day(date, locale: locale, timeZone: timeZone)
     }
 
     /// "2:40 PM" from the record's ISO instant — the run card's done rows.
     static func recordedTime(_ iso: String?, locale: Locale = .autoupdatingCurrent,
                              timeZone: TimeZone = .autoupdatingCurrent) -> String? {
         guard let iso, let date = VideoStateCache.parse(iso) else { return nil }
-        var style = Date.FormatStyle(date: .omitted, time: .shortened)
-        style.locale = locale
-        style.timeZone = timeZone
-        return date.formatted(style)
+        return DayWords.time(date, locale: locale, timeZone: timeZone)
     }
 
     /// The app's name for an agent a queue row or a record names, or "an unknown agent" (ruling 106) — DATA, never a

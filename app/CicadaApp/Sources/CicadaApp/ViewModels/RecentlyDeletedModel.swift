@@ -137,7 +137,7 @@ final class RecentlyDeletedModel {
 /// What a row says, pure so its words are tested: the title (the first conversation's own), and one quiet line.
 enum RecentlyDeletedRowText {
     static func title(_ entry: RecentlyDeletedEntry) -> String {
-        entry.title.isEmpty ? Copy.RecentlyDeleted.untitled : entry.title
+        entry.title.isEmpty ? Copy.RecentlyDeleted.untitled : DayWords.inText(entry.title)
     }
 
     /// "Deleted and forgotten · from Nov 28", or for an agent's request "<agent> asked to delete this · from Nov 28".

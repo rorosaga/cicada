@@ -146,7 +146,7 @@ final class InboxPresentationTests: XCTestCase {
         let titled = try caused(#"{"episodeId":"ep_2026-08-25_001","timestamp":"2026-08-25T10:00:00Z","harness":"claude-code","excerpt":"x","tier":"claim"}"#)
         let age = InboxRowAge.of(titled, now: now, locale: us, timeZone: utc)
         XCTAssertEqual(age.text, "4w")
-        XCTAssertEqual(age.help, "Aug 25, 2026")
+        XCTAssertEqual(age.help, "Aug 25")
         let none = try caused(#"{"excerpt":"[ no source recorded ]","tier":"none"}"#)
         XCTAssertEqual(InboxRowAge.of(none, now: now).text, "")
         XCTAssertEqual(InboxRowAge.of(none, now: now).help, Copy.Inbox.noSourceAge)

@@ -1065,12 +1065,14 @@ def commit(memory_path: Path, paths: list[str], *, action: str, author: str, tri
 
 
 def local_when(item: Reminder, tz: str | None) -> str:
-    """The due time as the person reads it: ``Fri 11 Dec, 15:00``; ``no time yet`` when none was said."""
+    """The due time as the person reads it: ``Fri 11 Dec, 15:00``, with the year when it is not this one; ``no time
+    yet`` when none was said."""
     due = parse_when(item.due)
     if due is None:
         return "no time yet"
     local = due.astimezone(_zone(item, tz))
-    return local.strftime("%a %d %b, %H:%M").replace(" 0", " ")
+    year = "" if local.year == _now(None).astimezone(local.tzinfo).year else " %Y"
+    return local.strftime(f"%a %d %b{year}, %H:%M").replace(" 0", " ")
 
 
 def day_of(item: Reminder, tz: str | None) -> date | None:

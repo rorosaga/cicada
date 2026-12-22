@@ -130,12 +130,8 @@ enum HomeFigures {
         }
         let c = calendar.dateComponents([.year, .month, .day], from: instant)
         let day = ISODay(year: c.year ?? 1970, month: c.month ?? 1, day: c.day ?? 1)
-        let time = DateFormatter()
-        time.locale = locale
-        time.calendar = calendar
-        time.timeZone = calendar.timeZone
-        time.setLocalizedDateFormatFromTemplate("jmm")
-        return "\(RelativeDay.phrase(day, today: today, locale: locale)) \(time.string(from: instant))"
+        let time = DayWords.string(instant, template: "jmm", locale: locale, timeZone: calendar.timeZone)
+        return "\(RelativeDay.phrase(day, today: today, locale: locale)) \(time)"
     }
 
     /// Round 5 — `when` without its leading day word when that word is today's, for a line that already says "today"

@@ -90,7 +90,8 @@ from api.services.auth import cicada_home
 # 30: ruling 112 (2026-12-11) — the decisions line asks for none to be raised off its own topic.
 # 31: 2026-12-11 — a chat Cicada joins midway sends what came before, once (the desktop relay line).
 # 32: 2026-12-11 — a date the person must act by: offer a reminder once (`cicada_remind`, ruling 108).
-CONTRACT_VERSION = 32
+# 33: 2026-12-22 — item 1 says to say a date as a person would (owner: "May 17th, 2026 rather than 2026-xx-xx").
+CONTRACT_VERSION = 33
 MAX_TOKENS = 1800
 VARIANTS = ("claude-code", "codex", "desktop", "generic")
 
@@ -125,7 +126,10 @@ REMOTE_VARIANT = "remote"
 # 21: ruling 112 (2026-12-11) — the decisions line asks for none to be raised off its own topic.
 # 22: 2026-12-11 — a chat Cicada joins midway sends what came before, once (`earlier`).
 # 23: 2026-12-11 — a date the person must act by: offer a reminder once, where the connection holds `cicada_remind`.
-REMOTE_CONTRACT_VERSION = 23
+# 24: 2026-12-22 — the same clause on dates as the local item 1.
+REMOTE_CONTRACT_VERSION = 24
+#: How an agent says a day to the person. The tools go on taking and returning `YYYY-MM-DD`.
+SAY_DATES = "Say dates as people do (\"May 17\")."
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -190,9 +194,9 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
     ask = "A factual question: `cicada_ask`, no recall first." if "cicada_ask" in tools else ""
     if reads:
         items.append((ask + " " if ask else "Recall first: ") + ("Otherwise: " if ask else "") + ", ".join(reads)
-                     + ". State only what the tools returned.")
+                     + ". State only what the tools returned. " + SAY_DATES)
     elif ask:
-        items.append(ask + " State only what the tools returned.")
+        items.append(ask + " State only what the tools returned. " + SAY_DATES)
     if "cicada_check_nudges" in tools:
         answer = (
             "resolve one with `cicada_resolve_inbox(id, option_key)` only with the person's own choice "
@@ -383,12 +387,12 @@ _CONTRACT = (
     "## Contract\n"
     "1. A factual question: `cicada_ask`, no recall first. `cicada_recall(query)` at the start of a topic, "
     "`cicada_recall_detail(entity_id)` for a page, `cicada_sources(entity_id)` for an `ep_…` conversation, "
-    "`cicada_timeline(since)` for what changed recently. State only what the tools returned. Ask where a project "
-    "stands with `cicada_project(project)` and where the "
+    "`cicada_timeline(since)` for what changed. State only what the tools returned. " + SAY_DATES
+    + " Ask where a project stands with `cicada_project(project)` and where the "
     "work in this folder stopped with `cicada_continue()`. When useful, end a working reply with a brief `State:` "
     "(in flight / blocked / next); optional, not a handoff ritual. Unread conversations and notes are searched too "
     "(marked \"not yet read by Sleep\"); `cicada_pending(query)` lists what waits on a topic. Say so when an "
-    "answer rests on one: Sleep has not confirmed it.\n"
+    "answer rests on one.\n"
     "2. Questions come up naturally or not at all: after `cicada_recall`, `cicada_check_nudges(mode=\"ask\", "
     "topic=<their words this turn>, entity_ids=<recall ids>)` returns only questions on what they are discussing; "
     "ask one in your own words, as a person would, after their request, never as a banner. If their "
@@ -444,7 +448,7 @@ _SHORT_CONTRACT = (
     "## Contract (short form; details in each tool's description, full text from `cicada_handshake`)\n"
     "1. A factual question: `cicada_ask`, no recall first. A topic's start: `cicada_recall(query)`; also "
     "`cicada_recall_detail`, `cicada_sources`, `cicada_timeline`, `cicada_project`, `cicada_continue`, "
-    "`cicada_pending`. State only what the tools returned.\n"
+    "`cicada_pending`. State only what the tools returned. " + SAY_DATES + "\n"
     "2. Questions come up naturally or not at all: after a recall, `cicada_check_nudges(mode=\"ask\", topic, "
     "entity_ids)`; ask one as a person would, after their request. Already answered in their words: "
     "`cicada_resolve_inbox(id, quote)`. Never guess an answer.\n"

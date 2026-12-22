@@ -131,7 +131,7 @@ struct ReferenceCard: View {
         var edited = AttributedString(row.edited.map { " · \($0)" } ?? "")   // G244: the same quiet place
         edited.foregroundColor = CicadaTheme.textTertiary
         guard let title = row.title else { return who + gone + edited }
-        var rest = AttributedString(" · \(title)")
+        var rest = AttributedString(" · \(DayWords.inText(title))")
         rest.foregroundColor = CicadaTheme.textPrimary
         return who + rest + gone + edited
     }

@@ -152,7 +152,13 @@ struct ValidityBarStrip: View {
                 }
             }
             .offset(x: x, y: CGFloat(row) * 16)
-            .help("\(claim.object) · \(claim.validFrom) → \(claim.validTo ?? "now")")
+            .help("\(claim.object) · \(days(of: claim))")
+    }
+
+    /// "Sep 9 → now".
+    private func days(of claim: Claim) -> String {
+        func words(_ iso: String) -> String { DayWords.day(iso: iso) ?? iso }
+        return "\(words(claim.validFrom)) → \(claim.validTo.map(words) ?? "now")"
     }
 
     /// One shared formatter for the whole strip — `dayValue`/`todayString` are

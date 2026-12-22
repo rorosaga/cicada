@@ -177,7 +177,7 @@ enum HiddenPostsNote {
         guard hidden > 0, let record, !record.dismissed else { return nil }
         let age = now.timeIntervalSince(record.since)
         guard age < Double(showForDays) * 86_400 else { return nil }
-        let day = record.since.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated))
+        let day = DayWords.day(record.since, now: now, locale: locale)
         return Copy.Keep.moved(hidden, since: day, locale: locale)
     }
 }

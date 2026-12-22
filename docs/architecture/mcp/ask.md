@@ -272,7 +272,8 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
 
 **Ask's days (G136, 2026-12-22).** Every agent door keeps a day exact (`2026-12-19`): `cicada_ask`, `/v1` and `POST /ask`
 send the model's words as written. A person's surface says it in words as it shows it: the Mac as it draws
-(`AskDays.swift`), the phone's door as it answers (`day_words`, only `phone_memory.shown`). The year is said only when it
+(`DayWords.swift`), the phone's door as it answers (`day_words`, only `phone_memory.shown`; month first when the phone's
+`Accept-Language` is a region that says it so). The year is said only when it
 isn't this one, and a quote, code, a link, a file name or an id keeps the day as written. The notch has no Ask.
 
 **Ask failure words (G148, 2026-11-06).** When Ask's model call raises, `ask_failure` sorts the exception with the

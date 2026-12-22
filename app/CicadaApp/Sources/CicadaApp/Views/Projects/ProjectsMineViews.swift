@@ -267,7 +267,7 @@ struct ProjectKnowledgePanel: View {
         Button { openConversation(row) } label: {
             HStack(spacing: CicadaTheme.spacingSM) {
                 OriginMark(origin: row.harness ?? row.origin ?? "mcp", size: 14)
-                Text(row.title.isEmpty ? Copy.Projects.page : row.title)
+                Text(DayWords.inText(row.title.isEmpty ? Copy.Projects.page : row.title))
                     .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(1)
                 Spacer(minLength: CicadaTheme.spacingXS)
                 if let day = Copy.ProjectsMine.day(row.day) {

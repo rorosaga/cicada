@@ -91,7 +91,7 @@ struct ProjectBacklogSection: View {
                     .monospacedDigit()
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .frame(minWidth: CicadaTheme.scaled(44), alignment: .leading)
-                Text(row.title)
+                Text(DayWords.inText(row.title))
                     .font(CicadaTheme.rowFont)
                     .foregroundStyle(row.backlogStatus == .dropped ? CicadaTheme.textTertiary : CicadaTheme.textPrimary)
                     .lineLimit(1)

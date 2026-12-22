@@ -85,7 +85,7 @@ enum RunPageChangeModel {
     }
 
     static func fieldWords(_ c: SleepPageChange.FieldChange, locale: Locale = .autoupdatingCurrent) -> String? {
-        func day(_ iso: String) -> String { EntityDates.shortDay(iso, locale: locale) ?? iso }
+        func day(_ iso: String) -> String { EntityDates.day(iso, locale: locale) ?? iso }
         switch c.field {
         case "text", "subject", "predicate", "object":
             return Copy.RunChange.reworded

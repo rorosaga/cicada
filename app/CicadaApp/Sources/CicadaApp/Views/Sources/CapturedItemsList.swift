@@ -220,7 +220,7 @@ struct CapturedItemRow: View {
             if let chat = item.chat {
                 ChatFace(chat: chat, side: CicadaTheme.scaled(20))
             }
-            Text(item.title)
+            Text(DayWords.inText(item.title))
                 .font(CicadaTheme.bodyFont)
                 .foregroundStyle(leftLine == nil ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
                 .lineLimit(1)
@@ -315,7 +315,7 @@ struct SavedItemRow: View {
             mark.opacity(leftLine == nil ? 1 : 0.6)
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(3)) {
                 HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-                    Text(item.title)
+                    Text(DayWords.inText(item.title))
                         .font(CicadaTheme.bodyFont)
                         .foregroundStyle(leftLine == nil ? CicadaTheme.textPrimary : CicadaTheme.textTertiary)
                         .lineLimit(1)

@@ -270,7 +270,7 @@ enum ChatFollowText {
             return row.length == "always" ? Copy.ChatFollow.followingAlways : Copy.ChatFollow.stateFollowing
         }
         if row.length == "until" {
-            return Copy.ChatFollow.followingUntil(end.formatted(.dateTime.month(.abbreviated).day()))
+            return Copy.ChatFollow.followingUntil(DayWords.day(end, now: now, timeZone: calendar.timeZone))
         }
         let left = end.timeIntervalSince(now)
         if left <= 0 || left < 86_400 { return Copy.ChatFollow.followingEndsToday }

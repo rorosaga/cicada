@@ -109,7 +109,8 @@ final class LicenceKeyTests: XCTestCase {
     }
 
     func testCopyDatesRead() {
-        XCTAssertEqual(Copy.Licence.display("2027-12-08"), "8 Dec 2027")
-        XCTAssertEqual(Copy.Licence.licensed(until: "2027-12-08"), "Licensed. Updates until 8 Dec 2027.")
+        let now = ISO8601DateFormatter().date(from: "2026-12-22T12:00:00Z")!, uk = Locale(identifier: "en_GB")
+        XCTAssertEqual(Copy.Licence.display("2027-12-08", now: now, locale: uk), "8 Dec 2027")
+        XCTAssertEqual(Copy.Licence.licensed(until: "2027-12-08", now: now, locale: uk), "Licensed. Updates until 8 Dec 2027.")
     }
 }

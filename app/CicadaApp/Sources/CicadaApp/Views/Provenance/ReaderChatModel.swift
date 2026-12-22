@@ -648,17 +648,9 @@ enum ReaderChat {
                                            to: calendar.startOfDay(for: now)).day ?? Int.max
         if days == 0 { return Copy.Provenance.today }
         if days == 1 { return Copy.Provenance.yesterday }
-        var style: Date.FormatStyle
-        if days > 1 && days < 7 {
-            style = Date.FormatStyle().weekday(.wide)
-        } else if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
-            style = Date.FormatStyle().weekday(.abbreviated).month(.abbreviated).day()
-        } else {
-            style = Date.FormatStyle().month(.abbreviated).day().year()
-        }
-        style.locale = locale
-        style.timeZone = timeZone
-        return date.formatted(style)
+        if days > 1 && days < 7 { return DayWords.string(date, template: "EEEE", locale: locale, timeZone: timeZone) }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        return DayWords.day(date, sameYear ? .weekday : .short, now: now, locale: locale, timeZone: timeZone)
     }
 }
 

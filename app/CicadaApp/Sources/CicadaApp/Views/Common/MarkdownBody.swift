@@ -61,7 +61,7 @@ struct MarkdownBody: View {
     /// `quietLinks`: a link is the text's own ink with no underline, still a link and still tappable — the entity page
     /// draws no link blue or underlined (DESIGN_RULES §9, 2026-11-23), the header's Summary included.
     static func inlineAttributed(_ raw: String, links: PageLinkIndex? = nil, quietLinks: Bool = false) -> AttributedString {
-        let prepped = linkifyWikilinks(raw, links: links)
+        let prepped = linkifyWikilinks(DayWords.inText(raw), links: links)
         var attr: AttributedString
         if let parsed = try? AttributedString(
             markdown: prepped,

@@ -209,22 +209,13 @@ enum EntityTabs {
     }
 }
 
-/// DR-58 — an absolute day for `.help` and the Details grid. A stored day is a calendar day, so it is shown in
-/// UTC and never slips a day west of Greenwich; a timestamp is shown where the reader is.
+/// DR-58 — an absolute day, with the year only when it is not this one. A stored day is a calendar day, so it is shown
+/// as it is and never slips a day west of Greenwich; a timestamp is shown where the reader is.
 enum EntityDates {
-    static func day(_ iso: String?, locale: Locale = .autoupdatingCurrent) -> String? {
-        format(iso, locale: locale, year: true)
-    }
-
-    static func shortDay(_ iso: String?, locale: Locale = .autoupdatingCurrent) -> String? {
-        format(iso, locale: locale, year: false)
-    }
-
-    private static func format(_ iso: String?, locale: Locale, year: Bool) -> String? {
-        guard let iso, let date = InboxAge.date(iso) else { return nil }
-        let zone: TimeZone = iso.count == 10 ? .gmt : .autoupdatingCurrent
-        let style = Date.FormatStyle(locale: locale, timeZone: zone).month(.abbreviated).day()
-        return date.formatted(year ? style.year() : style)
+    static func day(_ iso: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
+        guard let iso else { return nil }
+        if iso.count > 10, let date = InboxAge.date(iso) { return DayWords.day(date, now: now, locale: locale) }
+        return DayWords.day(iso: iso, now: now, locale: locale)
     }
 }
 
@@ -246,7 +237,7 @@ enum FactSourceWords {
 
     static func line(_ s: EntitySource, locale: Locale = .autoupdatingCurrent) -> Line {
         let who = addedBy(s.addedBy)
-        let words = EntityDates.shortDay(s.addedAt, locale: locale).map { "\(who.words) · \($0)" } ?? who.words
+        let words = EntityDates.day(s.addedAt, locale: locale).map { "\(who.words) · \($0)" } ?? who.words
         let rawShown = who.origin != nil || who.words != Copy.Graph.foundBy(AgentName.unknown)
         // G154 (R-SR16) — a Contacts card is named as one; its `addressbook://` id is only ever in the tooltip.
         let shown = s.ref.hasPrefix("addressbook://") ? Copy.contactsCardRef : s.ref
@@ -263,7 +254,7 @@ enum FactSourceWords {
     static func confirmation(of s: EntitySource, locale: Locale = .autoupdatingCurrent) -> String? {
         guard s.isOfficialSite else { return nil }
         if let verified = s.verified {
-            return EntityDates.shortDay(verified.at, locale: locale).map(Copy.Graph.siteConfirmedOn) ?? Copy.Graph.siteConfirmed
+            return EntityDates.day(verified.at, locale: locale).map(Copy.Graph.siteConfirmedOn) ?? Copy.Graph.siteConfirmed
         }
         guard s.isUnconfirmedSite else { return nil }
         return s.checked?.outcome == "unconfirmed" ? Copy.Graph.siteReadNotConfirmed : Copy.Graph.siteProposed
@@ -367,7 +358,7 @@ enum DetailsWords {
 
     /// DR-58 — the day, then the age phrase the inbox uses.
     static func lastMentioned(_ iso: String, now: Date, locale: Locale = .autoupdatingCurrent) -> String {
-        guard let day = EntityDates.day(iso, locale: locale) else { return "Unknown" }
+        guard let day = EntityDates.day(iso, now: now, locale: locale) else { return "Unknown" }
         return "\(day) · \(InboxAge.phrase(days: InboxAge.days(since: iso, now: now)))"
     }
 
@@ -414,9 +405,9 @@ enum BeliefWords {
 
     static func age(_ claim: Claim, now: Date, locale: Locale = .autoupdatingCurrent) -> (text: String, help: String)? {
         guard let days = InboxAge.days(since: claim.validFrom, now: now),
-              let since = EntityDates.day(claim.validFrom, locale: locale) else { return nil }
+              let since = EntityDates.day(claim.validFrom, now: now, locale: locale) else { return nil }
         var help = Copy.Graph.trueSince(since)
-        if let noted = EntityDates.day(claim.recordedAt, locale: locale) { help += Copy.Graph.notedOn(noted) }
+        if let noted = EntityDates.day(claim.recordedAt, now: now, locale: locale) { help += Copy.Graph.notedOn(noted) }
         return (InboxAge.compact(days: days), help)
     }
 }
@@ -441,7 +432,7 @@ enum TimelineKeys {
     /// One key's own claims, already grouped.
     static func summary(of group: [Claim], locale: Locale = .autoupdatingCurrent) -> String {
         let first = group.map(\.validFrom).filter { !$0.isEmpty }.min()
-        return Copy.Graph.beliefsSince(group.count, EntityDates.shortDay(first, locale: locale))
+        return Copy.Graph.beliefsSince(group.count, EntityDates.day(first, locale: locale))
     }
 
     static func heading(contested: Int) -> String { contested > 0 ? Copy.Graph.contestedBeliefs : Copy.Graph.thisBelief }

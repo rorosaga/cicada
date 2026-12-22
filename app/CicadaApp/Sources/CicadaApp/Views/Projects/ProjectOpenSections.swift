@@ -260,7 +260,7 @@ struct ProjectBacklogLine: View {
                 .frame(width: CicadaTheme.scaled(10), height: CicadaTheme.scaled(10))
                 .frame(width: CicadaTheme.scaled(14))
                 .accessibilityHidden(true)
-            Text(item.title).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
+            Text(DayWords.inText(item.title)).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
             Text("· " + Copy.ProjectsOpen.backlogTag).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
             Spacer(minLength: 0)
         }

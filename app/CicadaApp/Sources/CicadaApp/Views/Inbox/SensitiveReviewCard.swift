@@ -56,7 +56,7 @@ struct SensitiveReviewCard: View {
                 Button {
                     reader?.open(ReaderTarget(episode: row.episode, knownTitle: row.title))
                 } label: {
-                    Text(row.title)
+                    Text(DayWords.inText(row.title))
                         .font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
                 }
                 .buttonStyle(.cicadaPlain)

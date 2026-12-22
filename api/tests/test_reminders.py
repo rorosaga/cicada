@@ -232,6 +232,12 @@ def _ctx(bank, scopes=None, harness="claude-code"):
                                  raw_excerpts="sources" in scopes, read_surface="remote")
 
 
+def test_a_reminder_for_another_year_says_the_year(bank):
+    reply = mcp_tools.remind(_ctx(bank), what="renew the badge", when="2027-02-01T09:00",
+                             quote="remind me on 1 February to renew the badge")
+    assert reply.startswith("Set R1 for Mon 1 Feb 2027, 9:00 (Europe/Madrid)")
+
+
 def test_an_assistant_records_a_reminder_says_the_time_back_and_it_commits_as_the_harness(bank):
     reply = mcp_tools.remind(_ctx(bank), what="call the bank", when="2026-12-10T15:00",
                              quote="remind me tomorrow at 3 to call the bank")

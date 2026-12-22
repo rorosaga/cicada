@@ -369,7 +369,7 @@ enum WikiInline {
                 source = (source as NSString).replacingCharacters(in: ref.range, with: token)
             }
         }
-        let prepped = MarkdownBody.linkifyWikilinks(source)
+        let prepped = MarkdownBody.linkifyWikilinks(DayWords.inText(source))
         var attr = (try? AttributedString(
             markdown: prepped,
             options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)

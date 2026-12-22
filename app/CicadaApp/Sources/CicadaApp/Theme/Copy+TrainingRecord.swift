@@ -25,7 +25,7 @@ extension Copy {
             }
             let calls = "\(state.records.formatted()) \(state.records == 1 ? "call" : "calls"), \(size(state.bytes))"
             guard let day = state.firstDay else { return calls }
-            return calls + ", since " + day.formatted(.dateTime.day().month(.wide))
+            return calls + ", since " + DayWords.day(day, .long)
         }
     }
 }

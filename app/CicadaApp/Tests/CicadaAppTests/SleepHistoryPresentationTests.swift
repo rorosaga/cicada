@@ -5,6 +5,8 @@ import XCTest
 /// how long a cycle took, its one-line summary, and its date, each a static
 /// function so the exact wording is asserted without standing up a view.
 final class SleepHistoryPresentationTests: XCTestCase {
+    private let us = Locale(identifier: "en_US")
+    private let december = ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!
 
     // MARK: durationText
 
@@ -177,7 +179,7 @@ final class SleepHistoryPresentationTests: XCTestCase {
     // MARK: dateText
 
     func testDateTextFormatsTheGitShortDate() {
-        XCTAssertEqual(SleepHistoryPresentation.dateText("2026-09-01"), "Sep 1")
+        XCTAssertEqual(SleepHistoryPresentation.dateText("2026-09-01", now: december, locale: us), "Sep 1")
     }
 
     func testDateTextFallsBackToTheRawStringWhenUnparseable() {
@@ -189,10 +191,10 @@ final class SleepHistoryPresentationTests: XCTestCase {
     /// so they never depend on the runner's locale.
     func testDateAndTimeReadAnIsoStrictStampInTheGivenZone() {
         let utc = TimeZone(identifier: "UTC")!
-        XCTAssertEqual(SleepHistoryPresentation.dateText("2026-09-05T21:41:00+00:00", timeZone: utc), "Sep 5")
-        XCTAssertEqual(SleepHistoryPresentation.timeText("2026-09-05T21:41:00+00:00", timeZone: utc), "9:41 PM")
+        XCTAssertEqual(SleepHistoryPresentation.dateText("2026-09-05T21:41:00+00:00", now: december, locale: us, timeZone: utc), "Sep 5")
+        XCTAssertEqual(SleepHistoryPresentation.timeText("2026-09-05T21:41:00+00:00", locale: us, timeZone: utc), "9:41 PM")
         let plus2 = TimeZone(secondsFromGMT: 7200)!
-        XCTAssertEqual(SleepHistoryPresentation.timeText("2026-09-05T21:41:00+00:00", timeZone: plus2), "11:41 PM")
+        XCTAssertEqual(SleepHistoryPresentation.timeText("2026-09-05T21:41:00+00:00", locale: us, timeZone: plus2), "11:41 PM")
     }
 
     /// A legacy `--date=short` value (a cached snapshot, or an older backend) has

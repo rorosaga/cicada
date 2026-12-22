@@ -182,7 +182,7 @@ struct ChatFollowOfferPanelView: View {
             }
             Spacer(minLength: 0)
             stepper("minus", Copy.ChatFollowAsk.earlierDay) { center.input(.moveDay(-1)) }
-            Text(state.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+            Text(DayWords.day(state.day, .weekday))
                 .font(CicadaTheme.font(size: Self.answerFont, weight: .medium))
                 .foregroundStyle(CicadaTheme.Notch.textPrimary)
                 .monospacedDigit()

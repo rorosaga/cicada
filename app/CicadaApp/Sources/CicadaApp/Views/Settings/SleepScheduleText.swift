@@ -30,13 +30,11 @@ enum SleepScheduleText {
     }
 
     static func relative(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
-        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale,
-                                                   calendar: calendar, timeZone: calendar.timeZone))
+        let time = DayWords.time(date, locale: locale, timeZone: calendar.timeZone)
         if calendar.isDate(date, inSameDayAs: now) { return "today at \(time)" }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
            calendar.isDate(date, inSameDayAs: tomorrow) { return "tomorrow at \(time)" }
-        let weekday = date.formatted(Date.FormatStyle(locale: locale, calendar: calendar,
-                                                      timeZone: calendar.timeZone).weekday(.wide))
+        let weekday = DayWords.string(date, template: "EEEE", locale: locale, timeZone: calendar.timeZone)
         return "\(weekday) at \(time)"
     }
 }

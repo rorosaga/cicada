@@ -157,13 +157,13 @@ struct AskPanel: View {
     private func answerView(_ answer: AskResponse) -> some View {
         VStack(alignment: .leading, spacing: CicadaTheme.scaled(18)) {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-                MarkdownBody(text: AskDays.inWords(answer.answer))
+                MarkdownBody(text: answer.answer)
                 ForEach(answer.gapRows, id: \.id) { row in
                     HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
                         Image(systemName: "questionmark.circle")
                             .font(CicadaTheme.icon(.inline))
                             .accessibilityLabel(Copy.AskWords.notInMemory)
-                        PageLineText(AskDays.inWords(row.text)).font(CicadaTheme.bodyFont)
+                        PageLineText(row.text).font(CicadaTheme.bodyFont)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(CicadaTheme.textSecondary)

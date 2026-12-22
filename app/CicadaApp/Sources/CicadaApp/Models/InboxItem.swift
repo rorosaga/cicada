@@ -374,8 +374,8 @@ struct SensitiveRow: Codable, Equatable, Identifiable {
     }
 
     /// "A password held back from Claude plan · Nov 1".
-    static func line(_ row: SensitiveRow) -> String {
-        let day = row.day.isEmpty ? nil : SleepHistoryPresentation.dateText(row.day)
+    static func line(_ row: SensitiveRow, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+        let day = row.day.isEmpty ? nil : SleepHistoryPresentation.dateText(row.day, now: now, locale: locale)
         return [Copy.Sensitive.fate(kinds: row.kinds, heldKinds: row.heldKinds, readBy: row.readBy,
                                     heldFrom: row.heldFrom, earlier: row.earlier), day]
             .compactMap { $0 }.joined(separator: " · ")

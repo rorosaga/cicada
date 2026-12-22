@@ -133,9 +133,9 @@ enum BookmarkHistory {
         if seconds < 3600 { return "\(Int(seconds / 60)) min" }
         if seconds < 86_400 { return "\(Int(seconds / 3600)) h" }
         if seconds < 6 * 86_400 {
-            return date.formatted(.dateTime.weekday(.abbreviated))
+            return DayWords.string(date, template: "EEE")
         }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        return DayWords.day(date, now: now)
     }
 }
 

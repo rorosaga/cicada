@@ -200,7 +200,7 @@ enum SignedLine {
         guard let raw = [claim.recordedAt, claim.validFrom].compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
             return nil
         }
-        return EntityDates.shortDay(String(raw.prefix(10)), locale: locale)
+        return EntityDates.day(String(raw.prefix(10)), locale: locale)
     }
 
     static func text(_ claim: Claim, locale: Locale = .autoupdatingCurrent) -> String? {

@@ -196,13 +196,13 @@ enum HistoryRowWords {
         }
     }
 
-    /// The commit's time for the row ("2:14 PM") and the hover ("Oct 27, 2026 at 2:14 PM"); the day alone from a
+    /// The commit's time for the row ("2:14 PM") and the hover ("Oct 27, 2:14 PM"); the day alone from a
     /// backend that sent no time.
     static func when(_ e: EntityHistoryEntry, long: Bool = false) -> String {
         if let date = instant(e) {
-            return long ? date.formatted(date: .abbreviated, time: .shortened) : date.formatted(date: .omitted, time: .shortened)
+            return long ? DayWords.dayAndTime(date) : DayWords.time(date)
         }
-        return EntityDates.shortDay(e.date) ?? e.date
+        return EntityDates.day(e.date) ?? e.date
     }
 
     static func instant(_ e: EntityHistoryEntry) -> Date? {
@@ -217,7 +217,7 @@ enum HistoryRowWords {
         if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) {
             return Copy.Graph.historyYesterday
         }
-        return EntityDates.shortDay(e.date) ?? e.date
+        return EntityDates.day(e.date) ?? e.date
     }
 }
 
