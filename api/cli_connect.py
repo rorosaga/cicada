@@ -179,7 +179,8 @@ def run_connect(*, call: Callable, agent: str, home: Path, yes: bool = False, ru
     after = (_row(call, agent) if ran else row) or {}
     connected = _on(after)
     #: The agent's own part: settings only it can write.
-    yours = None if connected or after.get("recall") == "on" else (setup or {}).get("prompt")
+    alone = (setup or {}).get("kind") != "prompt" or not (setup or {}).get("argv")   # else its commands were run above
+    yours = (setup or {}).get("prompt") if alone and after.get("recall") != "on" else None
     record_setup(agent, health, home)
     try:
         engines = (call("GET", "/connections") or {}).get("connections")
