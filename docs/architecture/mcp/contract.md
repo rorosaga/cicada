@@ -311,6 +311,6 @@ stdio table.
 - **Read/watch-later (slice c).** `cicada_reminders(include="later")` lists this week's few saves to come back to
   (`later_pick`). It is quiet, and an assistant mentions one only when it fits, never as a reminder.
 - **Dates said as a person would (`CONTRACT_VERSION` 33, `REMOTE_CONTRACT_VERSION` 24, 2026-12-22).** Item 1 of every form
-  of the contract, and the footers of the two recall notes, ask the agent to say "May 17", never `2026-05-17`
+  of the contract, and the footers of the two recall notes, ask the agent to say dates as people do ("May 17")
   (`handshake.SAY_DATES`). A question card's "Ask it like" sentence and its reason come with their days already in words.
   Every other tool result keeps the exact day, and so do the tools' arguments: an agent needs it to reason and to call.
