@@ -10,6 +10,7 @@ import sys  # noqa: E402
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
@@ -62,6 +63,7 @@ from api.routers import (
     nudges,
     origins,
     page_joins,
+    phone_memory,
     projects,
     reading,
     remote,
@@ -595,6 +597,19 @@ app.add_exception_handler(sleep_refusal.SleepWriting, sleep_refusal.handler)
 app.add_exception_handler(bank_binding.BankMismatch, bank_binding.handler)
 
 
+@app.exception_handler(RequestValidationError)
+async def not_understood(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """What was wrong with a request and where, never what it said. The framework's own answer repeats the input, so a
+    question or a note came back in it, and one that is not whole text (half an emoji) broke the answer and put all of
+    it in the log (ruling 117's review)."""
+    def whole(value):
+        return value.encode("utf-8", "replace").decode() if isinstance(value, str) else value
+
+    return JSONResponse(status_code=422, content={"detail": [
+        {"type": e.get("type"), "loc": [whole(part) for part in e.get("loc") or ()], "msg": whole(e.get("msg") or "")}
+        for e in exc.errors()]})
+
+
 @app.exception_handler(sealed_keys.KeysLocked)
 @app.exception_handler(sealed_keys.CantSeal)
 async def keys_sealed(_request: Request, exc: Exception) -> JSONResponse:
@@ -695,6 +710,7 @@ app.include_router(backup_routes.router, tags=["backup"])
 app.include_router(storage_routes.router, tags=["storage"])
 app.include_router(traces.router, tags=["traces"])
 app.include_router(capture.router, tags=["capture"])
+app.include_router(phone_memory.router, tags=["capture"])
 app.include_router(books.router, tags=["books"])
 app.include_router(connectors.router, tags=["connectors"])
 app.include_router(github_repos.router, tags=["github"])

@@ -48,7 +48,7 @@ def test_the_card_has_the_address_and_code_alone_on_their_lines_and_a_local_time
     flat = " ".join(" ".join(lines).split())
     assert "good for 10 minutes, until 02:19" in flat
     assert "{" not in flat and "/pair" not in flat and "+00:00" not in flat and "—" not in flat
-    assert "  • read every page" in lines
+    assert "  • read and search every page" in lines
 
 
 @pytest.mark.parametrize("columns", [50, 44, 120])
