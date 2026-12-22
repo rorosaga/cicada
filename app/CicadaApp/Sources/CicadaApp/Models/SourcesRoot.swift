@@ -203,6 +203,8 @@ enum SourcesRoot {
            names.parts[0].label.caseInsensitiveCompare(row.entry.shelf.title) == .orderedSame {
             second = nil
         }
+        // Nor does "Contacts" under Contacts.
+        if second?.text().caseInsensitiveCompare(row.entry.title) == .orderedSame { second = nil }
         return Card(row: row, group: group, streams: streams, line: second, lastRead: read)
     }
 

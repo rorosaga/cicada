@@ -32,9 +32,13 @@ final class AgentLiveProbe {
 
     func apply(_ response: AgentLiveResponse) {
         let before = connected
-        rows = Dictionary(response.agents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        // Asked every few seconds and nearly always the same: written only when it moved, since a write redraws every
+        // view that reads it (the whole Sources page, 2026-12-21).
+        let fresh = Dictionary(response.agents.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        if fresh != rows { rows = fresh }
         if loaded {
-            justConnected.formUnion(connected.subtracting(before))
+            let joined = connected.subtracting(before)
+            if !joined.isSubset(of: justConnected) { justConnected.formUnion(joined) }
             if firstCall == nil { firstCall = FirstAgentCall.detect(baseline: baselineSeen, rows: response.agents) }
         } else {
             baselineSeen = FirstAgentCall.baseline(response.agents)
