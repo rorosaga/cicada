@@ -349,7 +349,9 @@ The owner: two things with one name that one page had absorbed "can be merged an
 be separated if they were joined". One module, three moves, each **one commit** the person can take back:
 
 - **Merge** (`page_join.merge`): the one merge primitive (`entity_merge.merge_entities` — claims with their ids,
-  evidence spans and history, sources, aliases, pictures, looks, every backlink and edge), committed alone; any
+  evidence spans and history, sources, aliases, pictures, looks, every backlink and edge; every frontmatter list on the
+  absorbed page is combined with the survivor's, such as `repos:` or `collections:`, unless a step of its own carries
+  it, `entity_merge._carry_lists`), committed alone; any
   "different" pair (`_merge_rejected.yaml`) or split between the two, and a held mention's "Another one" under either
   name (`pending_store.clear_apart`, #546), is lifted — the person has now said they are one.
 - **Redirects** (`page_redirects`, `<bank>/_redirects.yaml`, `{redirects: {old_id: new_id}}`): **every** merge and
