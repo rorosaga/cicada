@@ -268,8 +268,8 @@ final class RoomSentenceTests: XCTestCase {
     // MARK: The control row and the whisper line
 
     func test_whisperLine_isTheLampsTwinInWords() {
-        XCTAssertEqual(whisperLine(scheduleText: "Every day at 03:00", nextRunText: "Next run Sep 24, 3:00 AM", lampLit: true),
-                       "Every day at 03:00 · Next run Sep 24, 3:00 AM")
+        XCTAssertEqual(whisperLine(scheduleText: "Every day at 03:00", nextRunText: "Next run Sep 24th, 3:00 AM", lampLit: true),
+                       "Every day at 03:00 · Next run Sep 24th, 3:00 AM")
         // The page's one lamp-off sentence (owner 2026-10-16): said here, not again above the controls.
         XCTAssertEqual(whisperLine(scheduleText: Copy.nextRunManual, nextRunText: Copy.nextRunManual, lampLit: false),
                        "The lamp is off. I read when you ask.")
@@ -297,14 +297,14 @@ final class PausedWhileAsleepSentenceTests: XCTestCase {
         var c = RoomContext(mood: .awake, scheduleMode: "daily", locale: en)
         c.paused = paused
         c.lampLit = lampLit
-        c.nextRunWhen = "Dec 1, 3:00 AM"
+        c.nextRunWhen = "Dec 1st, 3:00 AM"
         return roomSentence(c)
     }
 
     func testBackOnlineItSaysWhatHappenedAndWhatIsNext() {
         let scheduled = line(back: true)
         XCTAssertEqual(scheduled.lead, "Paused while this Mac slept.")
-        XCTAssertEqual(scheduled.tail, "Continue now, or it picks up at Dec 1, 3:00 AM. 1 of 107 filed.")
+        XCTAssertEqual(scheduled.tail, "Continue now, or it picks up at Dec 1st, 3:00 AM. 1 of 107 filed.")
         XCTAssertEqual(line(back: true, resumes: true).tail,
                        "It goes on by itself in a few minutes, or Continue now. 1 of 107 filed.")
         XCTAssertEqual(line(back: true, startedBy: "user").tail, "Continue now. 1 of 107 filed.",

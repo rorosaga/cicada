@@ -52,13 +52,17 @@ export function icon(name, size = 20) {
   return svg;
 }
 
-// A date as a person reads it, computed when read (DR-58): "Oct 5", or "Oct 5, 2025" in another year.
-export function shortDate(iso) {
+// A date as a person reads it, computed when read (DR-58): "Oct 5th", or "Oct 5th, 2025" in another year. English says it
+// one way in every region; another language keeps its own form.
+export function shortDate(iso, { now = new Date(), language = navigator.language } = {}) {
   if (!iso) return "";
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
   if (Number.isNaN(d.getTime())) return "";
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+  const year = d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" };
+  if (!/^en\b/i.test(language || "en")) return d.toLocaleDateString(language, { month: "short", day: "numeric", ...year });
+  const n = d.getDate();
+  const ending = n > 10 && n < 14 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
+  return `${d.toLocaleDateString("en-US", { month: "short" })} ${n}${ending}${year.year ? `, ${d.getFullYear()}` : ""}`;
 }
 
 // Where a conversation came from, named as a person would (DR-54). Never a provider doing a job: only the app's name.

@@ -55,7 +55,7 @@ final class DesignConsistency3LintTests: XCTestCase {
         }
         XCTAssertEqual(line("2 hours ago", tonight), "Slept 2 hours ago · next Today, 11:00 PM")
         XCTAssertEqual(line("2 hours ago", tomorrow), "Slept 2 hours ago · next Tomorrow, 3:00 AM")
-        XCTAssertEqual(line(nil, later), "No Sleep yet · next Oct 24, 3:00 AM")
+        XCTAssertEqual(line(nil, later), "No Sleep yet · next Oct 24th, 3:00 AM")
         XCTAssertEqual(line("yesterday", nil), "Slept yesterday · not scheduled")
     }
 

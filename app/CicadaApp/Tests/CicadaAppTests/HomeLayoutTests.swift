@@ -147,7 +147,7 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertEqual(HomeFigures.withoutToday("Today 2:07 PM"), "2:07 PM")
         XCTAssertEqual(HomeFigures.withoutToday("Yesterday 11:40 PM"), "Yesterday 11:40 PM")
         XCTAssertEqual(HomeFigures.withoutToday("Today"), "Today")
-        XCTAssertEqual(HomeFigures.withoutToday("Oct 3 7:27 AM"), "Oct 3 7:27 AM")
+        XCTAssertEqual(HomeFigures.withoutToday("Oct 3rd 7:27 AM"), "Oct 3rd 7:27 AM")
     }
 
     func testRoundTwoColumnCardRowsAndQuietTitlebar() throws {

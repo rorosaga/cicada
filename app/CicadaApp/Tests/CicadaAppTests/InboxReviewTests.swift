@@ -140,8 +140,8 @@ final class InboxReviewTests: DatedTestCase {
         XCTAssertEqual(answers.map(\.number), [1, 2, 3])
         XCTAssertEqual(answers.map(\.label), ["company-a", "company-b", "Both"])
         XCTAssertEqual(answers.map(\.resolution.optionKey), ["a", "b", "both"])
-        XCTAssertEqual(answers[0].detail, "Said 2 Mar · 7 months ago")
-        XCTAssertEqual(answers[1].detail, "Said 1 Aug · 2 months ago")
+        XCTAssertEqual(answers[0].detail, "Said Mar 2nd · 7 months ago")
+        XCTAssertEqual(answers[1].detail, "Said Aug 1st · 2 months ago")
 
         let more = try XCTUnwrap(ReviewCard.answers(try item("inbox-006")))
         XCTAssertEqual(more.map(\.resolution.optionKey), ["a", "b", "ax", "both"], "a third side keeps its place; Neither is the full card's")
@@ -165,7 +165,7 @@ final class InboxReviewTests: DatedTestCase {
     func testADecayCardSaysWhenItWasLastSaidAndInHowManyConversations() throws {
         let now = try XCTUnwrap(InboxAge.date("2026-10-19"))
         XCTAssertEqual(ReviewContext.lines(try item("inbox-001"), now: now, locale: en, timeZone: utc),
-                       ["Last said 2 Mar", "In 3 conversations"])
+                       ["Last said Mar 2nd", "In 3 conversations"])
         // No subject (an older server): the option's own day, and no count it cannot know.
         XCTAssertEqual(ReviewContext.lines(try item("inbox-002"), now: now, locale: en, timeZone: utc),
                        ["Last said: not recorded"])

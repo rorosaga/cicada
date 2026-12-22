@@ -68,8 +68,8 @@ final class InboxAskedByTests: XCTestCase {
         let asked = try item(#","askedBy":{"how":"rule","by":"Sleep's duplicate check"},"updatedDate":"2026-11-20""#)
         let help = try XCTUnwrap(InboxAskedLine.help(asked, locale: Locale(identifier: "en_US")))
         XCTAssertTrue(help.contains("No model read anything for it."), help)
-        XCTAssertTrue(help.contains("Asked on Wednesday, November 11, 2026"), help)
-        XCTAssertTrue(help.contains("Seen again on Friday, November 20, 2026"), help)
+        XCTAssertTrue(help.contains("Asked on Wednesday, November 11th, 2026"), help)
+        XCTAssertTrue(help.contains("Seen again on Friday, November 20th, 2026"), help)
         // Seen again the same day it was first asked adds nothing.
         let same = try item(#","askedBy":{"how":"model","by":"Sleep's read of a conversation"},"updatedDate":"2026-11-11""#)
         let sameHelp = try XCTUnwrap(InboxAskedLine.help(same, locale: Locale(identifier: "en_US")))

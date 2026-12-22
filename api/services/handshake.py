@@ -41,7 +41,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import agent_methods, agent_name, runtime_layout, skill_catalog, state_dictionary
+from api.services import agent_methods, agent_name, day_words, runtime_layout, skill_catalog, state_dictionary
 from api.services.auth import cicada_home
 
 # Bump when the contract or capability copy changes: the cache key carries
@@ -91,7 +91,8 @@ from api.services.auth import cicada_home
 # 31: 2026-12-11 — a chat Cicada joins midway sends what came before, once (the desktop relay line).
 # 32: 2026-12-11 — a date the person must act by: offer a reminder once (`cicada_remind`, ruling 108).
 # 33: 2026-12-22 — item 1 says to say a date as a person would (owner: "May 17th, 2026 rather than 2026-xx-xx").
-CONTRACT_VERSION = 33
+# 34: 2026-12-22 — its example is "May 17th", as the owner said it.
+CONTRACT_VERSION = 34
 MAX_TOKENS = 1800
 VARIANTS = ("claude-code", "codex", "desktop", "generic")
 
@@ -127,9 +128,10 @@ REMOTE_VARIANT = "remote"
 # 22: 2026-12-11 — a chat Cicada joins midway sends what came before, once (`earlier`).
 # 23: 2026-12-11 — a date the person must act by: offer a reminder once, where the connection holds `cicada_remind`.
 # 24: 2026-12-22 — the same clause on dates as the local item 1.
-REMOTE_CONTRACT_VERSION = 24
+# 25: 2026-12-22 — its example is "May 17th", as the owner said it.
+REMOTE_CONTRACT_VERSION = 25
 #: How an agent says a day to the person. The tools go on taking and returning `YYYY-MM-DD`.
-SAY_DATES = "Say dates as people do (\"May 17\")."
+SAY_DATES = "Say dates as people do (\"May 17th\")."
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -748,12 +750,12 @@ def _rules_mark(rules: list[dict]) -> str:
 
 
 def _short_day(day: str) -> str:
-    """"14 Oct", with the year when it is another one."""
+    """"Oct 14th", with the year when it is another one."""
     try:
         d = date.fromisoformat(day)
     except ValueError:
         return "no date"
-    return f"{d.day} {d:%b}" + ("" if d.year == date.today().year else f" {d.year}")
+    return day_words.say(d, short=True)
 
 
 def _preference(p: dict) -> str:

@@ -2,21 +2,22 @@ import Foundation
 import NaturalLanguage
 
 /// The one place the app turns a day into words (owner 2026-12-22: "something normal like May 17th, 2026 rather than
-/// 2026-xx-xx"; DR-58). Every date a person reads is spelled here, in the app's language and the reader's own order
-/// ("May 17" in the US, "17 May" in Spain), with the year only when it is not this one. `RelativeDay` adds "Today",
-/// "Yesterday" and the weekdays on top; stored files, ids, the wire and a copied page keep `YYYY-MM-DD`.
+/// 2026-xx-xx"; DR-58). Every date a person reads is spelled here. In English that is "May 17th" in every region, with the
+/// year only when it is not this one ("May 17th, 2025"); another language keeps its own order and form ("17 de mayo").
+/// `RelativeDay` adds "Today", "Yesterday" and the weekdays on top; stored files, ids, the wire and a copied page keep
+/// `YYYY-MM-DD`.
 ///
 /// `DayWordsLintTests` holds it: no other file builds a formatter that spells a month, and no visible string carries a
 /// raw ISO day.
 public enum DayWords {
     public enum Length: Sendable {
-        /// "Sep 9": a row's date.
+        /// "Sep 9th": a row's date.
         case short
-        /// "September 9": a sentence, or what VoiceOver says.
+        /// "September 9th": a sentence, or what VoiceOver says.
         case long
-        /// "Tue, Sep 9".
+        /// "Tue, Sep 9th".
         case weekday
-        /// "Tuesday, September 9, 2026": a tooltip. The one length that always says the year.
+        /// "Tuesday, September 9th, 2026": a tooltip. The one length that always says the year.
         case full
 
         fileprivate func template(year: Bool) -> String {
@@ -42,7 +43,7 @@ public enum DayWords {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        return string(date, template: length.template(year: !sameYear), locale: ordered(locale), timeZone: timeZone)
+        return string(date, template: length.template(year: !sameYear), locale: locale, timeZone: timeZone)
     }
 
     /// A stored `YYYY-MM-DD` (or the day part of a stamp) as words; nil when it does not start with a real day. A stored
@@ -53,7 +54,7 @@ public enum DayWords {
         return day(year: date.year, month: date.month, day: date.day, length, now: now, locale: locale)
     }
 
-    /// The same day with its time in the reader's clock: "Sep 9, 2:07 PM".
+    /// The same day with its time in the reader's clock: "Sep 9th, 2:07 PM".
     public static func dayAndTime(_ date: Date, _ length: Length = .short, now: Date = DayWords.today,
                                   locale: Locale = .autoupdatingCurrent,
                                   timeZone: TimeZone = .autoupdatingCurrent) -> String {
@@ -70,8 +71,28 @@ public enum DayWords {
     /// `date` in any localized template ("yMMMM", "EEEE"). The callers are the helpers here and in `RelativeDay`.
     public static func string(_ date: Date, template: String, locale: Locale = .autoupdatingCurrent,
                               timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        formatters.string(date, template: template, locale: locale, timeZone: timeZone)
+        // English says a day one way, whatever the region ("May 17th"); its clock stays the region's, 12 or 24 hours.
+        guard locale.language.languageCode?.identifier == "en", !template.contains("j") else {
+            return formatters.string(date, template: template, locale: locale, timeZone: timeZone)
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let ending = template.contains("d") ? ending(calendar.component(.day, from: date)) : ""
+        return formatters.string(date, template: template, ending: ending, locale: english, timeZone: timeZone)
     }
+
+    /// "1st", "2nd", "3rd", "4th", and "11th" to "13th". No system formatter writes it.
+    static func ending(_ day: Int) -> String {
+        if (11...13).contains(day % 100) { return "th" }
+        switch day % 10 {
+        case 1: return "st"
+        case 2: return "nd"
+        case 3: return "rd"
+        default: return "th"
+        }
+    }
+
+    private static let english = Locale(identifier: "en_US")
 
     // MARK: - Prose
 
@@ -136,18 +157,6 @@ public enum DayWords {
         return Locale(identifier: [best.key.rawValue, app.region?.identifier].compactMap { $0 }.joined(separator: "_"))
     }
 
-    /// The regions that say the month first in English (CLDR; the backend's `day_words` holds the same ones).
-    private static let monthFirst: Set<String> = ["AS", "BI", "CA", "GU", "MH", "MP", "PH", "PR", "UM", "US", "VI"]
-    private static let known = Set(Locale.availableIdentifiers)
-
-    /// The app speaks English. In a region with no English of its own ("en_VE") that falls back to the American order,
-    /// so such a reader gets world English, day first as they write it.
-    private static func ordered(_ locale: Locale) -> Locale {
-        guard locale.language.languageCode?.identifier == "en", let region = locale.region?.identifier,
-              !monthFirst.contains(region), !known.contains("en_\(region)") else { return locale }
-        return Locale(identifier: "en_001")
-    }
-
     // MARK: - Days
 
     private static func day(year: Int, month: Int, day: Int, _ length: Length, now: Date, locale: Locale) -> String? {
@@ -157,7 +166,7 @@ public enum DayWords {
         utc.timeZone = .gmt
         guard let date = utc.date(from: DateComponents(year: year, month: month, day: day, hour: 12)) else { return nil }
         return string(date, template: length.template(year: year != here.component(.year, from: now)),
-                      locale: ordered(locale), timeZone: .gmt)
+                      locale: locale, timeZone: .gmt)
     }
 
     /// The day `raw` starts with, when it is a real one ("2026-02-30" is not).
@@ -183,9 +192,9 @@ public enum DayWords {
         private let lock = NSLock()
         private var kept: [String: DateFormatter] = [:]
 
-        func string(_ date: Date, template: String, locale: Locale, timeZone: TimeZone) -> String {
+        func string(_ date: Date, template: String, ending: String = "", locale: Locale, timeZone: TimeZone) -> String {
             // The clock setting changes with the locale's identifier unmoved, so it is part of the key.
-            let key = "\(template)|\(locale.identifier)|\(locale.hourCycle.rawValue)|\(timeZone.identifier)"
+            let key = "\(template)|\(ending)|\(locale.identifier)|\(locale.hourCycle.rawValue)|\(timeZone.identifier)"
             lock.lock()
             defer { lock.unlock() }
             if let formatter = kept[key] { return formatter.string(from: date) }
@@ -197,6 +206,7 @@ public enum DayWords {
             formatter.calendar = calendar
             formatter.timeZone = timeZone
             formatter.setLocalizedDateFormatFromTemplate(template)
+            if !ending.isEmpty { formatter.dateFormat = formatter.dateFormat.replacingOccurrences(of: "d", with: "d'\(ending)'") }
             if kept.count > 200 { kept.removeAll() }
             kept[key] = formatter
             return formatter.string(from: date)

@@ -58,7 +58,7 @@ final class BookAddTests: DatedTestCase {
         let card = try JSONDecoder().decode(BookCard.self, from: Data(json.utf8))
         XCTAssertEqual(card.factsLine, "2019 · 320 pages · Example House")
         let en = Locale(identifier: "en_US")
-        XCTAssertEqual(BooksRowText.way(card.ways[0], locale: en), "Scanned Nov 5")
+        XCTAssertEqual(BooksRowText.way(card.ways[0], locale: en), "Scanned Nov 5th")
         XCTAssertEqual(BooksRowText.way(card.ways[1], locale: en), "Apple Books")
         let bare = try JSONDecoder().decode(BookCard.self, from: Data("{}".utf8))
         XCTAssertNil(bare.factsLine)

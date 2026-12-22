@@ -120,16 +120,16 @@ final class InboxPresentationTests: DatedTestCase {
 
     func testTheSourceLineNamesAConversationTheWayAPersonWould() throws {
         let titled = try caused(#"{"episodeId":"ep_2026-08-25_001","timestamp":"2026-08-25T10:00:00Z","harness":"claude-code","conversationTitle":"Index choice","excerpt":"x","tier":"claim"}"#)
-        XCTAssertEqual(InboxSourceLine.full(titled, locale: us, timeZone: utc), "Claude Code · Index choice · Aug 25")
-        XCTAssertEqual(InboxSourceLine.row(titled, locale: us, timeZone: utc), "Claude Code · Aug 25")
+        XCTAssertEqual(InboxSourceLine.full(titled, locale: us, timeZone: utc), "Claude Code · Index choice · Aug 25th")
+        XCTAssertEqual(InboxSourceLine.row(titled, locale: us, timeZone: utc), "Claude Code · Aug 25th")
         XCTAssertEqual(InboxSourceLine.help(titled), "Episode ep_2026-08-25_001")
         XCTAssertEqual(InboxSourceLine.markOrigin(titled), "claude-code")
 
         let untitled = try caused(#"{"episodeId":"ep_2026-08-25_001","timestamp":"2026-08-25T10:00:00Z","harness":"claude-code","excerpt":"x","tier":"claim"}"#)
-        XCTAssertEqual(InboxSourceLine.full(untitled, locale: us, timeZone: utc), "a Claude Code conversation · Aug 25")
+        XCTAssertEqual(InboxSourceLine.full(untitled, locale: us, timeZone: utc), "a Claude Code conversation · Aug 25th")
 
         let exported = try caused(#"{"episodeId":"ep_2026-05-02_003","timestamp":"2026-05-02T09:00:00Z","origin":"chatgpt-export","conversationTitle":"Planning","excerpt":"x","tier":"entity"}"#)
-        XCTAssertEqual(InboxSourceLine.full(exported, locale: us, timeZone: utc), "ChatGPT · Planning · May 2")
+        XCTAssertEqual(InboxSourceLine.full(exported, locale: us, timeZone: utc), "ChatGPT · Planning · May 2nd")
 
         let none = try caused(#"{"excerpt":"[ no source recorded ]","tier":"none"}"#)
         XCTAssertEqual(InboxSourceLine.full(none), "[ no source recorded ]", "DR-55 — served exactly as written")
@@ -146,7 +146,7 @@ final class InboxPresentationTests: DatedTestCase {
         let titled = try caused(#"{"episodeId":"ep_2026-08-25_001","timestamp":"2026-08-25T10:00:00Z","harness":"claude-code","excerpt":"x","tier":"claim"}"#)
         let age = InboxRowAge.of(titled, now: now, locale: us, timeZone: utc)
         XCTAssertEqual(age.text, "4w")
-        XCTAssertEqual(age.help, "Aug 25")
+        XCTAssertEqual(age.help, "Aug 25th")
         let none = try caused(#"{"excerpt":"[ no source recorded ]","tier":"none"}"#)
         XCTAssertEqual(InboxRowAge.of(none, now: now).text, "")
         XCTAssertEqual(InboxRowAge.of(none, now: now).help, Copy.Inbox.noSourceAge)

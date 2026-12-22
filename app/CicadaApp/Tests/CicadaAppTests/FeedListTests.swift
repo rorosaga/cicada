@@ -51,7 +51,7 @@ final class FeedListTests: DatedTestCase {
         let us = Locale(identifier: "en_US"), utc = TimeZone(identifier: "UTC")!
         let saved = item("a", origin: "chrome-bookmark", folder: "Bookmarks bar")
         XCTAssertEqual(FeedSourceLine.text(saved, locale: us, timeZone: utc),
-                       "\(OriginIconography.label(for: "chrome-bookmark")) · Bookmarks bar · Sep 13")
+                       "\(OriginIconography.label(for: "chrome-bookmark")) · Bookmarks bar · Sep 13th")
         XCTAssertEqual(FeedSourceLine.text(item("b"), locale: us, timeZone: utc), InboxSourceLine.noSource)
         XCTAssertEqual(FeedSourceLine.text(item("c", origin: "unknown"), locale: us, timeZone: utc), InboxSourceLine.noSource)
         XCTAssertNil(FeedSourceLine.markOrigin(item("c", origin: "unknown")))
@@ -71,12 +71,12 @@ final class FeedListTests: DatedTestCase {
         let us = Locale(identifier: "en_US"), utc = TimeZone(identifier: "UTC")!
         let json = #"{"mediaEntityId": "a", "url": "https://example.com/a", "title": "A", "mediaType": "url", "site": "example.com", "savedAt": "2026-09-13T10:00:00Z", "tags": []}"#
         let saved = try! JSONDecoder().decode(MediaFeedItem.self, from: Data(json.utf8))
-        XCTAssertEqual(FeedRowText.detail(saved, locale: us, timeZone: utc), "Link · example.com · saved Sep 13")
+        XCTAssertEqual(FeedRowText.detail(saved, locale: us, timeZone: utc), "Link · example.com · saved Sep 13th")
         let clip = #"{"mediaEntityId": "v", "url": "https://vimeo.com/123456789", "title": "V", "mediaType": "url", "site": "vimeo.com", "channel": "bob-example", "savedAt": "2026-09-13T10:00:00Z", "durationS": 192, "tags": []}"#
         let video = try! JSONDecoder().decode(MediaFeedItem.self, from: Data(clip.utf8))
         // G162 — a video reads "channel · site · length · saved day": no "Video ·", its thumbnail says so. R17 — the
         // duration a provider reported, which the retired row drew as a pill.
-        XCTAssertEqual(FeedRowText.detail(video, locale: us, timeZone: utc), "bob-example · vimeo.com · 3:12 · saved Sep 13")
+        XCTAssertEqual(FeedRowText.detail(video, locale: us, timeZone: utc), "bob-example · vimeo.com · 3:12 · saved Sep 13th")
     }
 
     func testPageStatesInPrecedenceOrder() {

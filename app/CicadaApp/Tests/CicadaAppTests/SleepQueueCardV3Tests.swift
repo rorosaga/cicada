@@ -49,7 +49,7 @@ final class SleepQueueCardV3Tests: DatedTestCase {
         XCTAssertEqual(nextRunWhen(ScheduleConfig(mode: "daily", hour: 3, minute: 0),
                                    nextSleepAt: "2026-09-24T15:00:00Z",
                                    locale: Locale(identifier: "en_US"), timeZone: utc),
-                       "Sep 24, 3:00 PM")
+                       "Sep 24th, 3:00 PM")
     }
 
     func test_scheduleSentence_intervalPluralisesAndSaysHourAtOne() {

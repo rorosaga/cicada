@@ -181,9 +181,9 @@ def test_an_answer_names_no_episode_id(tmp_path):
     text = ("It ships in May (ep_2020-12-02_900, ep_2020-12-18_001). In ep_2020-12-02_900 he said so [`ep_2020-12-02_900`]; "
             "the conversation ep_2020-12-18_001 agrees. See (May, June) and step_1.")
     got = phone_memory.shown(tmp_path, {"answer": text, "gaps": ["Episode ep_x.y says nothing since 2020-12-18."]})
-    assert got["text"] == ("It ships in May. In a conversation from 2 December 2020 he said so; "
-                           "a conversation from 18 December 2020 agrees. See (May, June) and step_1.")
-    assert got["gaps"] == ["a conversation says nothing since 18 December 2020."]
+    assert got["text"] == ("It ships in May. In a conversation from December 2nd, 2020 he said so; "
+                           "a conversation from December 18th, 2020 agrees. See (May, June) and step_1.")
+    assert got["gaps"] == ["a conversation says nothing since December 18th, 2020."]
 
 
 @pytest.mark.parametrize("path, body", [("/capture/ask", {"id": "question-1", "query": "\ud83d quaggaword"}),

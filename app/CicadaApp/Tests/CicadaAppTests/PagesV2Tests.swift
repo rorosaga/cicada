@@ -122,8 +122,8 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertTrue(PageWords.refWho(texted).hasSuffix(" · with Bob Example"))
         XCTAssertEqual(PageWords.refWho(.init(n: 3, kind: "web", title: "Opening hours")), "Looked up")
         XCTAssertEqual(PageWords.refWhen(first: "2026-06-04T10:00:00Z", last: "2026-10-27", today: today, locale: en),
-                       "Jun 4 – yesterday")
-        XCTAssertEqual(PageWords.refWhen(first: "2026-10-09", last: "2026-10-09", today: today, locale: en), "Oct 9")
+                       "Jun 4th – yesterday")
+        XCTAssertEqual(PageWords.refWhen(first: "2026-10-09", last: "2026-10-09", today: today, locale: en), "Oct 9th")
     }
 
     func testReferencesCloseWithTheCountsInAll() {
@@ -185,7 +185,7 @@ final class PagesV2Tests: XCTestCase {
     func testOngoingSaysSinceOrPlanned() {
         let open = PageBlocks.Ongoing(claimId: "a", kind: "happening", status: "ongoing", text: "Building it.",
                                       since: "2026-06-04", target: "", verbatim: true)
-        XCTAssertEqual(PageWords.ongoingMeta(open, today: today, locale: en), "Since Jun 4 · in your words")
+        XCTAssertEqual(PageWords.ongoingMeta(open, today: today, locale: en), "Since Jun 4th · in your words")
         let planned = PageBlocks.Ongoing(claimId: "b", kind: "milestone", status: "planned", text: "Open it.",
                                          since: "2026-10-02", target: "2026-10-29", verbatim: false)
         XCTAssertEqual(PageWords.ongoingMeta(planned, today: today, locale: en), "planned for Tomorrow")

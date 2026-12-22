@@ -277,7 +277,7 @@ final class YouTubeListSettingsTests: DatedTestCase {
         XCTAssertEqual(YouTubeListWords.detail(.history, on: true, status: nil), Copy.Reading.youtubeWaiting)
         let read = YouTubeListsStatus(lists: ["history": .init(lastReadAt: "2026-10-15T08:00:00+00:00")])
         XCTAssertEqual(YouTubeListWords.detail(.history, on: true, status: read, locale: en),
-                       Copy.Reading.youtubeLastRead("Oct 15"))
+                       Copy.Reading.youtubeLastRead("Oct 15th"))
         let paused = YouTubeListsStatus(pausedUntil: "2026-10-22T08:00:00+00:00")
         XCTAssertTrue(YouTubeListWords.detail(.watchLater, on: true, status: paused, locale: en)
             .contains("wasn't signed in"))

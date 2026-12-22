@@ -33,7 +33,7 @@ final class InboxCheckTests: DatedTestCase {
     func testASupportsFindingReadsInWordsAndNamesTheOptionNeverTheHarness() throws {
         let card = try item(checks: "[\(supports)]")
         let line = try XCTUnwrap(InboxCheckWords.lines(card, locale: us).first)
-        XCTAssertEqual(line.heading, "Your agent looked at team-labs.io · Oct 2")
+        XCTAssertEqual(line.heading, "Your agent looked at team-labs.io · Oct 2nd")
         XCTAssertEqual(line.quote, "Bob Example joined company-b")
         XCTAssertEqual(line.result, "It points to “company-b”.")
         for text in [line.heading, line.result, Copy.Inbox.checkCaption] {
@@ -53,7 +53,7 @@ final class InboxCheckTests: DatedTestCase {
         XCTAssertEqual(try result("supports", extra: #","optionKey":"zz""#), "It points to one of these answers.")
         let f = #"{"at":"2026-10-02T09:00:00+00:00","checker":"x","checkerKind":"remote","host":"","outcome":"unclear"}"#
         XCTAssertEqual(InboxCheckWords.lines(try item(checks: "[\(f)]"), locale: us)[0].heading,
-                       "An app you connected looked at a source · Oct 2")
+                       "An app you connected looked at a source · Oct 2nd")
     }
 
     func testAFindingChangesNothingAboutTheQuestion() throws {

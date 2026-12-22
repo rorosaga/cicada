@@ -65,17 +65,17 @@ final class ProjectWritesTests: XCTestCase {
         XCTAssertEqual(api.writes.last, "logProjectHappening:rover-arm-project:done:nil")
         XCTAssertEqual(ProjectLogWords.confirmation("Rover Arm Project", answer: try XCTUnwrap(write.result), sentDay: false,
                                                     today: ProjectFixtures.today, locale: us),
-                       "Logged on Rover Arm Project for Sep 22 (yesterday): dated from your words")
+                       "Logged on Rover Arm Project for Sep 22nd (yesterday): dated from your words")
         XCTAssertEqual(ProjectLogWords.confirmation("Rover Arm Project",
                                                     answer: ProjectWriteResponse(action: "created", claimId: "c",
                                                                                  day: "2026-09-20", dateBasis: "person"),
                                                     sentDay: true, today: ProjectFixtures.today, locale: us),
-                       "Logged on Rover Arm Project for Sep 20 (3 days ago): the day you picked")
+                       "Logged on Rover Arm Project for Sep 20th (3 days ago): the day you picked")
         XCTAssertEqual(ProjectLogWords.confirmation("Rover Arm Project",
                                                     answer: ProjectWriteResponse(action: "created", claimId: "c",
                                                                                  day: "2026-09-23", dateBasis: "person"),
                                                     sentDay: false, today: ProjectFixtures.today, locale: us),
-                       "Logged on Rover Arm Project for Sep 23 (today): no day in your words, so today")
+                       "Logged on Rover Arm Project for Sep 23rd (today): no day in your words, so today")
     }
 
     /// DR-54 — only a 409's or a 422's sentence is shown as the server wrote it; a 400's or a 404's names ids.
@@ -197,7 +197,7 @@ final class ProjectWritesTests: XCTestCase {
         let day = ISODay(year: 2026, month: 9, day: 20)
         let first = RelativeDay.absolute(day, today: ProjectFixtures.today, locale: us)
         XCTAssertEqual(RelativeDay.absolute(day, today: ProjectFixtures.today, locale: us), first)
-        XCTAssertEqual(first, "Sep 20")
+        XCTAssertEqual(first, "Sep 20th")
         XCTAssertNotEqual(RelativeDay.absolute(day, today: ProjectFixtures.today, locale: Locale(identifier: "de_DE")), "")
     }
 }

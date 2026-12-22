@@ -48,7 +48,7 @@ final class PostCardTests: XCTestCase {
 
     func testTheFooterIsTheSavesOwnFacts() {
         let post = EpisodePost(folder: "Saved Items", saved: "2026-11-30")
-        XCTAssertEqual(PostCardText.footer(post, now: december, locale: us), "Saved Nov 30 · Saved Items")
+        XCTAssertEqual(PostCardText.footer(post, now: december, locale: us), "Saved Nov 30th · Saved Items")
         XCTAssertEqual(PostCardText.footer(EpisodePost()), "")
     }
 
@@ -60,7 +60,7 @@ final class PostCardTests: XCTestCase {
     func testUnsavedReadsAsADay() {
         XCTAssertNil(PostCardText.unsaved(nil))
         XCTAssertNil(PostCardText.unsaved(""))
-        XCTAssertEqual(PostCardText.unsaved("2026-11-30T16:08:07Z", now: december, locale: us), "Unsaved Nov 30")
+        XCTAssertEqual(PostCardText.unsaved("2026-11-30T16:08:07Z", now: december, locale: us), "Unsaved Nov 30th")
         XCTAssertEqual(PostCardText.unsaved("not a date"), Copy.PostCard.unsaved)
     }
 

@@ -134,15 +134,15 @@ def _without_ids(text: str) -> str:
     return _NAMED.sub(day, _CITED.sub("", text))
 
 
-def shown(memory_path: Path, result: dict, *, us: bool = False) -> dict:
+def shown(memory_path: Path, result: dict) -> dict:
     """Ask's answer, cut to what a phone shows: the words, how sure, what is not known, the pages by name and the
-    conversations by title; days in words, month first (``us``) for a phone in a region that says them so. Never a
-    snippet, a span, a file path or an id that opens someone else's words."""
+    conversations by title; days in words. Never a snippet, a span, a file path or an id that opens someone else's
+    words."""
     pages = {c["entity_id"]: c.get("display_name") or c.get("entity_name") or c["entity_id"]
              for c in result.get("citations") or [] if c.get("entity_id")}
     conversations, total = _conversations(memory_path, result)
     def said(text) -> str:
-        return day_words.in_words(_without_ids(str(text)), us=us)
+        return day_words.in_words(_without_ids(str(text)))
 
     return {"text": said(result.get("answer") or ""), "confidence": float(result.get("confidence") or 0),
             "gaps": [said(g) for g in result.get("gaps") or []],
@@ -247,13 +247,13 @@ def failed() -> dict:
             "failure": "error", "resetsAt": None}
 
 
-def answer(memory_path: Path, query: str, *, resolved, us: bool = False) -> dict:
+def answer(memory_path: Path, query: str, *, resolved) -> dict:
     """The Mac's own Ask, the same loop and rules, cut to :func:`shown`. Never raises: a fault is said in words."""
     from api.services import ask_loop, engine_readiness
 
     try:
         return shown(memory_path, ask_loop.ask(memory_path, query, resolved=resolved,
-                                               no_engine=engine_readiness.key_missing(resolved)), us=us)
+                                               no_engine=engine_readiness.key_missing(resolved)))
     except Exception as exc:  # noqa: BLE001 - a phone waits on this; the kind of fault only, never the question
         logger.warning("phone ask failed: %s", type(exc).__name__)
         return failed()

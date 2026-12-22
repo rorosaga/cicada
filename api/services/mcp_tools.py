@@ -5264,7 +5264,7 @@ def _asked_words(memory_path: Path, item, tz: str) -> str:
 
     where = "Cicada's app" if item.via == "app" else (agent_name.label(item.harness) or "an app")
     made = store.parse_when(item.created_at)
-    day = made.astimezone(store.zone(tz)).strftime("%a %d %b") if made else ""
+    day = store.day_said(made.astimezone(store.zone(tz))) if made else ""
     prov = store.provenance(memory_path, item)
     whose = {"own": "the person's own words", "not_yet": "the person's words, conversation not stored yet",
              "app": "the person's click", "relayed": f"words relayed by {where}"}[prov["kind"]]
@@ -5517,7 +5517,7 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
                 shown.append(r)
     local_today = now.astimezone(store.zone(tz)).date()
     overdue = [r for r in due_now if store.day_of(r, tz) and store.day_of(r, tz) < local_today]
-    head = (f"Reminders the person asked for, {local_today.strftime('%a %d %b')} ({tz}): "
+    head = (f"Reminders the person asked for, {store.day_said(now.astimezone(store.zone(tz)))} ({tz}): "
             f"{len(due_now) - len(overdue)} due today, {len(overdue)} overdue.")
     if not shown:
         return head + "\nNothing " + ("due today." if mode == "today" else "open.")
@@ -5532,7 +5532,7 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
         rep = f" · {_course_words(r, tz).removeprefix(', then ')}" if r.repeat else ""
         if r.last_done_at:
             last = store.parse_when(r.last_done_at).astimezone(store.zone(tz))
-            rep += f" · last done {last.strftime('%a %d %b, %H:%M').replace(' 0', ' ')}"
+            rep += f" · last done {store.day_and_time(last)}"
         # A conversation is titled by the person's own first words, so its title sits behind `sources` like them.
         title = store.conversation_title(memory_path, r) if not r.about and ctx.can("cicada_sources") else None
         lines.append(f"- {r.id} · {when_words}{rep} · {r.what}{store.context_words(r, title)} · "
