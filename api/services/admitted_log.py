@@ -25,6 +25,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from api.services import oslock, private_store
 
@@ -221,6 +222,25 @@ def prune(memory_path) -> None:
         return
     private_store.write_text(path, "".join(json.dumps(e, separators=(",", ":"), ensure_ascii=False) + "\n"
                                           for e in keep))
+
+
+def forget(memory_path, names_it: Callable[[str], bool]) -> int:
+    """Take out every call holding a string ``names_it`` says yes to (a hard delete, ruling 98): a call that carried a
+    deleted conversation would bring it back at a takeover. In place, under the writers' own lock, so a call kept
+    meanwhile is never lost. How many went."""
+    from api.services import forget_reach
+
+    path = _path(memory_path, create=False)
+    if not private_store.exists(path):
+        return 0
+    with private_store.open_write(path, truncate=False) as fh:
+        oslock.flock(fh.fileno(), oslock.LOCK_EX)
+        lines = private_store.read_text(path).splitlines(keepends=True)
+        kept = [line for line in lines if not any(names_it(s) for s in forget_reach.strings(line))]
+        if len(kept) != len(lines):
+            fh.write("".join(kept).encode("utf-8"))
+            fh.truncate()
+    return len(lines) - len(kept)
 
 
 def clear(memory_path) -> None:

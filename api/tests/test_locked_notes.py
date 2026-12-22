@@ -374,6 +374,10 @@ def test_nothing_but_the_retirement_names_where_the_text_waits():
              if ("KEPT_DIRNAME" in p.read_text(encoding="utf-8") or "kept_path" in p.read_text(encoding="utf-8")
                  or "locked_notes/" in p.read_text(encoding="utf-8"))]
     assert named == ["notes_sync.py"]
+    # A delete names the file to take it out, and never reads it.
+    deleting = sorted(p.name for folder in ("services", "routers") for p in (services / folder).rglob("*.py")
+                      if "set_apart(" in p.read_text(encoding="utf-8"))
+    assert deleting == ["episode_delete.py", "hard_delete.py", "notes_sync.py"]
 
 
 # --- Every door, after a note the bank had already read was locked -------------------------------------------------

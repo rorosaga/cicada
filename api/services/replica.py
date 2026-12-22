@@ -680,8 +680,12 @@ def _copy_again_if_purged(mp: Path) -> dict | None:
     marker = read_marker(mp) or {}
     if home_gen <= int(marker.get("purged") or 0):
         return None
-    from api.services import replica_guard, sleep_local, training_record
+    from api.services import hard_delete, replica_guard, sleep_local, training_record
 
+    try:
+        before = hard_delete.pages_in_history(mp)
+    except Exception:  # noqa: BLE001 - a history that cannot be read: the copy is still made again
+        before = set()
     with MODE_LOCK, replica_guard.applying():
         _still_a_copy()
         training_record.forget_bank(mp)     # this copy was never told what went: its own calls go whole (G283)
@@ -691,6 +695,11 @@ def _copy_again_if_purged(mp: Path) -> dict | None:
     target = bootstrap()
     _write_marker(target, {**(read_marker(target) or {}), "purged": max(home_gen, int((read_marker(target) or {})
                                                                                   .get("purged") or 0))})
+    try:
+        gone = before - hard_delete.pages_in_history(target) if before else set()
+    except Exception:  # noqa: BLE001
+        gone = set()
+    hard_delete.clean_copy(target, gone)
     logger.info(f"replica: the home emptied Recently Deleted; copied again (generation {home_gen})")
     return {"copiedAgain": home_gen}
 
