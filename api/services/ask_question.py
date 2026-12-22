@@ -48,23 +48,28 @@ def for_answer(memory_path: Path, query: str, result: dict, *, skip: Iterable[st
             return None
         _rank, item_id, fm, *_ = row
         fm = inbox_ask_gate.with_page_names(Path(memory_path), fm)
-        return {"id": item_id, "gaps": [g for g in result.get("gaps") or [] if says_the_same(fm, g)]}
+        asked = catchup_queue.ask_text(served[item_id])   # what the person reads, not the stored wording
+        return {"id": item_id, "gaps": [g for g in result.get("gaps") or [] if says_the_same(fm, asked, g)]}
     except Exception as exc:  # noqa: BLE001 - the answer is written; a question is never worth losing it
         logger.warning("no question under an answer: %s", type(exc).__name__)
         return None
 
 
-def says_the_same(fm: dict, gap: str) -> bool:
-    """Does the "not in memory" line say what the question asks? It must name the question's page and share what is
-    asked, not only the page's name, which every line about it carries. A question about a name has two sides, so part
-    of the name is enough there. By words alone: tried by meaning on 2026-12-22 (20 made-up lines, both search models),
+def says_the_same(fm: dict, question: str, gap: str) -> bool:
+    """Does the "not in memory" line say what the question asks? It must name the question's page, when the question
+    does, and share what is asked, not only the page's name, which every line about it carries. A question about a name
+    has two sides, so part of the name is enough there. By words alone: tried by meaning on 2026-12-22 (20 made-up lines, both search models),
     "where <name> lives" came as close to "who is <name>?" as "who <name> is", and a line kept twice costs less than one
     the person never sees."""
-    asked = text_fold.subject_terms(str(fm.get("question") or fm.get("title") or ""))
+    asked = text_fold.subject_terms(question)
     said = text_fold.subject_terms(str(gap or ""))
     own = {t for name in inbox_ask_gate.names(fm) for t in text_fold.subject_terms(name)}
     shared = asked & said
     about_a_name = str(fm.get("kind") or "") in inbox_ask_gate.IDENTITY_KINDS
-    if not (shared & own if about_a_name else inbox_ask_gate.named_in(fm, gap)):
+    if about_a_name:
+        same_page = bool(shared & own)
+    else:
+        same_page = inbox_ask_gate.named_in(fm, gap) or not inbox_ask_gate.named_in(fm, question)
+    if not same_page:
         return False
     return bool(shared - own) and len(shared) >= max(SAME_WORDS, SAME_SHARE * min(len(asked), len(said)))

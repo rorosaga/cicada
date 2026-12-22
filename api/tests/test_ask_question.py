@@ -17,6 +17,8 @@ CITED = [{"entity_id": "alpha-project", "entity_name": "Alpha Project", "file_pa
           "snippet": ""}]
 SAME = "Which policy Alpha Project targets now, strict or lenient."
 OTHER = "When Alpha Project started."
+WENT = {"kind": "followup", "entity_id": "rover-arm-project", "entity_name": "Rover Arm Project",
+        "question": "\"Bob started calibrating the gripper camera\" (last heard 3 weeks ago). How did it go?"}
 TOOLS = {"kind": "merge_suggestion", "entity_id": "tern-cli", "entity_name": "Tern (CLI)",
          "question": "Are Tern (CLI) and Tern the same tool?"}
 
@@ -57,6 +59,21 @@ def test_a_question_the_app_never_asks_gives_its_place_to_the_next(bank, monkeyp
     assert ask_question.for_answer(bank, "Which policy is alpha on now?", _result())["id"] == "inbox-001"
 
 
+def test_a_gap_is_read_against_the_question_as_it_is_shown(bank):
+    """A stored "same as?" has a title and no question; the app shows the spoken one."""
+    markdown_parser.write(bank / "inbox" / "inbox-009.md", {
+        "kind": "merge_suggestion", "status": "pending", "entity_id": "tern-cli", "entity_name": "Tern (CLI)",
+        "entity_mention": "Tern (CLI)", "merge_target_hint": "tern", "title": "Possible duplicate",
+        "created_date": "2026-09-20"}, "ctx")
+    for slug, name in (("tern", "Tern"), ("tern-cli", "Tern (CLI)")):
+        markdown_parser.write(bank / "entities" / f"{slug}.md", {"name": name, "type": "tool", "status": "active"},
+                              f"## Summary\n{name} is a synthetic tool.\n")
+    bank_index.invalidate()
+    gaps = ['No record of a "Tern (CLI)" tool or variant.', "Who first showed them Tern."]
+    assert ask_question.for_answer(bank, "Is Tern (CLI) the same tool as Tern?", _result(gaps=gaps)) == {
+        "id": "inbox-009", "gaps": gaps[:1]}
+
+
 def test_only_the_line_that_says_the_same_goes(bank):
     got = ask_question.for_answer(bank, "Which policy is alpha on now?", _result(gaps=[SAME, OTHER]))
     assert got == {"id": "inbox-001", "gaps": [SAME]}
@@ -76,9 +93,12 @@ def test_only_the_line_that_says_the_same_goes(bank):
      "Where Bob Example lives.", False),
     (TOOLS, "The memory does not say whether \"Tern\" is a CLI tool", True),
     (TOOLS, "Who first showed them Tern.", False),
+    (WENT, "No record of whether the gripper camera calibration finished.", True),
+    (WENT, "Who else is on the Rover Arm Project.", False),
+    (WENT, "Whether the gripper can lift a tray.", False),
 ])
 def test_a_gap_says_the_same_only_about_the_same_fact(fm, gap, same):
-    assert ask_question.says_the_same(fm, gap) is same
+    assert ask_question.says_the_same(fm, fm["question"], gap) is same
 
 
 def test_a_question_this_conversation_showed_is_not_shown_again(bank):
