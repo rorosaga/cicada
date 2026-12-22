@@ -393,3 +393,13 @@ def test_every_adapters_steps_fit_the_answer_the_route_gives(tmp_path, monkeypat
         data = _probe(tmp_path)
         assert _row(data, "cursor")["installed"] and _row(data, "antigravity")["installed"]
         assert len(AgentWiringResponse(**data).agents) == len(data["agents"])
+
+
+def test_codex_is_connected_when_the_persons_own_config_says_so(tmp_path):
+    """The check used to run ``codex mcp get`` as a Cicada child, whose ``CODEX_HOME`` is Cicada's own folder: a Codex
+    the person had connected always read as off, and Connect offered the same command again (2026-12-22)."""
+    (tmp_path / ".codex").mkdir()
+    assert _row(_probe(tmp_path, rc=0), "codex")["recall"] == "off"
+    (tmp_path / ".codex/config.toml").write_text('[mcp_servers.cicada]\ncommand = "x"\n')
+    row = _row(_probe(tmp_path, rc=1), "codex")
+    assert row["recall"] == "on" and "mcp" not in [step["step"] for step in row["connect"]]
