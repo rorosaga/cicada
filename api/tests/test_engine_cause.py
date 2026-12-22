@@ -42,6 +42,11 @@ def _api_error(msg: str, status: int = 403):
     (litellm.exceptions.NotFoundError("No endpoints found for some/model.", "m", "openrouter"), "model_not_found"),
     (_api_error("The model `x` does not exist or you do not have access to it", 404), "model_not_found"),
     (litellm.exceptions.RateLimitError("Rate limit exceeded: free-models-per-min", "openrouter", "m"), "rate_limited"),
+    (_api_error('{"error":{"type":"forbidden","message":"Request not allowed"}}'), "network_blocked"),
+    (_api_error("Country, region, or territory not supported"), "network_blocked"),
+    (_api_error("<!DOCTYPE html><title>Just a moment...</title>"), "network_blocked"),
+    (_api_error("<html><body>Bad gateway</body></html>", 502), None),
+    (_api_error("Your API key does not have permission to use the specified resource."), None),
     (_api_error("Internal server error", 500), None),
     (ConnectionError("connection reset"), None),
 ])
@@ -153,3 +158,9 @@ def test_a_cap_reached_partway_says_the_cause_after_filing_what_was_read(tmp_pat
     stop = state.drain.stop
     assert stop.reason == "engine" and "spending limit" in stop.sentence
     assert state.drain.filed == 5, "the batch filed what it read before the cap"
+
+
+def test_a_network_block_is_never_told_as_a_refused_key():
+    said = engine_cause.sentence("network_blocked")
+    assert "region or a VPN" in said
+    assert not any(word in said.lower() for word in ("key", "revoked", "sign in"))

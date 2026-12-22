@@ -183,6 +183,19 @@ def event_tense(claim) -> str:
     return "was"
 
 
+def said(claim, names: dict[str, str]) -> str:
+    """The claim's text for showing: a bare triple in words with the pages' names (`predicates.in_words`); the person's
+    own words exactly as they are."""
+    from api.services import predicates
+    from api.services.claims import is_persons_words
+
+    text = str(getattr(claim, "text", "") or "").strip()
+    if is_persons_words(claim):
+        return text
+    return predicates.in_words(text, subject=claim.subject, predicate=claim.predicate,
+                               name=names.get(claim.subject, claim.subject), names=names)
+
+
 def _text(claim, names: dict[str, str]) -> str:
     from api.services import predicates
 
@@ -191,6 +204,8 @@ def _text(claim, names: dict[str, str]) -> str:
         subj = names.get(claim.subject, claim.subject)
         obj = names.get(claim.object, claim.object) if claim.object_kind == "node" else claim.object
         text = predicates.predicate_phrase(claim.predicate, subj, obj)
+    else:
+        text = said(claim, names)
     return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1].rstrip() + "…"
 
 

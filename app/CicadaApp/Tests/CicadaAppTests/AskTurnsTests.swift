@@ -109,11 +109,14 @@ final class AskTurnsTests: XCTestCase {
         XCTAssertEqual(read("The arm was assembled on 2026-11-07, and the demo is due (2027-01-02)."),
                        "The arm was assembled on 7 November, and the demo is due (2 January 2027).")
         XCTAssertEqual(read("The arm was assembled on **2026-11-07**.", "US"), "The arm was assembled on **November 7**.")
+        XCTAssertEqual(read("The arm was tested from 2026-11-07 to 2026-11-09."),
+                       "The arm was tested from 7 November to 9 November.")
         XCTAssertEqual(read("El brazo quedó montado el 2026-11-07 y la cámara se movió después.", "ES"),
                        "El brazo quedó montado el 7 de noviembre y la cámara se movió después.")
         for kept in ["The plan says \u{201C}assembled by 2026-11-09\u{201D}.", "See https://example.com/2026-11-07 for it.",
                      "The file is `notes 2026-11-07.md` there.", "It is ep_2026-11-07_001 in the record.",
-                     "It ran at 2026-11-07T10:00 that day.", "There is no 2026-02-30 at all.", "[here](x/2026-11-07)"] {
+                     "It ran at 2026-11-07T10:00 that day.", "There is no 2026-02-30 at all.", "[here](x/2026-11-07)",
+                     "Dijo \u{AB}listo el 2026-11-09\u{BB}.", "> ship on 2026-11-09"] {
             XCTAssertEqual(read(kept), kept)
         }
     }

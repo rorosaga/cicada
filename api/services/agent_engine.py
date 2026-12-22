@@ -44,7 +44,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from api.services import agent_stream, engine_errors, engine_identity, engine_schemas, plan_limits
+from api.services import agent_stream, engine_cause, engine_errors, engine_identity, engine_schemas, plan_limits
 from api.services.entity_relations import RELATIONS as _RELATIONS
 from api.services.auth import cicada_home
 from api.services.connections import install_hints
@@ -576,6 +576,9 @@ def _classify_error(
         return engine_errors.EngineExhausted(
             "Claude plan budget is exhausted for this window. Sleep stopped with the queue intact."
         )
+    # Before the signed-out markers: the CLI ends a region or VPN block with "Please run /login".
+    if engine_cause.classify(blob) == "network_blocked":
+        return engine_errors.EngineBlocked(engine_cause.sentence("network_blocked"))
     if status == 401 or any(marker in blob for marker in _LOGGED_OUT_MARKERS):
         return engine_errors.EngineUnavailable(
             "Claude Code is signed out. Run `claude auth login`, then trigger Sleep again."

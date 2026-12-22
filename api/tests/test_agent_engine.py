@@ -588,3 +588,10 @@ def test_a_live_shaped_event_with_no_top_level_utilization_still_stops(agent_run
     agent_engine.complete(messages=[{"role": "user", "content": "x"}], model="sonnet", runner=runner,
                           on_signals=lambda stream, stop: seen.update(stop=stop))
     assert seen["stop"].kind == "near_limit" and "92% used" in seen["stop"].sentence
+
+
+def test_a_region_block_is_not_told_as_signed_out():
+    said = 'API Error: 403 {"error":{"type":"forbidden","message":"Request not allowed"}} · Please run /login'
+    envelope = {"type": "result", "is_error": True, "result": said, "api_error_status": 403}
+    with pytest.raises(engine_errors.EngineBlocked):
+        agent_engine.parse_envelope(CliResult(1, json.dumps(envelope), ""))
