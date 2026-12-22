@@ -1,7 +1,49 @@
 # Install Cicada
 
-Cicada is a memory for your AI agents that lives on your Mac. The easiest way to install it is to let
-an agent you already use do it for you.
+Cicada is a memory for your AI agents that lives on your own computer. The easiest way to install it is to let an agent
+you already use do it for you.
+
+## Ask your agent
+
+Open Claude Code, Codex, Cursor, Gemini CLI or any agent that can run commands on your computer, and paste this:
+
+```text
+Set up Cicada on this computer for me. It is an open-source memory that my AI agents share, kept on this computer: https://github.com/rorosaga/cicada
+
+Use only the commands below. Never use sudo, and never ask me for a key or a password. If a step fails, stop and show me the error.
+
+1. If ~/.cicada/bin/cicada or ~/.local/bin/cicada is already here, go to step 4.
+2. Tell me what you will install and where, and wait for my yes. On a Mac with Apple silicon: the Cicada app, in ~/Applications (a 230 MB download). On Linux: its server, in ~/.local/share/cicada (about 0.5 GB). On anything else, stop and tell me.
+3. Download the installer, then run it.
+   Mac: f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh -o "$f" && bash "$f"
+   Linux: f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-server.sh -o "$f" && bash "$f" --no-agents --fetch-uv
+4. Connect yourself. Run ~/.cicada/bin/cicada connect on a Mac, or ~/.local/bin/cicada connect on Linux. It changes nothing yet: it shows what would connect you, and no other agent. Show me, and when I say yes, run it again with --yes.
+5. Tell me what it says is left for me to do.
+
+What each step does: https://github.com/rorosaga/cicada/blob/main/install.md
+```
+
+**What it does, step by step.** The agent asks you twice: before it installs anything, and before it connects itself.
+
+| Step | On a Mac (Apple silicon, macOS 14 or later) | On Linux (systemd, x86_64 or arm64) |
+|---|---|---|
+| Download | the latest release, checked against its published checksum, and only if Apple has notarized it | the latest release from this repository, and, if `uv` is missing, one pinned build of it, checked against its checksum |
+| Install | the Cicada app in `~/Applications`, opened once; it brings its own Python, git and search, and updates itself | the server in `~/.local/share/cicada`, a background service that listens on this computer only, and the `cicada` command |
+| Memory | a folder of markdown files in `~/cicada/memory`; one that is already there is kept and used | the same |
+| Connect | `cicada connect`: the agent that ran it, and no other | the same |
+
+**What connecting turns on.** The agent can read and add to your memory, and its own conversations are saved there as you
+talk. `cicada connect` alone only shows the commands and the files they change; `--yes` runs them. It connects no other
+agent, reads no other app or site, chooses no engine and asks for no key.
+
+**What is left for you.** The agent tells you at the end. Usually: start a new session with it, choose what reads your
+conversations into memory (a plan you already have, or an API key), and on a Mac finish Cicada's welcome. The app finds
+the memory your agent made and opens it; it never makes a second one. On Linux there is no app; a Mac can use that memory
+later (`cicada device pair`).
+
+**If you are the agent:** run only the commands in the prompt. A command that says you must name yourself wants
+`cicada connect --agent <your name>`. If `cicada connect` hands you words about your own settings, that step is yours: add
+exactly that entry and change nothing else.
 
 ## Just want the app? (testers)
 
@@ -43,19 +85,10 @@ Connecting other machines to a server, and the topology: `docs/architecture/head
 
 The rest of this page installs Cicada **from source**, for developers.
 
-## The one-paste way
+## From source, step by step
 
-Open Claude Code, Codex, Cursor's agent or any agent that can run commands in a terminal, and paste this:
-
-> Install Cicada on this Mac for me. Follow https://github.com/rorosaga/cicada/blob/main/install.md step
-> by step, ask me before installing any tool that's missing, and tell me when the app is open.
-
-The agent reads the steps below and runs them, and it asks you before it installs anything new.
-Nothing of yours is uploaded: Cicada keeps your memory on this computer.
-
-## What the agent does
-
-You can follow along, or run the steps yourself. You need a Mac with macOS 14 or later.
+You need a Mac with macOS 14 or later. An agent can run these for you too: ask it to follow this section, and to ask you
+before it installs a missing tool.
 
 1. **Check the tools.**
    - `git --version`
@@ -78,6 +111,8 @@ You can follow along, or run the steps yourself. You need a Mac with macOS 14 or
    - registers Cicada with Claude Code
    - turns on saving each Claude Code (and Codex) conversation into Cicada
 
+   `./install.sh --no-agents` leaves out the last two; an agent then connects itself with `cicada connect`.
+
    If `~/.cursor` already exists, it also merges Cicada's user-level `sessionStart` hook into
    `~/.cursor/hooks.json` (unless `CICADA_RECALL=off`). This adds startup context only; automatic
    Cursor capture is unsupported. Add MCP separately with the Agents page → Open in Cursor, or copy the
@@ -98,7 +133,7 @@ You can follow along, or run the steps yourself. You need a Mac with macOS 14 or
 6. **Hand over.** Tell the person the app is open. Its Welcome screen takes it from there: connecting
    other agents, importing chat exports and turning on calendars.
 
-## Rules for the agent
+## Rules for an agent installing from source
 
 - Change nothing outside `~/cicada` except what `./install.sh` itself does.
 - Never type, paste or print an API key or a password.

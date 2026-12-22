@@ -98,6 +98,26 @@ longer. Nothing is deleted: a page that fades is put away, and comes back when y
 
 ## Install
 
+**Ask your agent.** Paste this into Claude Code, Codex, Cursor, Gemini CLI or any agent that can run commands on your
+computer. It asks you before it installs anything and before it connects itself, and ends with what is left for you.
+[What each step does](install.md#ask-your-agent).
+
+```text
+Set up Cicada on this computer for me. It is an open-source memory that my AI agents share, kept on this computer: https://github.com/rorosaga/cicada
+
+Use only the commands below. Never use sudo, and never ask me for a key or a password. If a step fails, stop and show me the error.
+
+1. If ~/.cicada/bin/cicada or ~/.local/bin/cicada is already here, go to step 4.
+2. Tell me what you will install and where, and wait for my yes. On a Mac with Apple silicon: the Cicada app, in ~/Applications (a 230 MB download). On Linux: its server, in ~/.local/share/cicada (about 0.5 GB). On anything else, stop and tell me.
+3. Download the installer, then run it.
+   Mac: f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh -o "$f" && bash "$f"
+   Linux: f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-server.sh -o "$f" && bash "$f" --no-agents --fetch-uv
+4. Connect yourself. Run ~/.cicada/bin/cicada connect on a Mac, or ~/.local/bin/cicada connect on Linux. It changes nothing yet: it shows what would connect you, and no other agent. Show me, and when I say yes, run it again with --yes.
+5. Tell me what it says is left for me to do.
+
+What each step does: https://github.com/rorosaga/cicada/blob/main/install.md
+```
+
 **Mac** (Apple silicon, macOS 14 or later). [Download the latest release](https://github.com/rorosaga/cicada/releases/latest),
 open the disk image and drag Cicada onto Applications. It is signed and notarized by Apple, brings its own Python,
 git and search, and updates itself.

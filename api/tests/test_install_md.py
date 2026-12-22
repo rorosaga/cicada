@@ -24,3 +24,36 @@ def test_it_names_the_real_steps():
 def test_it_never_loops_the_doctor_and_names_no_machine():
     assert "/Users/" not in TEXT and "/home/" not in TEXT
     assert "in a loop" in TEXT  # the fresh-bank doctor checks fail until the first Sleep (G76 prereq)
+
+
+# --- the prompt a person pastes into their agent (G76, owner 2026-12-22) --------------------------------------------
+
+README = (REPO / "README.md").read_text(encoding="utf-8")
+
+
+def _prompt(text: str) -> str:
+    return re.search(r"```text\n(Set up Cicada on this computer for me\..*?)\n```", text, re.S).group(1)
+
+
+def test_the_readme_and_install_md_carry_the_same_prompt():
+    assert _prompt(README) == _prompt(TEXT)
+
+
+def test_the_prompt_names_only_our_own_addresses_and_pipes_nothing_to_a_shell():
+    prompt = _prompt(TEXT)
+    for url in re.findall(r"https?://\S+", prompt):
+        assert re.match(r"https://(github\.com|raw\.githubusercontent\.com)/rorosaga/cicada(/|$)", url), url
+    assert not re.search(r"\|\s*(ba|z)?sh\b", prompt)
+    assert "wait for my yes" in prompt and "when I say yes" in prompt
+
+
+def test_the_prompt_runs_scripts_and_flags_that_exist():
+    prompt = _prompt(TEXT)
+    from api.services import cli_map
+
+    for script, flags in re.findall(r"/main/(scripts/\S+\.sh) -o \"\$f\" && bash \"\$f\"([^\n]*)", prompt):
+        body = (REPO / script).read_text(encoding="utf-8")
+        for flag in flags.split():
+            assert f"    {flag})" in body.replace("      ", "    "), (script, flag)
+    row = next(r for r in cli_map.rows() if r.command == ("connect",))
+    assert "yes" in {a.prop for a in row.args} and not row.person

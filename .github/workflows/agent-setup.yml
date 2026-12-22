@@ -1,0 +1,131 @@
+# G76 (owner 2026-12-22, "copy this prompt for your agent to set up Cicada"): the prompt in install.md, followed on clean
+# machines (scripts/dev/test-agent-setup.sh). Publishes nothing, uses no secret; the agents are real and signed in to nothing.
+#
+#   linux:  Ubuntu on x86_64 and arm64, no uv.
+#   macos:  this commit's app, built ad hoc in one job and installed in another that hides the developer tools and
+#           Homebrew, from a release served on the runner; and the published release, whose notarization is checked.
+#
+# Runs on a push to `ci/agent-setup`, or by hand.
+name: Agent setup
+
+on:
+  push:
+    branches: ["ci/agent-setup"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-setup-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AGENTS: "@anthropic-ai/claude-code @openai/codex @google/gemini-cli"
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: A login session for the service, as a person's own has
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          ! command -v uv
+      - name: The agents
+        run: npm install -g --silent $AGENTS
+      - name: Follow the prompt
+        env:
+          CICADA_CLEAN_MACHINE: "1"
+          CICADA_REF: ${{ github.sha }}
+        run: scripts/dev/test-agent-setup.sh
+
+  macos-build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the build number is the commit count
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/cicada-release
+          key: cicada-release-${{ hashFiles('scripts/release/inputs.env') }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tailnet/go.mod
+          cache-dependency-path: tailnet/go.sum
+      - name: The app with its backend, signed by nobody
+        run: |
+          set -euo pipefail
+          export CICADA_BUILD_NUMBER="$(git rev-list --count HEAD)"
+          (cd app/CicadaApp && ./bundle.sh --release --with-backend)
+          mkdir -p dist
+          ditto -c -k --keepParent app/CicadaApp/.build/release/Cicada.app dist/Cicada.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: dist/
+          retention-days: 3
+
+  macos:
+    needs: macos-build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: served
+      - name: The agents
+        run: npm install -g --silent $AGENTS
+      - name: The published release passes the installer's checks
+        env:
+          DEVELOPER_DIR: /nonexistent
+        run: |
+          CICADA_NO_OPEN=1 CICADA_INSTALL_DIR="$RUNNER_TEMP/published" bash scripts/install-release.sh | tee "$RUNNER_TEMP/published.txt"
+          grep -q "notarized by Apple" "$RUNNER_TEMP/published.txt"
+      - name: Serve this commit's app as the latest release
+        run: |
+          set -euo pipefail
+          cd served
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          base = "http://127.0.0.1:9000"
+          version = pathlib.Path("../VERSION").read_text().strip()
+          sha = hashlib.sha256(pathlib.Path("Cicada.zip").read_bytes()).hexdigest()
+          pathlib.Path("latest.json").write_text(json.dumps({"version": version, "url": f"{base}/Cicada.zip", "sha256": sha}))
+          pathlib.Path("release.json").write_text(json.dumps({"assets": [
+              {"name": "latest.json", "browser_download_url": f"{base}/latest.json"}]}))
+          PY
+          nohup python3 -m http.server 9000 --bind 127.0.0.1 > /dev/null 2>&1 &
+      - name: Follow the prompt, with no developer tools and no Homebrew git or Python
+        env:
+          CICADA_CLEAN_MACHINE: "1"
+          CICADA_RELEASE_API: http://127.0.0.1:9000/release.json
+          DEVELOPER_DIR: /nonexistent   # /usr/bin/git and /usr/bin/python3 now fail, as on a Mac without the tools
+        run: |
+          if /usr/bin/python3 -c 1 2>/dev/null; then echo "the developer tools still answer"; exit 1; fi
+          node="$(dirname "$(command -v node)")"; agents="$(npm prefix -g)/bin"
+          mkdir -p "$RUNNER_TEMP/bin"
+          for tool in node claude codex gemini; do
+            for dir in "$agents" "$node"; do [ -x "$dir/$tool" ] && ln -sf "$dir/$tool" "$RUNNER_TEMP/bin/$tool" && break; done
+          done
+          PATH="$RUNNER_TEMP/bin:/usr/bin:/bin:/usr/sbin:/sbin" scripts/dev/test-agent-setup.sh
+      - name: What the person sees
+        if: always()
+        run: screencapture -x "$RUNNER_TEMP/screen.png" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-screen
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore
