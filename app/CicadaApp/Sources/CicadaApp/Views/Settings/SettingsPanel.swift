@@ -61,10 +61,17 @@ struct SettingsPanel: View {
             let size = SettingsPanelLayout.size(container: geo.size)
             ZStack {
                 // Round 6 (ROR-118): the app stays behind the panel (an in-app panel, not a solid field), dimmed far
-                // past legibility: 0.9 black over the scrim leaves page text unreadable in both modes.
+                // past legibility: 0.9 black over the scrim leaves page text unreadable. Proposal ui-b: in light the page
+                // fades to the window's own light ground by the same amount, so opening Settings never turns a light
+                // app black. Not enough yet for round 6: at 0.9 the words behind still read at 1.3:1 (black: 1.07:1);
+                // about 0.97 would match it.
                 ZStack {
-                    CicadaTheme.scrimPanel
-                    CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)
+                    if CicadaTheme.mode == .dark {
+                        CicadaTheme.scrimPanel
+                        CicadaTheme.dimInk.opacity(SettingsPanelLayout.backdropDim)
+                    } else {
+                        CicadaTheme.bgRail.opacity(SettingsPanelLayout.backdropDim)
+                    }
                 }
                     .ignoresSafeArea()
                     .contentShape(Rectangle())

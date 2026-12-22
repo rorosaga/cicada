@@ -36,7 +36,7 @@ struct PageInShort: View {
     }
 
     var body: some View {
-        if let line = relevance?.shownLine {
+        if let line = relevance?.shownLine.map({ PageWords.plainDates($0, today: today) }) {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(4)) {
                 Text(line)
                     .font(CicadaTheme.detailBodyFont)

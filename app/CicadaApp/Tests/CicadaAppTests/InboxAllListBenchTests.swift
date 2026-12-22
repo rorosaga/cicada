@@ -242,7 +242,7 @@ final class InboxAllListBenchTests: XCTestCase {
 
     // MARK: - The lazy list draws every line, once
 
-    func testTheLazyListDrawsEachLineAsItsOwnChildWithTheExplainerUnderItsHeader() throws {
+    func testTheLazyListDrawsEachLineAsItsOwnChildAndSaysNoExplainerPerGroup() throws {
         let items = Self.items(24)
         let vm = InboxViewModel(store: store(items))
         let draw = InboxListDraw.items(vm.lines)
@@ -250,11 +250,11 @@ final class InboxAllListBenchTests: XCTestCase {
         XCTAssertEqual(lineIds, vm.lines.map(\.id), "every line, in order, one child each")
         XCTAssertEqual(Set(draw.map(\.id)).count, draw.count, "no two children share an id")
         let kinds = vm.lines.filter { if case .kind = $0 { true } else { false } }.count
-        XCTAssertEqual(draw.filter { if case .explainer = $0 { true } else { false } }.count, kinds,
-                       "one explainer per group")
+        // Proposal ui-b: the explainer is its header's hover and VoiceOver hint; only a kind's own tab, which has no
+        // header, draws it.
+        XCTAssertEqual(draw.filter { if case .explainer = $0 { true } else { false } }.count, 0)
         guard case .line(.kind, let leads)? = draw.first else { return XCTFail("\(String(describing: draw.first))") }
         XCTAssertFalse(leads, "the first group has no gap above it")
-        guard case .explainer? = draw.dropFirst().first else { return XCTFail("the explainer sits under its header") }
         XCTAssertEqual(draw.filter { if case .line(.kind, true) = $0 { true } else { false } }.count, kinds - 1)
     }
 

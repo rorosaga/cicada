@@ -408,17 +408,30 @@ struct NeedsYouSection: View {
 
     @Environment(Store.self) private var store
     @Environment(AppRouter.self) private var router
+    @Environment(InboxViewModel.self) private var inboxVM: InboxViewModel?
 
     var body: some View {
         let items = store.visibleInbox
         // DR-58 — an age is computed when read, never stored.
         let figures = HomeQuestions.figures(items, now: .now)
-        if empty {
+        if empty, let held = inboxVM?.held {
+            // The last question was just answered: its Undo outlives the card for the same window (DR-42).
+            HomeHeldAnswer(held: held) { inboxVM?.undo(reopen: false) }
+                .padding(CicadaTheme.scaled(HomeLayout.leadInset))
+                .softCard(inset: .none, fillsWidth: true)
+        } else if empty {
             HomeBlock(title: Copy.homeNeedsYouCount(figures.total), emptyNote: Copy.homeNeedsYouNothing) { EmptyView() }
         } else if let lead = figures.rows.first {
             LeadQuestionCard(row: lead, drawsPicture: HomeQuestions.reservesPicture([lead], store: store),
                              total: figures.total, catchUp: figures.catchUp, pages: figures.catchUpPages,
-                             answerIsPrimary: answerIsPrimary, openPage: openPage, startCatchup: startCatchup,
+                             answerIsPrimary: answerIsPrimary,
+                             answers: items.first { $0.id == lead.id }
+                                 .map { InboxQuickAnswers.of($0, open: items) } ?? [],
+                             held: inboxVM?.held,
+                             answer: { answer(lead.id, $0) },
+                             undo: { inboxVM?.undo(reopen: false) },
+                             openPage: openPage, startCatchup: startCatchup,
+                             openAll: { selectedTab = .inbox },
                              open: {
                                  // The lead first, then the rest of what Catch me up would ask.
                                  startAnswer([lead.id] + figures.catchUp.filter { $0 != lead.id })
@@ -434,6 +447,39 @@ struct NeedsYouSection: View {
             }
         }
     }
+
+    /// A tap on the card is the tap in the list: the inbox's own resolution, held for the same Undo window (DR-42).
+    private func answer(_ id: String, _ chip: CatchupChip) {
+        let items = store.visibleInbox
+        guard let resolution = chip.resolution,
+              let item = items.first(where: { $0.id == chip.itemId ?? id }) else { return }
+        Instant.run { _ = inboxVM?.answer(item, resolution) }
+    }
+}
+
+/// The answer just given on Home, for its Undo window: what was noted and the way back, on one quiet line.
+struct HomeHeldAnswer: View {
+    let held: ResolveGrace
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: CicadaTheme.scaled(6)) {
+            Image(systemName: "checkmark.circle")
+                .font(CicadaTheme.icon(.list))
+                .foregroundStyle(CicadaTheme.textTertiary)
+                .accessibilityHidden(true)
+            Text(held.shortLabel)
+                .font(CicadaTheme.metaFont)
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .lineLimit(1)
+                .help(held.label)
+            TextButton(title: Copy.Inbox.undo, inline: true, action: undo)
+        }
+        .frame(minHeight: CicadaTheme.scaled(28))
+        .accessibilityElement(children: .contain)
+        .onAppear { AccessibilityNotification.Announcement(held.label).post() }
+        .onChange(of: held.id) { _, _ in AccessibilityNotification.Announcement(held.label).post() }
+    }
 }
 
 /// The lead question (ROR-118, rounds 1, 4 and 5): the page's picture (DR-48: a face, logo or initials, opening the page;
@@ -441,7 +487,9 @@ struct NeedsYouSection: View {
 /// *Answer* is the page's one accent primary (DR-5 (2), DR-40; neutral while Getting started's read pill is up) opening
 /// the question in the Inbox's list, where the rest wait; *Catch me up* is a compact neutral button beside it. The
 /// page's name, its age and "N more on this page" are the question's hover and accessibility hint, not a second line of
-/// small grey type, and *All N questions* is gone (Answer lands in the list). The one exception, owner 2026-11-25
+/// small grey type. Proposal ui-b: the answers themselves stand on the card (DR-42's one tap), so *Answer* shows only
+/// for a question that wants words, and *All N questions* is back in the foot as a quiet link, because nothing else on
+/// screen leads to the list. The one exception, owner 2026-11-25
 /// (DESIGN_RULES §9): "Asked 13 days ago by Sleep's duplicate check" is drawn, one quiet line under the question.
 struct LeadQuestionCard: View {
     let row: HomeQuestions.Row
@@ -452,8 +500,14 @@ struct LeadQuestionCard: View {
     let catchUp: [String]
     let pages: Int
     var answerIsPrimary = true
+    /// The question's own one-tap answers; empty when it wants words.
+    var answers: [CatchupChip] = []
+    var held: ResolveGrace? = nil
+    var answer: (CatchupChip) -> Void = { _ in }
+    var undo: () -> Void = {}
     let openPage: (String) -> Void
     let startCatchup: ([String]) -> Void
+    var openAll: () -> Void = {}
     let open: () -> Void
 
     @Environment(Store.self) private var store: Store?
@@ -503,22 +557,18 @@ struct LeadQuestionCard: View {
                     }
                 }
 
-                HStack(spacing: CicadaTheme.scaled(12)) {
-                    if answerIsPrimary {
-                        PrimaryActionButton(title: Copy.Catchup.answer, action: open)
-                            .controlSize(.large)
-                    } else {
-                        NeutralButton(title: Copy.Catchup.answer, action: open)
-                    }
-                    if !catchUp.isEmpty {
-                        NeutralButton(title: Copy.Catchup.title, leading: AnyView(WormFace(mood: .idle, size: 18)), size: .compact,
-                                      help: Copy.Catchup.blockLine(questions: catchUp.count, pages: pages)) {
-                            startCatchup(catchUp)
+                if !answers.isEmpty {
+                    FlowLayout(spacing: CicadaTheme.spacingSM) {
+                        ForEach(answers) { chip in
+                            NeutralButton(title: PageLine.plain(chip.label, links: store.links), size: .compact) {
+                                answer(chip)
+                            }
                         }
                     }
-                    Spacer(minLength: 0)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Copy.Catchup.answersLabel)
                 }
-                .pillButtons()   // DR-85: a primary's action row
+                foot
             }
         }
         .padding(CicadaTheme.scaled(HomeLayout.leadInset))
@@ -527,6 +577,37 @@ struct LeadQuestionCard: View {
         // 2026-11-23 it is the app's one soft card (`softCard`), light mode included.
         .softCard(inset: .none, fillsWidth: true)
         .accessibilityElement(children: .contain)
+    }
+
+    /// What else there is to do, under the answers: the chat over all of them (or the last answer's Undo, in its place
+    /// while it lasts, so nothing moves) and the way to the whole list.
+    private var foot: some View {
+        HStack(spacing: CicadaTheme.scaled(12)) {
+            if answers.isEmpty {
+                if answerIsPrimary {
+                    PrimaryActionButton(title: Copy.Catchup.answer, action: open)
+                        .controlSize(.large)
+                } else {
+                    NeutralButton(title: Copy.Catchup.answer, action: open)
+                }
+            }
+            if let held {
+                HomeHeldAnswer(held: held, undo: undo)
+            } else if !catchUp.isEmpty {
+                NeutralButton(title: Copy.Catchup.title, leading: AnyView(WormFace(mood: .idle, size: 18)), size: .compact,
+                              help: Copy.Catchup.blockLine(questions: catchUp.count, pages: pages),
+                              quiet: !answers.isEmpty) {
+                    startCatchup(catchUp)
+                }
+                // The quiet button's words sit on the question's edge; its hover fill reaches past them.
+                .padding(.leading, answers.isEmpty ? 0 : -CicadaTheme.scaled(10))
+            }
+            Spacer(minLength: CicadaTheme.spacingSM)
+            if total > 1 {
+                QuietLink(title: Copy.Catchup.allQuestions(total), help: Copy.Catchup.allHelp, action: openAll)
+            }
+        }
+        .pillButtons()   // DR-85: a primary's action row
     }
 }
 

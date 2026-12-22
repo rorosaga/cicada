@@ -158,7 +158,8 @@ enum PageWords {
 
     /// A belief as a sentence: an inference is worded as one ("It seems that …"), and what ended says until when
     /// ("… (until March 2025)") — never a list, never an Earlier section.
-    static func sentence(_ belief: PageBlocks.Citations.Belief, locale: Locale = .autoupdatingCurrent) -> String {
+    static func sentence(_ belief: PageBlocks.Citations.Belief, today: ISODay = .today(),
+                         locale: Locale = .autoupdatingCurrent) -> String {
         var text = belief.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if belief.inferred {
             let first = text.split(separator: " ", maxSplits: 1).first.map(String.init) ?? ""
@@ -170,7 +171,27 @@ enum PageWords {
             let body = text.hasSuffix(".") ? String(text.dropLast()) : text
             text = "\(body) (\(Copy.Pages.until(month)))."
         }
-        return text
+        return closed(plainDates(text, today: today, locale: locale))
+    }
+
+    /// A day written as "2027-01-30" inside served words, as the page's other dates are ("Jan 30, 2027"). A date that is
+    /// part of a longer token (a link, a file name, a time) is left as it is.
+    static func plainDates(_ text: String, today: ISODay = .today(), locale: Locale = .autoupdatingCurrent) -> String {
+        guard let regex = isoDay else { return text }
+        var out = text
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: out), let day = ISODay(String(out[range])) else { continue }
+            out.replaceSubrange(range, with: RelativeDay.absolute(day, today: today, locale: locale))
+        }
+        return out
+    }
+
+    private static let isoDay = try? NSRegularExpression(pattern: #"(?<![\w/.:=_-])\d{4}-\d{2}-\d{2}(?![\w/:=_-]|\.\w)"#)
+
+    /// Facts read as one paragraph, so each one ends: a full stop where the words bring no mark of their own.
+    private static func closed(_ text: String) -> String {
+        guard let last = text.last(where: { !"\"'”’)]*_`".contains($0) }) else { return text }
+        return ".!?…:;".contains(last) ? text : text + "."
     }
 
     /// The link past the belief sentences: "3 more in Perspectives", "More in Perspectives" when the page's ledger

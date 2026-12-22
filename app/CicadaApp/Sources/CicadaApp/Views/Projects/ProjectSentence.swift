@@ -194,6 +194,8 @@ struct OwnerChip: View {
                 Text(Copy.Projects.you)
                     .font(CicadaTheme.captionFont)
                     .fontWeight(.medium)
+                    .lineLimit(1)
+                    .fixedSize()   // the flow hands a chip its rounded width, which cut this to "y…"
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .padding(.horizontal, CicadaTheme.scaled(5))
                     .frame(height: CicadaTheme.scaled(16))

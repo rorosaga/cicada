@@ -212,16 +212,17 @@ enum SavedGrid {
     /// A tile's picture: its stored preview, else a saved video's still (`GET /sources/saved/{id}/still`).
     static func picture(_ save: SavedItem) -> String? { save.preview ?? SavedItemText.stillPath(save.item) }
 
-    /// A tile's line under its title: the source when the grid holds every source, then one day.
+    /// A tile's line under its title: one day, then the source when the grid holds every source. The day leads because a
+    /// narrow tile cuts the end, and the source repeats down the grid while the day does not.
     static func tileLine(_ save: SavedItem, source: SavedSourceRow?, today: ISODay,
                         locale: Locale = .autoupdatingCurrent) -> String {
         var parts: [String] = []
-        if let source { parts.append(source.label) }
         if let posted = ISODay(save.item.posted) {
             parts.append(RelativeDay.phrase(posted, today: today, locale: locale))
         } else if let day = ISODay(save.item.day) {
             parts.append(RelativeDay.phrase(day, today: today, locale: locale))
         }
+        if let source { parts.append(source.label) }
         return parts.joined(separator: " · ")
     }
 }

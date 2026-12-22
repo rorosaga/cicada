@@ -12,6 +12,8 @@ import CicadaUI
 enum SourcesRootLayout {
     static var columnWidth: CGFloat { CicadaTheme.scaled(SleepLayout.pageWidth) }
     static func headerWidth(gutter: CGFloat) -> CGFloat { columnWidth + 2 * gutter }
+    /// The find beside the kinds, on every tab: narrow enough that both stand on one row of the column.
+    static let findWidth: CGFloat = 232
 }
 
 /// Where each root card's top sits in the root's scroll view (a viewport-relative y), so the page can keep its place while
@@ -187,7 +189,7 @@ struct SourcesRootList: View {
                           prompt: Copy.Catalog.searchPrompt,
                           onSubmit: { if let id = state.lit(cards) { openByKey(.entry(id)) } },
                           onMove: { state.walk($0, in: cards) })
-            .frame(width: CicadaTheme.scaled(SourceGrid.searchMaxWidth))
+            .frame(width: CicadaTheme.scaled(SourcesRootLayout.findWidth))
     }
 
     private var tabs: some View { SourcesKindTabs(cards: cards, state: $state) }

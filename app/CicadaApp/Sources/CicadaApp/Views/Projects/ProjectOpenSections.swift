@@ -153,9 +153,19 @@ struct ProjectPulseView: View {
     let pulse: ProjectPulse.Output
     @Environment(Store.self) private var store: Store?
     let today: ISODay
+    /// A thread In motion already draws, with its own "quiet 24 days": Pulse leaves it out (DR-38).
+    var isShown: (String) -> Bool = { _ in false }
     let pick: (ProjectKey) -> Void
 
     var body: some View {
+        let waiting = pulse.waiting.first { !isShown($0.claimId) }
+        let quiet = pulse.quiet.first { !isShown($0.claimId) }
+        if pulse.conversations > 0 || pulse.done > 0 || waiting != nil || quiet != nil {
+            facts(waiting: waiting, quiet: quiet)
+        }
+    }
+
+    private func facts(waiting: ProjectPulse.Waiting?, quiet: ProjectPulse.Quiet?) -> some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             SectionLabel(Copy.ProjectsOpen.pulse)
                 .padding(.horizontal, CicadaTheme.spacingMD)
@@ -171,7 +181,7 @@ struct ProjectPulseView: View {
                             .help(Copy.ProjectsOpen.weeksHelp(pulse.weeks))
                     }
                 }
-                if let w = pulse.waiting.first {
+                if let w = waiting {
                     column(Copy.ProjectsOpen.waitingOn) {
                         Button { pick(.thread(w.claimId)) } label: {
                             Text(Copy.ProjectsOpen.waitingLine(w.who, PageLine.plain(w.text, links: store.links)))
@@ -186,7 +196,7 @@ struct ProjectPulseView: View {
                             .foregroundStyle(CicadaTheme.textTertiary)
                     }
                 }
-                if let q = pulse.quiet.first {
+                if let q = quiet {
                     column(Copy.ProjectsOpen.goneQuiet) {
                         Button { pick(.thread(q.claimId)) } label: {
                             Text(Copy.ProjectsOpen.quietLine(PageLine.plain(q.text, links: store.links), weeks: q.quietDays / 7, days: q.quietDays))

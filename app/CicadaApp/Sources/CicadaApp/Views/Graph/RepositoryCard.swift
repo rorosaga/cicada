@@ -321,9 +321,11 @@ struct RepoLinkMenu<Items: View>: View {
 /// the page opens and after each write; not a Store domain.
 struct ProjectRepositoriesSection: View {
     let projectId: String
+    /// The page's listing, held and first loaded by the card: a section with nothing to show is not in its stack at all,
+    /// so it leaves no gap between its neighbours.
+    @Binding var listing: ProjectRepositories?
     let open: (String) -> Void
 
-    @State private var listing: ProjectRepositories?
     @State private var busy = false
     @State private var note: String?
 
@@ -359,13 +361,8 @@ struct ProjectRepositoriesSection: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-            } else {
-                // An empty Group draws no view, and a view that is never drawn never runs its task: this one is
-                // there, takes no room, and loads the listing.
-                Color.clear.frame(width: 0, height: 0)
             }
         }
-        .task(id: projectId) { await load() }
     }
 
     private func row(_ repo: RepoRow) -> some View {
@@ -387,8 +384,8 @@ struct ProjectRepositoriesSection: View {
         .contextMenu { Button(Copy.GitHub.unlink) { write(repo, remove: true) } }
     }
 
-    private func load() async {
-        listing = try? await APIClient.shared.fetchProjectRepositories(id: projectId)
+    static func load(_ projectId: String) async -> ProjectRepositories? {
+        try? await APIClient.shared.fetchProjectRepositories(id: projectId)
     }
 
     private func write(_ repo: RepoRow, remove: Bool) {
@@ -399,7 +396,7 @@ struct ProjectRepositoriesSection: View {
                 _ = try await APIClient.shared.makeRepoProject(fullName: repo.fullName, project: projectId,
                                                               remove: remove)
                 note = remove ? Copy.GitHub.unlinked(repo.fullName) : Copy.GitHub.linked(repo.fullName)
-                await load()
+                listing = await Self.load(projectId)
             } catch {
                 note = GitHubReposModel.describe(error)
             }

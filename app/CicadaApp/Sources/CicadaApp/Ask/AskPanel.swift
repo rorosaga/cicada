@@ -2,13 +2,12 @@ import SwiftUI
 import CicadaUI
 
 /// ⌘K panel (G52, spec §5.9): a question field over `POST /ask`, rendering a
-/// grounded markdown answer with wikilink-style citation chips, an explicit
-/// "I don't know" gap list, and a confidence meter. Since G136 the ⌘K find
+/// grounded markdown answer, its sources as the words behind it (`AskSourceRow`),
+/// and what memory does not hold; doubt is said in words, only when there is some. Since G136 the ⌘K find
 /// palette hosts it as its Ask mode (`hostedViewModel`); standalone it still
 /// draws its own header and sheet size.
 struct AskPanel: View {
     @Environment(Store.self) private var store
-    @Environment(GraphViewModel.self) private var graphVM
     @Environment(\.dismiss) private var dismiss
 
     /// Called when a citation chip (or a history row with a cached answer)
@@ -20,6 +19,8 @@ struct AskPanel: View {
     /// keeps the standalone panel exactly as it was. Nothing below
     /// `// MARK: - Answer` changes — Track P edits that body in parallel.
     var hostedViewModel: AskViewModel? = nil
+    /// On Home the answer stands on the page under its field, not in a box as tall as the window (proposal ui-b).
+    var onGround = false
 
     @State private var ownViewModel: AskViewModel?
     private var vm: AskViewModel? { hostedViewModel ?? ownViewModel }
@@ -64,7 +65,7 @@ struct AskPanel: View {
             }
         }
         .frame(width: hostedViewModel == nil ? 560 : nil, height: hostedViewModel == nil ? 460 : nil)
-        .background(CicadaTheme.surface)
+        .background(onGround ? Color.clear : CicadaTheme.surface)
         // The grounded answer (`MarkdownBody` at line ~109) can contain
         // `[[wikilinks]]` in its own prose, not just the citation chips
         // below — without this they rendered as accent-colored links that
@@ -128,27 +129,29 @@ struct AskPanel: View {
                 errorBanner(answer.answer)
             } else {
                 MarkdownBody(text: answer.answer)
-                confidenceMeter(answer.confidence)
+                if let doubt = AskDoubt.line(answer.confidence) {
+                    Text(doubt)
+                        .font(CicadaTheme.metaFont)
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                        .help(AskDoubt.help(answer.confidence))
+                }
             }
 
             if !answer.citations.isEmpty {
                 VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                    SectionLabel("Sources")
-
-                    AskChipFlowLayout(spacing: CicadaTheme.spacingSM) {
+                    SectionLabel(Copy.AskWords.sources)
+                        .help(AskDoubt.help(answer.confidence))
+                        .accessibilityHint(AskDoubt.help(answer.confidence))
+                    // One row per source, the words first (`AskSourceRow`).
+                    VStack(alignment: .leading, spacing: 0) {
                         ForEach(answer.citationRows, id: \.id) { row in
-                            citationChip(row.citation)
+                            if row.id != answer.citationRows.first?.id { SoftGroupDivider(leading: CicadaTheme.scaled(14)) }
+                            AskSourceRow(citation: row.citation) { onSelectEntity(row.citation.entityId) }
                         }
                     }
-
-                    // G118 slice 2 (§4.7, P5) — the words behind each source:
-                    // hover a chip for the sentence, click for the conversation
-                    // (the Reader opens beside the window; this sheet steps
-                    // aside, `ContentView`).
-                    ForEach(answer.citationRows.filter { !$0.citation.evidenceChips.isEmpty }, id: \.id) { row in
-                        AskEvidenceRow(citation: row.citation)
-                    }
+                    .softCardGroup()
                 }
+                .padding(.top, CicadaTheme.spacingSM)
             }
 
             // 2026-10-19 — beside the page sources, the conversations the answer used that no page cites (Ask's
@@ -168,66 +171,16 @@ struct AskPanel: View {
 
             if !answer.gaps.isEmpty, !answer.isEngineFailure {
                 VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                    Text("I don't know:")
-                        .font(CicadaTheme.font(size: 12, weight: .semibold))
-                        .foregroundStyle(CicadaTheme.textSecondary)
-
+                    SectionLabel(Copy.AskWords.notInMemory)
                     ForEach(answer.gapRows, id: \.id) { row in
-                        HStack(alignment: .top, spacing: CicadaTheme.spacingSM) {
-                            Text("•").foregroundStyle(CicadaTheme.textTertiary)
-                            PageLineText(row.text)
-                                .font(CicadaTheme.metaFont)
-                                .foregroundStyle(CicadaTheme.textSecondary)
-                        }
+                        PageLineText(row.text)
+                            .font(CicadaTheme.bodyFont)
+                            .foregroundStyle(CicadaTheme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .padding(.top, CicadaTheme.spacingSM)
             }
-        }
-    }
-
-    private func citationChip(_ citation: AskCitation) -> some View {
-        let type = graphVM.nodes.first { $0.id == citation.entityId }?.type ?? .concept
-        // Onboarding UX polish (2026-12-04): a page with no picture drew an empty 20 pt slot inside the pill; the slot
-        // collapses and the pill's words sit evenly inside it.
-        let pictured = !EntityPictureLayout.isEmpty(type, picture: store.picture(for: citation.entityId, held: nil))
-        return Button {
-            onSelectEntity(citation.entityId)
-        } label: {
-            HStack(spacing: 6) {
-                EntityPicture(id: citation.entityId, name: citation.entityName, type: type, size: 20,
-                              collapsesWhenEmpty: true)
-                // The page's own name, as the article's chip draws it — never `[[…]]` (2026-11-23).
-                Text(citation.entityName)
-                    .font(CicadaTheme.metaMediumFont)
-                    .foregroundStyle(CicadaTheme.accent)
-            }
-            .padding(.leading, pictured ? CicadaTheme.spacingXS : CicadaTheme.spacingSM)
-            .padding(.trailing, CicadaTheme.spacingSM)
-            .padding(.vertical, CicadaTheme.spacingXS)
-            .background(Capsule().fill(CicadaTheme.accent.opacity(0.12)))
-        }
-        .buttonStyle(.cicadaPlain)
-        .pageHelp(citation.snippet)
-        .accessibilityLabel("Open \(citation.entityName)")
-    }
-
-    private func confidenceMeter(_ confidence: Double) -> some View {
-        HStack(spacing: CicadaTheme.spacingSM) {
-            SectionLabel("Confidence")
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(CicadaTheme.border).frame(height: 4)
-                    Capsule()
-                        .fill(CicadaTheme.accent)
-                        .frame(width: geo.size.width * max(0, min(1, confidence)), height: 4)
-                }
-            }
-            .frame(height: 4)
-
-            Text("\(Int(confidence * 100))%")
-                .font(CicadaTheme.captionFont.monospacedDigit())
-                .foregroundStyle(CicadaTheme.textSecondary)
         }
     }
 
@@ -267,70 +220,6 @@ struct AskPanel: View {
         .padding(CicadaTheme.spacingSM)
         .background(CicadaTheme.entityColor(for: .deadline).opacity(0.1),
                     in: CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))   // DR-12: continuous
-    }
-}
-
-// MARK: - AskChipFlowLayout
-//
-// Minimal wrapping HStack for citation chips — a plain `HStack` clips at the
-// panel width and a fixed-width `LazyVGrid` doesn't fit a variable number of
-// variable-width chips. `Layout` (macOS 13+) is the smallest primitive that
-// wraps correctly.
-struct AskChipFlowLayout: Layout {
-    var spacing: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > maxWidth, x > 0 {
-                x = 0
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
-        return CGSize(width: maxWidth.isFinite ? maxWidth : x, height: y + rowHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x: CGFloat = bounds.minX
-        var y: CGFloat = bounds.minY
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x + size.width > bounds.maxX, x > bounds.minX {
-                x = bounds.minX
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            subview.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
-    }
-}
-
-/// One cited page's evidence under an answer: its name, then its chips.
-private struct AskEvidenceRow: View {
-    let citation: AskCitation
-    @State private var expanded = false
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-            Text(citation.entityName)
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textTertiary)
-                .lineLimit(1)
-                .frame(maxWidth: CicadaTheme.scaled(140), alignment: .leading)
-            AskChipFlowLayout(spacing: 6) {
-                EvidenceChipRun(chips: citation.evidenceChips, subjectId: citation.entityId, expanded: $expanded)
-            }
-        }
     }
 }
 

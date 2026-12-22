@@ -24,6 +24,8 @@ struct InboxPage: View {
     /// R-DI4 — a field in the card has focus, so ⌘Z is the field's.
     @State private var editingText = false
     @State private var landingToken = 0
+    /// The held answer was tapped on its row, with no question open.
+    @State private var answeredInList = false
     /// R-DL4 — the column plan's DR-27 answer, mirrored out of the header builder so the focus policy can read it.
     @State private var listHidden = false
     /// Owner ruling 2026-10-16 — "Settled by a check", in memory (not a Store domain).
@@ -129,7 +131,12 @@ struct InboxPage: View {
                               }),
                               lines: viewModel.lines,
                               toggleGroup: { viewModel.toggleGroup($0) },
-                              startReview: { startReview($0) })
+                              startReview: { startReview($0) },
+                              answer: { item, resolution in
+                                  // The list stays the list: the next row moves up, nothing opens (DR-61: instant).
+                                  answeredInList = true
+                                  Instant.run { _ = viewModel.answer(item, resolution) }
+                              })
                 .focused($focus, equals: .list)
                 .tourAnchor(.inbox)
         } detail: { plan in
@@ -150,6 +157,7 @@ struct InboxPage: View {
                             // DR-29 / DR-61 — the swap after an answer is instant for pointer and key alike;
                             // a Reader that closes because the next question cites another conversation
                             // closes with it, never on the drawer curve (DR-60 for 1–9 and ⏎).
+                            answeredInList = false
                             Instant.run { viewModel.answerAndFollow(item, resolution, reader: provenance) }
                             // R-DL4 — after an answer the list takes the keys (Undo holds one answer).
                             DispatchQueue.main.async {
@@ -254,7 +262,10 @@ struct InboxPage: View {
     /// ⌘Z is a key, and a click reopens in place, which DR-61 makes instant too.
     private func undo() {
         Instant.run {
-            guard let item = viewModel.undo() else { return }
+            // An answer tapped on its row comes back to its row; one given in the card comes back open.
+            let reopen = !answeredInList
+            answeredInList = false
+            guard let item = viewModel.undo(reopen: reopen), reopen else { return }
             apply(InboxColumns.readerEffect(for: item, readerEpisode: readerEpisode))
             focus = .question
         }

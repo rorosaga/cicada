@@ -89,7 +89,7 @@ final class SavedItemsTests: XCTestCase {
         let today = ISODay(year: 2026, month: 11, day: 30)
         let row = SavedSourceRow(id: "x", label: "X", mark: "x-bookmarks", channel: "x", count: 1, latest: nil)
         let s = save(1, source: "x")
-        XCTAssertTrue(SavedGrid.tileLine(s, source: row, today: today).hasPrefix("X · "))
+        XCTAssertTrue(SavedGrid.tileLine(s, source: row, today: today).hasSuffix(" · X"), "the day leads: a narrow tile cuts the end")
         XCTAssertFalse(SavedGrid.tileLine(s, source: nil, today: today).contains("X"))
         XCTAssertEqual(SavedGrid.title(source: nil), Copy.Saved.everySource)
         XCTAssertEqual(SavedGrid.title(source: row), "What you saved on X")

@@ -7,6 +7,11 @@ extension Copy {
         public static let fromConversations = "From conversations"
         /// What the section means, for `.help` and VoiceOver: these are not pages, they are what was said.
         public static let fromConversationsHelp = "Conversations this answer used that no page cites yet"
+        public static let sources = "Sources"
+        public static let notInMemory = "Not in your memory yet"
+        /// Said under an answer only when Cicada is not sure of it.
+        public static let unsure = "Cicada isn't sure about this one."
+        public static func confidence(_ outOf100: Int) -> String { "Confidence \(outOf100) out of 100" }
         public static let untitledConversation = "A conversation"
         public static let openConversationHint = "Opens in the Reader"
         public static func openConversationLabel(_ title: String) -> String { "Open the conversation \(title)" }

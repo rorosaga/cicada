@@ -88,6 +88,8 @@ struct EntityDetailCard: View {
     /// Ruling 48 (17), DR-81 — nothing on the page folds. Adding a link or a look starts from the page's menu
     /// (`pageMenu`) when the page has none yet, so an empty section is never drawn waiting for one.
     @State private var addingLink = false
+    /// The repositories a project lists (G230), loaded with the page so an empty section is never laid out.
+    @State private var repoListing: ProjectRepositories?
     @State private var addingLook = false
     /// G227 follow-up (owner 2026-10-29) — the page's Merge sheet; separating is handed to the person's agent.
     @State private var merging = false
@@ -348,8 +350,8 @@ struct EntityDetailCard: View {
             if Self.listsFolder(entity.type) { locationSection }
             if !repoContexts.isEmpty { repositorySection }
             // G230: the GitHub repositories a project lists (it may span several), each opening its own page.
-            if entity.type == .project, !isStub {
-                ProjectRepositoriesSection(projectId: entity.id, open: { navigate(to: $0) })
+            if entity.type == .project, !isStub, ProjectRepositoriesSection.shows(repoListing) {
+                ProjectRepositoriesSection(projectId: entity.id, listing: $repoListing, open: { navigate(to: $0) })
                     .id(entity.id)
             }
             if !isStub, !showRawMarkdown, let blocks {
@@ -406,6 +408,14 @@ struct EntityDetailCard: View {
             // already guarantees this runs once per id, so no extra "loaded"
             // guard is needed.
             locationListing = nil
+            repoListing = nil
+            if entity.type == .project {
+                let id = entity.id
+                Task {
+                    let found = await ProjectRepositoriesSection.load(id)
+                    if id == activeEntityId { repoListing = found }
+                }
+            }
             repoContexts = []
             pageReadFailed = false
             paperDetail = nil

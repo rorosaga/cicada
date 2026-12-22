@@ -26,6 +26,7 @@ extension Copy {
         public static func openPage(_ name: String) -> String { "Open \(name)" }
         /// Round 4 — the lead question's one next act on Home.
         public static let answer = "Answer"
+        public static let answersLabel = "Answers"
 
         // The chat (`08-catchup`).
         public static let eyebrow = "Home · Catching up"

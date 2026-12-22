@@ -98,7 +98,8 @@ final class HomeF09Tests: XCTestCase {
         // reason and the page as a link; *All N questions* replaced *Open Inbox*.
         XCTAssertTrue(sections.contains("EntityPicture(id: row.entityId"), "ruling 48 (1) — the page leads the row")
         // ROR-118 (round 1, Home): ONE question leads in one card; Catch me up and *All N questions* are its foot.
-        XCTAssertFalse(sections.contains("QuietLink(title: Copy.Catchup.allQuestions(total)"), "round 4 — Answer lands in the list")
+        // Proposal ui-b reverses round 4 here: with the answers on the card, Answer no longer leads to the list.
+        XCTAssertTrue(sections.contains("QuietLink(title: Copy.Catchup.allQuestions(total)"), "ui-b — the list has a visible way in")
         // Round 5 — Answer is the surface's one accent primary (DR-5 (2)); the neutral twin stays for the first week, when
         // Getting started's own read pill is the primary.
         XCTAssertTrue(sections.contains("PrimaryActionButton(title: Copy.Catchup.answer"), "round 5 — the one obvious next act")

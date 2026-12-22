@@ -33,7 +33,8 @@ struct SavedSourcesBrowser<Kinds: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-            controls.padding(.horizontal, gutter)
+            // The cards' column, so the kinds and the find stand where they do on every other tab.
+            controls.frame(maxWidth: SourcesRootLayout.columnWidth, alignment: .leading).padding(.horizontal, gutter)
             HStack(alignment: .top, spacing: 0) {
                 SavedSourceRail(page: model.shown, filter: model.filter, choose: choose, open: openSource)
                     .frame(width: CicadaTheme.scaled(SavedLayout.railWidth))
@@ -71,7 +72,7 @@ struct SavedSourcesBrowser<Kinds: View>: View {
                 kinds
                 Spacer(minLength: CicadaTheme.spacingSM)
                 CicadaSearchField(text: query, prompt: Copy.Saved.findPromptPicture, onPicture: { model.find(picture: $0) })
-                    .frame(width: CicadaTheme.scaled(SourceGrid.searchMaxWidth))
+                    .frame(width: CicadaTheme.scaled(SourcesRootLayout.findWidth))
             }
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                 CicadaSearchField(text: query, prompt: Copy.Saved.findPromptPicture, onPicture: { model.find(picture: $0) })
@@ -151,16 +152,12 @@ struct SavedSourceRail: View {
                         row(id: source.id, label: source.label, count: source.count) {
                             SourceLogoTile(origin: source.mark, size: .dense)
                         }
+                        .help(Copy.Saved.railHint)
+                        .accessibilityHint(Copy.Saved.railHint)
                         .contextMenu {
                             Button(Copy.Saved.openSourcePage(source.label)) { open(source) }
                         }
                     }
-                    Text(Copy.Saved.railHint)
-                        .font(CicadaTheme.metaFont)
-                        .foregroundStyle(CicadaTheme.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, CicadaTheme.spacingMD)
-                        .padding(.horizontal, CicadaTheme.spacingSM)
                 } else {
                     ListSkeleton(message: Copy.Saved.reading, rows: 6)
                 }
@@ -367,7 +364,8 @@ struct SavedTile: View {
                     Text(save.item.title)
                         .font(CicadaTheme.metaMediumFont)
                         .foregroundStyle(CicadaTheme.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
                         .truncationMode(.tail)
                     if !line.isEmpty {
                         Text(line)

@@ -39,20 +39,22 @@ struct FindPanelBody: View {
     var body: some View {
         VStack(spacing: 0) {
             field
+                .modifier(HomeLeadField(on: answersOnGround))
             if Self.showsBody(placement: placement, query: model.query, mode: model.mode) {
                 // Design §3.6 / DR-43 (round 3, 2026-10-20): while the server tier is out the footer says so in words
                 // ("Searching conversations…", the live region) — no indeterminate bar over the divider, which was the
                 // palette's own spinner. Nothing shown moves (§3.2): the rows already standing stay put.
-                Divider().background(CicadaTheme.border)
+                if !answersOnGround { Divider().background(CicadaTheme.border) }
                 Group {
                     if model.mode == .ask {
-                        AskPanel(onSelectEntity: { run(.entity(id: $0)) }, hostedViewModel: model.ask)
+                        AskPanel(onSelectEntity: { run(.entity(id: $0)) }, hostedViewModel: model.ask,
+                                 onGround: answersOnGround)
                     } else {
                         rows
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(CicadaTheme.surface)   // R-SU17: opaque content, no glass on glass
+                .background(answersOnGround ? Color.clear : CicadaTheme.surface)   // R-SU17: opaque content, no glass on glass
                 footer
             }
         }
@@ -61,6 +63,10 @@ struct FindPanelBody: View {
         .task { fieldFocused = true }
         .onChange(of: focusRequest) { _, _ in fieldFocused = true }
     }
+
+    /// Proposal ui-b — on Home, an answer reads as the page under its question: the field keeps the box, the answer
+    /// stands on the window.
+    private var answersOnGround: Bool { placement == .page && model.mode == .ask }
 
     /// ROR-118 (round 1, Home) — on Home the field is the page's one lead: 17 pt type and 6 pt more air above and below
     /// than the palette's 15 pt field (`.page` placement only; the palette is unchanged).

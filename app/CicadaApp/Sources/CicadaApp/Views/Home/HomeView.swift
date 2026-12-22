@@ -295,7 +295,7 @@ struct HomeView: View {
                               save(url)
                               return true
                           })
-                .modifier(HomeLeadField())
+                .modifier(HomeLeadField(on: search.model.mode != .ask))
                 .frame(maxHeight: showsResults ? .infinity : nil)
         }
         .frame(maxHeight: showsResults ? .infinity : nil, alignment: .top)
@@ -342,13 +342,19 @@ struct HomeView: View {
 /// ROR-118 round 2 (DR-9, DR-10) — the field is the page's one raised surface: a step lighter than the cards under it
 /// in dark (`bgOption`; light cards are white already) and the input ring (`.input`), never a shadow; the cards below stay on `surface` with the resting ring,
 /// so depth says what leads.
+///
+/// `on` only changes what is drawn, never the tree, so the field inside keeps its focus when Ask moves the box from the
+/// whole body to the field alone.
 struct HomeLeadField: ViewModifier {
+    var on = true
+
     func body(content: Content) -> some View {
         let shape = CicadaTheme.shape(CicadaTheme.cornerRadius)
+        let fill = CicadaTheme.mode == .dark ? CicadaTheme.bgButton : CicadaTheme.bgFocus
         content
-            .background(shape.fill(CicadaTheme.mode == .dark ? CicadaTheme.bgButton : CicadaTheme.bgFocus))
+            .background(shape.fill(on ? fill : Color.clear))
             .clipShape(shape)
-            .ringed(.input, in: shape)
+            .overlay { if on { Color.clear.ringed(.input, in: shape).allowsHitTesting(false) } }
     }
 }
 

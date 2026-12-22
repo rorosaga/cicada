@@ -489,7 +489,6 @@ struct SleepView: View {
                     // Reader narrows it — and the lazy stack then kept the old room under that id beside the new one:
                     // the top block drew twice, both copies live.
                     Color.clear.frame(height: 0).id(Self.topAnchor)
-                    devicesRow(gutter: plan.gutter)
                     if !SleepLayout.roomBeside(columnWidth: columnWidth) {
                         eyebrowRow(page, gutter: plan.gutter)
                             .id("sleep.title")
@@ -503,6 +502,9 @@ struct SleepView: View {
                         // R-A12: `.saturation` is UNCONDITIONAL, at the identity 1.0 while live — an `if` around it
                         // would change the room's structural identity and rebuild it every time the connection flaps.
                         .saturation(liveness.saturation)
+                    // Proposal ui-b: a device narrows the lists, so its row stands over them; the page opens on its name.
+                    devicesRow(gutter: plan.gutter)
+                        .padding(.bottom, CicadaTheme.spacingSM)
                     Color.clear.frame(height: 0).id(Self.tabsAnchor)
                     Section {
                         listContent(page, tab: tab, plan: plan)
@@ -549,7 +551,6 @@ struct SleepView: View {
                          openGitHub: { appRouter.routeToSourceDetail("github") },
                          openKeysSettings: { _ = appRouter.openSettings(.sleep, row: .plansAndKeys) })
             .padding(.horizontal, gutter)
-            .padding(.top, CicadaTheme.scaled(EyebrowRow<EmptyView>.topPadding))
             .sheet(isPresented: $pairingDevice) {
                 PairDeviceSheet { _ in pairingDevice = false; Task { await sleepVM.loadMachines() } }
             }
@@ -559,7 +560,7 @@ struct SleepView: View {
     /// right while the backend is not answering (R-A12). The subtitle the title carried lives on as its hint.
     private func eyebrowRow(_ page: SleepPageModel, gutter: CGFloat, bare: Bool = false) -> some View {
         // "Sleep · last read 3 min ago" (2026-11-24): the one place "last read" is said. The machines are their own row
-        // above it (`devicesRow`, 2026-11-30).
+        // over the lists (`devicesRow`).
         EyebrowRow(eyebrow: SleepEyebrow.text(waiting: waitingCount, lastSleepAt: store.status.value?.lastSleepAt,
                                               now: .now),
                    horizontalPadding: gutter, adaptiveTrailing: true, bare: bare) {

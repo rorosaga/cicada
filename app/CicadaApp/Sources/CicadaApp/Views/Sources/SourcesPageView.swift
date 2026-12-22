@@ -162,7 +162,8 @@ struct SourcesPageView: View {
                 // (plan 3.3). No add: every source is on the page (ruling 78 amends DR-75's Sources adopter).
                 if !detailOpen { checkButton(catalog) }
             }
-            .frame(maxWidth: detailOpen || trailingOpen || savesShown ? .infinity
+            // Saved keeps the header's width though its grid is wider, so nothing in it moves between tabs.
+            .frame(maxWidth: detailOpen || trailingOpen ? .infinity
                        : SourcesRootLayout.headerWidth(gutter: plan.gutter), alignment: .leading)
         } list: { plan in
             if plan.listStyle == .wide, savesShown {

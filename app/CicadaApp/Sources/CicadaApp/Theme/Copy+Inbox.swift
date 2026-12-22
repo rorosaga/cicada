@@ -21,6 +21,8 @@ extension Copy {
         static let groupCloseHelp = "Hide these questions"
         static func groupSpoken(_ kind: String, _ n: Int) -> String { "\(kind), \(UsageFormat.count(n)) questions" }
         static let groupReview = "Review one at a time"
+        /// A row whose question cannot be settled in one tap: the button opens it.
+        static let answerInFull = "Answer"
         /// What a kind's questions ask, in one plain sentence, under its open group (inbox v2, owner 2026-10-26: a
         /// first-time reader should not need to know what "decay" or a "fold" is). Says what each answer does.
         static func kindExplainer(_ kind: InboxKind) -> String {

@@ -235,7 +235,10 @@ struct ProjectDetailColumn: View {
             .frame(maxWidth: CicadaTheme.scaled(ColumnLayout.questionMaxWidth))
         let pulse = ProjectPulse.pulse(ProjectPulse.Input(t), today: today)
         if !pulse.empty {
-            ProjectPulseView(pulse: pulse, today: today, pick: { reveal($0, in: t, state: state) })
+            ProjectPulseView(pulse: pulse, today: today,
+                             isShown: { ProjectOpen.isShown(.thread($0), in: t, state: state,
+                                                            backlog: backlogCache.list(projectId), today: today) },
+                             pick: { reveal($0, in: t, state: state) })
                 .padding(.top, gap)
         }
         let threads = t.now.threads.count
@@ -555,73 +558,91 @@ struct ProjectDetailColumn: View {
     // MARK: - Heading
 
     private func header(name: String, oneLiner: String, parent: String?, ref: ProjectRef? = nil) -> some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-            HStack(spacing: CicadaTheme.spacingSM) {
-                if let n = hiddenListCount {
-                    TextButton(title: Copy.Projects.projectsBack(n), help: Copy.Lists.showList, action: onShowList)
-                        .padding(.leading, -CicadaTheme.scaled(10))
-                }
-                if let parent, let parentName {
-                    InlineLink(title: Copy.Projects.partOf(parentName), help: Copy.Projects.openHelp) { openProject(parent) }
-                }
-                Spacer(minLength: 0)
-                // Ruling 56 — a page the person reached from search or the graph, and never started: one button (DR-40).
-                if let ref, !ref.mine {
-                    NeutralButton(title: Copy.ProjectsMine.addToMine, size: .compact, isDisabled: blocked,
-                                  disabledHelp: Copy.Projects.sleepBusy) {
-                        Task { await change(.accept(id: projectId, name: nil)) }
+        // Proposal ui-b: with nothing to say above the name, the controls share its row instead of holding one of their
+        // own. They are an overlay either way, so a name being edited keeps its field when the row comes or goes.
+        let leads = hiddenListCount != nil || (parent != nil && parentName != nil) || ref?.mine == false
+        return VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+            if leads {
+                HStack(spacing: CicadaTheme.spacingSM) {
+                    if let n = hiddenListCount {
+                        TextButton(title: Copy.Projects.projectsBack(n), help: Copy.Lists.showList, action: onShowList)
+                            .padding(.leading, -CicadaTheme.scaled(10))
                     }
-                    .fixedSize()
-                }
-                Menu {
-                    // Every item needs a project on screen: the header also draws while it is still loading.
-                    Button(Copy.Projects.addMilestone) { requestAdd() }
-                        .disabled(blocked || cache.display(projectId) == nil)
-                    Button(Copy.ProjectsOpen.addToBacklog) { open(.comingUp) }
-                        .disabled(cache.display(projectId) == nil)
-                    Button(Copy.Projects.logLabel(name)) { logFocused = true }
-                        .disabled(blocked || cache.display(projectId) == nil)
-                    Button(Copy.Projects.openCard) { openEntity(projectId) }
-                    // Ruling 56 — the one way off the list, and back: nothing about the page changes.
-                    if ref?.mine == true {
-                        Button(Copy.ProjectsMine.removeFromMine) {
-                            Task {
-                                // A page a start retyped goes back to what it was, and has no project view to stay on.
-                                if await change(.dismiss(id: projectId))?.retyped == true { onClose() }
-                            }
-                        }
-                        .disabled(blocked)
+                    if let parent, let parentName {
+                        InlineLink(title: Copy.Projects.partOf(parentName), help: Copy.Projects.openHelp) { openProject(parent) }
                     }
-                } label: {
-                    Image(systemName: "ellipsis").font(CicadaTheme.icon(.list))
+                    Spacer(minLength: 0)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(Copy.Projects.moreHelp)
-                .accessibilityLabel(Copy.Projects.moreHelp)
-                IconButton(systemName: "xmark", help: Copy.Projects.closeHelp, action: onClose)
+                .frame(minHeight: CicadaTheme.scaled(28))
             }
-            if let ref {
-                // Ruling 45 (Q5): the person's own header, edited in place; Sleep's first line shows only when they
-                // wrote none. How it came to be theirs and who last edited it ride in the header's `.help` (owner
-                // 2026-10-28: the meta line made the head too dense).
-                ProjectHeaderEditor(ref: ref, blocked: blocked) { newName, newDescription in
-                    Task { await change(.header(id: projectId, name: newName, description: newDescription)) }
-                }
-            } else {
-                Text(name)
-                    .font(CicadaTheme.displayFont(size: 22))
-                    .tracking(CicadaTheme.displayTracking(size: 22))
-                    .foregroundStyle(CicadaTheme.textPrimary)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                if !oneLiner.isEmpty {
-                    Text(oneLiner).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(2)
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                if let ref {
+                    // Ruling 45 (Q5): the person's own header, edited in place; Sleep's first line shows only when they
+                    // wrote none. How it came to be theirs and who last edited it ride in the header's `.help` (owner
+                    // 2026-10-28: the meta line made the head too dense).
+                    ProjectHeaderEditor(ref: ref, blocked: blocked) { newName, newDescription in
+                        Task { await change(.header(id: projectId, name: newName, description: newDescription)) }
+                    }
+                } else {
+                    Text(name)
+                        .font(CicadaTheme.displayFont(size: 22))
+                        .tracking(CicadaTheme.displayTracking(size: 22))
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                    if !oneLiner.isEmpty {
+                        Text(oneLiner).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(2)
+                    }
                 }
             }
+            .padding(.trailing, leads ? 0 : CicadaTheme.scaled(84))
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topTrailing) { headerControls(name: name, ref: ref) }
         .padding(.top, CicadaTheme.spacingSM)
+    }
+
+    /// Add to my projects (a page never started), the menu and close.
+    private func headerControls(name: String, ref: ProjectRef?) -> some View {
+        HStack(spacing: CicadaTheme.spacingSM) {
+            // Ruling 56 — a page the person reached from search or the graph, and never started: one button (DR-40).
+            if let ref, !ref.mine {
+                NeutralButton(title: Copy.ProjectsMine.addToMine, size: .compact, isDisabled: blocked,
+                              disabledHelp: Copy.Projects.sleepBusy) {
+                    Task { await change(.accept(id: projectId, name: nil)) }
+                }
+                .fixedSize()
+            }
+            Menu {
+                // Every item needs a project on screen: the header also draws while it is still loading.
+                Button(Copy.Projects.addMilestone) { requestAdd() }
+                    .disabled(blocked || cache.display(projectId) == nil)
+                Button(Copy.ProjectsOpen.addToBacklog) { open(.comingUp) }
+                    .disabled(cache.display(projectId) == nil)
+                Button(Copy.Projects.logLabel(name)) { logFocused = true }
+                    .disabled(blocked || cache.display(projectId) == nil)
+                Button(Copy.Projects.openCard) { openEntity(projectId) }
+                // Ruling 56 — the one way off the list, and back: nothing about the page changes.
+                if ref?.mine == true {
+                    Button(Copy.ProjectsMine.removeFromMine) {
+                        Task {
+                            // A page a start retyped goes back to what it was, and has no project view to stay on.
+                            if await change(.dismiss(id: projectId))?.retyped == true { onClose() }
+                        }
+                    }
+                    .disabled(blocked)
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(CicadaTheme.icon(.list))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(Copy.Projects.moreHelp)
+            .accessibilityLabel(Copy.Projects.moreHelp)
+            IconButton(systemName: "xmark", help: Copy.Projects.closeHelp, action: onClose)
+        }
+        .frame(minHeight: CicadaTheme.scaled(28))
     }
 
     /// Projects v3 (owner 2026-10-28: "the header block is still too dense") — where it stands and what's next as ONE

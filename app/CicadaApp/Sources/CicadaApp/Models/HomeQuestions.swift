@@ -214,6 +214,32 @@ struct CatchupChip: Identifiable, Equatable {
     var itemId: String? = nil
 }
 
+/// The answers a question can take in one tap where it is listed (Home's card, the list's rows): the catch-up's own
+/// chips without Skip and without "ask me later", which leaving the question alone already is.
+enum InboxQuickAnswers {
+    /// `inbox_questions`' option that only moves the question to another day.
+    static let laterKey = "remind_later"
+
+    static func of(_ item: InboxItem, open: [InboxItem] = []) -> [CatchupChip] {
+        // A name question's answer is the name: its one chip ("no name") alone would hide the way to type it.
+        if !item.isChain, FocusCardVariant.of(item) == .name { return [] }
+        return CatchupAnswers.chips(item, open: open).filter { $0.role == .answer && $0.resolution?.optionKey != laterKey }
+    }
+
+    /// The row's answers, or none when the question cannot be settled from one line: a chain (several pairs), a proposed
+    /// edit (its words must be read first), an answer whose button would not fit the row's room.
+    static func inRow(_ item: InboxItem, budget: Int) -> [CatchupChip] {
+        guard !item.isChain, !item.informational, item.kind != .pageEdit, item.kind != .divergence,
+              item.kind != .normalization else { return [] }
+        let chips = of(item)
+        let room = chips.reduce(0) { $0 + $1.label.count + buttonChrome }
+        return room <= budget ? chips : []
+    }
+
+    /// A compact button's own padding and the gap after it, in characters of its label's font.
+    static let buttonChrome = 5
+}
+
 enum CatchupAnswers {
     /// `open`: the questions still waiting, for a chain's pairs (each answered on its own, by the person's tap — a
     /// chain is never joined by one answer, ruling 41).

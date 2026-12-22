@@ -33,6 +33,9 @@ struct InboxQuestionList: View {
     var lines: [InboxListLine]? = nil
     var toggleGroup: (InboxKind) -> Void = { _ in }
     var startReview: (ReviewKind) -> Void = { _ in }
+    /// Proposal ui-b — a row's own answer (DR-42's one tap, held for the same Undo window). Full width only: beside an
+    /// open question the answers are the question's.
+    var answer: ((InboxItem, QuestionResolution) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -66,7 +69,7 @@ struct InboxQuestionList: View {
                             switch item {
                             case .line(let line, let leadsAGroup):
                                 self.line(line, slots: slots, now: now)
-                                    .padding(.top, leadsAGroup ? CicadaTheme.spacingLG : 0)
+                                    .padding(.top, leadsAGroup ? CicadaTheme.spacingSM : 0)
                                     .id(line.id)
                             case .explainer(let kind):
                                 InboxGroupExplainer(kind: kind)
@@ -131,7 +134,11 @@ struct InboxQuestionList: View {
         switch entry {
         case .item(let item):
             InboxRow(item: item, style: style, slots: slots, selected: item.id == openId,
-                     now: now, nested: nested, showsGlyph: !grouped) { open(item) }
+                     now: now, nested: nested, showsGlyph: !grouped,
+                     answers: style == .wide && answer != nil
+                         ? InboxQuickAnswers.inRow(item, budget: InboxRowAnswers.budget(listUnits: width / CGFloat(CicadaTheme.uiScale)))
+                         : [],
+                     answer: { chip in if let resolution = chip.resolution { answer?(item, resolution) } }) { open(item) }
         case .undo(let held, let item):
             // Its ⌘Z is the list's `UndoShortcutKeeper`: a lazy row scrolled away is not built, and its key with it.
             InboxUndoRow(held: held, item: item, style: style, shortcutEnabled: false, onUndo: undo)
@@ -162,8 +169,9 @@ struct UndoShortcutKeeper: View {
 }
 
 /// The grouped list's lines as the lazy stack draws them, one child per line (inbox freeze, 2026-10-29): a kind's
-/// header (spaced from the group above it), the kind's one-sentence explainer under it, then its page headers and
-/// questions. A kind's tab has no header; its explainer leads. The ids are the lines' own, so a landing still scrolls
+/// header (spaced from the group above it), then its page headers and questions. The kind's one-sentence explainer is the
+/// header's hover and hint (proposal ui-b: seven sentences over nine questions pushed the questions off the page); a
+/// kind's tab has no header, so there the explainer leads. The ids are the lines' own, so a landing still scrolls
 /// to its row.
 enum InboxListDraw: Identifiable {
     case line(InboxListLine, leadsAGroup: Bool)
@@ -182,7 +190,7 @@ enum InboxListDraw: Identifiable {
         for block in InboxListBlock.blocks(lines) {
             if let header = block.header { out.append(.line(header, leadsAGroup: !block.isFirst)) }
             guard !block.body.isEmpty else { continue }
-            if let kind = block.kind { out.append(.explainer(kind)) }
+            if block.header == nil, let kind = block.kind { out.append(.explainer(kind)) }
             out += block.body.map { .line($0, leadsAGroup: false) }
         }
         return out
@@ -205,12 +213,16 @@ struct InboxRow: View {
     /// Inbox v2 (2026-10-26): under its kind's header the glyph would say the kind a second time on every row
     /// (DR-38); the slot stays empty so the questions still line up with the header's title.
     var showsGlyph = true
+    /// The question's one-tap answers, at the end of its row (`InboxQuickAnswers.inRow`); empty when it must be opened.
+    var answers: [CatchupChip] = []
+    var answer: (CatchupChip) -> Void = { _ in }
     let open: () -> Void
 
     @State private var hovering = false
     @Environment(Store.self) private var store: Store?
 
-    private var questionColor: Color { selected ? CicadaTheme.textPrimary : CicadaTheme.textSecondary }
+    /// At full width the question is what the page is for, so it is the primary ink; beside an open one, only that one is.
+    private var questionColor: Color { selected || style == .wide ? CicadaTheme.textPrimary : CicadaTheme.textSecondary }
     private var metaColor: Color { selected ? CicadaTheme.textTertiaryOnFill : CicadaTheme.textTertiary }
     private var questionFont: Font { CicadaTheme.font(size: 13, weight: selected ? .medium : .regular) }
 
@@ -234,10 +246,17 @@ struct InboxRow: View {
                                                              question: PageLine.plain(item.askText, links: store.links),
                                                              open: selected))
             .accessibilityAddTraits(selected ? .isSelected : [])
-            if style == .wide && showsOpenButton {
-                // Beside the row's button, never inside it: a button nested in a button is two
-                // targets for one click. VoiceOver already has the row.
-                IconButton(systemName: "chevron.right", help: Copy.Inbox.openQuestion, action: open)
+            // Beside the row's button, never inside it: a button nested in a button is two targets for one click.
+            if style == .wide && !answers.isEmpty {
+                ForEach(answers) { chip in
+                    NeutralButton(title: PageLine.plain(chip.label, links: store.links), size: .compact) { answer(chip) }
+                        .fixedSize()
+                        .accessibilityHint(PageLine.plain(item.askText, links: store.links))
+                }
+            } else if style == .wide && showsOpenButton {
+                // It wants words or a longer look: the button opens it. VoiceOver already has the row.
+                NeutralButton(title: Copy.Inbox.answerInFull, size: .compact, help: Copy.Inbox.openQuestion, action: open)
+                    .fixedSize()
                     .accessibilityHidden(true)
             }
         }
@@ -287,8 +306,8 @@ struct InboxRow: View {
         .help(InboxSourceLine.help(item) ?? "")
     }
 
-    /// STATE 0 — one line: glyph, question, entity, source, age. The fixed slots drop before they
-    /// would overflow the column (R-DI26); the question always keeps the rest.
+    /// STATE 0 — one line: glyph, question, then its page and source, and the answers at the end of the row. The page
+    /// and the source drop before the question is cut (R-DI26).
     private var wide: some View {
         HStack(spacing: CicadaTheme.spacingMD) {
             if showsGlyph {
@@ -300,21 +319,27 @@ struct InboxRow: View {
                                   height: 1)
                     .accessibilityHidden(true)
             }
-            question.frame(maxWidth: CicadaTheme.scaled(ColumnLayout.textMaxWidth), alignment: .leading)
+            // Where it came from stands right after the words it explains, and leaves before the words are cut.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingMD) {
+                    question.fixedSize()
+                    meta.fixedSize()
+                }
+                question
+            }
             Spacer(minLength: 0)
-            if slots.entity {
-                // Say it once — a question that already names its page ("Still tracking Beta Project?") leaves the
-                // column blank; the slot keeps its width so the columns still line up.
-                Text(nested || InboxRowWords.namesItsPage(item) ? "" : item.displayName)
-                    .font(CicadaTheme.metaFont)
-                    .foregroundStyle(metaColor)
-                    .lineLimit(1)
-                    .frame(width: CicadaTheme.scaled(180), alignment: .leading)
+        }
+    }
+
+    /// The row's one quiet line: its page when the question does not name it, then the source and its day. The age is
+    /// the day's hover (DR-38: "Claude Code · 18 Dec" and "3d" said the same thing twice).
+    private var meta: some View {
+        HStack(spacing: CicadaTheme.scaled(6)) {
+            if slots.entity, !nested, !item.displayName.isEmpty, !InboxRowWords.namesItsPage(item) {
+                Text(item.displayName).font(CicadaTheme.metaFont).foregroundStyle(metaColor)
+                Text(Copy.Inbox.dot).font(CicadaTheme.metaFont).foregroundStyle(metaColor)
             }
-            if slots.source {
-                source.frame(width: CicadaTheme.scaled(220), alignment: .leading)
-            }
-            age.frame(width: CicadaTheme.scaled(InboxRowAge.slotWidth), alignment: .trailing)
+            if slots.source { source.help(InboxRowAge.of(item, now: now).help) }
         }
     }
 
@@ -499,15 +524,17 @@ struct InboxGroupHeader: View {
             HStack(spacing: CicadaTheme.scaled(6)) {
                 KindGlyph(kind: kind).accessibilityHidden(true)
                 Text(kind.groupTitle)
-                    .font(CicadaTheme.rowFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
+                    .font(CicadaTheme.metaMediumFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
                 Text(UsageFormat.count(count))
                     .font(CicadaTheme.metaFont)
                     .monospacedDigit()
                     .foregroundStyle(CicadaTheme.textTertiary)
             }
+            .help(Copy.Inbox.kindExplainer(kind))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Copy.Inbox.groupSpoken(kind.groupTitle, count))
+            .accessibilityHint(Copy.Inbox.kindExplainer(kind))
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: CicadaTheme.spacingSM)
             if let review {
@@ -522,7 +549,17 @@ struct InboxGroupHeader: View {
     }
 }
 
-/// Under an open group, what its questions ask and what the answers do, in one plain sentence (inbox v2): the
+/// How many characters of answers a full-width row has room for once its question has had its share.
+enum InboxRowAnswers {
+    static let questionShare: CGFloat = 640
+    static let unitsPerCharacter: CGFloat = 7
+
+    static func budget(listUnits: CGFloat) -> Int {
+        max(0, Int((listUnits - questionShare) / unitsPerCharacter))
+    }
+}
+
+/// Over a kind's own tab, what its questions ask and what the answers do, in one plain sentence (inbox v2): the
 /// first-time reader's "what is this?", said once per group rather than on every row.
 struct InboxGroupExplainer: View {
     let kind: InboxKind
