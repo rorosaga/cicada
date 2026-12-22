@@ -52,8 +52,8 @@ starts with and restart Cicada; to turn it on again, remove it.
 
 | Variable | On (default) | Off |
 |---|---|---|
-| `CICADA_ALLOW_CONNECTOR_FETCH` | Sleep fetches from the sites you connected, on its own | Nothing is fetched on its own. A sync or sign-in you start still works |
-| `CICADA_ALLOW_LOGO_FETCH` | Logos and previews of the pages you saved | Every row shows its initials, and no picture is fetched |
+| `CICADA_ALLOW_CONNECTOR_FETCH` | Sleep goes to the web on its own: the services you connected, the links you saved, checks on pages | Sleep fetches nothing on its own. A sync or sign-in you start still works |
+| `CICADA_ALLOW_LOGO_FETCH` | Logos, and previews of what you saved | Neither is fetched; a page with no picture of its own shows initials |
 | `CICADA_ALLOW_PERSON_PHOTO_FETCH` | Photos of the people in your memory | No photo is fetched. Also off when logos are off |
 | `CICADA_ALLOW_PERSON_PHOTO_PROXY` | X, Instagram and LinkedIn photos, asked through a third-party picture service | That service is never asked. Also off when photos are off |
 
