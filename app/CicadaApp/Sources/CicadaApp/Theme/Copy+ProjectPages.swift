@@ -13,8 +13,9 @@ extension Copy {
         // MARK: Days
         static let days = "Days"
         static let keysHint = "Left and right go through the days, up and down through the work, Return opens"
-        static func spokenDay(_ day: String, n: Int, goals: [String]) -> String {
-            ([day] + goals + (n > 0 ? ["\(UsageFormat.count(n)) in Work"] : [])).joined(separator: ", ")
+        static func spokenDay(_ day: String, n: Int, goals: [String], events: [String] = []) -> String {
+            let named = events.count > 3 ? Array(events.prefix(2)) + ["\(UsageFormat.count(events.count - 2)) more events"] : events
+            return ([day] + goals + named + (n > 0 ? ["\(UsageFormat.count(n)) in Work"] : [])).joined(separator: ", ")
         }
         static func laterGoals(_ n: Int) -> String { "\(UsageFormat.count(n)) later" }
         static func laterGoalsHelp(_ n: Int) -> String {
@@ -69,6 +70,19 @@ extension Copy {
             "Since \(day)" + (who.map { ", waiting for \($0)" } ?? "")
         }
         static func askSince(_ day: String) -> String { "Since \(day). How did it go?" }
+
+        // MARK: Calendars
+        static let calendars = "Calendars"
+        static func calendarsShown(in name: String) -> String { "Calendars shown in \(name)" }
+        static let calendarsReadOnly = "Cicada only reads them, up to 60 days ahead."
+        static let calendarsOff = "Your calendars are not connected yet."
+        static let calendarsNone = "No events in your calendars yet."
+        static let openSources = "Open Sources"
+        static let calendarsFailed = "Could not read your calendars."
+        static let goneFromMac = "No longer on this Mac"
+        static func calendarGone(_ name: String) -> String { "\(name) is no longer on this Mac." }
+        static let allDay = "all day"
+        static func moreEvents(_ n: Int) -> String { n == 1 ? "1 more event" : "\(UsageFormat.count(n)) more events" }
 
         // MARK: Memories
         static let people = "People"

@@ -1,0 +1,93 @@
+import XCTest
+@testable import CicadaApp
+
+/// Ruling 119, slice 3: the calendars a project shows. Every zone here is fixed, none is this Mac's.
+@MainActor
+final class ProjectCalendarsTests: XCTestCase {
+    private let today = ISODay(year: 2026, month: 12, day: 22)
+    private let us = Locale(identifier: "en_US")
+    private func zone(_ id: String) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: id)!
+        c.firstWeekday = 2
+        return c
+    }
+
+    private func event(_ id: String, _ offset: Int, at: String? = nil, last: Int? = nil, series: String? = nil, calendar: String = "lab") -> ProjectEvent {
+        ProjectEvent(id: id, title: id, day: today.adding(offset).description, endDay: today.adding(last ?? offset).description,
+                     at: at, calendar: calendar, series: series)
+    }
+
+    private func goal(_ name: String, _ offset: Int?) -> ProjectMilestone {
+        ProjectMilestone(slug: name, name: name, status: "planned", target: offset.map { today.adding($0).description })
+    }
+
+    private func next(_ goals: [ProjectMilestone], _ events: [ProjectEvent]) -> [String] {
+        ProjectNext.rows(ProjectPlan.rows(goals, today: today), events, today: today, calendar: zone("UTC")).map(\.id)
+    }
+
+    func testAnEventStandsOnTheViewersDayAndAnAllDayOneOnItsOwn() {
+        let late = event("call", 1, at: "2026-12-23T01:30:00Z")
+        XCTAssertEqual(ProjectEvents.days(late, calendar: zone("America/Caracas")), today...today)
+        XCTAssertEqual(ProjectEvents.days(late, calendar: zone("Pacific/Auckland")), today.adding(1)...today.adding(1))
+        let closed = event("closed", 1, last: 3)
+        for id in ["America/Caracas", "Pacific/Auckland"] {
+            XCTAssertEqual(ProjectEvents.days(closed, calendar: zone(id)), today.adding(1)...today.adding(3))
+        }
+    }
+
+    func testNextHoldsBothNearestFirstAndARepeatingOneOnce() {
+        let slots = [-1, 6, 13].map { event("slot\($0)", $0, series: "s") }
+        XCTAssertEqual(next([goal("demo", 8), goal("someday", nil), goal("late", -2), goal("same", 6)], slots + [event("away", -1, last: 2)]),
+                       ["g:late", "e:away", "g:same", "e:slot6", "g:demo", "g:someday"])
+        XCTAssertEqual(next([], [event("a", 1, series: "s"), event("b", 2, series: "s", calendar: "other")]), ["e:a", "e:b"], "two calendars, two series")
+    }
+
+    func testAFullCalendarNeverHidesTheNextDeadline() {
+        let rows = ProjectNext.rows(ProjectPlan.rows([goal("demo", 40), goal("show", 50)], today: today), (1...9).map { event("e\($0)", $0) },
+                                    today: today, calendar: zone("UTC"))
+        XCTAssertEqual(ProjectNext.first(5, of: rows).map(\.id), ["e:e1", "e:e2", "e:e3", "e:e4", "g:demo"])
+        XCTAssertEqual(ProjectNext.first(nil, of: rows).count, 11)
+        XCTAssertEqual(ProjectNext.first(5, of: Array(rows.prefix(3))).count, 3)
+    }
+
+    func testTheStripMarksDaysAheadOnlyAndADeadlineWins() {
+        let layout = ProjectDays.layout(width: 1136, split: 744, side: 15, today: today, days: [], milestones: [goal("demo", 3)],
+                                        events: [event("past", -1), event("now", 0), event("trip", 2, last: 4)], calendar: zone("UTC"), locale: us)
+        let marks = Dictionary(uniqueKeysWithValues: layout.squares.map { ($0.day - today, $0) })
+        let expected: [ProjectDays.Mark] = [.none, .event, .none, .event, .goal, .event, .none]
+        XCTAssertEqual((-1...5).compactMap { marks[$0]?.mark }, expected)
+        XCTAssertEqual(marks[3]?.spoken.contains("demo, trip"), true)
+        XCTAssertEqual(layout.later, 0, "an event past the edge is not a deadline")
+    }
+
+    func testARowSaysWhenAndNamesItsCalendarOnlyAmongSeveral() {
+        let one = [ProjectCalendar(id: "lab", title: "Robotics lab", ticked: true)]
+        let two = one + [ProjectCalendar(id: "home", title: "Home", ticked: true)]
+        func say(_ e: ProjectEvent, _ calendars: [ProjectCalendar]) -> String {
+            ProjectEvents.meta(e, calendars: calendars, today: today, calendar: zone("America/Caracas"), locale: us).replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        XCTAssertEqual(say(event("a", 1, at: "2026-12-23T19:00:00Z"), one), "Tomorrow, 3:00 PM")
+        XCTAssertEqual(say(event("a", 3), two), "Dec 25, all day, Robotics lab")
+        XCTAssertEqual(say(event("a", 3, last: 11), one), "Dec 25 to Jan 2")
+    }
+
+    func testATickSendsTheWholeListAndAnUntickedCalendarsEventsLeaveAtOnce() async throws {
+        let lab = ProjectCalendar(id: "lab", title: "Robotics lab", ticked: true)
+        let change = ProjectChange.calendars(id: "rover-arm-project", shown: [lab])
+        XCTAssertEqual(change.route.method, "PUT")
+        XCTAssertEqual(change.route.path, "/projects/rover-arm-project/calendars")
+        XCTAssertEqual(change.route.body["ids"] as? [String], ["lab"])
+        var t = try ProjectFixtures.timeline("rover-arm-project")
+        t.events = [event("a", 1), event("b", 1, calendar: "home")]
+        let painted = ProjectPaint.apply([ProjectPaint(id: UUID(), change: change)], to: t)
+        XCTAssertEqual(painted.calendars, [lab])
+        XCTAssertEqual(painted.events.map(\.id), ["a"])
+        XCTAssertEqual(ProjectPaint.reads(change), ["t:rover-arm-project"])
+    }
+
+    func testAnOlderServersPageHasNoCalendars() throws {
+        let t = try JSONDecoder().decode(ProjectTimeline.self, from: Data(#"{"project":{"id":"p","name":"P"}}"#.utf8))
+        XCTAssertTrue(t.calendars.isEmpty && t.events.isEmpty)
+    }
+}
