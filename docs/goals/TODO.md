@@ -1929,6 +1929,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
 | 114 | Skills are pages like any other type; the Skills page is gone | In force |
 | 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
+| 116 | The Mac app redesign: a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 
 ### The rulings
 
@@ -3395,7 +3396,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     the synthetic mocks in `docs/design/redesign-2026-10-28/`. In short: an entity page is an article that carries its
     beliefs (DR-80); no page stacks folds (DR-81); Home's questions lead with their page, Catch me up is a conversation
     (the questions may change, follow-ups are the person's words) in the worm's voice and on every harness door; the
-    Inbox leaves the rail; Ongoing and In short on pages (In short triggered by bank facts, never page views — the
+    Inbox leaves the rail (until ruling 116 (3), 2026-12-21); Ongoing and In short on pages (In short triggered by bank facts, never page views — the
     telemetry rail holds); places on native MapKit with coordinates from the Mac's own geocoder, never a public one
     for a private place (ruling 44); the filterable model picker (ruling 46 unchanged until the shared-owner engines
     are researched); the history line. **Traces (direction, not yet design):** ruling 39b's YouTube special case —
@@ -4568,6 +4569,20 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    **Built (`fading_close`, `inbox_tend`, `inbox_generator`; my readings, marked as mine).** Every rule is engine-free and runs each night in Sleep's move 2 (`policy_pass`) through the person's own resolvers as Sleep's commit, listed under "Settled by Sleep"; an undo brings the question back as `sleep_settle: undone`, and a rule never settles it again. (2) `fading_archived`: a concept, tool, company **or media** page (my reading: the four kinds the judge used to read, the 140 measured) is archived the night its check is raised (the old `one_off` rule keeps its own reason where it applied; ruling 86 (e)'s `unanswered` too). **What brings it back:** a later mention does. Stage 2 still resolves a name to an archived page (only `dropped` is left out), and the mention's recovery sets it `active` at 0.6 at least (`conflict_resolver`, G66 §1.6). Until then the conversations that named it are still found by recall. (1) `fading_closed`: any other page's check closes 30 days after it was raised, with nothing written. My readings: an evergreen page, the owner's own and a page the person once kept (`kept_on`) are never archived by a rule and close this way too, whatever their kind; ruling 86 (e)'s two unanswered offers close such a page's check at once instead of archiving it ("the page stays as it is"). "Fades further" is 0.1 below where it stood when its check closed (the closed record's `priority`); a conversation naming it after the close starts a new fade, asked as any page (`fading_close.held`, read by both decay writers). (3) `name_quiet`: a clarification with no `asks`, no relation and not asked on purpose (G239), about a name no page holds, raised 30 days ago or more in a dated conversation, that no conversation has named for 30 days, is dismissed as the person's own dismiss would be: nothing written, the name left in its conversations and the pending store; Stage 2 raises a new question when a conversation names it. My reading: "since October" became "30 days", so the class holds every night. (4) `decay` left `JUDGED_KINDS` and the decay judge was removed.
    **Measured on a copy of the owner's bank (7 Dec; real values redacted):** of 220 open fading checks, **140 archived** on the first night (56 concepts, 48 tools, 36 companies), **19 closed** (10 skills, 4 people, 3 places, 2 projects) and 61 left to wait out their 30 days; of 71 clarifications, **43 dropped** (35 from October, 8 from early November), each said in its own conversation, so recall still finds it; 3 more whose name its conversation never says (a label made for it) stay, since nothing would find them once dropped. The judge's freed reads: about 24 a night of about 700 input tokens each, now spent on "same as?" and conflicts, so one pass over what it can close takes about 5 nights instead of 10.
    *Revisit when:* the person says a page they wanted was archived without asking, a closed check should have come back sooner, or a dropped name was one they wanted asked about.
+116. **The Mac app redesign he picked from pictures: a sidebar with words that collapses to just the icons (owner, 2026-12-21 ~19:50, via main and the orchestrator; G224).**
+   His words: "i like the proposals go ahead and implement them. tho for the sidebar make sure its possible to collapse it to just the icons."
+   He had seen the pictures light and dark. Each piece lands in its own PR and says here what it changed; the numbers are the
+   pieces'. The same evening he set a direction for the others: open questions weigh less in the app and come up in
+   conversation instead, so the piece that put answers on the question, (1), is held and the Questions row below stays plain.
+   **(3) The sidebar has words and collapses to just the icons.** Words are the default; a button beside the window controls
+   and ⌃⌘S collapse it to the icon rail as it was, with tooltips, the Questions count and projects one click away on the
+   Projects icon; the choice is remembered. It **replaces ruling 48 (2)**: the Inbox is a page in the sidebar again, called
+   *Questions*, on the ⌘6 it had, its row as plain as its neighbours with only the small neutral count the rail had; and it
+   amends DR-22 and 2026-11-06 ("the rail stays the default"). **My readings, marked as mine:** a choice of icons or words
+   made before stands; the count stays Sleep's questions, never an agent's decision (ruling 92's amendment);
+   at most six projects are listed, the current ones heard from last, and a row does not move while he looks; in a window
+   too narrow for words and a page (under 820 pt) it folds to the icons by itself and comes back, his choice untouched; and a project's list narrows so its pages and conversations stay beside it with the sidebar open.
+   *Revisit when:* he collapses the sidebar and leaves it so, or the design of the open questions says what their row should be.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
    have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model

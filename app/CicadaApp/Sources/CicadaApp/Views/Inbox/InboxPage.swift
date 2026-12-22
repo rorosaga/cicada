@@ -16,7 +16,7 @@ struct InboxPage: View {
     @Environment(AppRouter.self) private var router
     @Environment(ProvenanceRouter.self) private var provenance
     @Environment(Store.self) private var store
-    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
+    private var labelledSidebar: Bool { SidebarFold.shared.labelled }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Focus: Hashable { case list, question, reader }
@@ -269,7 +269,9 @@ struct InboxPage: View {
                 viewModel.columns.close()
                 focus = .list
             case .none:
-                // Ruling 48 (2): the list is Home's sub-view — Esc with nothing open goes back to Home.
+                // Ruling 48 (2): as Home's sub-view, Esc with nothing open goes back to Home. A page of its own in the
+                // sidebar has nowhere to go back to.
+                guard !AppTab.inbox.onRail else { return }
                 router.pendingTabByKey = true
                 router.pendingTab = .home
             }
@@ -342,7 +344,7 @@ struct InboxPage: View {
     /// asked, the page says that instead (DR-50: text alone, no card).
     private var unreadState: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EyebrowRow(eyebrow: Copy.Inbox.title)
+            EyebrowRow(eyebrow: viewModel.eyebrow)
             EmptyStateView(
                 systemImage: "exclamationmark.circle",
                 title: Copy.Reach.unreadTitle,
@@ -356,7 +358,7 @@ struct InboxPage: View {
     /// DR-43 — the list pages' one first-read state (`ListSkeleton`): the sentence over still bars, no shimmer.
     private var loadingState: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EyebrowRow(eyebrow: Copy.Inbox.title)
+            EyebrowRow(eyebrow: viewModel.eyebrow)
             ListSkeleton(message: Copy.Inbox.checking)
                 .padding(.horizontal, CicadaTheme.scaled(30))
             Spacer(minLength: 0)

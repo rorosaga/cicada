@@ -49,11 +49,11 @@ final class ThemeScaleTests: XCTestCase {
     /// (DR-22, R-DS15) goes through the same helper.
     func test_the_sidebar_minimum_width_scales_with_uiScale() {
         CicadaTheme.uiScale = 1.0
-        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 208,
-                       "at 1.0 the labelled sidebar is DR-22's 208 pt")
+        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 224,
+                       "at 1.0 the labelled sidebar is DR-22's 224 pt")
 
         CicadaTheme.uiScale = 1.4
-        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 291.2, accuracy: 0.05)
+        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 313.6, accuracy: 0.05)
     }
 
     /// It grows at every step, never at only the extremes — the label wraps at

@@ -19,13 +19,13 @@ extension Copy {
         public static let groupHeader = "Editing pages"
         public static let rowTitle = "Agents that can edit pages directly"
         public static let rowDetail = "An agent on this list fixes a page's words or aliases right away, with its reason in "
-            + "the page's history. Any other agent asks in your inbox first."
+            + "the page's history. Any other agent asks in Questions first."
         public static let loading = "Reading the list…"
         public static let unavailable = "This list couldn't be read. It loads again when the backend answers."
         public static let noAgents = "No agent on this Mac can edit pages yet."
         public static func switchLabel(_ agent: String) -> String { "Let \(agent) edit pages directly" }
         public static func allowedSince(_ day: String) -> String { "Allowed since \(day)" }
-        public static let asksFirst = "Asks in your inbox first"
+        public static let asksFirst = "Asks in Questions first"
         public static let allowed = "Edits pages directly"
         public static let onByDefault = "On by default"
         /// The note under the list while the person never changed it, naming their own agents the backend trusts by
