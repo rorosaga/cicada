@@ -204,7 +204,6 @@ def test_a_phone_reads_the_save_sheets_choices_and_nothing_wider(server):
     assert client.get("/sources/saved-why/options", headers=_auth(token)).status_code == 403
 
 
-<<<<<<< HEAD
 def test_a_page_a_phone_keeps_is_called_changed_or_gone(server):
     client, master, memory = server
     assert auth.capture_route("POST", "/capture/pages/check") and ("POST", "/capture/pages/check") not in auth.UNBOUND_PHONE_ROUTES
@@ -224,7 +223,8 @@ def test_a_page_a_phone_keeps_is_called_changed_or_gone(server):
     assert check({**held, "../secrets": "x"}) == {"gone": ["alpha-project", "../secrets"], "changed": ["beta-team"]}
     too_many = client.post("/capture/pages/check", json={"pages": {f"p{i}": "x" for i in range(61)}}, headers=_auth(token))
     assert too_many.status_code == 422
-=======
+
+
 def test_a_run_of_brackets_that_never_closes_is_read_quickly():
     import time
 
@@ -235,4 +235,3 @@ def test_a_run_of_brackets_that_never_closes_is_read_quickly():
         assert not list(_PAGE_LINK.finditer(text))
     assert time.perf_counter() - started < 2
     assert [m.group(1) for m in _PAGE_LINK.finditer("[[[beta-team|the team]] and [[Beta Team#Later]]")] == ["beta-team", "Beta Team"]
->>>>>>> ios/phone-ask
