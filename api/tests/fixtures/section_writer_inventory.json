@@ -57,6 +57,14 @@
       "disposition": "preserve_frontmatter_guarded"
     }
   ],
+  "services/facts_move.py": [
+    {
+      "function": "run",
+      "method": "write",
+      "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
   "services/org_sites.py": [
     {
       "function": "_write_page_locked",
@@ -2378,6 +2386,20 @@
       "function": "refile",
       "method": "write",
       "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/replaced_relations.py": [
+    {
+      "function": "record",
+      "method": "write",
+      "frontmatter": "{'kind': 'replaced', 'question': f'Is this still so: {old.text}?', 'entity_id': page, 'entity_name': names(page), 'settled': rec}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "undo",
+      "method": "write",
+      "frontmatter": "page.frontmatter",
       "disposition": "preserve_frontmatter_guarded"
     }
   ]

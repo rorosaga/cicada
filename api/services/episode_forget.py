@@ -30,6 +30,7 @@ Counts only in every report: never a name, a title or a claim's words (the repo 
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from dataclasses import dataclass, field
@@ -401,6 +402,30 @@ def ledger_text(text: str, plan: Plan) -> tuple[str | None, dict]:
     return ("\n".join(out) + "\n") if out else None, counts
 
 
+def older_facts_text(text: str, plan: Plan) -> tuple[str | None, dict]:
+    """A page's facts ledger with the plan applied, by the rule its page's own facts have (:func:`page_text`): a fact goes
+    when every conversation it rests on is forgotten; one that others say too loses only the forgotten one's row.
+    ``None`` when no fact is left. A line nothing touches keeps its bytes."""
+    from api.services import facts_ledger
+
+    eps = plan._cache()["eps"]
+    out, removed, changed = [], 0, False
+    for line in facts_ledger.lines_of(text):
+        found = facts_ledger.facts_of([line])
+        sources = found[0].sources if found else ()
+        left = tuple(s for s in sources if _episode_of(s.split(" ", 1)[0]) not in eps)
+        if len(left) == len(sources):
+            out.append(line)
+            continue
+        changed = True
+        if left:
+            out.append(facts_ledger._line(dataclasses.replace(found[0], sources=left)))  # noqa: SLF001
+        else:
+            removed += 1
+    counts = {"claims_dropped": 0, "claims_trimmed": 0, "lines_removed": removed}
+    return (text if not changed else "\n".join(out) + "\n" if out else None), counts
+
+
 def edges_text(text: str, plan: Plan) -> tuple[str, int]:
     """``graph_edges.yaml`` without the edges this plan removes: one touching a removed page, one carrying a removed
     claim's id, and a claim-less row that is exactly a removed claim's triple.
@@ -732,9 +757,11 @@ def transform(rel: str, text: str, plan: Plan) -> tuple[str | None, dict]:
 
 
 def _entity_rule(rel: str, text: str, plan: Plan) -> tuple[str | None, dict]:
-    from api.services import claims_ledger
+    from api.services import claims_ledger, facts_ledger
 
     name = rel.split("/", 1)[1]
+    if name.endswith(facts_ledger.SUFFIX):
+        return (None, {}) if name[: -len(facts_ledger.SUFFIX)] in plan.pages else older_facts_text(text, plan)
     if name.endswith(claims_ledger.SUFFIX):
         if name[: -len(claims_ledger.SUFFIX)] in plan.pages:
             return None, {"claims_dropped": 0}
@@ -1002,8 +1029,8 @@ def apply(memory_path: Path, p: Plan, *, before=None) -> dict:
     """Apply ``p`` to the working tree as one commit authored by the person. The caller holds write admission.
     The touched files are committed as they are first (``sensitive_flags.keep_older``), so git keeps the older version
     until Recently Deleted empties. Returns the totals and ``paths``."""
-    from api.services import (bank_index, claims_ledger, git_service, page_lock, search_index, sensitive_flags,
-                              settle_guard)
+    from api.services import (bank_index, claims_ledger, facts_ledger, git_service, page_ledgers, page_lock, search_index,
+                              sensitive_flags, settle_guard)
 
     memory_path = Path(memory_path)
     totals = _totals()
@@ -1037,21 +1064,23 @@ def apply(memory_path: Path, p: Plan, *, before=None) -> dict:
                 markdown_parser.write_document(path, new)
             settle_guard.wrote(path, None)
         # A kept page whose ledger changed carries the ledger's new stamp; one whose ledger emptied carries none.
-        for rel in rels:
-            if not rel.endswith(claims_ledger.SUFFIX):
+        for rel in list(rels):
+            page_of = page_ledgers.page_of(rel)
+            if page_of is None:
                 continue
-            page = memory_path / rel.replace(claims_ledger.SUFFIX, ".md")
+            ledger = facts_ledger if rel.endswith(facts_ledger.SUFFIX) else claims_ledger
+            page = memory_path / page_of
             if not page.is_file():
                 continue
             parsed = _split(page.read_text(encoding="utf-8"))
             if parsed is None:
                 continue
             fm, body = parsed
-            lines = claims_ledger.read_lines(claims_ledger.path_for(page)) if (memory_path / rel).exists() else []
+            lines = ledger.read_lines(ledger.path_for(page)) if (memory_path / rel).exists() else []
             if lines:
-                fm[claims_ledger.STAMP] = claims_ledger._stamp(lines)[0]  # noqa: SLF001
+                fm[ledger.STAMP] = ledger.stamp_of(lines)[0]
             else:
-                fm.pop(claims_ledger.STAMP, None)
+                fm.pop(ledger.STAMP, None)
             markdown_parser.write_document(page, _render(fm, body))
             page_rel = page.relative_to(memory_path).as_posix()
             if page_rel not in rels:

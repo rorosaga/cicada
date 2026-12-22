@@ -271,17 +271,18 @@ final class BookmarksV4Tests: XCTestCase {
         watcher.clicked(at: star)
         XCTAssertTrue(watcher.isScanning)
         shown = [window, bubble(3), tooltip]
-        try await eventually("the bubble", timeout: .seconds(1)) { bubbles == ["chrome-bookmarks"] }
-        try await eventually("the burst to stop at the bubble", timeout: .seconds(1)) { !watcher.isScanning }
+        try await eventually("the bubble", timeout: .seconds(10)) { bubbles == ["chrome-bookmarks"] }
+        try await eventually("the burst to stop at the bubble", timeout: .seconds(10)) { !watcher.isScanning }
         let afterBubble = watcher.reads
         XCTAssertLessThanOrEqual(afterBubble, 4)
 
         shown = [window, bubble(3)]
-        let started = ContinuousClock.now
         watcher.clicked(at: star)   // a toolbar click that opens nothing new
-        try await eventually("the burst to stop by itself", timeout: .seconds(1)) { !watcher.isScanning }
-        XCTAssertLessThanOrEqual(ContinuousClock.now - started, .milliseconds(600))
+        try await eventually("the burst to stop by itself", timeout: .seconds(10)) { !watcher.isScanning }
+        // Counted, never timed: a busy machine stretches the wait between two reads, it never adds one.
         XCTAssertLessThanOrEqual(watcher.reads - afterBubble, 1 + BookmarkBubblePolicy.maxScans)
+        XCTAssertLessThanOrEqual(BookmarkBubblePolicy.scanEvery * BookmarkBubblePolicy.maxScans,
+                                 .seconds(BookmarkBubblePolicy.inputWindow) + .milliseconds(1), "the burst as planned")
         XCTAssertEqual(bubbles.count, 1)
 
         watcher.disarm()

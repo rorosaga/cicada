@@ -771,6 +771,27 @@ def hold_tail(memory_path: Path, key: str, ids: list[str], *, shown: int, pass_i
         entry["pending_gone"] = {"ids": [str(i) for i in ids], "at": _now(now).isoformat(), "shown": int(shown), "pass": pass_id}
 
 
+def strange_since(memory_path: Path, key: str) -> str | None:
+    """When the first read that did not show the list Cicada holds began (``unsaved_lists.same_list``), or None. While it
+    stands nothing leaves the list or its folders."""
+    return last(memory_path, key).get("strange_since") or None
+
+
+def note_strange(memory_path: Path, key: str, strange: bool, before: dict | None = None) -> None:
+    """This pass showed another list than the one Cicada holds (``strange``: the account ``before`` it stays the list's own),
+    or the list itself: the doubt goes."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        if not strange:
+            entry.pop("strange_since", None)
+        else:
+            entry.setdefault("strange_since", (entry.get("pass") or {}).get("started") or _now(None).isoformat())
+            for who in ("handle", "profile_url"):
+                if (before or {}).get(who):
+                    entry[who] = before[who]
+            entry.pop("folder_counts", None)   # an older list's numbers say nothing about the folders this one opens
+
+
 def clear_pending(memory_path: Path, key: str) -> None:
     """G262: a later whole read settled the held end."""
     with _locked() as data:

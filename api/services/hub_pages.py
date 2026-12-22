@@ -31,7 +31,8 @@ from typing import Callable
 from loguru import logger
 
 from api.services import (
-    claims, claims_ledger, conflict_resolver, entity_body, git_service, markdown_parser, page_lock, write_admission,
+    claims, claims_ledger, conflict_resolver, entity_body, git_service, markdown_parser, page_ledgers, page_lock,
+    write_admission,
 )
 
 TRIGGER = "maintenance/hub-pages"
@@ -116,7 +117,7 @@ def _plan(path: Path, memory_path: Path, edges_by_entity: dict, result: Survey, 
     split = markdown_parser.split_frontmatter(text)
     _match, own = claims_ledger._fence(split[1] if split else text)
     over_fence = sum(len(line) + 1 for line in own or []) > claims_ledger.FENCE_MAX_CHARS
-    parsed = markdown_parser.parse(path)
+    parsed = markdown_parser.parse(path, facts=False)   # its older facts are not this run's: they stay beside it
     body = parsed.body
     old_related = _related_block(body)
     links_before = {n.strip().lower() for n in _LINK.findall(old_related)}
@@ -271,7 +272,7 @@ def apply(memory_path, *, sleep_running: Callable[[], bool]) -> Survey:
             ours = _resumable(memory_path, dirty, conflict_resolver._edges_by_entity(memory_path)) if dirty else {}
             for path, (surveyed, fm, body) in result._todo.items():
                 rel = f"entities/{path.name}"
-                touched = rel in dirty or claims_ledger.rel_for(rel) in dirty
+                touched = rel in dirty or any(r in dirty for r in page_ledgers.rels(rel))
                 if path.read_text(encoding="utf-8") != surveyed or (touched and rel not in ours):
                     result.dirty += 1
                     continue

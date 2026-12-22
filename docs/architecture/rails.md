@@ -186,6 +186,9 @@ work, update both.
   the value said last, marked unsure at every door (`Claim.unsure`); a "same as?" keeps the pages apart; a page edit
   suggestion is dropped. The person's own words are never closed by silence for someone else's. Undoable; not asked again
   without a new conversation; the first run on a memory with an old backlog waits for a go.
+  **One fact closes another only when the words say it changed (G289; owner 2026-10-14):** a second job, place or tool
+  never ends the first by being mentioned. Stage 1's mark, then every answer yes (a wider fact stays when a detail inside it changes) (`replaced_relations`), never the person's
+  words on an assistant's say-so, always undoable (`storage.md`).
 - **An edited conversation is a revision of itself (G104, owner 2026-11-03):** diffed against the version Sleep read
   (git), only what changed is read, spans re-anchored never fuzzily; what only removed text said is superseded by the
   same revision's value (no question) or withdrawn by a record, never deleted; still one conversation for every count;
@@ -247,6 +250,11 @@ work, update both.
   2026-10-14): `markdown_parser` folds it on read and splits on write; a write never drops a ledger line; a claim
   read never takes the fence alone (`claim_reads.page_claims`, lint `test_claims_one_read.py`); git commits and
   restores a page with its ledger (`storage.md`).
+- **A page's facts are its list plus, past 500, its facts ledger** `entities/<id>.facts.jsonl` (G290): folded and split by
+  `markdown_parser` too, never a dropped line; what stays is what lasts and what was said
+  last (`facts_rank`: the claims' own classes, no model), never by confidence. A page and
+  its ledgers are one unit, listed once in `page_ledgers` (lint `test_facts_ledger.py`). A memory
+  moves nothing until the person runs `api.scripts.move_older_facts`.
 - **Entity types are a closed set of 10**; Stage 1 never produces `deadline` or `media`; a model's word is mapped into the
   set at extraction and again where a page is born (`entity_types`). Status: active → decaying → archived → dropped.
 - **Decay classes (G66):** one resolver; Stage 1 proposes `durable|active|volatile` for a page, **never `evergreen`**,

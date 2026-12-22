@@ -47,6 +47,12 @@ extension Copy {
         public static let sourceUnavailable = "Couldn't read this source."
         /// Ruling 94: the older part of a page, facts not mentioned lately and still on the record.
         public static let olderFacts = "Older"
+        /// The row under a very long page's own facts that opens the ones kept beside it (G290).
+        public static func factsBeside(_ n: Int) -> String {
+            n == 1 ? "1 older fact" : "\(n.formatted()) older facts"
+        }
+        public static let factsBesideUnavailable = "The older facts can't be read right now."
+        public static func moreFactsBeside(_ n: Int) -> String { "\(n.formatted()) more" }
         /// Ruling 94 (c): the person's word that one fact stays, whatever its page does.
         public static let keepFact = "Keep this fact"
         public static let factKept = "Kept"

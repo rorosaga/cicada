@@ -177,7 +177,7 @@ class PageCache:
     :func:`page_cache` around one batch and dropped when it ends — never across batches, never for another bank.
 
     An entry is keyed on the file's path and serves only while the file's own (inode, mtime_ns, size) is unchanged —
-    and, for a page whose claims overflowed into a ledger, the ledger's too (absent counts as a stamp) — the
+    and, for a page, its ledgers' too (absent counts as a stamp) — the
     discipline of ``load_yaml_file`` (#324). Every write through this module drops its path first (:func:`_forget`),
     and a writer's admission ending (``write_admission``) empties the cache of its bank, so neither Sleep's own writes
     nor anything admitted between its steps is served stale. Each caller gets its own frontmatter (a pickle round
@@ -189,8 +189,8 @@ class PageCache:
         given = os.path.abspath(os.fspath(root))
         real = os.path.realpath(given)
         self.roots = tuple({given.rstrip(os.sep) + os.sep, real.rstrip(os.sep) + os.sep})
-        #: abspath -> {ledger flag: (stamp, ledger path | None, ledger stamp, pickled frontmatter, body)}
-        self.entries: dict[str, dict[bool, tuple]] = {}
+        #: abspath -> {(claims, facts) flags: (stamp, ((ledger path, its stamp), …), pickled frontmatter, body)}
+        self.entries: dict[str, dict[tuple, tuple]] = {}
         self.lock = threading.Lock()
         self.hits = 0
         self.misses = 0
@@ -266,25 +266,29 @@ def _stamp_or_none(path: str):
     return (st.st_ino, st.st_mtime_ns, st.st_size)
 
 
-def parse(filepath: Path, *, ledger: bool = True, held: bool = True) -> ParsedMarkdown:
+def parse(filepath: Path, *, ledger: bool = True, facts: bool | None = None, held: bool = True) -> ParsedMarkdown:
     """Parse a markdown file with YAML frontmatter delimited by --- fences.
 
     An entity page whose claims overflowed into its ledger (``claims_ledger``) comes back with the ledger's claims
     folded into its fence, so every reader sees the page's whole claim set. ``ledger=False`` — a frontmatter-only
     scan — never opens the ledger (the body is then the page file's own).
 
+    Its older facts (``facts_ledger``) come back with ``ledger`` too, each where it stood. ``ledger=False, facts=True``: the
+    page's whole prose, the claims left in their ledger — for a reader or an edit of its words.
+
     An entity page whose decay state a pass held off it (``decay_held``) comes back with that state: its exact
     ``confidence`` and ``decayed_through``. ``held=False`` is the page as the file holds it (that module's writer).
 
     Inside :func:`page_cache` (one Sleep batch), a file unchanged since its last parse is a copy, not a parse."""
+    facts = ledger if facts is None else facts
     cache = _page_cache_var.get()
     parsed = None
     if cache is not None and not cache.closed:
         path = os.path.abspath(os.fspath(filepath))
         if cache.covers(path):
-            parsed = _parse_cached(cache, filepath, path, ledger)
+            parsed = _parse_cached(cache, filepath, path, ledger, facts)
     if parsed is None:
-        parsed = _parse(filepath, ledger=ledger)
+        parsed = _parse(filepath, ledger=ledger, facts=facts)
     if held and isinstance(parsed.frontmatter, dict) and "confidence" in parsed.frontmatter:
         from api.services import decay_held
 
@@ -292,23 +296,23 @@ def parse(filepath: Path, *, ledger: bool = True, held: bool = True) -> ParsedMa
     return parsed
 
 
-def _parse_cached(cache: PageCache, filepath: Path, path: str, ledger: bool) -> ParsedMarkdown:
+def _parse_cached(cache: PageCache, filepath: Path, path: str, ledger: bool, facts: bool) -> ParsedMarkdown:
     stamp = _stamp_or_none(path)
     if stamp is not None:
         with cache.lock:
-            hit = cache.entries.get(path, {}).get(ledger)
-        if hit is not None and hit[0] == stamp and (hit[1] is None or _stamp_or_none(hit[1]) == hit[2]):
+            hit = cache.entries.get(path, {}).get((ledger, facts))
+        if hit is not None and hit[0] == stamp and all(_stamp_or_none(p) == s for p, s in hit[1]):
             cache.hits += 1
-            return ParsedMarkdown(frontmatter=pickle.loads(hit[3]), body=hit[4])
+            return ParsedMarkdown(frontmatter=pickle.loads(hit[2]), body=hit[3])
     cache.misses += 1
-    ledger_path = ledger_stamp = None
-    if ledger and stamp is not None:
-        from api.services import claims_ledger
+    ledgers: tuple = ()
+    if (ledger or facts) and stamp is not None:
+        from api.services import claims_ledger, facts_ledger
 
-        if claims_ledger.is_page(Path(path)):
-            ledger_path = os.fspath(claims_ledger.path_for(Path(path)))
-            ledger_stamp = _stamp_or_none(ledger_path)   # taken BEFORE the read: a later change re-parses
-    parsed = _parse(filepath, ledger=ledger)
+        if claims_ledger.is_page(Path(path)):   # taken BEFORE the read: a later change re-parses
+            ledgers = tuple((p, _stamp_or_none(p)) for on, module in ((ledger, claims_ledger), (facts, facts_ledger))
+                            if on for p in (os.fspath(module.path_for(Path(path))),))
+    parsed = _parse(filepath, ledger=ledger, facts=facts)
     if stamp is None or not isinstance(parsed.frontmatter, dict):
         return parsed
     try:
@@ -318,11 +322,11 @@ def _parse_cached(cache: PageCache, filepath: Path, path: str, ledger: bool) -> 
     except (pickle.PicklingError, TypeError, AttributeError):
         return parsed
     with cache.lock:
-        cache.entries.setdefault(path, {})[ledger] = (stamp, ledger_path, ledger_stamp, snapshot, parsed.body)
+        cache.entries.setdefault(path, {})[(ledger, facts)] = (stamp, ledgers, snapshot, parsed.body)
     return parsed
 
 
-def _parse(filepath: Path, *, ledger: bool = True) -> ParsedMarkdown:
+def _parse(filepath: Path, *, ledger: bool = True, facts: bool = True) -> ParsedMarkdown:
     content = private_store.read_text(filepath)
     split = split_frontmatter(content)
     if split is None:
@@ -331,15 +335,13 @@ def _parse(filepath: Path, *, ledger: bool = True) -> ParsedMarkdown:
     fm = yaml.load(split[0].strip(), Loader=_SAFE_LOADER) or {}
     _normalize_dates(fm)
     body = split[1].strip()
-    if ledger and isinstance(fm, dict) and _LEDGER_STAMP in fm:
-        from api.services import claims_ledger
-
-        if claims_ledger.is_page(filepath):
-            body = claims_ledger.fold(filepath, fm, body).strip()
+    if (ledger or facts) and isinstance(fm, dict) and (_LEDGER_STAMP in fm or _FACTS_STAMP in fm):
+        body = _folded(filepath, fm, body, claims=ledger, facts=facts)
     return ParsedMarkdown(frontmatter=fm, body=body)
 
 
 _LEDGER_STAMP = "claims_ledger"   # `claims_ledger.STAMP`, spelled here so a plain parse imports nothing
+_FACTS_STAMP = "facts_ledger"     # `facts_ledger.STAMP`, the same
 
 #: An episode's per-message ``turns: [{offset, ts, speaker, …}]`` sidecar (R-PB4), a top-level key its writers keep
 #: last. ``header`` parses a frontmatter without it.
@@ -482,22 +484,43 @@ def body_of(filepath: Path, content: str, frontmatter: dict) -> str:
     if split is None:
         return content
     body = split[1].strip()
-    if isinstance(frontmatter, dict) and _LEDGER_STAMP in frontmatter:
-        from api.services import claims_ledger
-
-        if claims_ledger.is_page(filepath):
-            body = claims_ledger.fold(filepath, dict(frontmatter), body).strip()
+    if isinstance(frontmatter, dict) and (_LEDGER_STAMP in frontmatter or _FACTS_STAMP in frontmatter):
+        # Only what the fold reads goes on the copy: a lean header's source rows are not here to be put back.
+        body = _folded(filepath, {k: frontmatter[k] for k in (_LEDGER_STAMP, _FACTS_STAMP) if k in frontmatter}, body)
     return body
 
 
-def _split_ledger(filepath: Path, frontmatter: dict, body: str) -> tuple[dict, str, bytes | None]:
-    """An entity page's write: the claims its ledger holds, and the oldest of an over-budget fence, go to the ledger
-    (``claims_ledger.split``); every other file is written as given."""
+def _folded(filepath: Path, frontmatter: dict, body: str, *, claims: bool = True, facts: bool = True) -> str:
+    """``body`` with what its ledgers hold put back (``claims_ledger``, ``facts_ledger``); ``frontmatter`` is marked."""
     from api.services import claims_ledger
 
     if not claims_ledger.is_page(filepath):
-        return frontmatter, body, None
-    return claims_ledger.split(filepath, frontmatter, body)
+        return body
+    if claims and _LEDGER_STAMP in frontmatter:
+        body = claims_ledger.fold(filepath, frontmatter, body).strip()
+    if facts and _FACTS_STAMP in frontmatter:
+        from api.services import facts_ledger
+
+        body = facts_ledger.fold(filepath, frontmatter, body).strip()
+    return body
+
+
+def _split_ledgers(filepath: Path, frontmatter: dict, body: str) -> tuple[dict, str, list[tuple[Path, bytes | None,
+                                                                                                bytes | None]]]:
+    """An entity page's write: ``(frontmatter, body, [(ledger file, bytes before the page, bytes after it)])``. The claims
+    its ledger holds and the oldest of an over-budget fence go to the claims ledger (``claims_ledger.split``), the facts
+    that matter least now on a very long list to the facts ledger (``facts_ledger.split``); every other file is written
+    as given."""
+    from api.services import claims_ledger, facts_ledger
+
+    if not claims_ledger.is_page(filepath):
+        return frontmatter, body, []
+    plans = []
+    for ledger in (claims_ledger, facts_ledger):
+        frontmatter, body, data = ledger.split(filepath, frontmatter, body)
+        if data is not None:
+            plans.append((ledger.path_for(filepath), *ledger.write_plan(filepath, data)))
+    return frontmatter, body, plans
 
 
 def _render(frontmatter: dict, body: str) -> bytes:
@@ -555,30 +578,28 @@ def write(filepath: Path, frontmatter: dict, body: str) -> None:
     is not (the guarantee is "never a torn page", not "the rename survives a
     power cut").
 
-    An entity page's claims are split with its ledger (``claims_ledger``): lines the ledger gains are written before
-    the page and lines it loses after it (``claims_ledger.write_plan``), so a crash between the two leaves a claim in
-    both files, never in neither."""
+    An entity page's claims and facts are split with its ledgers (``claims_ledger``, ``facts_ledger``): lines a ledger
+    gains are written before the page and lines it loses after it (``write_plan``), so a crash between the two leaves a
+    line in both files, never in neither."""
     _replica_check()
     _inbox_check(filepath, frontmatter)
     body = _person_page_body(filepath, frontmatter, body)
-    frontmatter, body, ledger = _split_ledger(Path(filepath), frontmatter, body)
-    before = after = None
-    if ledger is not None:
-        from api.services import claims_ledger
-
-        before, after = claims_ledger.write_plan(filepath, ledger)
+    frontmatter, body, plans = _split_ledgers(Path(filepath), frontmatter, body)
+    for ledger, before, _after in plans:
         if before:
-            _replace(claims_ledger.path_for(filepath), before)
+            _replace(ledger, before)
     _replace(filepath, _render(frontmatter, body))
-    if after == b"":   # the writer kept no line in the ledger: the page holds them all now
-        from api.services import settle_guard
+    for ledger, _before, after in plans:
+        if after == b"":   # the writer kept no line in the ledger: the page holds them all now
+            from api.services import page_ledgers, settle_guard
 
-        settle_guard.writing(claims_ledger.path_for(filepath))
-        _unlink_quietly(str(claims_ledger.path_for(filepath)))
-        settle_guard.wrote(claims_ledger.path_for(filepath), None)
-        _wrote()
-    elif after:
-        _replace(claims_ledger.path_for(filepath), after)
+            settle_guard.writing(ledger)
+            _unlink_quietly(str(ledger))
+            page_ledgers.emptied(ledger, now=True)
+            settle_guard.wrote(ledger, None)
+            _wrote()
+        elif after:
+            _replace(ledger, after)
 
 
 def write_document(filepath: Path, text: str) -> None:

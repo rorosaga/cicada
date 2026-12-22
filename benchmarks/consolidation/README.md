@@ -116,6 +116,38 @@ cannot see a one-in-ten defect; both cost cents and need only `ANTHROPIC_API_KEY
   (`same_name_e2e_join.json`) is a doubt a later conversation links, beside a pair nothing links and one person whose
   life moves on; `expect` names the first names that must end as one page and as two.
 
+## One fact replaces another (G289)
+
+- `replaced_e2e.py` (`replaced_e2e.json`): the whole Sleep, two nights: what was true, then what changed, said in everyday words
+  in English, Spanish, French and German, beside eight pairs that are both true (a second job, a trip, a lead of another part, a
+  stand-in for one night, a move only wondered about, a change only the assistant spoke of). It reads claims held under a name
+  too, and refuses to count a Sleep that did not finish.
+- `replaced_battery.py` (`replaced_cases.json`): the answers alone, 18 changes and 30 pairs that are both true, each of
+  those handed over with a wrong mark from Stage 1, a wider fact beside a changed detail among them (same company, new role;
+  same school, new degree; same city, new address). Exit 1 when a true fact closes; a case the judge is never shown fails.
+
+2026-12-22, on the Claude plan, whole Sleeps on Sonnet 5.5 with the small judge on Haiku:
+
+| | Before (1 run) | After (3 runs) |
+| --- | --- | --- |
+| The review's five changes, old fact closed | 0 of 5 | 15 of 15 |
+| Five more changes | 0 of 5 (2 partly) | 11 of 15 (1 partly) |
+| Pairs that are both true, closed by this rule | 0 of 8 | 0 of 24 |
+| Small-judge calls, at list price | 19, $0.066 | 87 to 100, $0.079 to $0.106 |
+
+**The scorer shows "a second job" wrongly closed in 2 of the 3**, and this rule did not do it: the name judge joined the owner
+and his sister, who share a surname, and her job title then ended his as a newer value. Nine short Sleeps with only those two
+people joined them 6 times without this change and 5 times with it; there this rule closed the right line 9 of 9 times.
+
+Three of the four misses are the coach: "Pavel Orsini has been coaching me since the start of the month" never says the first
+coach stopped. The added cost is about $0.03 on a night that is nearly all changes; a night where Stage 1 marks nothing as
+changed makes no extra call, only a slightly longer Stage 1 prompt (about 350 tokens a call).
+
+**Three everyday Sleeps** (`run.py`, two people) closed nothing by this rule and kept 41 of 42 updates right. An earlier wording
+closed two there, one plainly wrong: a promotion ended "works at" the same company. The question that reads the old fact alone
+came from that. The answers alone on Haiku, five repeats: 86 of 90 changes closed (the four misses are a vet's name after a
+practice's), 0 of 150 true pairs.
+
 ## The saves battery (G245, ruling 80's plan, Track M)
 
 `saves_fixture.py` and `saves_battery.py` measure what reading a save costs and what it writes, before anything reads one

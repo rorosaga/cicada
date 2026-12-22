@@ -171,3 +171,26 @@ def test_chats_with_people_are_one_row_per_conversation(bank):
     assert people[0]["open"] is None and len(people[0]["episodes"]) == 2
     assert chat_list.counts(bank) == {"person": 1, "agent": 1, "people": 1, "archived": 0}
     assert {r["kind"] for r in chat_list.rows(bank, kind="ai")} == {"ai"}
+
+
+@pytest.mark.parametrize("command", [
+    "rex send -b 7 '{t}'; rex send-key -b 7 enter",
+    'msg="{t}"; rex send -b 7 "$msg"',
+    '(rex send -b 7 "{t}")&',
+    'tool run --message="{t}"',
+])
+def test_a_text_sent_from_a_shell_is_the_text_the_other_session_got(command):
+    """G253: a `;` against the quote or the variable it was put in was hashed with it, so the text matched nobody's turn."""
+    text = "Orchestrator: run the small suite (twice) & report, then stop"
+    assert text in chat_marks.sent_texts("Bash", {"command": command.format(t=text)})
+
+
+def test_an_escaped_dollar_or_backtick_is_sent_plain():
+    sent = chat_marks.sent_texts("Bash", {"command": 'rex send -b 7 "Orchestrator: run \\`make x\\` for \\$5 and report back"'})
+    assert "Orchestrator: run `make x` for $5 and report back" in sent
+
+
+def test_what_is_no_message_takes_no_room():
+    assert chat_marks.sent_texts("Edit", {"old_string": BRIEF, "new_string": BRIEF}) == []
+    assert chat_marks.sent_texts("Bash", {"command": "cat /a/very/long/path/to/some/file/that/is/no/message.md"}) == []
+    assert chat_marks.sent_texts("Write", {"file_path": "/a/b.md", "content": BRIEF}) == [BRIEF]

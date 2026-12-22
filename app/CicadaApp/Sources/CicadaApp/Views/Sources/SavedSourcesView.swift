@@ -24,6 +24,8 @@ struct SavedSourcesBrowser<Kinds: View>: View {
     @Environment(SavedItemsModel.self) private var model
     @Environment(SavedGroupsModel.self) private var groups
     @FocusState private var railFocused: Bool
+    /// Whether the sources, a full tile and an open page fit side by side.
+    @State private var fitsAll = true
 
     init(gutter: CGFloat, openSource: @escaping (SavedSourceRow) -> Void, @ViewBuilder kinds: () -> Kinds) {
         self.gutter = gutter
@@ -32,16 +34,20 @@ struct SavedSourcesBrowser<Kinds: View>: View {
     }
 
     var body: some View {
+        // The page being read keeps its width and the tiles stay recognisable; the sources return when it closes.
+        let showsSources = SavedLayout.showsSources(pageOpen: model.selected != nil, fitsAll: fitsAll)
         VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
             controls.padding(.horizontal, gutter)
             HStack(alignment: .top, spacing: 0) {
-                SavedSourceRail(page: model.shown, filter: model.filter, choose: choose, open: openSource)
-                    .frame(width: CicadaTheme.scaled(SavedLayout.railWidth))
-                    .focused($railFocused)
-                    .listKeys(move: move, enter: enter, escape: escape)
+                if showsSources {
+                    SavedSourceRail(page: model.shown, filter: model.filter, choose: choose, open: openSource)
+                        .frame(width: CicadaTheme.scaled(SavedLayout.railWidth))
+                        .focused($railFocused)
+                        .listKeys(move: move, enter: enter, escape: escape)
+                }
                 SavedGridColumn(openSource: openSource)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .columnEdge()
+                    .overlay(alignment: .leading) { if showsSources { Color.clear.frame(width: 1).columnEdge() } }
                 if let id = model.selected {
                     ProjectEntityColumn(entityId: id, openProject: { _ in },
                                         onClose: { Instant.run { model.selected = nil } },
@@ -53,6 +59,7 @@ struct SavedSourcesBrowser<Kinds: View>: View {
                 }
             }
         }
+        .onGeometryChange(for: Bool.self) { [least = SavedLayout.leastForAll] in $0.size.width >= least } action: { fitsAll = $0 }
         .task(id: "\(model.filter.hashValue)|\(groups.revision)") {
             // A find waits for the typing to settle; a click reads at once.
             if !model.filter.words.isEmpty {
@@ -137,6 +144,12 @@ enum SavedLayout {
     static let folderMax: CGFloat = 190
     /// A save is told from its neighbours by its title, so it gets a second line before it is cut.
     static let tileTitleLines = 2
+    /// The narrowest room for the sources, one full tile and an open page side by side, at the current text size.
+    static var leastForAll: CGFloat {
+        CicadaTheme.scaled(railWidth + tileMin + cardWidth) + 2 * CicadaTheme.spacingXL
+    }
+
+    static func showsSources(pageOpen: Bool, fitsAll: Bool) -> Bool { !pageOpen || fitsAll }
 }
 
 /// The sources holding saves, as narrow rows: *All saves* first, then each source with its count. Picking a row is the

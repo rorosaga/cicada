@@ -118,6 +118,7 @@ tags: []                   # open set, freeform; never a saved list's name (that
 related: []                # duplicates wikilinks for programmatic access
 version: 3
 claims_ledger: {claims: 5835, hash: 1a2b3c4d5e6f}  # only on a page whose older claims live in its ledger
+facts_ledger: {facts: 1200, hash: 1a2b3c4d5e6f}    # only on a page whose older facts live in its facts ledger
 ---
 ```
 
@@ -520,6 +521,36 @@ claims, paid by every full-bank reader); a JSON line is ~3 µs (`benchmarks/scal
 evidence offset points into the body with the fence stripped, which is the same text in either form.
 A predicate the vocabulary marks multi-valued (`predicates.cardinality`) never opens a conflict.
 
+**The facts ledger: a very long page's older facts, beside it (G290, 2026-12-22).** Key Facts only grew, and the longest
+pages held thousands of lines that every reader and writer moved and nobody could read. Past `facts_ledger.FACTS_MAX` (500)
+a write keeps the `SPILL_TO` (300) that matter most now on the page and puts the rest, word for word, in
+`entities/<id>.facts.jsonl`, one JSON line a fact in the page's own order: its text, its source rows (`section_provenance`,
+the conversation spelled out) and a hash of the page fact it stood before.
+- **Read.** `parse` puts each fact back where it stood and its rows back on the frontmatter, so search, Ask, a merge, a
+  revision and the article writer see one list. `parse(..., ledger=False)` is the page alone (the card);
+  `ledger=False, facts=True` is the whole prose with the claims left alone (an edit, a revision, the search pieces).
+- **What stays** (`facts_rank`, no model; confidence is never read). First the basics: the plainest line of each claim the
+  ledger holds as lasting and heard in two conversations or more (where the person lives, what they studied), a third of
+  the page at most. Once is enough for who is who to them, for a place or a date true for life on a person's page (when the
+  line opens with that statement and little else), and for a fact the person kept (`fact_keep`). A line no claim states has
+  no such door. Then every other fact by its age, at the pace of its class (`decay_policy`'s
+  multipliers): the class of the claim the line states, else what the memory's own classed claims teach about its words
+  (plain counts over the owner's page and this one; no word is listed, so no language is favoured; under 200 classed claims
+  every fact ages alike). A thing said over many weeks ages slower, and each further line about one thing counts as older.
+  Of near-copies the newest is ranked and the others go after every other fact: nothing is joined or reworded. A bare
+  question and one more line introducing the memory's owner go last. A fact with no source row takes the day its words
+  name, else 60 days before the fact above it. **A fact said again in a new conversation comes back to the page.**
+- **Never a dropped line.** The rules are the claims ledger's below: a write that did not read the whole list leaves every
+  ledger fact, what the ledger gains is written before the page and what it loses after, a damaged line is kept, and a
+  list this module cannot read as one plain list is left whole.
+- **One unit.** `page_ledgers` lists a page's files for git, a settle's put-back, a merge, a rename, caches and stamps, history
+  (a move is not a change of the page), forget and hard delete. Sync to another machine, backup and bring-in take the folder.
+- **Every memory waits for the person.** While no page has a facts ledger, writes move nothing, however long a page is or
+  grows (`facts_ledger.held`), so updating the app starts nothing. `python -m api.scripts.move_older_facts --bank <path>`
+  counts; `--apply` moves in one `cicada` commit, refused while Sleep runs, each page read back (same facts in order, prose,
+  claims, source rows, frontmatter) or put back as it was; `--undo` returns every fact at any later time. After the first
+  run a page that passes the limit splits as it is written.
+
 **The claims ledger — a very large page's older claims, beside it (owner page, 2026-10-14).** A page's claims are
 its fence **plus**, once the fence passes `claims_ledger.FENCE_MAX_CHARS` (64,000 characters — a median page holds a
 few KB), `entities/<id>.claims.jsonl`: the fence's own JSON lines, oldest first, tracked by git with the page. Why: the
@@ -539,7 +570,7 @@ fence, and when the fence is over the budget lines move to the ledger until it i
 under `SPILL_TO` (half), in order: closed claims, then a log's (`entity_body.is_log`: a predicate the stems positively call
 activity, in a family the page holds for more than 3 objects; when unsure, a fact), then the rest, each oldest first — so what stays on the page
 is what it says about its subject plus the newest activity. **A write never removes a ledger line** (a body read
-without the ledger leaves it as it is); only `claims_ledger.remove` (a merged-away page, after its claims moved) and
+without the ledger leaves it as it is); only `page_ledgers.remove` (a merged-away page, after its claims moved) and
 `move` (the inbox's rename) take one away. The ledger is written before the page (a crash leaves a line in both, never
 in neither) and the stamp changes with every ledger write, so every cache keyed on the page's bytes sees it. A page
 and its ledger are one unit to git: `commit_paths_sync`, `commit_touched_sync` and a `checkout --` restore through
@@ -827,6 +858,26 @@ replays the call on invented cases (the title, the project, the page's lead line
 landlord, a platform's other use must close; a friend still there, a skill learned there, history, a degree, a flatmate,
 a home near the office, a mentee, a lesson, an own-page friendship must stay). A prose summary written from a settled
 question (a page's lead sentence) is not a claim and is not reached here.
+**One fact took another's place (G289, 2026-12-21; `replaced_relations`):** "it keeps its data in SQLite now" after "stores
+its data in Postgres" left both current: the wording gives another predicate, or a predicate that may hold several objects
+(a second job never closes the first, owner 2026-10-14), and only an `over` label ("dropped") ended anything. Now Stage 1
+marks a relationship or a value `replaces` when the **words say it changed** ("now", "these days", "desde esta semana"), in
+any language: what it took the place of, by name or by the part it plays. The mark is read once and never stored on the
+claim, and a fact without it closes nothing, so a second job, home or tool that is only mentioned stays beside the first.
+For each marked claim, one call to Sleep's small judge lists the open older claims that share one of its two ends (the
+named one first, then the same predicate, the same kind of thing, the newest; 30 at most; other pages and claims held under
+a name with no page included) and asks which it replaced; each one named is then checked alone, with the located words
+behind both, and a yes is asked once more from the other side: read alone, as worded, is the old fact false today? (A
+promotion does not end working there, nor a new address living in that city.) **Every answer must be yes**; a no, a failed call or an unusable reply keeps the old fact. Code refuses first and
+Stage 3 refuses again (`_may_end`): a change with no located words; an assistant's words against the person's
+(`inbox_tend.may_close`); the person's own or picked claim; one true for life, an event, a number; another observer's or
+context's; one from the change's own conversation or said again since. A close is `valid_to` and `superseded_by` (audit
+`replaced`), on whichever page the old fact lives, or where it is held: it then reaches its page as history. Each leaves
+`inbox/settled/chg-<n>.md` (`group: sleep`, `rule: replaced`) under "Settled by Sleep"; its Undo (`Change undone`, as `user`)
+reopens the old fact and marks it `picked`, so Sleep never closes it again. Bounds: no call without a mark; 24 lists and 40
+checks a batch, inside `value_match`'s spend line. **Not covered:** a mark is not kept, so a change read before the fact it
+replaced (an old export brought in later) closes nothing, and nor does one said within a single conversation unless its
+words name the ending. `benchmarks/consolidation/replaced_e2e.py` runs the whole Sleep, `replaced_battery.py` the answers alone.
 **A stated day (W7, 2026-10-23):** a Stage 1 relationship may carry `ends`, an absolute day the model resolves from the
 conversation's day ("my last day is a week from today"); anything but a real ISO date is dropped, so nothing relative is
 stored (`entity_extractor._stated_day`). On an `over` label it dates the ending (the job closes on the last day, not
@@ -2825,7 +2876,8 @@ decay, never a page or a claim: the older, higher values are charged again from 
 
 `api/services/training_record.py` is the **one reader and writer** of `$CICADA_HOME/training-record/`, so that local models
 can be trained on Cicada's own work later. Off by default; `training-record-on` in `$CICADA_HOME` is this computer's switch
-(`python -m api.scripts.training_record on|off|status|wipe`). Four stores look alike and are not: the **activity traces**
+(Settings → Privacy & data, `GET`/`PUT`/`DELETE /settings/training-record`, the server's own token only; or
+`python -m api.scripts.training_record on|off|status|wipe`). Four stores look alike and are not: the **activity traces**
 (G218) are what the person did on their Mac, the **judge log** (ruling 107) is ids and bands, **telemetry** is ids and enums
 and stays so.
 

@@ -137,7 +137,7 @@ def _story(tmp_path):
     write_page(memory, "user-page", [claim_entry("user-page", 0)])
     old = [claim_entry("ledger-page", 10 + k) for k in range(3)]
     fm, body = page_text("ledger-page", [claim_entry("ledger-page", 0)])
-    fm["claims_ledger"] = {"claims": 3, "hash": claims_ledger._stamp([claims._jsonl_line(e) for e in old])[0]["hash"]}
+    fm["claims_ledger"] = {"claims": 3, "hash": claims_ledger.stamp_of([claims._jsonl_line(e) for e in old])[0]["hash"]}
     markdown_parser.write(memory / "entities" / "ledger-page.md", fm, body)
     (memory / "entities" / "ledger-page.claims.jsonl").write_text(
         "\n".join(claims._jsonl_line(e) for e in old) + "\n", encoding="utf-8")
@@ -148,7 +148,7 @@ def _story(tmp_path):
     write_page(memory, "stamp-page", [claim_entry("stamp-page", 0, decayed=DAY)], decayed_through=DAY,
                last_referenced=DAY, version=2)
     moved = [claim_entry("ledger-page", 10 + k, decayed=DAY) for k in range(3)]
-    fm["claims_ledger"] = {"claims": 3, "hash": claims_ledger._stamp([claims._jsonl_line(e) for e in moved])[0]["hash"]}
+    fm["claims_ledger"] = {"claims": 3, "hash": claims_ledger.stamp_of([claims._jsonl_line(e) for e in moved])[0]["hash"]}
     markdown_parser.write(memory / "entities" / "ledger-page.md", fm, body)
     (memory / "entities" / "ledger-page.claims.jsonl").write_text(
         "\n".join(claims._jsonl_line(e) for e in moved) + "\n", encoding="utf-8")
@@ -240,7 +240,7 @@ def test_a_removed_ledger_line_or_one_added_is_a_change_though_the_page_file_bar
     fm, body = page_text("big", [claim_entry("big", 0)])
 
     def put(entries):
-        fm["claims_ledger"] = {"claims": len(entries), "hash": claims_ledger._stamp(
+        fm["claims_ledger"] = {"claims": len(entries), "hash": claims_ledger.stamp_of(
             [claims._jsonl_line(e) for e in entries])[0]["hash"]}
         markdown_parser.write(memory / "entities" / "big.md", fm, body)
         (memory / "entities" / "big.claims.jsonl").write_text(

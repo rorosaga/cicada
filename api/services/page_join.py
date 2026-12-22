@@ -38,7 +38,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import markdown_parser
+from api.services import markdown_parser, page_ledgers
 from api.services import sensitive_titles
 
 SUBJECT_MERGE = "Merged pages"
@@ -285,8 +285,9 @@ def _references(memory_path: Path, page_id: str, name: str) -> list[_Ref]:
             except OSError:
                 continue
             if not any(k in low for k in keys):
-                ledger = path.with_name(f"{path.stem}.claims.jsonl")
-                if not ledger.exists() or page_id not in ledger.read_text(encoding="utf-8", errors="replace"):
+                beside = " ".join(p.read_text(encoding="utf-8", errors="replace").lower()
+                                  for p in page_ledgers.paths(path) if p.exists())
+                if not any(k in beside for k in keys):
                     continue
         parsed = markdown_parser.parse(path)
         fm = parsed.frontmatter or {}
@@ -309,7 +310,7 @@ def _references(memory_path: Path, page_id: str, name: str) -> list[_Ref]:
 
 
 def _pages_naming(memory_path: Path, keys: set[str]) -> set[str] | None:
-    """The page ids whose file or claims ledger names any of ``keys`` (case-insensitive), by one ``git grep`` over the
+    """The page ids whose file or a ledger of it names any of ``keys`` (case-insensitive), by one ``git grep`` over the
     working tree (tracked and untracked) — ~0.1 s against reading every page on an 8,000-page bank. ``None`` when the
     bank is not under git or the grep fails: the caller reads every page instead."""
     if not (memory_path / ".git").exists() or not keys:
@@ -323,8 +324,9 @@ def _pages_naming(memory_path: Path, keys: set[str]) -> set[str] | None:
     out: set[str] = set()
     for rel in proc.stdout.decode("utf-8", "replace").split("\0"):
         name = rel.rsplit("/", 1)[-1]
-        if name.endswith(".claims.jsonl"):
-            out.add(name[: -len(".claims.jsonl")])
+        page = page_ledgers.page_of(f"entities/{name}")
+        if page is not None:
+            out.add(page[len("entities/"):-3])
         elif name.endswith(".md"):
             out.add(name[:-3])
     return out

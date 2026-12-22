@@ -438,6 +438,68 @@ struct PageOlderFacts: View {
     }
 }
 
+// MARK: Facts kept beside the page (G290)
+
+/// What a page's own list no longer shows: one collapsed row under the article (DR-39), read a part at a time when the
+/// person opens it, newest first, and drawn as the article draws its facts.
+struct PageFactsBeside: View {
+    let entityId: String
+    let count: Int
+    @State private var held = FactsBeside()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            if !held.facts.isEmpty {
+                SectionLabel(Copy.Pages.factsBeside(held.total))
+                WikiPageView(key: .init(markdown: held.markdown, dropping: []), entityId: entityId)
+            }
+            if held.failed {
+                Text(Copy.Pages.factsBesideUnavailable)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+            }
+            if let title = held.title(count: count) {
+                TextButton(title: title, flushLeading: true) { Task { await held.more(entityId) } }
+                    .disabled(held.reading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The parts read so far. A failed read keeps what is shown and leaves the button to ask again.
+@MainActor @Observable
+final class FactsBeside {
+    private(set) var facts: [String] = []
+    private(set) var total = 0
+    private(set) var reading = false
+    private(set) var failed = false
+
+    var markdown: String { facts.map { "- \($0)" }.joined(separator: "\n") }
+
+    /// The button's words: how many there are, then how many are left; nil once every one is shown.
+    func title(count: Int) -> String? {
+        if facts.isEmpty { return Copy.Pages.factsBeside(count) }
+        return total > facts.count ? Copy.Pages.moreFactsBeside(total - facts.count) : nil
+    }
+
+    func more(_ entityId: String, read: (String, Int) async throws -> OlderFacts = {
+        try await APIClient.shared.fetchOlderFacts(id: $0, offset: $1)
+    }) async {
+        guard !reading else { return }
+        reading = true
+        defer { reading = false }
+        do {
+            let part = try await read(entityId, facts.count)
+            facts += part.facts
+            total = part.facts.isEmpty ? facts.count : part.total
+            failed = false
+        } catch {
+            failed = true
+        }
+    }
+}
+
 // MARK: References (DR-80)
 
 /// Always open, closing the page: its sources as cards leading with their marks, one line each, at most six, then the line that says how many in

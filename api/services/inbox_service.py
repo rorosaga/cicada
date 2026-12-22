@@ -1020,11 +1020,12 @@ async def _git_move(memory_path: Path, src: Path, dst: Path) -> None:
         if src.exists():
             src.replace(dst)
     settle_guard.renamed(src, dst)   # and what it left: ``src`` gone, ``dst`` holding the moved bytes
-    from api.services import claims_ledger
+    from api.services import claims_ledger, page_ledgers
 
-    if claims_ledger.is_page(src) and claims_ledger.path_for(src).exists():
-        # A page's claims ledger moves with it (`claims_ledger`); the commit names the page and takes its ledger.
-        await _git_move(memory_path, claims_ledger.path_for(src), claims_ledger.path_for(dst))
+    if claims_ledger.is_page(src):   # a page's ledgers move with it; the commit names the page and takes them
+        for ledger, target in zip(page_ledgers.paths(src), page_ledgers.paths(dst)):
+            if ledger.exists():
+                await _git_move(memory_path, ledger, target)
 
 
 async def _git_remove(memory_path: Path, target: Path) -> None:

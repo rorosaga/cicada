@@ -94,6 +94,7 @@ from typing import Any
 
 from loguru import logger
 
+from api.services import page_ledgers
 from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
 from api.services import name_or_thing, private_store, silence_close, training_record
 
@@ -422,9 +423,9 @@ def _guard(memory_path: Path, *entity_ids: str) -> dict:
         rel_path = page[0] if page is not None else Path(memory_path) / "entities" / f"{eid}.md"
         rel = rel_path.relative_to(memory_path).as_posix()
         out[rel] = _hash(rel_path)
-        ledger = rel_path.with_name(f"{rel_path.stem}.claims.jsonl")
-        if ledger.exists():
-            out[ledger.relative_to(memory_path).as_posix()] = _hash(ledger)
+        for ledger in page_ledgers.paths(rel_path):
+            if ledger.exists():
+                out[ledger.relative_to(memory_path).as_posix()] = _hash(ledger)
     return out
 
 
@@ -2880,7 +2881,7 @@ def _joins(held: _Batch, d: Decision, fm: dict, actor: inbox_actor.Actor) -> boo
     if d.found or d.model or actor.engine or not d.request or (d.kind, d.request.get("action")) not in _JOIN_ACTIONS:
         return False
     page = str(fm.get("entity_id") or "")
-    return not page or not ({f"entities/{page}.md", f"entities/{page}.claims.jsonl"} & set(held.paths))
+    return not page or not (set(page_ledgers.files(page)) & set(held.paths))
 
 
 def _resolve_batched(held: _Batch, actor: inbox_actor.Actor, mine: list[str], fm: dict, d: Decision, settings) -> str:

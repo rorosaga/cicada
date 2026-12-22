@@ -462,7 +462,7 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   full device. A phone's `PUT /sleep/engine` is held by `sleep_engine_prefs.phone_choice_refusal`: Auto, or a card that is
   available and connected (the API-key card needs a key on the Mac); never `allowOverage: true`; anything else is 403
   with a sentence and nothing is stored. Each phone write logs `via phone <id>`. Still 403 to a phone, and tested:
-  `/connections*`, `/devices/{id}`, `/storage*`, `/settings/editors`, `/settings/agent-folders`, `POST
+  `/connections*`, `/devices/{id}`, `/storage*`, `/settings/editors`, `/settings/agent-folders`, `/settings/training-record`, `POST
   /sleep/engine/models/refresh`, `/status`.
 - **`GET /inbox/unreadable`** (2026-12-11): `{count, items: [{id, reason}]}`, the open questions whose file the inbox cannot
   show (`reason`: `format`, or `value:<field>`), never a word of them. On demand, like `GET /inbox/settled`: no ETag, no
@@ -737,7 +737,7 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   app's `update.log` from the fixed log dirs (`$CICADA_LOG_DIR`, `$CICADA_HOME/logs`, a checkout's `logs/`), each line
   through one `diagnostics.Redactor` built per report: every page id, name and alias in the active bank and every
   waiting name (`pending_store`) and bank name is withheld as a token (and a parenthesis after it); then URLs (cut only
-  at whitespace), %-decoded emails, `*.md` / `*.claims.jsonl` / `*.jsonl` / `*.yaml` file names (Cicada's own kept),
+  at whitespace), %-decoded emails, `*.md` / `*.claims.jsonl` / `*.facts.jsonl` / `*.jsonl` / `*.yaml` file names (Cicada's own kept),
   any home (POSIX with spaces, Windows), bank paths, wikilinks, quoted text, a capitalised parenthesis, request-path
   ids and hyphenated slugs not on the keep list (channel and agent ids); a line where a name, URL or email still
   survives keeps only its structure (time, level, logger, exception class, file:line) and reads `[message withheld]`.
@@ -1306,7 +1306,7 @@ saw" now reads pages really changed).
 
 *One classification* (`page_change`, from each commit's `-U0` patch — git, never a model) of what a commit did to a page:
 `created` / `removed` (the file's own add and delete), **bookkeeping** (`last_referenced`, `learned_on`,
-`decayed_through`, `version`, `enrichment_attempted`/`enrichment_status`, `read_late`, the ledger's `claims_ledger` stamp;
+`decayed_through`, `version`, `enrichment_attempted`/`enrichment_status`, `read_late`, the ledgers' `claims_ledger` and `facts_ledger` stamps;
 on a claim `decayed_through`, `read_late`, `recorded_at`/`recorded_ts`, `session_id(s)`, `authored_by`, `origin`,
 `premises`, `date_basis`, `participants`, evidence offsets that move inside the same conversations) — **not a change:
 counted nowhere, listed nowhere** (only `counts.bookkeeping`, a diagnostic), **fade** (`confidence` / `faded_by_age` on a
@@ -1661,6 +1661,9 @@ skill_folder`). Nothing is written into a bank: agent folders, and `$CICADA_HOME
   on a 5 MB synthetic owner page). A client
   never treats that head as the file, and never substitutes a reconstruction when `/raw` fails (`RawFile`).
   Neither is a Store domain: no ETag, no `VersionVector` mapping.
+- `GET /entities/{id}/facts/older?offset=&limit=` (G290): the facts a very long page keeps beside it, newest first, 200 at a
+  time (`{id, total, facts}`). The card's `olderFacts` counts them; the app and the web page read them when the person opens the row.
+  `GET /capture/pages/{page}` leaves them out, and with `?whole=1` ends with them.
 - `GET /entities/{id}/history/{commit}/diff` — a file's FIRST commit has no parent, so `git show`
   diffs it against the empty tree and it comes back all-adds; a MERGE commit needs `--first-parent`,
   else git emits a combined (`--cc`) `@@@` diff the parser can't read and the endpoint silently

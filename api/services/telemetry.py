@@ -229,16 +229,16 @@ def record_audit(
     on an extractor's claim — the same kind of signal as a user's inbox answer,
     just automated — and until now it lived only in a return value nothing
     persisted. ``refs`` carries claim ids and the subject slug only. An entry
-    whose ``action`` is neither ``supersede``, ``revised`` (an edited
+    whose ``action`` is neither ``supersede``, ``replaced``, ``revised`` (an edited
     conversation's own re-read replacing one of its claims, G104, with its
     reason as an enum) nor ``rejected`` is skipped, not guessed at.
     """
     for entry in entries or ():
         try:
             action = entry.get("action")
-            if action == "supersede":
+            if action in ("supersede", "replaced"):   # G289: `replaced`, a change the words said (every answer yes)
                 refs = {
-                    "action": "supersede", "subject": subject_hint,
+                    "action": action, "subject": subject_hint,
                     "closed": entry.get("closed"), "by": entry.get("by"),
                 }
             elif action == "revised":

@@ -229,6 +229,29 @@ def about_the_conversation(fact: str, names=()) -> bool:
     return subject in allowed
 
 
+# A fact whose only content is that a question was asked: who asked, "asked", and the question. The conversation holds it,
+# and what the person wants or decided is a fact of its own. One that goes on to say something (a reason, a second
+# sentence, what they then did) is content and is kept.
+_QUESTION = re.compile(
+    r"^(?:(?:on|in) [^,]{4,24},? )?(?:\S+ ){0,4}?(?:also |then |again |once |later |has |had |have )*asked\s+"
+    r"(?:(?!to\b|for\b|that\b)\S+\s+){0,3}?"
+    r"(?:about|whether|if|how|why|what|which|when|where|who|whose)\b(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+_SAYS_MORE = re.compile(
+    r"[;:\u2014]\s|[.!?]\s+\S|\s-\s|"
+    r"\b(?:because|since|so that|saying|having|but|(?:and|then) (?:then |later |also )?"
+    r"(?!asked\b)(?:\w+ed|chose|bought|went|got|made|took|said|wants?|plans?|is|was|has|had|will))\b",
+    re.IGNORECASE,
+)
+
+
+def only_a_question(fact: str) -> bool:
+    """True for a fact that records a question and nothing else ("asked about X", "asked whether Y works")."""
+    m = _QUESTION.match(" ".join(str(fact or "").split()))
+    return bool(m) and not _SAYS_MORE.search(m.group("rest"))
+
+
 # --------------------------------------------------------------------------- standing alone
 
 # A displaced orientation is split into Key Facts, and a Key Fact is read alone: on a page of thousands of bullets

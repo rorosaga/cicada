@@ -64,6 +64,12 @@ try {
     await page.locator(".article a.wikilink", { hasText: /Bob/ }).first().click();
     await page.locator(".page-head h1", { hasText: "Bob Example" }).waitFor();
 
+    // A very long page (G290): the facts beside it open a part at a time, newest first, until every one is shown.
+    await page.goto(`${base}/ui/#/page/garden-frame`);
+    await page.getByRole("button", { name: "220 older facts" }).click();
+    await page.getByRole("button", { name: "20 more" }).click();
+    await page.getByText("Part 000 of the garden frame").waitFor();
+
     // The graph: the Mac app's graph.js in its frame, fed /graph. A click on a node opens its page beside the canvas.
     await page.goto(`${base}/ui/#/graph`);
     await page.locator(".graph-status").waitFor({ state: "hidden", timeout: 30000 });

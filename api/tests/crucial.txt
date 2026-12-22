@@ -177,6 +177,12 @@ test_claim_recovery.py::test_every_reopen_in_the_code_consults_the_recovered_his
 test_hub_pages.py::test_a_write_from_the_page_alone_never_drops_a_ledger_line
 test_hub_pages.py::test_a_commit_naming_the_page_takes_its_ledger_and_a_checkout_puts_it_back
 
+## A page's facts ledger: no fact lost, doubled or moved before the person runs it; one list of a page's files (G290)
+test_facts_ledger.py::test_a_long_list_splits_and_reads_back_whole_in_order_with_its_sources
+test_facts_ledger.py::test_a_writer_that_read_the_page_alone_never_drops_an_older_fact
+test_facts_ledger.py::test_an_existing_memory_moves_nothing_until_the_person_runs_it
+test_facts_ledger.py::test_every_module_that_names_the_claims_ledger_file_is_known
+
 ## The telemetry ledger is ids and enums only, never text
 test_cycle_usage.py::test_the_llm_call_ledger_row_stays_ids_enums_and_numbers
 test_handshake.py::test_record_is_ids_and_enums_only
@@ -446,3 +452,8 @@ test_sponsors.py
 
 ## Docs a worker is told to read stay short enough to read, and their links resolve (G287)
 test_area_docs.py
+
+## A fact closes another only when the person's words say it changed, on yes answers alone, undoably (G289)
+test_replaced_relations.py::test_a_change_said_closes_the_old_line_keeps_the_rest_and_deletes_nothing
+test_replaced_relations.py::test_only_mentioned_said_by_the_assistant_pasted_or_refused_once_both_stay
+test_replaced_relations.py::test_the_undo_reopens_it_and_sleep_never_closes_it_again

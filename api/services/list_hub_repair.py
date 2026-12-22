@@ -35,7 +35,7 @@ from typing import Callable
 
 from loguru import logger
 
-from api.services import git_service, markdown_parser, page_lock, write_admission
+from api.services import git_service, markdown_parser, page_ledgers, page_lock, write_admission
 from api.services.id_utils import list_tags, provenance_tags, sanitize_id
 
 TRIGGER = "maintenance/list-hubs"
@@ -181,7 +181,7 @@ def survey(memory_path, *, settings=None, strict: bool = False) -> Survey:
             result.with_folder += 1
             list_words |= drop
         rel = f"entities/{path.name}"
-        if rel in dirty and f"entities/{path.stem}.claims.jsonl" not in dirty and _ours(memory_path, rel, text, fm):
+        if rel in dirty and not any(r in dirty for r in page_ledgers.rels(rel)) and _ours(memory_path, rel, text, fm):
             result.adopted += 1
             result._adopt.append(path)
             continue
@@ -192,7 +192,7 @@ def survey(memory_path, *, settings=None, strict: bool = False) -> Survey:
         if len(kept) == len(tags):
             continue
         result.to_untag += 1
-        if rel in dirty or f"entities/{path.stem}.claims.jsonl" in dirty:
+        if any(r in dirty for r in page_ledgers.files(path.stem)):
             # The page or its ledger holds someone else's uncommitted change: committing it would put that change
             # under this repair's name.
             result.dirty += 1

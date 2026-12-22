@@ -390,6 +390,9 @@ ROUTES: dict[str, str] = {
     "PUT /settings/agent-folders": REFUSE,
     "POST /settings/agent-folders": REFUSE,
     "POST /settings/agent-folders/remove": REFUSE,
+    # G283: what this computer's own calls were; a copy that makes some keeps and deletes its own.
+    "PUT /settings/training-record": LOCAL,
+    "DELETE /settings/training-record": LOCAL,
     # G258, Settings → Storage: this computer's own disk, measured and cleared here (caches and derived indexes only).
     "POST /storage/refresh": LOCAL,
     "POST /storage/clear": LOCAL,

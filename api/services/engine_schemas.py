@@ -125,11 +125,11 @@ def extraction_schema(*, strict: bool) -> dict:
         "ask_person": website,   # optional text, nullable when strict
     }, ["name", "type"], strict=strict)
     relationship = _object(
-        {"source": text, "target": text, "label": text, "evidence_quote": quote, "fact_class": fact_class},
+        {"source": text, "target": text, "label": text, "evidence_quote": quote, "fact_class": fact_class, "replaces": quote},
         ["source", "target", "label", "fact_class"], strict=strict,
     )
     value = _object(
-        {"entity": text, "attribute": text, "value": text, "evidence_quote": quote, "fact_class": fact_class},
+        {"entity": text, "attribute": text, "value": text, "evidence_quote": quote, "fact_class": fact_class, "replaces": quote},
         ["entity", "attribute", "value", "fact_class"], strict=strict,
     )
     root = _object({
