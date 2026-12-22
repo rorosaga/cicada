@@ -302,6 +302,7 @@ def test_the_routes(bank, monkeypatch):
 
 # --- the primer's room --------------------------------------------------------------------------------------------------
 
+@pytest.mark.usefixtures("pinned_clock")
 def test_the_rules_fit_the_primer_and_the_last_go_first(bank):
     day = (date.today() - timedelta(days=90)).isoformat()
     state = {"bank": "b", "preferences": [], "rules": [{"rule": f"Rule {i} " + "word " * 20, "day": day,
