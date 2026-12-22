@@ -152,7 +152,7 @@ final class InboxAllListBenchTests: XCTestCase {
         // A refresh brings new questions.
         store.inbox.value = Self.items(40)
         XCTAssertEqual(vm.visible.count, 40)
-        XCTAssertEqual(vm.tabs.first?.count, 40)
+        XCTAssertTrue(vm.tabs.contains { $0.id == .conflict })
 
         // A question's words change in place, same ids.
         var edited = Self.items(40)
@@ -170,7 +170,7 @@ final class InboxAllListBenchTests: XCTestCase {
         // The tab.
         vm.setFilter(.conflict)
         XCTAssertTrue(vm.visible.allSatisfy { $0.kind == .conflict })
-        XCTAssertEqual(vm.visible.count, vm.tabs.first { $0.id == .conflict }?.count)
+        XCTAssertEqual(vm.visible.count, Self.items(40).filter { $0.kind == .conflict }.count)
         vm.setFilter(nil)
         XCTAssertEqual(vm.visible.count, 40)
 

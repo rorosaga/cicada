@@ -28,7 +28,7 @@ struct InboxQuestionList: View {
     var footer: AnyView? = nil
     /// Drawn before the questions at full width only — the quick review's entry points (owner 2026-10-19).
     var header: AnyView? = nil
-    /// The grouped list at full width (owner 2026-10-26, `InboxGroups`): kind headers with counts, page headers,
+    /// The grouped list at full width (owner 2026-10-26, `InboxGroups`): kind headers, page headers, no counts (ruling 120),
     /// questions. Nil draws `entries` flat, as the narrow columns always do.
     var lines: [InboxListLine]? = nil
     var toggleGroup: (InboxKind) -> Void = { _ in }
@@ -119,11 +119,11 @@ struct InboxQuestionList: View {
     /// group sends nothing, and the group's one action is its quick review, which still asks one question at a time.
     @ViewBuilder private func line(_ line: InboxListLine, now: Date) -> some View {
         switch line {
-        case .kind(let kind, let count, let isOpen, let review):
-            InboxGroupHeader(kind: kind, count: count, isOpen: isOpen, review: review,
+        case .kind(let kind, _, let isOpen, let review):
+            InboxGroupHeader(kind: kind, isOpen: isOpen, review: review,
                              toggle: { toggleGroup(kind) }, startReview: startReview)
-        case .page(_, let name, let count):
-            InboxPageHeader(name: name, count: count)
+        case .page(_, let name, _):
+            InboxPageHeader(name: name)
         case .entry(let entry, let nested):
             // Inbox v2: inside a group the kind is said once, by its header, so the row leaves its glyph out.
             row(entry, now: now, nested: nested, grouped: true)
@@ -236,6 +236,7 @@ struct InboxRow: View {
         HStack(spacing: CicadaTheme.spacingSM) {
             Button(action: open) {
                 content
+                    .padding(.vertical, CicadaTheme.scaled(6))
                     .frame(maxWidth: .infinity, minHeight: CicadaTheme.scaled(height), alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -256,7 +257,7 @@ struct InboxRow: View {
             }
         }
         .padding(.horizontal, CicadaTheme.scaled(10))
-        .frame(height: CicadaTheme.scaled(height))
+        .frame(minHeight: CicadaTheme.scaled(height))
         .rowHover($hovering, selected: selected)
     }
 
@@ -269,11 +270,15 @@ struct InboxRow: View {
         }
     }
 
+    /// Never cut (ruling 120): the words at its end are often the ones that matter ("Which is right about …"), so it
+    /// takes the lines it needs and what stands beside it gives way.
     private var question: some View {
         PageLineText(item.askText)
             .font(questionFont)
             .foregroundStyle(questionColor)
-            .lineLimit(1)
+            .lineLimit(nil)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var age: some View {
@@ -303,8 +308,8 @@ struct InboxRow: View {
     }
 
     /// STATE 0 (owner 2026-12-21) — one line: the question, then its page and where it came from, right after the words they
-    /// explain, and the answers at the row's end. When it is tight the page's name goes first, then the question's tail;
-    /// the source and the answers stay. The whole question is the tooltip and VoiceOver's label.
+    /// explain, and the answers at the row's end. When it is tight the page's name goes first, then the source; the
+    /// question is never cut, it wraps (ruling 120).
     private var wide: some View {
         HStack(spacing: CicadaTheme.spacingMD) {
             if showsGlyph {
@@ -319,7 +324,7 @@ struct InboxRow: View {
             ViewThatFits(in: .horizontal) {
                 if namesPage { line(page: true).fixedSize() }
                 line(page: false).fixedSize()
-                line(page: false)
+                question
             }
             Spacer(minLength: 0)
         }
@@ -330,7 +335,7 @@ struct InboxRow: View {
 
     private func line(page: Bool) -> some View {
         HStack(spacing: CicadaTheme.spacingMD) {
-            question.pageHelp(item.askText)
+            question
             HStack(spacing: CicadaTheme.scaled(6)) {
                 if page {
                     Text(item.displayName).font(CicadaTheme.metaFont).foregroundStyle(metaColor).lineLimit(1)
@@ -506,7 +511,7 @@ enum InboxRowWords {
     }
 }
 
-/// A kind's group in the full-width list (owner 2026-10-26): the disclosure with the kind's words and its count, and
+/// A kind's group in the full-width list (owner 2026-10-26): the kind's words, never how many (ruling 120), and
 /// the group's one action — the quick review (owner 2026-10-19), which asks its questions one at a time with the same
 /// answers, the same Undo window and the same resolvers as the card. There is no answer-all: nothing here resolves
 /// anything. Inbox v2 (2026-10-26): the kind's glyph leads, once, for the rows under it; the title is the plural in a
@@ -515,7 +520,6 @@ enum InboxRowWords {
 /// A fill, never a lift (DR-48); neutral, never the accent (DR-40).
 struct InboxGroupHeader: View {
     let kind: InboxKind
-    let count: Int
     let isOpen: Bool
     let review: ReviewEntries.Entry?
     let toggle: () -> Void
@@ -529,13 +533,9 @@ struct InboxGroupHeader: View {
                 Text(kind.groupTitle)
                     .font(CicadaTheme.metaMediumFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
-                Text(UsageFormat.count(count))
-                    .font(CicadaTheme.metaFont)
-                    .monospacedDigit()
-                    .foregroundStyle(CicadaTheme.textTertiary)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Copy.Inbox.groupSpoken(kind.groupTitle, count))
+            .accessibilityLabel(kind.groupTitle)
             .accessibilityAddTraits(.isHeader)
             .accessibilityHint(Copy.Inbox.kindExplainer(kind))
             .help(Copy.Inbox.kindExplainer(kind))
@@ -616,18 +616,12 @@ struct InboxListBlock: Identifiable {
 /// The page two or more questions in a group are about, said once above them (owner 2026-10-26).
 struct InboxPageHeader: View {
     let name: String
-    let count: Int
 
     var body: some View {
         HStack(spacing: CicadaTheme.scaled(6)) {
             Text(name)
                 .font(CicadaTheme.metaMediumFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
-                .lineLimit(1)
-            Text(Copy.Inbox.pageQuestions(count))
-                .font(CicadaTheme.metaFont)
-                .monospacedDigit()
-                .foregroundStyle(CicadaTheme.textTertiary)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }

@@ -175,15 +175,26 @@ final class InboxColumnsTests: XCTestCase {
         XCTAssertEqual(InboxRows.entries(visible: [a, c], held: heldLast, snapshot: [a, c, last], filter: nil).map(\.id), ["a", "c", "z"])
     }
 
-    /// DR-25 — "Not sure yet" (ruling 120), whatever is open: the tabs carry the counts and the card its kind (say it once, 2026-10-19).
+    /// DR-25 — "Not sure yet" (ruling 120), whatever is open: the card says its kind (say it once, 2026-10-19).
     func testTheEyebrowAndTheTabs() throws {
         let a = try item("a"), b = try item("b"), d = try item("d", kind: "decay", priority: 0.1)
         XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: nil), "Not sure yet")
         XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: "b"), "Not sure yet")
         XCTAssertEqual(InboxEyebrow.text(visible: [], openId: nil), "Not sure yet")
-        let tabs = InboxTabs.tabs([a, b, d])
-        XCTAssertEqual(tabs.map(\.label), ["All", "Fading", "Conflict"], "present kinds, in the stable order")
-        XCTAssertEqual(tabs.map(\.count), [3, 1, 2])
+        XCTAssertTrue(InboxTabs.tabs([a, b, d]).isEmpty, "a kind with a question or two needs no tab: its heading is enough")
+    }
+
+    /// Ruling 120 — a tab only for a kind worth narrowing to, never how many wait, and none taken from under the person.
+    func testOnlyAKindWithEnoughQuestionsHasATab() throws {
+        let conflicts = try (0..<InboxTabs.worthATab).map { try item("c\($0)") }
+        let fading = try (0..<InboxTabs.worthATab).map { try item("d\($0)", kind: "decay", priority: 0.1) }
+        let tabs = InboxTabs.tabs(conflicts + fading)
+        XCTAssertEqual(tabs.map(\.label), ["All", "Fading", "Conflict"], "in the stable order")
+        XCTAssertEqual(tabs.map(\.count), [nil, nil, nil])
         XCTAssertEqual(tabs.map(\.id), [nil, .decay, .conflict])
+        let answered = conflicts + fading.prefix(1)
+        XCTAssertEqual(InboxTabs.tabs(Array(answered)).map(\.id), [nil, .conflict])
+        XCTAssertEqual(InboxTabs.tabs(Array(answered), selected: .decay).map(\.id), [nil, .decay, .conflict], "answered down to one, still there")
+        XCTAssertEqual(InboxTabs.tabs(conflicts, selected: .decay).map(\.id), [nil, .conflict], "gone with its last question")
     }
 }

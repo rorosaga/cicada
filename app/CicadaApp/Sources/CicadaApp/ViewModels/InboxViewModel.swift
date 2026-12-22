@@ -132,7 +132,7 @@ final class InboxViewModel {
             decisions: items.filter { $0.kind == .decision },
             visible: sections.flatMap(\.items),
             sections: sections,
-            tabs: InboxTabs.tabs(questions),
+            tabs: InboxTabs.tabs(questions, selected: key.filter),
             reviewEntries: ReviewEntries.of(questions),
             byId: Dictionary(questions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
             kinds: Set(questions.map(\.kind)))

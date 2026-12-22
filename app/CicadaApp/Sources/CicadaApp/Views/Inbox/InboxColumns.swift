@@ -183,15 +183,20 @@ enum InboxEyebrow {
     static func text(visible: [InboxItem], openId: String?) -> String { Copy.Inbox.pageTitle }
 }
 
-/// DR-45 — "All 6 · Decay 1 · Conflict 2 …": the kinds present, in a stable order, never a dot.
+/// DR-45 — "All · Fading · Conflict …": in a stable order, never a dot and never a count (ruling 120). Only a kind with
+/// enough questions to be worth narrowing to has a tab; with none the page has no tabs, and the groups' headings sort it.
 enum InboxTabs {
     static let order: [InboxKind] = [.decay, .conflict, .clarification, .followup, .mergeSuggestion,
                                      .removal, .divergence, .normalization, .pageEdit]
 
-    static func tabs(_ items: [InboxItem]) -> [TextTab<InboxKind>] {
+    static let worthATab = 5
+
+    /// `selected` keeps its tab while any of its questions is left: answering never takes the tab from under the person.
+    static func tabs(_ items: [InboxItem], selected: InboxKind? = nil) -> [TextTab<InboxKind>] {
         let counts = Dictionary(grouping: items, by: \.kind).mapValues(\.count)
-        return [TextTab(id: nil, label: Copy.Inbox.all, count: items.count)]
-            + order.compactMap { k in counts[k].map { TextTab(id: k, label: k.label, count: $0) } }
+        let kinds = order.filter { (counts[$0] ?? 0) >= ($0 == selected ? 1 : worthATab) }
+        guard !kinds.isEmpty else { return [] }
+        return [TextTab(id: nil, label: Copy.Inbox.all)] + kinds.map { TextTab(id: $0, label: $0.label) }
     }
 }
 
