@@ -53,7 +53,7 @@ from typing import Callable
 from loguru import logger
 
 from api.services import (claim_reads, claim_watermarks, decay_held, episode_revision, markdown_parser, owner_identity, pending_store, phone_numbers,
-                          revision_pairs, saves_bounded, telemetry, value_alignment, value_ended)
+                          replaced_relations, revision_pairs, saves_bounded, telemetry, value_alignment, value_ended)
 from api.services.claim_reconciler import reconcile_stage3
 from api.services.claims import Claim, is_event, parse_claims, route_values_to_their_thing, write_claims
 from api.services.entity_extractor import entities_to_claims
@@ -534,6 +534,14 @@ def _relabel_event_labels(claims: list[Claim]) -> tuple[list[Claim], int]:
     return claims, n
 
 
+def _kinds(existing_entities: list[dict] | None, extracted: list[dict]) -> dict[str, str]:
+    """``{page id: entity type}``: the pages' own, then what this extraction calls a name it brings."""
+    out = {sanitize_id(str(e.get("name") or "")): str(e.get("type") or "")
+           for ex in extracted for e in ex.get("entities") or [] if isinstance(e, dict)}
+    out.update({str(e.get("id") or ""): str(e.get("type") or "") for e in existing_entities or []})
+    return out
+
+
 def run_claim_pipeline(
     extracted: list[dict],
     existing_entities: list[dict],
@@ -701,6 +709,12 @@ def run_claim_pipeline(
     ended_values, ended_audit = value_ended.plan(incoming, existing_by_subject, value_judge, memory_path)
     routed.extend(ended_audit)
 
+    # G289 (2026-12-21): a line whose words say something changed ("it keeps its data in X now") is shown the older lines
+    # it could have ended; only yes answers close one, Stage 3 under its own guards (`replaced_relations`).
+    replaced = replaced_relations.plan(incoming, existing_by_subject, value_judge, memory_path,
+                                       _kinds(existing_entities, extracted),
+                                       held=lambda: replaced_relations.held_claims(memory_path))
+
     # ---- G104: an edited conversation's spans re-anchored, what only its removed text said marked ----
     # G104 (2026-12-06): a claim the edit would withdraw, or could not place, first gets the words a reading located for it
     # in another conversation (it then rests on more than the edited one) or on the version read (`revision_support`).
@@ -729,6 +743,7 @@ def run_claim_pipeline(
         now_date=today,
         **({} if decay else {"decay": False}),
         **({"ended_values": ended_values} if ended_values else {}),
+        **({"replaced": replaced} if replaced else {}),
         **({"revised": revision_plan.revised_out} if revision_plan.revised_out else {}),
         **({"redated": redated} if redated else {}),
         # G104 (2026-11-25): the revisions read now that may close — a claim closed only by this conversation's own
@@ -881,6 +896,17 @@ def run_claim_pipeline(
     # ---- G141 PJ-0b: settle the pending store — release, then hold (R-HP4, R-HP10) ----
     hold = _settle_store(memory_path, releases, set(written_subjects), page_less_offers, stage1_ids,
                          refs.reserved_slugs())
+    if any(a.get("action") == "replaced" for a in audit):
+        # After the hold: a fact that waits under a name is closed there, and each close leaves its Undo.
+        try:
+            from api.services import engine_select
+
+            titles = {str(e.get("id") or ""): str(e.get("name") or "") for e in existing_entities or []}
+            replaced_relations.record(memory_path, audit, reconciled, replaced.held,
+                                      lambda page: titles.get(page) or page.replace("-", " ").title(),
+                                      by=engine_select.author_model(settings))
+        except Exception as e:  # noqa: BLE001 - the closes stand on their pages, in git; only the Undo row is missing
+            logger.warning(f"Replaced lines not recorded: {type(e).__name__}")
     # G104 (2026-11-25): a claim judged while held, whose line still holds it, gives way to the re-read's claim of the
     # same relationship only once that claim is held in the same line (`revision_pairs.apply_held`, after the hold).
     if revision_verdicts and revisions:

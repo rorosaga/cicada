@@ -2380,5 +2380,19 @@
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
     }
+  ],
+  "services/replaced_relations.py": [
+    {
+      "function": "record",
+      "method": "write",
+      "frontmatter": "{'kind': 'replaced', 'question': f'Is this still so: {old.text}?', 'entity_id': page, 'entity_name': names(page), 'settled': rec}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "undo",
+      "method": "write",
+      "frontmatter": "page.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    }
   ]
 }

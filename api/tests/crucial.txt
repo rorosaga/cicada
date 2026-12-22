@@ -446,3 +446,8 @@ test_sponsors.py
 
 ## Docs a worker is told to read stay short enough to read, and their links resolve (G287)
 test_area_docs.py
+
+## A fact closes another only when the person's words say it changed, on yes answers alone, undoably (G289)
+test_replaced_relations.py::test_a_change_said_closes_the_old_line_keeps_the_rest_and_deletes_nothing
+test_replaced_relations.py::test_only_mentioned_said_by_the_assistant_pasted_or_refused_once_both_stay
+test_replaced_relations.py::test_the_undo_reopens_it_and_sleep_never_closes_it_again
