@@ -99,16 +99,19 @@ struct AgentsSidebarPage: View {
                 }
                 // G92: *Let agents use your computer / browser*, the same choices as onboarding's; the agent browser's
                 // card now sits under the browser's separate profile.
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                    SectionLabel(Copy.AgentHarness.sectionTitle).padding(.horizontal, CicadaTheme.spacingXS)
-                    AgentHarnessChoices(place: .settings, permissionPlace: .settings)
+                // Beside an open agent the list is what to pick from: these settings would be cut to a few letters there.
+                if open == nil {
+                    VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+                        SectionLabel(Copy.AgentHarness.sectionTitle).padding(.horizontal, CicadaTheme.spacingXS)
+                        AgentHarnessChoices(place: .settings, permissionPlace: .settings)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        CommandLineToolSetting()
+                        SettingsDivider()
+                        AgentSkillSetting()
+                    }
+                    .settingsCardSurface()
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    CommandLineToolSetting()
-                    SettingsDivider()
-                    AgentSkillSetting()
-                }
-                .settingsCardSurface()
             }
             .environment(nil as SettingsFocus?)
             // The list starts under the eyebrow like every list page's (looks pass: a 40 pt top inset left a hole).
@@ -128,6 +131,8 @@ struct AgentsSidebarPage: View {
                 umbrellaRow(row.umbrella, line: row.summary.line(now: now, umbrella: row.umbrella.label))
             }
         }
+        // The open row's fill keeps to the card's corners.
+        .clipShape(CicadaTheme.shape(CicadaTheme.cornerRadius))
         .settingsCardSurface()
     }
 

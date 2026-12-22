@@ -379,6 +379,7 @@ struct ConnectionRow: View {
                         .font(CicadaTheme.rowFont)
                         .foregroundStyle(CicadaTheme.textPrimary)
                         .lineLimit(1)
+                        .layoutPriority(1)
                     if let company {
                         Text(company)
                             .font(CicadaTheme.captionFont.monospacedDigit())
@@ -396,7 +397,7 @@ struct ConnectionRow: View {
                     Text(detail)
                         .font(CicadaTheme.captionFont.monospacedDigit())
                         .foregroundStyle(CicadaTheme.textTertiary)
-                        .lineLimit(2)
+                        .lineLimit(compact ? 3 : 2)
                 }
             }
             Spacer(minLength: CicadaTheme.spacingMD)

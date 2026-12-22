@@ -275,6 +275,13 @@ struct DevicesSettingsView: View {
                     }
                 }
             }
+            // Owner 2026-12-21: the apps moved beside the agents; this page keeps the person's own machines and phones.
+            // Above the backup and Advanced, so a person who looks for them here sees it without scrolling.
+            SettingsGroupCard {
+                SettingsRow(.fromAnywhere, title: Copy.DevicesPage.apps) {
+                    SettingsInlineLink(section: .devices, row: .fromAnywhere, label: Copy.AgentsPage.title)
+                }
+            }
             // G282: dated versions on another of the person's own computers.
             BackupSetting(model: backupModel)
             // G132 phase 1: share this memory with the person's other computers, or keep a full copy of another's here.
@@ -283,12 +290,6 @@ struct DevicesSettingsView: View {
             // G132 phase 3b: the relay (off by default) — pair a computer through it, or join one with a code. Ruling
             // 51f, owner D9: under Advanced, never a default.
             RelaySection(model: relayModel, canManage: model.canManage)
-            // Owner 2026-12-21: the apps moved beside the agents; this page keeps the person's own machines and phones.
-            SettingsGroupCard {
-                SettingsRow(.fromAnywhere, title: Copy.DevicesPage.apps) {
-                    SettingsInlineLink(section: .devices, row: .fromAnywhere, label: Copy.AgentsPage.title)
-                }
-            }
         }
         .task {
             await refresh()
