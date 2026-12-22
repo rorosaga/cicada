@@ -423,7 +423,8 @@ class _Episodes:
         indexed, text = self.meta(ev.episode), self._bodies.get(ev.episode)
         if ev.kind != "user" or indexed is None or text is None:
             return ev.kind
-        return evidence.kind_now(ev.kind, text, ev.start, authorship.of(indexed.frontmatter or {}))
+        fm = indexed.frontmatter or {}
+        return evidence.kind_now(ev.kind, text, ev.start, authorship.of(fm), evidence.gap_ranges(fm, text))
 
     def held(self, ep_id: str) -> tuple:
         """Where this document holds what may not be drawn (G235, ROR-16); `source_spans` keeps it per body."""
@@ -890,7 +891,7 @@ def episode_citations(memory_path: Path, doc_id: str) -> EpisodeCitations | None
             mine = [ev for ev in claim.evidence if ev.episode == doc_id]
             spans = [ev for ev in mine if ev.is_span()]
             for ev in spans:
-                kind = evidence.kind_now(ev.kind, source.text, ev.start, source.override)
+                kind = evidence.kind_now(ev.kind, source.text, ev.start, source.override, source.gaps)
                 span = source.span(ev.start, ev.end, ev.hash, kind, claim_id=claim.id, current=base["current"])
                 rows.append(EpisodeCitation(
                     **base, evidence=turn_authorship.evidence_model(ev, turns), kind=kind,

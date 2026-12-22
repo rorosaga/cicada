@@ -562,28 +562,44 @@ def media_time(text: str, start: int, override: str | None = None) -> int | None
     return _seconds(found[3])
 
 
-def kind_now(kind: str, text: str, start: int, override) -> str:
-    """The kind of a STORED span as its conversation's record says it today: ``user`` words a later look found another
-    agent had typed (`who_typed`) are ``assistant``. Any other stored kind stands; nothing is written."""
-    if kind != "user" or not isinstance(override, AgentTurns):
+def kind_now(kind: str, text: str, start: int, override, gaps: Gaps = ()) -> str:
+    """The kind of a STORED span as its conversation's record says it today. A ``user`` label is from the night the claim
+    was written; since then the turn may have been found to be another agent's (`who_typed`), or the conversation to be an
+    agent's saved note or a saved page (``authorship.of``). It is judged by the same rule a new span is
+    (:func:`_episode_kind`). Any other stored kind stands; nothing is written."""
+    if kind != "user":
         return kind
-    opened = [s for s in _marker_starts(text, start)]
-    return "assistant" if opened and opened[-1] in override.starts else kind
+    now = _episode_kind(text, start, override, gaps)
+    return kind if now == GAP_KIND else now   # a line of Cicada's own is no speaker: the label stands
 
 
-def _marker_starts(text: str, until: int) -> list[int]:
-    """Where each turn line up to and including the one ``until`` stands in starts."""
-    line_end = text.find("\n", max(int(until), 0))
-    return [ln[0] for ln in _marker_lines(text if line_end == -1 else text[:line_end], ()) if ln[2] is not None
-            and ln[1] != GAP_KIND]
+def whose_now(memory_path: Path | None, ev: Evidence) -> str:
+    """:func:`kind_now` for one stored span, its conversation found by id: what a rule that acts on "the person's own words"
+    asks, so an old label settles nothing. Judged on read, never written: the ledger keeps what it said. The label stands
+    when nothing can be read against it: no bank, a conversation that is gone, or a span whose text moved (it is never
+    re-anchored), unless the whole conversation is one agent's note."""
+    from api.services import authorship, bank_index
+
+    if ev.kind != "user" or not ev.is_span() or memory_path is None or not is_episode_id(ev.episode):
+        return ev.kind
+    held = bank_index.file(Path(memory_path), "episodes", f"{ev.episode}.md")
+    text = held.body() if held is not None else None
+    if not text:
+        return ev.kind
+    override = authorship.of(held.frontmatter)
+    if override != AGENT_KIND and span_status(text, end=ev.end, hash=ev.hash) == SPAN_STALE:
+        return ev.kind
+    return kind_now(ev.kind, text, ev.start, override, gap_ranges(held.frontmatter, text))
 
 
 def kind_for(doc_id: str, text: str, start: int, override: str | None = None, gaps: Gaps = ()) -> str:
     """The one evidence-kind decision (R-LS7): ``page`` for an entity document;
     for an episode, its declared ``evidence_kind`` when it is one of
     :data:`OVERRIDE_KINDS`, else the turn marker at ``start``."""
-    if not is_episode_id(doc_id):
-        return "page"
+    return _episode_kind(text, start, override, gaps) if is_episode_id(doc_id) else "page"
+
+
+def _episode_kind(text: str, start: int, override: str | None, gaps: Gaps) -> str:
     if in_label(text, start):
         return "page"                   # a filing label is never anyone's words (owner 2026-10-29)
     kind = speaker_kind(text, start, gaps, saved=override == SAVE_KIND)

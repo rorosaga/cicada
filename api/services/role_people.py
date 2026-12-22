@@ -286,7 +286,8 @@ def _carriers(existing: list[dict], names: list[str]) -> dict[str, list[_Carrier
     return out
 
 
-def _add_stated(carriers: dict[str, list[_Carrier]], extracted: list[dict], existing: list[dict], names: list[str]) -> None:
+def _add_stated(carriers: dict[str, list[_Carrier]], extracted: list[dict], existing: list[dict], names: list[str],
+                memory_path: Path | None) -> None:
     """G274: the named person the record says holds a relation this batch only describes ("my girlfriend") is its carrier when no
     named page is one yet. Read only then: it parses the owner's own claims."""
     wanted = {cls for x in extracted or [] for e in x.get("entities", []) or [] if _person(e)
@@ -297,7 +298,7 @@ def _add_stated(carriers: dict[str, list[_Carrier]], extracted: list[dict], exis
     pages = {str(p.get("id")): ((p.get("frontmatter") or {}), p.get("body")) for p in existing or [] if p.get("id")}
     owner_id = next((pid for pid, (fm, _b) in pages.items() if fm.get("owner")), None)
     for cls in sorted(wanted):
-        pid = stated_holder(pages, owner_id, cls)
+        pid = stated_holder(pages, owner_id, cls, memory_path)
         said = [x.get("episode_id") for x in extracted or [] for e in x.get("entities", []) or [] if _person(e)
                 and (role := parse(e.get("name", ""), names)) is not None and _key_class(role.key) == cls]
         if pid is not None and not _before(said, pages[pid][0]):
@@ -335,7 +336,8 @@ def _relink(text: str, renames: dict[str, str]) -> str:
     return re.sub(r"(\[\[\s*)([^\]|#]+?)(\s*(?:[|#][^\]]*)?\]\])", sub, text)
 
 
-def canonicalize(extracted: list[dict], existing: list[dict], owner_fm: dict | None) -> dict[str, str]:
+def canonicalize(extracted: list[dict], existing: list[dict], owner_fm: dict | None,
+                 memory_path: Path | None = None) -> dict[str, str]:
     """Stage 2's pre-pass: rename every role-only person in the batch, in place, to the one page for that relation.
 
     Entities (person-typed, so a company "Partner" keeps its name), relationship endpoints (an endpoint renamed
@@ -344,7 +346,7 @@ def canonicalize(extracted: list[dict], existing: list[dict], owner_fm: dict | N
     Promotion is untouched: the renamed mentions are counted, parked and promoted exactly as any name."""
     names = owner_names(owner_fm)
     carriers = _carriers(existing, names)
-    _add_stated(carriers, extracted, existing, names)
+    _add_stated(carriers, extracted, existing, names, memory_path)
     carrier_ids = {c.id for holders in carriers.values() for c in holders}
     taken = {str(((p or {}).get("frontmatter") or {}).get("name") or "").lower() for p in existing or []
              if str((p or {}).get("id")) not in carrier_ids}
@@ -670,7 +672,8 @@ def _has_name(fm: dict) -> bool:
     return bool(name) and not fm.get(UNNAMED_KEY) and nickname_of(name) is None and parse(name, bare=True) is None
 
 
-def stated_holder(pages: dict[str, tuple[dict, str]], owner_id: str | None, cls: str) -> str | None:
+def stated_holder(pages: dict[str, tuple[dict, str]], owner_id: str | None, cls: str,
+                  memory_path: Path | None) -> str | None:
     """The one named, live person the record says holds an exclusive relation (:data:`EXCLUSIVE`) to the owner, or ``None``
     when nobody or more than one does. The record is the person's own: ``owner_roles``, or an open claim whose evidence is
     their own turn (`inbox_tend.persons_words`). An agent's sentence or Sleep's page never counts (ruling 82)."""
@@ -693,7 +696,7 @@ def stated_holder(pages: dict[str, tuple[dict, str]], owner_id: str | None, cls:
         except Exception:  # noqa: BLE001 - an unreadable block is no evidence
             continue
         for c in claims:
-            if c.object_kind == "literal" or is_event(c) or c.valid_to or c.superseded_by or not persons_words(c):
+            if c.object_kind == "literal" or is_event(c) or c.valid_to or c.superseded_by or not persons_words(c, memory_path):
                 continue
             subject, obj = str(c.subject or ""), str(c.object or "")
             if subject in named and obj == owner_id and _label_class(c.predicate, from_owner=False) == cls:
@@ -739,7 +742,7 @@ def already_named(memory_path: Path, page_id: str, key: str = "", settings=None)
     if cls is None or fm.get(DECLINED_KEY):
         return None
     pages, owner_id = _people(memory_path, settings)
-    holder = stated_holder(pages, owner_id, cls)
+    holder = stated_holder(pages, owner_id, cls, memory_path)
     if holder is None or same_name(memory_path, str(pages[holder][0].get("name") or ""), exclude=path.stem) != [holder]:
         return None   # a name two pages answer to would not say which one
     if _before(fm.get("source_episodes"), pages[holder][0]):
@@ -787,7 +790,7 @@ def known_relation(memory_path: Path, page_id: str, settings=None) -> bool:
             heads = [t for t in _tokens(c.predicate) if t in ROLE_WORDS]
             kinds |= {kind(h) for h in heads}
             # "<owner> brother-of <them>" reads the same either way, so the side does not matter here.
-            said = said or (persons_words(c) and any(
+            said = said or (persons_words(c, memory_path) and any(
                 _names_role(c.predicate, h, from_owner=False) or _names_role(c.predicate, h, from_owner=True) for h in heads))
     return said and len(kinds) == 1
 

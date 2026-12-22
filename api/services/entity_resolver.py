@@ -193,7 +193,8 @@ async def resolve(
     # later step — promotion, claims, wikilink edges — reads the same renamed batch. Never the owner's name.
     owner_page_id = owner_identity.owner_page_id(existing, getattr(settings, "memory_path", None), settings)
     owner_page = next((e for e in existing if owner_page_id and e.get("id") == owner_page_id), None)
-    role_people.canonicalize(extracted, existing, (owner_page or {}).get("frontmatter"))
+    role_people.canonicalize(extracted, existing, (owner_page or {}).get("frontmatter"),
+                             getattr(settings, "memory_path", None))
 
     existing_by_name: dict[str, dict] = {}
     same_title: dict[str, list[dict]] = {}
