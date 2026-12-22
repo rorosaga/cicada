@@ -36,7 +36,7 @@ memory, reading this shell's `CLAUDE_CONFIG_DIR` / `CODEX_HOME`).
   carries the generated block and counts as Cicada's. `remove` takes out only Cicada's copies, keeping a folder an
   agent not named still reads. Every write is `skill_store`'s (`place_own`, `take_out_own`, its lock).
 - **Hooks are read, not written.** `status` gives each agent's capture-hook state (the Agents page's reads);
-  `setup` names where to turn an off hook on. Registering a hook stays Connect, `cicada setup` and install.sh.
+  `setup` names where to turn an off hook on. Registering a hook stays Connect, `cicada setup`, `cicada connect` (an agent's own) and install.sh.
 - **The person's.** `setup` and `remove` refuse from an agent's shell (`--dry-run` does not). **Updates:** the
   backend's start runs `agent_skill.refresh_at_start`: every copy carrying Cicada's marker whose text differs from
   this version's is rewritten; nothing is added and nothing else touched.
@@ -108,6 +108,18 @@ tunnel; `runtime_layout.api_base`), this machine holds no bank. Unset, every doo
 - **Agents on the HTTP agent API** (`cicada agent add <name> [--scope …] [--days 7|30|90] [--url <address>]|list|revoke
   <id>`, G213, person-only, `via="backend"`): prints the paragraph to give the agent, token inside, once (`api.md`,
   "The agent API").
+- **`cicada connect`** (G76, 2026-12-22; `via="backend"`, `api/cli_connect.py`): the agent whose shell runs it
+  connects itself. It is the one command that wires an agent and is not person-only, because it does neither thing the
+  rule is for: it makes no credential, and it sends only GETs, so nothing is recorded as the person's. The agent is read
+  from the shell (`CLAUDECODE`, Codex's variables, `GEMINI_CLI`, `CURSOR_AGENT`, or a session identity); naming another
+  one is refused, and so is naming Claude Code, Codex or Gemini CLI from a shell that is not theirs. Without `--yes` it
+  prints the commands and the files they change and runs nothing; `--yes` is the agent's word that the person agreed. It
+  runs that agent's own `connect` steps and capture flushes from `GET /agents/wiring` (Gemini CLI's from `GET
+  /agents/setup`), hands back the words when only the agent can write its settings (Cursor's MCP file, OpenCode), asks
+  the backend again before it says "connected", and ends with what is left for the person. The startup note stays the
+  person's click (R-H11). On a client of a server it refuses `on_server`. For a NEW memory (no page but its owner's,
+  nothing saved) it writes `$CICADA_HOME/setup.json`, `{"made_by": <agent>, "at": <time>}`, once: the app reads it to
+  open that memory and say who made it.
 - **`cicada setup`** (G213, owner 2026-10-22; person-only, `via="backend"`, `api/cli_setup.py`): finds the server
   (`/healthz`), the agents on this machine and whether each reaches Cicada (`GET /agents/wiring`), and a way in from
   outside (`GET /remote/status`, detection only), prints a checklist, then asks before each step — run an agent's

@@ -47,11 +47,19 @@ curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/instal
 | The rest | `CICADA_REPO=<dir> ./install.sh --cli`: search model, memory folder (`~/cicada/memory`, `CICADA_MEMORY_PATH`), `api/.env`, MCP and hook registration, the systemd unit below, `~/.local/bin/cicada` |
 | Update | The same line. Same ref: nothing changes (the backend keeps its PID). A new ref: the code moves, the Python environment re-syncs, and `install-backend-service.sh` rewrites the unit and restarts it |
 | Check | `/healthz` on `127.0.0.1:8000` within 60 s, then `cicada status`; the summary says where the backend's own token lives (never its value) and prints the `enable-linger` line when lingering is off. On a client (`CICADA_API_BASE` or `$CICADA_HOME/api_base` set) there is no unit to wait for and an update starts none: the check is `cicada status` against the server, a warning with the fix when it does not confirm |
+| `--no-agents` | Passed to `install.sh`: no MCP entry and no hook for any agent. The setup prompt uses it, and the agent then connects itself (`cicada connect`, `mcp/cli.md`) |
+| `--fetch-uv` | When `uv` is missing, and only once everything else is here: one pinned build from uv's own GitHub release, its sha256 checked, kept in `~/.local/share/cicada-tools` (found there again by an update, removed by `--uninstall`). No script is piped to a shell and no profile or PATH is changed. The pin is `UV_VERSION` and two hashes at the top of the script |
 | `--uninstall` | `install.sh --uninstall` (unit, MCP entry, hooks) when the unit is this folder's, the `cicada` link when it points here, and the code folder (its venv and logs) only when this script cloned it (a mark in its `.git`). Another install's unit is left alone. The memory folder and `~/.cicada` stay |
 
 The script is one function called on its last line, and every child reads `/dev/null`, so `curl | bash` runs nothing
 until the whole script has arrived and nothing it starts can read the rest of it from the pipe. The `main` URL works from the next
 release on (`main` is 0.3.1 and has no `install-server.sh`); testers before it: `curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/dev/scripts/install-server.sh | CICADA_REF=dev bash`.
+
+**The prompt for an agent (G76, owner 2026-12-22).** `install.md`, the README and the site carry one prompt a person
+pastes into their agent. `scripts/dev/test-agent-setup.sh` reads its commands out of `install.md` and follows them on
+throwaway machines with the real, signed-out `claude`, `codex` and `gemini` programs: Ubuntu on both architectures, and a
+Mac whose developer tools and Homebrew are hidden (`.github/workflows/agent-setup.yml`, a push to `ci/agent-setup`; no
+secret, nothing published). No model runs there: it proves the commands, not what an agent decides.
 
 End to end, on real systemd: `scripts/dev/test-install-linux.sh [ubuntu|fedora]` (Docker; this checkout's HEAD served
 from a local bare repo). `api/tests/test_install_server.py` holds the orchestration rules with fakes.
