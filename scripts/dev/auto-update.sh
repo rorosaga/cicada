@@ -24,8 +24,9 @@
 # node and restarts the backend for api/mcp changes (workers hold the lock back to back for long suites, and a backend
 # fix must not wait behind them), and the installed stamp stays, so the app installs on a later tick. What the backend
 # side has already done is kept in logs/.auto-update-backend (the commit it was done for), so a deferred app does not
-# restart the backend every tick. An app deferred for 2 hours logs one WARNING line per tick. A lock whose holder is
-# gone is cleared. A Mac without that folder is unaffected.
+# restart the backend every tick. An app deferred for 2 hours logs one WARNING line per tick. A `priority`
+# file beside the lock names the job whose turn is next: the app gives way to it for its first 2 hours. A lock whose
+# holder is gone is cleared. A Mac without that folder is unaffected.
 # CICADA_HEAVY_LOCK names another lock path.
 #
 # It never touches work in progress: it does nothing unless this checkout is ON
@@ -459,9 +460,19 @@ bmoved() { [ "$bknown" = 0 ] || ! git diff --quiet "$bbase" "$target" -- "$@"; }
 # The team's heavy lock, for the app build only (see the header). 0 held by us (or no such lock here), 1 someone holds it.
 HEAVY_LOCK="${CICADA_HEAVY_LOCK:-$HOME/code/cicada-work/bench/locks/heavy.lock}"
 HEAVY_HELD=0
+DEFERRED_FILE="$LOG_DIR/.auto-update-app-deferred"   # when the app first had to wait, in seconds
 take_heavy_lock() {
   [ -d "$(dirname "$HEAVY_LOCK")" ] || return 0
-  local holder pid
+  local holder pid next first=""
+  # `priority` beside the lock names whose turn is next. The app gives way to it until it has waited 2 hours itself.
+  next="$(cat "$(dirname "$HEAVY_LOCK")/priority" 2>/dev/null)"
+  if [ -n "$next" ] && [ "$next" != "auto-update" ]; then
+    [ -r "$DEFERRED_FILE" ] && read -r first < "$DEFERRED_FILE"
+    if ! [[ "$first" =~ ^[0-9]{1,12}$ ]] || [ $(($(date +%s) - 10#$first)) -lt 7200 ]; then
+      log "deferred: the heavy lock's next turn is $next's; only the app install waits for a later tick"
+      return 1
+    fi
+  fi
   mkdir "$HEAVY_LOCK" 2>/dev/null || {
     holder="$(cat "$HEAVY_LOCK/owner" 2>/dev/null)"; pid="${holder##* }"
     if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then   # its holder is gone: stale, as bin/heavy reads it
@@ -575,7 +586,6 @@ if [ "$frozen" = 1 ] || [ "$tailnet_restart" = 1 ] || bmoved api ":(exclude)api/
 fi
 echo "$target" > "$BACKEND_STAMP"
 
-DEFERRED_FILE="$LOG_DIR/.auto-update-app-deferred"
 if ! moved app; then
   echo "$target" > "$STAMP"
   rm -f "$DEFERRED_FILE"
