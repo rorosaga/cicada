@@ -8,7 +8,7 @@ import pytest
 
 from api import main  # noqa: F401 - its models are built before the clock is pinned
 from api.services import (alias_collisions, bank_index, claim_reconciler, clarification_manager, inbox_tend, markdown_parser,
-                          silence_close, web_settle, wrong_aliases)
+                          silence_close, web_settle, who_typed, wrong_aliases)
 from api.services.claims import UNSURE_NOTE, Claim, Evidence, is_current, parse_claims, unsure_note, write_claims
 from api.tests import test_inbox_tend as ti
 from api.tests.test_inbox_tend import memory  # noqa: F401 - the shared fixture
@@ -121,7 +121,6 @@ def test_a_conflict_keeps_the_value_said_last_marked_unsure_and_undo_holds(memor
 
 
 @pytest.mark.parametrize("a_by, b_by, kept, unsure", [
-    ("user", "assistant", "a", False),       # their older word beats someone else's newer one, and stays theirs
     ("assistant", "user", "b", False),
     ("assistant", "assistant", "b", True),
     ("user", "user", "b", True),
@@ -131,9 +130,35 @@ def test_the_persons_own_words_beat_silence(memory, a_by, b_by, kept, unsure):
     d, _ = _decide(memory)
     assert (d.request["option_key"], d.unsure) == (kept, unsure)
     assert ti._settle(memory, d)
-    winner = _claims(memory)["Spring" if kept == "a" else "Autumn"]
+    winner = _claims(memory)["Autumn"]
     assert is_current(winner) and bool(winner.unsure) is unsure
-    assert [ev.kind for ev in winner.evidence if ev.is_span()] == [a_by if kept == "a" else b_by], "whose words it rests on"
+    assert [ev.kind for ev in winner.evidence if ev.is_span()] == [b_by], "whose words it rests on"
+
+
+def test_their_older_word_beside_someone_elses_newer_one_is_theirs_to_decide(memory):
+    _conflict(memory, a_by="user", b_by="assistant")
+    assert _decide(memory) == (None, "persons_words")
+
+
+def test_whose_words_a_side_is_is_judged_now_not_read_off_the_claim(memory):
+    _conflict(memory, a_by="user", b_by="assistant")
+    _say(memory, EP_A, "user: Alpha Project launches in Spring.", **{who_typed.KEY: who_typed.rows([0])})
+    d, _ = _decide(memory)
+    assert (d.request["option_key"], d.unsure) == ("b", True), "another agent typed it: the kind stored on the claim is old"
+
+
+@pytest.mark.parametrize("value, said, kind", [
+    ("6", "[Image #6] When I refresh the website the video is slow", None),
+    ("58", "please merge #58 and the launch count", None),
+    ("off", "your last turn broke off. The launch count is fine", None),
+    ("6", "the launch count is 6 now", "user"),
+    ("Autumn", "let us say Autumn", "user"),
+    ("six at most", "keep it to six at most", "user"),
+])
+def test_a_bare_value_counts_only_where_the_sentence_is_about_the_question(memory, value, said, kind):
+    _say(memory, EP_A, f"user: {said}.")
+    hits = silence_close._hits(memory, EP_A, value, silence_close._topic({"predicate": "value-of-launch-count"}))
+    assert [h[2] for h in hits] == ([kind] if kind else [])
 
 
 def test_a_value_the_person_picked_is_never_closed_by_silence(memory):
@@ -273,7 +298,7 @@ def test_a_page_edit_that_quotes_the_person_waits_for_them(memory):
 
 def test_a_value_typed_without_the_space_before_its_unit_is_still_the_persons(memory):
     _say(memory, EP_A, "user: the shelf is 25.8mm tall.\n\nassistant: The shelf is 25.8 mm tall.")
-    assert [h[2] for h in silence_close._hits(memory, EP_A, "25.8 mm")] == ["user", "assistant"]
+    assert [h[2] for h in silence_close._hits(memory, EP_A, "25.8 mm", set())] == ["user", "assistant"]
 
 
 @pytest.mark.parametrize("kind", ["sensitive", "chat_follow", "decision"])

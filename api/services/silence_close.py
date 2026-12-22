@@ -10,8 +10,8 @@ for a question no rule, judge or record search could close. This module holds wh
 
 * **The clock** (:func:`since`): 30 days from when the question could be answered. A day it was put off, or not served (its page
   gone or quiet), does not count, nor does the time before the last value on it was said.
-* **The person's own words beat silence** (:func:`newest`): a side they said is never closed by one they did not, whatever is
-  newer; a value they picked is never closed at all; and a question an unread conversation names waits for Sleep to read it.
+* **The person's own words beat silence** (:func:`newest`): a side they said is never closed by one they did not. With something
+  newer beside it the question stays theirs. Whose words a side is, is judged now, not read off the claim (:func:`_kind`); a value they picked is never closed at all; and a question an unread conversation names waits for Sleep to read it.
 * **No guess at an order.** Two values of one day are ordered by the message each was last said in (one conversation) or when (two).
   With neither, or both in one message, there is no newest and the question stays.
 * **Not asked again the next night** (:func:`asked_and_quiet`, :func:`dropped_edit`): every writer that raises a "same as?" or
@@ -141,6 +141,7 @@ def since(fm: dict, hidden_on: str | None = None) -> str:
 
 
 #: The space between a number and its unit.
+_SENTENCE_END = re.compile(r"[.!?]\s|\n")
 _UNIT_GAP = re.compile(r"(?<=\d)\s+(?=[A-Za-z%°])")
 
 
@@ -172,59 +173,74 @@ def _pasted(text: str, start: int, turns: list) -> bool:
                                     for m in who_typed._PASTE.finditer(text[turn.start:turn.end]))
 
 
-def _theirs(memory_path: Path, claim) -> bool:
-    """`inbox_tend.persons_words`, less a claim whose every span of theirs lies in something they pasted."""
-    from api.services import evidence, inbox_tend
-    from api.services.claim_reconciler import is_human
-
-    if not inbox_tend.persons_words(claim) or is_human(claim):
-        return inbox_tend.persons_words(claim)
-    for ev in claim.evidence or []:
-        if ev.kind != "user" or not ev.is_span():
-            continue
-        doc = evidence.source_document(memory_path, ev.episode)
-        if doc is None or not _pasted(doc[1], ev.start, evidence.turns(doc[1])):
-            return True
-    return False
-
-
-def _hits(memory_path: Path, episode: str, value: str) -> list[tuple[int, int, str, str, int]]:
-    """Every place a conversation says ``value`` (whole words, exact but for case and the space before a unit: people type
-    "25.8mm"): ``(start, end, whose words, turn time, where its message starts)``, in the order said."""
+def _kind(episode: str, doc: tuple[dict, str], start: int, turns: list, gaps) -> str:
+    """Whose words ``start`` is in, judged now: the kind stored on a claim is from the night it was written, and a turn another
+    agent typed may have been found out since."""
     from api.services import authorship, evidence
+
+    kind = evidence.kind_for(episode, doc[1], start, override=authorship.of(doc[0]), gaps=gaps)
+    return "pasted" if kind == "user" and _pasted(doc[1], start, turns) else kind
+
+
+def _topic(fm: dict) -> set[str]:
+    """The words that say what a question is about: its predicate's, else its page's name."""
+    words = {w for w in re.findall(r"[^\W_]+", str(fm.get("predicate") or "").casefold()) if len(w) > 2} - {"value", "the"}
+    return words or {w for w in re.findall(r"[^\W_]+", str(fm.get("entity_name") or "").casefold()) if len(w) > 2}
+
+
+def _by_chance(text: str, m: re.Match, value: str, topic: set[str]) -> bool:
+    """Could these be the same letters about something else? A number or one plain word ("6", "off", "open") turns up anywhere
+    ("image #6", "broke off"), so it counts only in a sentence that is about the question. A name or a phrase speaks for itself."""
+    if len(value.split()) > 1 or any(ch.isupper() for ch in value):
+        return False
+    if m.start() and text[m.start() - 1] == "#":
+        return True
+    before = max((e.end() for e in _SENTENCE_END.finditer(text, 0, m.start())), default=0)
+    after = _SENTENCE_END.search(text, m.end())
+    said = text[before:m.start()] + " " + text[m.end():after.start() if after else len(text)]
+    return not topic & set(re.findall(r"[^\W_]+", said.casefold()))
+
+
+def _hits(memory_path: Path, episode: str, value: str, topic: set[str], claim=None) -> list[tuple[int, int, str, str, int]]:
+    """Every place a conversation says ``value``: what ``claim`` quotes there, and the value itself (whole words, exact but for
+    case and the space before a unit: people type "25.8mm"), less what matches by chance. ``(start, end, whose words, turn time,
+    where its message starts)``, in the order said."""
+    from api.services import evidence
 
     doc = evidence.source_document(memory_path, episode) if episode and value else None
     if doc is None:
         return []
     ep_fm, text = doc
-    gaps, override = evidence.gap_ranges(ep_fm, text), authorship.of(ep_fm)
+    gaps = evidence.gap_ranges(ep_fm, text)
     turns = evidence.turns(text, stamps=evidence.turn_stamps(ep_fm), gaps=gaps)
-    out = []
     spellings = dict.fromkeys((value, _UNIT_GAP.sub("", value)))
     found = [m for v in spellings for m in evidence._pattern(v, whole_word=True, flags=re.IGNORECASE).finditer(text)]
-    for m in sorted(found, key=lambda m: m.start()):
-        turn = _turn_of(turns, m.start())
-        kind = evidence.kind_for(episode, text, m.start(), override=override, gaps=gaps)
-        if kind == "user" and _pasted(text, m.start(), turns):
-            kind = "pasted"
-        out.append((m.start(), m.end(), kind, (turn.ts if turn else None) or "", turn.start if turn else 0))
+    places = {m.span() for m in found if not _by_chance(text, m, value, topic)}
+    for ev in (claim.evidence or [] if claim is not None else []):
+        if ev.episode == episode and ev.is_span() and ev.end <= len(text):
+            inside = {m.span() for m in found if ev.start <= m.start() and m.end() <= ev.end}
+            places |= inside or {(ev.start, ev.end)}
+    out = []
+    for start, end in sorted(places):
+        turn = _turn_of(turns, start)
+        out.append((start, end, _kind(episode, doc, start, turns, gaps), (turn.ts if turn else None) or "",
+                    turn.start if turn else 0))
     return out
 
 
 def _side(memory_path: Path, fm: dict, option: dict, claim) -> _Side:
-    from api.services import inbox_service, inbox_tend
+    from api.services import episode_ids, inbox_service, inbox_tend
+    from api.services.claim_reconciler import is_human
 
     label = str(option.get("label") or "").strip()
     if claim is not None:
         episodes = [ev.episode for ev in claim.evidence or [] if ev.is_span()] or list(claim.source_episodes or [])
-        side = _Side(option, claim, _theirs(memory_path, claim), inbox_tend._said(claim))
+        side = _Side(option, claim, is_human(claim), inbox_tend._said(claim))
     else:
         episodes = inbox_service._option_episodes(option, fm)
         side = _Side(option, None, False, str(option.get("last_referenced") or option.get("observed_at") or "")[:10])
-    from api.services import episode_ids
-
     for episode in dict.fromkeys(str(e) for e in episodes):
-        hits = _hits(memory_path, episode, label)
+        hits = _hits(memory_path, episode, label, _topic(fm), claim)
         side.mine = side.mine or any(h[2] == "user" for h in hits)
         parsed = episode_ids.parse_episode_id(episode)
         if not hits or parsed is None or str(parsed[0]) != side.day:
@@ -268,9 +284,9 @@ def _last(sides: list[_Side]) -> _Side | None:
 
 
 def newest(memory_path: Path, fm: dict) -> tuple[_Side | None, bool, str]:
-    """``(the side to keep, is it unsure, why not)`` for a conflict nobody answered. Among the sides the person said, when they
-    said any, else among all. Their own word against someone else's is kept as it stands, not unsure: silence takes nothing
-    from what they said."""
+    """``(the side to keep, is it unsure, why not)`` for a conflict nobody answered: the side said last. Their own word, last and
+    against someone else's, is kept as it stands, not unsure. Their word with someone else's newer one beside it is theirs to
+    decide: closing it would beat what they said, and keeping it could keep "not started" over last week's "done"."""
     from api.services import inbox_tend
     from api.services.claims import MalformedClaimsBlockError, is_event, parse_claims
 
@@ -290,9 +306,11 @@ def newest(memory_path: Path, fm: dict) -> tuple[_Side | None, bool, str]:
         return None, False, "value_closed"
     sides = [_side(memory_path, fm, o, c) for o, c in zip(options, found)]
     mine = [s for s in sides if s.mine]
-    kept = _last(mine or sides)
+    kept = _last(sides)
     if kept is None:
         return None, False, "no_newest"
+    if mine and not kept.mine:
+        return None, False, "persons_words"
     if any(s is not kept and s.claim is not None and s.claim.picked for s in sides):
         return None, False, "picked"
     return kept, len(mine) != 1, ""

@@ -4173,10 +4173,12 @@ find it.
 step of move (2), for a question no rule, judge or record search closed (one the judge has not reached or failed on
 waits). `Pass.decide` counts 30 days from `since`: the latest of the day it was raised, the day a "later" ran out, the last
 night it was not served (its page gone or quiet) and, for a conflict, the day its last value was said. A question whose
-subject the person names in a conversation Sleep has not read waits. *Conflict* (`silence_newest`): the sides the person said compete alone when there are any; the
-last said wins (day, then message in one conversation, then turn time), else (both in one message too) it stays open. `inbox_service._conflict_plan`
-keeps it without raising its confidence or bumping the page, stamps `Claim.unsure` (not on the person's own word kept over
-another's) and writes the other as history. *"Same as?"* (`silence_apart`) and *page edit* (`silence_dropped`) are retired
+subject the person names in a conversation Sleep has not read waits. *Conflict* (`silence_newest`): the last
+said wins (day, then message in one conversation, then turn time); with no order (both in one message too), or with a side
+the person said and a newer one they did not, it stays open. Whose words a side is, `_kind` judges now, not from the claim;
+a bare number or plain word counts only in a sentence that shares a word with the predicate (`_by_chance`). `inbox_service._conflict_plan`
+keeps it without raising its confidence or bumping the page, stamps `Claim.unsure` (not on the person's own word, said last,
+over another's) and writes the other as history. *"Same as?"* (`silence_apart`) and *page edit* (`silence_dropped`) are retired
 with nothing written (an edit whose evidence is the person's own words stays open); `asked_and_quiet` and `dropped_edit` read the settled records so the writers do not raise them again
 (a "same as?" returns when a conversation of the close's day or later raises it). An undo is `sleep_settle: undone`, as for
 every rule. **The first run is held:** `inbox_silence/<bank>.json` in Cicada's home holds the switch and the nights a
