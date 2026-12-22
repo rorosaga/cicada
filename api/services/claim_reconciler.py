@@ -222,7 +222,7 @@ def _merge_fact_class(existing: Claim, incoming: Claim) -> None:
         existing.class_by = incoming.class_by
 
 
-def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, untimed=frozenset()) -> None:
+def _reinforce(existing: Claim, incoming: Claim, memory_path, *, today: str | None = None, untimed=frozenset()) -> None:
     """Reaffirmation/duplicate: bump confidence + merge episodes; no new claim.
 
     With ``today`` (the Stage-3 pass; events pass none), age counts from when it was said, and a restatement never
@@ -247,8 +247,8 @@ def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, un
 
         # Said again by the person since silence kept it (`silence_close`): confirmed. An agent's restatement, or an older
         # conversation read late, confirms nothing.
-        # `incoming` was read tonight, so its label is today's and no bank is needed to judge it again.
-        if persons_words(incoming, None) and str(_said(incoming, untimed) or incoming.valid_from or "")[:10] >= existing.unsure:
+        # Judged in the bank: tonight's label still says words they pasted are theirs.
+        if persons_words(incoming, memory_path) and str(_said(incoming, untimed) or incoming.valid_from or "")[:10] >= existing.unsure:
             existing.unsure = None
     if today is None:
         existing.confidence = max(existing.confidence, incoming.confidence)
@@ -828,7 +828,7 @@ def _reconcile_happening(new, slot, settings, *, today, audit, absorbed) -> None
         if ov > best_ov:
             best, best_ov = c, ov
     if best is not None:
-        _reinforce(best, new)
+        _reinforce(best, new, getattr(settings, "memory_path", None))
         absorbed.add(best.id)
         winner = best
     else:
@@ -837,7 +837,7 @@ def _reconcile_happening(new, slot, settings, *, today, audit, absorbed) -> None
             if c.predicate == HAPPENED and c.status == new.status and same_object(c, new) \
                     and not _withdrawn(c, slot) \
                     and (c.valid_from == new.valid_from or (new.status == "ongoing" and open_(c))):
-                _reinforce(c, new)
+                _reinforce(c, new, getattr(settings, "memory_path", None))
                 winner = c
                 break
     if winner is not None:
@@ -873,7 +873,7 @@ def _reconcile_milestone(new, slot, settings, *, today, nudges, audit) -> None:
         return
     if head.status == new.status and (head.target or None) == (new.target or None) \
             and (head.text or "").strip() == (new.text or "").strip():
-        _reinforce(head, new)
+        _reinforce(head, new, getattr(settings, "memory_path", None))
         setattr(new, "_folded_into", head.id)
         return
     if is_human(head) and not is_human(new):
@@ -1035,7 +1035,7 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
         if old is not None and old.id == new.id:
             # Only the stated end moved (a claim's id hashes its start): the claim says it now.
             old.expected_end = new.expected_end
-            _reinforce(old, new, today=today, untimed=untimed)
+            _reinforce(old, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
             audit.append({"action": "revision_redated", "kept": old.id})
             return old
         if old is not None:
@@ -1053,13 +1053,13 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
         if dup is None:
             slot.append(_stamp_new(new, settings, today=today))
             return new
-        _reinforce(dup, new, today=today, untimed=untimed)
+        _reinforce(dup, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
         return dup
 
     # Single-valued: ≤1 open per slot.
     existing = same_key_open[0]
     if same_object(existing, new):
-        _reinforce(existing, new, today=today, untimed=untimed)
+        _reinforce(existing, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
         return existing
 
     if revised and existing.id in revised and set(new.source_episodes or []) == {revised[existing.id]}:
@@ -1204,7 +1204,7 @@ def _place_number(new: Claim, slot: list[Claim], settings, today: str, nudges: l
             same.valid_to = said
             audit.append({"action": "number_past", "closed": same.id})
             return same
-        _reinforce(same, new, today=today, untimed=untimed)
+        _reinforce(same, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
         return restated(same)
     corrected = [c for c in current if by_this_revision(c) and not is_human(c)]
     if len(corrected) == 1 and kind != phone_numbers.PAST:
@@ -1332,7 +1332,7 @@ def _place_ending(new: Claim, ending: "predicates.Ending", slot: list[Claim], se
     if not targets and not (ending.synonym or new.predicate == canonical):
         return False
     if ending.mode == predicates.ENDING_PAST and targets:
-        _reinforce(targets[0], new, today=today, untimed=untimed)
+        _reinforce(targets[0], new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
         return targets[0]
     new.predicate = canonical
     dup = next((c for c in slot if c.id == new.id), None) or _reread_twin(new, slot, ending=True)
@@ -1605,7 +1605,7 @@ def reconcile_stage3(
             # is keyed by its observer): the first author's claim takes the second's evidence.
             twin = saves_bounded.fold_target(new, slot, saves)
             if twin is not None:
-                _reinforce(twin, new, today=today, untimed=untimed)
+                _reinforce(twin, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
                 audit.append({"action": "save_folded", "kept": twin.id, "dropped": new.id})
                 from_saves.add(sub)
                 continue
