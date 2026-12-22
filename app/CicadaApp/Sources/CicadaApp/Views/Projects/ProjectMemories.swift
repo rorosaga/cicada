@@ -45,6 +45,9 @@ enum ProjectMemories {
         return out
     }
 
+    /// Origins that name no place a save came from: "From Link" would say nothing.
+    private static let noPlace: Set<String> = ["url", "saved-link", "saved-image", "bookmark", "unknown", "mcp", SourceCatalog.filesOrigin]
+
     /// Why it is here, when that says something: a page they added themselves is the plain case and is not told so on every
     /// row (2026-12-22). Else where it came from, who put it there, or what the person said about it. A role of one bare
     /// word ("from") says nothing without its sentence.
@@ -55,7 +58,7 @@ enum ProjectMemories {
             let when = day.map { ProjectWhen.inSentence($0, today: today, locale: locale) }
             return p.by.map { words.wrote($0, when) } ?? words.changed(when, in: folder)
         }
-        let from = p.group == .saves ? p.origin.map { words.from(OriginIconography.label(for: $0)) } : nil
+        let from = p.group == .saves ? p.origin.flatMap { noPlace.contains($0) ? nil : words.from(OriginIconography.label(for: $0)) } : nil
         switch p.tie {
         case "agent":
             return [from, words.addedBy(p.by, reason: p.reason, person: p.group == .people)].compactMap { $0 }.joined(separator: ". ")
@@ -66,7 +69,9 @@ enum ProjectMemories {
                 : p.rolePhrase.contains(" ") && !p.rolePhrase.hasPrefix("this project ") ? p.rolePhrase : p.fact
             let last = full ? day.map { words.last(RelativeDay.absolute($0, today: today, locale: locale)) } : nil
             let line = [from, said, last].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
-            return line.isEmpty ? nil : line
+            // Our own words open the line with a capital; a page's fact ("example.com") is as it is written.
+            return line.isEmpty ? nil : line == p.fact || line.hasPrefix(p.fact + ", ") && !p.fact.isEmpty ? line
+                : line.prefix(1).uppercased() + line.dropFirst()
         }
     }
 }
