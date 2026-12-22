@@ -447,10 +447,20 @@ def _dump(model) -> dict:
     return model.model_dump(by_alias=True, mode="json") if hasattr(model, "model_dump") else model
 
 
-def _page_exists(boot, entity_id: str) -> None:
-    if "/" in entity_id or entity_id.startswith(".") or \
-            not (Path(boot.pin.path) / "entities" / f"{entity_id}.md").is_file():
+def _current_id(boot, entity_id: str) -> str:
+    """The page an id names now: a merged-away or renamed id is the page it became (``page_redirects``), as in the app."""
+    from api.services import page_redirects
+
+    return page_redirects.current(boot.pin.path, entity_id)
+
+
+def _page_exists(boot, entity_id: str) -> str:
+    """The id of the page ``entity_id`` names now, or a ``not_found`` refusal naming what was asked for."""
+    current = _current_id(boot, entity_id)
+    if "/" in current or current.startswith(".") or \
+            not (Path(boot.pin.path) / "entities" / f"{current}.md").is_file():
         raise Refusal("not_found", f"No page '{entity_id}' in this memory.")
+    return current
 
 
 # --- pages and the graph (bank) -------------------------------------------------------------------------
@@ -560,21 +570,21 @@ def cmd_find(boot, args) -> Result:
 def cmd_page_history(boot, args) -> Result:
     from api.services import git_service
 
-    _page_exists(boot, args.entity_id)
-    rows = _run(git_service.get_entity_history(args.entity_id, Path(boot.pin.path)))
+    entity_id = _page_exists(boot, args.entity_id)
+    rows = _run(git_service.get_entity_history(entity_id, Path(boot.pin.path)))
     entries = [_dump(r) for r in rows][: args.limit or None]
     lines = [f"{e.get('date', '')[:16]}  {e.get('commitHash', '')[:10]}  {e.get('author', '')}  "
              f"{e.get('changeType', '')}: {e.get('description', '')}".rstrip(" :") for e in entries]
     return Result(text="\n".join(lines) or "No history (this memory is not under git, or the page is new).",
-                  data={"entity_id": args.entity_id, "history": entries}, warnings=_warn(boot))
+                  data={"entity_id": entity_id, "history": entries}, warnings=_warn(boot))
 
 
 def cmd_page_decay(boot, args) -> Result:
     require_person("Setting how a page fades")
-    page = call(boot, "PUT", f"/entities/{quote(args.entity_id, safe='')}/decay",
-                body={"decayClass": args.decay_class})
-    return Result(text=f"{args.entity_id} now fades as {page.get('decayClass', args.decay_class)}.",
-                  data={"entity_id": args.entity_id, "decay_class": page.get("decayClass", args.decay_class)},
+    entity_id = _current_id(boot, args.entity_id)
+    page = call(boot, "PUT", f"/entities/{quote(entity_id, safe='')}/decay", body={"decayClass": args.decay_class})
+    return Result(text=f"{entity_id} now fades as {page.get('decayClass', args.decay_class)}.",
+                  data={"entity_id": entity_id, "decay_class": page.get("decayClass", args.decay_class)},
                   warnings=_warn(boot))
 
 
@@ -1618,21 +1628,24 @@ def _picture_text(entity_id: str, payload: dict) -> str:
 def cmd_picture_set(boot, args) -> Result:
     require_person("Choosing a page's picture")
     path = _readable_file(args.file)
-    payload = call(boot, "POST", f"/entities/{quote(args.entity_id, safe='')}/picture",
+    entity_id = _current_id(boot, args.entity_id)
+    payload = call(boot, "POST", f"/entities/{quote(entity_id, safe='')}/picture",
                    upload=("file", path.name, path.read_bytes()))
-    return Result(text=_picture_text(args.entity_id, payload), data=payload, warnings=_warn(boot))
+    return Result(text=_picture_text(entity_id, payload), data=payload, warnings=_warn(boot))
 
 
 def cmd_picture_initials(boot, args) -> Result:
     require_person("Choosing a page's picture")
-    payload = call(boot, "POST", f"/entities/{quote(args.entity_id, safe='')}/picture/initials")
-    return Result(text=_picture_text(args.entity_id, payload), data=payload, warnings=_warn(boot))
+    entity_id = _current_id(boot, args.entity_id)
+    payload = call(boot, "POST", f"/entities/{quote(entity_id, safe='')}/picture/initials")
+    return Result(text=_picture_text(entity_id, payload), data=payload, warnings=_warn(boot))
 
 
 def cmd_picture_clear(boot, args) -> Result:
     require_person("Clearing a page's picture")
-    payload = call(boot, "DELETE", f"/entities/{quote(args.entity_id, safe='')}/picture")
-    return Result(text=_picture_text(args.entity_id, payload), data=payload, warnings=_warn(boot))
+    entity_id = _current_id(boot, args.entity_id)
+    payload = call(boot, "DELETE", f"/entities/{quote(entity_id, safe='')}/picture")
+    return Result(text=_picture_text(entity_id, payload), data=payload, warnings=_warn(boot))
 
 
 # --- banks -----------------------------------------------------------------------------------------------------

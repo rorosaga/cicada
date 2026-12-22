@@ -8,7 +8,8 @@ merges or renames leaves one, and committed with that change (it is in the chang
 
 **Reading** (:func:`resolve`): a page that exists always wins — a redirect is only consulted for an id with no page —
 and a chain is followed to its end (at most :data:`MAX_HOPS`), never round a loop. ``id_utils.resolve_entity_file``
-falls back on it, so every MCP tool, the CLI and the app's card resolve an old id to the page it became. Cached on
+falls back on it, and so does ``mcp_tools._entity_id_for_name``; a door that reads ``entities/<id>.md`` itself asks
+:func:`current` first. So every MCP tool, the CLI and the app's card resolve an old id to the page it became. Cached on
 the file's (inode, mtime, size): one ``stat`` per call when nothing changed.
 
 **Writing** (:func:`add`): ``old → new``; an entry that pointed at ``old`` now points at ``new`` (flat, so a read is
@@ -86,6 +87,13 @@ def resolve(memory_path, entity_id: str) -> str | None:
         if _is_page(ents, current):
             return current
     return None
+
+
+def current(memory_path, entity_id: str) -> str:
+    """``entity_id`` as a door that was handed one reads it: the page it became (:func:`resolve`), else unchanged.
+    For a door that looks a page up by its exact file name; ``id_utils.resolve_entity_file`` and
+    ``mcp_tools._entity_id_for_name`` fall back on redirects themselves."""
+    return resolve(memory_path, entity_id) or entity_id
 
 
 def former_ids(memory_path, entity_id: str) -> list[str]:
