@@ -2891,6 +2891,15 @@ def add_collection(memory_path: Path, entity_id: str, folder: str | None) -> boo
     return True
 
 
+def channel_of(memory_path: Path, entity_id: str | None) -> str | None:
+    """Who a saved page says posted it, read from the page itself (a write of this call included)."""
+    page = Path(memory_path) / "entities" / f"{entity_id}.md"
+    if not entity_id or not page.is_file():
+        return None
+    media = (markdown_parser.parse(page).frontmatter or {}).get("media")
+    return str((media if isinstance(media, dict) else {}).get("channel") or "").strip() or None
+
+
 def give_channel(memory_path: Path, entity_id: str, channel: str | None) -> bool:
     """A link already saved whose page names no author gains the one its list showed, in place and once
     (``media.channel``, the field a video's channel and a feed's publication already use, which the words index

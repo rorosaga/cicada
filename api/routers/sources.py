@@ -2037,6 +2037,9 @@ async def get_source_streams(request: Request, response: Response, settings: Set
 class StreamsCheck(BaseModel):
     #: The source ids to check; none, or empty, checks every source.
     sources: list[str] | None = Field(None, max_length=200)
+    #: G245 (2026-12-21): read the named sources' saved lists to their end once more, for the account, words and folders
+    #: an earlier read did not keep. Needs ``sources``: never every list at once.
+    whole: bool = False
 
 
 @router.post("/sources/streams/check", dependencies=_DEMO_GATE)
@@ -2047,8 +2050,11 @@ async def check_source_streams(body: StreamsCheck | None = None, settings: Setti
     app reads is reported, never run; a stream read through a sign-in the person gave runs that connector's own sync,
     their click. A demo bank answers 409."""
     ids = list(dict.fromkeys(body.sources)) if body and body.sources else None
+    if body and body.whole and not ids:
+        raise HTTPException(status_code=422, detail="Name the sources to read in full")
     rows, connected, feed_fetch = await run_in_threadpool(_stream_rows, settings)
-    checked = await source_streams.check(settings.memory_path, ids, channels=rows, connectors_connected=connected)
+    checked = await source_streams.check(settings.memory_path, ids, channels=rows, connectors_connected=connected,
+                                         whole=bool(body and body.whole))
 
     def build() -> dict:
         with sync_ticker.request_scans(settings.memory_path):
@@ -2171,12 +2177,13 @@ async def list_saved_items(
     order: str = Query("newest", max_length=20),
     q: str | None = Query(None, max_length=channel_items.Q_MAX),
     group: str | None = Query(None, max_length=80),
+    author: str | None = Query(None, max_length=80),
     offset: int = Query(0, ge=0),
     limit: int = Query(saved_items.LIMIT_DEFAULT, ge=1, le=saved_items.LIMIT_MAX),
     settings: Settings = Depends(get_settings),
 ):
     """G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES") — every save from every source, one filter
-    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `order` newest|oldest|look, `q`) that Sources › Saved and
+    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `author`, `order` newest|oldest|look, `q`) that Sources › Saved and
     Graph › Grid share. A source's saves are the rows its own page lists, so its "All N" and this grid filtered
     to it agree. The body carries the sources holding saves (the filter's rows), a chosen source's stream and folder
     chips, and one page of rows, each naming its `source`. An unknown source, stream or order answers 404.
@@ -2185,7 +2192,7 @@ async def list_saved_items(
     which rides the items route's components and inputs plus the filter and the page (the find rides only the digest)."""
     memory_path = settings.memory_path
     flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
-                                  order=order or "newest", q=q or None, group=group or None)
+                                  order=order or "newest", q=q or None, group=group or None, author=author or None)
     # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
     look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order, flt.q)
     with sync_ticker.request_scans(memory_path):
