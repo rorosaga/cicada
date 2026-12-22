@@ -4617,8 +4617,8 @@ def _existing_llm_candidates(
 
 def _word_candidates(new_name: str, new_type: str, words: "candidate_filter.SharedWords", held: set[str],
                      rejected: frozenset | set, *, person: bool) -> list[dict]:
-    """The pages that only share a word with ``new_name`` and are worth a question (`candidate_filter`), in the bank's
-    order. A page the person said this name is not is never one of them."""
+    """The pages that only share a word with ``new_name`` and are worth a question (`candidate_filter`), the closest
+    names first. A page the person said this name is not is never one of them."""
     name_lower, tokens = new_name.lower(), _name_tokens(new_name)
     sharing: list[tuple[dict, frozenset[str], float]] = []
     for page in words.sharing(tokens):

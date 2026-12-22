@@ -46,7 +46,7 @@ def test_a_word_in_many_page_names_is_no_reason_to_ask():
 def test_a_word_few_pages_hold_still_is():
     pages = HARBOR[: cf.COMMON_WORD_PAGES]
     today, narrowed = _lists("Harbor city council minutes", pages)
-    assert today == narrowed == [p["id"] for p in pages]
+    assert today == [p["id"] for p in pages] and sorted(narrowed) == sorted(today)
 
 
 def test_the_page_whose_whole_name_is_inside_the_new_one_is_always_asked_about():
@@ -66,7 +66,7 @@ def test_a_lead_is_never_narrowed():
     pages = [*HARBOR, _page("Lighthouse", aliases=["Harbor city council minutes"]), _page("Harbour city council minute")]
     today, narrowed = _lists("Harbor city council minutes", pages, aliases=["Harbor logo"])
     assert narrowed[0] == "lighthouse" and "harbor-logo" in narrowed
-    assert [i for i in today if i in narrowed] == narrowed
+    assert set(narrowed) <= set(today)
 
 
 def test_people_are_asked_about_as_before():
@@ -77,11 +77,16 @@ def test_people_are_asked_about_as_before():
     assert today == narrowed and len(today) == len(pages)
 
 
-def test_the_list_is_cut_to_the_rarest_words_and_stays_in_the_bank_s_order():
+def test_the_list_is_cut_to_the_rarest_words_closest_name_first():
     pages = [_page(f"Harbor pricing {n}") for n in "abcdefghijklmnop"] + [_page("Tide pricing harbor")]
     today, narrowed = _lists("Tide harbor pricing plan", pages)
     assert len(today) == len(pages) and len(narrowed) == cf.MOST_PAGES
-    assert narrowed[-1] == "tide-pricing-harbor" and [i for i in today if i in narrowed] == narrowed
+    assert narrowed[0] == "tide-pricing-harbor"
+
+
+def test_the_thing_itself_is_asked_about_before_what_only_mentions_it():
+    today, narrowed = _lists("Acme pump v2", [_page("Acme pump v2 noise follow-up"), _page("Acme invoices"), _page("Pump v2")])
+    assert today[0] == "acme-pump-v2-noise-follow-up" and narrowed[0] == "pump-v2" and set(today) == set(narrowed)
 
 
 def test_a_project_name_counts_the_fallback_pages_it_is_weighed_against():

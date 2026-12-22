@@ -5,7 +5,7 @@ Stage 2 puts a name to the judge beside every page of its kind that shares a wor
 :func:`worth_asking` leaves out the pages whose only tie is such a word. It asks no model, joins nothing and remembers
 nothing: what it leaves out today is weighed afresh the next time the name comes up.
 
-It only ever takes pages away from a list already in judging order, and never:
+It only ever takes pages away, and puts what is left closest name first. It never touches:
 
 * a page a lead points at (an alias, a close spelling, a name said beside it): those are not word matches, and
   `entity_resolver._existing_llm_candidates` never hands them here;
@@ -53,8 +53,11 @@ class SharedWords:
 
 def worth_asking(kind: str, words: frozenset[str], sharing: list[tuple[dict, frozenset[str], float]],
                  shared: SharedWords) -> list[dict]:
-    """The candidates of ``sharing`` to put to the judge, in the order given. Each comes with the words of its page's name
-    and how alike the two names are; ``words`` are the new name's."""
+    """The candidates of ``sharing`` to put to the judge, the closest names first. Each comes with the words of its page's
+    name and how alike the two names are; ``words`` are the new name's.
+
+    The order matters: the judge answers a few pages a call and the first "same" is taken. In the bank's order, which is the
+    alphabet's, "Acme pump follow-up" was asked about before "Pump", and a mention of the Acme pump landed on the follow-up."""
     if kind == "person":
         return [candidate for candidate, _, _ in sharing]
     ranked: list[tuple[tuple[bool, float, float], int]] = []
@@ -65,4 +68,4 @@ def worth_asking(kind: str, words: frozenset[str], sharing: list[tuple[dict, fro
             continue
         ranked.append(((whole, sum(1 / shared.held_by(kind, word) for word in both), alike), place))
     ranked.sort(key=lambda item: item[0], reverse=True)   # a tie keeps the bank's order
-    return [sharing[place][0] for place in sorted(place for _, place in ranked[:MOST_PAGES])]
+    return [sharing[place][0] for _, place in ranked[:MOST_PAGES]]

@@ -53,8 +53,8 @@ mechanisms, each closed for every type, not only people:
   benchmark shows no loss).** Over nine in ten of the judge's answers were "different", most of them about pages that share
   one common word with the new name. With the switch on, a page that shares a word and no lead is left out when that word is in
   the names of more than 12 pages of its kind, unless a second word is shared, the names are much alike (`fuzz.ratio` 65), or
-  the page's whole name is inside the new one; at most 12 such pages are asked about, rarest words first, in the bank's own
-  order. A page the person said is another thing is not asked about again. Nothing is joined or remembered by it, people's
+  the page's whole name is inside the new one; at most 12 such pages are asked about, the closest names
+  first (the first "same" is taken, and the bank's order is the alphabet's). A page the person said is another thing is not asked about again. Nothing is joined or remembered by it, people's
   lists are never narrowed, and a lead (above) always reaches the judge. Project names weighed after the loop
   (`_unborn_candidates`) are not narrowed: joins there often share no word at all.
 - **Two person names the direct match would join are the judge's unless they are one spelling.** `fuzz.ratio > 85`
