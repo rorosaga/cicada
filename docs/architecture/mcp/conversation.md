@@ -136,7 +136,7 @@ prompt or dynamic rule.
   failed; the answer adds no note. **A long turn alone** is told by its tools: a round of them (Claude Code's
   `PostToolBatch`, Codex's `PostToolUse`) runs the same command in the background (`"async": true`, so no tool waits), and
   once in two minutes per session it says `at_work`, kept as `seen_at` (`api/hooks/at_work.py`: it reads the first 4 KB of the
-  input and only what stands before the tools, so what a tool did is never read; about 25 ms of processor time a round).
+  input and only what stands before the tools, so what a tool did is never read; 20 to 35 ms of processor time a round).
   Neither time makes a row. `continuity_sessions.working` is a prompt later than the last
   end, with a sign of life (the prompt or `seen_at`) in the last `WORKING_CAP` (30 minutes: a crash, a hook that never ran, a version without the event), of
   `WORKING_HARNESSES` (Claude Code and Codex). A sub-agent's events are not the session's. The project page alone reads it.
