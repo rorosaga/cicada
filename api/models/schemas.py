@@ -5422,7 +5422,10 @@ class AgentWiringStep(CamelModel):
     ``display == shlex.join(argv)`` so the disclosure can never show one thing
     and run another; ``touches`` are ``~/``-relative (R-IA15)."""
 
-    step: Literal["mcp", "hook", "flush", "autorecall", "autorecall-off", "agents-md"]
+    # Every step a producer names; one missing here fails the whole answer, so no agent is listed at all
+    # (`test_every_installed_agent_fits_the_response` holds it).
+    step: Literal["mcp", "hook", "flush", "autorecall", "autorecall-off", "agents-md", "plugin",
+                  "plugin-off"]
     display: str
     argv: list[str]
     touches: list[str] = []
