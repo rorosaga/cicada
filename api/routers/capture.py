@@ -14,10 +14,13 @@ and the G149 recall hooks' read,
 import asyncio
 import contextlib
 import dataclasses
+import hashlib
+import json
 import os
 import re
 import secrets as _secrets_mod
 import time
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
@@ -1163,6 +1166,57 @@ PAGE_CLAIMS_MAX = 200
 PAGE_RELATED_MAX = 40
 
 
+def _phone_page(memory_path: Path, entity_id: str, whole: bool) -> dict | None:
+    """What :func:`phone_page` answers, or None when there is no such page."""
+    from api.routers.claims import _claims_response
+    from api.routers.entities import _sources_payload
+    from api.services import bank_index, markdown_parser
+    from api.services.claims import served_prose
+    from api.services.id_utils import resolve_entity_file
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,200}", entity_id or "") or entity_id.startswith("."):
+        return None
+    page = resolve_entity_file(memory_path, entity_id)
+    if page is None or not page.exists():
+        from api.services import page_redirects
+
+        moved = page_redirects.resolve(memory_path, entity_id)
+        page = resolve_entity_file(memory_path, moved) if moved else None
+        if page is None or not page.exists():
+            return None
+    parsed = markdown_parser.parse(page)
+    fm = parsed.frontmatter or {}
+    pid = page.stem
+    prose = (served_prose(parsed.body)[0] or "").strip()
+    # The page's own "# Name" heading is the title the phone already draws.
+    prose = re.sub(r"\A#[ \t]+[^\n]*\n*", "", prose).strip()
+    limit = PAGE_PROSE_WHOLE_MAX if whole else PAGE_PROSE_MAX
+    if len(prose) > limit:
+        prose = prose[: limit - 1].rstrip() + "…"
+    beliefs = _claims_response(memory_path, pid, False, False, None).claims[:PAGE_CLAIMS_MAX]
+    sources = _sources_payload(memory_path, pid).sources
+    related = []
+    for rid in [str(r) for r in (fm.get("related") or []) if r][:PAGE_RELATED_MAX]:
+        entry = bank_index.file(memory_path, "entities", f"{rid}.md")
+        rfm = dict(entry.frontmatter or {}) if entry is not None else {}
+        if rfm:
+            related.append({"id": rid, "name": str(rfm.get("name") or rid), "type": rfm.get("type")})
+    page_ = {
+        "id": pid, "name": str(fm.get("name") or pid), "type": fm.get("type"), "status": fm.get("status"),
+        "prose": prose,
+        "claims": [{"id": c.id, "text": c.text, "predicate": c.predicate or None, "context": c.context or None,
+                    "observer": c.observer, "validFrom": c.valid_from or None} for c in beliefs],
+        "whereToCheck": [{"ref": s.ref, "kind": s.kind, "label": getattr(s, "label", None) or s.ref,
+                          "linkKind": getattr(s, "link_kind", None), "proposed": bool(getattr(s, "proposed", False)),
+                          "entity": s.entity} for s in sources],
+        "related": related,
+        "links": _page_links(memory_path, [prose, *(c.text for c in beliefs)]),
+    }
+    # What the phone compares a kept copy by (ruling 117): any change to what it would show is another version.
+    page_["version"] = hashlib.sha256(json.dumps(page_, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return page_
+
+
 @router.get("/capture/pages/{entity_id}")
 async def phone_page(entity_id: str, request: Request, whole: bool = False, settings: Settings = Depends(get_settings)):
     """One page of the person's memory for a paired phone, read-only (ruling 95, 2026-12-02, which supersedes the
@@ -1172,60 +1226,71 @@ async def phone_page(entity_id: str, request: Request, whole: bool = False, sett
     before it expects. A merged-away id answers
     the page it became. Writes nothing; a revoked phone's token is refused before this runs (``auth.require_token``),
     so revoking the phone on the Mac ends its reading at once."""
-    from pathlib import Path
-
-    from api.routers.claims import _claims_response
-    from api.routers.entities import _sources_payload
-    from api.services import bank_index, markdown_parser
-    from api.services.claims import served_prose
-    from api.services.id_utils import resolve_entity_file
-
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,200}", entity_id or "") or entity_id.startswith("."):
-        raise HTTPException(status_code=404, detail="No such page")
-    memory_path = Path(settings.memory_path)
-
-    def read() -> dict | None:
-        page = resolve_entity_file(memory_path, entity_id)
-        if page is None or not page.exists():
-            from api.services import page_redirects
-
-            moved = page_redirects.resolve(memory_path, entity_id)
-            page = resolve_entity_file(memory_path, moved) if moved else None
-            if page is None or not page.exists():
-                return None
-        parsed = markdown_parser.parse(page)
-        fm = parsed.frontmatter or {}
-        pid = page.stem
-        prose = (served_prose(parsed.body)[0] or "").strip()
-        # The page's own "# Name" heading is the title the phone already draws.
-        prose = re.sub(r"\A#[ \t]+[^\n]*\n*", "", prose).strip()
-        limit = PAGE_PROSE_WHOLE_MAX if whole else PAGE_PROSE_MAX
-        if len(prose) > limit:
-            prose = prose[: limit - 1].rstrip() + "…"
-        beliefs = _claims_response(memory_path, pid, False, False, None).claims[:PAGE_CLAIMS_MAX]
-        sources = _sources_payload(memory_path, pid).sources
-        related = []
-        for rid in [str(r) for r in (fm.get("related") or []) if r][:PAGE_RELATED_MAX]:
-            entry = bank_index.file(memory_path, "entities", f"{rid}.md")
-            rfm = dict(entry.frontmatter or {}) if entry is not None else {}
-            if rfm:
-                related.append({"id": rid, "name": str(rfm.get("name") or rid), "type": rfm.get("type")})
-        return {
-            "id": pid, "name": str(fm.get("name") or pid), "type": fm.get("type"), "status": fm.get("status"),
-            "prose": prose,
-            "claims": [{"id": c.id, "text": c.text, "predicate": c.predicate or None, "context": c.context or None,
-                        "observer": c.observer, "validFrom": c.valid_from or None} for c in beliefs],
-            "whereToCheck": [{"ref": s.ref, "kind": s.kind, "label": getattr(s, "label", None) or s.ref,
-                              "linkKind": getattr(s, "link_kind", None), "proposed": bool(getattr(s, "proposed", False)),
-                              "entity": s.entity} for s in sources],
-            "related": related,
-            "links": _page_links(memory_path, [prose, *(c.text for c in beliefs)]),
-        }
-
-    found = await asyncio.to_thread(read)
+    found = await asyncio.to_thread(_phone_page, Path(settings.memory_path), entity_id, whole)
     if found is None:
         raise HTTPException(status_code=404, detail="No such page")
     return found
+
+
+#: How many opened pages a phone keeps, so how many it may name at once, and how many of them it may have compared in one
+#: request (ruling 117). A big page takes up to half a second to compare, and a phone waits 15 seconds.
+KEPT_PAGES_MAX = 60
+KEPT_COMPARED_MAX = 5
+_checking: set[str] = set()
+
+
+class KeptPagesRequest(BaseModel):
+    """``held``: every page the phone keeps, by id. ``pages``: a few of them, id -> the ``version`` it holds."""
+
+    held: list[str] = Field(default_factory=list, max_length=KEPT_PAGES_MAX)
+    pages: dict[str, str] = Field(default_factory=dict, max_length=KEPT_COMPARED_MAX)
+
+
+def _phone_page_stands(memory_path: Path, page_id: str) -> bool:
+    """Whether the page is there under this id, by looking for its file alone (a merged one answers under another)."""
+    from api.services.id_utils import resolve_entity_file
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,200}", page_id or "") or page_id.startswith("."):
+        return False
+    page = resolve_entity_file(memory_path, page_id)
+    return page is not None and page.exists() and page.stem == page_id
+
+
+@router.post("/capture/pages/check")
+async def phone_pages_check(req: KeptPagesRequest, request: Request, settings: Settings = Depends(get_settings)):
+    """Which of the pages a phone keeps are no longer what this memory holds (ruling 117): ``gone`` (removed, or merged
+    into another) and ``changed``. The phone sends every id as ``held`` first, which is quick and gets the deleted ones
+    off it, then a few ``pages`` at a time by version, dropping after each answer, so a slow one never keeps deleted words
+    there. A page that can't be read counts as ``changed``. One at a time per phone (429). Reads only, and says nothing about a page the phone did not name."""
+    memory_path = Path(settings.memory_path)
+    device = getattr(request.state, "device", None)
+    who = device.id if device is not None else "this computer"
+    if who in _checking:
+        raise HTTPException(status_code=429, detail="The last check is still running.")
+
+    def check() -> dict:
+        out: dict[str, list[str]] = {"gone": [], "changed": []}
+        try:
+            for page_id in dict.fromkeys([*req.held, *req.pages]):
+                if not _phone_page_stands(memory_path, page_id):
+                    out["gone"].append(page_id)
+            for page_id, version in req.pages.items():
+                if page_id in out["gone"]:
+                    continue
+                try:
+                    now = _phone_page(memory_path, page_id, True)
+                except Exception as exc:  # noqa: BLE001 — one page this can't read says nothing about the others
+                    logger.warning(f"phone_pages_check: a page can't be read ({type(exc).__name__})")
+                    out["changed"].append(page_id)   # what the phone holds can't be vouched for, so it leaves
+                    continue
+                if now is not None and now["version"] != version:
+                    out["changed"].append(page_id)
+            return out
+        finally:
+            _checking.discard(who)   # when the work ends, not when the phone stops waiting
+
+    _checking.add(who)
+    return await asyncio.to_thread(check)
 
 
 #: What the phone's Devices screen shows of each device: who it is and whether it is there. Never its keys, its setup,

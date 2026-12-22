@@ -62,6 +62,19 @@ struct RevealingPassage: View {
     }
 }
 
+/// Plain words that may hold a token (the sentence under an answer), styled by whoever draws them.
+struct RevealingText: View {
+    let text: String
+    @State private var numbers: [String: String] = [:]
+
+    var body: some View {
+        Text(NumberTokens.shown(text, numbers))
+            .task(id: [text, "\(AppLock.shared.showsNumbers)"]) {
+                numbers = await NumberTokens.reveal(NumberTokens.ids(in: text))?.numbers ?? [:]
+            }
+    }
+}
+
 /// A person's current numbers on their page (DR-81: nothing to say, nothing drawn). Fetched here rather than sent in the
 /// page's blocks (DR-78), because a page's blocks reach other clients and must never carry a digit.
 struct PersonNumbersRow: View {
