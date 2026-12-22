@@ -396,6 +396,10 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   merged-away id answers the page it became; anything else missing is 404. It writes nothing, and every page write stays
   403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
   one, bearer and relay alike.
+- **`POST /capture/pages/check`** `{held: [id], pages: {id: version}}` (a device token; ruling 117): `{gone, changed}` for the
+  pages a phone keeps. `held` (at most 60) is answered by whether each page is still there, so deleted ones leave the phone
+  first; `pages` (at most 5) are compared by `version`, the hash each `GET /capture/pages/{page}` answer carries; one
+  the Mac can't read counts as changed, so it never costs the others their answer. One at a time per phone (429).
 - **`GET /capture/memory`, `GET /capture/memory/{group}`, `POST /capture/find`, `POST /capture/ask`, `GET /capture/ask/{id}`**
   (a device token tied to its key; ruling 117, `phone_memory`): the phone's Memory tab, box and Ask. `memory` answers
   `{groups: [{key, count, pages: [{id, name, type, lastHeard}]}]}` (projects, people, ideas, saved, tools, organizations,

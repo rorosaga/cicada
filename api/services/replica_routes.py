@@ -158,6 +158,7 @@ ROUTES: dict[str, str] = {
     # request, and a question is kept nowhere on disk.
     "POST /capture/ask": LOCAL,
     "POST /capture/find": LOCAL,
+    "POST /capture/pages/check": LOCAL,
     "POST /intake/sniff": LOCAL,
     "POST /design/search": LOCAL,
     "POST /inbox/catchup/turn": LOCAL,

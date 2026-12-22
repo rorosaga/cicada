@@ -1911,10 +1911,10 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 95 | A paired phone reads every page, read-only | In force; amended by 102, 104, 117 |
 | 96 | Cicada may read chat text by Accessibility, only in the AI chat apps, opt-in and read-only | In force |
 | 97 | The person deletes a conversation: on a Chats row, and on a conversation waiting in Sleep's queue | In force; amended by 98 |
-| 98 | Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never feeds memory | In force |
+| 98 | Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never feeds memory | In force; amended by 117 |
 | 99 | Agents use the person's computer and browser only by their choice; the browser on a separate profile by default | In force |
 | 100 | A captured session is kept whole up to 1M characters; Sleep is its compaction | In force |
-| 101 | The phone shows every waiting item by title, and opens behind Face ID | In force |
+| 101 | The phone shows every waiting item by title, and opens behind Face ID | In force; amended by 117 |
 | 102 | A paired phone may write a listed set of things, each one exact route stamped with the phone | In force |
 | 103 | The phone connects an app: the provider's own sign-in in the phone's browser, approved by the code typed into the Cicada phone app after Face ID | In force |
 | 104 | The phone connects a source: the vendor's own sign-in in an authentication session on the phone, the code caught on the phone's own loopback and handed to the Mac, which alone holds the verifier, any secret and the tokens; GitHub by its device code | In force |
@@ -1924,7 +1924,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 108 | A reminder the person asks for is kept with their words and alerts only from the Cicada phone app; always-on assistants read today's list | In force |
 | 109 | A second home's memory may be brought into the home once, reviewed and undoable, written by the home alone; its history stays on a kept ref | In force |
 | 110 | Cicada aims for 10x on two goals, measured as means over several runs with same-day controls | In force |
-| 111 | A lock on the window, a phone whose access is said and bounded, and the memory sealed in stages | In force |
+| 111 | A lock on the window, a phone whose access is said and bounded, and the memory sealed in stages | In force; amended by 117 |
 | 112 | An agent's decision comes up in a chat only when the chat is about it | In force |
 | 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
 | 114 | Skills are pages like any other type; the Skills page is gone | In force |
@@ -4586,7 +4586,17 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    hour and 200 a day per phone, since each spends the person's plan or key (the times it asked, never the words, are kept on disk so a
    restart does not start them again); a token not tied to the
    phone's key reaches none of it, and removing the phone ends it at the next request. The phone app opens behind its Face
-   ID lock (ruling 101), which is what stands before asking. **Revisit** if follow-up questions are built (they need the
+   ID lock (ruling 101), which is what stands before asking. **Built, kept pages** (amends ruling 95's "never kept" and
+   ruling 111, which left the phone's storage to later): a page he opened stays on the iPhone, sealed by the key that seals
+   the outbox, at most 60 and 30 days since the Mac last answered for it, shown at once and while the Mac sleeps, with the
+   time it is from. Page names in Memory, search results and answers are never kept. A page changed, merged or removed on
+   the Mac leaves the phone the next time it reaches it (`POST /capture/pages/check`), the removed ones first, before the
+   changed ones are read again. **The limit, plainly:** a phone out of reach keeps its copies, also of words hard-deleted
+   on the Mac (ruling 98) and also after it was removed, until it next reaches the Mac or for 30 days by its own clock.
+   Until then Face ID and the phone's passcode are what protect them. An Android phone, which has no such store, keeps none. **Built, saving without
+   Face ID** (amends ruling 101): "Talk to Cicada", one action for the Action button, Siri and Shortcuts, opens the phone
+   app listening; while it is locked, the lock screen takes the words and saves them, showing nothing from the memory, and
+   asking raises Face ID first. Only the action can start the microphone, never a link. **Revisit** if follow-up questions are built (they need the
    conversation kept somewhere), or if 40 an hour or 200 a day stops him.
 116. **The Mac app redesign he picked from pictures: a sidebar with words that collapses to just the icons (owner, 2026-12-21 ~19:50, via main and the orchestrator; G224).**
    His words: "i like the proposals go ahead and implement them. tho for the sidebar make sure its possible to collapse it to just the icons."
