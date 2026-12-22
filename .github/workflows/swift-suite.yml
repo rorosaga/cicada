@@ -35,20 +35,24 @@ jobs:
           set -o pipefail
           cd app/CicadaApp && swift build --build-tests 2>&1 | grep -E "error:|Build complete" | tail -40
 
-      # Each test's line goes to a file, so a test that never ends is the last one named there. Three can't be judged on a
-      # hosted runner and run on a Mac with a screen, before a release: the scroll tests never end without one, one pixel
-      # test draws differently, and one checks a time budget.
+      # Each test's line goes to a file, so a test that never ends is the last one named there. What a hosted runner can't
+      # judge is left out and runs on a Mac before a release: the scroll tests never end without a screen, the pixel tests
+      # draw differently, two check a time, and one reads the Mac's own appearance.
       - name: The whole suite
         timeout-minutes: 25
         run: |
           set -o pipefail
-          cd app/CicadaApp && NSUnbufferedIO=YES swift test --skip-build --skip ChatThreadScrollTests \
-            --skip testSyntheticCropRendersUprightWithoutInterpolation --skip testAnalysisTimeOfOneFrame > "$RUNNER_TEMP/swift.log" 2>&1
+          cd app/CicadaApp
+          skip=(ChatThreadScrollTests BookwormRendererTests test_aCitedPassageIsWashedAndUnderlined
+                testAnalysisTimeOfOneFrame testTheModelWaitsThenOpensThenSwapsAtOnce
+                test_the_persisted_choice_is_read_at_launch_not_mirrored_from_a_view)
+          NSUnbufferedIO=YES swift test --skip-build "${skip[@]/#/--skip=}" > "$RUNNER_TEMP/swift.log" 2>&1
 
       - name: What it said
         if: always()
         run: |
           grep -E "Executed .* tests" "$RUNNER_TEMP/swift.log" | tail -2 || true
-          grep -E "error:|' failed" "$RUNNER_TEMP/swift.log" | sort -u | head -80 || true
+          grep -oE "\[CicadaAppTests\.[A-Za-z0-9_]+ [A-Za-z0-9_]+\] :" "$RUNNER_TEMP/swift.log" | sort | uniq -c || true
+          grep "error:" "$RUNNER_TEMP/swift.log" | sort -u | head -60 || true
           echo "last lines:"; tail -5 "$RUNNER_TEMP/swift.log" || true
           echo "slowest:"; grep -oE "Test Case .* \((passed|failed) .*|Test Case '.*' (passed|failed) \([0-9.]+ seconds\)" "$RUNNER_TEMP/swift.log" | sed -E "s/.*'(.*)' (passed|failed) \(([0-9.]+) seconds\)/\3 \1/" | sort -rn | head -15 || true
