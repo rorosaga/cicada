@@ -237,6 +237,28 @@ class ConnectorStore:
             db.execute("UPDATE connectors SET token_hash=? WHERE id=?", (_hash(secret), connector_id))
         return self.get(connector_id), f"cic_rc_{connector_id}_{secret}"
 
+    def set_scopes(self, connector_id: str, scopes, *, widen: bool = False,
+                   now: datetime | None = None) -> catalog.Connector:
+        """What a live connection may do from now on: every request reads the row, so it holds from the app's next call,
+        with no new sign-in. ``PermissionError`` when it would gain a permission and the caller did not say so
+        (``widen``): only the person's confirmed click does. ``KeyError`` for an agent token, which is its own list."""
+        wanted = [str(s) for s in (scopes or [])]
+        clean = catalog.clean_scopes(wanted)
+        if not clean or len(clean) != len(set(wanted)):
+            raise ValueError("scopes must be a non-empty subset of " + ", ".join(catalog.SCOPES))
+        with self._db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM connectors WHERE id=?", (connector_id,)).fetchone()
+            connector = _row(row) if row else None
+            if connector is None or connector.auth == "api":
+                raise KeyError(connector_id)
+            if (state := connector.state(now or _now())) != "active":
+                raise RuntimeError(state)
+            if set(clean) - set(connector.scopes) and not widen:
+                raise PermissionError(",".join(sorted(set(clean) - set(connector.scopes))))
+            db.execute("UPDATE connectors SET scopes=? WHERE id=?", (",".join(sorted(clean)), connector_id))
+        return self.get(connector_id)
+
     def revoke(self, connector_id: str, now: datetime | None = None) -> catalog.Connector:
         if self.get(connector_id) is None:
             raise KeyError(connector_id)

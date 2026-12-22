@@ -25,6 +25,10 @@ def test_the_wait_page_runs_only_its_own_script_and_shows_the_copy_button(world)
     assert "connect-src 'self'" in csp and "form-action 'none'" in csp and "frame-ancestors 'none'" in csp
     assert 'id="copy"' in page.text and f'data-code="{_code(page)}"' in page.text
     assert "<noscript><meta http-equiv=\"refresh\"" in page.text  # without scripts the page still moves on
+    # The main button opens Cicada and says nothing about this sign-in: no code, no handle, no app in the link.
+    links = re.findall(r'href="(cicada:[^"]*)"', page.text)
+    assert links == ["cicada://sign-in"] and "Copy code and open Cicada" in page.text
+    assert "Nothing opened?" in page.text  # the page works where Cicada is not installed
     assert "—" not in page.text  # no em dash in anything the person reads
     with _client(world) as c:
         again = _authorize(c, _register(c)["client_id"], _pkce()[1])
@@ -109,3 +113,38 @@ def test_the_worm_is_the_menu_bar_sprite_and_its_blink():
 def test_message_pages_carry_no_script():
     page = signin_page.message_page("Sign-in expired", "Start again.", status=400)
     assert "<script" not in page.body.decode() and "script-src 'none'" in page.headers["content-security-policy"]
+
+
+def test_every_page_carries_cicadas_icon_inside_itself(world):
+    import base64
+    import struct
+    import zlib
+
+    def picture(data: str) -> tuple[int, int, bytes]:
+        raw = base64.b64decode(data)
+        assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+        size = struct.unpack(">I", raw[33:37])[0]  # IDAT follows the 8-byte signature and the 25-byte IHDR
+        return (*struct.unpack(">II", raw[16:24]), zlib.decompress(raw[41:41 + size]))
+
+    with _client(world) as c:
+        wait = _authorize(c, _register(c)["client_id"], _pkce()[1]).text
+        unknown = c.get("/authorize", params={"client_id": "nope"}).text  # a refusal the browser shows
+    for page in (wait, unknown, signin_page.message_page("Not connected", "You said no.").body.decode()):
+        icons = dict(re.findall(r'<link rel="([a-z-]+)"[^>]* href="data:image/png;base64,([^"]+)"', page))
+        assert set(icons) == {"icon", "apple-touch-icon"}
+        tab, home = picture(icons["icon"]), picture(icons["apple-touch-icon"])
+        assert tab[:2] == (72, 72) and home[:2] == (180, 180)
+        assert tab[2][4] == 0 and home[2][4] == 255  # the first pixel's alpha: clear in a tab, filled on a phone
+        assert not re.search(r"(?:src|href)=\"https?:", page)  # nothing on the page asks another address
+
+
+def test_muses_return_address_alone_never_earns_its_mark_or_name(world):
+    """#359: whoever starts a sign-in reads the code off its redirect, so an address proves nothing about who asks."""
+    _, server, _, _, _ = world
+    muse = "https://agent.meta.ai/api/hatch/oauth/callback"
+    with _client(world) as c:
+        client = _register(c, redirect_uris=[muse], client_name="Muse")["client_id"]
+        page = _authorize(c, client, _pkce()[1], redirect=muse)
+    assert 'class="glyph"' in page.text and "agent.meta.ai" in page.text and 'alt="Muse"' not in page.text
+    found = server.match(_code(page))
+    assert found.app == "other" and found.client_name is None and found.redirect_host == "agent.meta.ai"

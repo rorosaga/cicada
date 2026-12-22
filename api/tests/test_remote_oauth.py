@@ -831,3 +831,88 @@ def test_a_verified_app_keeps_its_own_name_whatever_the_person_picks(world):
         page = _authorize(c, url, challenge)
     connector = server.approve(_code(page), scopes=["search"], expires_in_days=7, app="gemini")
     assert connector.app == "claude"
+
+
+# ── Changing permissions, and one connection taking another's place (owner 2026-12-21) ─────────────
+
+
+def _connect_app(c, server, *, redirect=CLAUDE_CB, scopes=("search", "read"), **approve):
+    verifier, challenge = _pkce()
+    client = _register(c, redirect_uris=[redirect])["client_id"]
+    page = _authorize(c, client, challenge, redirect=redirect)
+    connector = server.approve(_code(page), scopes=list(scopes), expires_in_days=30, **approve)
+    back = c.get("/authorize/wait", params={"r": _handle(page)})
+    code = parse_qs(urlparse(back.headers["location"]).query)["code"][0]
+    tokens = c.post("/token", data={"grant_type": "authorization_code", "code": code, "client_id": client,
+                                    "redirect_uri": redirect, "code_verifier": verifier}, headers=FORM).json()
+    return connector, tokens
+
+
+def _tool_names(c, token):
+    resp = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                  headers={**H, "Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200, resp.text
+    text = resp.text
+    body = json.loads(text[text.index("{"):].strip()) if not text.startswith("{") else resp.json()
+    return {t["name"] for t in body["result"]["tools"]}
+
+
+def test_a_permission_added_or_taken_away_holds_from_the_next_call_with_the_same_token(world):
+    db, server, _, _, _ = world
+    with _client(world) as c:
+        connector, tokens = _connect_app(c, server)
+        assert "cicada_capture_turns" not in _tool_names(c, tokens["access_token"])
+        with pytest.raises(PermissionError):  # gaining needs the person's confirmation, said out loud
+            db.set_scopes(connector.id, ["search", "read", "record"])
+        assert set(db.get(connector.id).scopes) == {"search", "read"}
+        db.set_scopes(connector.id, ["search", "read", "record"], widen=True)
+        assert "cicada_capture_turns" in _tool_names(c, tokens["access_token"])
+        db.set_scopes(connector.id, ["search"])  # less never asks
+        assert "cicada_recall_detail" not in _tool_names(c, tokens["access_token"])
+
+
+def test_permissions_change_only_on_a_live_app_and_only_to_real_ones(world):
+    db, server, _, _, _ = world
+    with _client(world) as c:
+        connector, _ = _connect_app(c, server)
+    for bad in ([], ["search", "everything"], None):
+        with pytest.raises(ValueError):
+            db.set_scopes(connector.id, bad, widen=True)
+    db.revoke(connector.id)
+    with pytest.raises(RuntimeError):
+        db.set_scopes(connector.id, ["search"])
+    with pytest.raises(KeyError):
+        db.set_scopes("nosuchid", ["search"])
+    agent, _ = db.create(app="other", label="A", scopes=["search"], expires_in_days=7, auth="api")
+    with pytest.raises(KeyError):  # an agent token is not a connected app
+        db.set_scopes(agent.id, ["search", "read"], widen=True)
+
+
+def test_a_new_yes_may_end_the_earlier_connection_from_the_same_address_only(world):
+    db, server, _, _, _ = world
+    muse = "https://agent.meta.ai/api/hatch/oauth/callback"
+    with _client(world) as c:
+        first, tokens = _connect_app(c, server, redirect=muse, app="muse")
+        other, _ = _connect_app(c, server)
+        page = _authorize(c, _register(c, redirect_uris=[muse])["client_id"], _pkce()[1], redirect=muse)
+        assert [e.id for e in server.match(_code(page)).earlier] == [first.id]
+        with pytest.raises(ValueError):  # never another address's connection
+            server.approve(_code(page), scopes=["search"], expires_in_days=7, app="muse", replaces=[other.id])
+        assert first.id in {x.id for x in db.list() if x.state() == "active"}
+        new = server.approve(_code(page), scopes=["search"], expires_in_days=7, app="muse", replaces=[first.id])
+        assert {x.id for x in db.list() if x.state() == "active"} == {new.id, other.id}
+        gone = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                      headers={**H, "Authorization": f"Bearer {tokens['access_token']}"})
+        assert gone.status_code == 401
+
+
+def test_without_being_asked_an_approval_ends_nothing_and_a_program_on_a_device_offers_nothing(world):
+    db, server, _, _, _ = world
+    local = "http://127.0.0.1:7777/callback"
+    with _client(world) as c:
+        for redirect in (CLAUDE_CB, local):
+            first, _ = _connect_app(c, server, redirect=redirect)
+            page = _authorize(c, _register(c, redirect_uris=[redirect])["client_id"], _pkce()[1], redirect=redirect)
+            assert bool(server.match(_code(page)).earlier) == (redirect == CLAUDE_CB)
+            server.approve(_code(page), scopes=["search"], expires_in_days=7)
+            assert db.get(first.id).state() == "active"

@@ -26,7 +26,9 @@ struct LogoImage: View {
     let source: Source
     var size: CGFloat = 28
 
-    @Environment(Store.self) private var store
+    /// Optional: a notch panel is a window of its own with no store in it, and a mark that ships in the app needs none.
+    /// Required, a sign-in's code typed in the notch ended the app (2026-12-21).
+    @Environment(Store.self) private var store: Store?
     @State private var image: NSImage?
 
     init(name: String, size: CGFloat = 28) {
@@ -53,7 +55,7 @@ struct LogoImage: View {
     }
 
     private var entityImageNow: NSImage? {
-        guard case let .entity(id, _, _, _) = source else { return nil }
+        guard case let .entity(id, _, _, _) = source, let store else { return nil }
         return LogoStore.cachedImage(entityId: id, bank: store.bank)
     }
 
@@ -65,7 +67,7 @@ struct LogoImage: View {
         // bare name repaints nothing — the `.task` never re-runs and the
         // previous theme's `NSImage` stays on screen.
         case let .bundled(name): "bundled:\(Self.resolvedName(for: name) ?? name)"
-        case let .entity(id, _, _, _): "entity:\(id):\(store.bank)"
+        case let .entity(id, _, _, _): "entity:\(id):\(store?.bank ?? "")"
         }
     }
 
@@ -119,6 +121,7 @@ struct LogoImage: View {
         case let .bundled(name):
             image = await Self.bundledImage(for: name)
         case let .entity(id, _, _, _):
+            guard let store else { return }
             image = await LogoStore.shared.image(entityId: id, bank: store.bank)
         }
     }

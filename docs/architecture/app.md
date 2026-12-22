@@ -116,11 +116,16 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   failure is one danger caption under it; the state and check refresh from the answer. The unfunnel step stays copy-only.
   *Memory on* follows, then **Connected apps** (the remote connector, `page:remote`; `ConnectedAppsView` over
   `RemoteConnectModel.shared`, owner 2026-12-02: "each provider its own connection"). **One row per provider**
-  (`ConnectProvider`: Claude, ChatGPT, Gemini, then *Another app* for any client that adds a remote MCP server): its
+  (`ConnectProvider.named`: every provider the enum has, today Claude, ChatGPT, Gemini and Muse, so none can be left out;
+  then *Another app* for any client that adds a remote MCP server): its
   mark (DR-52), then either *Connect* or, once a connector of that app is active, a green dot on the mark, when it was
-  last used and *Revoke* (behind a confirmation). Gemini's row carries one line, Google's own limit (personal accounts
-  in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones fold under
-  *N past connections*. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
+  last used, *Permissions* and *Revoke* (behind a confirmation). *Permissions* (`ConnectionPermissionsSheet`) changes what
+  the app may do without connecting again: less saves at once, more is asked in words and behind the app lock, and then
+  the sheet gives the sentence that makes the app list its tools again. *Enter a code* opens the box for a sign-in page's
+  code (`SignInPromptCenter`), the same one `cicada://sign-in` opens and a waiting sign-in shows by itself in the notch
+  (ruling 118, `network/connector.md`). Gemini's row carries one line, Google's own limit (personal accounts
+  in the US). A connector made with a link counts as *Another app*, with *Rotate*; revoked and expired ones are not
+  shown (owner 2026-12-21), only kept in the data. **The Public address card** under it: once ready, the address plus `/mcp` in mono, *Copy* and a
   *More* menu (*Use my own address*, *Connect with a link*, the shown-once token sheet, and *Turn off* behind a
   confirmation, the connector's switch, which also closes the address); set up but not answering, `StatusDot` *Off*
   and the reach steps; never set up, one line, *Set up when you connect your first app*. What can outlive the
@@ -141,8 +146,8 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   Connected Apps, Add a custom app, the address, Next); *Another app* one generic line. The first step's address line
   has *Copy* and the sheet's one `PrimaryActionButton`, *Open <provider>*, which copies the address, opens the vendor's
   page and starts the guide; *Show me* starts the guide alone. The last step is the code (`SignInApprovalPanel`, ruling
-  32's typed code, the only place a sign-in is approved; `expected` is the provider, so a mismatch says so; for Gemini
-  the approval names the registration `gemini`, `network.md`), with *Deny all* while any sign-in waits.
+  32's typed code, the only place a sign-in is approved; `expected` is the provider, only to say when the code is another
+  app's; every unverified sign-in keeps the caution and is named by the person's tap alone, `network/connector.md`), with *Deny all* while any sign-in waits.
   **The guide (`ConnectGuideController`, hoff-style, built in the app):** a second cursor, a ring and a speech bubble
   over the vendor's page in the browser in front. `GuideTargetFinder` reads that page through the Accessibility
   permission the person already gave (G221): only the focused window's web area, only when its `AXURL` host is the
