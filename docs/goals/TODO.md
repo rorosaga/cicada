@@ -4579,12 +4579,12 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    page names, conversation titles with their day, and what Ask wrote; never a conversation's text, a snippet, a span or an
    episode id. Ask reads the person's own words on the Mac, as it does there, so an answer may repeat some of them. **Kept
    small:** question and answer live in the backend's memory for 15 minutes after the answer, never in a log or in
-   telemetry, and on disk only in the training record while that is on (ruling 115), as for the Mac's own Ask; two at once and 40 an
-   hour per phone, since each spends the person's plan or key (the times it asked, never the words, are kept on disk so a
-   restart does not start the hour again); a token not tied to the
+   telemetry, and on disk only in the training record while that is on (ruling 115), as for the Mac's own Ask; two at once, 40 an
+   hour and 200 a day per phone, since each spends the person's plan or key (the times it asked, never the words, are kept on disk so a
+   restart does not start them again); a token not tied to the
    phone's key reaches none of it, and removing the phone ends it at the next request. The phone app opens behind its Face
    ID lock (ruling 101), which is what stands before asking. **Revisit** if follow-up questions are built (they need the
-   conversation kept somewhere), or if 40 an hour stops him.
+   conversation kept somewhere), or if 40 an hour or 200 a day stops him.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
    have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model

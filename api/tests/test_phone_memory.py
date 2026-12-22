@@ -144,6 +144,24 @@ def test_an_answer_goes_after_its_time_or_when_the_memory_changes_and_questions_
     assert asks.start("d", "question-9", "/a")
 
 
+def test_a_phone_asks_two_hundred_questions_a_day_and_is_told_so(tmp_path, monkeypatch):
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path))
+    now = [0.0]
+    make = lambda: phone_memory.Asks(clock=lambda: now[0], wall=lambda: now[0])  # noqa: E731
+    asks = make()
+    for i in range(phone_memory.PER_DAY):
+        now[0] = i * 100.0   # 36 an hour, under the hourly limit
+        asks.start("d", f"q-{i:08}", "/a")
+        asks.finish("d", f"q-{i:08}", {})
+    now[0] += 3601
+    for one in (asks, make()):   # and after a restart
+        with pytest.raises(phone_memory.TooMany, match="200 questions from this phone in the last day"):
+            one.start("d", "one-too-many", "/a")
+    assert asks.start("other", "question-1", "/a")
+    now[0] = 24 * 3600 + 1
+    assert asks.start("d", "question-9", "/a")
+
+
 def test_never_more_than_two_run_at_once_however_many_are_kept(tmp_path, monkeypatch):
     monkeypatch.setenv("CICADA_HOME", str(tmp_path))
     asks = phone_memory.Asks()

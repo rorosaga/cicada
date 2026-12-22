@@ -4,7 +4,7 @@ own Ask.
 
 Everything here names pages and conversations and says what Ask wrote; a conversation's text never leaves through it.
 A question and its answer are never written: they live in this process only, for the phone that asked, and go
-:data:`KEEP_S` after the answer. The times it asked are kept (``phone_asks.json``), so a restart does not start its hour again. Never logged, never in telemetry (the training record of ruling 115, while on, keeps
+:data:`KEEP_S` after the answer. The times it asked are kept (``phone_asks.json``), so a restart does not start its hour or its day again. Never logged, never in telemetry (the training record of ruling 115, while on, keeps
 Ask's model calls as it does for the Mac).
 """
 
@@ -36,12 +36,14 @@ _TYPES = dict(GROUPS)
 PAGE_MAX = 100
 FIND_MAX = 20
 QUERY_MAX = 500
-#: How long an answer waits for the phone that asked, how many wait at once, and how many it may ask in an hour (each
+#: How long an answer waits for the phone that asked, how many wait at once, and how many it may ask in an hour and in a day (each
 #: spends the person's plan or key, and a lost phone holds this door open until it is removed).
 KEEP_S = 15 * 60
 RUNNING_MAX = 2
 KEPT_MAX = 10
 PER_HOUR = 40
+PER_DAY = 200
+DAY_S = 24 * 3600
 CONVERSATIONS_MAX = 8
 PAGES_MAX = 12
 FAILED = "Cicada couldn't answer that just now. Try again."
@@ -164,7 +166,7 @@ class Asks:
         self._times: dict[str, list[float]] | None = None   # read at the first question
 
     def _asked(self) -> dict[str, list[float]]:
-        """When each phone asked in the last hour, by the wall clock: device ids and times, nothing else."""
+        """When each phone asked in the last day, by the wall clock: device ids and times, nothing else."""
         now = self._wall()
         if self._times is None:
             try:
@@ -175,8 +177,8 @@ class Asks:
             except (OSError, ValueError, TypeError, AttributeError) as exc:
                 logger.warning("phone ask times not read: %s", type(exc).__name__)
                 self._times = {}
-        # A time ahead of the clock counts: setting it back never clears the hour.
-        self._times = {d: kept for d, times in self._times.items() if (kept := [t for t in times if now - t <= 3600])}
+        # A time ahead of the clock counts: setting it back clears neither limit.
+        self._times = {d: kept for d, times in self._times.items() if (kept := [t for t in times if now - t <= DAY_S])}
         return self._times
 
     def _sweep(self, now: float) -> None:
@@ -198,9 +200,13 @@ class Asks:
                 raise TooMany("Cicada is still answering your last questions.")
             asked = self._asked()
             times = asked.setdefault(device_id, [])
-            if len(times) >= PER_HOUR:
+            if len(times) >= PER_DAY:
+                raise TooMany(f"You've asked {PER_DAY} questions from this phone in the last day, which is its limit. "
+                              "Ask on your computer, or here again later.")
+            now_wall = self._wall()
+            if sum(1 for t in times if now_wall - t <= 3600) >= PER_HOUR:
                 raise TooMany("That is a lot of questions in one hour. Try again later, or ask on your computer.")
-            times.append(self._wall())
+            times.append(now_wall)
             try:
                 device_tokens.store_dir()
                 private_store.write_text(_times_path(), json.dumps(asked))
