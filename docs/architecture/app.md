@@ -972,8 +972,8 @@ mood swaps the clip in one frame, never through `withAnimation`, so typing and �
 Motion holds the key frame (DR-66). **A page's questions strip** (`PageQuestionsStrip`, first on every entity page's
 content): its open questions (either side of a pair, `HomeQuestions.onPage`), one at a time — "A question", never "of N" (ruling 120),
 with ‹ › — the plain question, its reason, the one-tap answers through the same hold, and *Open the full question*;
-nothing when the page has none. **The full list** (`InboxPage`) is unchanged but for the path eyebrow, Esc back to
-Home (in one frame, `AppRouter.pendingTabByKey`, DR-60), and no folds anywhere on it (ruling 48 (17), DR-81): its kind
+nothing when the page has none. **The full list** (`InboxPage`) is unchanged but for its name, Esc back to
+Sleep (in one frame, `AppRouter.pendingTabByKey`, DR-60), and no folds anywhere on it (ruling 48 (17), DR-81): its kind
 groups are always open, a section label with the kind's glyph, plural and count (`InboxGroups.isOpen`); *Settled by a
 check* and *Settled by Sleep* show their first three, open, with *All N* opening the whole group in a sheet
 (`FullListSheet`); *Confirm N links* shows its first pages and *All N pages* opens every page in the same sheet. A new
