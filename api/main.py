@@ -62,6 +62,7 @@ from api.routers import (
     nudges,
     origins,
     page_joins,
+    phone_memory,
     projects,
     reading,
     remote,
@@ -695,6 +696,7 @@ app.include_router(backup_routes.router, tags=["backup"])
 app.include_router(storage_routes.router, tags=["storage"])
 app.include_router(traces.router, tags=["traces"])
 app.include_router(capture.router, tags=["capture"])
+app.include_router(phone_memory.router, tags=["capture"])
 app.include_router(books.router, tags=["books"])
 app.include_router(connectors.router, tags=["connectors"])
 app.include_router(github_repos.router, tags=["github"])

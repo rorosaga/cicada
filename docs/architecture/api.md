@@ -396,6 +396,15 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   merged-away id answers the page it became; anything else missing is 404. It writes nothing, and every page write stays
   403 to a phone. Revoking the phone on the Mac ends it at the next request: the token is read from the store on each
   one, bearer and relay alike.
+- **`GET /capture/memory`, `GET /capture/memory/{group}`, `POST /capture/find`, `POST /capture/ask`, `GET /capture/ask/{id}`**
+  (a device token tied to its key; ruling 116, `phone_memory`): the phone's Memory tab, box and Ask. `memory` answers
+  `{groups: [{key, count, pages: [{id, name, type, lastHeard}]}]}` (projects, people, ideas, saved, tools, organizations,
+  places; five pages each, most recently heard first, archived and dropped left out), `/{group}` one of them by `offset` and
+  `limit`. `find` takes `{query, whole}` and answers `{pages: [{id, name, type}]}`: names as the person types, by meaning too
+  with `whole`; words go in a body so no access log holds them. `ask` takes `{id, query}` (an id the phone makes; the same
+  id twice is one question) and answers 202; the answer is read at `ask/{id}`: `{id, state: working | done, answer: {text,
+  confidence, gaps, pages: [{id, name}], conversations: [{title, day}], conversationCount, failure, resetsAt}}`, by the asking
+  device only, for 15 minutes, in memory only. 429 past two at once or 40 an hour. Never a conversation's text or id.
 - **`GET /capture/devices`** (2026-12-02, the phone's Devices screen): `GET /devices/status`'s rows, one rule for
   connected, cut to `{id, name, icon, role, kind, current, connected, linkState, how, lastSeenAt, home, keepsCopy,
   revoked, queue}` (`capture.CAPTURE_DEVICE_FIELDS`): never a device's keys, setup, catch-up or unsent counts. Revoking stays a

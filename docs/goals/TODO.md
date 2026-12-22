@@ -1844,7 +1844,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 35 | The skill lifecycle: candidates in Cicada, a small proven set in the harness, retired when the model catches up | In force |
 | 36 | The redesign: three nouns, the person's own engine, a quick read after each conversation, more doors for agents | In force; amended by 40, 45, 53, 56, 90 |
 | 37 | The new user's inbox and saved items | In force |
-| 38 | The follow-ups: one API generated from the tool table, a capture-only phone, one-way syncs, traces with screenshots | In force; amended by 48, 51, 95, 102 |
+| 38 | The follow-ups: one API generated from the tool table, a capture-only phone, one-way syncs, traces with screenshots | In force; amended by 48, 51, 95, 102, 116 |
 | 39 | Both dates recorded for everything; trace watch history stays on; app wording to the coordinator | In force; amended by 48 |
 | 40 | An organisation's own website is found during consolidation, and trusted when Cicada is sure | In force; amended by 44, 90 |
 | 41 | Nicknames count as nicknames, unless there is no name — then a nickname is the name until a name is found | In force; amended by 74, 83 |
@@ -1908,7 +1908,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 92 | Agents' open decisions lead, agent-first; Sleep's questions are not capped and do not badge | In force; amended by 112 |
 | 93 | A memory another AI app gives when prompted is that app's contribution, weighed like a memory export entry | In force |
 | 94 | A fact has its own relevance, apart from its page | In force |
-| 95 | A paired phone reads every page, read-only | In force; amended by 102, 104 |
+| 95 | A paired phone reads every page, read-only | In force; amended by 102, 104, 116 |
 | 96 | Cicada may read chat text by Accessibility, only in the AI chat apps, opt-in and read-only | In force |
 | 97 | The person deletes a conversation: on a Chats row, and on a conversation waiting in Sleep's queue | In force; amended by 98 |
 | 98 | Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never feeds memory | In force |
@@ -1929,6 +1929,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
 | 114 | Skills are pages like any other type; the Skills page is gone | In force |
 | 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
+| 116 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
 
 ### The rulings
 
@@ -4568,6 +4569,20 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    **Built (`fading_close`, `inbox_tend`, `inbox_generator`; my readings, marked as mine).** Every rule is engine-free and runs each night in Sleep's move 2 (`policy_pass`) through the person's own resolvers as Sleep's commit, listed under "Settled by Sleep"; an undo brings the question back as `sleep_settle: undone`, and a rule never settles it again. (2) `fading_archived`: a concept, tool, company **or media** page (my reading: the four kinds the judge used to read, the 140 measured) is archived the night its check is raised (the old `one_off` rule keeps its own reason where it applied; ruling 86 (e)'s `unanswered` too). **What brings it back:** a later mention does. Stage 2 still resolves a name to an archived page (only `dropped` is left out), and the mention's recovery sets it `active` at 0.6 at least (`conflict_resolver`, G66 §1.6). Until then the conversations that named it are still found by recall. (1) `fading_closed`: any other page's check closes 30 days after it was raised, with nothing written. My readings: an evergreen page, the owner's own and a page the person once kept (`kept_on`) are never archived by a rule and close this way too, whatever their kind; ruling 86 (e)'s two unanswered offers close such a page's check at once instead of archiving it ("the page stays as it is"). "Fades further" is 0.1 below where it stood when its check closed (the closed record's `priority`); a conversation naming it after the close starts a new fade, asked as any page (`fading_close.held`, read by both decay writers). (3) `name_quiet`: a clarification with no `asks`, no relation and not asked on purpose (G239), about a name no page holds, raised 30 days ago or more in a dated conversation, that no conversation has named for 30 days, is dismissed as the person's own dismiss would be: nothing written, the name left in its conversations and the pending store; Stage 2 raises a new question when a conversation names it. My reading: "since October" became "30 days", so the class holds every night. (4) `decay` left `JUDGED_KINDS` and the decay judge was removed.
    **Measured on a copy of the owner's bank (7 Dec; real values redacted):** of 220 open fading checks, **140 archived** on the first night (56 concepts, 48 tools, 36 companies), **19 closed** (10 skills, 4 people, 3 places, 2 projects) and 61 left to wait out their 30 days; of 71 clarifications, **43 dropped** (35 from October, 8 from early November), each said in its own conversation, so recall still finds it; 3 more whose name its conversation never says (a label made for it) stay, since nothing would find them once dropped. The judge's freed reads: about 24 a night of about 700 input tokens each, now spent on "same as?" and conflicts, so one pass over what it can close takes about 5 nights instead of 10.
    *Revisit when:* the person says a page they wanted was archived without asking, a closed check should have come back sooner, or a dropped name was one they wanted asked about.
+116. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
+   He said yes to the phone's step up and to its four rulings as recommended: the phone may search, ask and list page
+   names; Home and the pages he opened are kept sealed for 30 days and wiped when the phone is removed; saving skips Face
+   ID, asking still needs it; no question notifications. Each is recorded here by the PR that builds it. **Built, search,
+   ask and names** (`phone_memory`): `GET /capture/memory` and `/{group}` (page names by group, most recently heard first,
+   archived and dropped left out), `POST /capture/find` (pages for typed words) and `POST /capture/ask` with
+   `GET /capture/ask/{id}` (the Mac's own Ask, its answer waiting for the asking phone alone). **What reaches the phone:**
+   page names, conversation titles with their day, and what Ask wrote; never a conversation's text, a snippet, a span or an
+   episode id. Ask reads the person's own words on the Mac, as it does there, so an answer may repeat some of them. **Kept
+   small:** question and answer live in the backend's memory for 15 minutes after the answer, never on disk, in a log or
+   in telemetry; two at once and 40 an hour per phone, since each spends the person's plan or key; a token not tied to the
+   phone's key reaches none of it, and removing the phone ends it at the next request. The phone app opens behind its Face
+   ID lock (ruling 101), which is what stands before asking. **Revisit** if follow-up questions are built (they need the
+   conversation kept somewhere), or if 40 an hour stops him.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
    have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model
