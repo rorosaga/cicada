@@ -114,7 +114,12 @@ cannot see a one-in-ten defect; both cost cents and need only `ANTHROPIC_API_KEY
   descriptions, the store, the tail, git), about $0.20 a run. The stories above are a simulated bank and twice hid a
   defect only the real path has; run this before landing a change to who a mention belongs to. Its fixture
   (`same_name_e2e_join.json`) is a doubt a later conversation links, beside a pair nothing links and one person whose
-  life moves on; `expect` names the first names that must end as one page and as two.
+  life moves on; `expect` names the first names that must end as one page and as two. `same_name_e2e_relatives.json` (G209) holds
+  the people a surname confuses: brother and sister, a couple, a father and son of one name, siblings and a cousin with two
+  surnames, an initial, a shop with a family's name; no page may hold facts of two (`expect.apart`). `two_people_cases.json` is
+  the names alone: pairs no model may be asked about, and pairs that must still reach the judge. Both are plain lists: add to
+  them first. 2026-12-22, Sonnet 5.5 with Haiku as judge: brother and
+  sister mixed in 3 of 3 before the names were read first, 0 of 9 after; the other five pairs 0 of 9.
 
 ## One fact replaces another (G289)
 

@@ -29,7 +29,7 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from api.config import Settings
-from api.services import (agent_engine, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors, judge_log,
+from api.services import (agent_engine, given_names, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors, judge_log,
                           entity_body, entity_relations, entity_types, fact_policy, json_parse, link_names, owner_identity, pair_evidence, people_directory, person_leads,
                           project_birth, promotion, quiet_pages, role_people, same_name_people, saves_bounded, titled_names, section_provenance,
                           text_fold, which_one_file, wrong_aliases)
@@ -3376,6 +3376,9 @@ async def _judge_lead(lead: "person_leads.Lead", index: "person_leads.PersonInde
             return "unsure"
     if entity_relations.known(memory_path, lead.page, lead.holder):
         return "different"
+    if _two_people({"name": page_name, "type": _candidate_type({"source": "existing", "id": lead.page, "data": page}),
+                    "aliases": _page_aliases(page)}, {"source": "existing", "id": lead.holder, "data": holder}):
+        return "different"   # G209: the names alone say two people
     key = _lead_key(memory_path, lead)
     if key is not None and key in _LEAD_VERDICTS:
         return _LEAD_VERDICTS[key]
@@ -4686,6 +4689,18 @@ def _with_said_together(candidate: dict, new_entity: dict, settings: Settings) -
                                  f"B's conversations name both: {said}\n"}
 
 
+def _two_people(new_entity: dict, candidate: dict) -> bool:
+    """Do the names alone say these are two people (`given_names.apart`)? Only for two people, never for a thing."""
+    if not _is_person(new_entity) or _candidate_type(candidate) != "person":
+        return False
+    data = candidate["data"]
+    listed = (_page_aliases(data) if candidate["source"] == "existing"
+              else (data.get("entity") or {}).get("aliases") or [])
+    also = [a for a in new_entity.get("aliases") or [] if not alias_policy.is_reference(a)]
+    return given_names.apart(str(new_entity.get("name") or ""), _candidate_display_name(candidate), also,
+                             [a for a in listed if not alias_policy.is_reference(a)])
+
+
 async def _judge_candidates(
     new_entity: dict,
     candidates: list[dict],
@@ -4712,8 +4727,14 @@ async def _judge_candidates(
     # never fills (1 of 79 entities on the synthetic night, 2026-10-20), so the judge used to read "(empty)" for B.
     new_description = _effective_summary(new_entity)
     judged: list[tuple[dict, str]] = []
+    # G209 (2026-12-22): two people a name already tells apart ("Vera Alsen" / "Teodor Alsen") are never put to a model.
+    two = [_two_people(new_entity, c) for c in candidates]
     index = 0
     while index < len(candidates):
+        if two[index]:
+            judged.append((candidates[index], "different"))
+            index += 1
+            continue
         cached = cache.get((new_name_lower, candidates[index]["id"]))
         if cached is not None:
             judged.append((candidates[index], cached))
@@ -4722,7 +4743,7 @@ async def _judge_candidates(
                 break
             continue
         chunk: list[dict] = []
-        while (index + len(chunk) < len(candidates) and len(chunk) < JUDGE_BATCH
+        while (index + len(chunk) < len(candidates) and len(chunk) < JUDGE_BATCH and not two[index + len(chunk)]
                and (new_name_lower, candidates[index + len(chunk)]["id"]) not in cache):
             chunk.append(candidates[index + len(chunk)])
         if stop is not None and stop():

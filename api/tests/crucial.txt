@@ -438,6 +438,9 @@ test_forget_reach.py::test_every_file_marked_forget_has_a_rule_and_no_other_does
 test_forget_reach.py::test_every_store_of_cicadas_own_says_what_an_emptying_does_with_it
 test_forget_reach.py::test_forget_then_empty_leaves_no_trace_in_any_file_version_or_store
 
+## Two people who share a surname are never one person, whatever a model says (G209)
+test_given_names.py::test_a_judge_that_always_says_same_never_joins_two_relatives
+
 ## Backups: only the backup computer changes a version; a hard delete reaches every one (G282)
 test_backup.py::test_the_home_has_no_route_that_changes_or_removes_a_version
 test_backup.py::test_a_rewritten_or_emptied_home_arrives_as_one_more_version_and_old_ones_stay_whole

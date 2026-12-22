@@ -2638,6 +2638,12 @@ marked). The app runs one flow, `MemoryImportFlow`, on onboarding's *Bring your 
 1. **Entity & relationship extraction** — LLM over episode chunks, structured output.
 2. **Entity resolution & dedup** — exact name, fuzzy match, embedding similarity, LLM disambiguation
    (bounded concurrency, decisions in order; a recorded alias brings its page to the judge; see below).
+   Two people whose names already tell them apart never reach the judge (`given_names.apart`, G209 2026-12-22): both names
+   full and no first name of one able to be a first name of the other, or "Jr" against "Sr", or two surnames of which only
+   the last differs. A nickname, a short form, an initial, a typo, another language's or alphabet's form, a title and a
+   surname ("Professor Rehn"), a description or a name of one word still goes to the judge, and an alias either side carries
+   counts as its first name. Its table of name forms only ever opens the question. **Known limit:** a nickname it lacks
+   ("Sprout" for an Olaf) heard before anything ties it to the person makes a second page; nothing is mixed.
 3. **Conflict resolution & pruning** — each updated page's write call (no prose contradiction check since G98),
    temporal decay applied (pages' calls overlap, results applied in order; see below).
 4. **Pattern detection & skill extraction** — recurring patterns distilled into skill entities, each written only
