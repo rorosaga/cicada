@@ -37,7 +37,7 @@ extension Copy {
     public static func homeEmptyLabel(_ title: String, note: String) -> String { "\(title) · \(note)" }
     public static let homeTodayNothingYet = "nothing yet"
     /// Ruling 120 — Home's one line, only while something is stopped until they say.
-    public static let homeHeldBack = "Cicada is holding back something that looks private. Keep it or leave it out?"
+    public static let homeHeldBack = "Cicada is holding back something that looks private."
     public static let homeAppAsksForMore = "An app is asking to read more of your memory."
     public static let homeReview = "Review"
     public static let homeLastReadNotYet = "not yet"

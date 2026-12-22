@@ -55,7 +55,7 @@ final class WormAnswersTests: XCTestCase {
         let noDuration = wormAnswers(ctx(.happy) { $0.lastCycle = LastCycleFacts(episodes: 1, created: 0, updated: 2, durationText: nil) })
         XCTAssertEqual(noDuration[2].lead, "Last time I read 1 conversation.")
         XCTAssertEqual(noDuration[2].tail, "+0 new · 2 updated.")
-        XCTAssertEqual(wormAnswers(ctx(.happy) { $0.inboxTotal = 1 }).last?.lead, "1 question waits for you.")
+        XCTAssertEqual(wormAnswers(ctx(.happy) { $0.inboxTotal = 1 }).last?.lead, "I'm not sure about one thing.")
     }
 
     func test_whileSleepingItNamesTheStageAndTheEngine() {
