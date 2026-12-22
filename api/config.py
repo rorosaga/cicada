@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     # its `prose_owed` stamp instead of a writer call; a read brings it back to the next Sleep (`lazy_articles`).
     # Off writes every page as before (benchmarks that judge the prose turn it off).
     page_articles_lazy: bool = True          # CICADA_PAGE_ARTICLES_LAZY
+    # G237, step 1 (2026-12-22): the steps that ran after every batch of a Sleep run (page text, the check for repeated
+    # facts) run once, when the run has read everything, over all it touched (`run_finish`). Off until the benchmark shows
+    # answers no worse over three runs; then it goes on for everybody. No screen.
+    sleep_finish_once: bool = False          # CICADA_SLEEP_FINISH_ONCE
     page_article_min_material: int = 4       # CICADA_PAGE_ARTICLE_MIN_MATERIAL (1 = every page with anything to say)
     # The writer's prompt is never clipped; a page whose inputs are larger keeps the deterministic merge.
     page_article_max_input_chars: int = 60000  # CICADA_PAGE_ARTICLE_MAX_INPUT_CHARS

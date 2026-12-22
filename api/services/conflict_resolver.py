@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -16,7 +17,7 @@ from api.services import (
     training_record,
     alias_policy, decay_held, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
     episode_time, fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
-    lazy_articles, prose_owed, role_people, section_provenance, source_dates, writer_tier, wrong_aliases,
+    lazy_articles, prose_owed, role_people, run_finish, section_provenance, source_dates, writer_tier, wrong_aliases,
 )
 from api.services.providers import resolve_llm_fn
 
@@ -72,6 +73,7 @@ async def resolve_and_prune(
     progress_callback=None,
     fact_judge=None,
     prose: str = "all",
+    finish: "run_finish.Slice | None" = None,
 ) -> list[dict]:
     """Apply conflict resolution and temporal decay to all entities.
 
@@ -80,6 +82,10 @@ async def resolve_and_prune(
     run; ``"defer"`` (a drain's batch on the person's model) gives a page the writer would be called for the
     deterministic merge instead and stamps it owed, unless the Writer's light tier writes it now; ``"own"`` (a batch
     on the lighter model) writes this batch's pages and leaves the owed ones to a pass on the person's model.
+
+    ``finish`` (`run_finish`, behind ``sleep_finish_once``): this call is one slice of a run's finishing pass, and takes the
+    pages it names there. With the switch on, a ``"defer"`` batch leaves every page's text and its check for repeated facts
+    to that pass, whichever way the page's text is written.
 
     ``fact_judge`` (G148, `fact_fold`): Sleep's small judge as ``prompt -> dict`` (`fact_fold.judge_for`). A page whose
     update brings a fact no bullet equals or extends gets one call (and one check) asking which bullet already says it
@@ -133,8 +139,17 @@ async def resolve_and_prune(
     # Synthesize updates on update branches
     existing_by_id = {e["id"]: e for e in existing}
     update_changes = [c for c in resolved if c.get("action") == "update"]
+    once = run_finish.on(settings) and prose == prose_owed.DEFER
+    if once:
+        # Checked once, when the run finishes. A page a person edited is checked now, as ever: nothing Sleep wrote on it
+        # is taken off it later.
+        for change in update_changes:
+            page = existing_by_id.get(change["id"])
+            if page is not None and not _edited_page(page):
+                change[run_finish.REPEATS_KEY] = True
     if fact_judge is not None:
-        await _fold_facts(update_changes, existing_by_id, fact_judge, settings, names, cancel_check=cancel_check)
+        await _fold_facts([c for c in update_changes if not c.get(run_finish.REPEATS_KEY)], existing_by_id, fact_judge,
+                          settings, names, cancel_check=cancel_check)
     # None of the per-page decisions calls a model, and one of them can be seconds of work: building the article
     # writer's inputs for a hub page parses its whole record (8.4 s for a page of ~9,000 claims, measured 2026-11-26).
     # They run on a worker thread, one at a time and in order, so the event loop keeps answering (G238).
@@ -168,8 +183,19 @@ async def resolve_and_prune(
         # update when it has one, else a change of its own that carries nothing new (`action: prose`).
         updating = {c["id"]: c for c in update_changes}
         for page in existing:
-            if not prose_owed.owed(page.get("frontmatter")):
+            repeats = finish is not None and fact_judge is not None and bool(run_finish.repeats(page.get("frontmatter")))
+            if not prose_owed.owed(page.get("frontmatter")) and not repeats:
                 continue
+            text_now = prose_owed.owed(page.get("frontmatter")) and not lazy_articles.waits(page["id"], reads, night)
+            if finish is not None and page["id"] not in referenced_ids:
+                if (text_now or repeats) and finish.take(page["id"]):
+                    owed_changes.append({"id": page["id"], "action": "prose", "entity": {}, "source_episode": "",
+                                         "trigger": "sleep/prose", "learned_on": cycle_day,
+                                         **({"prose_owed_write": True} if text_now else {}),
+                                         **({run_finish.REPEATS_KEY: True} if repeats else {})})
+                    continue
+                if text_now or repeats:
+                    continue   # the next slice's, or taken already this run
             if lazy_articles.waits(page["id"], reads, night):
                 # Still unread: it stays owed, stamp and all, with no call (an update this batch merges and extends it).
                 if page["id"] not in referenced_ids:
@@ -188,7 +214,11 @@ async def resolve_and_prune(
     # The per-page decisions that need no model call run first, in order: whether the page is asked about at
     # all and with what. Only the calls overlap (`_overlap_pages`); every result is applied below in this order.
     jobs: list[dict] = list(create_jobs)
-    for change in [*update_changes, *owed_changes]:
+    checking = [c for c in owed_changes if c.get(run_finish.REPEATS_KEY)]
+    if checking:
+        # Before any page's text is written from its facts, as a batch's own check is.
+        await _fold_owed(checking, existing_by_id, fact_judge, settings, names, cancel_check=cancel_check)
+    for change in [*update_changes, *(c for c in owed_changes if c.get("prose_owed_write"))]:
         job = await asyncio.to_thread(_page_job, change, existing_by_id, settings, context)
         if job == "reread":
             rereads += 1
@@ -207,12 +237,24 @@ async def resolve_and_prune(
         if tiering is not None:
             tiering.note(resolved, _change_source_episodes)
     deferred = 0
-    if prose == prose_owed.DEFER and jobs:
+
+    def owes(job: dict) -> bool:
+        if job.get("article"):
+            return prose == prose_owed.DEFER and not _light_now(live, job)
+        if not run_finish.on(settings) or finish is not None or job["change"].get("action") != "update":
+            return False
+        page = existing_by_id.get(job["change"]["id"]) or {}
+        if prose != prose_owed.ALL and prose_owed.owed(page.get("frontmatter")):
+            return True   # it waits for the run's whole say already: a write from this batch alone would lose the rest
+        return prose == prose_owed.DEFER and not _light_now(live, job)
+
+    if prose != prose_owed.ALL and jobs:
         kept = []
         for job in jobs:
-            if job.get("article") and not _light_now(live, job):
+            if owes(job):
                 # Written once, in the drain's finishing pass: the merge keeps all it says until then.
-                job["change"][prose_owed.KEY] = {"days": list(job.get("change_days") or [])}
+                job["change"][prose_owed.KEY] = {"days": list(job.get("change_days") or []),
+                                                 **({"dated": True} if run_finish.on(settings) else {})}
                 deferred += 1
             else:
                 kept.append(job)
@@ -282,6 +324,8 @@ async def resolve_and_prune(
         change["prose_attempted"] = True   # owed no more, whatever the answer: a write that failed is not retried
         if change.get("action") == "prose":
             changes.append(change)
+        if finish is not None and not synthesized:
+            change["prose_failed"] = True   # a whole run's text rests on this call: tried once more, by the next run
         if isinstance(synthesized, dict):
             change["article"] = synthesized   # the article writer's lead and sections (`entity_article.payload`)
         elif synthesized:
@@ -522,6 +566,66 @@ async def _fold_facts(updates: list[dict], existing_by_id: dict[str, dict], judg
                 f"{folded} fact(s) folded")
 
 
+def _edited_page(page: dict) -> bool:
+    return _is_human_edited(page.get("frontmatter") or {},
+                            entity_body.parse_sections(_strip_claims(page.get("body") or "")))
+
+
+async def _fold_owed(owed: list[dict], existing_by_id: dict[str, dict], judge, settings: Settings,
+                     names: "link_names.Names", *, cancel_check=None) -> None:
+    """The finishing pass's check for repeats (`run_finish`): every fact the run added to a page, held once against all the
+    page says, a few at a time (`fact_fold_heal.plan_page`, the shape the judge does best on). The folds ride the page's own
+    change to the one writer; a fact whose call failed stays marked for the next run."""
+    from api.services import fact_fold_heal, owner_identity
+
+    try:
+        owner = owner_identity.owner_name(getattr(settings, "memory_path", None), settings)
+    except Exception:  # noqa: BLE001 - a missing owner costs the owner's name in the allowed words, never the step
+        owner = None
+    down = {"in_a_row": 0}
+
+    def ask(prompt: str) -> dict:
+        if down["in_a_row"] >= 3:   # the engine is gone: the rest stays marked, without a call each to find that out
+            raise fact_fold_heal.EngineDown("no answer")
+        try:
+            reply = judge(prompt)
+        except Exception:
+            down["in_a_row"] += 1
+            raise
+        down["in_a_row"] = 0
+        return reply
+
+    def check(change: dict) -> dict | None:
+        page = existing_by_id[change["id"]]
+        fm = page.get("frontmatter") or {}
+        read = fact_fold_heal.read_page(change["id"], fm, page.get("body") or "", max_bullets=sys.maxsize)
+        hashes = run_finish.repeats(fm)
+        only = frozenset(b for b in read.bullets if prose_owed.said_hash(b) in hashes)
+        if read.skip or not only:
+            return None   # edited by a person since, or nothing left of what was added: nothing to check
+        with training_record.about(pages=[change["id"]]):
+            return fact_fold_heal.plan_page(read, names, owner, ask, fact_fold_heal.Meter(), only=only, passes=1,
+                                            max_calls=2 * len(only) + 2)
+
+    async def run(change: dict):
+        return await asyncio.to_thread(check, change)
+
+    concurrency = max(1, int(getattr(settings, "agent_max_concurrency", 1) or 1))
+    decided = await _overlap_pages(owed, run, concurrency=concurrency, cancel_check=cancel_check)
+    folded = 0
+    for index, row in decided.items():
+        change = owed[index]
+        change["repeats_left"] = [prose_owed.said_hash(t) for t in (row or {}).get("unasked") or []]
+        folds = {f["drop"]: f["into"] for f in (row or {}).get("folds") or []}
+        # A fact this run added and folded keeps no row of its own, as one folded before it was written never did; an older
+        # bullet does (`fact_fold.apply` tells them apart by what is incoming).
+        hashes = run_finish.repeats(existing_by_id[change["id"]].get("frontmatter"))
+        change["entity"]["key_facts"] = [t for t in folds if prose_owed.said_hash(t) in hashes]
+        folded += fact_fold.apply(change, folds, getattr(judge, "model", None))
+        change["entity"]["key_facts"] = []
+    logger.info(f"Stage 3: {len(owed)} page(s) checked for facts the run said twice, {folded} fact(s) folded")
+
+
 def _article_context(existing: list[dict], settings: Settings, today: str, memory_path=None) -> dict:
     """What every page's article writer shares, read once per stage: the bank's page names (a ``[[link]]`` must name
     one), each id's display name, and the owner's name (G169) — from ``memory_path`` when the caller names the bank
@@ -626,6 +730,9 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         # What the update says about the thing: Stage 1 fills `summary` (an older payload, `description`).
         new_desc = _entity_summary(new_entity)
     owed_write = bool(change.get("prose_owed_write"))
+    if owed_write and article_context is None and run_finish.on(settings) and not has_article \
+            and str(fm0.get("status") or "active") != "dropped":
+        return _owed_job(change, existing_entity, page_sections)
     if owed_write and (article_context is None or str(fm0.get("status") or "active") == "dropped"):
         return None   # articles switched off since, or the person dropped the page: it keeps its merge
     if article_context is not None:
@@ -642,6 +749,8 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         writer = _article_job(change, existing_entity, new_entity, article_context)
         over_budget = writer is None
         if owed_write and writer is None:
+            if run_finish.on(settings) and not has_article:
+                return _owed_job(change, existing_entity, page_sections)
             return None   # over the writer's budget now: the page keeps its merge
         if writer is not None and not owed_write and not entity_article.worth_writing(
                 fm0, sources, writer["inputs"], min_material=article_context.get("min_material")):
@@ -701,6 +810,72 @@ def _page_job(change: dict, existing_by_id: dict[str, dict], settings: Settings,
         "source_reference_date": _latest_change_date(change) or (change_days[-1] if change_days else None),
         "no_rewrite": False,
     }
+
+
+#: What the run said about one page, as its text is written from it: the newest lines that fit, most pages all of them.
+OWED_INFO_CHARS = 24000
+
+
+def _owed_job(change: dict, page: dict, sections: dict[str, str]) -> dict | None:
+    """The one text call of a page whose text waited for the run to finish (`run_finish`), written the older way (a Summary,
+    no article): the page as it stood before the run, and beside it EVERY line the run added, each with the day it was said,
+    oldest first. ``None`` when nothing the run added is left on it, or a person edited the page since."""
+    fm = page.get("frontmatter") or {}
+    if _is_human_edited(fm, sections):
+        return None
+    said_on = prose_owed.said_on(fm)
+    folded = {fact_policy.normalized(t) for t in (change.get("entity") or {}).get(fact_policy.FOLDS_KEY) or {}}
+    before = dict(sections)
+    new: dict[str, list[tuple[str, str]]] = {}
+    for title in ("Key Facts", "History"):
+        kept = []
+        for line in entity_body._bullet_lines(sections.get(title, "")):
+            if title == "Key Facts" and fact_policy.normalized(line) in folded:
+                continue
+            day = said_on.get(prose_owed.said_hash(line))
+            if day is None:
+                kept.append(line)
+            else:
+                new.setdefault(title, []).append((day, line))
+        before[title] = entity_body._bullets_block(kept)
+    if not new:
+        return None
+    facts, room, lines = sorted(new.get("Key Facts", []), key=lambda t: t[0]), OWED_INFO_CHARS, []
+    for day, text in reversed(facts):   # past the room the oldest go unsaid here: they stay on the page either way
+        line = f"- {f'({day}) ' if day else ''}{text}"
+        room -= len(line)
+        if room < 0:
+            logger.info(f"Stage 3: {len(facts) - len(lines)} older line(s) of {change['id']} left out of its text's input")
+            break
+        lines.append(line)
+    history = []
+    for _day, text in new.get("History", []):
+        dated = _HISTORY_LINE.match(text)
+        history.append({"date": dated.group(1), "event": dated.group(2)} if dated else {"event": text})
+    days = prose_owed.days(fm)
+    desc = ("Each line with the day it was said, oldest first. The page keeps these lines and the dated entries below "
+            "word for word: never repeat one as a history entry.\n" + "\n".join(reversed(lines)))
+    return {
+        "change": change, "new_entity": change.get("entity") or {}, "new_desc": desc,
+        "new_history": history[-OWED_HISTORY:], "section_aware": False, "owed_text": True,
+        "existing_body": entity_body.render_sections({k: v for k, v in before.items() if (v or "").strip()}),
+        "entity_type": str(fm.get("type") or "concept"), "entity_name": str(fm.get("name") or change["id"]),
+        "page_said": (prose_owed.stamp_of(fm) or {}).get("before"), "change_days": days,
+        "source_reference_date": days[-1] if days else None, "no_rewrite": False,
+    }
+
+
+def _without_said_in_summary(sections: dict[str, str], frontmatter: dict) -> dict[str, str]:
+    """A sentence a batch kept in Key Facts until the page's text was written leaves it when the new Summary says it."""
+    held = prose_owed.said_hashes(frontmatter)
+    said = entity_body._summary_sentences(sections.get("Summary", ""))
+    lines = entity_body._bullet_lines(sections.get("Key Facts", ""))
+    kept = [line for line in lines if prose_owed.said_hash(line) not in held or not fact_policy.covered(line, said)]
+    return sections if len(kept) == len(lines) else {**sections, "Key Facts": entity_body._bullets_block(kept)}
+
+
+OWED_HISTORY = 100
+_HISTORY_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2}): (.+)$", re.DOTALL)
 
 
 def _create_job(change: dict, context: dict) -> dict | None:
@@ -828,6 +1003,7 @@ async def _decide_page(job: dict, settings: Settings, cycle_day: str, *, stage: 
                     source_dates_seen=job["change_days"],
                     today=cycle_day,
                     new_fields=job["new_entity"] if job["section_aware"] else None,
+                    **({"summary_only": True} if job.get("owed_text") else {}),
                     stage=stage,
                 )
     except engine_errors.EngineError:
@@ -1064,6 +1240,7 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             # A memory export entry alone is no re-mention ("facts yes, activity no", `episode_time`): its facts
             # and source land below, but the last mention, the silence clock and the status stay.
             mentioned = not change.get("untimed")
+            last_said = _extract_date_string(parsed.frontmatter.get("last_referenced"))
             lift = False
             if mentioned:
                 fm = parsed.frontmatter
@@ -1213,10 +1390,23 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                     new_fields["summary"], sections.get("Key Facts", ""), [new_fields["name"]],
                     before=entity_body.upgrade_legacy_to_v2(
                         prose_body, str(parsed.frontmatter.get("type", "concept"))).get("Key Facts", ""))
+                day = _latest_change_date(change) or (change[prose_owed.KEY].get("days") or [""])[-1]
+                was = entity_body.upgrade_legacy_to_v2(prose_body, str(parsed.frontmatter.get("type", "concept")))
                 prose_owed.mark(parsed.frontmatter, since=learned, update_days=change[prose_owed.KEY].get("days"),
-                                said_texts=held)
+                                said_texts=held, before=last_said, dated={
+                                    line: day for title in ("Key Facts", "History")
+                                    for line in run_finish.added(was.get(title, ""), sections.get(title, ""))
+                                } if change[prose_owed.KEY].get("dated") else None)
             elif change.get("prose_attempted") or change.get("prose_owed_write"):
                 prose_owed.clear(parsed.frontmatter)
+            if change.get(run_finish.REPEATS_KEY) and not human_edited:
+                # Its new facts are held against the rest once, when the run finishes (`run_finish`). A page with no fact
+                # yet has nothing to repeat: its first ones are what later ones are held against.
+                facts_were = entity_body.upgrade_legacy_to_v2(
+                    prose_body, str(parsed.frontmatter.get("type", "concept"))).get("Key Facts", "")
+                if facts_were.strip():
+                    run_finish.owe_repeats(parsed.frontmatter,
+                                           run_finish.added(facts_were, sections.get("Key Facts", "")))
 
             # Related reconciler — rebuild the ## Related block from the
             # related slug list + graph_edges.yaml so wikilinks stay in sync.
@@ -1264,10 +1454,29 @@ def apply_changes(changes: list[dict], memory_path) -> None:
             fm = parsed.frontmatter
             original_body = parsed.body
             prose_body = strip_claims_block(original_body)
+            raw_sections = entity_body.parse_sections(prose_body)
+            human_edited = _is_human_edited(fm, raw_sections)
             article = page_edits.correct_article(fm, change.get("article"))
-            if article and not _is_human_edited(fm, entity_body.parse_sections(prose_body)):
-                sections = entity_article.compose(prose_body, str(fm.get("type", "concept")),
-                                                  _new_fields(fm, entity_id, {}), article)
+            rewritten = change.get("synthesized_body")
+            entity = change.get("entity") or {}
+            page_type = str(fm.get("type", "concept"))
+            if not human_edited and (article or rewritten or entity.get(fact_policy.FOLDS_KEY)):
+                fields = _new_fields(fm, entity_id, entity)
+                if article:
+                    sections = entity_article.compose(prose_body, page_type, fields, article)
+                else:
+                    # `run_finish`: the Summary written once from all the run said, and the facts it said twice folded. Every
+                    # other line stays as the batches left it.
+                    sections = entity_body.upgrade_legacy_to_v2(prose_body, page_type)
+                    if rewritten:
+                        sections = entity_body.adopt_rewrite(
+                            sections, entity_body.parse_sections(strip_claims_block(rewritten)))
+                        sections = _without_said_in_summary(sections, fm)
+                    sections = entity_body.merge_sections_fallback(sections, {**fields, "summary": ""})
+                    if rewritten and not entity_article.stamped(fm, raw_sections):
+                        sections = entity_body.bound_summary(
+                            sections, previous=raw_sections.get("Summary", ""), name=str(fm.get("name", entity_id)),
+                            entity_type=page_type, names=[str(a) for a in fm.get("aliases") or []])
                 sections = page_edits.apply_corrections_to_sections(fm, sections)
                 fm["layout_version"] = 2
                 if edges_by_entity is None:
@@ -1278,16 +1487,22 @@ def apply_changes(changes: list[dict], memory_path) -> None:
                 else:
                     sections.pop("Related", None)
                 final_body = preserve_claims_blocks(original_body, entity_body.render_sections(sections))
-                selected = _selected_page_inputs({}, sections, fm, original_body)
-                selected[section_provenance.INPUTS] = list(selected.get(section_provenance.INPUTS) or []) + list(
-                    article.get("records") or [])
-                entity_article.stamp(fm, entity_body.parse_sections(strip_claims_block(final_body)),
-                                     written=change.get("learned_on") or str(date.today()))
+                selected = _selected_page_inputs(entity, sections, fm, original_body)
+                if article:
+                    selected[section_provenance.INPUTS] = list(selected.get(section_provenance.INPUTS) or []) + list(
+                        article.get("records") or [])
+                    entity_article.stamp(fm, entity_body.parse_sections(strip_claims_block(final_body)),
+                                         written=change.get("learned_on") or str(date.today()))
                 section_provenance.refresh(fm, original_body, final_body, selected)
+                for row in fact_fold.page_rows(change, original_body, final_body):
+                    decision_why.add_to_page(fm, row)
                 fm["version"] = fm.get("version", 1) + 1
             else:
                 final_body = original_body
-            prose_owed.clear(fm)
+            if change.get("prose_owed_write") and not (change.get("prose_failed") and prose_owed.retry(fm)):
+                prose_owed.clear(fm)
+            if "repeats_left" in change:
+                run_finish.settle_repeats(fm, change["repeats_left"])
             markdown_parser.write(filepath, fm, final_body)
 
         elif action in ("decay", "decay_nudge", "archive") and filepath.exists():
@@ -1943,16 +2158,19 @@ async def _synthesize_entity_update(
     today: str | None = None,
     new_fields: dict | None = None,
     stage: str = "merge",
+    summary_only: bool = False,
 ) -> str | None:
     """Call the LLM to merge an existing entity body with new extraction info.
 
     G194 A1: the prompt also carries today, the day the page was last mentioned and every day the new information was
     said, so "newer" means a later date rather than a later read, and old material is written as of its own date.
-    A missing day reads ``unknown`` — never guessed. Prompt guidance only; what is written is unchanged."""
+    A missing day reads ``unknown`` — never guessed. Prompt guidance only; what is written is unchanged.
+
+    ``summary_only`` (`_owed_job`): the older merge whatever the synthesis switch says."""
     from api.services.claims import strip_claims_block
     from api.services import entity_orientation
 
-    if getattr(settings, 'summary_synthesis_enabled', False):
+    if getattr(settings, 'summary_synthesis_enabled', False) and not summary_only:
         fields = dict(new_fields or {'summary': new_description, 'history_entries': new_history_entries})
         fields.update(name=entity_name, type=entity_type)
         data = entity_orientation.context(
