@@ -266,7 +266,7 @@ struct ProjectPageView: View {
                     InlineLink(title: Copy.ProjectPages.partOf(parentName), help: Copy.Projects.openHelp) { openProject(parent) }
                 }
                 if let line {
-                    Text(line).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(2)
+                    Text(DayWords.inText(line)).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(2)
                 }
             }
             .padding(.horizontal, gutter).padding(.top, -CicadaTheme.scaled(8))
@@ -524,7 +524,7 @@ struct ProjectPageView: View {
         return HStack(spacing: CicadaTheme.spacingMD) {
             OriginMark(origin: c.harness ?? c.origin ?? "mcp", size: CicadaTheme.scaled(20))
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(1)) {
-                Text(c.title).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
+                Text(DayWords.inText(c.title)).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
                 Text(Copy.ProjectsOpen.suggestedBy(c.by)).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
             }
             .modifier(ProjectLineWords(open: open))
@@ -753,7 +753,7 @@ struct ProjectPageView: View {
                 VStack(alignment: .leading, spacing: CicadaTheme.scaled(4)) {
                     ProjectHeading(title: Copy.ProjectsMine.fromProvider(k.provider)) { EmptyView() }
                     if let text = k.instructions, !text.isEmpty {
-                        Text(text).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(12)
+                        Text(DayWords.inText(text)).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(12)
                     }
                     ForEach(k.docs, id: \.self) { doc in
                         Label(doc, systemImage: "doc").font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(1)
@@ -766,7 +766,7 @@ struct ProjectPageView: View {
 
     private func began(_ item: ProjectItem) -> some View {
         let app = (item.conversation?.harness ?? item.conversation?.origin).map { OriginIconography.label(for: $0) }
-        let words = PageLine.plain(item.text, links: store.links)
+        let words = PageLine.plain(item.text, links: store.links, excerpt: item.verbatim)
         return VStack(alignment: .leading, spacing: 0) {
             ProjectHeading(title: Copy.ProjectPages.howItBegan) { EmptyView() }
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(1)) {
@@ -790,7 +790,7 @@ struct ProjectPageView: View {
 
     private func plainRow(_ name: String, note: String?, open: @escaping () -> Void) -> some View {
         HStack(spacing: CicadaTheme.spacingSM) {
-            Text(name).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(2)
+            Text(DayWords.inText(name)).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(2)
             Spacer(minLength: CicadaTheme.spacingSM)
             if let note { Text(note).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1) }
         }

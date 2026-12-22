@@ -73,7 +73,7 @@ enum ProjectDays {
             squares.append(Square(day: day, x: x, level: level(n, peak: peak), mark: mark(on, day: day, today: today),
                                   isToday: day == today, isAhead: day > today,
                                   spoken: Copy.ProjectPages.spokenDay(RelativeDay.phrase(day, today: today, locale: locale), n: n,
-                                                                      goals: on.map(\.name))))
+                                                                      goals: on.map { DayWords.inText($0.name) })))
             let date = day.civil.day
             if day == today {
                 labels.append(Label(text: RelativeDay.phrase(day, today: today, locale: locale), x: x, isToday: true))

@@ -22,9 +22,9 @@ enum ProjectWhen {
         return days <= 14 ? (RelativeDay.distance(target, today: today), false) : nil
     }
 
-    /// A goal's day. The year is said only when the date alone could mean another one: "31 Jan" in December is next month.
+    /// A goal's day, with the year when it is not this one (DR-58).
     static func goalDay(_ day: ISODay, today: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
-        abs(day - today) < 300 ? RelativeDay.dayInYear(day, locale: locale) : RelativeDay.absolute(day, today: today, locale: locale)
+        RelativeDay.absolute(day, today: today, locale: locale)
     }
 
     /// The day inside a sentence: the near ones by name, the rest after "on".
@@ -38,11 +38,13 @@ enum ProjectWhen {
 enum ProjectWorkWords {
     static func text(_ row: ProjectWorkRow, today: ISODay, links: PageLinkIndex = .empty,
                      locale: Locale = .autoupdatingCurrent) -> String {
-        if let goal = row.goal { return self.goal(goal, today: today, locale: locale) }
-        let words = PageLine.plain(row.text, links: links)
+        if let goal = row.goal { return DayWords.inText(self.goal(goal, today: today, locale: locale), locale: locale) }
+        // A person's own sentence is quoted, so its days stay as they were written.
+        let quoted = row.isPersons && row.settled == nil
+        let words = PageLine.plain(row.text, links: links, excerpt: quoted)
         if words.isEmpty { return OriginIconography.label(for: row.app ?? "") }
         // An answer ("Done", "Stopped") keeps the line it answers, never quoted as their sentence: the row's mark says the rest.
-        return row.isPersons && row.settled == nil ? Copy.ProjectPages.quoted(words) : words
+        return quoted ? Copy.ProjectPages.quoted(words) : words
     }
 
     static func goal(_ goal: ProjectWorkGoal, today: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
@@ -68,7 +70,7 @@ enum ProjectWorkWords {
         let name = OriginIconography.label(for: app)
         if row.kind == "happening" { return Copy.ProjectPages.told(in: name) }
         var parts = [name]
-        if let chat = row.chat, !chat.isEmpty { parts.append(chat) }
+        if let chat = row.chat, !chat.isEmpty { parts.append(DayWords.inText(chat)) }
         if row.folds {
             parts.append(writtenIn.contains(app) ? Copy.ProjectPages.notes(row.conversations)
                          : Copy.ProjectPages.conversations(row.conversations))
@@ -260,10 +262,10 @@ struct ProjectToDoRow: View {
             }
             .buttonStyle(.cicadaPlain).disabled(blocked)
             .help(state == .done ? Copy.ProjectPages.reopen : Copy.ProjectPages.markDone)
-            .accessibilityLabel("\(state == .done ? Copy.ProjectPages.reopen : Copy.ProjectPages.markDone): \(title)")
+            .accessibilityLabel("\(state == .done ? Copy.ProjectPages.reopen : Copy.ProjectPages.markDone): \(DayWords.inText(title))")
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(1)) {
                 VStack(alignment: .leading, spacing: CicadaTheme.scaled(1)) {
-                    Text(title).font(CicadaTheme.bodyFont)
+                    Text(DayWords.inText(title)).font(CicadaTheme.bodyFont)
                         .foregroundStyle(state == .done ? CicadaTheme.textTertiary : CicadaTheme.textPrimary)
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     if let meta { Text(meta).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1) }
@@ -315,7 +317,7 @@ struct ProjectGoalRow: View {
                         .onExitCommand { editing = false; giveBackKeys() }
                         .onAppear { focused = true }
                 } else {
-                    Text(name).font(CicadaTheme.font(size: 14, weight: mark == .met ? .regular : .semibold))
+                    Text(DayWords.inText(name)).font(CicadaTheme.font(size: 14, weight: mark == .met ? .regular : .semibold))
                         .foregroundStyle(mark == .met ? CicadaTheme.textSecondary : CicadaTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -331,7 +333,7 @@ struct ProjectGoalRow: View {
         }
         // Read as one thing; what the pointer finds on hover is an action here.
         .accessibilityElement(children: editing ? .contain : .ignore)
-        .accessibilityLabel([name, meta, toGo].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([DayWords.inText(name), meta, toGo].compactMap { $0 }.joined(separator: ", "))
         .accessibilityActions {
             if canFinish { Button(Copy.ProjectPages.markDone, action: finish) }
         }
@@ -374,9 +376,9 @@ struct ProjectMemoryRow: View {
             .frame(width: CicadaTheme.scaled(26), height: CicadaTheme.scaled(26))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(name).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1).help(name)
+                Text(DayWords.inText(name)).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1).help(DayWords.inText(name))
                 if let why {
-                    Text(why).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1).help(why)
+                    Text(DayWords.inText(why)).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1).help(DayWords.inText(why))
                 }
             }
             .modifier(ProjectLineWords(selected: selected, open: open))
@@ -391,7 +393,7 @@ struct ProjectMemoryRow: View {
         .contextMenu { if let takeOut { Button(Copy.ProjectPages.takeOut, action: takeOut) } }
         .accessibilityActions { if let takeOut { Button(Copy.ProjectPages.takeOut, action: takeOut) } }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel([name, why].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([name, why].compactMap { $0.map { DayWords.inText($0) } }.joined(separator: ", "))
     }
 }
 
