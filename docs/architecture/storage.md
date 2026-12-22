@@ -265,7 +265,9 @@ an edit through Sleep, in the frontmatter:
   proposes removing it: one `page_edit` item (`origin: wrong_alias`, `proposed_by: cicada`, "Cicada suggests a change to
   …"), applied or left by the person (G198); applying it goes through the ordinary apply path, so it lands in
   `aliases_removed`. Leaving it writes `aliases_kept: [alias]` on the page in the same commit, and it is never proposed
-  again; nothing is proposed while one is open or once the alias is gone. Sleep's alias writer
+  again; nothing is proposed while one is open or once the alias is gone. **Since 2026-12-22 (owner) Cicada carries out its
+  own such suggestion** when the proof still holds as it acts (`alias_collisions.suggestion`, `capture-and-sleep.md`); what
+  it may not settle stays the person's, as before. Sleep's alias writer
   (`conflict_resolver._new_aliases`) never adds, as a NEW alias, the name of a page the record holds apart from this one
   (one `is_file`, then the two pages' claims and the rejection list only when that page exists).
 - `human_edited: true` — set when an edit rewrites the Summary or an Article section whole: the page is the editor's from
