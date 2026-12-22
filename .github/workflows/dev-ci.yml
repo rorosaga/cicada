@@ -17,9 +17,11 @@ permissions:
   contents: read
 
 concurrency:
-  # A newer push to a PR or to a `full/` branch supersedes its older run. A push to dev groups by commit, so no dev
-  # commit's run is cancelled or dropped as a superseded pending run: each keeps its own result.
-  group: dev-ci-${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/full/')) && github.ref || github.sha }}
+  # A newer push to a PR or to a `full/` branch supersedes its older run. On dev one run goes to its end and only the
+  # newest commit waits behind it: GitHub drops the ones in between, whose changes the newest holds. A run per commit
+  # (until 2026-12-22) queued 12 whole suites after an afternoon of merges, and every open PR waited hours behind them.
+  # A red run names its commit; `git log <last green>..<red>` is where to look.
+  group: dev-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/full/') }}
 
 jobs:
