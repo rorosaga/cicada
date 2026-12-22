@@ -118,7 +118,7 @@ Seven rails hold across all of them:
   the file is still read by no engine and no agent door. By value: `sensitive_purge` walks and cleans the suffix like
   any file and `residue` counts it, so Remove on another conversation's row takes a shared value out of it, and never
   reports clean while it stands there. By row: a row waiting when the note was emptied survives (`record_for_stub`
-  keeps the `sensitive` record on the empty record with `row_kept`), titled "Locked note", and its Remove or Leave it
+  keeps the `sensitive` record on the empty record with `row_kept`), titled "Locked note", and its Remove or Keep it
   read the kept file (`notes_sync.kept_copy`, `sensitive_flags` alone asks), so a value only that note held stays the
   person's to remove. The row goes when the value does. A kept file never starts a row of its own: no `row_kept`, no
   read, whatever the detector would find there, and a value the person left before the lock is found only by value.
