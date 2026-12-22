@@ -276,6 +276,13 @@ It reads GitHub's own download counts: for each release, the update checks made 
 learned. It does not say which version a checking Mac runs, and it counts every fetch, so it is a ceiling, not a head
 count. One running app checks at launch and every six hours.
 
+## Naming a sponsor
+
+A sponsor is named only once they said yes, by GitHub name alone: add their line to
+[`sponsors.txt`](../app/CicadaApp/Sources/CicadaApp/Resources/credits/sponsors.txt) (`app`, `readme` or `app readme`), run
+`python3 scripts/sponsors.py`, and commit both files with no name in the message; it shows with the next release.
+To take a name out, delete its line and run the script again. Git's history keeps an old line: say so when you ask.
+
 ## Where Report a problem sends (owner 2026-10-26)
 
 Help → Report a Problem… shows the person a redacted report and, in a release that carries a report address, one

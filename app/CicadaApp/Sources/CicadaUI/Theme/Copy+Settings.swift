@@ -36,6 +36,11 @@ extension Copy {
     public static let runSetupDetail = "Walk through the first steps for this memory again."
     // G182 — the app's own version; the backend's beside it only when the two differ.
     public static let versionTitle = "Version"
+    /// G268 — sponsors who agreed to be named, under the version.
+    public static let creditsTitle = "Credits"
+    public static func credits(_ names: [String]) -> String {
+        "Credits: thanks to \(names.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))) for supporting Cicada."
+    }
     public static func versionMismatch(backend: String) -> String {
         "Your memory service is still on version \(backend). Quit Cicada and open it again to bring them in line."
     }
