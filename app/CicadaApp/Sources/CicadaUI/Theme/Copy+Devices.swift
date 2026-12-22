@@ -86,7 +86,7 @@ extension Copy {
         public static let revoke = "Revoke"
         public static func revokeTitle(_ name: String) -> String { "Revoke \(name)?" }
         public static let revokeMessage = "It stops reaching your memory right away, and nothing new reaches it. Revoking "
-            + "cannot take back the copy it already holds. What it already sent stays, and still says it came from it."
+            + "cannot take back the copy it already holds; an iPhone erases its own when it next connects, or after 30 days. What it already sent stays, and still says it came from it."
         public static let thisDevice = "this Mac"
         public static let thisServer = "this server"
         public static let aDevice = "a device"

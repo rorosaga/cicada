@@ -4222,14 +4222,23 @@ frame's continuous corner, DR-12), or **no mark at all** while it isn't on this 
 gave (it serves only what clears its floor), so it never offers a "More…" that fetches nothing. ⏎ opens the file in the app's viewer (`MediaSheet`, ROR-117, below) from where
 this Mac last saw it (`MediaFilePlaces`, the app's own record; the backend never has a path), at the hit's second; ⌥⏎ shows it in Finder. Other pictures (looks, previews, stills) are not in the palette yet. Ask is a mode (⌘⏎) hosting the `AskPanel` body — the one place the app draws an Ask answer (the palette
 and Home's field both host it). **When the engine did not answer (G148, 2026-11-06)** `failure` is set and `answer` is the one
-sentence (what happened, what to do, when it resets if known): it shows in the warning banner with no confidence meter and no
-"I don't know", the page sources stay, and it is not pushed to Recent; a request that failed shows a sentence too, never a
-status code or raw body (`AskViewModel.describe`), and `APIClient.ask` waits 600 s, not URLSession's 60 s idle default. Under the page sources (chips, then each page's evidence chips) it lists **From
-conversations**: `POST /ask` `conversations` (2026-10-19), the conversations the answer used that no page cites. A row
-is a conversation glyph, the title ("A conversation" without one) and the day; the episode id only in `.help` (DR-54,
-DR-48, DR-34); a click opens it in the Reader from the top (`AskConversationRow.primary`, the target a Sleep page row
-opens; DR-31) and the palette steps aside as for an evidence chip. An older backend sends no field and nothing is
-drawn; an answer kept in Ask history keeps its rows. One ranker, `QuickMatch`,
+sentence (what happened, what to do, when it resets if known): it shows in the warning banner under the question with *Ask again*, the
+sources stay, and it is not pushed to Recent; a request that failed shows a sentence too, never a status code or raw body
+(`AskViewModel.describe`), and `APIClient.ask` waits 600 s, not URLSession's 60 s idle default. **An answer is a conversation
+(owner 2026-12-21, ruling 116; §9 2026-12-21).** `AskViewModel.turns` holds what was asked since the app opened, per
+memory (another memory's turns never show, and an answer that lands after a switch is kept by neither); each question is
+sent alone. A turn is the question's bubble, then the answer (its days in words when drawn, `AskDays`; stored as written), its gaps ("Not in your memory") and one list
+(`AskSources`): a line saying how sure and what it rests on, then `AskResponse.sourceRows`, the pages (one row per page,
+one day per conversation, each day an `EvidenceChip`) and then the conversations no page cites (`POST /ask`
+`conversations`, 2026-10-19). Five show; *All N* opens `FullListSheet`, which steps aside when a day opens the Reader. A
+page's row carries the words behind it (`AskSourceRow`, `AskQuote`): the first span of the citation's
+`support` that `/span` still answers with words, who said them and when; a page with no `support` shows its days alone, a conversation
+with none its title and day (`AskQuoteBlock` draws both); held, stale or gone spans give no quote, and `ProvenanceCache.spansRevision` has the
+words asked for again whenever the bank's episodes or pages change, so a deleted conversation's leave the screen. A
+conversation row is a glyph, the title ("A conversation" without one) and the day; the episode id only in `.help`
+(DR-54); a click opens it in the Reader (`AskConversationRow.primary`; DR-31) and the palette steps aside. An older backend
+sends no field and nothing is drawn; an answer kept in Ask history keeps its rows. On Home, once something was asked, the
+field stands at the foot (`FindPanelBody.isConversation`, `FieldEdgeLayout`); the palette keeps it on top. One ranker, `QuickMatch`,
 folds text exactly like the server's `text_fold`; every in-page field is `CicadaSearchField`.
 Recents are `(kind, id)` pairs in the cache-only `.quickRecents` domain; the query is never stored,
 logged or sent anywhere but `/search` and `/conversations/recent?q=`. `FindPanelBody` is the hostable

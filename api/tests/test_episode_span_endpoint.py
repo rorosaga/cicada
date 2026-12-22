@@ -110,3 +110,25 @@ def test_span_endpoint_is_bearer_gated_like_every_other_route(memory, monkeypatc
                         headers={"Authorization": "Bearer secret-token"})
     assert denied.status_code == 401
     assert ok.status_code == 200
+
+
+def test_span_names_the_speaker_as_the_whole_document_does(memory):
+    """2026-12-21: an answer's quote says who said it. One header rule for `/span` and `/text`, and a turn another agent
+    typed is marked, because `harness` is then the app that received it."""
+    body = "user: Please review alpha-project.\nassistant: Done.\nuser: Thanks."
+    markdown_parser.write(memory / "episodes" / "ep_2026-09-02_001.md",
+                          {"id": "ep_2026-09-02_001", "harness": "claude-code", "source": "claude-code",
+                           "typed_by_agent": [{"offset": 0}]}, body)
+    markdown_parser.write(memory / "episodes" / "ep_2026-09-02_002.md",
+                          {"id": "ep_2026-09-02_002", "source": "rss"}, "user: A post about alpha-project.")
+    keys = ("harness", "origin", "source", "correspondent")
+    with TestClient(main.app) as client:
+        for ep, start, end, kind, typed in (("ep_2026-09-02_001", 6, 20, "assistant", True),
+                                            ("ep_2026-09-02_001", body.index("Done"), body.index("Done") + 4, "assistant", False),
+                                            ("ep_2026-09-02_001", body.index("Thanks"), len(body), "user", False),
+                                            ("ep_2026-09-02_002", 6, 12, None, False)):
+            span = client.get(f"/episodes/{ep}/span", params={"start": start, "end": end}).json()
+            whole = client.get(f"/episodes/{ep}/text").json()
+            assert {k: span[k] for k in keys} == {k: whole[k] for k in keys}
+            assert span["typedByAgent"] is typed, (ep, start)
+            assert kind is None or span["kind"] == kind

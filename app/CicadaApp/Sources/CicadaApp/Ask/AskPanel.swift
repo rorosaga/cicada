@@ -20,11 +20,12 @@ struct AskPanel: View {
     /// keeps the standalone panel exactly as it was. Nothing below
     /// `// MARK: - Answer` changes — Track P edits that body in parallel.
     var hostedViewModel: AskViewModel? = nil
+    /// Owner 2026-12-21 — on Home the conversation stands on the window itself, with no card or inset of its own.
+    var conversation = false
 
     @State private var ownViewModel: AskViewModel?
     private var vm: AskViewModel? { hostedViewModel ?? ownViewModel }
     @FocusState private var questionFocused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -33,38 +34,44 @@ struct AskPanel: View {
                 Divider().background(CicadaTheme.border)
             }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-                    if let vm {
-                        if let error = vm.error {
-                            errorBanner(error)
-                        }
-                        // DR-43 (round 3, 2026-10-20): asking is said in words — over the still skeleton the first
-                        // time, above the dimmed answer when it asks again — never a spinner (the field drew one too).
-                        if let answer = vm.answer {
-                            if vm.isAsking {
-                                Text(Copy.AskWords.asking)
-                                    .font(CicadaTheme.metaFont)
-                                    .foregroundStyle(CicadaTheme.textTertiary)
+            GeometryReader { room in
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Self.turnGap) {
+                            if let vm {
+                                if vm.turns.isEmpty {
+                                    if vm.history.isEmpty { emptyState } else { recentQuestions(vm) }
+                                }
+                                ForEach(vm.turns) { turn in
+                                    turnView(turn, vm)
+                                        // The last of several keeps a page's height, so its question can stand at the top
+                                        // before its answer is long enough to push it there.
+                                        .frame(minHeight: vm.turns.count > 1 && turn.id == vm.turns.last?.id
+                                               ? max(0, room.size.height - 2 * inset - foot) : nil, alignment: .top)
+                                        .id(turn.id)
+                                }
                             }
-                            answerView(answer)
-                                .opacity(vm.isAsking ? 0.5 : 1.0)
-                                .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: vm.isAsking)
-                        } else if vm.isAsking {
-                            ListSkeleton(message: Copy.AskWords.asking, rows: 3)
-                                .padding(.top, CicadaTheme.spacingSM)
-                        } else if !vm.history.isEmpty {
-                            recentQuestions(vm)
-                        } else {
-                            emptyState
                         }
+                        .padding(inset)
+                        .padding(.bottom, foot)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .softTopScrollEdge()
+                    // A new question goes to the top of the page with its answer under it; a key asked it, so it never
+                    // animates (DR-60). An answer that lands moves nothing the person is reading.
+                    .onChange(of: vm?.turns.last?.id, initial: true) { _, id in
+                        guard let id, (vm?.turns.count ?? 0) > 1 else { return }
+                        DispatchQueue.main.async { Instant.run { proxy.scrollTo(id, anchor: .top) } }
+                    }
+                    .onChange(of: vm?.isAsking) { was, now in
+                        guard was == true, now == false, let turn = vm?.turns.last else { return }
+                        AccessibilityNotification.Announcement(turn.failure ?? Copy.AskWords.answered).post()
                     }
                 }
-                .padding(CicadaTheme.spacingLG)
             }
         }
         .frame(width: hostedViewModel == nil ? 560 : nil, height: hostedViewModel == nil ? 460 : nil)
-        .background(CicadaTheme.surface)
+        .background(conversation ? Color.clear : CicadaTheme.surface)
         // The grounded answer (`MarkdownBody` at line ~109) can contain
         // `[[wikilinks]]` in its own prose, not just the citation chips
         // below — without this they rendered as accent-colored links that
@@ -120,114 +127,57 @@ struct AskPanel: View {
 
     // MARK: - Answer
 
-    @ViewBuilder
-    private func answerView(_ answer: AskResponse) -> some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-            if answer.isEngineFailure {
-                // The engine did not answer: its sentence says why and what to do, with no meter and no "I don't know".
-                errorBanner(answer.answer)
+    private static var turnGap: CGFloat { CicadaTheme.scaled(28) }
+    private var inset: CGFloat { conversation ? 0 : CicadaTheme.spacingLG }
+    private var foot: CGFloat { conversation ? CicadaTheme.spacingXL : 0 }
+
+    /// One question on the person's side, and under it its answer, or why there is none.
+    private func turnView(_ turn: AskTurn, _ vm: AskViewModel) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(18)) {
+            AskQuestionBubble(text: turn.question)
+            if let failure = turn.failure {
+                VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                    errorBanner(failure)
+                    NeutralButton(title: Copy.AskWords.askAgain, size: .compact, isDisabled: vm.isAsking) {
+                        Task { await vm.askAgain(turn) }
+                    }
+                }
+                // What the search found stays useful when the engine could not write the answer.
+                if let answer = turn.answer { sources(answer) }
+            } else if let answer = turn.answer {
+                answerView(answer)
             } else {
-                MarkdownBody(text: answer.answer)
-                confidenceMeter(answer.confidence)
-            }
-
-            if !answer.citations.isEmpty {
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                    SectionLabel("Sources")
-
-                    AskChipFlowLayout(spacing: CicadaTheme.spacingSM) {
-                        ForEach(answer.citationRows, id: \.id) { row in
-                            citationChip(row.citation)
-                        }
-                    }
-
-                    // G118 slice 2 (§4.7, P5) — the words behind each source:
-                    // hover a chip for the sentence, click for the conversation
-                    // (the Reader opens beside the window; this sheet steps
-                    // aside, `ContentView`).
-                    ForEach(answer.citationRows.filter { !$0.citation.evidenceChips.isEmpty }, id: \.id) { row in
-                        AskEvidenceRow(citation: row.citation)
-                    }
-                }
-            }
-
-            // 2026-10-19 — beside the page sources, the conversations the answer used that no page cites (Ask's
-            // search leg): each opens in the Reader (DR-31), named by its title and day (DR-54).
-            if !answer.conversationRows.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    SectionLabel(Copy.AskWords.fromConversations)
-                        .help(Copy.AskWords.fromConversationsHelp)
-                        .padding(.bottom, CicadaTheme.spacingXS)
-                    ForEach(answer.conversationRows) { conversation in
-                        AskConversationRowView(conversation: conversation)
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(Copy.AskWords.fromConversationsHelp)
-            }
-
-            if !answer.gaps.isEmpty, !answer.isEngineFailure {
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                    Text("I don't know:")
-                        .font(CicadaTheme.font(size: 12, weight: .semibold))
-                        .foregroundStyle(CicadaTheme.textSecondary)
-
-                    ForEach(answer.gapRows, id: \.id) { row in
-                        HStack(alignment: .top, spacing: CicadaTheme.spacingSM) {
-                            Text("•").foregroundStyle(CicadaTheme.textTertiary)
-                            PageLineText(row.text)
-                                .font(CicadaTheme.metaFont)
-                                .foregroundStyle(CicadaTheme.textSecondary)
-                        }
-                    }
-                }
+                // DR-43: asking is said in words over a still skeleton, never a spinner.
+                ListSkeleton(message: Copy.AskWords.asking, rows: 3)
             }
         }
     }
 
-    private func citationChip(_ citation: AskCitation) -> some View {
-        let type = graphVM.nodes.first { $0.id == citation.entityId }?.type ?? .concept
-        // Onboarding UX polish (2026-12-04): a page with no picture drew an empty 20 pt slot inside the pill; the slot
-        // collapses and the pill's words sit evenly inside it.
-        let pictured = !EntityPictureLayout.isEmpty(type, picture: store.picture(for: citation.entityId, held: nil))
-        return Button {
-            onSelectEntity(citation.entityId)
-        } label: {
-            HStack(spacing: 6) {
-                EntityPicture(id: citation.entityId, name: citation.entityName, type: type, size: 20,
-                              collapsesWhenEmpty: true)
-                // The page's own name, as the article's chip draws it — never `[[…]]` (2026-11-23).
-                Text(citation.entityName)
-                    .font(CicadaTheme.metaMediumFont)
-                    .foregroundStyle(CicadaTheme.accent)
-            }
-            .padding(.leading, pictured ? CicadaTheme.spacingXS : CicadaTheme.spacingSM)
-            .padding(.trailing, CicadaTheme.spacingSM)
-            .padding(.vertical, CicadaTheme.spacingXS)
-            .background(Capsule().fill(CicadaTheme.accent.opacity(0.12)))
-        }
-        .buttonStyle(.cicadaPlain)
-        .pageHelp(citation.snippet)
-        .accessibilityLabel("Open \(citation.entityName)")
-    }
-
-    private func confidenceMeter(_ confidence: Double) -> some View {
-        HStack(spacing: CicadaTheme.spacingSM) {
-            SectionLabel("Confidence")
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(CicadaTheme.border).frame(height: 4)
-                    Capsule()
-                        .fill(CicadaTheme.accent)
-                        .frame(width: geo.size.width * max(0, min(1, confidence)), height: 4)
+    /// The answer, then what it could not find, then once, in one list, everything it rests on.
+    private func answerView(_ answer: AskResponse) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.scaled(18)) {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+                MarkdownBody(text: AskDays.inWords(answer.answer))
+                ForEach(answer.gapRows, id: \.id) { row in
+                    HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                        Image(systemName: "questionmark.circle")
+                            .font(CicadaTheme.icon(.inline))
+                            .accessibilityLabel(Copy.AskWords.notInMemory)
+                        PageLineText(AskDays.inWords(row.text)).font(CicadaTheme.bodyFont)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .help(Copy.AskWords.notInMemory)
                 }
             }
-            .frame(height: 4)
+            sources(answer)
+        }
+    }
 
-            Text("\(Int(confidence * 100))%")
-                .font(CicadaTheme.captionFont.monospacedDigit())
-                .foregroundStyle(CicadaTheme.textSecondary)
+    @ViewBuilder private func sources(_ answer: AskResponse) -> some View {
+        if !answer.sourceRows.isEmpty {
+            AskSources(answer: answer, type: { id in graphVM.nodes.first { $0.id == id }?.type ?? .concept },
+                       open: onSelectEntity)
         }
     }
 
@@ -315,22 +265,120 @@ struct AskChipFlowLayout: Layout {
     }
 }
 
-/// One cited page's evidence under an answer: its name, then its chips.
-private struct AskEvidenceRow: View {
-    let citation: AskCitation
-    @State private var expanded = false
+/// What the person asked, on their side of the page, as the catch-up chat draws it (`CatchupView`).
+struct AskQuestionBubble: View {
+    let text: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
-            Text(citation.entityName)
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textTertiary)
-                .lineLimit(1)
-                .frame(maxWidth: CicadaTheme.scaled(140), alignment: .leading)
-            AskChipFlowLayout(spacing: 6) {
-                EvidenceChipRun(chips: citation.evidenceChips, subjectId: citation.entityId, expanded: $expanded)
+        Text(text)
+            .font(CicadaTheme.detailBodyFont)
+            .foregroundStyle(CicadaTheme.textPrimary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, CicadaTheme.scaled(14))
+            .padding(.vertical, CicadaTheme.scaled(10))
+            .background(CicadaTheme.shape(CicadaTheme.radiusLarge).fill(CicadaTheme.bgSelected))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, CicadaTheme.scaled(96))
+            .accessibilityElement(children: .ignore)   // the selectable text inside would be read a second time
+            .accessibilityLabel(text)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Everything an answer rests on, once, in one list: a line saying how sure and what it rests on, then each page with
+/// the days it was talked about, then the conversations no page cites. Five show; "All N" opens the rest (DR-81).
+private struct AskSources: View {
+    let answer: AskResponse
+    let type: (String) -> EntityType
+    let open: (String) -> Void
+    @State private var showAll = false
+    @Environment(ProvenanceRouter.self) private var reader: ProvenanceRouter?
+
+    var body: some View {
+        let rows = answer.sourceRows
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
+                // No answer, nothing to be sure about: the list then only says what it is.
+                Text(answer.isEngineFailure ? Copy.AskWords.sources
+                     : Copy.AskWords.basis(confidence: EntityHeaderWords.confidence(answer.confidence),
+                                           pages: answer.pageSources.count, conversations: answer.conversationRows.count))
+                    .font(CicadaTheme.metaFont)
+                    .monospacedDigit()
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(answer.isEngineFailure ? "" : Copy.AskWords.confidenceHelp(Int((max(0, min(1, answer.confidence)) * 100).rounded())))
+                Spacer(minLength: CicadaTheme.spacingSM)
+                if rows.count > AskResponse.sourceCap {
+                    InlineLink(title: Copy.FullList.all(rows.count), help: Copy.FullList.allHelp) { showAll = true }
+                }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                let shown = Array(rows.prefix(AskResponse.sourceCap))
+                ForEach(shown) { row in
+                    if row.id != shown.first?.id { SoftGroupDivider(leading: Self.divider) }
+                    self.row(row)
+                }
+            }
+            .softCardGroup()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Copy.AskWords.sources)
+        .sheet(isPresented: $showAll) {
+            FullListSheet(title: Copy.AskWords.sources, spacing: 0) { ForEach(rows) { self.row($0) } }
+        }
+        // A day opens its conversation in the Reader, beside the window: the sheet steps aside for it.
+        .onChange(of: reader?.revision) { _, _ in showAll = false }
+    }
+
+    @ViewBuilder private func row(_ row: AskSourceItem) -> some View {
+        switch row {
+        case .page(let source):
+            AskSourceRow(source: source, type: type(source.id)) {
+                showAll = false
+                open(source.id)
+            }
+        case .conversation(let conversation):
+            AskConversationRowView(conversation: conversation)
+        }
+    }
+
+    /// Under the names: the row's inset, its 20 pt mark and the gap after it.
+    private static var divider: CGFloat { CicadaTheme.scaled(12 + 20 + 10) }
+}
+
+enum AskSourceWords {
+    /// What the page is, for the tooltip: the passage's words before its first section, list or claims block. The
+    /// passage arrives as the page's own markdown on one line, and its headings and ledger are no words to show.
+    static func about(_ snippet: String) -> String? {
+        var text = snippet.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("## Summary") { text = String(text.dropFirst("## Summary".count)) }
+        for stop in ["```", "## ", " - ["] {
+            if let cut = text.range(of: stop) { text = String(text[..<cut.lowerBound]) }
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+}
+
+/// A page's picture, or the coloured dot its type wears in the graph when it has none, in one 20 pt slot.
+struct AskSourceMark: View {
+    let id: String
+    let name: String
+    let type: EntityType
+    @Environment(Store.self) private var store: Store?
+
+    var body: some View {
+        Group {
+            if let store, !EntityPictureLayout.isEmpty(type, picture: store.picture(for: id, held: nil)) {
+                EntityPicture(id: id, name: name, type: type, size: 20)
+            } else {
+                Circle().fill(CicadaTheme.entityColor(for: type))
+                    .frame(width: CicadaTheme.scaled(8), height: CicadaTheme.scaled(8))
             }
         }
+        .frame(width: CicadaTheme.scaled(20), height: CicadaTheme.scaled(20))
+        .accessibilityHidden(true)
     }
 }
 
@@ -371,34 +419,48 @@ private struct AskConversationRowView: View {
     @Environment(Store.self) private var store: Store?
     @Environment(ProvenanceRouter.self) private var reader: ProvenanceRouter?
     @State private var hovering = false
+    @State private var quote: AskQuote?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            name
+            AskQuoteBlock(support: conversation.support.filter(\.isSpan).map { EvidenceChipModel(source: .stored($0)) },
+                          subjectId: nil, quote: $quote)
+                .padding(.horizontal, CicadaTheme.scaled(12))
+        }
+        .rowHover($hovering)
+    }
+
+    @ViewBuilder private var name: some View {
         let title = AskConversationRow.title(conversation)
         Button(action: activate) {
             HStack(spacing: CicadaTheme.scaled(10)) {
                 Image(systemName: "bubble.left.and.bubble.right")
                     .font(CicadaTheme.icon(.list))
                     .foregroundStyle(CicadaTheme.textTertiary)
+                    .frame(width: CicadaTheme.scaled(20))
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(CicadaTheme.bodyFont)
-                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .font(CicadaTheme.rowFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: CicadaTheme.spacingSM)
-                Text(AskConversationRow.day(conversation.day))
-                    .font(CicadaTheme.metaFont)
-                    .monospacedDigit()
-                    .foregroundStyle(CicadaTheme.textTertiary)
-                    .lineLimit(1)
-                    .fixedSize()
+                if quote == nil {   // the quote says its own day
+                    Text(AskConversationRow.day(conversation.day))
+                        .font(CicadaTheme.metaFont)
+                        .monospacedDigit()
+                        .foregroundStyle(CicadaTheme.textTertiary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
-            .padding(.horizontal, CicadaTheme.scaled(10))
-            .frame(minHeight: CicadaTheme.scaled(RowMetrics.oneLine))
+            .padding(.leading, CicadaTheme.scaled(12))
+            .padding(.trailing, CicadaTheme.scaled(18))
+            .frame(minHeight: CicadaTheme.scaled(40))
             .contentShape(Rectangle())
         }
         .buttonStyle(.cicadaPlain)
-        .rowHover($hovering)
         .help(AskConversationRow.help(conversation))
         .accessibilityLabel(Copy.AskWords.openConversationLabel(title))
         .accessibilityHint(Copy.AskWords.openConversationHint)

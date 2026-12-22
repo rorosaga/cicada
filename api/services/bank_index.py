@@ -350,9 +350,14 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
             known.pop(name)
         if gone:
             _bump(key)
+        # What this call answers with, by name: the cache is shared, and another caller may forget it (or some of it)
+        # while the parses below run, so the answer is never read back from the cache alone (2026-12-22: 156 of 4,262
+        # saves missing from one listing).
+        mine_held: dict[str, IndexedFile] = {}
         for name, (mtime_ns, size) in current.items():
             hit = known.get(name)
             if hit is not None and hit.mtime_ns == mtime_ns and hit.size == size:
+                mine_held[name] = hit
                 continue
             to_parse.append((name, mtime_ns, size))
         # `exact`: the cache will match this listing exactly once the parses below are stored — false when one is not
@@ -369,8 +374,13 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
         if len(to_parse) > _PARSE_GUARD_MIN:
             with _lock:
                 known = _cache.get(key, {})
-                to_parse = [t for t in to_parse
-                            if not ((h := known.get(t[0])) is not None and h.mtime_ns == t[1] and h.size == t[2])]
+                left = []
+                for t in to_parse:
+                    if (h := known.get(t[0])) is not None and h.mtime_ns == t[1] and h.size == t[2]:
+                        mine_held[t[0]] = h
+                    else:
+                        left.append(t)
+                to_parse = left
         for name, mtime_ns, size in to_parse:
             path = directory / name
             try:
@@ -397,10 +407,12 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
                     stamp_now = (st.st_mtime_ns, st.st_size)
                 except FileNotFoundError:
                     stamp_now = None
+                entry = IndexedFile(path=path, mtime_ns=mtime_ns, size=size, frontmatter=fm, has_turns=has_turns)
+                if stamp_now is not None:
+                    mine_held[name] = entry   # rewritten since: still a file of this folder, read again next time
                 if stamp_now == (mtime_ns, size):
                     parse_count += 1
-                    store[name] = IndexedFile(path=path, mtime_ns=mtime_ns, size=size, frontmatter=fm,
-                                              has_turns=has_turns)
+                    store[name] = entry
                     exact = exact and _GEN[key] == mine
                     _bump(key)
                     mine = _GEN[key]
@@ -409,6 +421,11 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
 
     with _lock:
         gen = _GEN[key]
+        known = _cache.get(key, {})
+        if any(name not in known for name in mine_held):
+            # The cache lost files this call holds: the whole answer, kept nowhere, and the next call parses what is missing.
+            whole = {**mine_held, **known}
+            return [whole[n] for n in sorted(whole)], gen
         held = _SORTED.get(key)
         if held is not None and held[0] == gen:
             entries = held[1]   # every change to the cache moves the generation: still its entries, sorted
