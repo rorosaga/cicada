@@ -135,8 +135,8 @@ def harness_version(harness: str) -> tuple[int, ...] | None:
     if binary is None:
         return None
     try:
-        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=10,
-                             stdin=subprocess.DEVNULL).stdout
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=10, stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     found = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
