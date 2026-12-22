@@ -13,10 +13,10 @@ final class StateCoverageTests: XCTestCase {
 
     // MARK: Ask row identity
 
-    /// `AskCitation.id` is the ENTITY id, so two snippets from one entity
-    /// collide inside a `ForEach` and only one chip renders. Gaps are bare
-    /// strings and collide on repetition the same way.
-    func testDuplicateCitationsAndGapsStillGetDistinctRowIds() {
+    /// `AskCitation.id` is the ENTITY id, so two snippets from one entity would
+    /// collide inside a `ForEach`: they are one source row. Gaps are bare
+    /// strings and collide on repetition, so their index is their identity.
+    func testDuplicateCitationsAreOneSourceAndGapsGetDistinctRowIds() {
         let citation = AskCitation(entityId: "capstone", entityName: "Capstone",
                                    filePath: "entities/capstone.md", snippet: "…")
         let answer = AskResponse(answer: "…", confidence: 0.5,
@@ -26,8 +26,7 @@ final class StateCoverageTests: XCTestCase {
         XCTAssertEqual(Set(answer.citations.map(\.id)).count, 1, "precondition: the model ids collide")
         XCTAssertEqual(Set(answer.gaps).count, 1, "precondition: the gap strings collide")
 
-        XCTAssertEqual(answer.citationRows.count, 2)
-        XCTAssertEqual(Set(answer.citationRows.map(\.id)).count, 2)
+        XCTAssertEqual(answer.sourceRows.count, 1, "owner 2026-12-21: a page cited twice is one source")
         XCTAssertEqual(answer.gapRows.count, 2)
         XCTAssertEqual(Set(answer.gapRows.map(\.id)).count, 2)
         XCTAssertEqual(answer.gapRows.map(\.text), ["when it is due", "when it is due"])

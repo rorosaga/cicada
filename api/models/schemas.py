@@ -1490,6 +1490,14 @@ class EpisodeSpan(CamelModel):
     turn_ts: Optional[str] = None
     turn_speaker: Optional[str] = None
     held: bool = False   # ROR-16 (G235): the words are held back; `text`, `before` and `after` are empty
+    # 2026-12-21: what names the speaker beside a quote, as `EpisodeText` has it, so a feed item is never "You said" and
+    # nobody fetches the whole document to learn it. ``typed_by_agent``: the turn stands on the person's side but another
+    # agent typed it (`who_typed`), so ``harness`` is the receiving app, not the speaker.
+    harness: Optional[str] = None
+    origin: Optional[str] = None
+    source: Optional[str] = None
+    correspondent: Optional[str] = None
+    typed_by_agent: bool = False
 
 
 class EpisodeTurn(CamelModel):
@@ -2968,6 +2976,9 @@ class AskCitation(CamelModel):
     # raw as stored; freshness is `/episodes/{id}/span`'s job. Additive.
     claim_id: Optional[str] = None
     evidence: list[EvidenceModel] = []
+    # 2026-12-21 (ruling 116) — the spans whose own words support THIS answer, best first (`ask_support`); empty when
+    # none does. `evidence` is the claim nearest the question, so only these may be quoted under an answer. Additive.
+    support: list[EvidenceModel] = []
 
 
 class AskConversation(CamelModel):
@@ -2976,6 +2987,8 @@ class AskConversation(CamelModel):
     episode_id: str
     title: str = ""
     day: str = ""
+    # 2026-12-21 (ruling 116) — its own sentences that support this answer, best first; as `AskCitation.support`. Additive.
+    support: list[EvidenceModel] = []
 
 
 class AskResponse(CamelModel):

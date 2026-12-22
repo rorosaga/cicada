@@ -84,8 +84,10 @@ def test_the_loop_searches_reads_and_answers_with_only_what_it_was_shown(bank):
     assert out["answer"] == "Kestrel" and out["confidence"] == 0.9
     assert out["used_entities"] == ["kestrel-boat"]                      # an id no tool showed is dropped
     assert [c["entity_id"] for c in out["citations"]] == ["kestrel-boat"]
-    assert out["conversations"] == [{"episode_id": "ep_2026-11-02_001", "title": "Naming the boat",
-                                     "day": "2026-11-02"}]
+    [talk] = out["conversations"]
+    assert {k: talk[k] for k in ("episode_id", "title", "day")} == {
+        "episode_id": "ep_2026-11-02_001", "title": "Naming the boat", "day": "2026-11-02"}
+    assert talk["support"] and all(s["episode"] == "ep_2026-11-02_001" for s in talk["support"])   # its own sentences
     assert "failure" not in out
     assert trace.outcome == "answered" and trace.steps == 3 and len(trace.calls) == 5
     assert [c.tool for c in trace.calls] == ["cicada_search_conversations", "cicada_search_conversations",

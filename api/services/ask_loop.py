@@ -494,6 +494,10 @@ def answer(
     return _shape(memory_path, final, trace.calls, query)
 
 
+def _texts(calls: list[Call]) -> str:
+    return "\n".join(c.text for c in calls if not c.error)
+
+
 def _seen(calls: list[Call]) -> str:
     return "\n".join(f"{json.dumps(c.args, ensure_ascii=False)}\n{c.text}" for c in calls if not c.error)
 
@@ -513,6 +517,9 @@ def _shape(memory_path: Path, parsed: dict, calls: list[Call], query: str) -> di
         if eid and eid in seen:
             ent = ask_service._load_entity(memory_path, eid)
             if ent is not None:
+                # What a tool showed of the page: the claims the answer could rest on (`ask_support`).
+                ent["shown_claims"] = [c for c in ask_service.parse_claims(ent["body"])
+                                       if (c.id and c.id in seen) or (c.text and c.text in seen)]
                 entities.append(ent)
     used = [e["entity_id"] for e in entities]
 
@@ -544,8 +551,9 @@ def _shape(memory_path: Path, parsed: dict, calls: list[Call], query: str) -> di
         gaps = gaps or [f"Memory did not yield a usable answer for: {query}"]
         confidence = min(confidence, 0.2)
     return {"answer": answer_text, "confidence": confidence,
-            "citations": ask_service._citations_for(entities, used), "gaps": gaps, "used_entities": used,
-            "conversations": conversations}
+            "citations": ask_service._with_support(memory_path, ask_service._citations_for(entities, used), entities,
+                                                   answer_text, query), "gaps": gaps, "used_entities": used,
+            "conversations": ask_service._with_words(memory_path, conversations, answer_text, query, _texts(calls))}
 
 
 def _failure(failed) -> dict:

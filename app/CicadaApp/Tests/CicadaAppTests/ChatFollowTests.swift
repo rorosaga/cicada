@@ -1070,12 +1070,19 @@ final class ChatFollowModelTests: XCTestCase {
 
     func testOnlyApprovedAndUnmatchedRequestsLookForAChat() async {
         let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
-        api.answer = ChatFollowAnswer(follows: [request("asked", page: "a-one"), request("following", page: "b-two"),
-                                                request("declined", page: "c-three"), request("never", page: "d-four"),
-                                                request("stopped", page: "e-five")])
+        api.answer = ChatFollowAnswer(follows: [request("following", page: "b-two"), request("declined", page: "c-three"),
+                                                request("never", page: "d-four"), request("stopped", page: "e-five")])
         await model(api, ["whatsapp": whatsApp]).refresh(gap: .zero)
         XCTAssertEqual(whatsApp.loads, 0)
         XCTAssertTrue(api.calls.isEmpty)
+
+        // An open question reads the list only to see whether its chat is still going on; nobody said yes yet.
+        api.answer = ChatFollowAnswer(follows: [request("asked")])
+        whatsApp.chats = [person("c1", "Bob Example", last: Date())]
+        await model(api, ["whatsapp": whatsApp]).refresh(gap: .zero)
+        XCTAssertEqual(whatsApp.loads, 1)
+        XCTAssertTrue(api.calls.isEmpty)
+        XCTAssertTrue(whatsApp.begun.isEmpty)
     }
 
     func testEachSourceIsFoundInItsOwnList() async {

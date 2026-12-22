@@ -328,6 +328,7 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             # Ruling 108 (G272, owner 2026-12-09: "i would only have notifications appear from my
                             # cicada phone app"): the reminders the phone schedules as local notifications.
                             ("GET", "/reminders"),
+                            ("POST", "/capture/pages/check"),
                             # Ruling 117 (owner 2026-12-21, amending 38 and 95): the phone may search, ask and list page
                             # names. Names, titles and what Ask wrote; never a conversation's text (`phone_memory`).
                             ("GET", "/capture/memory"), ("POST", "/capture/find"), ("POST", "/capture/ask")})

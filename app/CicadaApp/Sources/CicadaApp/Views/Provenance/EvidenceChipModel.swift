@@ -193,10 +193,10 @@ enum EvidenceLabel {
 
     /// "You said · Sep 3" — the date from the episode id (`ep_YYYY-MM-DD_nnn`);
     /// a page has no date to give.
-    static func chipText(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?,
+    static func chipText(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?, said: String? = nil,
                          locale: Locale = .autoupdatingCurrent,
                          timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        let label = Self.label(chip, meta: meta)
+        let label = said ?? Self.label(chip, meta: meta)
         guard let day = ReaderTime.day(timestamp: nil, episode: chip.episode, locale: locale,
                                        timeZone: timeZone, withYear: false) else { return label }
         return "\(label) · \(day)"
@@ -204,10 +204,10 @@ enum EvidenceLabel {
 
     /// The VoiceOver label (§4.3): "You said, September 3, in Index choice.
     /// Opens the conversation."
-    static func accessibility(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?, opens: Bool,
+    static func accessibility(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?, said: String? = nil, opens: Bool,
                               locale: Locale = .autoupdatingCurrent,
                               timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        var parts = [label(chip, meta: meta)]
+        var parts = [said ?? label(chip, meta: meta)]
         if let date = ReaderTime.episodeDate(chip.episode, timeZone: timeZone) {
             var style = Date.FormatStyle().day().month(.wide)
             style.locale = locale
