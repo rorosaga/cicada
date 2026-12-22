@@ -4249,7 +4249,7 @@ sources stay, and it is not pushed to Recent; a request that failed shows a sent
 (owner 2026-12-21, ruling 116; §9 2026-12-21).** `AskViewModel.turns` holds what was asked since the app opened, per
 memory (another memory's turns never show, and an answer that lands after a switch is kept by neither); each question is
 sent alone. **The open question under an answer (ruling 120, 2026-12-22).** The answer may name one (`AskResponse.question`,
-chosen by the backend, `api.md`); `AskTurn.openQuestion` draws it while `visibleInbox` still holds it (`QuestionInAnswer`),
+chosen by the backend, `api/auth.md`); `AskTurn.openQuestion` draws it while `visibleInbox` still holds it (`QuestionInAnswer`),
 its answers from `InPlaceAnswers.offer` through `InboxViewModel.answer`, so the hold and its Undo are the list's own. What
 was noted lives on the turn and is read against `visibleInbox`: an answer undone or not saved shows its question again.
 Each request carries the ids this conversation has shown (`skipQuestions`). A turn is the question's bubble, then the answer (its days in words when drawn, `DayWords.inText`; stored as written), its gaps ("Not in your memory") and one list

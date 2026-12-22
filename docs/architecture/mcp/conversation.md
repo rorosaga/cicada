@@ -209,7 +209,7 @@ recall's own inbox block was a body-text token match (a recall for "alpha projec
   project's name and one common word. Never a hardcoded name; an unready index means "not everyday".
 - **Cicada's own Ask is a reader too (ruling 120, 2026-12-22):** `mcp_tools.questions_about` is the whole check
   (visibility, gate, order, one fading question last), and both `mode="ask"` and the question under an answer
-  (`ask_question`, `api.md`) read it, so the two can never disagree.
+  (`ask_question`, `api/auth.md`) read it, so the two can never disagree.
 - **Three readers, one gate:** `cicada_check_nudges(mode="ask", topic=<the person's words>, entity_ids)` (at most
   2, highest priority first; no `topic`, no question), recall's proactive block (`_relevant_inbox`, the query as the
   conversation, the session's skips honoured) and the recall hook (`hook_recall._open_question`, the prompt as the
