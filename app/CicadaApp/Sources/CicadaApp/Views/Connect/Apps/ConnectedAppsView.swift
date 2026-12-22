@@ -23,8 +23,6 @@ struct ConnectedAppsView: View {
     @State private var onScreen = false
     @State private var probedOnScreen = false
 
-    /// The three named providers always have a row; any other app only once one is connected.
-    private static let named: [ConnectProvider] = [.claude, .chatgpt, .gemini]
     /// The landing a sheet was already opened for, so coming back to the page does not open it again.
     @MainActor private static var handledLanding: Int?
 
@@ -96,7 +94,7 @@ struct ConnectedAppsView: View {
         let custom = ConnectProvider.custom.connections(in: model.connectors)
         let past = model.connectors.filter { !$0.isActive }
         return SettingsGroupCard(header: Copy.ConnectApps.header) {
-            ForEach(Array(Self.named.enumerated()), id: \.element) { index, provider in
+            ForEach(Array(ConnectProvider.named.enumerated()), id: \.element) { index, provider in
                 if index > 0 { SettingsDivider() }
                 providerRows(provider)
             }
