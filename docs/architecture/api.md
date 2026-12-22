@@ -418,6 +418,7 @@ a phone app from before it ignores) and `v: 1`, the code's alphabet and
   id twice is one question) and answers 202; the answer is read at `ask/{id}`: `{id, state: working | done, answer: {text,
   confidence, gaps, pages: [{id, name}], conversations: [{title, day}], conversationCount, failure, resetsAt}}`, by the asking
   device only, for 15 minutes, in memory only. 429 past two at once or 40 an hour. Never a conversation's text or id.
+  `text` and `gaps` are for a person, so their days are in words (`day_words`); agents' `/ask` keeps them exact.
   The times a phone asked are in `$CICADA_HOME/devices/phone_asks.json` (ids and times only). These routes are answered
   where they arrive (`replica_routes` `LOCAL`), never forwarded.
 - **422** (every route, 2026-12-22): `detail` is `[{type, loc, msg}]`; what was sent is never repeated.
