@@ -830,7 +830,10 @@ question (a page's lead sentence) is not a claim and is not reached here.
 **A stated day (W7, 2026-10-23):** a Stage 1 relationship may carry `ends`, an absolute day the model resolves from the
 conversation's day ("my last day is a week from today"); anything but a real ISO date is dropped, so nothing relative is
 stored (`entity_extractor._stated_day`). On an `over` label it dates the ending (the job closes on the last day, not
-the day it was said); on any other label it is the claim's `expected_end`. An ending still ahead of the day Sleep reads
+the day it was said); on any other label it is the claim's `expected_end`. **One already past when it was said**
+(2026-12-22: "works at Acme, June to August 2024" on a CV) is history whatever its verb, closed on that day
+(`claim_reconciler._place_over`): never a second current job, and never a restatement of the same job said since, which is
+a later period. An open belief last said by that day is what it ends. An ending still ahead of the day Sleep reads
 it sets `expected_end` on what it would close instead of a future `valid_to`, and expiry closes it on the day.
 **What rests on a job (W7):** the seed's `dependents` under `works-at` (`reports-to`, `managed-by`, `manages`,
 `managed`, and their qualified labels; `EndingFn.depends_on`). Stage 1 gives such a relationship the organisation it
