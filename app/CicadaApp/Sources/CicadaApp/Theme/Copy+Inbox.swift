@@ -6,9 +6,8 @@ import CicadaUI
 /// parallel tracks edit `Copy.swift`.
 extension Copy {
     enum Inbox {
-        static let title = "Inbox"
-        /// Ruling 48 (2) — the full list is Home's sub-view: its eyebrow is the path back ("Home · All questions").
-        static let homePath = "Home · All questions"
+        /// The page's title (owner 2026-12-21): the questions, by their own name.
+        static let pageTitle = "Questions"
         static let backHome = "Back to Home"
         static func pending(_ n: Int) -> String { "\(UsageFormat.count(n)) pending" }
         static func position(_ i: Int, of n: Int) -> String { "\(UsageFormat.count(i)) of \(UsageFormat.count(n))" }
@@ -93,7 +92,7 @@ extension Copy {
         static let archived = "Archived"
         static let undo = "Undo"
         /// R-DI3 — another client moved the active bank inside the window.
-        static let answerNotSaved = "Your last answer wasn't saved because the memory bank changed. It's still in the inbox."
+        static let answerNotSaved = "Your last answer wasn't saved because the memory bank changed. It's still in Questions."
 
         // The focus card (Task 3 — DR-41, DR-42, DR-43, DR-54, R-DI12, R-DI15)
         static func aConversation(_ app: String) -> String { "a \(app) conversation" }
@@ -173,7 +172,7 @@ extension Copy {
             (open ? "Open: " : "") + kind + ": " + question
         }
         static let checking = "Checking what needs you…"
-        static let loadFailed = "Couldn't load the inbox"
+        static let loadFailed = "Couldn't load your questions"
         static let retry = "Retry"
         static let nothingPending = "Nothing pending"
         static func lastSleep(_ phrase: String) -> String { "Last Sleep cycle \(phrase)." }
@@ -236,7 +235,7 @@ extension Copy.Inbox {
         }
         static let end = "End review"
         static let endHelp = "Back to all questions (Esc). Skipped questions stay there."
-        static let openInInbox = "Open in Inbox"
+        static let openInInbox = "Open in Questions"
         static let openInInboxHelp = "Answer this one in its full card: another answer, not now, the conversation"
         static let skip = "Skip"
         static let skipHelp = "Leave it with your questions and go to the next one (S)"
@@ -299,7 +298,7 @@ extension Copy.Inbox {
             guard skipped > 0 else { return "\(a)." }
             return "\(a), \(UsageFormat.count(skipped)) skipped. Skipped questions stay with the rest."
         }
-        static let backToInbox = "Back to the Inbox"
+        static let backToInbox = "Back to all questions"
     }
 }
 

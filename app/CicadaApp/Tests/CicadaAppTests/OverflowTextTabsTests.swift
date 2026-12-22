@@ -36,7 +36,7 @@ final class OverflowTextTabsTests: XCTestCase {
             Text("More ⌄").font(CicadaTheme.metaMediumFont).padding(.horizontal, 9)
         })
         // The Inbox's eyebrow as `EyebrowRow` draws it (ROR-118): the page name in 20 semibold, the rest in meta.
-        let parts = Eyebrow.split(Copy.Inbox.homePath)
+        let parts = Eyebrow.split(Copy.Inbox.pageTitle)
         let eyebrow = Self.ideal(HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
             Text(parts.name).font(CicadaTheme.pageNameFont)
             Text(parts.rest ?? "").font(CicadaTheme.metaFont)

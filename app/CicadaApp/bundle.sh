@@ -136,6 +136,15 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>NSAppleEventsUsageDescription</key><string>Cicada reads your notes in Apple Notes when you sync them, and in Chrome the page you save or a bookmark you ask it to remove, so what you keep there becomes part of your memory, kept in plain files on this Mac. It never changes a note.</string>
   <key>NSLocalNetworkUsageDescription</key><string>Cicada finds your other devices on this network so they can share one memory directly, with nothing in between. It only looks for Cicada on the devices you paired.</string>
   <key>NSBonjourServices</key><array><string>_cicada._tcp</string></array>
+  <!-- cicada://sign-in: the connector's sign-in page opens the box for its code (SignInLink). It carries nothing. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>com.rorosaga.cicada.sign-in</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>CFBundleURLSchemes</key><array><string>cicada</string></array>
+    </dict>
+  </array>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

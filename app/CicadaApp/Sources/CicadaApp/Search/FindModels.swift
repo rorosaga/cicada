@@ -42,7 +42,7 @@ enum FindGroupID: Int, CaseIterable, Comparable, Sendable {
         case .beliefs: "Beliefs"
         case .sources: "Sources & papers"
         case .files: "Files"
-        case .inbox: "Inbox"
+        case .inbox: Copy.Inbox.pageTitle
         case .backlog: "Backlog"
         case .settings: "Settings"
         case .actions: "Actions"
@@ -61,7 +61,7 @@ enum FindGroupID: Int, CaseIterable, Comparable, Sendable {
         case .beliefs: "text.quote"
         case .sources: "photo.stack"
         case .files: "waveform"
-        case .inbox: "tray.full"
+        case .inbox: AppTab.inbox.icon
         case .backlog: "checklist"
         case .settings: "gearshape"
         case .actions: "bolt"

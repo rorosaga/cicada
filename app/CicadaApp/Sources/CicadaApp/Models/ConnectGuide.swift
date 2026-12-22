@@ -6,7 +6,7 @@ import CicadaUI
 /// steps, and the guide's floating cursor points at each step's `targets` in the provider's page, read from the
 /// browser's accessibility tree, the first label found winning. The labels are the providers' own, from their help
 /// pages as of 2026-12-02 (claude.ai: support.claude.com 11175166; ChatGPT: help.openai.com 12584461; Gemini:
-/// support.google.com/gemini 17209137). A label that moved only means the cursor waits in the corner: the words still
+/// support.google.com/gemini 17209137; Muse: seen on muse.ai 2026-12-21). A label that moved only means the cursor waits in the corner: the words still
 /// say what to do.
 struct ConnectGuideStep: Equatable, Identifiable, Sendable {
     enum Kind: Equatable, Sendable {
@@ -59,8 +59,9 @@ enum ConnectGuide {
             ]
         case .muse:
             return [
-                .init(id: 1, kind: .onPage, text: w.musePaste),
-                .init(id: 2, kind: .code, text: w.code),
+                .init(id: 1, kind: .open, text: w.openMuse),
+                .init(id: 2, kind: .onPage, text: w.museConnect, targets: ["Connect"]),
+                .init(id: 3, kind: .code, text: w.code),
             ]
         case .custom:
             return [

@@ -15,6 +15,13 @@ final class SaveWhyNSPanel: NSPanel {
 
     override var canBecomeKey: Bool { clickedInside }
 
+    /// The person asked for this panel to type in it (a link they pressed, a Settings button): it takes the keyboard
+    /// as a click inside would. Never for a panel that shows by itself.
+    func takeKeyboard() {
+        clickedInside = true
+        makeKey()
+    }
+
     /// 2026-10-19 — a click inside is about to take the keyboard (AppKit makes a clicked panel key): the controller
     /// remembers which app had it first, to give it back.
     var onTakingKey: (() -> Void)?

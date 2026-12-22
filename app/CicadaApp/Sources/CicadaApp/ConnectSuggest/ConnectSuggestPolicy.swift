@@ -49,14 +49,14 @@ enum ConnectSuggestApps {
         return ConnectProvider(rawValue: String(entryId.dropFirst(connectorPrefix.count)))
     }
 
-    /// The providers the notch offers on their own site (owner ruling 2026-12-02): Claude and ChatGPT everywhere;
-    /// Gemini only on a Mac set to the US, since Google lets only US personal accounts add a custom app and an offer
+    /// The providers the notch offers on their own site (owner ruling 2026-12-02): Claude, ChatGPT and
+    /// Muse everywhere; Gemini only on a Mac set to the US, since Google lets only US personal accounts add a custom app and an offer
     /// most people elsewhere cannot finish is friction. `custom` has no site.
     static func offersConnector(_ provider: ConnectProvider, region: String?) -> Bool {
         switch provider {
-        case .claude, .chatgpt: true
+        case .claude, .chatgpt, .muse: true
         case .gemini: region == "US"
-        case .muse, .custom: false
+        case .custom: false
         }
     }
 

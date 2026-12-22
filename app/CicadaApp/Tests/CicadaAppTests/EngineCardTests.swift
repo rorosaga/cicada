@@ -64,7 +64,7 @@ final class EngineCardTests: XCTestCase {
         XCTAssertFalse(EngineOption.isSelectable(appOnly, selectedMode: "auto"), "a tool Sleep can't run can't be chosen")
     }
 
-    /// ROR-46 — Sources is one inbox, and never the symbol the Inbox itself wears (⌘K's `tray.full`).
+    /// ROR-46 — Sources is one inbox, and never the symbol Questions wears.
     func testSourcesIsOneInboxAndNotTheInboxPagesSymbol() {
         XCTAssertEqual(AppTab.sources.icon, "tray")
         XCTAssertNotEqual(AppTab.sources.icon, AppTab.inbox.icon)

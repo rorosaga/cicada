@@ -183,12 +183,11 @@ struct InboxRowSlots: Equatable {
     }
 }
 
-/// DR-25 — "Inbox · 6 pending", or "Inbox · 1 of 6 · Conflict" while a question is open.
+/// DR-25 — the page's name.
 enum InboxEyebrow {
-    /// Say it once (owner 2026-10-19) — "Inbox", whatever is open: the tabs beside it carry the counts ("All 9"), the
+    /// Say it once (owner 2026-10-19; "Questions" since 2026-12-21) — the page's name, whatever is open: the tabs beside it carry the counts ("All 9"), the
     /// selected row says which question is open and the card names its kind, so the eyebrow repeats none of them.
-    /// Ruling 48 (2): the list is Home's sub-view, so the eyebrow is the path back — Esc takes it.
-    static func text(visible: [InboxItem], openId: String?) -> String { Copy.Inbox.homePath }
+    static func text(visible: [InboxItem], openId: String?) -> String { Copy.Inbox.pageTitle }
 }
 
 /// DR-45 — "All 6 · Decay 1 · Conflict 2 …": the kinds present, in a stable order, never a dot.

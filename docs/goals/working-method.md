@@ -45,6 +45,7 @@ list is what a reviewer checks:
 | Bench tier | `make test-bench` | 12 tests, ~50 s, 2026-10-19: **1 known failure**, `test_projects_bench.py` (the 2,500-page project list's p95 is ~230 ms against its 80 ms budget; it was an unrun `CICADA_BENCH=1` opt-in until the marker). Run on a quiet machine. Every budget is CPU time with the wall under 4×, timed with the heap frozen out of the collector (`api/tests/_bench.py`: `measure`, `Timer`, `frozen`), so it holds inside the full suite too (2026-10-29) |
 | Backend | `api/.venv/bin/python -m pytest api/tests -q -p no:cacheprovider` | October 5 audit on `4264e297`: 6,016 passed, **1 known G185 failure**, 1 skipped; rerun for the change |
 | App | `cd app/CicadaApp && swift test` | **0 failures** |
+| App, off the owner's Mac | `.github/workflows/swift-suite.yml`: push the commit to `swift/<name>` (or to `full/<name>`, with the backend suite), read that run, delete the branch | **0 failures** in ~15 min, 2026-12-22. It leaves out the few a hosted runner can't judge (scrolling, pixels, two timings, the Mac's own appearance; named in the file): run those on a Mac before a release |
 | Graph (JS) | `node --test app/CicadaApp/Tests/graph/*.test.js` | **0 failures.** Pass the glob, not the directory — a bare directory arg fails with a bare "test failed". |
 
 **A checkout without its own `api/.venv` fails four tests by design (2026-10-22).** A scratch worktree run with the

@@ -422,9 +422,14 @@ enum ProjectKnowledgeLayout {
     static let panelWidth: CGFloat = 312
     static let cardWidth: CGFloat = 640
     static let gap: CGFloat = 24
+    /// The narrowest card and panel that still sit side by side, in units.
+    static let floor: CGFloat = cardWidth * 0.85 + panelWidth + gap
+    /// The project's column with its gutters, a unit over the floor so a rounded width never folds the panel
+    /// (2026-12-21): with the sidebar open at 1440 the list gives up the difference (`ColumnLayout.plan(detailWants:)`).
+    static let columnWants: CGFloat = floor + 2 * ColumnLayout.gutterWide + 1
 
     static func sideBySide(available: CGFloat) -> Bool {
-        available >= CicadaTheme.scaled(cardWidth * 0.85 + panelWidth + gap)
+        available >= CicadaTheme.scaled(floor)
     }
 }
 
