@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import CicadaUI
 
 /// G272 (ruling 108 amended 2026-12-17) — the person's own reminders (`GET /reminders`), the phone app's list, read by
 /// the Mac for Home's quiet block. Never an alert: no notification, no notch card, no sound; the phone stays the only
@@ -86,6 +87,11 @@ struct CicadaReminder: Codable, Equatable, Identifiable {
     /// Slice e: the thing's own time (a deadline, a renewal) and each alert's minutes before it.
     let on: String?
     let leadMinutes: [Int]?
+    /// What "this" was: a few words from the assistant they asked, and its name. Never the person's own words.
+    var about: String? = nil
+    var aboutBy: String? = nil
+    /// The title of the conversation it was asked in; nil when it would add nothing.
+    var conversationTitle: String? = nil
 }
 
 /// Home's quiet list, pure so the view and the tests read one function: open reminders with a time, due today,
@@ -105,6 +111,15 @@ enum HomeReminders {
         let deliveredBy: String?
         /// The thing's own day when the alert comes before it ("3 Mar"); nil otherwise.
         let on: Date?
+        /// What it was about, said as whose words it is: the assistant's naming, else the conversation's title.
+        var context: String? = nil
+    }
+
+    static func context(_ r: CicadaReminder) -> String? {
+        if let about = r.about, !about.isEmpty {
+            return Copy.HomeReminders.named(about, by: r.aboutBy ?? r.askedIn)
+        }
+        return r.conversationTitle.flatMap { $0.isEmpty ? nil : Copy.HomeReminders.inConversation($0) }
     }
 
     static func rows(_ list: CicadaReminderList?, now: Date, hidden: Set<String> = []) -> [Row] {
@@ -114,7 +129,7 @@ enum HomeReminders {
                   due.timeIntervalSince(now) <= horizon else { return nil }
             let on = r.on.flatMap(parse).flatMap { $0 > due ? $0 : nil }
             return Row(id: r.id, what: r.what, due: due, overdue: due <= now,
-                       deliveredBy: r.holder == "cicada" ? nil : r.holder, on: on)
+                       deliveredBy: r.holder == "cicada" ? nil : r.holder, on: on, context: context(r))
         }
         return Array(out.sorted { $0.due != $1.due ? $0.due < $1.due : $0.id < $1.id }.prefix(maxRows))
     }

@@ -338,6 +338,102 @@ def test_the_hook_route_adds_the_line_to_the_note(hooked, monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
+# what "this" was: named by the assistant they asked, else the conversation's own title; never as the person's words
+# --------------------------------------------------------------------------- #
+
+
+def _chat(bank, session, title, *, number=901, extra=""):
+    folder = bank / "episodes"
+    folder.mkdir(exist_ok=True)
+    (folder / f"ep_2026-12-09_{number}.md").write_text(
+        f"---\nid: ep_2026-12-09_{number}\ntitle: {title}\ntimestamp: '2026-12-09T16:00:00Z'\nsource: claude-code\n"
+        f"harness: claude-code\nsession_id: {session}\ncapture_kind: transcript\n{extra}---\n\nuser: {title}\n",
+        encoding="utf-8")
+    bank_index.invalidate()
+
+
+def _pointing(bank, session="ses_test", quote="remind me to hop back into this later"):
+    return reminders.add(bank, what="hop back into this", quote=quote, due=NOW - timedelta(minutes=1), tz=TZ,
+                         made_by="cicada", via="hook", harness="claude-code", session=session, now=NOW)["item"]
+
+
+def test_the_hook_asks_the_agent_to_name_what_this_is_in_any_language_and_its_answer_keeps_his_words(hooked):
+    for prompt in ("remind me tonight to hop back into this", "recuérdame mañana seguir con esto"):
+        filed = reminder_hook.file_from_prompt(hooked.parent, prompt, harness="claude-code", session_id="ses_test",
+                                               now=NOW)
+        assert 'about="..."' in filed.note and "never guess" in filed.note
+    before = reminders.get_item(hooked, "R1")
+    said = mcp_tools.remind(_ctx(hooked), move="R1", about="the launch post draft")
+    assert said.startswith("R1 (hop back into this) now says what it is about: the launch post draft.")
+    after = reminders.get_item(hooked, "R1")
+    assert (after.about, after.about_by) == ("the launch post draft", "claude-code")
+    assert (after.quote, after.what, after.due) == (before.quote, before.what, before.due)
+    assert "reminders/R1.md: named (source: n/a, trigger: mcp/claude-code)" in _git(hooked, "log", "-1", "--format=%B")
+    assert "nothing was written" in mcp_tools.remind(_ctx(hooked), move="R1", about="the launch post draft")
+    # The agent's own call with the same words may carry it too: one span, one reminder.
+    mcp_tools.remind(_ctx(hooked), what="seguir con esto", quote="recuérdame mañana seguir con esto", about="la tesis")
+    assert reminders.get_item(hooked, "R2").about == "la tesis" and len(reminders.list_items(hooked)) == 2
+
+
+def test_the_conversations_title_is_read_live_and_left_out_when_it_adds_nothing(bank):
+    item = _pointing(bank)
+    title = lambda: reminders.conversation_title(bank, item)  # noqa: E731
+    assert title() is None                                              # not captured yet
+    _chat(bank, "ses_test", "Fix the login page")
+    assert title() == "Fix the login page"
+    from api.services import chat_shelf
+    chat_shelf.set_marks(bank, "ses_test", title="Login work")          # the person's own name for it wins
+    assert title() == "Login work"
+    chat_shelf.set_marks(bank, "ses_test", title="")
+    for says_nothing in ("Claude Code session", "remind me to hop back into this later"):
+        _chat(bank, "ses_test", says_nothing)
+        assert title() is None, says_nothing
+    _chat(bank, "ses_test", "Fix the login page")
+    (bank / "episodes" / "ep_2026-12-09_901.md").unlink()               # deleted: its title goes along
+    bank_index.invalidate()
+    assert title() is None
+    assert "login" not in (bank / item.path).read_text().lower()        # never copied into the item
+
+
+def test_an_assistants_list_says_what_it_was_about_and_whose_words_that_is(bank):
+    _pointing(bank)
+    _chat(bank, "ses_test", "Fix the login page")
+    own = mcp_tools.reminders_today(_ctx(bank))
+    assert '(asked in the conversation titled "Fix the login page")' in own
+    # The title is the person's first message, so a connection holding only `reminders` never reads it.
+    assert "login" not in mcp_tools.reminders_today(_ctx(bank, {"reminders"}))
+    mcp_tools.remind(_ctx(bank), move="R1", about="the login redirect")
+    for ctx in (_ctx(bank), _ctx(bank, {"reminders"})):
+        text = mcp_tools.reminders_today(ctx)
+        assert "about: the login redirect; named by Claude Code, not their words" in text
+        assert 'Asked: "remind me to hop back into this later"' in text and "titled" not in text
+
+
+def test_the_due_line_says_what_it_was_about(hooked, tmp_path, monkeypatch):
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home3"))
+    _pointing(hooked, session="ses_other")
+    _chat(hooked, "ses_other", "Fix the login page")
+    line = reminder_hook.due_line(hooked.parent, "hi", harness="claude-code", session_id="ses_now", now=NOW)
+    assert 'hop back into this (asked in the conversation titled "Fix the login page"), due' in line
+
+
+def test_the_phones_rows_carry_the_context_and_the_etag_moves_when_the_conversation_is_captured(client):
+    c, bank = client
+    _pointing(bank)
+    first = c.get("/reminders")
+    row = first.json()["reminders"][0]
+    assert (row["about"], row["aboutBy"], row["conversationTitle"]) == (None, None, None)
+    _chat(bank, "ses_test", "Fix the login page")       # the item's own file did not change
+    second = c.get("/reminders", headers={"If-None-Match": first.headers["ETag"]})
+    assert second.status_code == 200 and second.json()["reminders"][0]["conversationTitle"] == "Fix the login page"
+    assert c.get("/reminders", headers={"If-None-Match": second.headers["ETag"]}).status_code == 304
+    reminders.move(bank, "R1", due=None, by="claude-code", about="the login redirect")
+    row = c.get("/reminders").json()["reminders"][0]
+    assert (row["what"], row["about"], row["aboutBy"]) == ("hop back into this", "the login redirect", "Claude Code")
+    assert c.post("/reminders/R1/done").json()["conversationTitle"] == "Fix the login page"
+
+
+# --------------------------------------------------------------------------- #
 # the phone's list
 # --------------------------------------------------------------------------- #
 
