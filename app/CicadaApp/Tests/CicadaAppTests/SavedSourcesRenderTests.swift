@@ -61,6 +61,22 @@ final class SavedSourcesRenderTests: XCTestCase {
         return model
     }
 
+    /// Ruling 116 (4): a long title gets a second line and no third, and the account and folder keep their own line under it.
+    func testATileGivesItsTitleTwoLinesAndKeepsTheAccountLine() {
+        func height(_ title: String, author: String?) -> CGFloat {
+            let save = SavedItem(item: ChannelItem(kind: .media, id: "save-1", title: title, day: nil), source: "x")
+            let tile = SavedTile(save: save, mark: nil, line: "28 Nov", who: SavedGrid.Who(author: author, folder: nil),
+                                 selected: false) {}
+                .frame(width: CicadaTheme.scaled(SavedLayout.tileMin))
+            return NSHostingController(rootView: tile).sizeThatFits(in: CGSize(width: 1_000, height: 2_000)).height
+        }
+        let words = "A calm sensor dashboard with a very long name "
+        let one = height("Short", author: nil), two = height(words, author: nil), long = height(words + words + words, author: nil)
+        XCTAssertGreaterThan(two, one)
+        XCTAssertEqual(long, two, accuracy: 0.5, "a third line is cut")
+        XCTAssertGreaterThan(height(words, author: "studio.example"), two)
+    }
+
     func testRenderTheSavedTab() async throws {
         guard let dir = ProcessInfo.processInfo.environment["SAVED_SOURCES_RENDER_DIR"], !dir.isEmpty else {
             throw XCTSkip("set SAVED_SOURCES_RENDER_DIR to render Sources › Saved")
