@@ -271,11 +271,11 @@ struct InboxPage: View {
                 viewModel.columns.close()
                 focus = .list
             case .none:
-                // Ruling 48 (2): as Home's sub-view, Esc with nothing open goes back to Home. A page of its own in the
-                // sidebar has nowhere to go back to.
+                // Ruling 120: it is a page of Sleep's, so Esc with nothing open goes back there. With a row of its own in
+                // the sidebar it would have nowhere to go back to.
                 guard !AppTab.inbox.onRail else { return }
                 router.pendingTabByKey = true
-                router.pendingTab = .home
+                router.pendingTab = AppTab.inbox.railCell
             }
         }
     }
