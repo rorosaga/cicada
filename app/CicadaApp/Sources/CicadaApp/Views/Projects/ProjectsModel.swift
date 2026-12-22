@@ -7,31 +7,6 @@ enum ProjectLayout {
     static let textMaxWidth: CGFloat = 760
 }
 
-/// §3.8 / R-PP9 — the band's green geometry (the list's mini bar retired with Projects v2, 2026-10-19). From the
-/// project's first moment (or `created`, or an earlier target — whichever is first) to its end: with a plan, the latest target when it lies after today, else a week past today; with no plan, a
-/// week past today and an open end — never a grey remainder that reads "almost done". The fill runs to today.
-struct ProgressSpan: Equatable {
-    static let tailDays = 7
-
-    let start: ISODay
-    let end: ISODay
-    let today: ISODay
-    let planned: Bool
-
-    var days: Int { max(1, end - start) }
-    var fill: Double { fraction(today) }
-
-    func fraction(_ day: ISODay) -> Double { min(max(Double(day - start) / Double(days), 0), 1) }
-
-    static func of(created: ISODay?, days: [ISODay], targets: [ISODay], planned: Bool, today: ISODay) -> ProgressSpan {
-        let first = ([created].compactMap { $0 } + days + targets).min() ?? today
-        let tail = today.adding(tailDays)
-        let end: ISODay
-        if planned, let last = targets.max(), last > today { end = last } else { end = tail }
-        return ProgressSpan(start: min(first, today), end: end, today: today, planned: planned)
-    }
-}
-
 /// Projects v2 (owner 2026-10-19, DESIGN_RULES §9) — the page's two tabs: what the person is doing now, and what they
 /// did. Current holds the projects in motion and, under a static "Gone quiet" label, the ones fading (Projects v3,
 /// decision 17: never a fold); Past holds the rest, paged.
@@ -331,17 +306,6 @@ enum ProjectsModel {
         return Reveal(tab: g.tab, pastLimit: limit)
     }
 
-    /// The same span over the detail's fuller data — the band's (R-PP9).
-    static func span(_ t: ProjectTimeline, planned: Bool, today: ISODay) -> ProgressSpan {
-        let items = t.items.filter { $0.kind != "created" }.compactMap { ISODay($0.day) }
-        let threads = t.now.threads.compactMap { ISODay($0.since) }
-        let targets = t.milestones.filter { $0.source != "expectedEnd" }.flatMap { m in
-            [ISODay(m.target), ISODay(m.doneOn), earlierTarget(m)].compactMap { $0 }
-        }
-        return ProgressSpan.of(created: ISODay(t.project.created), days: items + threads, targets: targets,
-                               planned: planned, today: today)
-    }
-
     /// A moved milestone's previous target: the newest earlier claim in its chain — a `milestone`'s `target`, or a
     /// read-compat `due`'s own date, its `object` — so the chain crosses the `due` → `milestone` hop (R-PJ4).
     static func earlierTarget(_ m: ProjectMilestone) -> ISODay? {
@@ -353,14 +317,6 @@ enum ProjectsModel {
             }
         }
         return nil
-    }
-
-    /// A mark's hover words: the sentence's first six words, read through `PageLine` first so a link is counted and
-    /// shown as its page's name, never as brackets a cut could leave half of.
-    static func firstWords(_ text: String, count: Int = 6, links: PageLinkIndex = .empty) -> String {
-        let line = PageLine.plain(text, links: links)
-        let words = line.split(separator: " ")
-        return words.count > count ? words.prefix(count).joined(separator: " ") + "…" : line
     }
 
     /// R-PP24 — a ⌘K entity row lands in Projects when its node is a project.

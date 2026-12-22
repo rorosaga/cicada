@@ -225,19 +225,26 @@ def build(memory_path: Path, stem: str, *, tz_name: str | None, offset: int = 0,
             provider_label=PROVIDER_LABELS.get(provider[0], provider[0]) if provider else None,
             manual=ep in project_ownership.tied(fm, project_ownership.ADDED_KEY),
             by=tied_row.get("by"), reason=tied_row.get("reason")))
-    # Ruling 56: what an agent off the trust list proposed: one row per conversation, apart from the ties, never counted.
-    proposed, seen = [], set()
+    return ProjectConversations(project=stem, total=len(ordered), counts=counts, conversations=rows, offset=offset,
+                                partial=partial or bank.partial, proposed=proposed(bank, fm, set(groups)))
+
+
+def proposed(bank: _Bank, fm: dict, tied: set[str]) -> list:
+    """Ruling 56: what an agent off the trust list proposed: one row per conversation, apart from the ones already tied
+    (``tied``, conversation keys), never counted."""
+    from api.models.schemas import ProjectConversationRow
+
+    out, seen = [], set()
     for row in project_ownership.proposed_ties(fm):
         ep = str(row.get("episode") or "")
         conv = _conversation(bank, ep) if ep in bank.episodes else None
         key = _conv_key(bank, ep) if conv is not None else None
-        if conv is None or key in seen or key in groups:
+        if conv is None or key in seen or key in tied:
             continue
         seen.add(key)
-        proposed.append(ProjectConversationRow(**conv.model_dump(), day=_ep_day(bank, ep), by=row.get("by"),
-                                               reason=row.get("reason")))
-    return ProjectConversations(project=stem, total=len(ordered), counts=counts, conversations=rows, offset=offset,
-                                partial=partial or bank.partial, proposed=proposed)
+        out.append(ProjectConversationRow(**conv.model_dump(), day=_ep_day(bank, ep), by=row.get("by"),
+                                          reason=row.get("reason")))
+    return out
 
 
 def count(memory_path: Path, stem: str, *, tz_name: str | None, bank: _Bank | None = None,

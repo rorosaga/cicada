@@ -38,7 +38,7 @@ from api.config import Settings, get_settings
 from api.models.schemas import (ConversationTie, HappeningCreate, InfluenceCreate, InfluenceWithdraw,
                                 MilestoneCreate, MilestonePatch, ProjectAccept, ProjectConversations, ProjectCreate,
                                 PageTie, ProjectOwnershipResponse, ProjectPatch, ProjectsResponse, ProjectTimeline,
-                                ProjectWriteResponse, ThreadSettle, WithdrawRequest)
+                                ProjectWork, ProjectWriteResponse, ThreadSettle, WithdrawRequest)
 from api.services import (bank_index, episode_scrub, sync_ticker, git_service, handshake, markdown_parser, owner_identity,
                           progress, project_timeline, search_index, state_dictionary, sync_service, telemetry,
                           turn_authorship, when, write_admission)
@@ -587,6 +587,32 @@ async def get_project_conversations(project_id: str, request: Request, response:
     result = await run_in_threadpool(project_conversations.build, mp, stem, tz_name=tz, offset=offset, limit=limit)
     _unpin_degraded(response, index_state, result)
     return result
+
+
+@router.get("/projects/{project_id}/work", response_model=ProjectWork)
+async def get_project_work(project_id: str, request: Request, response: Response, day: Optional[str] = None,
+                           before: Optional[str] = None, limit: int = 40, settings: Settings = Depends(get_settings)):
+    """Ruling 119: the project's conversations and the person's lines, newest first, with the days they lit (one rule
+    for both, `project_work`). ``day`` answers one day unfolded, ``before`` the next page. Same ETag folding as the
+    timeline, and no ETag while the word index builds."""
+    from api.services import project_work
+
+    mp, tz = settings.memory_path, _tz()
+    try:
+        day, before = (date.fromisoformat(v[:10]).isoformat() if v else None for v in (day, before))
+    except ValueError:
+        raise HTTPException(400, "day and before must be dates (YYYY-MM-DD)")
+    with sync_ticker.request_scans(mp):
+        stem = _project_stem(mp, project_id)
+        etag = await sync_service.etag_for_async(mp, "entities", "episodes", "inbox",
+                                                 extra=f"project-work|{stem}|{day or ''}|{before or ''}|{limit}|"
+                                                       f"{project_timeline.PROJECT_SHAPE}|{tz}|{project_timeline.owner_token(mp)}")
+        if (early := sync_service.conditional(request, response, etag)) is not None:
+            return early
+        index_state = await run_in_threadpool(_index_state, mp)
+        result = await run_in_threadpool(project_work.build, mp, stem, tz_name=tz, day=day, before=before, limit=limit)
+        _unpin_degraded(response, index_state, result)
+        return result
 
 
 @router.post("/projects/{project_id}/conversations", response_model=ProjectOwnershipResponse)

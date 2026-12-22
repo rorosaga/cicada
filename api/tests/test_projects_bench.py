@@ -92,3 +92,31 @@ def test_the_conversations_read_fits_the_timelines_budget(big):
     detail = _p95(lambda: project_timeline.build(big, "proj-00", tz_name="UTC"))
     _within("project conversations", convs, 0.150)
     _within("project detail", detail, 0.150)
+
+
+def test_a_busy_projects_work_fits_the_pages_budget(big):
+    """Ruling 119: 300 conversations of 40 timed turns each, tied to one project: the Work read inside the project
+    page's own budget."""
+    from api.services import project_ownership, project_work
+
+    for n in range(300):
+        day = DAY0 + timedelta(days=n // 3)
+        body, stamps = "", []
+        for k in range(40):
+            stamps.append({"offset": len(body), "ts": f"{day.isoformat()}T{8 + k // 6:02d}:{k % 6 * 10:02d}:00Z"})
+            body += f"user: step {k} of proj-01\n"
+        ep = f"ep_{day.isoformat()}_{500 + n}"
+        markdown_parser.write(big / "episodes" / f"{ep}.md",
+                              {"id": ep, "timestamp": f"{day.isoformat()}T08:00:00+00:00", "processed": True,
+                               "origin": "claude-code", "harness": "claude-code", "session_id": f"ses_{n}",
+                               "title": f"Session {n}", "turns": stamps}, body)
+    bank_index.invalidate()
+    project_ownership.tie(big, "proj-01", f"ep_{DAY0.isoformat()}_500")
+    page = big / "entities" / "proj-01.md"
+    parsed = markdown_parser.parse(page)
+    parsed.frontmatter["conversations_added"] = [f"ep_{(DAY0 + timedelta(days=n // 3)).isoformat()}_{500 + n}" for n in range(300)]
+    markdown_parser.write(page, parsed.frontmatter, parsed.body)
+    bank_index.invalidate()
+    assert search_index.ensure_fresh(big, wait=True, max_age_s=0) == "ready"
+    assert project_work.build(big, "proj-01", tz_name="UTC").conversations >= 300
+    _within("project work", _p95(lambda: project_work.build(big, "proj-01", tz_name="UTC")), 0.150)

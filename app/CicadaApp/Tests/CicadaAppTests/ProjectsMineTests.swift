@@ -3,7 +3,7 @@ import XCTest
 @testable import CicadaUI
 
 /// Projects v2 (ruling 45, wire g141-7; ruling 56, g141-10): the list is the person's own, nothing is suggested, the
-/// header is theirs, and the knowledge panel says why each conversation is tied. Synthetic demo fiction only.
+/// header is theirs, and an untie leaves the page at once. Synthetic demo fiction only.
 @MainActor
 final class ProjectsMineTests: XCTestCase {
     private func listCache(_ wire: ProjectFixtures.Wire) async -> (ProjectsCache, FakeProjectsAPI) {
@@ -54,7 +54,7 @@ final class ProjectsMineTests: XCTestCase {
     /// what was not counted.
     func testAProposedConversationLeavesThePageOnEitherAnswer() {
         let row = ProjectConversationRow(episodeId: "ep_1", title: "One")
-        let page = ProjectConversationsPage(project: "p", total: 0, proposed: [row])
+        let page = ProjectWork(project: "p", proposed: [row])
         for remove in [true, false] {
             let paint = ProjectPaint(id: UUID(), change: .tie(id: "p", episode: "ep_1", remove: remove))
             let out = ProjectPaint.apply([paint], to: page, project: "p")
@@ -89,23 +89,21 @@ final class ProjectsMineTests: XCTestCase {
     }
 
     func testAnUntiePaintsTheConversationOut() {
-        let page = ProjectConversationsPage(project: "p", total: 2, counts: ["named": 2], conversations: [
-            ProjectConversationRow(episodeId: "ep_1", title: "One", why: ["named"]),
-            ProjectConversationRow(episodeId: "ep_2", title: "Two", why: ["named"])])
-        let out = ProjectPaint.apply([ProjectPaint(id: UUID(), change: .tie(id: "p", episode: "ep_1", remove: true))],
-                                     to: page, project: "p")
-        XCTAssertEqual(out.conversations.map(\.episodeId), ["ep_2"])
-        XCTAssertEqual(out.total, 1)
+        func row(_ n: Int, folding: Int = 1) -> ProjectWorkRow {
+            ProjectWorkRow(id: "r\(n)", day: "2026-09-2\(n)", text: "Row \(n)", conversations: folding,
+                           conversation: ProjectConversation(id: "c\(n)", episodeId: "ep_\(n)", title: "Row \(n)"))
+        }
+        let page = ProjectWork(project: "p", total: 7, rows: [row(1), row(2), row(3, folding: 5)], resume: row(1))
+        func without(_ n: Int) -> ProjectWork {
+            ProjectPaint.apply([ProjectPaint(id: UUID(), change: .tie(id: "p", episode: "ep_\(n)", remove: true))], to: page, project: "p")
+        }
+        XCTAssertEqual(without(1).rows.map(\.id), ["r2", "r3"])
+        XCTAssertEqual(without(1).total, 6)
+        XCTAssertNil(without(1).resume)
+        XCTAssertEqual(without(3).rows.map(\.id), ["r1", "r2", "r3"], "a row of five waits for the server's count")
     }
 
-    /// The why line says every signal in words, so hover is never the only explanation.
-    func testTheWhyLineSaysEachSignal() {
-        XCTAssertEqual(Copy.ProjectsMine.whyLine(["named": 6, "repo": 4, "claims": 3, "added": 1]),
-                       "6 you named it in · 4 in its repository · 3 Sleep tied · 1 added by hand")
-        XCTAssertEqual(Copy.ProjectsMine.why("provider", provider: "ChatGPT"), "In your ChatGPT project")
-    }
-
-    /// Q7: side by side when there is room, the panel folded under the card when there is not.
+    /// New project: side by side when there is room, the panel folded under the card when there is not.
     func testThePanelFoldsUnderTheCardWhenNarrow() {
         XCTAssertTrue(ProjectKnowledgeLayout.sideBySide(available: 1100))
         XCTAssertFalse(ProjectKnowledgeLayout.sideBySide(available: 700))
@@ -115,24 +113,8 @@ final class ProjectsMineTests: XCTestCase {
         XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 0, lines: 0, finding: false), .empty)
     }
 
-    /// Projects v3 (decision 9): done items read in the Timeline — every story row and every milestone marked done,
-    /// newest first; nothing is a separate Done fold.
-    func testTheTimelineHoldsTheStoryAndEveryDoneMilestoneNewestFirst() throws {
-        let t = try ProjectFixtures.timeline("rover-arm-project")
-        let entries = ProjectOpen.timeline(t)
-        let items = t.items.filter { $0.kind != "created" }.count
-        let done = t.milestones.filter { $0.status == "done" && $0.source != "expectedEnd" }.count
-        XCTAssertGreaterThan(done, 0, "the demo has a finished milestone — a test over nothing passes vacuously")
-        XCTAssertEqual(entries.count, items + done)
-        let days = entries.compactMap(\.day)
-        XCTAssertEqual(days, days.sorted(by: >))
-        let coming = ProjectOpen.comingUp(t, backlog: nil, today: ProjectFixtures.today)
-        XCTAssertTrue(coming.milestones.allSatisfy { $0.milestone.status == "planned" })
-        XCTAssertLessThanOrEqual(coming.capped().count, ProjectOpen.cap)
-    }
-
     /// Decision 10: an Add paints the person's tie at once (a proposal they took moves out of the proposals), and
-    /// "Not part of it" leaves the list before the server answers.
+    /// "Take out" leaves the list before the server answers.
     func testPagesPaintTheirAddAndTheirRemoval() throws {
         var t = try ProjectFixtures.timeline("rover-arm-project")
         t.pages = [ProjectPageRow(id: "p-1", name: "Proposed Example", tie: "proposed", by: "cursor"),
@@ -203,7 +185,7 @@ final class ProjectsMineTests: XCTestCase {
         XCTAssertFalse(Copy.ProjectsMine.startedLine("app", day: "2026-08-20").contains("2026-08-20"))
     }
 
-    /// Review of #493: the Reader opened from a project's panel carries the project, so its header offers the untie.
+    /// Review of #493: the Reader opened from a project's page carries the project, so its header offers the untie.
     func testTheReaderKnowsWhichProjectOpenedIt() {
         let target = ReaderTarget(episode: "ep_2026-09-12_001", subjectId: "p", fromProject: "p")
         XCTAssertEqual(target.fromProject, "p")

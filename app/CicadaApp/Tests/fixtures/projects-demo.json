@@ -4207,5 +4207,655 @@
    }
   }
  },
- "today": "2026-09-23"
+ "today": "2026-09-23",
+ "work": {
+  "garden-sensor-project": {
+   "conversations": 3,
+   "days": [
+    {
+     "day": "2026-08-02",
+     "n": 1
+    },
+    {
+     "day": "2026-08-24",
+     "n": 1
+    },
+    {
+     "day": "2026-09-14",
+     "n": 1
+    }
+   ],
+   "nextBefore": null,
+   "partial": false,
+   "project": "garden-sensor-project",
+   "proposed": [],
+   "resume": null,
+   "rows": [
+    {
+     "app": "telegram",
+     "at": "2026-09-14T09:00:00Z",
+     "by": null,
+     "chat": "Hourly reports",
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-09-14_003",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Hourly reports"
+     },
+     "conversations": 1,
+     "day": "2026-09-14",
+     "goal": null,
+     "id": "2026-09-14:ep_2026-09-14_003",
+     "kept": "2026-09-14T09:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Garden Sensor Project uses Tool Example G",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": "2026-08-24T09:00:00Z",
+     "by": null,
+     "chat": "Soil readings",
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-08-24_001",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Soil readings"
+     },
+     "conversations": 1,
+     "day": "2026-08-24",
+     "goal": null,
+     "id": "2026-08-24:ep_2026-08-24_001",
+     "kept": "2026-08-24T09:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Garden Sensor Project uses Tool Example C",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": "2026-08-02T09:00:00Z",
+     "by": null,
+     "chat": "Garden sensors",
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-08-02_001",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Garden sensors"
+     },
+     "conversations": 1,
+     "day": "2026-08-02",
+     "goal": null,
+     "id": "2026-08-02:ep_2026-08-02_001",
+     "kept": "2026-08-02T09:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Bob Example works on Garden Sensor Project",
+     "why": [
+      "named"
+     ]
+    }
+   ],
+   "total": 3
+  },
+  "pick-and-place-demo": {
+   "conversations": 5,
+   "days": [
+    {
+     "day": "2026-07-22",
+     "n": 1
+    },
+    {
+     "day": "2026-08-19",
+     "n": 1
+    },
+    {
+     "day": "2026-09-22",
+     "n": 2
+    },
+    {
+     "day": "2026-09-23",
+     "n": 2
+    }
+   ],
+   "nextBefore": null,
+   "partial": false,
+   "project": "pick-and-place-demo",
+   "proposed": [],
+   "resume": null,
+   "rows": [
+    {
+     "app": "claude-code",
+     "at": "2026-09-23T17:05:00Z",
+     "by": null,
+     "chat": null,
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-09-23_004",
+      "harness": "claude-code",
+      "id": "ses_demo_rover_04",
+      "origin": "claude-code",
+      "resumable": false,
+      "title": "Connecting to the cluster"
+     },
+     "conversations": 1,
+     "day": "2026-09-23",
+     "goal": null,
+     "id": "2026-09-23:ses_demo_rover_04",
+     "kept": "2026-09-23T17:05:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 1,
+     "reason": null,
+     "said": "title",
+     "settled": null,
+     "text": "Connecting to the cluster",
+     "why": [
+      "named"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": "2026-09-23T16:05:00Z",
+     "by": null,
+     "chat": "Notes on the lab cluster",
+     "claimId": "clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23",
+     "conversation": {
+      "episodeId": "ep_2026-09-23_003",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Notes on the lab cluster"
+     },
+     "conversations": 1,
+     "day": "2026-09-23",
+     "goal": null,
+     "id": "2026-09-23:ep_2026-09-23_003",
+     "kept": "2026-09-23T16:05:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 1,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Bob is connecting to Lab Cluster Example to run the Pick And Place Demo",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "claude-code",
+     "at": "2026-09-22T15:00:00Z",
+     "by": null,
+     "chat": null,
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-09-22_003",
+      "harness": "claude-code",
+      "id": "ses_demo_rover_03",
+      "origin": "claude-code",
+      "resumable": false,
+      "title": "Lab cluster specs"
+     },
+     "conversations": 1,
+     "day": "2026-09-22",
+     "goal": null,
+     "id": "2026-09-22:ses_demo_rover_03",
+     "kept": "2026-09-22T15:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "title",
+     "settled": null,
+     "text": "Lab cluster specs",
+     "why": [
+      "named"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": null,
+     "by": null,
+     "chat": "Notes on the lab cluster",
+     "claimId": "clm_pick-and-place-demo_happened_488da33d_2026-09-22",
+     "conversation": {
+      "episodeId": "ep_2026-09-23_003",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Notes on the lab cluster"
+     },
+     "conversations": 0,
+     "day": "2026-09-22",
+     "goal": null,
+     "id": "2026-09-22:clm_pick-and-place-demo_happened_488da33d_2026-09-22",
+     "kept": "2026-09-23T16:00:00Z",
+     "kind": "happening",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": "2026-08-19T12:00:00Z",
+     "by": null,
+     "chat": "Scoping the demo",
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-08-19_001",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Scoping the demo"
+     },
+     "conversations": 1,
+     "day": "2026-08-19",
+     "goal": null,
+     "id": "2026-08-19:ep_2026-08-19_001",
+     "kept": "2026-08-19T12:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Pick And Place Demo is part of Rover Arm Project",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "claude-code",
+     "at": "2026-07-22T10:05:00Z",
+     "by": null,
+     "chat": null,
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-07-22_001",
+      "harness": "claude-code",
+      "id": "ses_demo_rover_01",
+      "origin": "claude-code",
+      "resumable": false,
+      "title": "The rover arm plan"
+     },
+     "conversations": 1,
+     "day": "2026-07-22",
+     "goal": {
+      "name": "Pick And Place Demo",
+      "status": "planned",
+      "target": "2026-10-05",
+      "was": null
+     },
+     "id": "2026-07-22:ses_demo_rover_01",
+     "kept": "2026-07-22T10:05:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 1,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Pick And Place Demo due 2026-10-05",
+     "why": [
+      "named",
+      "claims"
+     ]
+    }
+   ],
+   "total": 6
+  },
+  "rover-arm-project": {
+   "conversations": 6,
+   "days": [
+    {
+     "day": "2026-07-15",
+     "n": 1
+    },
+    {
+     "day": "2026-07-22",
+     "n": 1
+    },
+    {
+     "day": "2026-08-09",
+     "n": 1
+    },
+    {
+     "day": "2026-08-19",
+     "n": 1
+    },
+    {
+     "day": "2026-08-30",
+     "n": 1
+    },
+    {
+     "day": "2026-09-09",
+     "n": 1
+    },
+    {
+     "day": "2026-09-22",
+     "n": 1
+    },
+    {
+     "day": "2026-09-23",
+     "n": 1
+    }
+   ],
+   "nextBefore": null,
+   "partial": false,
+   "project": "rover-arm-project",
+   "proposed": [],
+   "resume": null,
+   "rows": [
+    {
+     "app": "telegram",
+     "at": "2026-09-23T16:05:00Z",
+     "by": null,
+     "chat": "Notes on the lab cluster",
+     "claimId": "clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23",
+     "conversation": {
+      "episodeId": "ep_2026-09-23_003",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Notes on the lab cluster"
+     },
+     "conversations": 1,
+     "day": "2026-09-23",
+     "goal": null,
+     "id": "2026-09-23:ep_2026-09-23_003",
+     "kept": "2026-09-23T16:05:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 1,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Bob is connecting to Lab Cluster Example to run the Pick And Place Demo",
+     "why": [
+      "claims"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": null,
+     "by": null,
+     "chat": "Notes on the lab cluster",
+     "claimId": "clm_pick-and-place-demo_happened_488da33d_2026-09-22",
+     "conversation": {
+      "episodeId": "ep_2026-09-23_003",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Notes on the lab cluster"
+     },
+     "conversations": 0,
+     "day": "2026-09-22",
+     "goal": null,
+     "id": "2026-09-22:clm_pick-and-place-demo_happened_488da33d_2026-09-22",
+     "kept": "2026-09-23T16:00:00Z",
+     "kind": "happening",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Bob got the lab cluster onboarding guide from Hana Example; it walks through connecting to Lab Cluster Example",
+     "why": [
+      "claims"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": "2026-09-09T14:00:00Z",
+     "by": null,
+     "chat": "First grasp slipped",
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-09-09_002",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "First grasp slipped"
+     },
+     "conversations": 1,
+     "day": "2026-09-09",
+     "goal": null,
+     "id": "2026-09-09:ep_2026-09-09_002",
+     "kept": "2026-09-09T14:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Rover Arm Project uses Tool Example E",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": "2026-08-30T13:00:00Z",
+     "by": null,
+     "chat": "Gripper camera",
+     "claimId": "clm_rover-arm-project_happened_f7b29ccb_2026-08-30",
+     "conversation": {
+      "episodeId": "ep_2026-08-30_002",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Gripper camera"
+     },
+     "conversations": 1,
+     "day": "2026-08-30",
+     "goal": null,
+     "id": "2026-08-30:ep_2026-08-30_002",
+     "kept": "2026-08-30T13:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Bob started calibrating the gripper camera",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": "2026-08-19T12:00:00Z",
+     "by": null,
+     "chat": "Scoping the demo",
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-08-19_001",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Scoping the demo"
+     },
+     "conversations": 1,
+     "day": "2026-08-19",
+     "goal": null,
+     "id": "2026-08-19:ep_2026-08-19_001",
+     "kept": "2026-08-19T12:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Pick And Place Demo is part of Rover Arm Project",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "telegram",
+     "at": "2026-08-09T11:00:00Z",
+     "by": null,
+     "chat": "Arm assembled",
+     "claimId": "clm_rover-arm-project_happened_3f016540_2026-08-09",
+     "conversation": {
+      "episodeId": "ep_2026-08-09_001",
+      "harness": null,
+      "id": null,
+      "origin": "telegram",
+      "resumable": false,
+      "title": "Arm assembled"
+     },
+     "conversations": 1,
+     "day": "2026-08-09",
+     "goal": null,
+     "id": "2026-08-09:ep_2026-08-09_001",
+     "kept": "2026-08-09T11:00:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 0,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "The arm is fully assembled",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "claude-code",
+     "at": "2026-07-22T10:05:00Z",
+     "by": null,
+     "chat": null,
+     "claimId": null,
+     "conversation": {
+      "episodeId": "ep_2026-07-22_001",
+      "harness": "claude-code",
+      "id": "ses_demo_rover_01",
+      "origin": "claude-code",
+      "resumable": false,
+      "title": "The rover arm plan"
+     },
+     "conversations": 1,
+     "day": "2026-07-22",
+     "goal": {
+      "name": "Pick And Place Demo",
+      "status": "planned",
+      "target": "2026-10-05",
+      "was": null
+     },
+     "id": "2026-07-22:ses_demo_rover_01",
+     "kept": "2026-07-22T10:05:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 1,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Pick And Place Demo due 2026-10-05",
+     "why": [
+      "named",
+      "claims"
+     ]
+    },
+    {
+     "app": "claude-code",
+     "at": "2026-07-15T09:05:00Z",
+     "by": null,
+     "chat": null,
+     "claimId": "clm_rover-arm-project_happened_0ccb3300_2026-07-15",
+     "conversation": {
+      "episodeId": "ep_2026-07-15_001",
+      "harness": "claude-code",
+      "id": "ses_demo_rover_01",
+      "origin": "claude-code",
+      "resumable": false,
+      "title": "Starting the rover arm"
+     },
+     "conversations": 1,
+     "day": "2026-07-15",
+     "goal": null,
+     "id": "2026-07-15:ses_demo_rover_01",
+     "kept": "2026-07-15T09:05:00Z",
+     "kind": "conversation",
+     "lines": 1,
+     "manual": false,
+     "minutes": 1,
+     "reason": null,
+     "said": "sleep",
+     "settled": null,
+     "text": "Bob started the Rover Arm Project",
+     "why": [
+      "named",
+      "claims"
+     ]
+    }
+   ],
+   "total": 7
+  }
+ }
 }

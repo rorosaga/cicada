@@ -172,41 +172,6 @@ struct ProjectConversationRow: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct ProjectConversationsPage: Decodable, Equatable, Sendable {
-    var project: String
-    var total: Int
-    var counts: [String: Int]
-    var conversations: [ProjectConversationRow]
-    var offset: Int
-    var partial: Bool
-    /// Ruling 56 — what an agent off the trust list proposed: never counted until the person adds one.
-    var proposed: [ProjectConversationRow]
-
-    init(project: String, total: Int = 0, counts: [String: Int] = [:], conversations: [ProjectConversationRow] = [],
-         partial: Bool = false, proposed: [ProjectConversationRow] = []) {
-        self.project = project
-        self.total = total
-        self.counts = counts
-        self.conversations = conversations
-        self.offset = 0
-        self.partial = partial
-        self.proposed = proposed
-    }
-
-    enum CodingKeys: String, CodingKey { case project, total, counts, conversations, offset, partial, proposed }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        project = c.lenient(.project, "")
-        total = c.lenient(.total, 0)
-        counts = c.lenient(.counts, [:])
-        conversations = c.lenient(.conversations, [])
-        proposed = c.lenient(.proposed, [])
-        offset = c.lenient(.offset, 0)
-        partial = c.lenient(.partial, false)
-    }
-}
-
 /// What the ownership, header, tie and influence routes answer.
 struct ProjectOwnershipResponse: Decodable, Equatable, Sendable {
     var id: String
