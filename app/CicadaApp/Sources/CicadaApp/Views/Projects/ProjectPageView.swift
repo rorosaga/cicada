@@ -729,11 +729,12 @@ struct ProjectPageView: View {
         let past = ProjectPlan.rows(t.milestones.filter { $0.status != "planned" && $0.source != "expectedEnd" }, today: today)
             .sorted { ($0.milestone.doneOn ?? $0.milestone.target ?? "") > ($1.milestone.doneOn ?? $1.milestone.target ?? "") }
         let closed = (backlogCache.list(projectId)?.items ?? []).filter { $0.backlogStatus == .done }
+        // Nothing asks a finished project for more: what is still open shows, an empty list does not.
+        let ahead = !finished || t.milestones.contains { $0.status == "planned" }
         twoColumns {
-            // Nothing asks a finished project for more: what is still open shows, an empty list does not.
-            if !finished || t.milestones.contains(where: { $0.status == "planned" }) { goals(t, limit: nil) }
+            if ahead { goals(t, limit: nil) }
             if !past.isEmpty {
-                ProjectHeading(title: Copy.Projects.done) { EmptyView() }.padding(.top, sectionGap)
+                ProjectHeading(title: Copy.Projects.done) { EmptyView() }.padding(.top, ahead ? sectionGap : 0)
                 ForEach(past) { goalRow($0, t) }
             }
         } _: {
