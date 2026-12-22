@@ -1136,7 +1136,8 @@ PAGE_PROSE_MAX = 6_000
 #: ``?whole=1`` (2026-12-22): a phone app that draws the page as an article asks for all of it, within this.
 PAGE_PROSE_WHOLE_MAX = 200_000
 PAGE_LINKS_MAX = 400
-_PAGE_LINK = re.compile(r"\[\[([^\]|#\n]+)(?:[|#][^\]\n]*)?\]\]")
+#: No bracket inside and a bounded length: a long run of ``[`` that never closes is passed over in one go.
+_PAGE_LINK = re.compile(r"\[\[([^\[\]|#\n]{1,300})(?:[|#][^\[\]\n]{0,300})?\]\]")
 
 
 def _page_links(memory_path, texts) -> dict[str, dict]:
