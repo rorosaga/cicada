@@ -1852,7 +1852,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 42 | An event, program or application the person acted on gets its own page from one conversation, and the application lives there | In force |
 | 43 | Cicada may read an agent's own memory notes | In force |
 | 44 | The internet adds context to public things, and every page says why it matters to the person | In force; amended by 54 |
-| 45 | The Projects list is the person's; everything detected is suggested, never archived | In force; amended by 53, 56 |
+| 45 | The Projects list is the person's; everything detected is suggested, never archived | In force; amended by 53, 56, 119 |
 | 46 | Auto's ladder reaches Cursor and OpenCode after the two plans; Grok stays out | In force; amended by 46a |
 | 46a | Cursor on Auto and on a schedule runs only Cursor's own models | In force |
 | 47 | Two ways in for what the person consumes: their own browser and Mac by default, an official API for specific high-value sources | In force; amended by 72 |
@@ -1933,6 +1933,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
 | 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
+| 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
 
 ### The rulings
