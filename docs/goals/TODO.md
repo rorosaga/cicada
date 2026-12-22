@@ -4578,8 +4578,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    `GET /capture/ask/{id}` (the Mac's own Ask, its answer waiting for the asking phone alone). **What reaches the phone:**
    page names, conversation titles with their day, and what Ask wrote; never a conversation's text, a snippet, a span or an
    episode id. Ask reads the person's own words on the Mac, as it does there, so an answer may repeat some of them. **Kept
-   small:** question and answer live in the backend's memory for 15 minutes after the answer, never on disk, in a log or
-   in telemetry; two at once and 40 an hour per phone, since each spends the person's plan or key; a token not tied to the
+   small:** question and answer live in the backend's memory for 15 minutes after the answer, never in a log or in
+   telemetry, and on disk only in the training record while that is on (ruling 115), as for the Mac's own Ask; two at once and 40 an hour per phone, since each spends the person's plan or key; a token not tied to the
    phone's key reaches none of it, and removing the phone ends it at the next request. The phone app opens behind its Face
    ID lock (ruling 101), which is what stands before asking. **Revisit** if follow-up questions are built (they need the
    conversation kept somewhere), or if 40 an hour stops him.

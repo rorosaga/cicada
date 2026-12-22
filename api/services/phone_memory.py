@@ -4,7 +4,8 @@ own Ask.
 
 Everything here names pages and conversations and says what Ask wrote; a conversation's text never leaves through it.
 Nothing is written: a question and its answer live in this process only, for the phone that asked, and go
-:data:`KEEP_S` after the answer. Never logged, never in telemetry.
+:data:`KEEP_S` after the answer. Never logged, never in telemetry (the training record of ruling 115, while on, keeps
+Ask's model calls as it does for the Mac).
 """
 
 from __future__ import annotations
