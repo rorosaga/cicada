@@ -1277,6 +1277,17 @@ def _unread_doc(memory_path: Path, ep: str) -> tuple[dict, str, tuple] | None:
     return value
 
 
+def may_volunteer(fm: dict, said: str) -> bool:
+    """May these words ride in a note nobody asked for? Stricter than a search the person's agent runs: nothing the
+    conversation door leaves out (locked, deleted, a save, a record), nothing whose source is gone, no conversation
+    that may hold something sensitive (G235), and no turn that looks so before Sleep has checked it."""
+    from api.services import conversation_search, sensitive_flags, sensitive_text
+
+    if conversation_search.excluded(fm) or fm.get("source_deleted_at") or fm.get(sensitive_flags.KEY):
+        return False
+    return not sensitive_text.find(f"user: {said}")
+
+
 def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[str] = frozenset(),
                     session_id: str | None = None, pool: int = 12, until: float | None = None,
                     clock=time.monotonic) -> list[tuple[str, object, dict, str]]:
@@ -1348,7 +1359,7 @@ def rare_word_turns(memory_path: Path, query: str, k: int, *, recent: frozenset[
                 score = sum(weights[t] for t in held)
                 if held and score >= UNREAD_MIN_COVER * total and (best is None or score > best[0]):
                     best = (score, turn)
-            if best is not None:
+            if best is not None and may_volunteer(fm, text[best[1].content_start:best[1].end]):
                 found_turns.append((best[0], ep, best[1], fm, text))
         found_turns.sort(key=lambda f: (-f[0], f[1]))
         return [(ep, turn, fm, text) for _s, ep, turn, fm, text in found_turns[:k]]
