@@ -648,8 +648,8 @@ def _stage(memory_path: Path, pending: list[tuple[NoteRecord, dict | None, bool]
     when that note is edited, the latest one takes the stager's identity (`episode_staging.adopt_source`, one
     frontmatter key) and is then edited like any other: an unchanged note is never in ``pending``, so an upgrade
     rewrites nothing. Its old ``content_hash`` is a hash of the key and the date, never of the words, so it always
-    reads as changed once; the body Sleep read (git) still carries the old ``**Modified:**`` line, which the revision
-    sees as removed text, once, and reads nothing for."""
+    reads as changed once; the body Sleep read (git) still carries the old ``**Modified:**`` line, which is
+    Cicada's own and no edit of the note (`record_wrapper`): nothing is read for it and nothing withdrawn."""
     episodes_dir = private_store.folder(memory_path)
     by_source, _hashes = episode_staging.scan(episodes_dir)
     adopted = False

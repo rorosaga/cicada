@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 import yaml
 
 from api.services import claim_pipeline, markdown_parser, predicates
@@ -108,6 +109,27 @@ def test_two_concurrent_jobs_stay_current_through_several_sleeps(tmp_path):
         assert current == {"acme-example", "lab-example"}, (stale, current)
         assert all(c.superseded_by is None for c in works), "a mention of one place never closes the other"
         assert len(works) == 2, "a restatement reinforces the open belief, never opens a second"
+
+
+@pytest.mark.parametrize("label, open_too", [("works at", True), ("worked at", False), ("interned at", False)])
+@pytest.mark.parametrize("stale", [False, True])
+def test_a_cv_read_after_a_newer_job_never_closes_it(tmp_path, stale, label, open_too):
+    """An older job read later (2026-12-22): the newer one stays current, and a past tense is history from the start."""
+    memory = _bank(tmp_path, stale=stale)
+    _sleep(memory, "2026-04-04", 1, [("works at", "New Example")])
+    result = _sleep(memory, "2026-04-10", 2, [(label, "Old Example")])
+    assert not [a for a in result.get("audit", []) if a.get("action") == "supersede"]
+    current, works = _places(memory)
+    assert current == ({"new-example", "old-example"} if open_too else {"new-example"})
+    assert all(c.superseded_by is None for c in works)
+
+
+def test_a_thing_runs_on_two_machines_at_once(tmp_path):
+    memory = _bank(tmp_path)
+    _sleep(memory, "2026-10-22", 1, [("runs on", "Laptop Example")])
+    _sleep(memory, "2026-10-30", 2, [("runs on", "Server Example")])
+    claims = parse_claims(markdown_parser.parse(memory / "entities" / f"{PERSON}.md").body, strict=True)
+    assert {c.object for c in claims if c.predicate == "runs-on" and c.valid_to is None} == {"laptop-example", "server-example"}
 
 
 def test_a_stated_departure_ends_one_place_and_leaves_the_other(tmp_path):
