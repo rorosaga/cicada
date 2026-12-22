@@ -181,6 +181,10 @@ work, update both.
   is, asked again only if it fades a further 0.1 or fades again after a mention; a "what is X?" about a name no page holds
   and no conversation has said for 30 days is dropped, the name still findable, asked again if it comes up. All undoable,
   engine-free; the judge never reads a fading check (`fading_close`, `capture-and-sleep.md`).
+  **Amended (2026-12-21, `silence_close`):** after 30 days a question could have been answered and was not, a conflict keeps
+  the value said last, marked unsure at every door (`Claim.unsure`); a "same as?" keeps the pages apart; a page edit
+  suggestion is dropped. The person's own words are never closed by silence for someone else's. Undoable; not asked again
+  without a new conversation; the first run on a memory with an old backlog waits for a go.
 - **An edited conversation is a revision of itself (G104, owner 2026-11-03):** diffed against the version Sleep read
   (git), only what changed is read, spans re-anchored never fuzzily; what only removed text said is superseded by the
   same revision's value (no question) or withdrawn by a record, never deleted; still one conversation for every count;

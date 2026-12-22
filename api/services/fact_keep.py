@@ -46,7 +46,7 @@ def set_keep(memory_path: Path, entity_id: str, claim_id: str, keep: bool, *, to
         if keep:
             target.decay_class, target.class_by = "evergreen", "user"
             target.confidence = max(target.confidence, KEPT_CONFIDENCE)
-            target.faded_by_age = None
+            target.faded_by_age = target.unsure = None
         else:
             # The person's word that it is not evergreen: back to its page's class, and a model may not argue.
             target.decay_class, target.class_by = None, "user"

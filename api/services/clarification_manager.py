@@ -105,6 +105,11 @@ class ClarificationManager:
                     entity_name, second,
                 )
                 return None
+            from api.services import silence_close
+
+            if silence_close.asked_and_quiet(self.memory_path, sanitize_id(entity_name), second, source_episode):
+                logger.info("clarification: merge pair went unanswered and nothing new was said, not proposing")
+                return None
             own = self.memory_path / "entities" / f"{sanitize_id(entity_name)}.md"
             if not own.is_file() and merge_rejections.said_same(self.memory_path, entity_name) == second:
                 # 2026-12-10 (G274): the person already said they are one; the "yes" holds as the "no" above does. A name

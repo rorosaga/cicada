@@ -251,6 +251,9 @@ while it runs on its own, `warning` and `warningCode` when a scheduled run would
 2026-10-19; an off is stored as `false`; `null` is 422).
 `POST /ask` with no engine — an API model with no key, or Auto with no plan and no local model (ruling 31: never a key
 nobody chose) — answers that it has no engine, naming the pages it found, and calls nothing.
+**Silence's switch (ruling 105 amended, 2026-12-21).** `GET /inbox/silence` answers `{state, waiting: {kind: n}, left: {why:
+n}}`: `on`, `off`, or `held` (questions 30 days old were open before the rule arrived, so its first run waits). Counts
+only. `POST /inbox/silence?on=true|false` sets it and answers the same; it settles nothing, the next Sleep does.
 **The web-check sweep (ruling 27b, 2026-10-19).** `POST /inbox/web-check?dryRun=true|false[&limit=N][&includeRecent=true]`
 answers counts only (dry run) or `{"status": "started"}` and runs in the background; `GET /inbox/web-check` its counts.
 409 while Sleep, the tidy or another sweep runs. Not a Store domain, no ETag (`features.md`).

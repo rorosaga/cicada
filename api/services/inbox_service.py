@@ -2643,6 +2643,8 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
                                    confirmed=not inbox_actor.is_sleep())
 
     if chosen is not None and option_key not in ("both", "neither"):
+        from api.services import silence_close
+
         winner = hold(chosen)
         winner_was_there = winner is not None and winner.id in by_id
         open_losers = [c for c in option_claims if (winner is None or c.id != winner.id) and c.valid_to is None]
@@ -2650,14 +2652,19 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
         if actor is not None and actor.rule == "same_value" and winner_was_there and not open_losers:
             # The same value said two ways, and the page already holds the one kept: nothing to write, no page line.
             return _ConflictPlan(entity_id, unlink=True, extra_lines=extra_lines)
+        # Ruling 105 amended (2026-12-21): nobody answered. The value is kept, not confirmed: no more confident than it was.
+        silent = actor is not None and actor.rule == silence_close.NEWEST
         if winner is not None:
-            winner.confidence = max(winner.confidence, 0.9)
+            if silent:
+                winner.unsure = today if actor.unsure else winner.unsure
+            else:
+                winner.confidence = max(winner.confidence, 0.9)
             if not inbox_actor.is_sleep():
                 # G104 shape 3: the person's own pick, which no revision rule replaces (`Claim.picked`).
-                winner.picked = today
+                winner.picked, winner.unsure = today, None
             # The person's words that picked it, when they came from a conversation (owner, 2026-10-14). Under
             # ``said_later`` the span is where the offered value was said, so a held value that wins takes none of it.
-            if not (winner_was_there and actor is not None and actor.rule == "said_later"):
+            if not (winner_was_there and actor is not None and actor.rule in ("said_later", silence_close.NEWEST)):
                 winner.evidence = [*winner.evidence, *(e for e in _quote_spans(settings.memory_path)
                                                        if e not in winner.evidence)]
         closed_on_page = False
@@ -2697,7 +2704,7 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
         )
         if inbox_actor.is_sleep() and winner_was_there and not closed_on_page:
             sentence = ""   # no value on the page changed: Sleep adds no line saying so
-        if actor is not None and actor.rule == "said_later":
+        if silent or (actor is not None and actor.rule == "said_later"):
             sentence = ""   # the reconciler's close, which writes claims only: nobody confirmed anything
 
     else:
@@ -2713,6 +2720,8 @@ def _conflict_plan(path, parsed, request, settings) -> "_ConflictPlan":
                 # A value just written copied the slot of what it stands beside: it takes its own, so the two coexist.
                 if claim.context == "general" or claim.id not in by_id:
                     claim.context = f"as of {claim.valid_from or today}"
+                if not inbox_actor.is_sleep():
+                    claim.unsure = None
                 labels.append(str(claim.object))
             sentence = _kept_values_sentence(labels, predicate, name, today) or sentence
 
@@ -2914,7 +2923,11 @@ async def _resolve_conflict(path, parsed, request, settings, synthesis: "_Synthe
         # so an LLM rewrite can never drop the claims block.
         new_body = write_claims(new_body, claim_list)
 
-    fm["last_referenced"] = today
+    from api.services import silence_close
+
+    actor = inbox_actor.current()
+    if actor is None or actor.rule != silence_close.NEWEST:   # silence is no mention: the page fades as it did
+        fm["last_referenced"] = today
     fm["version"] = int(fm.get("version", 1) or 1) + 1
     markdown_parser.write(entity_path, fm, new_body or entity.body)
 

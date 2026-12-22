@@ -45,7 +45,7 @@ from api.services import (
     bank_registry, continuity, continuity_sessions, episode_ids, handshake, mcp_tools, page_use, recall_text,
     saved_lookup, saved_words, search_index, state_dictionary, telemetry, text_fold,
 )
-from api.services.claims import is_current, is_record, parse_claims
+from api.services.claims import is_current, is_record, parse_claims, unsure_note
 
 # Budgets (R-H5, R-H6).
 PROMPT_BUDGET_S = 0.300
@@ -412,6 +412,12 @@ def _claim_fits(text: str, about: set[str], own: set[str], others: tuple[str, ..
     return any(f" {name} " in folded for name in others)
 
 
+def _said(text: str, payload: dict) -> str:
+    """A claim as the note shows it, with its mark when nobody confirmed it (`claims.unsure_note`), which no clip cuts."""
+    note = unsure_note(payload)
+    return clip(text, CLAIM_CHARS) + (f" ({note})" if note else "")
+
+
 def current_claims(rows: list[tuple[str, dict]], about: set[str] | None = None,
                    own: set[str] = frozenset(), others: tuple[str, ...] = ()) -> list[tuple[str, str | None]]:
     """At most two CURRENT claims, newest first, each with the day it became
@@ -430,7 +436,7 @@ def current_claims(rows: list[tuple[str, dict]], about: set[str] | None = None,
         live = [(text, p) for text, p in live if _claim_fits(text, about, own, others)]
     live.sort(key=lambda r: (str(r[1].get("valid_from") or ""), float(r[1].get("confidence") or 0.0)),
               reverse=True)
-    return [(clip(text, CLAIM_CHARS), str(p.get("valid_from") or "")[:10] or None)
+    return [(_said(text, p), str(p.get("valid_from") or "")[:10] or None)
             for text, p in live[:MAX_CLAIMS_PER_PAGE]]
 
 
@@ -807,7 +813,7 @@ def topic_lines(reader: "search_index.Reader", memory_path: Path, prompt: str, *
         if current is not None and str(payload.get("id") or text) not in current:
             continue
         per_page[doc.ref] = per_page.get(doc.ref, 0) + 1
-        out.append(TopicLine(doc.ref, clip(str(doc.meta.get("name") or doc.ref), NAME_CHARS), clip(text, CLAIM_CHARS),
+        out.append(TopicLine(doc.ref, clip(str(doc.meta.get("name") or doc.ref), NAME_CHARS), _said(text, payload),
                              str(payload.get("valid_from") or "")[:10] or None, payload.get("id")))
         if len(out) == TOPIC_LINES:
             break

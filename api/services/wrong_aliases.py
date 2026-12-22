@@ -96,7 +96,7 @@ def propose(memory_path: Path, holder_id: str, other_name: str, why: str, *, day
     """A ``page_edit`` proposal removing, from ``holder_id``, the alias that is ``other_name`` — because ``why`` (a
     sentence: the two are different or related things). Returns the item's bank-relative path, or ``None`` when there
     is nothing to propose (the alias is gone, removed, kept by the person, or already proposed)."""
-    from api.services import page_edits
+    from api.services import page_edits, silence_close
 
     parsed = _page(memory_path, holder_id)
     if parsed is None:
@@ -110,6 +110,8 @@ def propose(memory_path: Path, holder_id: str, other_name: str, why: str, *, day
     name = str(fm.get("name") or holder_id)
     reason = page_edits.clean_reason(f"“{alias}” is the name of another thing, not of {name}: {why}")
     request = page_edits.Request(remove_aliases=[alias])
+    if silence_close.dropped_edit(memory_path, holder_id, request.to_dict()):
+        return None   # nobody answered it in 30 days: the same suggestion is not made again (ruling 105 amended)
     try:
         rel = page_edits.write_proposal(memory_path, entity_id=holder_id, name=name, request=request, reason=reason,
                                         author=AUTHOR, session=None, day=day, origin=ORIGIN)

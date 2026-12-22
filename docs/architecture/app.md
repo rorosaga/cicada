@@ -3378,7 +3378,8 @@ again). Nothing in the app reads YouTube; the person's own agent does (`mcp.md`,
 (`Views/Common/SourceRow.swift`) from a pure `SourceRowModel`: the bare mark, name and what it reads, what came in
 (`SourceRowText.countLine`: the count in the reader's locale and the channel's `parts`), and on the right 'Syncing now'
 with an × or 'Last synced 2 minutes ago' (the persisted `lastSync`, re-read every 30 s; an import says 'Imported …').
-× cancels the run only (R-SR11). The browser, tab-group and Contacts rows in Integrations (Sources' detail column says the same in its header's state line since v4), and
+× cancels the run only (R-SR11); a save seen while it ran is dropped with it, so the stopped run never starts again by
+itself. The browser, tab-group and Contacts rows in Integrations (Sources' detail column says the same in its header's state line since v4), and
 Home's Getting started rows use it. `BrowserWatcher`, `TabGroupWatcher` and `ContactsReader` report their runs into
 `SyncActivity`; `LocalSourceWatcher` and `CalendarReader` keep their own lights (R-SR17).
 

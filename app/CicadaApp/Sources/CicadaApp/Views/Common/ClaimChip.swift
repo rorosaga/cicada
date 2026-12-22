@@ -56,6 +56,11 @@ struct ClaimChip: View {
                 }
             }
 
+            if claim.isValid, claim.unsure != nil {
+                Text(Copy.Pages.notConfirmed)
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+            }
             if !claim.isValid, let to = claim.validTo {
                 Text("superseded \(to)")
                     .font(CicadaTheme.captionFont)
