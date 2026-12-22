@@ -43,7 +43,8 @@ extension Copy {
         static func goalReached(_ name: String) -> String { "Reached \(name)" }
         static func goalDropped(_ name: String) -> String { "Dropped \(name)" }
         static func leftOff(_ when: String, _ app: String) -> String { "You left off here \(when), in \(app)" }
-        static func workingNow(_ app: String) -> String { "\(app), working now" }
+        /// `nil` when the line above is already the app's name.
+        static func workingNow(_ app: String?) -> String { app.map { "\($0), working now" } ?? "Working now" }
         static func since(_ time: String) -> String { "since \(time)" }
         static func on(_ day: String) -> String { "on \(day)" }
         static let neverHappened = "That didn't happen"

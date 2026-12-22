@@ -464,7 +464,7 @@ struct ProjectPageView: View {
     /// A session at work now: the app, a live dot, and when it was asked. No Resume, since it is running.
     private func workingRow(_ row: ProjectWorkRow, _ t: ProjectTimeline, _ owner: GraphNode?) -> some View {
         ProjectWorkRowView(row: row, text: ProjectWorkWords.text(row, today: today, links: store.links),
-                           meta: Copy.ProjectPages.workingNow(OriginIconography.label(for: row.app ?? "")),
+                           meta: Copy.ProjectPages.workingNow(row.text.isEmpty ? nil : OriginIconography.label(for: row.app ?? "")),
                            clock: ProjectWorkWords.clock(row).map(Copy.ProjectPages.since), isLive: true,
                            selected: cursor == row.id, owner: owner,
                            open: opener(row, t).map { open in { cursor = row.id; open() } },

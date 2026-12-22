@@ -277,6 +277,7 @@ final class ProjectWorkTests: XCTestCase {
         XCTAssertEqual(ProjectWorkWords.text(unheard, today: today), OriginIconography.label(for: "claude-code"),
                        "before its first reply it has only its app's name")
         XCTAssertNil(unheard.conversation)
+        XCTAssertEqual(Copy.ProjectPages.workingNow(nil), "Working now", "and does not say that name twice")
     }
 
     func testAnAnswerWithNoWorkingFieldHasNothingAtWork() throws {
