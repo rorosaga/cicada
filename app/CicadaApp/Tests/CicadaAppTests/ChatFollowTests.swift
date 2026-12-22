@@ -357,6 +357,33 @@ final class ChatFollowReadBackTests: XCTestCase {
         XCTAssertTrue(stanzas(api).contains("N1"))
     }
 
+    /// Measured, not a budget: the store's half of the search over a made-up list of 3,000 chats and 300,000 messages, at
+    /// the priority it had and the one it has. Run with `CHAT_LIST_BENCH=1`.
+    func testChatListCostOnALargeStore() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["CHAT_LIST_BENCH"] == "1")
+        whatsApp.exec("""
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+            INSERT INTO ZWACHATSESSION (ZCONTACTJID, ZPARTNERNAME, ZLASTMESSAGEDATE)
+            SELECT (15550000000 + i) || '@s.whatsapp.net', 'Person ' || i, 800000000 FROM n
+            """)
+        whatsApp.exec("""
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000)
+            INSERT INTO ZWAMESSAGE (ZCHATSESSION, ZISFROMME, ZMESSAGEDATE, ZTEXT, ZMESSAGETYPE, ZSTANZAID)
+            SELECT i % 3000 + 1, 0, 800000000 + i, 'a made-up message', 0, 'S' || i FROM n
+            """)
+        whatsApp.exec("CREATE INDEX bench_session ON ZWAMESSAGE (ZCHATSESSION)")
+        var wide = reader()
+        wide.listLimit = 50_000
+        let store = wide
+        for (label, priority) in [("utility", TaskPriority.utility), ("userInitiated", .userInitiated)] {
+            for _ in 0..<3 {
+                let start = ContinuousClock.now
+                let n = try await Task.detached(priority: priority) { try store.chats().count }.value
+                print("BENCH chat list \(label): \(n) chats in \(ContinuousClock.now - start)")
+            }
+        }
+    }
+
     /// The person's two ids only join when WhatsApp's address book ties them one to one, and never when both are ticked.
     func testTwoIdsJoinOnlyWhenTheAddressBookTiesThemOneToOne() throws {
         let old = whatsApp.session(friendJid, name: "Bob Example")
@@ -654,6 +681,9 @@ private final class FakeFollowSource: ChatFollowSource {
     var unavailable: ChatFollowUnavailable?
     var ticked: Set<String> = []
     private(set) var loads = 0
+    /// Held while set: the list waits on `gate`, as a busy Mac's does.
+    var hold = false
+    var gate: CheckedContinuation<Void, Never>?
     private(set) var begun: [(id: String, readsFrom: Date, tickedBefore: Bool)] = []
     private(set) var ticksChangedCount = 0
     var photos: [String: Data] = [:]
@@ -662,6 +692,7 @@ private final class FakeFollowSource: ChatFollowSource {
 
     func followCandidates() async throws -> [ChatFollowCandidate] {
         loads += 1
+        if hold { await withCheckedContinuation { gate = $0 } }
         if let unavailable { throw unavailable }
         return chats
     }
@@ -781,8 +812,86 @@ final class ChatFollowModelTests: XCTestCase {
         let model = model(api, ["whatsapp": whatsApp])
         let took = await model.answerQuestion(id: "inbox-9", optionKey: "yes")
         XCTAssertTrue(took)
+        await model.settle()
         XCTAssertEqual(api.calls, ["answer:inbox-9:yes:-", "chat:whatsapp:bob-example:c1:Bob Example"])
         XCTAssertEqual(whatsApp.begun.first?.id, "c1")
+    }
+
+    /// 21 Dec 2026 — a slow chat list held the notch on "Saving your answer…" for a minute. On the real notch window: the
+    /// answer is in, the check shows and the panel leaves while the list is still being read; the chat is then followed.
+    func testASlowChatListNeverHoldsTheNotch() async throws {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("approved")])
+        whatsApp.chats = [person("c1", "Bob Example")]
+        whatsApp.hold = true
+        let model = model(api, ["whatsapp": whatsApp])
+        let center = ChatFollowOfferCenter(defaults: try XCTUnwrap(TestDefaults.suite("offer-\(UUID().uuidString)")))
+        let controller = ChatFollowOfferPanelController()
+        center.attach(presenter: controller)
+        center.isReady = { true }
+        center.answer = { id, key, until in await model.answerQuestion(id: id, optionKey: key, until: until) }
+        // A slow Inbox refresh does not hold it either.
+        center.answered = { _, _ in try? await Task.sleep(for: .seconds(30)) }
+        center.observe([ChatFollowOfferItem(id: "inbox-9", title: "Follow your chat with Bob Example?", question: "…",
+                                            answers: [.init(key: "yes", label: "Yes")], marker: "bob-example|2026-12-21",
+                                            entityId: "bob-example", name: "Bob Example")], bank: "default")
+        XCTAssertNotNil(controller.window)
+        try await Task.sleep(for: .seconds(ChatFollowOfferPolicy.armDelay + 0.1))
+        let pressed = ContinuousClock.now
+        center.input(.answer("yes"))
+        while center.state?.went == nil, ContinuousClock.now - pressed < .seconds(5) { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(center.state?.went, true)
+        XCTAssertLessThan(ContinuousClock.now - pressed, .seconds(1))
+        while whatsApp.gate == nil { await Task.yield() }
+        while controller.window != nil, ContinuousClock.now - pressed < .seconds(10) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(controller.window, "the panel left while the list was still being read")
+        XCTAssertEqual(center.lastOutcome, .answered("yes"))
+        XCTAssertEqual(api.calls, ["answer:inbox-9:yes:-"], "nothing found yet")
+        whatsApp.hold = false
+        whatsApp.gate?.resume()
+        await model.settle()
+        XCTAssertEqual(whatsApp.begun.map(\.id), ["c1"])
+    }
+
+    /// The app quit, or the source failed, before the chat was found: the request is still `approved` on the backend, the
+    /// row says why, and the next look finds it.
+    func testAFollowThatFailedBehindTheAnswerSaysSoAndIsFoundLater() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("approved")])
+        api.refuseChat = URLError(.cannotConnectToHost)
+        whatsApp.chats = [person("c1", "Bob Example")]
+        let first = model(api, ["whatsapp": whatsApp])
+        let took = await first.answerQuestion(id: "inbox-9", optionKey: "yes")
+        XCTAssertTrue(took)
+        await first.settle()
+        XCTAssertNotNil(first.errors["whatsapp:bob-example"])
+        XCTAssertTrue(whatsApp.begun.isEmpty)
+        api.refuseChat = nil
+        await model(api, ["whatsapp": whatsApp]).refresh(gap: .zero)   // the next launch
+        XCTAssertEqual(whatsApp.begun.map(\.id), ["c1"])
+    }
+
+    /// The list the offer's picture read serves the answer that follows it; one that lacks the name is read again before
+    /// the backend is told no chat was found.
+    func testTheAnswerReusesTheListThePictureReadAndReadsAgainOnlyForAMissingName() async {
+        let api = FakeFollowAPI(), whatsApp = FakeFollowSource()
+        api.answer = ChatFollowAnswer(follows: [request("approved")])
+        whatsApp.chats = [person("c1", "Bob Example")]
+        let reused = model(api, ["whatsapp": whatsApp])
+        _ = await reused.chatPicture(forKey: "whatsapp:bob-example")
+        await reused.refresh(gap: .zero)
+        XCTAssertEqual(whatsApp.loads, 1)
+        XCTAssertEqual(whatsApp.begun.map(\.id), ["c1"])
+
+        api.answer = ChatFollowAnswer(follows: [request("approved")])
+        let late = FakeFollowSource()
+        late.chats = [person("c2", "Carol Example")]
+        let again = model(api, ["whatsapp": late])
+        _ = await again.chatPicture(forKey: "whatsapp:bob-example")
+        late.chats = [person("c1", "Bob Example")]
+        await again.refresh(gap: .zero)
+        XCTAssertEqual(late.loads, 2)
+        XCTAssertEqual(late.begun.map(\.id), ["c1"])
     }
 
     func testTheOfferFindsTheOneChatsPictureFromTheChatListAndNeverAsksForAnotherOrReadsAMessage() async {

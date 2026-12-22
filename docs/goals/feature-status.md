@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G251](memory-evolution.md#g251) | The notch and the Inbox card are done as soon as the backend holds an answer; the chat is found behind it, from the list the offer's picture just read, and a search that fails shows on the chat's row and is tried again | merged | #1543 | 2026-12-22 |
 | [G251](memory-evolution.md#g251) | An offer to follow a chat appears only when that chat had a message in the last 14 days, which the app answers with a yes or no; a quiet one is dropped without asking. A followed chat with nothing in its window says when its newest message was, on its row and its panel, and offers its earlier messages (WhatsApp and Messages) | merged | #1518 | 2026-12-21 |
 | [G255](memory-evolution.md#g255) | A deletion reaches every file that can hold a conversation: one table says what each file of a memory and each of Cicada's own stores does on Delete, on forget and on emptying, old versions and copies too, and a test fails on a file with no row (`forget_reach`) | merged | #1532 | 2026-12-21 |
 | [G91](memory-evolution.md#g91) | The phone searches, asks and lists page names (ruling 117): `/capture/memory`, `/capture/find`, `/capture/ask`; the answer waits for the phone that asked | merged | #1528 | 2026-12-22 |
