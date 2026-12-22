@@ -86,7 +86,8 @@ final class FindPaletteTests: XCTestCase {
         XCTAssertNil(m.activate(key))
         XCTAssertEqual(m.mode, .ask)
         XCTAssertEqual(m.ask.answer?.answer, "On the example host.")
-        XCTAssertEqual(m.fieldText, "where does alpha run")
+        XCTAssertEqual(m.ask.turns.map(\.question), ["where does alpha run"], "the question stands over its answer")
+        XCTAssertEqual(m.fieldText, "", "owner 2026-12-21: the field is free for another question")
     }
 
     func testANewIndexNeverReordersWhatIsShown() {

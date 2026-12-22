@@ -21,11 +21,14 @@ struct AskCitation: Codable, Identifiable, Equatable {
     // job). Absent for an entity-only hit and against an older backend.
     let claimId: String?
     let evidence: [Evidence]
+    /// Additive (2026-12-21, ruling 116): the spans whose own words support this answer, best first. `evidence` is the
+    /// claim nearest the question, so only these are quoted. Empty against an older backend and for an older answer.
+    let support: [Evidence]
 
     var id: String { entityId }
 
     enum CodingKeys: String, CodingKey {
-        case entityId, entityName, filePath, snippet, sourceEpisodes, claimId, evidence
+        case entityId, entityName, filePath, snippet, sourceEpisodes, claimId, evidence, support
     }
 
     init(from decoder: Decoder) throws {
@@ -37,10 +40,11 @@ struct AskCitation: Codable, Identifiable, Equatable {
         sourceEpisodes = try c.decodeIfPresent([String].self, forKey: .sourceEpisodes) ?? []
         claimId = try c.decodeIfPresent(String.self, forKey: .claimId)
         evidence = try c.decodeIfPresent([Evidence].self, forKey: .evidence) ?? []
+        support = try c.decodeIfPresent([Evidence].self, forKey: .support) ?? []
     }
 
     init(entityId: String, entityName: String, filePath: String, snippet: String, sourceEpisodes: [String] = [],
-         claimId: String? = nil, evidence: [Evidence] = []) {
+         claimId: String? = nil, evidence: [Evidence] = [], support: [Evidence] = []) {
         self.entityId = entityId
         self.entityName = entityName
         self.filePath = filePath
@@ -48,6 +52,7 @@ struct AskCitation: Codable, Identifiable, Equatable {
         self.sourceEpisodes = sourceEpisodes
         self.claimId = claimId
         self.evidence = evidence
+        self.support = support
     }
 }
 
@@ -58,11 +63,13 @@ struct AskConversation: Codable, Identifiable, Equatable {
     let episodeId: String
     let title: String
     let day: String
+    /// Additive (2026-12-21): its own sentences that support the answer, best first; empty shows the row alone.
+    let support: [Evidence]
 
     var id: String { episodeId }
 
     enum CodingKeys: String, CodingKey {
-        case episodeId, title, day
+        case episodeId, title, day, support
     }
 
     init(from decoder: Decoder) throws {
@@ -70,9 +77,11 @@ struct AskConversation: Codable, Identifiable, Equatable {
         episodeId = try c.decodeIfPresent(String.self, forKey: .episodeId) ?? ""
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         day = try c.decodeIfPresent(String.self, forKey: .day) ?? ""
+        support = (try? c.decodeIfPresent([Evidence].self, forKey: .support) ?? []) ?? []
     }
 
-    init(episodeId: String, title: String = "", day: String = "") {
+    init(episodeId: String, title: String = "", day: String = "", support: [Evidence] = []) {
+        self.support = support
         self.episodeId = episodeId
         self.title = title
         self.day = day
@@ -131,14 +140,10 @@ struct AskResponse: Codable, Equatable {
 
     // MARK: Row identities
     //
-    // `AskCitation.id` is the entity id and gaps are bare strings, so a second
-    // snippet from the same entity — or a repeated gap phrase — silently
-    // disappears from a `ForEach`. Both lists are short and fixed for the life
-    // of one answer, so the index IS the identity.
-
-    var citationRows: [(id: Int, citation: AskCitation)] {
-        citations.enumerated().map { (id: $0.offset, citation: $0.element) }
-    }
+    // Gaps are bare strings, so a repeated phrase silently disappears from a
+    // `ForEach`. The list is short and fixed for the life of one answer, so
+    // the index IS the identity. A page cited twice is one source with both
+    // hits' conversations (`pageSources`).
 
     var gapRows: [(id: Int, text: String)] {
         gaps.enumerated().map { (id: $0.offset, text: $0.element) }
@@ -148,6 +153,56 @@ struct AskResponse: Codable, Equatable {
     var conversationRows: [AskConversation] {
         var seen = Set<String>()
         return conversations.filter { seen.insert($0.episodeId).inserted }
+    }
+}
+
+/// One page an answer rests on, named once: a page the search hit twice is one source with both hits' conversations.
+struct AskSource: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let snippet: String
+    /// One per conversation, in the order the answer cited them.
+    let chips: [EvidenceChipModel]
+    /// The spans that may be quoted under this answer, best first; empty shows the days alone.
+    var support: [EvidenceChipModel] = []
+}
+
+extension AskResponse {
+    /// An answer's list shows this many sources; "All N" opens the rest (DR-81).
+    static let sourceCap = 5
+
+    var pageSources: [AskSource] {
+        var order: [String] = []
+        var cited: [String: [AskCitation]] = [:]
+        for citation in citations {
+            let key = citation.entityId.isEmpty ? citation.entityName : citation.entityId
+            if cited[key] == nil { order.append(key) }
+            cited[key, default: []].append(citation)
+        }
+        return order.compactMap { key in
+            guard let hits = cited[key], let first = hits.first else { return nil }
+            var seen = Set<String>()
+            let support = hits.flatMap(\.support).filter(\.isSpan).map { EvidenceChipModel(source: .stored($0)) }
+            let chips = (support + hits.flatMap(\.evidenceChips)).filter { seen.insert($0.episode).inserted }
+            return AskSource(id: key, name: first.entityName, snippet: first.snippet, chips: chips, support: support)
+        }
+    }
+
+    /// Everything the answer rests on: its pages, then the conversations no page cites.
+    var sourceRows: [AskSourceItem] {
+        pageSources.map(AskSourceItem.page) + conversationRows.map(AskSourceItem.conversation)
+    }
+}
+
+enum AskSourceItem: Identifiable, Equatable {
+    case page(AskSource)
+    case conversation(AskConversation)
+
+    var id: String {
+        switch self {
+        case .page(let source): "page:\(source.id)"
+        case .conversation(let conversation): "conversation:\(conversation.episodeId)"
+        }
     }
 }
 
