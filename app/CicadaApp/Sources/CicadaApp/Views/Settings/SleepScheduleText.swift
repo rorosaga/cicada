@@ -17,7 +17,7 @@ enum SleepScheduleText {
 
     static func everyHours(_ n: Int) -> String { n == 1 ? "Every hour" : "Every \(n) hours" }
 
-    static func detail(mode: String, nextSleepAt: String?, now: Date = Date(),
+    static func detail(mode: String, nextSleepAt: String?, now: Date = DayWords.today,
                        calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
         if mode == "manual" { return "Only when you press Read now." }
         if let next = StatusSnapshot.parseDate(nextSleepAt, naiveTimeZone: calendar.timeZone) {

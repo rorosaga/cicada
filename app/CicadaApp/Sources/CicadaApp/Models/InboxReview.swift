@@ -48,7 +48,7 @@ enum ReviewCard {
     static let sameKey = "0", differentKey = "1"
     static let bothKey = "both", neitherKey = "neither"
 
-    static func answers(_ item: InboxItem, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func answers(_ item: InboxItem, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                         timeZone: TimeZone = .autoupdatingCurrent) -> [ReviewAnswer]? {
         switch item.kind {
         case .decay: return decay(item)
@@ -138,7 +138,7 @@ enum ReviewCard {
     private static func pick(_ key: String) -> QuestionResolution { QuestionResolution(action: "resolve", optionKey: key) }
 
     /// "3 Mar" for an ISO day or stamp; nil when there is none.
-    static func day(_ iso: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func day(_ iso: String?, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                     timeZone: TimeZone = .autoupdatingCurrent) -> String? {
         guard let iso, !iso.isEmpty else { return nil }
         return ReaderTime.day(timestamp: iso, episode: "", locale: locale, timeZone: timeZone, now: now)

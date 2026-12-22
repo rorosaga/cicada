@@ -6,7 +6,7 @@ import XCTest
 /// accounts → collections → items browser, and the owner's bugs — Contacts Off until a sync, Wispr Flow's missing mark
 /// and its removal unnoticed, Calendar's unexplained Google account, Hex's folder read in one click.
 @MainActor
-final class ThisMacSourcesTests: XCTestCase {
+final class ThisMacSourcesTests: DatedTestCase {
     private let us = Locale(identifier: "en_US")
 
     private func row(_ id: String, in rows: [SourceCatalogRow]) -> SourceCatalogRow? { rows.first { $0.id == id } }

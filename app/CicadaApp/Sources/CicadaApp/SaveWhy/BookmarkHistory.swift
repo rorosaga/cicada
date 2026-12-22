@@ -126,7 +126,7 @@ enum BookmarkHistory {
     }
 
     /// Short relative time for a row ("now", "5 min", "3 h", "Tue", "12 Oct").
-    static func age(_ date: Date?, now: Date = Date(), calendar: Calendar = .current) -> String {
+    static func age(_ date: Date?, now: Date = DayWords.today, calendar: Calendar = .current) -> String {
         guard let date else { return "" }
         let seconds = now.timeIntervalSince(date)
         if seconds < 60 { return "now" }

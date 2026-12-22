@@ -7,7 +7,7 @@ import XCTest
 /// was modified, what influenced this change?"), from the SHARED fixtures the backend writes
 /// (`api/tests/test_sleep_v5_app_fixtures.py`): the wire decodes, why is said once, a fact says what moved in words,
 /// and prose becomes the article's own rows with the changed words marked. Synthetic names only.
-final class RunPageChangeModelTests: XCTestCase {
+final class RunPageChangeModelTests: DatedTestCase {
     private let us = Locale(identifier: "en_US_POSIX")
 
     private static let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

@@ -140,12 +140,12 @@ enum PostCardText {
     }
 
     /// "Nov 27" for the post's own day, with the year when it is another one; nil when the record has none (never a guess).
-    static func postedDay(_ raw: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
+    static func postedDay(_ raw: String?, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String? {
         DayWords.day(iso: raw, now: now, locale: locale)
     }
 
     /// The quiet footer: "Saved Nov 30 · Saved Items" — the save's own facts, never the body.
-    static func footer(_ post: EpisodePost, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+    static func footer(_ post: EpisodePost, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String {
         var parts: [String] = []
         if let saved = postedDay(post.saved, now: now, locale: locale) { parts.append(Copy.PostCard.savedOn(saved)) }
         if let folder = post.folder { parts.append(folder) }
@@ -153,7 +153,7 @@ enum PostCardText {
     }
 
     /// notch_posts' `unsavedAt` as the badge's words: "Unsaved Nov 30"; nil while still saved.
-    static func unsaved(_ raw: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
+    static func unsaved(_ raw: String?, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         let instant = iso.date(from: raw) ?? isoFraction.date(from: raw)
         guard let day = instant.map({ DayWords.day($0, now: now, locale: locale) }) ?? DayWords.day(iso: raw, now: now, locale: locale)

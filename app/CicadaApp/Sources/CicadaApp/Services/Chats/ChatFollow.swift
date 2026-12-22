@@ -265,7 +265,7 @@ enum ChatFollowText {
     }
 
     /// "Following · 5 days left", "Following · until Dec 24" (a date the person picked), "Following · always".
-    static func following(_ row: ChatFollowRow, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func following(_ row: ChatFollowRow, now: Date = DayWords.today, calendar: Calendar = .current) -> String {
         guard row.length != "always", let end = date(row.until) else {
             return row.length == "always" ? Copy.ChatFollow.followingAlways : Copy.ChatFollow.stateFollowing
         }

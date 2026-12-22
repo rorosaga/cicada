@@ -797,7 +797,7 @@ enum ReadWords {
     }
 
     /// An absolute day for a stored timestamp (`2026-09-29T12:01:00Z` or a bare `2026-09-29`), or `nil`.
-    static func day(_ iso: String?, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func day(_ iso: String?, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                     timeZone: TimeZone = .autoupdatingCurrent) -> String? {
         guard let iso, !iso.isEmpty else { return nil }
         let full = ISO8601DateFormatter()

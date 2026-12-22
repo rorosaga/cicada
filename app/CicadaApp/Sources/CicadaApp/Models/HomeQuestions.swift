@@ -68,7 +68,7 @@ enum HomeQuestions {
         }
     }
 
-    static func figures(_ items: [InboxItem], limit: Int = rowLimit, now: Date = .now) -> Figures {
+    static func figures(_ items: [InboxItem], limit: Int = rowLimit, now: Date = DayWords.today) -> Figures {
         let asked = leads(items.filter(askable))
         var perPage: [String: Int] = [:]
         for item in asked { perPage[pageKey(item), default: 0] += 1 }

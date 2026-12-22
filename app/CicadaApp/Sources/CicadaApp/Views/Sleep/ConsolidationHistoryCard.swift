@@ -127,7 +127,7 @@ enum SleepHistoryPresentation {
     /// behind a blank field. A date-only value carries no zone of its own, so
     /// it keeps the UTC anchor it was parsed with — re-projecting a bare day
     /// into the reader's zone is what would slide it to the previous day.
-    static func dateText(_ iso: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func dateText(_ iso: String, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                          timeZone: TimeZone = .current) -> String {
         guard let date = parsed(iso) else { return iso }
         return DayWords.day(date, now: now, locale: locale, timeZone: iso.contains("T") ? timeZone : .gmt)

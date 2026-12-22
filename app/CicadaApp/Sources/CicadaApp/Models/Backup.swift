@@ -97,7 +97,7 @@ final class BackupModel {
     }
 
     /// "today 05:02", "yesterday 05:02", "12 Dec 05:02": the stamp in this Mac's own time.
-    nonisolated static func when(_ stamp: String, now: Date = Date()) -> String {
+    nonisolated static func when(_ stamp: String, now: Date = DayWords.today) -> String {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
         parser.timeZone = TimeZone(identifier: "UTC")

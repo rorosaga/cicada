@@ -64,13 +64,13 @@ enum RunPresentation {
     /// "Missed 3:00 AM — caught up at 8:12 AM" for a scheduled run that stood in for a time the Mac slept or was off
     /// through (owner 2026-10-19); `nil` for every other run. The missed time carries its day when it is not the
     /// run's own day (a 03:00 caught up after the next midnight).
-    static func catchUp(_ ref: SleepRunRef, timeZone: TimeZone = .current) -> String? {
+    static func catchUp(_ ref: SleepRunRef, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> String? {
         guard ref.startedBy == "schedule", let missed = ref.catchUpFor, let start = ref.startedAt else { return nil }
-        let at = SleepHistoryPresentation.timeText(start, timeZone: timeZone)
-        var missedText = SleepHistoryPresentation.timeText(missed, timeZone: timeZone)
+        let at = SleepHistoryPresentation.timeText(start, locale: locale, timeZone: timeZone)
+        var missedText = SleepHistoryPresentation.timeText(missed, locale: locale, timeZone: timeZone)
         guard !missedText.isEmpty, !at.isEmpty else { return nil }
-        let day = SleepHistoryPresentation.dateText(missed, timeZone: timeZone)
-        if day != SleepHistoryPresentation.dateText(start, timeZone: timeZone) { missedText = "\(day), \(missedText)" }
+        let day = SleepHistoryPresentation.dateText(missed, locale: locale, timeZone: timeZone)
+        if day != SleepHistoryPresentation.dateText(start, locale: locale, timeZone: timeZone) { missedText = "\(day), \(missedText)" }
         return Copy.SleepV5.catchUpLine(missed: missedText, at: at, failed: ref.state == "failed")
     }
 

@@ -9,7 +9,7 @@ import XCTest
 ///
 /// Every case here is a pure function over a value type; no view is stood up,
 /// which is how the rest of `Views/Sleep/` is tested.
-final class SleepQueueCardV3Tests: XCTestCase {
+final class SleepQueueCardV3Tests: DatedTestCase {
 
     // MARK: scheduleSentence — the lamp's mandatory text twin (P11 / R-A3)
 

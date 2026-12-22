@@ -4,7 +4,7 @@ import XCTest
 
 /// ROR-116 — adding a book on the Mac: the number a barcode or a field holds, and where a book came in from. Invented
 /// numbers with valid check digits; no camera is opened.
-final class BookAddTests: XCTestCase {
+final class BookAddTests: DatedTestCase {
     func testAnISBN13IsTakenFromHyphensAndAnISBN10IsConverted() {
         XCTAssertEqual(BookISBN.parse("9784000000000"), "9784000000000")
         XCTAssertEqual(BookISBN.parse("978-4-00-000000-0"), "9784000000000")

@@ -173,7 +173,7 @@ enum HiddenPostsNote {
     }
 
     /// The line, or nil when nothing is hidden, it was dismissed, or the month is over.
-    static func line(hidden: Int, record: Record?, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
+    static func line(hidden: Int, record: Record?, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String? {
         guard hidden > 0, let record, !record.dismissed else { return nil }
         let age = now.timeIntervalSince(record.since)
         guard age < Double(showForDays) * 86_400 else { return nil }

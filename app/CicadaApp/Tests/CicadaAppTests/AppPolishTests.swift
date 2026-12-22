@@ -150,7 +150,7 @@ final class EntityCardPolishTests: XCTestCase {
 
 /// DR-57 — the Reader called an RSS item's and a calendar entry's text "You". Nobody said it: it is labelled by its
 /// source, with the source's mark, in the Reader's turns and on every evidence chip and Noted row.
-final class ArrivedSpeakerTests: XCTestCase {
+final class ArrivedSpeakerTests: DatedTestCase {
     private let us = Locale(identifier: "en_US")
     private let utc = TimeZone(identifier: "UTC")!
 

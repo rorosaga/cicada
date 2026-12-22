@@ -29,8 +29,14 @@ public enum DayWords {
         }
     }
 
+    /// Bound by a test only, for the length of that test: what it expects then holds in any year. Nil in the app.
+    @TaskLocal static var clock: Date?
+
+    /// Now, as a day's words read it: the default of every `now:` here and of the app's functions that pass one on.
+    public static var today: Date { clock ?? Date() }
+
     /// The day an instant falls on, where the reader is.
-    public static func day(_ date: Date, _ length: Length = .short, now: Date = Date(),
+    public static func day(_ date: Date, _ length: Length = .short, now: Date = DayWords.today,
                            locale: Locale = .autoupdatingCurrent,
                            timeZone: TimeZone = .autoupdatingCurrent) -> String {
         var calendar = Calendar(identifier: .gregorian)
@@ -41,14 +47,14 @@ public enum DayWords {
 
     /// A stored `YYYY-MM-DD` (or the day part of a stamp) as words; nil when it does not start with a real day. A stored
     /// day is a calendar day, so no time zone moves it.
-    public static func day(iso raw: String?, _ length: Length = .short, now: Date = Date(),
+    public static func day(iso raw: String?, _ length: Length = .short, now: Date = DayWords.today,
                            locale: Locale = .autoupdatingCurrent) -> String? {
         guard let raw, let date = calendarDay(raw) else { return nil }
         return day(year: date.year, month: date.month, day: date.day, length, now: now, locale: locale)
     }
 
     /// The same day with its time in the reader's clock: "Sep 9, 2:07 PM".
-    public static func dayAndTime(_ date: Date, _ length: Length = .short, now: Date = Date(),
+    public static func dayAndTime(_ date: Date, _ length: Length = .short, now: Date = DayWords.today,
                                   locale: Locale = .autoupdatingCurrent,
                                   timeZone: TimeZone = .autoupdatingCurrent) -> String {
         "\(day(date, length, now: now, locale: locale, timeZone: timeZone)), \(time(date, locale: locale, timeZone: timeZone))"
@@ -72,7 +78,7 @@ public enum DayWords {
     /// `text` with each whole `YYYY-MM-DD` in words. Drawing only: what is stored, sent or copied keeps its digits.
     /// Words in quotation marks and `>` lines are the record's own, and code, links, file names and ids are not prose,
     /// so a day inside one stays. The words take the text's own language, else the app's.
-    public static func inText(_ text: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+    public static func inText(_ text: String, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String {
         let found = inTextRuns(text, now: now, locale: locale)
         guard !found.isEmpty else { return text }
         let out = NSMutableString(string: text)
@@ -81,7 +87,7 @@ public enum DayWords {
     }
 
     /// Where those days are (UTF-16) and what each reads as, in order.
-    public static func inTextRuns(_ text: String, now: Date = Date(),
+    public static func inTextRuns(_ text: String, now: Date = DayWords.today,
                                   locale: Locale = .autoupdatingCurrent) -> [(range: NSRange, words: String)] {
         guard mayHoldDay(text) else { return [] }
         let source = text as NSString

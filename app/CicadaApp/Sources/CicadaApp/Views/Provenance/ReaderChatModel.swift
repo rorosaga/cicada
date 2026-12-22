@@ -262,7 +262,7 @@ enum ReaderChat {
     /// who spoke beside the mark.
     static func rows(blocks: [ReaderBlock], doc: EpisodeText, expanded: Set<Int> = [], keepOpen: Set<Int> = [],
                      newFrom: Int? = nil, namesOtherSide: Bool = false,
-                     now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+                     now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                      timeZone: TimeZone = .autoupdatingCurrent) -> [Row] {
         let turnsByIndex = Dictionary(doc.turns.map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a })
         let docDate = doc.timestamp.flatMap { ReaderTime.instant($0, timeZone: timeZone) }

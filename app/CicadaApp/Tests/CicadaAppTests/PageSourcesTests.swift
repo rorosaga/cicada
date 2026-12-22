@@ -8,7 +8,7 @@ import XCTest
 /// backend's own `api/tests/fixtures/page_sources_overview.json`), its words, the way back from a belief to its
 /// source, the in-memory cache, and the section's layout at the column floor. Renders for review are written only when
 /// `PAGE_SOURCES_RENDER_DIR` names a folder.
-final class PageSourcesTests: XCTestCase {
+final class PageSourcesTests: DatedTestCase {
     private static func fixture() throws -> PageSourcesOverview {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()   // CicadaAppTests

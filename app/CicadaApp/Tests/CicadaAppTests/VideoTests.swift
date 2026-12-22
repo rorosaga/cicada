@@ -283,7 +283,7 @@ final class VideoRefreshTests: XCTestCase {
 
 // MARK: - Words
 
-final class VideoWordsTests: XCTestCase {
+final class VideoWordsTests: DatedTestCase {
     private let us = Locale(identifier: "en_US"), utc = TimeZone(identifier: "UTC")!
 
     func testTheRowWordTableAndTheQueueWordWins() {

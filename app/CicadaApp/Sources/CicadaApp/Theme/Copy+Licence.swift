@@ -21,7 +21,7 @@ extension Copy {
         }
         static let trialEnded = "The trial has ended. Cicada keeps working."
         static let licensedForever = "Licensed. Every update is included."
-        static func licensed(until day: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+        static func licensed(until day: String, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String {
             "Licensed. Updates until \(display(day, now: now, locale: locale))."
         }
         static func notCovered(until day: String) -> String {
@@ -37,7 +37,7 @@ extension Copy {
         }
 
         /// `yyyy-MM-dd` as "8 Dec 2027"; anything else as it came.
-        static func display(_ day: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+        static func display(_ day: String, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String {
             DayWords.day(iso: day, now: now, locale: locale) ?? day
         }
     }

@@ -137,7 +137,7 @@ enum LinkCardModel {
     }
 
     /// "Captured Oct 14, 2026 · 3 months ago" — the year dropped in the current year, the age computed now.
-    static func capturedLine(_ shot: Shot, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func capturedLine(_ shot: Shot, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                              calendar: Calendar = .current) -> String {
         let day = EntityDates.day(shot.day, now: now, locale: locale) ?? shot.day
         let age = InboxAge.phrase(days: InboxAge.days(since: shot.day, now: now))

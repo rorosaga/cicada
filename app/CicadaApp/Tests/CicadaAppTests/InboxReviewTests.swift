@@ -7,7 +7,7 @@ import XCTest
 /// answer itself goes through the Inbox's own hold (`Store.hold`), so it sends nothing until the Undo window closes
 /// and nothing new writes. Synthetic data only.
 @MainActor
-final class InboxReviewTests: XCTestCase {
+final class InboxReviewTests: DatedTestCase {
     private static let items = """
     [{"id":"inbox-001","kind":"decay","requiredInput":"choice","priority":0.31,"entityId":"alpha-project",
       "entityName":"Alpha Project","title":"No recent mentions of Alpha Project","question":"Still tracking Alpha Project?",

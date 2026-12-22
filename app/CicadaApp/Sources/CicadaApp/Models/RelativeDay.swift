@@ -22,7 +22,7 @@ struct ISODay: Hashable, Comparable, Sendable, CustomStringConvertible {
         self.init(year: y, month: m, day: d)
     }
 
-    static func today(now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> ISODay {
+    static func today(now: Date = DayWords.today, calendar: Calendar = .autoupdatingCurrent) -> ISODay {
         let c = calendar.dateComponents([.year, .month, .day], from: now)
         return ISODay(year: c.year ?? 1970, month: c.month ?? 1, day: c.day ?? 1)
     }

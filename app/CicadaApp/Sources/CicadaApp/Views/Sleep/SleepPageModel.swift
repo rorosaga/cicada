@@ -118,7 +118,7 @@ struct SleepPageModel: Equatable {
         paused: SleepPausedRun? = nil,
         batchSize: Int? = nil,
         pausing: Bool = false,
-        now: Date = .now,
+        now: Date = DayWords.today,
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> SleepPageModel {

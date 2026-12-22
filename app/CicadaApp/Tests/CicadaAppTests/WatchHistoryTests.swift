@@ -255,7 +255,7 @@ final class WatchHistoryWatcherTests: XCTestCase {
 
 /// The agent door's settings (G71): the two YouTube lists, off by default, words for each state.
 @MainActor
-final class YouTubeListSettingsTests: XCTestCase {
+final class YouTubeListSettingsTests: DatedTestCase {
     func testTheSettingsDecodeTheListsAndAnOlderBackendReadsAsOff() throws {
         let body = """
         {"agentEnabled": true, "allowedSites": {}, "ackCurrent": true, "exploreSignedIn": true, "neverExplore": {},

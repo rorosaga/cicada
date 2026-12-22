@@ -8,7 +8,7 @@ import XCTest
 /// `GET /entities/{id}/sources/overview`, `page-sources-3`, `DecisionWhy` in `api/models/schemas.py`), its words, the
 /// empty case, and offscreen renders for review (written only when `PAGE_DECISIONS_RENDER_DIR` names a folder).
 /// Every value here is synthetic.
-final class PageDecisionsTests: XCTestCase {
+final class PageDecisionsTests: DatedTestCase {
     private let en = Locale(identifier: "en_US")
 
     static let rowsJSON = #"""

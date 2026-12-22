@@ -93,7 +93,7 @@ enum HomeFigures {
     }
 
     /// "Today 07:27 · 33 updated" — when the read was, then only the counts that happened.
-    static func lastReadLine(_ e: SleepHistoryEntry, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func lastReadLine(_ e: SleepHistoryEntry, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                              calendar: Calendar = .autoupdatingCurrent) -> String {
         var parts = [when(e.date, now: now, locale: locale, calendar: calendar) ?? String(e.date.prefix(10))]
         if e.entitiesCreated > 0 { parts.append("\(UsageFormat.count(e.entitiesCreated, locale: locale)) new") }
@@ -121,7 +121,7 @@ enum HomeFigures {
     /// `raw` is the history row's `date` or the status's `lastSleepAt` — git's ISO-8601 instant with its offset
     /// (`--date=iso-strict`, R-A11), shown in the viewer's zone. A bare `yyyy-MM-dd` (an older backend) is the day
     /// alone; anything else is nil. The day word is `RelativeDay`'s, the one place it is spelled.
-    static func when(_ raw: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func when(_ raw: String, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                      calendar: Calendar = .autoupdatingCurrent) -> String? {
         let today = ISODay.today(now: now, calendar: calendar)
         guard let instant = instant(raw) else {

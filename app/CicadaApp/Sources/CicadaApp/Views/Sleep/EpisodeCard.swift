@@ -96,7 +96,7 @@ enum EpisodeRowText {
     /// names it once (DR-38), and the mark carries it at a glance.
     /// `machine` (2026-11-24): the name of the machine it came from, said only when it is another one (two machines or
     /// more, no machine chosen as the filter) — after its age, so the line still reads where, when, who.
-    static func footer(_ item: EpisodeQueueItem, target: String?, now: Date = Date(),
+    static func footer(_ item: EpisodeQueueItem, target: String?, now: Date = DayWords.today,
                        showsState: Bool = true, machine: String? = nil) -> [String] {
         // A meeting says its length where a file would say its name (its call app's mark leads the footer).
         var parts = item.meeting != nil ? (MeetingApp.length(seconds: item.meeting?.durationS).map { [$0] } ?? [])
@@ -127,7 +127,7 @@ enum EpisodeRowText {
     }
 
     /// What VoiceOver reads for a card: the title, then the footer's words.
-    static func cardLabel(_ item: EpisodeQueueItem, target: String?, now: Date = Date(),
+    static func cardLabel(_ item: EpisodeQueueItem, target: String?, now: Date = DayWords.today,
                           showsState: Bool = true, machine: String? = nil) -> String {
         // The others are footer words.
         let marker = showsState ? EpisodeChange.of(item).flatMap { $0 == .new ? $0.spoken : nil } : nil
