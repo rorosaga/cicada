@@ -658,21 +658,20 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
         return head + (f"\n{tz_line}" if tz_line else "")
     eng = state.get("engine") or {}
     slp = state.get("sleep") or {}
-    inb = state.get("inbox") or {}
     lines = [
         "## Now",
         f"- {where} · {state_dictionary.engine_phrase(eng)} · "
-        f"inbox: {inb.get('pending', 0)} pending · Sleep queue {slp.get('queue_depth', 0)} · "
+        f"Sleep queue {slp.get('queue_depth', 0)} · "
         f"last Sleep {slp.get('last_at') or 'never'} · as of {state.get('generated_at')}",
     ]
-    # Owner 2026-12-01: agents' open decisions, counted live at this read (`load_or_build` puts the count in the state
-    # and the cache key), so an agent of any provider knows something waits on the person. Owner 2026-12-11 (ruling 112):
-    # the line says where they wait and asks nobody to raise one; a chat about something else never ends in one.
-    n = int(state.get("decisions_open") or 0)
-    if n:
+    # Owner 2026-12-01: agents' open decisions, read live (`load_or_build` puts them in the state and the cache key), so
+    # an agent of any provider knows something waits on the person. Owner 2026-12-11 (ruling 112): the line says where
+    # they wait and asks nobody to raise one; a chat about something else never ends in one. Ruling 120: neither this
+    # note nor the line above says how many wait. A total is no reason to ask, and an agent read it out as one.
+    if int(state.get("decisions_open") or 0):
         listed = " (`cicada_check_nudges(mode=\"decisions\")`)" if decisions_tool else ""
-        lines.append(f"- {n} decision{'s' if n != 1 else ''} from agents wait{'s' if n == 1 else ''} on the "
-                     f"person in the app's inbox{listed}. Never bring one up unless they ask or are talking about it.")
+        lines.append(f"- Decisions agents left for the person wait in the app{listed}. "
+                     "Never bring one up unless they ask or are talking about it.")
     standing: list[str] = []
     if state.get("owner_id"):
         one = state.get("owner_one_liner") if personal else None
@@ -1090,7 +1089,8 @@ def load_or_build(
     rules_text = "\0".join(f"{r['rule']}\0{r['day']}\0{r.get('own')}" for r in (state or {}).get("rules") or [])
     reading_key += ":w" + hashlib.sha256(rules_text.encode("utf-8")).hexdigest()[:6]
     reading_key += ":" + hashlib.sha256(f"{eng.get('engine')}\0{eng.get('model')}".encode("utf-8")).hexdigest()[:6]
-    reading_key += f":d{(state or {}).get('decisions_open') or 0}"
+    # `q`, not the `d<count>` of before ruling 120: a primer cached with the counts in it is never served again.
+    reading_key += f":q{int(bool((state or {}).get('decisions_open')))}"
     if variant == REMOTE_VARIANT:
         if not tools:
             raise ValueError("the remote handshake needs the connection's tools")
