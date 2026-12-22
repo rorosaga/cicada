@@ -1640,7 +1640,7 @@ YOUTUBE_LIST_SLEEPING = ("Not recorded: Cicada is consolidating memory right now
 
 @_holding_pages
 def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=None, via: str | None = None,
-                        playlist_names=None) -> str:
+                        playlist_names=None, playlist=None, reached_end=None) -> str:
     """``cicada_record_youtube_list`` (G71 / G166, owner 2026-10-16): what the person's own agent read on their YouTube
     Watch later, watch-history, playlists or liked-videos page, in their signed-in browser, after the person turned that
     list on.
@@ -1656,8 +1656,9 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
 
     G245: the playlists index is one call with ``playlist_names`` and no videos — it keeps their count and answers
     which (at most ``folder_pass.FOLDERS_PER_PASS``, least recently read first) to open; each playlist's page is a call
-    whose rows carry ``playlist``. The reply says when a call reached videos already in memory (a later read stops
-    there)."""
+    whose rows carry ``playlist`` (or ``playlist`` once for the call). The reply says when a call reached videos already in
+    memory (a later read stops there). The playlists are YouTube's as they are now (:func:`_playlists_as_listed`,
+    :func:`_playlist_as_shown`): only a playlist's page read to its end (``reached_end``) takes a video out of it."""
     from api.services import folder_pass, media_ingestor, reading_settings, save_folders, video_urls, watch_history, youtube_lists
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
@@ -1688,27 +1689,44 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
     if outcome == "failed":
         youtube_lists.note(memory_path, name, outcome)
         return "Recorded: the read failed. Nothing was written; the list is offered again later."
-    names = save_folders.clean_names(playlist_names) if playlist_names is not None else None
+    listed_now = folder_pass.named(playlist_names) if playlist_names is not None else None
+    names = listed_now.names if listed_now is not None else None
+    one = save_folders.clean_name(playlist) if name == "playlists" else None
+    at_end = reached_end is True or str(reached_end or "").strip().lower() == "true"
     if names is not None and name != "playlists":
         return Reply("Error: `playlist_names` is for the playlists list only.", code="invalid_arguments")
 
     def open_next() -> str:
-        youtube_lists.note_folders(memory_path, name, names or [])
+        said = _playlists_as_listed(ctx, memory_path, listed_now)
         if not names:
             return " No playlists on this account; nothing more to open."
         nxt = youtube_lists.next_folders(memory_path, names, name)
         return (f" {len(names)} playlist(s). Open these next, one page each, least recently read first (at most "
                 f"{folder_pass.FOLDERS_PER_PASS}): " + "; ".join(f"\u201c{n}\u201d" for n in nxt) +
-                ". Record each with `playlist` set to its name on every row.")
+                ". Record each with `playlist` set to its name, and `reached_end=true` once its page has shown its last "
+                "video." + said)
 
     if isinstance(videos, list) and not videos:
         # An empty list is a read: the list is there and has nothing in it (not a failed page).
+        if one is not None:
+            if ctx.sleep_answer:
+                return YOUTUBE_LIST_SLEEPING
+            youtube_lists.note(memory_path, name, "read", videos=0)
+            youtube_lists.stamp_folder(memory_path, name, one)
+            paths, lines, said = _playlist_as_shown(ctx, memory_path, one, [], at_end=at_end)
+            if paths:
+                agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=paths,
+                                           author=ctx.author, session=ctx.session_id)
+                _list_pages_catch_up(memory_path)
+            return "Recorded: that playlist showed no videos." + said
         if name == "playlists" and names:
+            if ctx.sleep_answer:
+                return YOUTUBE_LIST_SLEEPING
             # The index alone: it names the playlists, it is not yet a read of any of them.
             return "Recorded the person's YouTube playlists index." + open_next()
         youtube_lists.note(memory_path, name, "read", videos=0)
         if name == "playlists" and names is not None:
-            youtube_lists.note_folders(memory_path, name, names)
+            _playlists_as_listed(ctx, memory_path, listed_now)
         return "Recorded: that YouTube list is empty. Nothing was written; it is checked again later."
     rows = videos if isinstance(videos, list) else []
     if not rows:
@@ -1747,6 +1765,8 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
         seen: set[tuple[str, str]] = set()
         known: list[bool] = []
         read_playlists: list[str] = []
+        shown: list[str] = []
+        removed = 0
         for row in rows:
             row = row if isinstance(row, dict) else {}
             found = watch_history.watch_url(row.get("url"))
@@ -1756,7 +1776,7 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
             url = found[1]
             if name == "playlists":
                 # A playlist is the save's folder; the same video in two playlists is one page on both lists.
-                folder = save_folders.clean_name(row.get("playlist"))
+                folder = save_folders.clean_name(row.get("playlist")) or one
                 if folder is None:
                     unnamed += 1
                     continue
@@ -1770,6 +1790,9 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
             title = watch_history.clean_title(row.get("title"))
             channel = " ".join(str(row.get("channel") or "").split())[:120] or None
             item = RawItem(url=url, title=title or None, channel=channel, folder=folder, origin="youtube-playlist")
+            if _removed_by_him(memory_path, idx, item):
+                removed += 1
+                continue
             ref = video_urls.resolve(url)
             meta = MediaMeta(title=title or media_ingestor._fallback_title(url), site="youtube.com",
                              channel=channel, media_type="youtube", provider=ref.provider if ref else None)
@@ -1784,6 +1807,7 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
                     listed += 1
                     paths.append(f"entities/{res.media_entity_id}.md")
             known.append(res.status != "created" and not res.collection_added)
+            shown.append(res.media_entity_id)
         # `write_prepared`'s contract: every caller saves the index. A duplicate adds its alias rows too
         # (`index_aliases`), so it is saved whenever a row was written, and committed when its bytes moved
         # (backend hunt, 2026-10-16: it was saved only when a video was new, dropping a duplicate's aliases).
@@ -1803,6 +1827,11 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
         if name == "playlists":
             for folder in read_playlists:
                 youtube_lists.stamp_folder(memory_path, name, folder)
+        settled = ""
+        if len(read_playlists) == 1 and name == "playlists":
+            left, more_lines, settled = _playlist_as_shown(ctx, memory_path, read_playlists[0], shown, at_end=at_end)
+            paths += left
+            lines += more_lines
         said = (f"{created} new {label} video(s) saved; {duplicates} already in memory "
                 "(saved before by a Takeout, a bookmark, a link or another list)."
                 if name != "playlists" else
@@ -1811,6 +1840,7 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
         if folder_pass.known_ground(known):
             stop = (f" Known ground: {sum(known)} of these {len(known)} video(s) were already in memory, so you have "
                     "caught up with this list; stop scrolling it. A later read starts again from the top.")
+        said += settled + (f" {removed} video(s) the person removed from Cicada are still there: left removed." if removed else "")
         if names is not None:
             stop += open_next()
     if paths:
@@ -2374,6 +2404,62 @@ def _folders_as_listed(ctx: ToolContext, memory_path: Path, key: str, p, listed)
                                    author=ctx.author, session=ctx.session_id)
         _list_pages_catch_up(memory_path)
     return said
+
+
+def _playlists_as_listed(ctx: ToolContext, memory_path: Path, listed) -> str:
+    """YouTube's own index of playlists, as it is now: :func:`_folders_as_listed` for a video's playlists, which live on its
+    page (``youtube_playlists``). An empty index, or one as long as Cicada takes, takes nothing away."""
+    from api.services import folder_pass, save_folders, youtube_lists, youtube_playlists
+
+    before = youtube_lists.last(memory_path, "playlists").get("folder_set") or ()
+    _changed, renamed = youtube_lists.note_folders(memory_path, "playlists", listed)
+    if not listed.names:
+        return ""
+    holding = youtube_playlists.held_in(memory_path, before)
+    reasons = save_folders.load(memory_path).get(youtube_playlists.ORIGIN) or {}
+    names = {old: renamed[h] for old in dict.fromkeys([*holding, *reasons])
+             if (h := folder_pass.folder_hash(old)) in renamed}
+    absent = {} if len(listed.names) >= folder_pass.FOLDERS_LISTED_MAX else {
+        old: ids for old, ids in holding.items()
+        if old not in names and not any(save_folders.same(old, n) for n in listed.names)}
+    gone = {n: absent[n] for n in youtube_lists.playlists_gone(memory_path, absent)}
+    pages = [i for old in (*names, *gone) for i in holding.get(old, ())]
+    paths = youtube_playlists.refile(memory_path, pages, {**names, **dict.fromkeys(gone)})
+    if names:
+        paths += save_folders.rename(memory_path, youtube_playlists.ORIGIN, names)   # the person's reason moves with it
+    if not paths:
+        return ""
+    said = (f" {len(names)} playlist(s) have a new name on YouTube: renamed here too." if names else "") + (
+        f" {len(gone)} playlist(s) memory held are not on YouTube now: their videos were taken out of them, still saved."
+        if gone else "")
+    agent_commits.commit_write(
+        memory_path, subject=ctx.commit_subject, paths=list(dict.fromkeys(paths)), author=ctx.author, session=ctx.session_id,
+        lines=[f"{len(names)} playlist(s) renamed, {len(gone)} gone, as on YouTube (trigger: {ctx.trigger})"])
+    _list_pages_catch_up(memory_path)
+    return said
+
+
+def _playlist_as_shown(ctx: ToolContext, memory_path: Path, playlist: str, shown: list[str], *,
+                       at_end: bool) -> tuple[list[str], list[str], str]:
+    """One call of a playlist's own page; at its end, the videos held in it that it did not show have left it
+    (``folder_pass.leaving``), each still a save. ``(paths, commit lines, words for the reply)``; the caller commits."""
+    from api.services import folder_pass, save_folders, youtube_lists, youtube_playlists
+
+    read = youtube_lists.playlist_read(memory_path, playlist, shown, done=at_end)
+    if not at_end:
+        return [], [], ""
+    held = next((ids for n, ids in youtube_playlists.held_in(memory_path, [folder_pass.folder_hash(playlist)]).items()
+                 if save_folders.same(n, playlist)), [])
+    found = folder_pass.leaving(held, read["shown"], at_end=True, from_top=True, count=read["count"],
+                                pending=read["pending"], pass_id=read["pass"])
+    paths = youtube_playlists.refile(memory_path, found.out, {playlist: None}) if found.out else []
+    youtube_lists.playlist_settled(memory_path, playlist, held=found.held, shown=len(read["shown"]), pass_id=read["pass"])
+    said = (f" {len(found.out)} video(s) held in \u201c{playlist}\u201d are not in it now: taken out of it, still saved."
+            if paths else "")
+    if found.held:
+        said += (f" {len(found.held)} more video(s) held in \u201c{playlist}\u201d were not shown: they stay in it until the "
+                 "next read of it does not show them either.")
+    return paths, [f"{len(found.out)} saved video(s) no longer in a playlist (trigger: {ctx.trigger})"] if paths else [], said
 
 
 def _note_list_order(memory_path: Path, key: str, p, *, folder: str | None, before: dict, whole: bool) -> bool:

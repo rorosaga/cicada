@@ -862,7 +862,7 @@ paused and not read for this bank in 20 hours; `cicada_reading_queue` (stdio onl
 (`https://www.youtube.com/playlist?list=WL`, `https://www.youtube.com/feed/history`), what to read (link, title,
 channel, and for history the day the page files it under), never click anything that changes a list, never sign in —
 and `reading_queue.counts` counts a due list as one of the person's asks, so the recall hook's "N links are waiting"
-hears it. **`cicada_record_youtube_list(list, outcome, videos?, via?, playlist_names?)`** (`record` scope, stdio only —
+hears it. **`cicada_record_youtube_list(list, outcome, videos?, via?, playlist_names?, playlist?, reached_end?)`** (`record` scope, stdio only —
 `catalog.NEVER_REMOTE`, the re-check's seat; a proposed CLI row `read youtube`, not exposed) under one admission and
 page lock: refused, writing nothing, in a demo bank, with reading off, for an unknown list or outcome, or a list not
 turned on; `needs_login`/`blocked` pause both lists for 7 days (no bank write; turning a list on again, or a later
@@ -879,7 +879,11 @@ history, so `list_defaults` never turns either on; `GET /reading/settings` `yout
 Both save under `youtube-playlist`, read by Sleep like Watch later (ruling 80): Liked videos under the folder `Liked videos`, a playlist's
 video under **the playlist's own name** (a `playlist` on each row, the label a Takeout's playlist file gives — a row naming
 none is left out and said), so a video in two lists is one page on both (`collections:`, the reply says "now on this list
-too"). Playlists are a pass: a call with `playlist_names` (what the index shows, `[]` for an account with none) and no
+too"). Playlists are YouTube's as they are now (2026-12-21,
+`youtube_playlists`): one renamed (known by its `id`, the `list=` part of its link) is renamed on its videos' pages and
+saves and its reason moves along; one the index no longer lists, or a video its playlist's page read to its end
+(`reached_end`) does not show, leaves it, by the same rule as a site's folders (`folder_pass.leaving`, `missing_twice`: two reads in a row); every video stays
+saved, and Watch later, Liked videos and any list that is no playlist are never touched. Playlists are a pass: a call with `playlist_names` (what the index shows, `[]` for an account with none) and no
 videos keeps the count and answers which at most 12 to open next, never-read first then least recently read; it is not yet
 a read. Machine state keeps a short hash of each playlist name and the time it was read, never the name
 (`folder_pass`). The YouTube lists stay **outside the saved lists' daily bound**, as Watch later and history always were: they
