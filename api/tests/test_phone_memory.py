@@ -121,9 +121,10 @@ def test_the_same_question_sent_twice_is_asked_once_and_a_fault_is_said_in_words
     assert len(calls) == 2
 
 
-def test_an_answer_goes_after_its_time_or_when_the_memory_changes_and_questions_are_bounded_by_the_hour():
+def test_an_answer_goes_after_its_time_or_when_the_memory_changes_and_questions_are_bounded_by_the_hour(tmp_path, monkeypatch):
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path))
     now = [0.0]
-    asks = phone_memory.Asks(clock=lambda: now[0])
+    asks = phone_memory.Asks(clock=lambda: now[0], wall=lambda: now[0])
     asks.start("d", "question-1", "/a")
     asks.finish("d", "question-1", {"text": "x"})
     assert asks.get("d", "question-1", "/a")["state"] == "done"
@@ -135,6 +136,48 @@ def test_an_answer_goes_after_its_time_or_when_the_memory_changes_and_questions_
         asks.finish("d", f"q-{i:08}", {})
     with pytest.raises(phone_memory.TooMany):
         asks.start("d", "one-too-many", "/a")
+    again = phone_memory.Asks(clock=lambda: 0.0, wall=lambda: now[0])   # Cicada restarted: the hour goes on
+    with pytest.raises(phone_memory.TooMany):
+        again.start("d", "one-too-many", "/a")
     assert asks.start("other", "question-1", "/a")
     now[0] += 3601
     assert asks.start("d", "question-9", "/a")
+
+
+def test_never_more_than_two_run_at_once_however_many_are_kept(tmp_path, monkeypatch):
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path))
+    asks = phone_memory.Asks()
+    asks.start("d", "slow-one", "/a")
+    for i in range(phone_memory.KEPT_MAX + 2):
+        asks.start("d", f"q-{i:08}", "/a")
+        asks.finish("d", f"q-{i:08}", {})
+    asks.start("d", "slow-two", "/a")
+    with pytest.raises(phone_memory.TooMany):
+        asks.start("d", "slow-three", "/a")
+    asks.finish("d", "slow-one", {"text": "late"})
+    assert asks.get("d", "slow-one", "/a")["answer"] == {"text": "late"}
+
+
+def test_an_answer_names_no_episode_id(tmp_path):
+    text = ("It ships in May (ep_2026-12-02_900, ep_2026-12-18_001). In ep_2026-12-02_900 he said so [`ep_2026-12-02_900`]; "
+            "the conversation ep_2026-12-18_001 agrees. See (May, June) and step_1.")
+    got = phone_memory.shown(tmp_path, {"answer": text, "gaps": ["Episode ep_x.y says nothing."]})
+    assert got["text"] == ("It ships in May. In a conversation from 2026-12-02 he said so; "
+                           "a conversation from 2026-12-18 agrees. See (May, June) and step_1.")
+    assert got["gaps"] == ["a conversation says nothing."]
+
+
+@pytest.mark.parametrize("path, body", [("/capture/ask", {"id": "question-1", "query": "\ud83d quaggaword"}),
+                                        ("/capture/find", {"query": "\ud83d quaggaword"}),
+                                        ("/capture/note", {"id": "note-1", "text": "\ud83d quaggaword"})])
+def test_half_an_emoji_is_refused_without_repeating_or_logging_what_was_said(bank, caplog, capfd, path, body):
+    import json
+
+    client, master, _ = bank
+    _, token = _pair(client, master, "Phone A")
+    with caplog.at_level(logging.DEBUG):
+        got = client.post(path, content=json.dumps(body), headers={**_auth(token), "Content-Type": "application/json"})
+    assert got.status_code == 422, got.text
+    out = capfd.readouterr()
+    assert "quaggaword" not in got.text + caplog.text + out.out + out.err
+    assert got.json()["detail"][0]["loc"] and got.json()["detail"][0]["msg"]

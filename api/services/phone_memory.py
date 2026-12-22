@@ -3,19 +3,22 @@ names"; amends rulings 38 and 95): page names by group, pages that match some wo
 own Ask.
 
 Everything here names pages and conversations and says what Ask wrote; a conversation's text never leaves through it.
-Nothing is written: a question and its answer live in this process only, for the phone that asked, and go
-:data:`KEEP_S` after the answer. Never logged, never in telemetry (the training record of ruling 115, while on, keeps
+A question and its answer are never written: they live in this process only, for the phone that asked, and go
+:data:`KEEP_S` after the answer. The times it asked are kept (``phone_asks.json``), so a restart does not start its hour again. Never logged, never in telemetry (the training record of ruling 115, while on, keeps
 Ask's model calls as it does for the Mac).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
 import time
-from collections import OrderedDict, deque
+from collections import OrderedDict
 from pathlib import Path
+
+from api.services import device_tokens, private_store
 
 logger = logging.getLogger(__name__)
 
@@ -114,17 +117,36 @@ def _conversations(memory_path: Path, result: dict) -> tuple[list[dict], int]:
     return rows[:CONVERSATIONS_MAX], len(rows)
 
 
+_EPISODE_ID = r"`?\bep_[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*`?"
+#: Ids alone in brackets, which only cite; then an id inside a sentence, with the word for it before it.
+_CITED = re.compile(rf"\s*[\[(]{{1,2}}\s*{_EPISODE_ID}(?:\s*(?:,|;|and)\s*{_EPISODE_ID})*\s*[\])]{{1,2}}")
+_NAMED = re.compile(rf"(?:\b(?:the |an? )?(?:episode|conversation)s? )?{_EPISODE_ID}", re.IGNORECASE)
+
+
+def _without_ids(text: str) -> str:
+    """Ask's words with no episode id in them: a citation goes, a mention becomes the conversation's day."""
+    def day(m: re.Match) -> str:
+        on = re.search(r"ep_(\d{4}-\d{2}-\d{2})", m.group(0))
+        return f"a conversation from {on.group(1)}" if on else "a conversation"
+
+    return _NAMED.sub(day, _CITED.sub("", text))
+
+
 def shown(memory_path: Path, result: dict) -> dict:
     """Ask's answer, cut to what a phone shows: the words, how sure, what is not known, the pages by name and the
     conversations by title. Never a snippet, a span, a file path or an id that opens someone else's words."""
     pages = {c["entity_id"]: c.get("display_name") or c.get("entity_name") or c["entity_id"]
              for c in result.get("citations") or [] if c.get("entity_id")}
     conversations, total = _conversations(memory_path, result)
-    return {"text": str(result.get("answer") or ""), "confidence": float(result.get("confidence") or 0),
-            "gaps": [str(g) for g in result.get("gaps") or []],
+    return {"text": _without_ids(str(result.get("answer") or "")), "confidence": float(result.get("confidence") or 0),
+            "gaps": [_without_ids(str(g)) for g in result.get("gaps") or []],
             "pages": [{"id": i, "name": n} for i, n in list(pages.items())[:PAGES_MAX]],
             "conversations": conversations, "conversationCount": total,
             "failure": result.get("failure"), "resetsAt": result.get("resets_at")}
+
+
+def _times_path() -> Path:
+    return device_tokens.store_dir() / "phone_asks.json"
 
 
 class TooMany(Exception):
@@ -134,11 +156,28 @@ class TooMany(Exception):
 class Asks:
     """The questions phones asked, each one's answer kept for the device that asked it (and the memory it asked)."""
 
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, wall=time.time):
         self._clock = clock
+        self._wall = wall
         self._lock = threading.Lock()
         self._jobs: dict[str, OrderedDict[str, dict]] = {}
-        self._times: dict[str, deque[float]] = {}
+        self._times: dict[str, list[float]] | None = None   # read at the first question
+
+    def _asked(self) -> dict[str, list[float]]:
+        """When each phone asked in the last hour, by the wall clock: device ids and times, nothing else."""
+        now = self._wall()
+        if self._times is None:
+            try:
+                held = json.loads(private_store.read_text(_times_path()))
+                self._times = {str(d): [float(t) for t in times] for d, times in held.items()}
+            except FileNotFoundError:
+                self._times = {}
+            except (OSError, ValueError, TypeError, AttributeError) as exc:
+                logger.warning("phone ask times not read: %s", type(exc).__name__)
+                self._times = {}
+        # A time ahead of the clock counts: setting it back never clears the hour.
+        self._times = {d: kept for d, times in self._times.items() if (kept := [t for t in times if now - t <= 3600])}
+        return self._times
 
     def _sweep(self, now: float) -> None:
         for device, jobs in list(self._jobs.items()):
@@ -157,14 +196,19 @@ class Asks:
                 return False
             if sum(1 for j in jobs.values() if j["done"] is None) >= RUNNING_MAX:
                 raise TooMany("Cicada is still answering your last questions.")
-            times = self._times.setdefault(device_id, deque())
-            while times and now - times[0] > 3600:
-                times.popleft()
+            asked = self._asked()
+            times = asked.setdefault(device_id, [])
             if len(times) >= PER_HOUR:
                 raise TooMany("That is a lot of questions in one hour. Try again later, or ask on your computer.")
-            times.append(now)
+            times.append(self._wall())
+            try:
+                device_tokens.store_dir()
+                private_store.write_text(_times_path(), json.dumps(asked))
+            except OSError as exc:
+                logger.warning("phone ask times not kept: %s", type(exc).__name__)
+            # The oldest answered one makes room, never one still running: that would stop counting as running.
             while len(jobs) >= KEPT_MAX:
-                jobs.popitem(last=False)
+                del jobs[next(k for k, j in jobs.items() if j["done"] is not None)]
             jobs[ask_id] = {"memory": memory, "done": None, "answer": None}
             self._jobs[device_id] = jobs
             return True
