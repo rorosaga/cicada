@@ -155,12 +155,10 @@ def test_lookups_off_asks_no_book_source(open_env, monkeypatch, tmp_path):
 
 
 def test_lookups_off_stops_every_step_sleep_starts(open_env, monkeypatch, tmp_path):
-    """The site check, the source refresh, page reads, the web check and light context: each stops before its module."""
-    from api.services import sleep_cycle, site_sources, source_refresh
+    """Page reads, the web check and light context: each stops before it picks an engine."""
+    from api.services import sleep_cycle
 
     asked = Asked()
-    monkeypatch.setattr(site_sources, "verify", asked.later)
-    monkeypatch.setattr(source_refresh, "run_tail", asked.later)
     monkeypatch.setattr(web_lookup, "engine_for", asked.later)
     monkeypatch.setattr(web_context, "engine_for", asked.later)
     (tmp_path / "entities").mkdir()
@@ -172,6 +170,25 @@ def test_lookups_off_stops_every_step_sleep_starts(open_env, monkeypatch, tmp_pa
     assert asked == []
     outbound.update({"lookups": True})
     assert sleep_cycle._link_summarizer() is not None
+
+
+@pytest.mark.parametrize("step, modules", [
+    ("_site_sources_safely", [("org_sites", "run"), ("site_sources", "verify")]),
+    ("_source_refresh_safely", [("source_refresh", "run_tail")]),
+    ("_resolve_papers_safely", [("paper_metadata", "run_locked")]),
+])
+def test_lookups_off_stops_the_site_check_the_refresh_and_paper_details(open_env, monkeypatch, tmp_path, step, modules):
+    """Sleep's own step is run, with only the part that asks the network replaced: off never reaches it, on does."""
+    import importlib
+
+    from api.services import paper_metadata, sleep_cycle
+
+    (tmp_path / "entities").mkdir()
+    monkeypatch.setattr(paper_metadata, "has_pending", lambda _path: True)
+    asked = Asked()
+    for module, name in modules:
+        monkeypatch.setattr(importlib.import_module(f"api.services.{module}"), name, asked.later)
+    _ask_twice("lookups", lambda: asyncio.run(getattr(sleep_cycle, step)(tmp_path)), asked)
 
 
 def test_lookups_off_leaves_the_accounts_the_person_connected(open_env):

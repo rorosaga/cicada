@@ -23,7 +23,6 @@ than raising, so one bad subscription never blocks the rest of the poll.
 from __future__ import annotations
 
 import inspect
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
