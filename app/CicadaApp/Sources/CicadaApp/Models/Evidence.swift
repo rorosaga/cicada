@@ -131,11 +131,29 @@ struct EpisodeSpan: Codable, Hashable {
     /// ROR-16 (G235) — the words are held back: `text`, `before` and `after` are empty.
     var held = false
 
-    enum CodingKeys: String, CodingKey { case episode, text, before, after, start, end, length, stale, grown, kind, held }
+    /// 2026-12-21 — who the words are from, as the whole document's header has it; nil against an older backend.
+    var harness: String?
+    var origin: String?
+    var source: String?
+    var correspondent: String?
+    var turnSpeaker: String?
+    /// The turn stands on the person's side, but another agent typed it: `harness` is the app that received it.
+    var typedByAgent = false
+
+    enum CodingKeys: String, CodingKey {
+        case episode, text, before, after, start, end, length, stale, grown, kind, held
+        case harness, origin, source, correspondent, turnSpeaker, typedByAgent
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         held = try c.decodeIfPresent(Bool.self, forKey: .held) ?? false
+        harness = try c.decodeIfPresent(String.self, forKey: .harness)
+        origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        source = try c.decodeIfPresent(String.self, forKey: .source)
+        correspondent = try c.decodeIfPresent(String.self, forKey: .correspondent)
+        turnSpeaker = try c.decodeIfPresent(String.self, forKey: .turnSpeaker)
+        typedByAgent = try c.decodeIfPresent(Bool.self, forKey: .typedByAgent) ?? false
         episode = try c.decodeIfPresent(String.self, forKey: .episode) ?? ""
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         before = try c.decodeIfPresent(String.self, forKey: .before) ?? ""

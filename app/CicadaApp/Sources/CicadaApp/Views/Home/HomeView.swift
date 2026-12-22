@@ -295,10 +295,11 @@ struct HomeView: View {
                               save(url)
                               return true
                           })
-                .modifier(HomeLeadField())
+                .modifier(HomeLeadField(isOn: !FindPanelBody.isConversation(placement: .page, model: search.model)))
                 .frame(maxHeight: showsResults ? .infinity : nil)
         }
         .frame(maxHeight: showsResults ? .infinity : nil, alignment: .top)
+        .padding(.bottom, showsResults ? CicadaTheme.spacingLG : 0)
     }
 
     /// R-IB7 — a paste that IS one link offers to save it; ⏎ does the same.
@@ -343,12 +344,15 @@ struct HomeView: View {
 /// in dark (`bgOption`; light cards are white already) and the input ring (`.input`), never a shadow; the cards below stay on `surface` with the resting ring,
 /// so depth says what leads.
 struct HomeLeadField: ViewModifier {
+    /// Off draws nothing and changes no identity, so the surface can move from the whole panel to the composer alone.
+    var isOn = true
+
     func body(content: Content) -> some View {
         let shape = CicadaTheme.shape(CicadaTheme.cornerRadius)
         content
-            .background(shape.fill(CicadaTheme.mode == .dark ? CicadaTheme.bgButton : CicadaTheme.bgFocus))
+            .background(shape.fill(isOn ? (CicadaTheme.mode == .dark ? CicadaTheme.bgButton : CicadaTheme.bgFocus) : .clear))
             .clipShape(shape)
-            .ringed(.input, in: shape)
+            .overlay { if isOn { Color.clear.ringed(.input, in: shape).allowsHitTesting(false) } }
     }
 }
 

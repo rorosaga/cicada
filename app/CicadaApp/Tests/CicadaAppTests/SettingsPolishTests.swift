@@ -59,9 +59,10 @@ final class PolishListTests: XCTestCase {
         XCTAssertFalse(LiquidGlass.primaryInkIsOnAccent(.key, enabled: false))
     }
 
-    func testTheAskPillCollapsesAnEmptyPicture() throws {
+    /// Owner 2026-12-21: an answer's source is a row, not a pill. A page with no picture wears its type's dot in the slot.
+    func testAnAskSourceNeverDrawsAnEmptyPictureSlot() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp/Ask/AskPanel.swift")
-        XCTAssertTrue(try String(contentsOf: root, encoding: .utf8).contains("collapsesWhenEmpty: true"))
+        XCTAssertTrue(try String(contentsOf: root, encoding: .utf8).contains("!EntityPictureLayout.isEmpty(type"))
     }
 }

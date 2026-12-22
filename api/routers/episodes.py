@@ -74,6 +74,7 @@ async def get_episode_span(
         before = ""
     if source_spans.overlaps_held(end, end + context, held):
         after = ""
+    kind = evidence.kind_for(episode_id, text, start, override, gaps)
     turn = evidence.turn_at(text, start, evidence.turn_stamps(fm), gaps) if is_episode else None
     return EpisodeSpan(
         episode=episode_id,
@@ -86,7 +87,7 @@ async def get_episode_span(
         length=len(text),
         stale=status == evidence.SPAN_STALE,
         grown=status == evidence.SPAN_GROWN,
-        kind=evidence.kind_for(episode_id, text, start, override, gaps),
+        kind=kind,
         # G140 Q-R9: seconds into the video for a span on a timed `video [m:ss]:`
         # line — the same marker grammar and override as `kind`, so `t` is set
         # exactly where `kind` is `media`.
@@ -95,6 +96,9 @@ async def get_episode_span(
         turn_count=turn["of"] if turn else None,
         turn_ts=turn["ts"] if turn else None,
         turn_speaker=turn["speaker"] if turn else None,
+        **provenance.speaker_header(fm, is_episode),
+        typed_by_agent=kind == "assistant" and isinstance(override, evidence.AgentTurns)
+        and evidence.kind_for(episode_id, text, start, None, gaps) == "user",
     )
 
 

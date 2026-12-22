@@ -235,12 +235,9 @@ def episode_document(
         timestamp=_opt(fm.get("timestamp")),
         received_at=episode_time.received_shown(fm) if is_episode else None,
         unsaved_at=history_index.unsaved_wire(fm) if is_episode else None,
-        harness=_opt(fm.get("harness")),
-        origin=_opt(fm.get("origin")) or _opt(fm.get("source")),
-        source=_opt(fm.get("source")),
+        **speaker_header(fm, is_episode),
         conversation_id=_opt(fm.get("session_id")) or _opt(fm.get("source_id")),
         capture_kind=_opt(fm.get("capture_kind")),
-        correspondent=_opt(_correspondent(fm).get("name")) if is_episode else None,
         correspondent_kind=_opt(_correspondent(fm).get("kind")) if is_episode else None,
         device=_opt(fm.get("device")) if is_episode else None,
         site=_saved_site(fm) if is_episode else None,
@@ -336,6 +333,13 @@ def _relay(fm: dict) -> EpisodeRelay | None:
         known = APPS.get(app)
         label = known.label if known is not None and app != "other" else None
     return EpisodeRelay(app=app, label=label)
+
+
+def speaker_header(fm: dict, is_episode: bool) -> dict:
+    """The header fields a quote's speaker is named from, one rule for the whole document and for one span of it."""
+    return {"harness": _opt(fm.get("harness")), "origin": _opt(fm.get("origin")) or _opt(fm.get("source")),
+            "source": _opt(fm.get("source")),
+            "correspondent": _opt(_correspondent(fm).get("name")) if is_episode else None}
 
 
 def _correspondent(fm: dict) -> dict:

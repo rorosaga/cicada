@@ -1929,7 +1929,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
 | 114 | Skills are pages like any other type; the Skills page is gone | In force |
 | 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
-| 116 | The Mac app redesign: a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
+| 116 | The Mac app redesign: the answer as a conversation, a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 | 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 
@@ -4598,11 +4598,23 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    app listening; while it is locked, the lock screen takes the words and saves them, showing nothing from the memory, and
    asking raises Face ID first. Only the action can start the microphone, never a link. **Revisit** if follow-up questions are built (they need the
    conversation kept somewhere), or if 40 an hour or 200 a day stops him.
-116. **The Mac app redesign he picked from pictures: a sidebar with words that collapses to just the icons (owner, 2026-12-21 ~19:50, via main and the orchestrator; G224).**
+116. **The Mac app redesign he picked from pictures: an answer as a conversation, a sidebar with words that collapses to just the icons (owner, 2026-12-21 ~19:50, via main and the orchestrator; G224, G136, G115).**
    His words: "i like the proposals go ahead and implement them. tho for the sidebar make sure its possible to collapse it to just the icons."
    He had seen the pictures light and dark. Each piece lands in its own PR and says here what it changed; the numbers are the
    pieces'. The same evening he set a direction for the others: open questions weigh less in the app and come up in
    conversation instead, so the piece that put answers on the question, (1), is held and the Questions row below stays plain.
+   **(2) An answer reads as a conversation.** His question on the right, the answer under it, what memory does not hold as a
+   line of its own, then one list of what it rests on under one line saying how sure. On Home the field is at the foot and
+   earlier questions stay above until the app closes. It replaces the confidence meter, the source pills, the second list
+   of evidence and "I don't know". Each question is still sent alone, so the field says "Ask another question", never
+   "follow up". **My readings, marked as mine:** a question that got no answer keeps its place with the reason and *Ask
+   again*; five sources show and "All N" opens the rest (DR-81); a page cited twice is one row.
+   **The words behind an answer** (his yes, 2026-12-21 ~20:50, from ui_b's picture, via the orchestrator): under a source, the
+   sentence it rests on, who said it and when, read from the conversation each time and never kept. A source with no stored
+   words keeps the plain row; held-back, moved or deleted words never show. The quote must be words that support *this* answer
+   (orchestrator, the same evening): chosen after the answer is written, from what the model was shown, and only when the
+   answer states the fact and the quote's own words carry it (`ask_support`). When none does, the row shows its days. *Mine:* who said it comes from the conversation's
+   own record, so a feed item is not "You said" and a message another agent typed says "From another agent".
    **(3) The sidebar has words and collapses to just the icons.** Words are the default; a button beside the window controls
    and ⌃⌘S collapse it to the icon rail as it was, with tooltips, the Questions count and projects one click away on the
    Projects icon; the choice is remembered. It **replaces ruling 48 (2)**: the Inbox is a page in the sidebar again, called
@@ -4611,7 +4623,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    made before stands; the count stays Sleep's questions, never an agent's decision (ruling 92's amendment);
    at most six projects are listed, the current ones heard from last, and a row does not move while he looks; in a window
    too narrow for words and a page (under 820 pt) it folds to the icons by itself and comes back, his choice untouched; and a project's list narrows so its pages and conversations stay beside it with the sidebar open.
-   *Revisit when:* he collapses the sidebar and leaves it so, or the design of the open questions says what their row should be.
+   *Revisit (3) when:* he collapses the sidebar and leaves it so, or the design of the open questions says what their row should be.
+   *Revisit (2) when:* a quote he reads does not support its answer, or he misses the confidence number.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
    have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model
