@@ -1,7 +1,7 @@
 import CicadaUI
 import Foundation
 
-/// The apps a person connects to their memory from Settings → Devices → Connected apps, the notch's suggestion on the
+/// The apps a person connects to their memory from the Agents page, the notch's suggestion on the
 /// provider's own site, and the guided walkthrough (owner 2026-12-02: "separate claude from chatgpt connection … so i
 /// can select the provider (custom can be an option)"). Each is its own connection with its own state; `custom` is any
 /// other app that takes a remote MCP address and signs in with a code.
@@ -41,6 +41,17 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
         case .gemini: "Gemini"
         case .muse: "Muse"
         case .custom: "Another app"
+        }
+    }
+
+    /// Whose servers read what it is given, said beside its name on the Agents page; nil when nothing says.
+    var company: String? {
+        switch self {
+        case .claude: "Anthropic"
+        case .chatgpt: "OpenAI"
+        case .gemini: "Google"
+        case .muse: "Meta"
+        case .custom: nil
         }
     }
 
@@ -108,6 +119,19 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Everything that reaches the memory over the internet now, once each: the listed providers in order, then the rest.
+    static func live(in connectors: [RemoteConnector]) -> [(provider: ConnectProvider, connector: RemoteConnector)] {
+        (named + [.custom]).flatMap { p in p.connections(in: connectors).map { (p, $0) } }
+    }
+
+    /// When its last signed-in connection ran out, so a row that went back to Connect says why. Never for a revoked
+    /// one: that was the person's own click.
+    func expired(in connectors: [RemoteConnector]) -> Date? {
+        guard self != .custom else { return nil }
+        return connectors.filter { $0.state == "expired" && $0.signedIn && ConnectProvider.provider(for: $0.remoteApp) == self }
+            .compactMap { RemoteConnectorText.date($0.expiresAt) }.max()
+    }
+
     /// Is this provider connected now: at least one active, signed-in connection of its app.
     func isConnected(in connectors: [RemoteConnector]) -> Bool {
         !connections(in: connectors).isEmpty
@@ -115,10 +139,15 @@ enum ConnectProvider: String, CaseIterable, Identifiable, Sendable {
 }
 
 extension SettingsRowID {
-    /// A provider's row in Settings → Devices → Connected apps. Landing on it starts that provider's walkthrough
+    /// A provider's row among the Agents page's connected apps. Landing on it starts that provider's walkthrough
     /// unless it is already connected.
     static func connectApp(_ provider: ConnectProvider) -> SettingsRowID {
         SettingsRowID("page:remote:\(provider.rawValue)")
+    }
+
+    /// A row that moved from Settings → Devices to the Agents page (owner 2026-12-21), by any of its older names.
+    var isConnectedApps: Bool {
+        [.fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew].contains(self) || connectProvider != nil
     }
 
     /// The provider a `connectApp` row names, else nil.

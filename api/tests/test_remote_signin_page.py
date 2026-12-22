@@ -28,6 +28,7 @@ def test_the_wait_page_runs_only_its_own_script_and_shows_the_copy_button(world)
     # The main button opens Cicada and says nothing about this sign-in: no code, no handle, no app in the link.
     links = re.findall(r'href="(cicada:[^"]*)"', page.text)
     assert links == ["cicada://sign-in"] and "Copy code and open Cicada" in page.text
+    assert "<b>Agents</b>, <b>Enter a code</b>" in page.text  # the box's place in the Mac app since 2026-12-21
     assert "Nothing opened?" in page.text  # the page works where Cicada is not installed
     assert "—" not in page.text  # no em dash in anything the person reads
     with _client(world) as c:

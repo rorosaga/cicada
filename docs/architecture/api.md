@@ -702,6 +702,7 @@ name a `cicada_…` tool; `llms.txt` maps each to its operation), `data`'s shape
   remote|call`, times, a call count — never a raw client string, query or path), is stamped by the stdio server on
   `initialize` and every call and by `POST /tools/call`, at most once a minute per process, so detection survives
   `CICADA_TELEMETRY=off`. Row shape unchanged (`via` stays `mcp|remote|config`).
+- `GET /agents/live` rows gain `lastLocalAt` (2026-12-22, additive): the latest sighting on one of the person's computers, never through the connector; null when none, or when the agent's config no longer names Cicada.
 - `GET /agents/live` rows gain `lastCalledAt` (onboarding v3, 2026-10-24, additive): the agent's latest tool call — a
   stdio `tools/call` (stamped `via: call` beside the `initialize`'s `mcp` row) or `POST /tools/call` (`tool`) — and
   never a connect, so a harness's own wiring check (`claude mcp get`, which initializes as the agent) never moves it.

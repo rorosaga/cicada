@@ -69,7 +69,7 @@ extension Copy {
         public static let expired = "This code expired."
         /// While the QR carries no address (the backend could not tell this machine's tailnet name).
         public static let noAddress = "On the device, type the address you reach this Mac at, e.g. its Tailscale name."
-        public static let apps = "Claude and ChatGPT"
+        public static let apps = "Connected apps"
         public static func waiting(_ n: Int) -> String { n == 1 ? "1 waiting" : "\(n) waiting" }
         /// 2026-10-29: a device's rights and key, each one word in its row (DR-38: said once).
         public static let captureOnly = "Phone access"
@@ -260,7 +260,22 @@ extension Copy {
         public static let writesAtOnce = "Writes at once"
         public static let proposes = "Proposes"
         public static let importExport = "Import its chat export"
-        public static let tokens = "Agent tokens"
+        public static let tokens = "By token"
+        public static let tokensCaption = "Each works wherever you pasted it."
+        /// What can reach the memory, by where it runs (owner 2026-12-21). The captions carry the truth a place alone
+        /// would hide: an agent that runs here still sends what it reads to the company behind its model.
+        public static let here = "On your computers"
+        public static let hereCaption = "They run here and can read and write your whole memory. What they read goes to the company behind their AI."
+        public static let away = "Over the internet"
+        public static let awayCaption = "They run on their company's servers and can do only what you allowed."
+        public static let awayNone = "No app is connected over the internet."
+        public static let others = "Other agents"
+        public static let disconnect = "Disconnect"
+        public static let disconnectRun = "Run this in Terminal. What it already saved stays."
+        public static let disconnectAlso = "Then run this in Terminal, so it stops saving its chats."
+        public static func disconnectByHand(_ name: String) -> String {
+            "Remove cicada from the MCP servers in \(name)'s settings. What it already saved stays."
+        }
         public static let revoke = "Revoke"
         public static let back = "Agents"
         public static let remembers = "Remembers automatically"

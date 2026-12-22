@@ -223,6 +223,8 @@ struct SettingsPanel: View {
 
     private func open(_ entry: SettingsEntry) {
         pickedSinceTyping = true
+        // The connected apps are on the Agents page (2026-12-21): a hit goes straight there, never to the pointer.
+        if entry.anchor.isConnectedApps { router.routeToConnectedApps(entry.id); return }
         focus.go(entry.section, row: entry.anchor)
     }
 

@@ -114,11 +114,14 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   shown command; on a served address a `TextButton` *Stop serving* opens a confirmation naming the exact off
   (`stopCommand`) before it runs (`POST /devices/reach/serve`, the action only; `DeviceReachText.action`). A refusal or
   failure is one danger caption under it; the state and check refresh from the answer. The unfunnel step stays copy-only.
-  *Memory on* follows, then **Connected apps** (the remote connector, `page:remote`; `ConnectedAppsView` over
-  `RemoteConnectModel.shared`, owner 2026-12-02: "each provider its own connection"). **One row per provider**
+  *Memory on* follows, then one row pointing to the Agents page, where the connected apps went (owner 2026-12-21; the
+  row keeps `page:remote`, and `AppRouter.openSettings` sends every older link to it, or to a provider's row, there).
+  **Connected apps, on the Agents page** (the remote connector; `ConnectedAppsView` over
+  `RemoteConnectModel.shared`, owner 2026-12-02: "each provider its own connection"). *Over the internet* lists every
+  live connection (`ConnectProvider.live`), then *Connect an app* has a row for each provider not connected
   (`ConnectProvider.named`: every provider the enum has, today Claude, ChatGPT, Gemini and Muse, so none can be left out;
-  then *Another app* for any client that adds a remote MCP server): its
-  mark (DR-52), then either *Connect* or, once a connector of that app is active, a green dot on the mark, when it was
+  then *Another app* for any client that adds a remote MCP server; one whose connection ran out says the day): its
+  mark (DR-52), whose servers it runs on, then either *Connect* or, once a connector of that app is active, a green dot on the mark, what it may do, when it was
   last used, *Permissions* and *Revoke* (behind a confirmation). *Permissions* (`ConnectionPermissionsSheet`) changes what
   the app may do without connecting again: less saves at once, more is asked in words and behind the app lock, and then
   the sheet gives the sentence that makes the app list its tools again. *Enter a code* opens the box for a sign-in page's
@@ -207,11 +210,16 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   Connect for me, Open in Cursor, the copied prompt) for the product picked among its umbrella's.
 - **Sleep:** the study room's preview first, the hours, then the scenery's source (the weather sentence in one line) and
   the mascot.
-- **Agents page** (`AgentsSidebarPage`): one row per umbrella from `/providers`, in two groups each named once —
-  *Connected*, then *Not connected* (`AgentSummary.groups`, table order, an empty group not drawn; no row repeats a status
-  word) — `LogoTile` · name · where it was seen (never where it could connect: a row nothing has seen has no line) · last
-  seen · conversations (`/agents/live`, polled every 3 s while shown; conversations summed from `sourcesOverview` by
-  harness). **2026-12-01: an agent is Connected only on current evidence** (`AgentSummary.presence`, the Agents page
+- **Agents page** (`AgentsSidebarPage`; owner 2026-12-21, ruling 116 (5)): everything that can read or write the memory, by
+  where it runs. **On your computers:** one row per umbrella from `/providers` with current evidence there
+  (`AgentSummary.local`, `split`): `LogoTile` · name · which products · last seen · conversations (`/agents/live`, polled
+  every 3 s while shown, its additive `lastLocalAt` kept apart from the connector's sightings; conversations its hooks
+  captured, from `sourcesOverview`). A use through the connector, an imported export and a texted chat never put an agent
+  here. **Over the internet:** the connected apps (above). **By token:** the active agent tokens, with Revoke. Each group
+  has one line saying what its place means, and the first says that what an agent here reads still goes to the company
+  behind its model. Below them: *Connect an app*, the public address, and *Other agents*. A detail's *Disconnect*
+  (`AgentStop`) gives each product's own commands to run, or where to remove Cicada by hand; the app runs none of them.
+  **2026-12-01: an agent is Connected only on current evidence** (`AgentSummary.presence`, the Agents page
   alone — devices keep `Copy.Presence`): seen in the last minutes, its own config naming Cicada (`/agents/live`'s
   additive `configured`; Antigravity's is its installed Cicada plugin carrying the MCP server, `agent_live._antigravity_config`), or a sighting or captured conversation within 30 days; *Another agent* counts only a tool
   call, since a bare `initialize` from an unnamed client lit it on every Claude Desktop launch. Each way's

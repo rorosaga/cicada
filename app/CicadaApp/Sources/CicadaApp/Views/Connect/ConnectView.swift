@@ -428,9 +428,8 @@ struct ConnectView: View {
         }
     }
 
-    /// In the panel, the in-place door `SettingsInlineLink` itself uses; hosted outside it, the one door in.
     private func openFromAnywhere() {
-        if let focus { focus.go(.devices, row: .fromAnywhere) } else { _ = router.openSettings(.devices, row: .fromAnywhere) }
+        router.routeToConnectedApps()
     }
 
     /// `GET /agents/wiring` (Track I T3). Kept on failure: a page that had an answer never goes blank.

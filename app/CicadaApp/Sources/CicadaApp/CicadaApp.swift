@@ -682,8 +682,8 @@ struct CicadaApp: App {
         }
         connectorFlow.openSettings = { [appRouter] provider in
             appRouter.showMainWindow()
-            // The provider's own row in Connected apps; landing there opens its Connect sheet.
-            appRouter.openSettings(.devices, row: .connectApp(provider))
+            // The provider's own row on the Agents page; landing there opens its Connect sheet.
+            appRouter.routeToConnectedApps(.connectApp(provider))
         }
         connectorFlow.onConnected = { [connectorPresence] _ in Task { await connectorPresence.refresh() } }
         // Owner 2026-12-21: a waiting sign-in comes to the person, in the same notch and never over another voice there.

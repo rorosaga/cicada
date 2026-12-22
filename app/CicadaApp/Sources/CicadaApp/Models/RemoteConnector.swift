@@ -293,6 +293,12 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
     /// raw conversations; every one of them shows as a chip, the person's to change before Approve.
     static var museDefaults: Set<RemoteScope> { [.search, .read, .record, .ask, .reminders] }
 
+    /// What a connection may do, in the words of its Permissions, for its row: "Search, read, record".
+    static func short(_ scopes: [RemoteScope]) -> String {
+        let words = allCases.filter(scopes.contains).map(\.verb).joined(separator: ", ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
     static func summary(_ scopes: Set<RemoteScope>) -> String {
         let verbs = allCases.filter(scopes.contains).map(\.verb)
         guard !verbs.isEmpty else { return "Can't delete or rewrite." }
