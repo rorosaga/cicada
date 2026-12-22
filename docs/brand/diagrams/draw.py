@@ -278,7 +278,7 @@ def loop(s, wide):
             y = 58 + k * 134
             picture(k, 66, y)
             s.text(142, y - 14, name, 23, "ink", "pixel")
-            s.words(142, y + 11, text, 14.5)
+            s.words(142, y + 12, text, 16.5, lead=1.3)
             if k < 3:
                 s.dots((66, y + 56 if k != 1 else y + 48), (66, y + 74), arrow="d")
         s.dots((372, 460), (394, 460), (394, 58), (372, 58), arrow="l")   # the next conversation comes in the same way
@@ -334,26 +334,26 @@ def sleep(s, wide):
         s.worm(66, 58, 1.5, glow=66)
         s.text(142, 38, "While you sleep,", 22, "ink", "pixel")
         s.text(142, 63, "or when you ask", 22, "ink", "pixel")
-        s.text(142, 88, "The day\u2019s words go through five stages.", 13)
+        s.words(142, 86, "The day\u2019s words go\nthrough five stages.", 15.5, lead=1.25)
         for k, (name, _, text) in enumerate(STAGES):
             y = 172 + k * 124
             stage(s, k, 66, y)
             s.text(142, y - 14, f"{k + 1} {name}", 21, "ink", "pixel")
-            s.words(142, y + 11, text, 14.5)
+            s.words(142, y + 12, text, 16.5, lead=1.3)
 
 
 def words(s, wide):
     """A fact on a page points at the words it came from."""
     def fact(x, y, w):
         s.card(x, y, w, 116)
-        s.text(x + 18, y + 28, "launch.md", 13, "mute", "mono")
+        s.text(x + 18, y + 28, "launch.md", 14.5, "mute", "mono")
         at = x + 18 + s.text(x + 18, y + 62, "The launch is in ", 17, "ink")
         s.text(at + s.text(at, y + 62, "March", 17, "word"), y + 62, ".", 17, "ink")
-        s.text(x + 18, y + 90, "The printer needs two more weeks.", 15, "dim")
+        s.text(x + 18, y + 90, "The printer needs two more weeks.", 16, "dim")
 
     def said(x, y, w):
         s.card(x, y, w, 116)
-        s.text(x + 18, y + 28, "ep_2026-12-18_001.md", 13, "mute", "mono")
+        s.text(x + 18, y + 28, "ep_2026-12-18_001.md", 14.5, "mute", "mono")
         first = "The launch moved to "
         full = measure(first + "March", 17)
         s.rects([(round(x + 14), y + 44, round(full + 6), 27)], "wash")
@@ -361,7 +361,7 @@ def words(s, wide):
         at = x + 18 + s.text(x + 18, y + 63, first, 17, "ink")
         s.text(at, y + 63, "March", 17, "word")
         s.text(x + 18 + full + 2, y + 63, ",", 17, "dim")
-        s.text(x + 18, y + 96, "the printer needs two more weeks.", 15, "dim")
+        s.text(x + 18, y + 96, "the printer needs two more weeks.", 16, "dim")
 
     if wide:
         s.text(0, 20, "What a page says", 20, "ink", "pixel"), s.text(544, 20, "What you said", 20, "ink", "pixel")
@@ -373,7 +373,7 @@ def words(s, wide):
         s.text(0, 20, "What a page says", 20, "ink", "pixel")
         fact(0, 36, 400)
         s.dots((30, 166), (30, 222), arrow="d", fill="word")
-        s.text(54, 190, "points at the words", 15), s.text(54, 211, "said by you, 18 December", 15)
+        s.text(54, 190, "points at the words", 16), s.text(54, 212, "said by you, 18 December", 16)
         s.text(0, 262, "What you said", 20, "ink", "pixel")
         said(0, 278, 400)
 
@@ -384,17 +384,17 @@ def awake(s, wide):
     for k, (art, c, name, how) in enumerate(rows):
         y = 30 + k * 58
         s.art(art, 40 - len(art[0]) * c / 2, y - len(art) * c / 2, c)
-        s.text(88, y - 2, name, 17, "ink"), s.text(88, y + 18, how, 14, "mute")
+        s.text(88, y - 2, name, 17, "ink"), s.text(88, y + 18, how, 15.5, "mute")
         s.dots((250, y), (330, y))
     s.dots((330, 30), (330, 262), arrow="d")
     s.card(0, 276, 400, 112)
-    s.text(18, 304, "ep_2026-12-18_001.md", 13, "mute", "mono")
+    s.text(18, 304, "ep_2026-12-18_001.md", 14.5, "mute", "mono")
     at = 18 + s.text(18, 338, "The launch moved to ", 17, "ink")
     at += s.text(at, 338, "March", 17, "word")
     s.text(at, 338, ",", 17, "dim")
-    s.text(18, 366, "the printer needs two more weeks.", 15)
-    s.text(0, 416, "One file each: the same words, with a date.", 14, "mute")
-    s.text(0, 436, "No model has read them yet.", 14, "mute")
+    s.text(18, 366, "the printer needs two more weeks.", 16)
+    s.text(0, 416, "One file each: the same words, with a date.", 15.5, "mute")
+    s.text(0, 436, "No model has read them yet.", 15.5, "mute")
 
 
 def pages(s, wide):
@@ -406,18 +406,18 @@ def pages(s, wide):
         up = by < ay
         s.dots((ax + (bx - ax) * .27, ay + (by - ay) * (.42 if up else .42)), (ax + (bx - ax) * .62, ay + (by - ay) * (.66 if up else .74)))
         side = -1 if bx < ax else 1
-        s.text(ax + (bx - ax) * .5 + side * 8, ay + (by - ay) * .5 + (12 if up else -2), why, 13, "mute", anchor="end" if side < 0 else "start")
+        s.text(ax + (bx - ax) * .5 + side * 8, ay + (by - ay) * .5 + (12 if up else -2), why, 15, "mute", anchor="end" if side < 0 else "start")
     for key, name in (("printer", "The printer"), ("studio", "The studio"), ("posters", "Posters"), ("fair", "The fair")):
         x, y = nodes[key]
         s.art(PAGE, x - 15, y - 38, 2)
-        s.text(x, y + 20, name, 15, "ink", anchor="middle")
+        s.text(x, y + 20, name, 16.5, "ink", anchor="middle")
     s.rects([(200 + i * 4, 140 + j * 4, 4, 4) for i, j in dithered(64, 4, lambda d: .55 * (1 - d)) if j < 8], "green", ' opacity=".5"')
     s.rects([(180, 116, 41, 53)], "card")
     s.art(PAGE_G, 177, 114, 3)
     s.chip(200, 176, "The launch", 15, anchor="middle")
     s.dots((0, 326), (400, 326), fill="line")
     s.dots((14, 344), (46, 344), (46, 384), (14, 384), (14, 344), fill="mute", step=6)
-    s.text(66, 360, "A caf\u00e9 you named once", 15, "dim"), s.text(66, 381, "has no page yet. It waits to come up again.", 14, "mute")
+    s.text(66, 360, "A caf\u00e9 you named once", 16, "dim"), s.text(66, 381, "has no page yet. It waits to come up again.", 15.5, "mute")
 
 
 def agents(s, wide):
@@ -427,29 +427,29 @@ def agents(s, wide):
         x = 400 - w if mine else 0
         s.card(x, y, w, 36)
         return x
-    s.text(400, 16, "You, to ChatGPT", 13.5, "mute", anchor="end")
+    s.text(400, 16, "You, to ChatGPT", 15, "mute", anchor="end")
     x = bubble(26, "When is the launch?", True)
     s.text(x + 13, 49, "When is the launch?", 15, "ink")
     s.dots((40, 44), (40, 108), arrow="d"), s.dots((40, 44), (x - 12, 44))
-    s.text(62, 90, "looks it up", 14, "dim")
+    s.text(62, 90, "looks it up", 15.5, "dim")
     s.card(0, 124, 400, 104)
-    s.text(18, 151, "launch.md", 13, "mute", "mono")
+    s.text(18, 151, "launch.md", 14.5, "mute", "mono")
     at = 18 + s.text(18, 180, "The launch is in ", 16, "ink")
     s.text(at + s.text(at, 180, "March", 16, "word"), 180, ".", 16, "ink")
     s.text(18, 207, "The printer is ready.", 16, "ink")
     tag = "signed Claude Code"
-    w = round(measure(tag, 13) + 16)
+    w = round(measure(tag, 14) + 16)
     s.card(400 - w - 12, 189, w, 26, "wash", "wash")
-    s.text(400 - w - 4, 206.5, tag, 13, "word")
+    s.text(400 - w - 4, 206.5, tag, 14, "word")
     s.dots((40, 236), (40, 262), arrow="d")
-    s.text(62, 256, "and answers", 14, "dim")
+    s.text(62, 256, "and answers", 15.5, "dim")
     bubble(278, "In March. The printer is ready.", False)
     at = 13 + s.text(13, 301, "In ", 15, "ink")
     at += s.text(at, 301, "March", 15, "word")
     s.text(at, 301, ". The printer is ready.", 15, "ink")
-    s.text(0, 332, "ChatGPT", 13.5, "mute")
+    s.text(0, 332, "ChatGPT", 15, "mute")
     s.dots((350, 300), (350, 242), arrow="u", fill="word")
-    s.text(400, 322, "Claude Code", 13.5, "mute", anchor="end"), s.text(400, 340, "added a fact", 13.5, "mute", anchor="end")
+    s.text(400, 322, "Claude Code", 15, "mute", anchor="end"), s.text(400, 340, "added a fact", 15, "mute", anchor="end")
 
 
 # Confidence lost a week without a mention: BASE rates of api/services/decay_policy.py; put away under 0.2 (api/config.py).
@@ -483,9 +483,9 @@ def fades(s, wide):
     back = 8
     row(16 + 4 * 62, "A trip you bring up again", lambda k: START - .15 * k if k < back else AGAIN - .15 * SLOWER * (k - back))
     s.art(ARROW_D[::-1], back * (size + gap) + 3, 302, 2, o="ink")
-    s.text(back * (size + gap) + 26, 313, "you mention it again", 14, "dim")
-    s.text(0, 346, "One square is a week without a mention.", 14, "mute")
-    s.rects([(8, 362, 4, 4)], "line"), s.text(24, 369, "put away, never deleted", 14, "mute")
+    s.text(back * (size + gap) + 26, 313, "you mention it again", 15.5, "dim")
+    s.text(0, 346, "One square is a week without a mention.", 15.5, "mute")
+    s.rects([(8, 362, 4, 4)], "line"), s.text(24, 369, "put away, never deleted", 15.5, "mute")
 
 
 DRAWINGS = {  # name: (draw, wide size or None, narrow size)
