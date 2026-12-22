@@ -78,6 +78,11 @@ on record: the figure is then partial). A plan has no price per call, so none is
 (repeatable, 20 a page, `X-Total-Count`) is one source's rows as `GET /sleep/episodes` draws them; only the rows sent are
 read. ETags over `episodes` and `git_head` (a day adds `telemetry` and `sleep`) and `sleep_days.SHAPE`; the client mapping
 is `APIClient.fetchSleepDays` / `fetchSleepDay` / `fetchSleepDayItems` → `SleepYearModel`.
+A day never classifies a commit on a click: its entries carry page counts only where every commit of the run is remembered
+(`sleep_consolidated.remembered`), else `run.created` and the rest are null and the card's items bring them.
+`sleep_days.warm`, started by the year's read, classifies the rest one at a time, newest first, resting four times as long as
+it works and waiting while Sleep runs. `sleep_history.rejoin` gives a `sleep_run` ledger row whose commit a hard delete
+renamed its commit again (same save number, within 60 s), for the history, a run's detail and its items.
 
 **What one consolidation read and wrote (owner 2026-10-26, the run card).** `GET /sleep/runs/{id}/items` (a run's batch
 commits, from its `sleep_run` ledger rows; 404 for an unknown run) and `GET /sleep/history/{commit}/items` (one Sleep
