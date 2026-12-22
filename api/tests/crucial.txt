@@ -138,6 +138,7 @@ test_silence_close.py::test_the_persons_own_words_beat_silence
 test_silence_close.py::test_the_first_run_waits_for_a_go_where_old_questions_were_already_open
 test_silence_close.py::test_a_conflict_keeps_the_value_said_last_marked_unsure_and_undo_holds
 test_silence_close.py::test_only_the_person_saying_it_again_since_clears_the_mark
+test_whose_words.py::test_a_value_silence_kept_is_confirmed_by_the_persons_words_as_they_read_now
 
 ## Temporal decay: evergreen never decays or is proposed; a mention never lowers; age counts from when it was said
 test_decay_policy.py::test_agent_producible_set_excludes_evergreen

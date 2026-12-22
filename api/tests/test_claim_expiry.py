@@ -121,9 +121,9 @@ def test_a_page_without_a_stated_end_is_never_parsed(tmp_path, monkeypatch):
 
 def test_a_restated_end_replaces_the_old_one():
     existing = _c("a", expected_end="2026-09-20")
-    _reinforce(existing, _c("a", expected_end="2026-09-27"))
+    _reinforce(existing, _c("a", expected_end="2026-09-27"), None)
     assert existing.expected_end == "2026-09-27"
-    _reinforce(existing, _c("a"))
+    _reinforce(existing, _c("a"), None)
     assert existing.expected_end == "2026-09-27", "a restatement without an end keeps it"
 
 
