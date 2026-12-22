@@ -106,3 +106,15 @@ def test_a_topic_note_with_unread_lines_keeps_its_order_and_never_raises(bank, m
     out = hook_recall._with_unread(bank, "anything", note, recent=frozenset(), session_id=None, deadline=None,
                                    clock=lambda: 0.0)
     assert out.text.startswith("TOPIC NOTE") and "ep_2026-11-20_001" in out.text and out.reason == "topic"
+
+
+def test_an_unread_turn_that_looks_sensitive_is_not_volunteered(bank):
+    """2026-12-22: the note is unasked for, so it holds a stricter bar than a search."""
+    _episode(bank, "ep_2026-11-03_001", "user: the plumber portal for the landlord invoice, password is Tr0ub4dor&3xyz")
+    assert "Tr0ub4dor" not in (_note(bank, "where is the landlord plumber invoice portal?").text or "")
+
+
+@pytest.mark.parametrize("mark", [{"sensitive": {"kinds": ["bank"]}}, {"source_deleted_at": "2026-11-04T10:00:00+00:00"}])
+def test_an_unread_conversation_held_back_or_whose_source_is_gone_is_not_volunteered(bank, mark):
+    _episode(bank, "ep_2026-11-01_001", "user: my landlord wants the plumber invoice before the lease renewal", **mark)
+    assert _note(bank, "did the landlord ever get that plumber invoice?").text is None
