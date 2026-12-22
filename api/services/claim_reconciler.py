@@ -1354,6 +1354,29 @@ def _place_ending(new: Claim, ending: "predicates.Ending", slot: list[Claim], se
     return new
 
 
+def _place_over(new: Claim, slot: list[Claim], settings, today: str, untimed=frozenset()) -> Claim | None:
+    """A claim whose own stated end had passed when it was said (2026-12-22: a CV's "works at Acme, June to August 2024")
+    is history whatever its verb: kept closed on that day, and never the same thing said again of an open belief said
+    since, which is a later period (they went back). ``None``: not that, or the open belief was last said by that day,
+    so this line is what ends it (`_reinforce` gives it the end, and expiry closes it)."""
+    end = str(new.expected_end or "")[:10]
+    if not end or new.object_kind != "node" or is_event(new) or is_human(new):
+        return None
+    if _date_key(end) >= _date_key(_said(new, untimed) or today):
+        return None
+    same = [c for c in slot if open_(c) and K(c) == K(new) and same_object(c, new) and not is_event(c) and not is_record(c)]
+    if any(_date_key(_max_date(c.valid_from, _said(c, untimed))) <= _date_key(end) for c in same):
+        return None
+    twin = next((c for c in slot if c.id == new.id), None) or _reread_twin(new, slot)
+    if twin is not None:
+        _merge_episodes(twin, new)
+        return twin
+    _stamp_new(new, settings, today=today)
+    new.valid_to = end
+    slot.append(new)
+    return new
+
+
 def _on_other_pages(reconciled: dict[str, list[Claim]], page: str, ids: "frozenset[str]") -> list[Claim]:
     """The claims of ``ids`` held on pages other than ``page`` (the judge's scope asks reach another page's line)."""
     if not ids:
@@ -1591,6 +1614,9 @@ def reconcile_stage3(
         scoped = frozenset((ended_values or {}).get(new.id, ()))
         if ending is not None and _place_ending(new, ending, slot, settings, today, audit, untimed, ended_by, scoped,
                                                 _on_other_pages(reconciled, sub, scoped)) is not False:
+            continue
+        if ending is None and _place_over(new, slot, settings, today, untimed) is not None:
+            audit.append({"action": "over_when_said", "claim": new.id})
             continue
         if saves is not None and str(new.observer or "").startswith("external:") and saves_bounded.is_save_only(new, saves):
             # What two authors say alike is one fact with both their sources, not one claim per author (a claim's slot

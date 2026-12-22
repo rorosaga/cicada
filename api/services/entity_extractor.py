@@ -1935,8 +1935,13 @@ def entities_to_claims(
                     # An ending ("left") and a past state ("worked at") alike are history dated the day it ended, when
                     # that day is said (owner 2026-12-03: an imported past job was dated the day of the import).
                     valid_from = ends
-                elif hit is None and (not valid_from or ends >= valid_from):
+                elif not valid_from or ends >= valid_from:
                     expected_end = ends
+                elif not starts:
+                    # Already over when it was said, whatever its verb ("works at Acme, until August 2024" on a CV,
+                    # 2026-12-22): history dated the day it ended, as a past tense is. Stage 3 closes it
+                    # (`claim_reconciler._place_over`). A start after the end is no period: neither day is kept.
+                    valid_from = expected_end = ends
             cid = _emit_claim_id(subject, predicate, obj, valid_from)
             rel_evidence = [
                 Evidence.from_dict(e) for e in (rel.get("evidence") or []) if isinstance(e, dict)
