@@ -17,6 +17,8 @@ CITED = [{"entity_id": "alpha-project", "entity_name": "Alpha Project", "file_pa
           "snippet": ""}]
 SAME = "Which policy Alpha Project targets now, strict or lenient."
 OTHER = "When Alpha Project started."
+TOOLS = {"kind": "merge_suggestion", "entity_id": "tern-cli", "entity_name": "Tern (CLI)",
+         "question": "Are Tern (CLI) and Tern the same tool?"}
 
 
 def _result(**kw):
@@ -70,6 +72,10 @@ def test_only_the_line_that_says_the_same_goes(bank):
      "Whether Bob and Bob Example are the same person.", True),
     ({**WHO, "kind": "merge_suggestion", "question": "Is Bob the same person as Bob Example?"},
      "Where Bob lives.", False),
+    ({**WHO, "kind": "merge_suggestion", "question": "Is Bob the same person as Bob Example?"},
+     "Where Bob Example lives.", False),
+    (TOOLS, "The memory does not say whether \"Tern\" is a CLI tool", True),
+    (TOOLS, "Who first showed them Tern.", False),
 ])
 def test_a_gap_says_the_same_only_about_the_same_fact(fm, gap, same):
     assert ask_question.says_the_same(fm, gap) is same
