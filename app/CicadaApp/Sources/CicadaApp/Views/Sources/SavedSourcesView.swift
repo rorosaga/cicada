@@ -601,8 +601,7 @@ struct SavedPickBar: View {
         HStack(alignment: .center, spacing: CicadaTheme.spacingSM) { content() }
             .padding(.horizontal, CicadaTheme.spacingLG)
             .padding(.vertical, CicadaTheme.spacingSM)
-            .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgFocus))
-            .overlay(CicadaTheme.shape(CicadaTheme.cornerRadius).strokeBorder(CicadaTheme.ring(.resting), lineWidth: 1))
+            .softCard(shape: .block, inset: .none)
             .padding(.horizontal, CicadaTheme.spacingXL)
             .padding(.bottom, CicadaTheme.spacingLG)
     }
