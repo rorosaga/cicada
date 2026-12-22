@@ -202,7 +202,8 @@ def test_a_file_that_moved_while_parsed_is_compared_again_on_the_same_listing(tm
 
     monkeypatch.setattr(bank_index.markdown_parser, "header", moving)
     with bank_index.shared_scans(seed={str(d): listing}):
-        assert bank_index.files(tmp_path, "episodes") == []   # not stored: its stamp moved under the parse
+        first = bank_index.files(tmp_path, "episodes")   # listed as it was read, never left out; not stored
+        assert [f.frontmatter["processed"] for f in first] == [False]
         bank_index.files(tmp_path, "episodes")
         assert len(calls) == 2   # the same listing was compared again, never remembered as reconciled
     assert [f.frontmatter["processed"] for f in bank_index.files(tmp_path, "episodes")] == [True]
