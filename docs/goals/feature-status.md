@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G141](memory-evolution.md#g141) | A project's page says which app is at work on it and since when, for Claude Code and Codex, from times their hooks record on this computer; never the prompt (ruling 119, slice 2 of 5) | merged | #1582 | 2026-12-22 |
 | [G238](memory-evolution.md#g238) | Sleep's web context no longer stops the backend on a big memory: it lists the pages folder once a run instead of once or more a page, and reads off the event loop; the link backfill and the idle question refresh after it left the loop too. On a clone of a 15,000-page memory, engines and network stubbed: the web context 231 s to 6 s, the loop's longest wait in it 226 s to 0.09 s; the backfill's 11.7 s to 0.13 s; the questions' 1.6 s to 0.15 s | PR #1627 | #1627 | 2026-12-23 |
 | [G171](memory-evolution.md#g171) | The parts of a long conversation are read side by side, up to four reads at once, with the same prompts and the same result; a limit halfway still leaves the whole conversation waiting (`side_by_side`) | merged | #1618 | 2026-12-23 |
 | [G171](memory-evolution.md#g171) | Sleep's value checks overlap, four calls at once, with the same prompts and the same joins; the caps on checks are still counted in page order (`side_by_side.answered`) | merged | #1629 | 2026-12-23 |
