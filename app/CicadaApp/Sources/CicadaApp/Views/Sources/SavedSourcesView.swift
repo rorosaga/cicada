@@ -121,7 +121,7 @@ struct SavedSourcesBrowser<Kinds: View>: View {
 }
 
 enum SavedLayout {
-    static let railWidth: CGFloat = 240
+    static let railWidth: CGFloat = 264
     /// G260 S5: the groups column of Graph › Grid.
     static let groupsWidth: CGFloat = 220
     static let cardWidth: CGFloat = 340
