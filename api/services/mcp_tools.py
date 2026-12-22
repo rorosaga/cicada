@@ -1965,7 +1965,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     Ruling 78 as amended 2026-11-24: **a list is read to its end once.** Until a call says ``reached_end`` (the list's
     own page stopped growing; a folder's page never counts), the pass may take ``saved_lists.WHOLE_PASS_CALLS`` calls
     and the reply never says to stop at posts already in memory."""
-    from api.services import (folder_pass, late_words, media_ingestor, reading_settings, save_dates, save_folders, saved_at, saved_lists,
+    from api.services import (folder_pass, late_words, media_ingestor, reading_settings, save_accounts, save_dates, save_folders, saved_at, saved_lists,
                               site_saves, unsaved_lists)
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
@@ -1992,7 +1992,16 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     names = folders_listed.names if folders_listed is not None else None
     if outcome == "read" and isinstance(items, list):   # rows were sent: a call with none read nothing
         saved_lists.note_reader(memory_path, ctx.harness)   # G245: this harness drove a browser for a list (the hook's line)
-    who = {"handle": saved_lists.clean_handle(handle), "profile_url": saved_lists.clean_profile_url(key, profile_url)}
+    who = {"handle": save_accounts.clean(handle), "profile_url": saved_lists.clean_profile_url(key, profile_url)}
+    # G291: whose list this is, before anything of its state is read. Only a read of posts says it.
+    renamed_paths: list[str] = []
+    if who["handle"] and p.kind == "posts":
+        if outcome == "read" and not ctx.sleep_answer and isinstance(items, list) and len(items) <= MAX_SAVED_LIST_ITEMS:
+            renamed_paths = _turn_to_account(memory_path, key, p, items, who["handle"],
+                                             carries_on=_truthy(continues) or bool(folder))
+        elif outcome != "read" and not save_accounts.same(
+                who["handle"], saved_lists.scope(memory_path, key)[0] or who["handle"]):
+            who = {"handle": None, "profile_url": None}   # a page that would not open is no news of whose list it is
     unkept = (" The handle was not kept: send it as one word, as the page shows it." if handle and not who["handle"]
               else "") + (f" The profile link was not kept: it must be an https link on {p.name}'s own site."
                           if profile_url and not who["profile_url"] else "")
@@ -2029,7 +2038,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         if not p.folders:
             return f" {p.name} {p.label} has no folders; `folder_names` was ignored."
         if not names:
-            still = len(save_folders.held_in(memory_path, p.origin))
+            still = len(save_folders.held_in(memory_path, p.origin, _whose(memory_path, key)))
             return " No folders on this list; nothing more to open." + (
                 f" Memory holds saves in {still} folder(s) of it, and an empty list takes none of them away: if you did "
                 "not find where the site keeps its folders, look again and send their names." if still else "")
@@ -2053,7 +2062,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         # An empty list has no further end to reach.
         # G262: a page that never loaded looks empty too. With more of this list in memory than one read may take off
         # it, an empty page is not the end of the list (nothing is marked here either way).
-        kept = unsaved_lists.on_list(memory_path, origin=p.origin, folder=p.folder) if p.origin else 0
+        kept = unsaved_lists.on_list(memory_path, origin=p.origin, folder=p.folder,
+                                     whose=_whose(memory_path, key, shared=True)) if p.origin else 0
         saved_lists.note(memory_path, key, "read", items=0, new=0, continues=continuing,
                          reached_end=not folder_name and kept <= unsaved_lists.cap(kept), **who)
         if not folder_name:
@@ -2129,8 +2139,12 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     nameless = 0   # posts nobody is named on, in the row or in memory
     seen: set[str] = set()
     known: list[bool] = []
-    paths: list[str] = list(linked)
+    site = saved_lists.base_of(key)
+    paths: list[str] = [*linked, *renamed_paths]
     shown_ids: list[str] = []
+    # Whose list the rows are on: this call's own word, or the one an earlier call of the same read gave.
+    account = who["handle"] or (saved_lists.pass_seen(memory_path, key).get("account") if continuing else None)
+    labelled = 0
     resaved = 0
     for row in rows:
         row = row if isinstance(row, dict) else {}
@@ -2214,6 +2228,10 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         known.append(res.status != "created" and not res.collection_added and not moved and not back)
         if res.episode_id:
             shown_ids.append(res.episode_id)
+            if account and (rel := save_accounts.label(memory_path, res.episode_id, site, account)):
+                labelled += int(res.status != "created")
+                if rel not in paths:
+                    paths.append(rel)
         # A folder's page need not name again whom the list's own page already named.
         nameless += int(not author and not media_ingestor.channel_of(memory_path, res.media_entity_id))
     index_file = memory_path / "sources" / "url_index.json"
@@ -2232,7 +2250,14 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                 f"the list is offered again later. Open {p.name}'s {p.label} page and read that list." + unkept)
     relinked = sum(1 for path in linked if path.startswith(private_store.REL_PREFIX))   # a save given its link is news of the list
     saved_lists.note(memory_path, key, "read", items=len(seen), new=created + listed + refiled + relinked + resaved,
-                     continues=continuing, reached_end=at_end, shown=shown_ids, from_top=not wants_more, **who)
+                     continues=continuing, reached_end=at_end, shown=shown_ids, from_top=not wants_more, account=account,
+                     **who)
+    if who["handle"] and continuing:
+        # The name came after the first call: the rows this same read already showed are that account's too.
+        late = [rel for i in saved_lists.pass_seen(memory_path, key).get("shown") or ()
+                if (rel := save_accounts.label(memory_path, i, site, account))]
+        labelled += len(late)
+        paths += [rel for rel in late if rel not in paths]
     # Ruling 87: a save this list should have shown and did not is off the list (taken off on a phone, another
     # browser, a page the notch does not see). Never from a folder's own page or a bounded timeline.
     if not folder_name:
@@ -2258,6 +2283,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             [f"{refiled} saved post(s) filed in more folders (trigger: {ctx.trigger})"] if refiled else []) + (
             [f"{dated} saved post(s) given the day they were posted (trigger: {ctx.trigger})"] if dated else []) + (
             [f"{named} saved post(s) given who posted them (trigger: {ctx.trigger})"] if named else []) + (
+            [f"{labelled} saved post(s) given the account they were saved from (trigger: {ctx.trigger})"] if labelled else []) + (
+            [f"{len(renamed_paths)} saved post(s) carry an account's new name (trigger: {ctx.trigger})"] if renamed_paths else []) + (
             [f"{worded} saved post(s) given the words their list shows (trigger: {ctx.trigger})"] if worded else []) + (
             [f"{save_dates.FILE}: the list's own order (trigger: {ctx.trigger})"] if ordered else []) + (
             ["a save named by its words given its link (trigger: {})".format(ctx.trigger)] if linked else []) + (
@@ -2303,6 +2330,9 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     unnamed = (f" {nameless} of these {len(seen)} post(s) named no author. If the page already holds it (a tile's alt "
                "text, the list's own loaded data), send those rows again with `author`; never open a post for it."
                if nameless and p.names_author else "")
+    if not account:
+        unnamed += (f" This read did not say whose {p.name} account it is: if the page shows its name, send it as `handle` with "
+                    "the next call; leave it out if it does not.")
     more = (f" Filed in \u201c{folder_name}\u201d." if folder_name else "") + (
         " This call continued the read: it was not counted again today." if continuing else "")
     left = (f" {len(unsaved_now)} post(s) saved before are no longer on this list: marked as unsaved, nothing removed."
@@ -2337,6 +2367,73 @@ OTHER_ACCOUNT_WORDS = (" Almost none of the posts memory holds for this list wer
                        "the list was read from before, stop here and tell the person which one is open; never switch it.")
 
 
+def _whose(memory_path: Path, key: str, *, shared: bool = False):
+    """Is a save, by its frontmatter, one of the account's whose list is in force (G291)? ``shared``: also one another account
+    keeps as well; without it, only what this account's list alone may take a folder from."""
+    from api.services import save_accounts, saved_lists
+
+    handle, apart = saved_lists.scope(memory_path, key)
+    site, test = saved_lists.base_of(key), save_accounts.belongs if shared else save_accounts.only
+    return lambda fm: test(fm, site, handle, apart=apart)
+
+
+def _turn_to_account(memory_path: Path, key: str, p, rows: list, handle: str, *, carries_on: bool = False) -> list[str]:
+    """The signed-in page names ``handle`` (G291): take up that account's own state of this list before its rows are weighed.
+    A name the list knows is that account. For a new one the rows say which it is: mostly another account's saves, and that
+    account has a new name on its site (its saves carry it from now on); mostly saves nobody named, and it is the account the
+    list was read from before names were kept; neither, and it is another account, whose list starts beside the first.
+    ``carries_on``: the rows its earlier, unnamed calls showed count with this one's, and what they created is no sign of
+    whose the list was before.
+    Returns the saves a new name changed. Never raises: a list whose account could not be settled is one nobody named."""
+    from api.services import media_ingestor, save_accounts, saved_lists, unsaved_lists
+
+    try:
+        now, apart = saved_lists.scope(memory_path, key)
+        if save_accounts.same(now, handle):
+            return []
+        aside = saved_lists.set_aside(memory_path, key)
+        if handle.casefold() in aside:
+            saved_lists.turn_to(memory_path, key, handle)
+            return []
+        site = saved_lists.base_of(key)
+        idx = media_ingestor.load_url_index(memory_path)
+        links = {found[0] for row in rows if isinstance(row, dict) and (found := saved_lists.canonical(key, row.get("url")))}
+        shown = {str((media_ingestor.index_entry(idx, media_ingestor.url_hash(url)) or {}).get("episode_id") or "") for url in links}
+        open_pass = saved_lists.pass_seen(memory_path, key) if carries_on and saved_lists.pass_open(memory_path, key) else {}
+        earlier = set() if open_pass.get("account") else set(open_pass.get("shown") or ()) - shown
+        started = str(open_pass.get("started") or "") if earlier else ""
+        shown |= earlier
+
+        def mostly(whose) -> bool:
+            held = unsaved_lists.ids_on_list(memory_path, origin=p.origin, folder=p.folder, whose=whose)
+            return len(shown & held) > min(len(links) + len(earlier), len(held)) / 2
+
+        accounts = [row["handle"] for row in save_accounts.known(memory_path, site)]
+
+        def blank(fm: dict) -> bool:
+            return not save_accounts.of(fm, site) and not (started and unsaved_lists.made_by(fm, started))
+
+        if not any(save_accounts.same(name, handle) for name in accounts):
+            for old in accounts:
+                carried = lambda fm, old=old: any(save_accounts.same(n, old) for n in save_accounts.of(fm, site))  # noqa: E731
+                if mostly(carried) or (save_accounts.same(old, now) and not apart and mostly(blank)):
+                    paths = save_accounts.rename(memory_path, site, old, handle)
+                    saved_lists.rename_account(memory_path, key, old, handle)
+                    if not save_accounts.same(now, old) and handle.casefold() in saved_lists.set_aside(memory_path, key):
+                        saved_lists.turn_to(memory_path, key, handle)
+                    return paths
+        if now is None:
+            if mostly(blank) or not unsaved_lists.on_list(memory_path, origin=p.origin, folder=p.folder, whose=blank):
+                return []   # the list's own account, named for the first time: the read's own note keeps it
+        saved_lists.turn_to(memory_path, key, handle, state="" if "" in aside and mostly(blank) else None)
+        return []
+    except Exception as exc:  # noqa: BLE001
+        from loguru import logger
+
+        logger.warning(f"saved list: whose list this is was not settled ({type(exc).__name__})")
+        return []
+
+
 def _same_account(memory_path: Path, key: str, p, *, whole: bool, before: dict, handle: str | None) -> None:
     """Keep whether the open pass shows the list Cicada holds (``unsaved_lists.same_list``): while it does not, nothing leaves
     the list or its folders. ``handle``: the account the page named, against the one it named ``before``. Never raises; a doubt that cannot be settled stands."""
@@ -2345,7 +2442,7 @@ def _same_account(memory_path: Path, key: str, p, *, whole: bool, before: dict, 
     try:
         saved_lists.note_strange(memory_path, key, not unsaved_lists.same_list(
             memory_path, origin=p.origin, folder=p.folder, whole=whole, seen=saved_lists.pass_seen(memory_path, key),
-            since=saved_lists.strange_since(memory_path, key),
+            since=saved_lists.strange_since(memory_path, key), whose=_whose(memory_path, key, shared=True),
             other_name=bool(handle and before.get("handle") and handle.casefold() != str(before["handle"]).casefold())), before)
     except Exception as exc:  # noqa: BLE001 — the read itself goes on
         from loguru import logger
@@ -2366,7 +2463,7 @@ def _folder_as_shown(ctx: ToolContext, memory_path: Path, key: str, p, folder: s
         return [], [], ""
     paths: list[str] = []
     lines: list[str] = []
-    filed = next((ids for name, ids in save_folders.held_in(memory_path, p.origin).items()
+    filed = next((ids for name, ids in save_folders.held_in(memory_path, p.origin, _whose(memory_path, key)).items()
                   if save_folders.same(name, folder)), [])
     found = folder_pass.leaving(filed, read["shown"], at_end=True, from_top=read["top"], count=read["count"],
                                 pending=read["pending"], pass_id=read["pass"])
@@ -2405,15 +2502,16 @@ def _folders_as_listed(ctx: ToolContext, memory_path: Path, key: str, p, listed)
     paths: list[str] = []
     lines: list[str] = []
     said = ""
-    holding = save_folders.held_in(memory_path, p.origin)
+    mine = _whose(memory_path, key)
+    holding = save_folders.held_in(memory_path, p.origin, mine)
     # A name is known here by its hash alone: the saves, and the folders with a reason, hold the names themselves.
     known = list(dict.fromkeys([*holding, *(save_folders.load(memory_path).get(p.origin) or {})]))
     names = {old: renamed[h] for old in known if (h := folder_pass.folder_hash(old)) in renamed}
     if names:
-        paths += save_folders.rename(memory_path, p.origin, names)
+        paths += save_folders.rename(memory_path, p.origin, names, whose=mine)
         lines.append(f"{len(names)} folder(s) renamed as on {p.name} (trigger: {ctx.trigger})")
         said += f" {len(names)} folder(s) have a new name on {p.name}: renamed here too, with their posts."
-        holding = save_folders.held_in(memory_path, p.origin)
+        holding = save_folders.held_in(memory_path, p.origin, mine)
     if len(listed.names) < folder_pass.FOLDERS_LISTED_MAX:
         absent = {held: ids for held, ids in holding.items() if not any(save_folders.same(held, n) for n in listed.names)}
         gone = {n: absent[n] for n in saved_lists.folders_gone(memory_path, key, absent)}
@@ -2512,6 +2610,8 @@ def _note_list_order(memory_path: Path, key: str, p, *, folder: str | None, befo
 
     if folder or p.bounded or key not in unsaved_lists.ORDERED | {"x-likes", "instagram-likes", "reddit-upvoted"}:
         return False
+    if saved_lists.scope(memory_path, key)[1]:
+        return False   # a second account's list (G291): the order kept is the first one's
     try:
         seen = saved_lists.pass_seen(memory_path, key)
         if not seen.get("from_top") or seen.get("shown_cut"):
@@ -2535,7 +2635,7 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
     end the read settled is cleared. ``before``: the list's entry as it was before this call. Returns ``(paths,
     held_back, end_held)``: the episodes that changed, for the read's own commit, how many looked gone but were too
     many for one read to settle, and whether the end was held. Never raises."""
-    from api.services import saved_lists, site_saves, unsaved_lists
+    from api.services import save_accounts, saved_lists, site_saves, unsaved_lists
 
     paths: list[str] = []
     try:
@@ -2549,10 +2649,16 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
                                      shown=int(pending.get("shown") or 0), pass_id=pending.get("pass"))
             return paths, 0, whole
         found = unsaved_lists.look(memory_path, key=key, origin=p.origin, seen=seen, whole=whole, folder=p.folder,
-                                   pending=pending)
+                                   pending=pending, whose=_whose(memory_path, key, shared=True))
+        site, handle = saved_lists.base_of(key), saved_lists.scope(memory_path, key)[0]
         at = episode_ids.utc_now_seconds()
         for episode_id in found.ids:
             path = private_store.path(memory_path, episode_id)
+            if handle and save_accounts.others(memory_path, episode_id, site, handle):
+                # Off this account's list and still on another's: it stays a save, and only this account leaves it.
+                if rel := save_accounts.leave(memory_path, episode_id, site, handle):
+                    paths.append(rel)
+                continue
             if "/" not in episode_id and path.is_file() and site_saves.mark_left(path, at):
                 paths.append(private_store.rel(episode_id))
         held = whole and bool(found.held)

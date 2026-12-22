@@ -514,7 +514,7 @@ def cmd_coverage_saves(boot, args) -> Result:
 
 def cmd_saved_tiles(boot, args) -> Result:
     """G260 S1: a manifest of ``[{url, file}]`` the person's agent wrote while reading a saved list; each file is the
-    picture the list showed for that post. Sent in batches to ``POST /sources/saved/tiles``; counts only back."""
+    picture the list showed for that post, or for ``{platform, account, file}`` the account's own picture (G291). Sent in batches to ``POST /sources/saved/tiles``; counts only back."""
     import base64
 
     from api.services import media_preview
@@ -525,12 +525,17 @@ def cmd_saved_tiles(boot, args) -> Result:
         raise UsageError(f"cannot read the manifest: {type(exc).__name__}") from None
     if not isinstance(rows, list):
         raise UsageError("the manifest is a JSON list of {url, file}")
-    items, counts = [], {}
+    items, counts, accounts, kept = [], {}, [], {}
     for row in rows:
         try:
             data = Path(str(row["file"])).expanduser().read_bytes() if isinstance(row, dict) else b""
         except (OSError, KeyError):
             data = b""
+        if isinstance(row, dict) and row.get("account") and 0 < len(data) <= media_preview.MAX_BYTES:
+            # G291: the signed-in account's own picture, beside the tiles of its list.
+            accounts.append({"platform": str(row.get("platform") or ""), "account": str(row["account"]),
+                             "image": base64.b64encode(data).decode("ascii")})
+            continue
         if not data or len(data) > media_preview.MAX_BYTES or not isinstance(row.get("url"), str):
             counts["unreadable"] = counts.get("unreadable", 0) + 1
             continue
@@ -539,8 +544,14 @@ def cmd_saved_tiles(boot, args) -> Result:
         got = call(boot, "POST", "/sources/saved/tiles", body={"items": items[start:start + 50]})
         for key, n in (got.get("counts") or {}).items():
             counts[key] = counts.get(key, 0) + int(n)
+    for start in range(0, len(accounts), 10):
+        got = call(boot, "POST", "/sources/saved/tiles", body={"accounts": accounts[start:start + 10]})
+        for key, n in (got.get("accountCounts") or {}).items():
+            kept[key] = kept.get(key, 0) + int(n)
     text = "Tiles: " + (", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "none")
-    return Result(text=text, data={"counts": counts}, warnings=_warn(boot))
+    if kept:
+        text += "\nAccount pictures: " + ", ".join(f"{k} {v}" for k, v in sorted(kept.items()))
+    return Result(text=text, data={"counts": counts, **({"accountCounts": kept} if kept else {})}, warnings=_warn(boot))
 
 
 def cmd_coverage_pictures(boot, args) -> Result:

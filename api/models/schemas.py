@@ -6161,6 +6161,7 @@ class SavesFilter(CamelModel):
     stream: str | None = Field(None, max_length=120)
     folder: str | None = Field(None, max_length=200)
     author: str | None = Field(None, max_length=80)
+    account: str | None = Field(None, max_length=80)
     group: str | None = Field(None, max_length=80)
     q: str | None = Field(None, max_length=200)
 

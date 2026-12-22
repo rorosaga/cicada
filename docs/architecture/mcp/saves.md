@@ -54,6 +54,18 @@ one is said in the reply and not stored, and one not given leaves the last stand
 `saved.lists.<site>` adds `through: "browser"`, `state` (`read | signed_out | couldnt_read | not_read`, from the last
 attempt alone: `read` the only healthy one), `handle` and `profileUrl`. Cicada learns signed-out only when an agent
 tries the page (cadence 20 h, a login wall pauses 7 days); it reads no cookie and runs no browser in the background.
+**Whose list (G291, ruling 123, 2026-12-22; `save_accounts`).** The person may have several accounts on one site. Every read of
+a post list sends `handle`; each save it shows is labelled with that account (`storage/claims.md`), a save already held too,
+and a name that comes late covers the rows its own read already showed. The state of a list (its end, its folders, its open
+checks) is **per account**: a read naming another one takes up that account's own (`saved_lists.turn_to`, the rest kept under
+`others`), so a second account is read to its own end and nothing one lacks is taken from the other. A new name is settled by
+its rows (`mcp_tools._turn_to_account`): mostly one known account's saves, and that account was renamed on its site; mostly
+saves nobody named, and it is the account the list was read from before; else it is another. A save on both leaves one
+account's list by losing that label alone, and is unsaved only when it is on neither. **No name, no label**: the reply asks
+for it, and nothing is guessed. The guard below stands for reads nobody named. Not per account yet: YouTube, Substack,
+followed accounts, connections and Goodreads shelves; a save the notch notices names none.
+**Its picture.** The tiles file (below) takes `{platform, account, file}`: the picture the page already loaded beside the
+account's name, never opened or requested for this, kept outside every bank (`storage/pictures-web.md`).
 
 **More lists, folders, catching up and a post's own day (G245, ruling 78, 2026-11-24).** Four additions to
 `cicada_record_saved_list`, all inside G206's rails (the person's own agent, their own signed-in browser, only the list's
@@ -206,7 +218,7 @@ else, below).
   away however often it is repeated: no mark, no end, no order, no folder or rename, and the reply says another account may
   be open. The doubt (`strange_since`) is measured against what was held before it began, so what such a read saved never
   vouches for the next; the first read that shows the held list again ends it. When a read names another `handle` than
-  the last one, its rows must say as much as a whole read's, and the first name is kept. A list of at most 5 saves is too short for
+  the last one, its rows must say as much as a whole read's, and its state is that account's own (G291, above). A list of at most 5 saves is too short for
   that; a whole read that shares nothing with it still marks nothing. The same guard elsewhere: YouTube's index of playlists
   (none in common by name or id), followed accounts (`follows_people._finish`), a browser's bookmarks
   (`bookmark_seen.diff_removed`) and GitHub (an account unstars only what it had starred itself, and tombstones no

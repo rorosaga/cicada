@@ -199,6 +199,10 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
   ToS rail, SSRF-checked every hop). A personal account's avatar is never asked: its record is a cached miss. The
   cache entry's `domain` holds `github-org:<login>` for such a mark (`logo_service.target_for`), so the twin and the
   fixture are unchanged — the `logo` input is decided server-side as before.
+  **The picture of the person's own account on a site** (G291, ruling 123; `save_accounts`) is what that site's page showed their
+  agent beside the account's name, the newest over the last: `$CICADA_HOME/pictures/<bank>/accounts/<site>-<hash>.<ext>` with
+  `meta.json`, **never in a bank, in git, or fetched**; taken only for an account Cicada already knows, moved when the account is
+  renamed, served by `GET /sources/accounts/picture` (404: draw the name). It is no page's picture and joins no ladder.
   **The photo a Messages chat shares** (owner, 2026-10-16; `messages_photos`) is the chat's page's picture
   everywhere — the graph, the card, every list — rung `messages`, after the Contacts photo and before the
   public-profile photo or a logo, on `person` and `tool` pages only (the types a correspondent can be). The app reads
