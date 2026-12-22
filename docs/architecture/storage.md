@@ -3864,7 +3864,7 @@ person talked about it (`said-the-link`, `said-the-title`, `page-mentioned`). It
 good, so its one real read happens once and says why. Since ruling 80 it is also stamped on a save still **waiting** for tonight (no flip
 needed: it moves ahead of every other save at the freeze, `saved_order`), and `turn_released_on` (`YYYY-MM-DD`) records the local day a
 save left the pile (`history_index.take_turns`), kept when a night puts it back; `processed_by: no-words` marks a title and a link with
-nothing to read. A save's page keeps `decay_class: evergreen` and stays quiet
+nothing to read, and `processed_by: kept` one that holds words and is read only once the person talks about it. A save's page keeps `decay_class: evergreen` and stays quiet
 (`quiet_pages`) until a conversation or the person's words reach it; being indexed writes nothing on it.
 
 **Source rows tell the truth (sources-truth, 2026-11-06).** `files` on `GET /sources/channels` counts the media pages the person saved as a link or file (`source_overview.files_media_count`: no origin or `saved-link`, not hidden) — the set the Files & links page and overview card list — never every `url_index` entry, so a saved-list post, bookmark, pin, feed item or a folder's paper never makes it Connected. A `cicada_record_saved_list` read whose every row was not a post of that site is recorded `failed`, not `read`. Every saved-list platform's origin is named by an overview row (a test pins it).

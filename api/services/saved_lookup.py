@@ -138,7 +138,7 @@ def _unread_state(fm: dict | None) -> str:
     """``waiting`` / ``pile`` / ``no-words`` for a save no model has read, ``record`` for another service's record,
     else ``""`` (read, or no save at all)."""
     st = history_index.save_state(fm)
-    return st if st in ("waiting", "pile", "no-words", "record") else ""
+    return st if st in ("waiting", "pile", "no-words", "kept", "record") else ""
 
 
 def _episode_hit(memory_path: Path, ref: str) -> Hit | None:

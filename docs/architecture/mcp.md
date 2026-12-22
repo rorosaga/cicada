@@ -1079,6 +1079,10 @@ else, below).
   list with more saves than that in memory is not its end either. Every list read's instructions end with
   `FOCUS_WORDS`: keep the tab treated as focused (`Emulation.setFocusEmulationEnabled`) and scroll a few more times
   before `reached_end=true`. Tests: `test_unsaved_saves.py`.
+  **Gone, or not reached (2026-12-21).** Few enough to be marked is not enough: a read that stopped just short leaves a run of
+  saves unseen at the very bottom. More than 5 missing below everything the read showed (`save_dates.rank`) wait as
+  `pending_gone` (`saved_lists.hold_tail`; the list still counts as whole) until another whole read does not show them either;
+  those missing between shown ones are marked at once.
   **Folders too (G245, 2026-12-21).** A folder's page is read to its end once (`folder_whole`, hashes only; the reply says
   which are not yet, and `reached_end` on a folder's call says it is), those not yet read whole are opened first, and the
   read keeps room for 500 calls while any is left.
@@ -1098,8 +1102,11 @@ else, below).
   no author. A save kept before as a link alone gains its words once (`late_words`: at the end of the episode, then read
   in its turn; never over words it has, never a save a model read or the person removed). **Reading it all once more**
   is asked for, never automatic: `saved_lists.ask_whole` (`POST /sources/streams/check` with `whole`) makes the next
-  watched read go to the end, folders included; nothing kept turns new or is saved twice. Tests:
-  `test_saved_who_where_g245.py`.
+  watched read go to the end, folders included; nothing kept turns new or is saved twice. **Kept, not read** (`keepOnly`,
+  `saved_lists.keeps_only`): what that read finds, new saves and words for old ones alike, is stamped `processed_by: kept`
+  (`capture-and-sleep.md`) and never queued, over as many passes as the list and its folders take; the next ordinary read is
+  as before. **What the person removed stays removed:** a row whose save has `source_deleted_at` is passed over whole (no
+  words, name or folder) and the reply counts them. Tests: `test_saved_who_where_g245.py`, `test_whole_read_kept_g245.py`.
 * **What the live lists showed (measured 2026-11-24, values redacted).** X files Bookmarks under History: the old
   address lands on `/i/history`, a page titled History with two tabs, Bookmarks and Likes; the Bookmarks tab has a menu,
   probably the folders. The queue therefore names each X list by what it holds, gives the address as the place to start,

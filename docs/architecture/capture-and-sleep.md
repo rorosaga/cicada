@@ -1511,11 +1511,13 @@ writes every save index-only, `take_turns` releases nothing, `retire` retires a 
   however its slices fall, a connector poll, an agent's list pass, the stars of a first GitHub sync, a browser's first set of
   tab groups), and a save received more than `LATE_DAYS = 30` after the day it was saved, whatever its door. *Nothing to read*
   (`processed_by: no-words`): a title, a link and a site on a link no page is read from (`link_enrichment._excluded_media`:
-  a walled site, a video, a paper), alone or in a bulk. A *record* (his own repository, a joined community, an open tab) is
+  a walled site, a video, a paper), alone or in a bulk. *Kept* (`processed_by: kept`, `history_index.KEPT_BY`, owner 2026-12-21):
+  a whole read he asked to have kept and searchable at no cost; no night releases it, and only his talking about it, a reason or
+  a folder's reason queues it. A *record* (his own repository, a joined community, an open tab) is
   index-only as before, never released, never woken (`history_index.is_record`). A feed item is as the code read it. The bulk
   decision rides a context variable (`media_ingestor.bulk_door`, `is_bulk`), so no door's signature moved.
 - **`kind` names a save only while it is index-only** (`pile` or a record). `save_state` says where a save stands (`waiting`,
-  `pile`, `no-words`, `read`, `record`) and `not_read` is the one place "not read yet" comes from. Every save already kept in a
+  `pile`, `no-words`, `kept`, `read`, `record`) and `not_read` is the one place "not read yet" comes from. Every save already kept in a
   bank is stored `processed: true, processed_by: index`, so it is in the pile with nothing migrated.
 - **The day's number** (`take_turns`, run by `_index_without_model_safely` at the start of every run that reads, never a tidy-up
   run): `SAVES_PER_DAY = 100` less what was released today (`turn_released_on`), newest saved day first, ties by id, flipped to
