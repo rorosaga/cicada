@@ -644,6 +644,32 @@ def test_an_app_deferred_for_two_hours_says_so(rig):
     assert len(warned) == 1
 
 
+def test_the_app_gives_way_to_the_job_whose_turn_is_next_for_two_hours(rig):
+    rig.heavy_lock.parent.mkdir()
+    turn = rig.heavy_lock.parent / "priority"
+    turn.write_text("some_worker\n")
+    rig.push_change("app/CicadaApp/x.swift")
+    new = rig.push_change("api/app.py")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "deferred: the heavy lock's next turn is some_worker's" in rig.log()
+    assert "kickstart -k" in rig.called() and "install_app" not in rig.called()   # the backend never waits
+    assert rig.run(FAKE_NOW=str(rig.now + 7199)).returncode == 0
+    assert "install_app" not in rig.called()
+    assert rig.run(FAKE_NOW=str(rig.now + 7200)).returncode == 0   # its own turn now, whatever `priority` says
+    assert "install_app" in rig.called() and rig.stamp() == new
+    assert turn.read_text() == "some_worker\n" and not rig.heavy_lock.exists()
+
+
+def test_the_app_takes_a_free_lock_when_the_next_turn_is_its_own(rig):
+    rig.heavy_lock.parent.mkdir()
+    (rig.heavy_lock.parent / "priority").write_text("auto-update\n")
+    new = rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status()
+    assert rig.run().returncode == 0
+    assert "install_app" in rig.called() and rig.stamp() == new
+
+
 def test_a_lock_whose_holder_is_gone_is_cleared(rig):
     gone = subprocess.Popen(["true"])
     gone.wait()
