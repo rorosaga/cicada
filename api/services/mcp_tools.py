@@ -2090,6 +2090,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # here that shows that post gives the save its link first, so the row below is that save and never a second.
     linked, unstored = _link_held_saves(memory_path, key, rows, idx)
     bulk = media_ingestor.is_bulk(rows, idx)   # ruling 80: a first whole read of a list waits its turn in the pile
+    keep = saved_lists.keeps_only(memory_path, key, continues=continuing)   # his whole read, kept and never queued
+    removed = 0
     created = duplicates = listed = dropped = refiled = dated = named = own = worded = 0
     nameless = 0   # posts nobody is named on, in the row or in memory
     seen: set[str] = set()
@@ -2125,9 +2127,12 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         # site's own label for the post, never the person's words.
         item = RawItem(url=url, title=title, folder=p.folder, origin=p.origin, aliases=list(aliases),
                        preview=text or None, defer_enrich=True, posted=posted, channel=author or None)
+        if _removed_by_him(memory_path, idx, item):
+            removed += 1     # still on the site's list, and taken out of Cicada by his own click: nothing of it is touched
+            continue
         meta = MediaMeta(title=title, description=text, site=media_ingestor._site_of(url),
                          media_type=media_ingestor._classify(url), channel=author or None)
-        res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk)
+        res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk, keep=keep)
         back = False
         if res.status == "created":
             created += 1
@@ -2151,7 +2156,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             # G245 (2026-12-21): a save kept as a link alone gains the words and the title its list shows now, once.
             held = media_ingestor.index_entry(idx, link)
             filled = late_words.give(memory_path, held, url=url, text=text, title=title if text or author else None,
-                                     author=author or None, bulk=len(rows) > history_index.BULK_ITEMS) \
+                                     author=author or None, bulk=len(rows) > history_index.BULK_ITEMS, keep=keep) \
                 if (text or author) and isinstance(held, dict) else []
             if filled:
                 worded += 1
@@ -2229,6 +2234,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     gone_said = _folders_as_listed(ctx, memory_path, key, p, folders_listed)
     extra = (f" {dropped} row(s) were not {p.name} posts and were left out." if dropped else "") + (
         f" {own} row(s) were the person's own posts and were left out: only a post they reposted is kept." if own else "")
+    if removed:
+        extra += f" {removed} post(s) the person removed from Cicada are still on this list: left removed."
     stop = ""
     if p.bounded and at_end:
         # A timeline has no end: this is how deep it is read, never "the whole list".
@@ -2262,12 +2269,28 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         " This call continued the read: it was not counted again today." if continuing else "")
     left = (f" {len(unsaved_now)} post(s) saved before are no longer on this list: marked as unsaved, nothing removed."
             if unsaved_now else "") + (
-        f" {unsaved_doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
-        "was marked." if unsaved_doubt and not end_held else "") + (
+        (f" {unsaved_doubt} saved post(s) at the very bottom of the list were not among the rows, as when a read stops just "
+         "short: they stay saved until another whole read does not show them either." if at_end else
+         f" {unsaved_doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
+         "was marked.") if unsaved_doubt and not end_held else "") + (
         f" {resaved} post(s) held as unsaved are on this list again: saved once more." if resaved else "")
     return (f"Recorded the person's {p.name} {p.label}. {created} new post(s) saved; {duplicates} already in memory"
-            + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.recorded_posts()}"
+            + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.kept_posts() if keep else saved_words.recorded_posts()}"
             f"{more}{stop}{left}{moved_out}{unnamed}{gone_said}{folders_said()}{started}{extra}{unkept}")
+
+
+def _removed_by_him(memory_path: Path, idx: dict, item) -> bool:
+    """Is this row a save the person removed from Cicada (``source_deleted_at`` on its episode)? It stays removed whatever its
+    site's list shows, so a read gives it nothing: no words, no folder, no name."""
+    from api.services import bank_index, media_ingestor
+
+    found = media_ingestor.existing_hash(item, idx)
+    held = media_ingestor.index_entry(idx, found) if found else None
+    episode = str((held or {}).get("episode_id") or "")
+    if not episode or "/" in episode:
+        return False
+    fm = bank_index.file(memory_path, "episodes", f"{episode}.md")
+    return fm is not None and bool((fm.frontmatter or {}).get("source_deleted_at"))
 
 
 def _folder_as_shown(ctx: ToolContext, memory_path: Path, key: str, p, folder: str, shown: list[str], *, at_end: bool,
@@ -2403,6 +2426,8 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
             # A shorter read held again never lowers the bar the next one must reach.
             saved_lists.hold_end(memory_path, key, found.held, before=before, pass_id=seen.get("id"),
                                  shown=max(len(seen.get("shown") or ()), int(pending.get("shown") or 0)))
+        elif found.tail:
+            saved_lists.hold_tail(memory_path, key, found.tail, pass_id=seen.get("id"), shown=len(seen.get("shown") or ()))
         elif found.settled:
             saved_lists.clear_pending(memory_path, key)
     except Exception as exc:  # noqa: BLE001 — a save not marked now is marked by a later read; the read goes on
@@ -2410,7 +2435,7 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
 
         logger.warning(f"saved list: saves off the list were not marked ({type(exc).__name__})")
         return paths, 0, False
-    return paths, len(found.held), held
+    return paths, len(found.held) + len(found.tail), held
 
 
 def _link_held_saves(memory_path: Path, key: str, rows, idx: dict) -> tuple[list[str], list[tuple[str, dict]]]:

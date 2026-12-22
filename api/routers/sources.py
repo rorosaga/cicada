@@ -2105,6 +2105,8 @@ class StreamsCheck(BaseModel):
     #: G245 (2026-12-21): read the named sources' saved lists to their end once more, for the account, words and folders
     #: an earlier read did not keep. Needs ``sources``: never every list at once.
     whole: bool = False
+    #: With ``whole``: what that read finds is kept and searchable, never queued for Sleep (it costs nothing).
+    keepOnly: bool = False
 
 
 @router.post("/sources/streams/check", dependencies=_DEMO_GATE)
@@ -2119,7 +2121,8 @@ async def check_source_streams(body: StreamsCheck | None = None, settings: Setti
         raise HTTPException(status_code=422, detail="Name the sources to read in full")
     rows, connected, feed_fetch = await run_in_threadpool(_stream_rows, settings)
     checked = await source_streams.check(settings.memory_path, ids, channels=rows, connectors_connected=connected,
-                                         whole=bool(body and body.whole))
+                                         whole=bool(body and body.whole),
+                                         keep=bool(body and body.keepOnly))
 
     def build() -> dict:
         with sync_ticker.request_scans(settings.memory_path):

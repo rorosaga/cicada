@@ -564,11 +564,12 @@ def _again(entry: dict) -> bool:
     return bool(entry.get("whole_asked_at"))
 
 
-def ask_whole(memory_path: Path, key: str, now: datetime | None = None) -> bool:
+def ask_whole(memory_path: Path, key: str, now: datetime | None = None, *, keep: bool = False) -> bool:
     """The person asked for ``key``'s list to be read to its end once more, folders too (G245, 2026-12-21: saves kept before
     a read took the account, the words and the folder gain them from one). Only on their word, never by itself. The
     list keeps what it knows (:data:`Platform`'s own ``whole`` stays, so nothing it shows turns new); ``False`` for a
-    list that is off, paused, or not one of posts with an end."""
+    list that is off, paused, or not one of posts with an end. ``keep``: what this
+    read finds is kept and searchable, never queued for Sleep (:func:`keeps_only`)."""
     p = PLATFORMS.get(key)
     if p is None or p.kind != "posts" or p.bounded or not request_check(memory_path, key, now):
         return False
@@ -576,7 +577,22 @@ def ask_whole(memory_path: Path, key: str, now: datetime | None = None) -> bool:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
         entry["whole_asked_at"] = _now(now).isoformat()
         entry.pop("folder_whole", None)
+        entry.pop("folder_count", None)
+        entry.pop("keep_only", None)
+        if keep:
+            entry["keep_only"] = True
     return True
+
+
+def keeps_only(memory_path: Path, key: str, *, continues: bool = False) -> bool:
+    """Is the read being recorded the one the person asked to have kept and not read (:func:`ask_whole`'s ``keep``)? From
+    their word until that read reached the end of the list and of each of its folders, over as many passes as it takes; a later,
+    ordinary read is not it."""
+    entry = last(memory_path, key)
+    if entry.get("keep_only") is not True:
+        return False
+    return (_again(entry) or (continues and bool((entry.get("pass") or {}).get("asked")))
+            or int(entry.get("folder_count") or 0) > len(entry.get("folder_whole") or ()))
 
 
 def _is_whole(key: str, entry: dict) -> bool:
@@ -744,6 +760,15 @@ def hold_end(memory_path: Path, key: str, ids: list[str], *, shown: int, before:
                 entry[name] = before[name]
         entry["pending_gone"] = {"ids": [str(i) for i in ids][-PASS_SHOWN_MAX:], "at": moment.isoformat(),
                                  "shown": int(shown), "pass": pass_id}
+
+
+def hold_tail(memory_path: Path, key: str, ids: list[str], *, shown: int, pass_id: str | None,
+              now: datetime | None = None) -> None:
+    """A read reached the end of ``key``'s list and a few saves from the very bottom were not shown: the list is whole, and
+    those wait as a pending check for another whole read (``unsaved_lists.look``)."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        entry["pending_gone"] = {"ids": [str(i) for i in ids], "at": _now(now).isoformat(), "shown": int(shown), "pass": pass_id}
 
 
 def clear_pending(memory_path: Path, key: str) -> None:

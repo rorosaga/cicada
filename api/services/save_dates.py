@@ -379,14 +379,26 @@ def every(memory_path: Path) -> dict[str, When]:
 
 def rank(memory_path: Path, fm: dict | None, episode_id: str) -> tuple[float, str]:
     """A save's episode as Sleep orders them, bigger first (``history_index``'s pile, ``saved_order``): by its page's
-    :class:`When`, else (a save with no page) by the day its own record gives. Ties by id."""
+    :class:`When`, else (a save with no page) by the day its own record gives. Ties by id. For one save; a loop over
+    many takes :func:`ranker`."""
+    return ranker(memory_path)(fm, episode_id)
+
+
+def ranker(memory_path: Path):
+    """:func:`rank` for many saves: ``rank(fm, episode_id)`` over one reading of the pages. Asked one at a time, each save
+    walked both folders again (2026-12-22, on a copy: 422 s for a list of 4,150, holding the bank's writes)."""
     from api.services import history_index
 
-    held = every(memory_path).get(str((fm or {}).get("media_entity_id") or ""))
-    if held is not None:
-        return held.sort, episode_id
-    at = _moment(history_index._saved_day(fm or {}))
-    return (at.timestamp() if at else UNDATED), episode_id
+    pages = every(memory_path)
+
+    def ranked(fm: dict | None, episode_id: str) -> tuple[float, str]:
+        held = pages.get(str((fm or {}).get("media_entity_id") or ""))
+        if held is not None:
+            return held.sort, episode_id
+        at = _moment(history_index._saved_day(fm or {}))
+        return (at.timestamp() if at else UNDATED), episode_id
+
+    return ranked
 
 
 def page_day(fm: dict | None) -> str | None:
