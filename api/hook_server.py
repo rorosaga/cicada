@@ -155,7 +155,7 @@ def warm_up(memory_root: Path) -> None:
     """Fill what the first note would otherwise pay for: the index's stamps and counts, the page names, the questions'
     vectors. Read-only; never raises."""
     try:
-        from api.services import bank_registry, hook_recall, question_meaning, search_index
+        from api.services import bank_registry, hook_recall, question_meaning, search_index, sensitive_hold
 
         target = bank_registry.capture_bank(Path(memory_root))
         if target is None:
@@ -166,6 +166,7 @@ def warm_up(memory_root: Path) -> None:
         hook_recall.keep_start_ready(Path(memory_root), target.path)
         search_index.ensure_fresh(target.path, wait=True)
         search_index.warm_reads(target.path)
+        sensitive_hold.warm_for_agent(target.path)     # a note waits for this check, so it is ready before the first
         with search_index.serving_as_is():
             hook_recall.prompt_context(target.path, "warm up the recall process", deadline=None)
         question_meaning.warm(target.path)

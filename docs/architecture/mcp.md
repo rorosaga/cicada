@@ -1670,7 +1670,8 @@ same way.
   bank with 713 unread); p50 45 / p95 62 ms on the largest. Personal-topic reach on a real bank was not measured.
   A line nobody asked for holds a stricter bar than a search (2026-12-22, `ask_sources.may_volunteer`): nothing the
   conversation door leaves out, nothing whose source was deleted, no conversation marked as sensitive, and no turn
-  `sensitive_text` finds a value in, since these lines come before Sleep has checked them.
+  `sensitive_text` finds a value in, since these lines come before Sleep has checked them. Whatever built it, the whole
+  note then passes `sensitive_hold.for_agent`, as every tool's answer does (`capture-and-sleep.md`, "What may be sensitive").
 - **The vectors.** They only re-order pages already named, and only when the on-device embedder is already
   loaded. A hosted embedder is never sent a prompt.
 - **Repeats.** A per-session window keeps a page from being re-sent on consecutive turns.

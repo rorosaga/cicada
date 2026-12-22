@@ -40,7 +40,7 @@ from api.services.telegram_capture import (
 from api.services import turn_capture as turn_capture_mod, private_store
 from api.services.transcript_capture import capture_posted, capture_transcript
 from api.services import reminder_hook, reminder_heard, window_capture
-from api.services import sensitive_titles
+from api.services import sensitive_hold, sensitive_titles
 
 router = APIRouter()
 
@@ -555,6 +555,29 @@ async def hook_context_endpoint(req: HookContextRequest, settings: Settings = De
     return await hook_context_answer(req, settings.memory_root)
 
 
+#: When a finished note must have been checked, counted from the event's arrival: just before the hook's own client stops
+#: waiting (0.9 s, `api/hooks/recall.py`), so a slow machine loses no note it would have got. Past it the note is dropped,
+#: never sent unchecked.
+HOLD_NOTE_BY_S = 0.85
+
+
+async def _held_note(note: str, memory_root, bank: str | None, *, spent_s: float = 0.0) -> str | None:
+    """The finished note as an agent may read it (``sensitive_hold.for_agent``): the one place every part of it, a late
+    note's kept part and a reminder's line included, passes on its way out."""
+    def held() -> str | None:
+        path = bank_registry.bank_dir(memory_root, bank) if bank else None
+        if path is None:
+            target = bank_registry.capture_bank(memory_root)
+            path = target.path if target is not None else None
+        return sensitive_hold.for_agent(note, path) if path is not None else note
+
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(held), timeout=max(0.05, HOLD_NOTE_BY_S - spent_s))
+    except Exception as exc:  # noqa: BLE001 - closed: a note nobody could check is not sent
+        logger.warning(f"hook-context: a note was not checked in time ({type(exc).__name__})")
+        return None
+
+
 async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_catch_up: bool = False) -> dict:
     """The body of ``POST /capture/hook-context``, shared by the backend's route and the recall process
     (``api.hook_server``). ``defer_catch_up``: a stale index is caught up only after the answer is built, never beside
@@ -617,6 +640,8 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
                                       session_id=req.session_id)
         if due:
             note = f"{note}\n\n{due}" if note else due
+    if note:
+        note = await _held_note(note, memory_root, bank, spent_s=time.perf_counter() - started)
     if deferred:
         # After the answer is built: a walk that late can only slow the next message if it comes within ~0.2 s.
         asyncio.get_running_loop().call_soon(search_index.catch_up, list(deferred))

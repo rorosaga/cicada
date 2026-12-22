@@ -19,7 +19,8 @@ What it reads, and what it never shows:
   (ruling 30: a watched day, a month's summary, a trace, reading or listening day, a save in the pile or another
   service's record), a feed item (what a feed published), any save (ruling 80: a save's words are its author's; recall
   shows saves in their own block) or a book scan. The same predicate refuses a window.
-* **As stored** (ruling 60): an agent the person talks to reads the record as stored until they remove it; a value
+* **As stored** (ruling 60): an agent the person talks to reads the record as stored until they remove it, once
+  Sleep has checked it (until then the door holds a confident value back, ``sensitive_hold.for_agent``); a value
   they removed (``sensitive_purge``) is gone from the body and from both indexes, so no hit or window shows it.
 * **No raw SQL is exposed, the query is never logged**, nothing is written, no model is called beyond the search
   model's query embed recall already makes.

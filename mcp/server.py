@@ -1636,7 +1636,9 @@ def _handshake_text(*, delivery: str) -> str:
     text, meta = handshake.load_or_build(memory_path, CLIENT_INFO.get("name"), relay=_relay_offered())
     handshake.record(delivery, meta, bank=memory_path.name, harness=SESSION.harness,
                      client_name=CLIENT_INFO.get("name") or None)
-    return text
+    from api.services import sensitive_hold
+
+    return sensitive_hold.for_agent(text, memory_path)
 
 
 def handle_handshake() -> str:
@@ -2006,6 +2008,14 @@ def handle_tool(name: str, arguments: dict) -> str:
 
 
 def _handle_local_tool(name: str, arguments: dict) -> str:
+    """A tool run in this process, its answer as an agent may read it (`sensitive_hold.for_agent`). A call another
+    backend runs (`_proxied`, `_client_tool`) is held there, so this process never reads the bank for it."""
+    from api.services import sensitive_hold
+
+    return sensitive_hold.for_agent(_local_body(name, arguments), get_memory_path())
+
+
+def _local_body(name: str, arguments: dict) -> str:
     if name == "cicada_recall":
         return handle_recall(arguments.get("query", ""))
     elif name == "cicada_recall_detail":

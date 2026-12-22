@@ -194,7 +194,8 @@ work, update both.
   kind, never a value nor a hash of one); a confident hit is held back as a typed mark, the stored body untouched, an unsure
   one reported; a page never repeats either. **One door:** by value, inside `providers.resolve_llm_fn`, so no engine Cicada
   runs reads it, on any job (`sensitive_hold`); an agent the person talks to reads
-  the record as stored until they remove it. One review, one row per conversation, the person's alone. Remove (`sensitive_purge`)
+  the record as stored until they remove it, but only once Sleep has checked it: before that every agent door holds the
+  same confident values back (`sensitive_hold.for_agent`, `AGENT_DOORS`, 2026-12-22). One review, one row per conversation, the person's alone. Remove (`sensitive_purge`)
   commits the older version first; git history is never rewritten, and the copy says so. **A wrong alarm never rewrites something unrelated:** only a confident, distinctive value rare in the bank
   travels; a token more than three other conversations hold is not masked by value either (`capture-and-sleep.md`).
 - **Entity promotion:** a first mention stays in the index; a page needs 2+ conversations, >3 exchanges with the person's

@@ -313,10 +313,14 @@ def run(tool: str, arguments: dict, *, ctx: mcp_tools.ToolContext, state: Sessio
         return Answer(text="", error=tool_contract.failure_text(
             exc, log=f"the Cicada server's log ({tool}, {when})").removeprefix("Error: "))
     state.state_hint_sent = ctx.state_hint_sent
-    if isinstance(reply, Answer):
-        return reply
-    return Answer(text=str(reply), code=getattr(reply, "code", None), data=getattr(reply, "data", None),
-                  segments=getattr(reply, "segments", None))
+    answer = reply if isinstance(reply, Answer) else Answer(
+        text=str(reply), code=getattr(reply, "code", None), data=getattr(reply, "data", None),
+        segments=getattr(reply, "segments", None))
+    if surface == "cli" and not ctx.session_id and ctx.harness == "unknown":
+        return answer       # the person's own terminal on another of their machines (`cli_app.caller`)
+    from api.services import sensitive_hold
+
+    return sensitive_hold.for_agent(answer, memory_path)
 
 
 class _nolock:

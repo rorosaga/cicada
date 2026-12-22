@@ -1160,6 +1160,12 @@ def main(argv: list[str] | None = None) -> int:
         _emit(as_json, command=command, ok=False, code="internal", bank=bank_name, data=None,
               text=f"Internal error ({type(exc).__name__}).", warnings=[])
         return EXIT_CODES["internal"]
+    if command not in _NO_BOOT and not boot.client and cli_app.agent_shell() is not None:
+        # An agent's shell reads what the MCP tools would give it; the person's own terminal shows their words as stored.
+        from api.services import sensitive_hold
+
+        with _quiet(as_json):
+            result = sensitive_hold.for_agent(result, boot.pin.path)
     _emit(as_json, command=command, ok=result.ok, code=result.code, bank=bank_name, data=result.data,
           text=result.text, warnings=result.warnings)
     return 0 if result.ok else EXIT_CODES.get(result.code, 1)
