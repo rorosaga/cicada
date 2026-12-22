@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from functools import lru_cache
-from api.services import evidence, markdown_parser
+from api.services import evidence, markdown_parser, page_redirects
 from api.services import private_store
 from api.services.id_utils import bank_file, on_disk
 
@@ -27,6 +27,7 @@ def gather_entity_sources(memory_path: Path, entity_id: str, *, mode: str = "chu
     # through the one-segment guard — the entity id comes from the caller, and
     # an episode id from a page's frontmatter, which a remote
     # `cicada_write_claim(source_episode=...)` can seed.
+    entity_id = page_redirects.current(memory_path, entity_id)   # a merged-away id reads the page it became
     ent = bank_file(memory_path / "entities", entity_id)
     if ent is None or not ent.exists():
         return {"entity_id": entity_id, "episodes": [], "degraded": True}
