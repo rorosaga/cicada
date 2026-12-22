@@ -2528,7 +2528,7 @@ async def get_sleep_history(memory_path: Path, limit: int = 15, *,
     Sleep). The figures classify every run's commits: after each night's Sleep, the polled ``/status`` paid for 50
     entries' worth to read one date. Everything after the ``git log`` runs in worker threads either way.
     """
-    from api.services import cycle_usage, sleep_history, sync_service, telemetry
+    from api.services import sync_service
 
     limit = max(1, int(limit))
     key = (str(memory_path), await asyncio.to_thread(sync_service.git_head, memory_path), limit)
@@ -2566,6 +2566,34 @@ async def get_sleep_history(memory_path: Path, limit: int = 15, *,
     out = [e.model_copy() for e in cached]
     if entries_only:
         return out
+    return await _join_ledger(memory_path, out)
+
+
+async def get_sleep_commits(memory_path: Path, commits: list[str]) -> list[SleepHistoryEntry]:
+    """The same entries as :func:`get_sleep_history` for these commits alone, in the order given (a day of the Sleep
+    page's year, ``sleep_days``)."""
+    if not commits:
+        return []
+    sep, rec = "\x1f", "\x1e"
+    try:
+        output = await _run_git(memory_path, "log", "--no-walk=unsorted", f"--format=%H{sep}%ad{sep}%s{sep}%b{rec}",
+                                "--date=iso-strict", *commits)
+    except GitError:
+        return []
+    out = []
+    for record in output.split(rec):
+        fields = record.strip("\n").split(sep, 3)
+        if len(fields) == 4 and _cycle_kind(fields[2].strip()) == "sleep":
+            out.append(_entry_from(fields[0].strip(), fields[1].strip(), fields[2].strip(), fields[3]))
+    return await _join_ledger(memory_path, out, remembered_only=True)
+
+
+async def _join_ledger(memory_path: Path, out: list[SleepHistoryEntry], *,
+                       remembered_only: bool = False) -> list[SleepHistoryEntry]:
+    """``out`` with its durations, usage, runs and page figures joined at read. ``remembered_only``: a run whose commits
+    are not classified yet says no page count, instead of two seconds of work for each (`sleep_consolidated.apply_figures`)."""
+    from api.services import cycle_usage, sleep_days, sleep_history, telemetry
+
     # Bound the telemetry join the same way the git side is bounded: only
     # scan months that could possibly contain one of THESE entries' commits,
     # never the whole machine-global ledger (the exact class of cost this
@@ -2578,8 +2606,10 @@ async def get_sleep_history(memory_path: Path, limit: int = 15, *,
         oldest = min(date.fromisoformat(e.date[:10]) for e in out) - timedelta(days=1)
         run_commits: dict[str, list[str]] = {}
 
+        commits, _ = await sleep_days.sleep_commits(memory_path)
+
         def _join() -> None:   # the ledger's read and both joins, in a worker thread (loop_rest, 2026-12-07)
-            events = telemetry.read_events(start=oldest)
+            events = sleep_history.rejoin(telemetry.read_events(start=oldest), commits, Path(memory_path).name)
             sleep_history.attach_durations(out, events)
             cycle_usage.attach_usage(out, events, memory_path=memory_path, run_commits=run_commits)
 
@@ -2587,7 +2617,7 @@ async def get_sleep_history(memory_path: Path, limit: int = 15, *,
         # Owner 2026-11-24: the card's page counts are the opened card's (real changes, never file lines).
         from api.services import sleep_consolidated
 
-        await sleep_consolidated.apply_figures(memory_path, out, run_commits)
+        await sleep_consolidated.apply_figures(memory_path, out, run_commits, remembered_only=remembered_only)
     return out
 
 
@@ -2598,7 +2628,7 @@ async def get_sleep_cycle_detail(memory_path: Path, commit: str) -> SleepCycleDe
     ``--date=iso-strict`` and the ``[:10]`` slice on the telemetry bound are
     the same pair as in ``get_sleep_history`` above, and for the same reason —
     they must move together or this endpoint raises ``ValueError``."""
-    from api.services import cycle_usage, sleep_history, telemetry
+    from api.services import cycle_usage, sleep_days, sleep_history, telemetry
 
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit or ""):
         return None
@@ -2618,7 +2648,9 @@ async def get_sleep_cycle_detail(memory_path: Path, commit: str) -> SleepCycleDe
         episodes_by_origin=sleep_history.episodes_by_origin(memory_path, manifest.episodes),
         inbox_changes=manifest.inbox_changes,
     )
-    events = telemetry.read_events(start=date.fromisoformat(detail.date[:10]) - timedelta(days=1))
+    commits, _ = await sleep_days.sleep_commits(memory_path)
+    events = sleep_history.rejoin(telemetry.read_events(start=date.fromisoformat(detail.date[:10]) - timedelta(days=1)),
+                                  commits, Path(memory_path).name)
     sleep_history.attach_durations([detail], events)
     run_commits: dict[str, list[str]] = {}
     cycle_usage.attach_usage([detail], events, detail=True, memory_path=memory_path, run_commits=run_commits)

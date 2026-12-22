@@ -106,6 +106,9 @@ struct SleepPastReads: View {
     var machineId: String? = nil
     var machineName: String? = nil
     var machines: [MachineStatus] = []
+    /// The year over the cards (owner 2026-12-22); a picked day's cards take the list's place.
+    var year: SleepYearModel? = nil
+    var width: CGFloat = 0
 
     /// Retry on a parked conversation only when the server would take it: no run reading, none waiting paused.
     private var canRetry: Bool {
@@ -137,20 +140,43 @@ struct SleepPastReads: View {
                     .id(DetailsSection.lastCycle.anchorID)
             }
             if machineId == nil { BringInHistoryRows() }
-            ConsolidationHistoryCard(entries: history, details: details, expanded: expanded, expandedRun: expandedRun,
-                                     runDetails: runDetails, items: items, itemsFailed: itemsFailed,
-                                     onToggle: { card in
-                                         switch card.key {
-                                         case .run(let id): onToggleRun(id)
-                                         case .commit(let hash): onToggleHistory(hash)
-                                         }
-                                         onLoadItems(card.key)
-                                     },
-                                     onSelectEntity: onSelectEntity, onLoadItems: onLoadItems,
-                                     machineId: machineId, machineName: machineName, machines: machines)
-                .id(DetailsSection.pastNights.anchorID)
-                .saturation(liveness.saturation)
+            // The year is the whole memory's, not a machine's: it waits out a machine filter.
+            let shown = machineId == nil ? year : nil
+            Group {
+                if let shown { SleepYearView(model: shown, width: width) }
+                if let shown, let day = shown.picked {
+                    SleepYearDay(model: shown, day: day, width: width) { cards($0) }
+                } else {
+                    cards(history)
+                }
+            }
+            .id(DetailsSection.pastNights.anchorID)
+            .saturation(liveness.saturation)
+            .task(id: YearKey(span: shown?.span, newest: history.first?.commitHash)) {
+                await shown?.loadYear(today: .today())
+                if let day = shown?.picked { await shown?.loadDay(day) }
+            }
         }
+    }
+
+    /// The year is read again when another one is asked for and when Sleep has written.
+    private struct YearKey: Hashable {
+        let span: SleepYearSpan?
+        let newest: String?
+    }
+
+    private func cards(_ entries: [SleepHistoryEntry]) -> some View {
+        ConsolidationHistoryCard(entries: entries, details: details, expanded: expanded, expandedRun: expandedRun,
+                                 runDetails: runDetails, items: items, itemsFailed: itemsFailed,
+                                 onToggle: { card in
+                                     switch card.key {
+                                     case .run(let id): onToggleRun(id)
+                                     case .commit(let hash): onToggleHistory(hash)
+                                     }
+                                     onLoadItems(card.key)
+                                 },
+                                 onSelectEntity: onSelectEntity, onLoadItems: onLoadItems,
+                                 machineId: machineId, machineName: machineName, machines: machines)
     }
 }
 

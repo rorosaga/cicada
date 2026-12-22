@@ -63,11 +63,27 @@ opens `relpath` (the `~/Library` rail). A span, provenance row and page citation
 (`{harness, model?, at} | null`) beside `sourceRemoved` (`source_spans`); a run's `corrections.revised` entries may carry
 `by` (the harness). The route is a capture write, so `/v1` generation and `/mcp` have no tool for it.
 
+**The year, day by day (owner 2026-12-22; `sleep_days`).** `GET /sleep/days?end=&weeks=` (53 weeks ending today unless
+asked otherwise) answers per day `count`, `sources` (origin to count) and `runs`, only for days with something on them, plus
+the window's `sources`, `first` (the earliest day anything is from) and `began` (the day this memory's history starts).
+A day is the person's own (`when.local_day`, the machine's zone). A conversation or save counts on the day it is from, by
+its `timestamp`; one with no date of its own carries the day it arrived. Episodes Cicada wrote itself (`origin: sleep`)
+are left out. `runs` counts consolidations from the `Sleep cycle` commits: a run's saves count up (`batch k of n`), so one
+that does not begins another run, and a run across midnight ran on both days. Before `began`, whether Sleep ran is unknown,
+never "did not run". Day counts are folded from the header index and kept until an episode changes; the commits are walked
+once and then only from the last head on (whole again after a rewritten history). `GET /sleep/days/{day}` adds that day's
+consolidations as `/sleep/history` entries (`history`), `known`, and `cost`: `chargedUsd` (the ledger's charges on that
+local day, a stopped run's included), `onPlan` and `onThisMac`, and `unpriced` (calls billed by use, answered with no price
+on record: the figure is then partial). A plan has no price per call, so none is sent. `GET /sleep/days/{day}/items?origin=`
+(repeatable, 20 a page, `X-Total-Count`) is one source's rows as `GET /sleep/episodes` draws them; only the rows sent are
+read. ETags over `episodes` and `git_head` (a day adds `telemetry` and `sleep`) and `sleep_days.SHAPE`; the client mapping
+is `APIClient.fetchSleepDays` / `fetchSleepDay` / `fetchSleepDayItems` → `SleepYearModel`.
+
 **What one consolidation read and wrote (owner 2026-10-26, the run card).** `GET /sleep/runs/{id}/items` (a run's batch
 commits, from its `sleep_run` ledger rows; 404 for an unknown run) and `GET /sleep/history/{commit}/items` (one Sleep
 cycle's commit; 404 for a decay, inbox or non-Sleep commit) answer `SleepConsolidated`: `conversations` (id, title,
 origin, timestamp), `created` / `updated` pages (id, name, type, `gone`), `questionsRaised` / `questionsSettled` (id,
-title, kind, entityId, status), whole `counts` and `truncated` (each list ≤ 200). Read from the bank's history — each
+title, kind, entityId, status), whole `counts` and `truncated` (each list ≤ 2,000). Read from the bank's history — each
 commit's own file list (`diff-tree --root --name-status -M`: an episode's `processed` flip, a page added or modified, an
 `inbox/inbox-*.md` added, an item moved under `inbox/settled/`) — never a model. Sleep's settles are commits of their own (`Inbox settled by Sleep (<kind>) <date>`, or `(<n> questions)` for a pass's settles together, `inbox_tend`; every record added in one is listed), never inside a batch commit, so the settled questions come from those commits inside the run's window (`started_at` → `finished_at`, or the cycle's commit less its duration → the commit, plus a 300 s grace for the per-drain tidy; `sleep_consolidated.settle_commits`) — a person's `Inbox resolution` is never one; names and titles are read from the bank
 now. ETag over `git_head`, `entities`, `episodes`, `inbox`, `telemetry` and `sleep_consolidated.SHAPE`; the client mapping

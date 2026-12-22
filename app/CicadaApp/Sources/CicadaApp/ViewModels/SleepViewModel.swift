@@ -190,6 +190,8 @@ final class SleepViewModel {
 
     /// The run card's dropdown (owner 2026-10-26): what each consolidation read and wrote, by key, with the ETag it was
     /// read under — in memory only, revalidated on each open (a 304 keeps it), emptied on a bank switch.
+    /// Past sleeps' year and its opened days (owner 2026-12-22).
+    let year = SleepYearModel()
     private(set) var consolidated: [SleepConsolidatedKey: SleepConsolidated] = [:]
     private(set) var consolidatedFailed: Set<SleepConsolidatedKey> = []
     private var consolidatedETags: [SleepConsolidatedKey: String] = [:]
@@ -848,6 +850,7 @@ final class SleepViewModel {
         episodesETag = nil
         runDetails = [:]
         runDetailKeys = [:]
+        year.reset()
         consolidated = [:]
         consolidatedETags = [:]
         consolidatedFailed = []

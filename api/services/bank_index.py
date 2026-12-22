@@ -329,6 +329,12 @@ def files(memory_path: Path, subdir: str) -> list[IndexedFile]:
     return list(_files(memory_path, subdir)[0])
 
 
+def generation(memory_path: Path, subdir: str) -> int:
+    """A number that moves whenever a file of ``subdir`` does, for a caller that keeps something folded from its
+    headers. Read it before :func:`files`: a change in between then only folds once more."""
+    return _files(memory_path, subdir)[1]
+
+
 def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
     """:func:`files`' entries (a shared list: callers copy it) and the generation they belong to, read together."""
     global parse_count
