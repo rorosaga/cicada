@@ -131,4 +131,10 @@ final class AgentsPageTests: XCTestCase {
         XCTAssertEqual(RemoteScope.short([.record, .search, .read]), "Search, read, record")
         XCTAssertEqual(RemoteScope.short([]), "")
     }
+
+    /// A token's row speaks as an app's does: the same words in the same order, and "Never used" rather than nothing.
+    func testATokenSaysWhatItMayDoAndWhetherItWasUsed() {
+        let token = AgentToken(id: "t1", name: "Example", scopes: ["read", "record", "search"])
+        XCTAssertEqual(AgentSummary.tokenLine(token), "Search, read, record · Never used")
+    }
 }

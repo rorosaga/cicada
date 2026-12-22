@@ -422,6 +422,7 @@ struct ConnectionRow: View {
     @ViewBuilder private var actions: some View {
         if let onPermissions {
             TextButton(title: Copy.ConnectApps.permissions, inline: true, action: onPermissions)
+                .accessibilityLabel("\(Copy.ConnectApps.permissions) \(title)")
                 .accessibilityIdentifier("connect.permissions.\(app.rawValue)")
         }
         if let onRotate {
@@ -431,6 +432,7 @@ struct ConnectionRow: View {
         if let onRevoke {
             NeutralButton(title: Copy.ConnectApps.revoke, size: .compact, quiet: !hovering, action: onRevoke)
                 .foregroundStyle(CicadaTheme.danger)
+                .accessibilityLabel("\(Copy.ConnectApps.revoke) \(title)")
         }
     }
 

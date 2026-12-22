@@ -528,7 +528,7 @@ enum RemoteConnectorText {
     /// ("claude-ai" on Claude's row) is not said twice.
     static func lastUsed(_ c: RemoteConnector, now: Date = .now, locale: Locale = .autoupdatingCurrent,
                          rowName: String? = nil) -> String {
-        guard let used = date(c.lastUsedAt) else { return "Never used" }
+        guard let used = date(c.lastUsedAt) else { return Copy.AgentsPage.neverUsed }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
         formatter.locale = locale

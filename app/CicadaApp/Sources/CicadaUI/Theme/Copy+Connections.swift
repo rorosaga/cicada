@@ -261,6 +261,7 @@ extension Copy {
         public static let proposes = "Proposes"
         public static let importExport = "Import its chat export"
         public static let tokens = "By token"
+        public static let neverUsed = "Never used"
         public static let tokensCaption = "Each works wherever you pasted it."
         /// What can reach the memory, by where it runs (owner 2026-12-21). The captions carry the truth a place alone
         /// would hide: an agent that runs here still sends what it reads to the company behind its model.

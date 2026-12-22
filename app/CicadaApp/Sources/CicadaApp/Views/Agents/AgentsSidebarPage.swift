@@ -280,8 +280,10 @@ struct AgentSummary: Equatable {
     static func mark(_ id: String) -> String? { LogoImage.exists(name: id) ? id : nil }
 
     static func tokenLine(_ token: AgentToken) -> String {
-        var parts: [String] = [token.scopes.joined(separator: ", ")]
-        if let used = token.lastUsedAt.flatMap(ISODate.parse) { parts.append(Copy.AgentsPage.seen(used)) }
+        // The connected apps' own words and order: "Search, read, record".
+        let parts: [String] = [RemoteScope.short(token.scopes.compactMap(RemoteScope.init(rawValue:))),
+                               token.lastUsedAt.flatMap(ISODate.parse).map { Copy.AgentsPage.seen($0) }
+                                   ?? Copy.AgentsPage.neverUsed]
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
