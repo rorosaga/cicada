@@ -103,16 +103,6 @@ def stored(fm: dict | None) -> tuple[int, ...]:
     return tuple(sorted({v for v in at if isinstance(v, int) and not isinstance(v, bool) and v >= 0}))
 
 
-def typed_span(memory_path, episode: str, start: int) -> bool:
-    """Whether a stored span stands in a turn another agent typed. The body is read only for an episode with a mark."""
-    from api.services import authorship, bank_index, evidence
-
-    held = bank_index.file(Path(memory_path), "episodes", f"{episode}.md") if evidence.is_episode_id(episode) else None
-    if held is None or not stored(held.frontmatter):
-        return False
-    return evidence.kind_now("user", held.body() or "", start, authorship.of(held.frontmatter)) != "user"
-
-
 def rows(offsets) -> list[dict]:
     """The stored shape of :data:`KEY`."""
     return [{"offset": at} for at in sorted(offsets)]

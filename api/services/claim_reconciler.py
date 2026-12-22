@@ -1070,7 +1070,7 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
             nudges.append(_conflict_nudge(existing, new, today))
             audit.append({"action": "revision_kept", "kept": existing.id, "why": PICKED, "asked": new.id})
             return None
-        if not value or may_close(new, [existing]):
+        if not value or may_close(new, [existing], getattr(settings, "memory_path", None)):
             _close_by_revision(existing, by=_stamp_new(new, settings, today=today), episode=revised[existing.id])
             slot.append(new)
             audit.append(_revised_entry(existing, new))
@@ -1093,7 +1093,7 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
 
         older = _date_key(new.valid_from) < _date_key(existing.valid_from) or order < 0
         winner, loser = (existing, new) if older else (new, existing)
-        if not may_close(winner, [loser]):
+        if not may_close(winner, [loser], getattr(settings, "memory_path", None)):
             nudges.append(_conflict_nudge(existing, new, today))
             audit.append({"action": "value_kept_for_persons_words", "kept": existing.id, "asked": new.id})
             return None
