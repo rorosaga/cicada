@@ -1929,6 +1929,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
 | 114 | Skills are pages like any other type; the Skills page is gone | In force |
 | 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
+| 116 | The Mac app redesign: a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 | 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 
@@ -3397,7 +3398,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     the synthetic mocks in `docs/design/redesign-2026-10-28/`. In short: an entity page is an article that carries its
     beliefs (DR-80); no page stacks folds (DR-81); Home's questions lead with their page, Catch me up is a conversation
     (the questions may change, follow-ups are the person's words) in the worm's voice and on every harness door; the
-    Inbox leaves the rail; Ongoing and In short on pages (In short triggered by bank facts, never page views — the
+    Inbox leaves the rail (until ruling 116 (3), 2026-12-21); Ongoing and In short on pages (In short triggered by bank facts, never page views — the
     telemetry rail holds); places on native MapKit with coordinates from the Mac's own geocoder, never a public one
     for a private place (ruling 44); the filterable model picker (ruling 46 unchanged until the shared-owner engines
     are researched); the history line. **Traces (direction, not yet design):** ruling 39b's YouTube special case —
@@ -4587,6 +4588,20 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    phone's key reaches none of it, and removing the phone ends it at the next request. The phone app opens behind its Face
    ID lock (ruling 101), which is what stands before asking. **Revisit** if follow-up questions are built (they need the
    conversation kept somewhere), or if 40 an hour or 200 a day stops him.
+116. **The Mac app redesign he picked from pictures: a sidebar with words that collapses to just the icons (owner, 2026-12-21 ~19:50, via main and the orchestrator; G224).**
+   His words: "i like the proposals go ahead and implement them. tho for the sidebar make sure its possible to collapse it to just the icons."
+   He had seen the pictures light and dark. Each piece lands in its own PR and says here what it changed; the numbers are the
+   pieces'. The same evening he set a direction for the others: open questions weigh less in the app and come up in
+   conversation instead, so the piece that put answers on the question, (1), is held and the Questions row below stays plain.
+   **(3) The sidebar has words and collapses to just the icons.** Words are the default; a button beside the window controls
+   and ⌃⌘S collapse it to the icon rail as it was, with tooltips, the Questions count and projects one click away on the
+   Projects icon; the choice is remembered. It **replaces ruling 48 (2)**: the Inbox is a page in the sidebar again, called
+   *Questions*, on the ⌘6 it had, its row as plain as its neighbours with only the small neutral count the rail had; and it
+   amends DR-22 and 2026-11-06 ("the rail stays the default"). **My readings, marked as mine:** a choice of icons or words
+   made before stands; the count stays Sleep's questions, never an agent's decision (ruling 92's amendment);
+   at most six projects are listed, the current ones heard from last, and a row does not move while he looks; in a window
+   too narrow for words and a page (under 820 pt) it folds to the icons by itself and comes back, his choice untouched; and a project's list narrows so its pages and conversations stay beside it with the sidebar open.
+   *Revisit when:* he collapses the sidebar and leaves it so, or the design of the open questions says what their row should be.
 115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
    His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
    have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model

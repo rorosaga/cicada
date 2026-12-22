@@ -180,8 +180,8 @@ extension Copy.Graph {
     public static let sourceRemoved = "Removed. Cicada won't suggest it again."
     public static let sourceSaveFailed = "That change wasn't saved. Try again."
     public static let sourceBackendDown = "Cicada can't reach its backend, so that change wasn't saved."
-    public static let openInInbox = "Open in Inbox"
-    public static let openInInboxHelp = "Open this question in your questions on Home"
+    public static let openInInbox = "Open in Questions"
+    public static let openInInboxHelp = "Open this question with its answers"
 
     // Details
     public static let details = "Details"
@@ -263,7 +263,7 @@ extension Copy.Graph {
     public static let historyRelayed = "Relayed from a connected app"
     /// "From an unknown agent": an agent's change whose record does not name the agent (ruling 106).
     public static func historyFrom(_ agent: String) -> String { "From \(agent)" }
-    public static let historyFromInbox = "From the inbox"
+    public static let historyFromInbox = "From Questions"
     public static let historyInCicada = "In Cicada"
     public static let historyNoLineChanges = "No line changes"
     public static let historyLoading = "Reading this page's history…"

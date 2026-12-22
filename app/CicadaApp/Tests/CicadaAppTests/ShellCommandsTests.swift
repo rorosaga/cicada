@@ -14,7 +14,7 @@ final class ShellCommandsTests: XCTestCase {
         // Apple: the `.sidebar` group also holds Enter/Exit Full Screen — replacing it drops full screen.
         XCTAssertFalse(text.contains("CommandGroup(replacing: .sidebar)"), "R-DS15: never replace the system group")
         XCTAssertTrue(text.contains(#".keyboardShortcut("s", modifiers: [.control, .command])"#))
-        XCTAssertTrue(text.contains("ShellMetrics.labelledKey"), "the same per-viewer key the rail reads")
+        XCTAssertTrue(text.contains("SidebarFold.shared.toggle()"), "the same state the rail and the button read")
     }
 
     func testTheAppHidesTheTitleAndInstallsTheCommands() throws {

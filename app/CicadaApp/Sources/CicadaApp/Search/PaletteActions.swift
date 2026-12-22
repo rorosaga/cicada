@@ -72,7 +72,7 @@ enum PaletteActions {
             let n = inputs.inbox.count
             rows.append(FindRow(key: FindRowKey(kind: .action, id: "suggest.inbox"), group: .suggested,
                                 title: n == 1 ? "Answer 1 question" : "Answer \(UsageFormat.count(n)) questions",
-                                mark: .symbol("tray.full"), destination: .tab(.inbox)))
+                                mark: .symbol(AppTab.inbox.icon), destination: .tab(.inbox)))
         }
         return rows
     }

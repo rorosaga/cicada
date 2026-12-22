@@ -29,13 +29,14 @@ final class NavTilePaletteTests: XCTestCase {
 
     private func bytes(_ hex: UInt32) -> [Int] { [Int((hex >> 16) & 0xFF), Int((hex >> 8) & 0xFF), Int(hex & 0xFF)] }
 
-    func testEveryDestinationHasATokenAndTheInboxWearsHomes() {
+    func testEveryDestinationHasATokenAndQuestionsWearsClusters() {
         for mode in AppColorScheme.allCases {
             CicadaTheme.mode = mode
             for tab in pages {
                 XCTAssertEqual(rgb(CicadaTheme.navTile(tab)), bytes(hex(tab, mode)), "\(tab) \(mode.rawValue)")
             }
-            XCTAssertEqual(rgb(CicadaTheme.navTile(.inbox)), rgb(CicadaTheme.navTile(.home)), "the Inbox draws no cell (ruling 48 (2))")
+            XCTAssertEqual(rgb(CicadaTheme.navTile(.inbox)), rgb(CicadaTheme.navTile(.clusters)),
+                           "ruling 116 (3): Clusters draws no cell, so its hue is free for Questions")
             XCTAssertEqual(rgb(CicadaTheme.tileHome), rgb(CicadaTheme.navTile(.home)))
             XCTAssertEqual(rgb(CicadaTheme.tileTraces), rgb(CicadaTheme.navTile(.traces)))
         }
