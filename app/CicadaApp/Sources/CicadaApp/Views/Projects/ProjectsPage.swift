@@ -150,7 +150,7 @@ struct ProjectsPage: View {
         // Projects v2 — Projects clicked again in the sidebar: back to the root, like a tab bar (owner 2026-10-19).
         .onRailReselect(.projects, router: router) { popToRoot() }
         .task { await cache.refreshList() }
-        .onAppear { openPendingProject(); arrive() }
+        .onAppear { if !openPendingProject() { arrive() } }
         .onChange(of: columns.openId, initial: true) { _, id in cache.openId = id }   // the sidebar's selected row
         .onDisappear { cache.openId = nil }
         .onChange(of: router.pendingProject) { _, _ in openPendingProject() }
@@ -248,7 +248,7 @@ struct ProjectsPage: View {
             tabChosen = false
         }
         router.popToRoot(reduceMotion: reduceMotion, change)
-        focus = .list
+        arrive()
     }
 
     /// The project takes the page at once; a Reader the old one opened closes with it (DR-29).
@@ -320,8 +320,9 @@ struct ProjectsPage: View {
 
     /// R-PP24 — a ⌘K project row lands here. Read-then-clear; the row is drawn first (R-DL12's reason): its tab and
     /// enough of Past drawn to reach it.
-    private func openPendingProject() {
-        guard let id = router.consumeProject() else { return }
+    @discardableResult
+    private func openPendingProject() -> Bool {
+        guard let id = router.consumeProject() else { return false }
         Instant.run {
             findOpen = false
             query = ""
@@ -333,15 +334,21 @@ struct ProjectsPage: View {
                 if let limit = reveal.pastLimit { pastLimit = limit }
             }
             columns.open(id)
+            if provenance.isPresented { provenance.close() }   // the last project's conversation (DR-29)
             // G150 (R-B25) — a ⌘K backlog landing opens its item through `openItem`, so a Reader left open steps
             // aside (R-B21: the Reader otherwise wins the slot and the landed item would not show); any other
             // project landing closes a stale item or card.
             if let item = router.consumeBacklogItem() { openItem(item) } else { trailing = nil }
         }
+        arrive()
+        return true
     }
 
     /// R-DL8 — the list takes the keys when the page appears (deferred one turn, R-DL4's reason).
+    /// The keys are let go first: they are already `.list`'s when one project follows another, and setting the same value
+    /// again would leave them with the page that is gone.
     private func arrive() {
+        focus = nil
         DispatchQueue.main.async { focus = .list }
     }
 }
