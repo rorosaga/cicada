@@ -3870,7 +3870,9 @@ nothing to read. A save's page keeps `decay_class: evergreen` and stays quiet
 
 **Failures speak plainly, with a code (sources-truth, 2026-11-06).** A failed connector sync is recorded as plain words with what to do (never an exception's name or message; `connectors.base.describe_failure`) and a typed code beside it in `sync_state` (`last_error_kind`: `sign-in`, `rate`, `network`, `server`, `other`), served as `lastErrorCode` on `GET /sources/channels`. A 403 is a `rate` limit when it carries the limit signals (`x-ratelimit-remaining: 0`, `retry-after`) and a 429 always is; any other 401/403 is `sign-in`. The app says "Needs sign-in" by the code (`SourceCatalog.refusesAccount`), and falls back to reading the sentence only for a line written before codes. An empty saved/YouTube/Substack list is recorded with `items: []` as a read of an empty list; `failed` is for a page the agent could not read.
 
-**A cold folder is parsed by one caller at a time (speed, 2026-11-06).** `bank_index._files` takes a per-folder guard when
+**A listing never lacks a file that is there (2026-12-22).** `bank_index._files` answers from what the call itself held or
+parsed, never from the shared cache alone: another thread's `invalidate`, or a file rewritten under the parse, no longer
+shortens it; such an answer is kept nowhere. Tests: `test_bank_index_whole_listing.py`. **A cold folder is parsed by one caller at a time (speed, 2026-11-06).** `bank_index._files` takes a per-folder guard when
 more than 32 files need parsing, then re-checks what is still missing: the launch warm-ups and the app's first requests
 list the same folders at once and each used to parse every file (9,000-page memory, backend just started: first `/status`
 22 → 12 s, first `/graph` 45 → 35 s, the first ten requests 103 → 80 s). What remains cold is the page headers' own
