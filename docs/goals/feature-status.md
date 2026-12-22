@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G185](memory-evolution.md#g185) | The tests that keep a list run before every push (`scripts/dev/pre-push`, seconds); a copy that could not apply what a sleeping home left with the relay keeps it for the next try, and the log names the line that failed | merged | #1581 | 2026-12-22 |
 | [G251](memory-evolution.md#g251) | The notch and the Inbox card are done as soon as the backend holds an answer; the chat is found behind it, from the list the offer's picture just read, and a search that fails shows on the chat's row and is tried again | merged | #1543 | 2026-12-22 |
 | [G251](memory-evolution.md#g251) | An offer to follow a chat appears only when that chat had a message in the last 14 days, which the app answers with a yes or no; a quiet one is dropped without asking. A followed chat with nothing in its window says when its newest message was, on its row and its panel, and offers its earlier messages (WhatsApp and Messages) | merged | #1518 | 2026-12-21 |
 | [G290](memory-evolution.md#g290) | A page keeps the facts that matter now, and its older ones move beside it, still searched and never dropped; a bare question is no longer written as a fact. A memory waits for the person's own run, which undoes | PR #1544 | #1544 | 2026-12-22 |
