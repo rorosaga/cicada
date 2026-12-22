@@ -1,3 +1,4 @@
+import CicadaUI
 import Foundation
 
 /// The apps a person connects to their memory from Settings → Devices → Connected apps, the notch's suggestion on the
