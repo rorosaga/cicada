@@ -53,10 +53,10 @@ final class PersonFactsTests: DatedTestCase {
         XCTAssertEqual(facts[0].value, "Northwind Example")
         XCTAssertEqual(facts[0].valueEntity, "northwind-example")
         XCTAssertEqual(facts[0].valueType, .company)
-        XCTAssertEqual(facts[0].line, "You said · Mar 12")
+        XCTAssertEqual(facts[0].line, "You said · Mar 12th")
         XCTAssertEqual(facts[1].value, "robotics engineer")
         XCTAssertNil(facts[1].valueEntity, "a literal names no page")
-        XCTAssertEqual(facts[2].value, "Mar 12 · 6 months")
+        XCTAssertEqual(facts[2].value, "Mar 12th · 6 months")
         XCTAssertEqual(facts[2].line, "first in Claude")
         XCTAssertEqual(facts[2].marks, ["claude-export"])
         XCTAssertEqual(facts[3].value, "Today")
@@ -83,7 +83,7 @@ final class PersonFactsTests: DatedTestCase {
         XCTAssertEqual(cell.values.map(\.type), [.company, .company])
         XCTAssertNil(cell.valueEntity, "each place opens its own page")
         XCTAssertEqual(cell.more, [])
-        XCTAssertEqual(cell.line, "You said · Sep 1", "the newest place's evidence")
+        XCTAssertEqual(cell.line, "You said · Sep 1st", "the newest place's evidence")
     }
 
     func testPlacesPastTheCapReadPlusN() throws {
@@ -130,7 +130,7 @@ final class PersonFactsTests: DatedTestCase {
                            tags: [], related: [], version: 1, markdownContent: "## Summary\nThe owner.", history: [])
         let facts = cells(claims: [], entity: owner, provenance: provenance)
         let known = facts.first { $0.kind == .knownSince }
-        XCTAssertEqual(known?.value, "Apr 2, 2023 · 3 years")
+        XCTAssertEqual(known?.value, "Apr 2nd, 2023 · 3 years")
         XCTAssertEqual(known?.line, "first in Claude")
         let last = facts.first { $0.kind == .lastMentioned }
         XCTAssertEqual(last?.value, "Yesterday")
@@ -141,7 +141,7 @@ final class PersonFactsTests: DatedTestCase {
     /// An older backend sends no dates: the page's own dates stand, as before.
     func testWithoutSaidDatesThePagesDatesStand() {
         let facts = cells(claims: [], provenance: provenance)
-        XCTAssertEqual(facts.first { $0.kind == .knownSince }?.value, "Mar 12 · 6 months")
+        XCTAssertEqual(facts.first { $0.kind == .knownSince }?.value, "Mar 12th · 6 months")
         XCTAssertEqual(facts.first { $0.kind == .lastMentioned }?.value, "Today")
     }
 

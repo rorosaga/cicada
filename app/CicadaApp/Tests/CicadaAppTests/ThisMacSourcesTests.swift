@@ -227,10 +227,10 @@ final class ThisMacSourcesTests: DatedTestCase {
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = TimeZone(identifier: "UTC")!
         let meta = MeetingRowText.meta(item, locale: us, calendar: gregorian)
-        XCTAssertEqual(meta.text, "Tue, Nov 3 · 12 min")
-        XCTAssertTrue(meta.help.hasPrefix("Tuesday, November 3, 2026"), meta.help)
+        XCTAssertEqual(meta.text, "Tue, Nov 3rd · 12 min")
+        XCTAssertTrue(meta.help.hasPrefix("Tuesday, November 3rd, 2026"), meta.help)
         item.durationS = nil
-        XCTAssertEqual(MeetingRowText.meta(item, locale: us, calendar: gregorian).text, "Tue, Nov 3")
+        XCTAssertEqual(MeetingRowText.meta(item, locale: us, calendar: gregorian).text, "Tue, Nov 3rd")
         XCTAssertEqual(SourceBrowserText.duration(30), nil)
         XCTAssertEqual(SourceBrowserText.duration(3_900), "1 h 05 min")
     }

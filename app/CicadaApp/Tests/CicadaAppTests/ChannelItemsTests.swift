@@ -99,10 +99,10 @@ final class ChannelItemsTests: XCTestCase {
         let past = try XCTUnwrap(CapturedItems.age(ChannelItem(kind: .episode, id: "a", title: "A", day: "2026-09-19"),
                                                    today: today, locale: us))
         XCTAssertEqual(past.text, "9d")
-        XCTAssertEqual(past.help, "Saturday, September 19, 2026")
+        XCTAssertEqual(past.help, "Saturday, September 19th, 2026")
         let ahead = try XCTUnwrap(CapturedItems.age(ChannelItem(kind: .episode, id: "b", title: "B", day: "2026-10-03"),
                                                     today: today, locale: us))
-        XCTAssertEqual(ahead.text, "Oct 3", "a calendar event still ahead reads as its date, never 'today'")
+        XCTAssertEqual(ahead.text, "Oct 3rd", "a calendar event still ahead reads as its date, never 'today'")
         XCTAssertNil(CapturedItems.age(ChannelItem(kind: .page, id: "c", title: "C"), today: today))
     }
 
@@ -114,10 +114,10 @@ final class ChannelItemsTests: XCTestCase {
         let item = try JSONDecoder().decode(ChannelItem.self, from: Data(json.utf8))
         XCTAssertEqual(item.received, "2026-10-24")
         let age = try XCTUnwrap(CapturedItems.age(item, today: today, locale: us))
-        XCTAssertEqual(age.help, "Monday, May 1, 2023 · added Saturday, October 24, 2026")
+        XCTAssertEqual(age.help, "Monday, May 1st, 2023 · added Saturday, October 24th, 2026")
         XCTAssertFalse(age.text.contains("added"))
         let saved = try XCTUnwrap(SavedItemText.day(item, today: today, locale: us))
-        XCTAssertTrue(saved.help.hasSuffix("· added Saturday, October 24, 2026"))
+        XCTAssertTrue(saved.help.hasSuffix("· added Saturday, October 24th, 2026"))
         let plain = ChannelItem(kind: .episode, id: "b", title: "B", day: "2026-10-23")
         XCTAssertFalse(try XCTUnwrap(CapturedItems.age(plain, today: today, locale: us)).help.contains("added"))
     }

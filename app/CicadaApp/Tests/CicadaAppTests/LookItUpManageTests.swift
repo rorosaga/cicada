@@ -222,7 +222,7 @@ final class SiteSourceWordsTests: DatedTestCase {
     func testAVerifiedSiteSaysWhenItWasConfirmed() {
         let line = FactSourceWords.line(site(by: "cicada", verified: .init(at: "2026-10-02", how: "name+content"), trusted: true), locale: us)
         XCTAssertEqual(line.forFact, "Official site")
-        XCTAssertEqual(line.note, "Confirmed Oct 2")
+        XCTAssertEqual(line.note, "Confirmed Oct 2nd")
     }
 
     func testAnUnreachableSiteIsStillJustProposed() {

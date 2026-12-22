@@ -36,7 +36,7 @@ final class SourcePageV3Tests: XCTestCase {
         XCTAssertEqual(SourcePageStatus.connected(lastItem: "2026-10-28").line(today: today, locale: us),
                        "Connected · last item yesterday")
         XCTAssertEqual(SourcePageStatus.connected(lastItem: "2026-06-03").line(today: today, locale: us),
-                       "Connected · last item Jun 3")
+                       "Connected · last item Jun 3rd")
         XCTAssertEqual(SourcePageStatus.connected(lastItem: nil).line(today: today, locale: us),
                        "Connected · nothing in yet")
     }

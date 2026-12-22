@@ -96,7 +96,7 @@ def test_a_deadline_with_a_lead_alerts_before_it_and_says_both():
     assert _local(it.on).date().isoformat() == "2027-03-03"
     assert _local(it.due) == _local(it.on) - timedelta(days=30)
     words = reminder_hook.schedule_words(it, TZ)
-    assert "a month before Wed 3 Mar 2027" in words
+    assert "a month before Wed, Mar 3rd, 2027" in words
 
 
 def test_before_a_date_with_a_lead_counts_from_that_date_not_the_day_before():
@@ -175,7 +175,7 @@ def _ctx(bank):
 def test_an_assistant_sets_a_renewal_with_before_and_moves_its_day(bank):
     reply = mcp_tools.remind(_ctx(bank), what="renew the domain", when="2027-06-10T10:00", repeat="yearly",
                              before="1 month, 1 week", quote="remind me before my domain renewal on 10 June")
-    assert "a month and a week before Thu 10 Jun 2027" in reply
+    assert "a month and a week before Thu, Jun 10th, 2027" in reply
     (item,) = reminders.list_items(bank)
     assert item.lead_minutes == [30 * DAY, 7 * DAY] and _local(item.due).date().isoformat() == "2027-05-11"
     mcp_tools.remind(_ctx(bank), move=item.id, when="2027-06-20T10:00")

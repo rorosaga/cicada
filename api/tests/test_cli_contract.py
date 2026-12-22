@@ -131,7 +131,7 @@ def test_internal_error_names_the_class_only(tmp_path, monkeypatch, capsys, inpr
 
 
 @pytest.mark.parametrize("command,terminal,said", [
-    ("sleep history", True, "17 May 2020  sleep\n"),
+    ("sleep history", True, "May 17th, 2020  sleep\n"),
     ("sleep history", False, "2020-05-17  sleep\n"),   # a pipe: what a script parses never moves
     ("get", True, "2020-05-17  sleep\n"),              # a stored page is printed as it is
 ])

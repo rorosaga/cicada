@@ -158,9 +158,9 @@ final class PaletteMergeTests: XCTestCase {
 
     func testRowTextNamesTheKindAndThePosition() {
         let belief = FindRow(key: FindRowKey(kind: .belief, id: "c1"), group: .beliefs, title: "alpha-project uses sqlite-vec",
-                             detail: "alpha-project", mark: .symbol("circle"), history: "until 3 Sep",
+                             detail: "alpha-project", mark: .symbol("circle"), history: "until Sep 3rd",
                              destination: .belief(subjectId: "alpha-project", claimId: "c1"))
-        XCTAssertEqual(FindRowText.accessibilityLabel(belief), "Earlier belief, alpha-project uses sqlite-vec, alpha-project, until 3 Sep")
+        XCTAssertEqual(FindRowText.accessibilityLabel(belief), "Earlier belief, alpha-project uses sqlite-vec, alpha-project, until Sep 3rd")
         XCTAssertEqual(FindRowText.announcement(belief, position: 2, of: 7), "Earlier belief, alpha-project uses sqlite-vec, 2 of 7")
         XCTAssertEqual(FindRowText.moreLabel(.exact(12)), "Show all 12")
         XCTAssertEqual(FindRowText.moreLabel(.atLeast), "More…")

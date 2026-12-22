@@ -79,9 +79,9 @@ final class BookmarksV4Tests: DatedTestCase {
         let left = [BookmarkLeft(browser: "Chrome", channel: "chrome-bookmarks", since: "2026-10-15T08:00:00.123456+00:00")]
         // The locale is pinned, never the runner's: a Mac in Spain reads "15 Oct", and so does en_GB here.
         XCTAssertEqual(Copy.Bookmarks.noLongerIn(left, calendar: utc, locale: Locale(identifier: "en_US")),
-                       "No longer in Chrome since Oct 15")
+                       "No longer in Chrome since Oct 15th")
         XCTAssertEqual(Copy.Bookmarks.noLongerIn(left, calendar: utc, locale: Locale(identifier: "en_GB")),
-                       "No longer in Chrome since 15 Oct")
+                       "No longer in Chrome since Oct 15th")
         XCTAssertNil(Copy.Bookmarks.noLongerIn([]))
 
         let json: [String: Any] = [

@@ -89,10 +89,10 @@ final class RecentlyDeletedTests: XCTestCase {
         XCTAssertEqual(RecentlyDeletedRowText.title(list.entries[1]), "Old notes")
         XCTAssertEqual(RecentlyDeletedRowText.title(list.entries[2]), Copy.RecentlyDeleted.untitled)
         XCTAssertEqual(RecentlyDeletedRowText.meta(list.entries[1], today: today, locale: en),
-                       "Deleted and forgotten · 2 conversations · from Nov 20")
-        XCTAssertEqual(RecentlyDeletedRowText.meta(list.entries[2], today: today, locale: en), "Deleted · from Nov 28")
+                       "Deleted and forgotten · 2 conversations · from Nov 20th")
+        XCTAssertEqual(RecentlyDeletedRowText.meta(list.entries[2], today: today, locale: en), "Deleted · from Nov 28th")
         XCTAssertEqual(RecentlyDeletedRowText.meta(list.entries[0], today: today, locale: en),
-                       "alpha-agent asked to delete this · from Dec 1")
+                       "alpha-agent asked to delete this · from Dec 1st")
     }
 
     func testADeletedBankIsARowWithItsSizeAndNoRestore() throws {
@@ -104,7 +104,7 @@ final class RecentlyDeletedTests: XCTestCase {
         XCTAssertEqual(RecentlyDeletedRowText.title(entry), "alpha")
         let meta = RecentlyDeletedRowText.meta(entry, today: ISODay("2026-11-10")!, locale: Locale(identifier: "en_US"))
         XCTAssertTrue(meta.hasPrefix("Deleted bank · "), meta)
-        XCTAssertTrue(meta.hasSuffix("Nov 1"), meta)
+        XCTAssertTrue(meta.hasSuffix("Nov 1st"), meta)
         XCTAssertEqual(Copy.RecentlyDeleted.daysLeft(entry.daysLeft), "21 days")
     }
 

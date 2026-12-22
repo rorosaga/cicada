@@ -64,8 +64,8 @@ final class AppScaleRenderTests: XCTestCase {
                                 created: "2024-04-02", lastReferenced: "2026-09-30", decayRate: 0.05, sourceEpisodes: [],
                                 tags: [], related: [], version: 1, markdownContent: "## Summary\n" + longSummary,
                                 history: [])
-            let facts = [PersonFact(kind: .knownSince, label: Copy.People.knownSince, value: "Apr 2, 2024 · 2 years"),
-                         PersonFact(kind: .lastMentioned, label: Copy.People.lastMentioned, value: "Sep 30")]
+            let facts = [PersonFact(kind: .knownSince, label: Copy.People.knownSince, value: "Apr 2nd, 2024 · 2 years"),
+                         PersonFact(kind: .lastMentioned, label: Copy.People.lastMentioned, value: "Sep 30th")]
             for expanded in [false, true] {
                 let hero = PersonHero(entity: person, summary: longSummary, isStub: false, inputs: nil, facts: facts,
                                       summaryExpanded: expanded)

@@ -41,9 +41,9 @@ final class EvidenceChipLabelTests: DatedTestCase {
                                                               kind: .assistant)))
         let meta = EvidenceDocMeta(title: "Index choice", harness: "claude-code", origin: nil)
         XCTAssertEqual(EvidenceLabel.chipText(span, meta: meta, locale: us, timeZone: utc),
-                       "Claude Code replied · Sep 3")
+                       "Claude Code replied · Sep 3rd")
         XCTAssertEqual(EvidenceLabel.chipText(span, meta: nil, locale: us, timeZone: utc),
-                       "The agent replied · Sep 3", "no known harness — never a guess")
+                       "The agent replied · Sep 3rd", "no known harness — never a guess")
         let page = EvidenceChipModel(source: .stored(Evidence(episode: "media-example-com", start: 0, end: 4,
                                                               kind: .page)))
         XCTAssertEqual(EvidenceLabel.chipText(page, meta: nil, locale: us, timeZone: utc), "From the page")
@@ -56,19 +56,19 @@ final class EvidenceChipLabelTests: DatedTestCase {
                                                                    kind: .assistant, model: "claude-opus-5-5",
                                                                    effort: "high")))
         XCTAssertEqual(EvidenceLabel.chipText(withModel, meta: meta, locale: us, timeZone: utc),
-                       "Claude Code · Opus 5.5 · high effort · Sep 24")
+                       "Claude Code · Opus 5.5 · high effort · Sep 24th")
         XCTAssertEqual(EvidenceLabel.chipText(withModel, meta: nil, locale: us, timeZone: utc),
-                       "The agent · Opus 5.5 · high effort · Sep 24")
+                       "The agent · Opus 5.5 · high effort · Sep 24th")
         let noModel = EvidenceChipModel(source: .stored(Evidence(episode: "ep_2026-09-24_001", start: 0, end: 5,
                                                                  kind: .assistant)))
         XCTAssertEqual(EvidenceLabel.chipText(noModel, meta: meta, locale: us, timeZone: utc),
-                       "Claude Code replied · Sep 24", "without a model the chip is byte-for-byte today's")
+                       "Claude Code replied · Sep 24th", "without a model the chip is byte-for-byte today's")
         let user = EvidenceChipModel(source: .stored(Evidence(episode: "ep_2026-09-24_001", start: 0, end: 5,
                                                               kind: .user, model: "claude-opus-5-5")))
-        XCTAssertEqual(EvidenceLabel.chipText(user, meta: meta, locale: us, timeZone: utc), "You said · Sep 24",
+        XCTAssertEqual(EvidenceLabel.chipText(user, meta: meta, locale: us, timeZone: utc), "You said · Sep 24th",
                        "a model on the person's span is ignored — it is not who spoke")
         XCTAssertTrue(EvidenceLabel.accessibility(withModel, meta: meta, opens: false, locale: us, timeZone: utc)
-            .hasPrefix("Claude Code · Opus 5.5 · high effort, September 24"))
+            .hasPrefix("Claude Code · Opus 5.5 · high effort, September 24th"))
     }
 
     /// G166 (spec 8.5) — Cicada never had the page an agent read and cannot check the quote, so the chip, its
@@ -79,13 +79,13 @@ final class EvidenceChipLabelTests: DatedTestCase {
         let meta = EvidenceDocMeta(title: "Read: A post", harness: "claude-code", origin: "mcp",
                                    source: EvidenceSpeaker.pageReadSource)
         XCTAssertEqual(EvidenceLabel.chipText(quote, meta: meta, locale: us, timeZone: utc),
-                       "From the page, as Claude Code read it · Sep 3")
-        XCTAssertEqual(EvidenceLabel.chipText(quote, meta: nil, locale: us, timeZone: utc), "From the page · Sep 3",
+                       "From the page, as Claude Code read it · Sep 3rd")
+        XCTAssertEqual(EvidenceLabel.chipText(quote, meta: nil, locale: us, timeZone: utc), "From the page · Sep 3rd",
                        "no episode facts: an ordinary page quote keeps its label")
         XCTAssertEqual(EvidenceLabel.speaker(kind: .page, agent: nil, source: EvidenceSpeaker.pageReadSource),
                        "From the page, as an unknown agent read it")   // ruling 106
         XCTAssertTrue(EvidenceLabel.accessibility(quote, meta: meta, opens: false, locale: us, timeZone: utc)
-            .hasPrefix("From the page, as Claude Code read it, September 3"))
+            .hasPrefix("From the page, as Claude Code read it, September 3rd"))
         XCTAssertEqual(EvidenceLabel.speaker(kind: .assistant, agent: "Claude Code", source: "page-read"),
                        "Claude Code replied", "only a page quote is relabelled")
         let turn = EpisodeTurn(index: 2, start: 0, contentStart: 0, end: 1, role: "page",
@@ -114,9 +114,9 @@ final class EvidenceChipLabelTests: DatedTestCase {
                                                               kind: .user)))
         XCTAssertEqual(EvidenceLabel.accessibility(chip, meta: EvidenceDocMeta(title: "Index choice"), opens: true,
                                                    locale: us, timeZone: utc),
-                       "You said, September 3, in Index choice. Opens the conversation.")
+                       "You said, September 3rd, in Index choice. Opens the conversation.")
         XCTAssertEqual(EvidenceLabel.accessibility(chip, meta: nil, opens: false, locale: us, timeZone: utc),
-                       "You said, September 3.")
+                       "You said, September 3rd.")
     }
 
     // MARK: Which chips

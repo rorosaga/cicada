@@ -77,8 +77,8 @@ final class SpineAndLampTests: XCTestCase {
     }
 
     func test_theLampSaysItsStateInWords() {
-        XCTAssertEqual(lampAccessibilityLabel(lampLit: true, scheduleText: "Every day at 03:00", nextRunText: "Next run Sep 24, 3:00 AM"),
-                       "Lamp, on. Every day at 03:00. Next run Sep 24, 3:00 AM.")
+        XCTAssertEqual(lampAccessibilityLabel(lampLit: true, scheduleText: "Every day at 03:00", nextRunText: "Next run Sep 24th, 3:00 AM"),
+                       "Lamp, on. Every day at 03:00. Next run Sep 24th, 3:00 AM.")
         XCTAssertEqual(lampAccessibilityLabel(lampLit: false, scheduleText: Copy.nextRunManual, nextRunText: Copy.nextRunManual),
                        "Lamp, off. Sleep runs only when you ask.")
     }

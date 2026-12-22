@@ -75,11 +75,11 @@ final class HomeFiguresTests: XCTestCase {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-14T12:00:00Z"))
         XCTAssertEqual(HomeFigures.lastReadLine(try entry("s1", created: 9, updated: 1_024), now: now, locale: en,
                                                 calendar: Self.calendar("UTC")),
-                       "Sep 22 · 9 new · 1,024 updated")
+                       "Sep 22nd · 9 new · 1,024 updated")
         XCTAssertEqual(HomeFigures.lastReadLine(try entry("s2", updated: 3), now: now, locale: en,
-                                                calendar: Self.calendar("UTC")), "Sep 22 · 3 updated")
+                                                calendar: Self.calendar("UTC")), "Sep 22nd · 3 updated")
         XCTAssertEqual(HomeFigures.lastReadLine(try entry("s3"), now: now, locale: en, calendar: Self.calendar("UTC")),
-                       "Sep 22 · nothing changed")
+                       "Sep 22nd · nothing changed")
     }
 
     private static func calendar(_ zone: String) -> Calendar {

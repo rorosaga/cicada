@@ -304,7 +304,7 @@ final class VideoWordsTests: DatedTestCase {
 
     func testTheDetailLineHasNoVideoPrefix() {
         let item = VideoFixtures.feedItem(durationS: 494)
-        XCTAssertEqual(VideoWords.detailLine(item, locale: us, timeZone: utc), "bob-example · youtube.com · 8:14 · saved Sep 13")
+        XCTAssertEqual(VideoWords.detailLine(item, locale: us, timeZone: utc), "bob-example · youtube.com · 8:14 · saved Sep 13th")
         XCTAssertEqual(FeedRowText.detail(item, locale: us, timeZone: utc), VideoWords.detailLine(item, locale: us, timeZone: utc))
         XCTAssertEqual(VideoWords.headerLine(item), "Video · youtube.com · 8:14")
         XCTAssertEqual(VideoWords.pickerLine(VideoFixtures.feedItem(channel: "Northwind Robotics")),
@@ -349,10 +349,10 @@ final class VideoWordsTests: DatedTestCase {
     func testAttributionIsBuiltFromData() {
         let line = VideoWords.attribution(recordedBy: "acme-agent", recordedAt: "2026-09-28T14:31:07Z", model: nil,
                                           effort: nil, locale: us, timeZone: utc)
-        XCTAssertEqual(line, "Acme agent · model not shared by this app · Sep 28", "an unknown id reads in sentence case")
+        XCTAssertEqual(line, "Acme agent · model not shared by this app · Sep 28th", "an unknown id reads in sentence case")
         let captured = VideoWords.attribution(recordedBy: "claude-code", recordedAt: "2026-09-28T14:31:07Z",
                                               model: "claude-sonnet-5-5", effort: nil, locale: us, timeZone: utc)
-        XCTAssertEqual(captured?.hasSuffix("· Sep 28"), true)
+        XCTAssertEqual(captured?.hasSuffix("· Sep 28th"), true)
         XCTAssertEqual(VideoWords.recordedTime("2026-09-29T14:40:00Z", locale: us, timeZone: utc)?
             .replacingOccurrences(of: "\u{202F}", with: " "), "2:40 PM", "the system writes a narrow space before PM")
     }

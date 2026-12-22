@@ -65,7 +65,7 @@ final class SavedSourcesRenderTests: XCTestCase {
     func testATileGivesItsTitleTwoLinesAndKeepsTheAccountLine() {
         func height(_ title: String, author: String?) -> CGFloat {
             let save = SavedItem(item: ChannelItem(kind: .media, id: "save-1", title: title, day: nil), source: "x")
-            let tile = SavedTile(save: save, mark: nil, line: "28 Nov", who: SavedGrid.Who(author: author, folder: nil),
+            let tile = SavedTile(save: save, mark: nil, line: "Nov 28th", who: SavedGrid.Who(author: author, folder: nil),
                                  selected: false) {}
                 .frame(width: CicadaTheme.scaled(SavedLayout.tileMin))
             return NSHostingController(rootView: tile).sizeThatFits(in: CGSize(width: 1_000, height: 2_000)).height

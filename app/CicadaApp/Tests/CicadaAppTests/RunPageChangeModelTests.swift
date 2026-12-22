@@ -133,7 +133,7 @@ final class RunPageChangeModelTests: DatedTestCase {
     func testAFactSaysWhatMovedInWordsNeverAFieldNameOrAnId() throws {
         let fed = try XCTUnwrap(changes()["fed"])
         XCTAssertEqual(RunPageChangeModel.factWords(fed.facts.changed[0], locale: us),
-                       "Ended Sep 30 · Confidence 80% → 60%")
+                       "Ended Sep 30th · Confidence 80% → 60%")
         func fact(_ changes: String) throws -> SleepPageChange.Fact {
             try JSONDecoder().decode(SleepPageChange.Fact.self, from: Data("""
             {"claim": {"id": "c", "text": "T."}, "changes": \(changes)}

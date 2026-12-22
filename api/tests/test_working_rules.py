@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import subprocess
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -95,7 +96,7 @@ def test_only_a_rule_for_every_folder_reaches_a_session_and_the_later_day_wins(b
     assert rule["from"] == ["ep_2026-10-01_001", newest], "each rule keeps the notes it comes from"
     text = primer(bank)
     assert "Their standing rules, in any project (from Claude Code's notes" in text
-    assert "  - Helpers run on model B (20 Oct" in text
+    assert "  - Helpers run on model B (Oct 20" in text
     assert "model A" not in text and "Fridays" not in text
 
 
@@ -302,7 +303,8 @@ def test_the_routes(bank, monkeypatch):
 # --- the primer's room --------------------------------------------------------------------------------------------------
 
 def test_the_rules_fit_the_primer_and_the_last_go_first(bank):
-    state = {"bank": "b", "preferences": [], "rules": [{"rule": f"Rule {i} " + "word " * 20, "day": "2026-10-10",
+    day = (date.today() - timedelta(days=90)).isoformat()
+    state = {"bank": "b", "preferences": [], "rules": [{"rule": f"Rule {i} " + "word " * 20, "day": day,
                                                       "agent": "Claude Code"} for i in range(handshake.RULES_SHOWN)],
              "projects": [{"id": f"project-{i}", "name": f"Project {i} " + "long " * 12} for i in range(9)]}
     text = handshake.build(state, variant="claude-code", bank="b")
@@ -314,10 +316,17 @@ def test_the_rules_fit_the_primer_and_the_last_go_first(bank):
     assert f"- Rule {handshake.RULES_FLOOR} " not in room, "with the pointer beside it, the first six"
 
 
+def test_a_rules_day_is_short_and_says_the_year_once_it_is_a_year_ago():
+    assert handshake._short_day("2026-10-10", today=date(2026, 12, 22)) == "Oct 10"
+    assert handshake._short_day("2026-10-10", today=date(2027, 1, 1)) == "Oct 10", "a new year costs no rule"
+    assert handshake._short_day("2026-10-10", today=date(2027, 10, 10)) == "Oct 10, 2026"
+    assert handshake._short_day("soon") == "no date"
+
+
 def test_a_session_start_carries_them(bank):
     note(bank, 1, "everywhere: Keep it short")
     tail(bank, Engine())
     primer(bank)
     got = hook_recall.session_start_note(bank, harness="claude-code", session_id=None, cwd=None, source="startup",
                                          bank_paths=None, deadline=None)
-    assert "  - Keep it short (10 Oct" in got.text
+    assert "  - Keep it short (Oct 10" in got.text

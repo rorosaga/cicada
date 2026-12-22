@@ -45,10 +45,10 @@ final class EntityHeaderTests: XCTestCase {
                                                     today: today, locale: en), "Fading · last mentioned Feb 2025")
         let help = EntityHeaderWords.statusHelp(status: .active, confidence: 0.99, lastReferenced: "2025-02-06",
                                                 today: today, locale: en)
-        XCTAssertEqual(help, "Confidence 99 out of 100 · last mentioned Feb 6, 2025")
+        XCTAssertEqual(help, "Confidence 99 out of 100 · last mentioned Feb 6th, 2025")
         let fading = EntityHeaderWords.statusHelp(status: .decaying, confidence: 0.5, lastReferenced: "2025-02-06",
                                                   today: today, locale: en)
-        XCTAssertTrue(fading.hasPrefix("Confidence 50 out of 100 · last mentioned Feb 6, 2025"))
+        XCTAssertTrue(fading.hasPrefix("Confidence 50 out of 100 · last mentioned Feb 6th, 2025"))
         XCTAssertTrue(fading.hasSuffix(Copy.Graph.fadingReason), "the decaying reason stays")
         XCTAssertFalse(help.contains("%"), "DR-59")
     }
@@ -89,7 +89,7 @@ final class EntityHeaderTests: XCTestCase {
                                                     today: today, locale: en), "Active · last mentioned Feb 2024")
         XCTAssertEqual(EntityHeaderWords.statusHelp(status: .active, confidence: 0.92, lastReferenced: "2024-02-29",
                                                     today: today, locale: en),
-                       "Confidence 92 out of 100 · last mentioned Feb 29, 2024")
+                       "Confidence 92 out of 100 · last mentioned Feb 29th, 2024")
         XCTAssertEqual(EntityHeaderWords.statusLine(status: .active, confidence: 0.92,
                                                     lastReferenced: "2025-02-06 10:00:00", today: today, locale: en),
                        "Active · last mentioned Feb 2025")
@@ -105,10 +105,10 @@ final class EntityHeaderTests: XCTestCase {
         let en = Locale(identifier: "en_US")
         XCTAssertEqual(EntityHeaderWords.statusLine(status: .active, confidence: 0.92, lastReferenced: "2026-02-05",
                                                     today: .today(now: now, calendar: west), locale: en),
-                       "Active · very confident", "UTC−10: still May 6, 90 days")
+                       "Active · very confident", "UTC−10: still May 6th, 90 days")
         XCTAssertEqual(EntityHeaderWords.statusLine(status: .active, confidence: 0.92, lastReferenced: "2026-02-05",
                                                     today: .today(now: now, calendar: east), locale: en),
-                       "Active · last mentioned Feb 2026", "UTC+14: already May 7, 91 days")
+                       "Active · last mentioned Feb 2026", "UTC+14: already May 7th, 91 days")
     }
 
     /// The month is the viewer's language; the words around it are the app's copy.

@@ -97,8 +97,8 @@ final class ChatSourcePageTests: XCTestCase {
         XCTAssertEqual(text("2026-11-02T09:05:00Z"), "09:05")
         XCTAssertEqual(text("2026-11-01T22:00:00Z"), "Yesterday")
         XCTAssertEqual(text("2026-10-29T10:00:00Z"), "Thursday")
-        XCTAssertEqual(text("2026-10-03T10:00:00Z"), "3 Oct")
-        XCTAssertEqual(text("2025-12-24T10:00:00Z"), "24 Dec 2025")
+        XCTAssertEqual(text("2026-10-03T10:00:00Z"), "Oct 3rd")
+        XCTAssertEqual(text("2025-12-24T10:00:00Z"), "Dec 24th, 2025")
         XCTAssertNil(text("9026-10-29T10:00:00Z"), "a date ahead says nothing")
         XCTAssertEqual(ChatSourcePage.recency(chat(day: "2026-11-02"), now: now, locale: gb, timeZone: utc)?.text,
                        "Today", "a day with no time says the day")
