@@ -125,6 +125,9 @@ GATED = {
 }
 #: The rest of the prefixes, each with the reason it is not the dependency's.
 HANDLED_ELSEWHERE = {
+    ("POST", "/capture/pages/check"): "reads only: which kept pages changed (test_capture_detail.py)",
+    ("POST", "/capture/ask"): "a phone's question: reads only, in a demo bank too (test_phone_memory.py)",
+    ("POST", "/capture/find"): "a phone's search: reads only, in a demo bank too (test_phone_memory.py)",
     ("POST", "/capture/transcript"): "redirects to the real bank left last (test_demo_capture.py)",
     ("POST", "/capture/turn"): "redirects to the real bank left last, like the Stop hook (test_turn_capture.py)",
     ("POST", "/capture/session"):
