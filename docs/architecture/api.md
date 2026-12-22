@@ -2023,7 +2023,11 @@ Design in `storage.md`.
   (2026-12-17, slice e): `repeat` may be `monthly` or `yearly`, and a dated row carries `on` (the thing's own time in
   the cycle its next alert belongs to: a deadline, a renewal, an event) and `leadMinutes` (each alert's distance before
   it, largest first; 0 is the moment itself). Its `due` is the next alert, and `upcoming` lists every alert from it on
-  (at most 8, no 48 h horizon), so the phone schedules the week-ahead alert with the month-ahead one.
+  (at most 8, no 48 h horizon), so the phone schedules the week-ahead alert with the month-ahead one. `g272-6`
+  (2026-12-21): `about` and `aboutBy` (what the asking words point at and the assistant that named it) and
+  `conversationTitle` (the title of the conversation it was asked in), each a string or null. A client shows `about`
+  first, else the title, and always as context, never as the person's words. The ETag also covers each row's title and
+  whether it is held back, since both change when a conversation is captured with no item file touched.
 - `later` beside the list (slice c): this week's few saves to come back to (`id`, `title`, `url`, `day`, `folder`,
   `kind` watch | read), shown quietly and never scheduled. `POST /reminders/later/{save_id}/done|skip|drop` is the
   person's tap, on the paired phone's allowlist too; the save is never touched.

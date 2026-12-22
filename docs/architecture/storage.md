@@ -647,7 +647,10 @@ into a folder or out of one is `save_folders.file_save`: one frontmatter edit on
 platform's whole list stays `folder` (`Bookmarks`), because `history_index.LIST_FOLDERS` and `kind` key on it; a YouTube
 playlist save's own `folder` counts as its folder too. An Apple Note's `folder_path` and a live Notion page's `notion_path`
 / `notion_database` (A.4, G245) are the same kind of label, in frontmatter and never in the body. A folder is a filing label under the rail above: no page, no claim,
-no link, never a conversation for the 2+ rule. **A folder's reason** is the person's own words about the folder — one,
+no link, never a conversation for the 2+ rule. **Its name is nobody's words, whoever chose it** (owner 2026-12-21: an agent he
+asked named his): Stage 1 reads a save with the label's value blanked (`evidence.mask_labels`, offsets kept), so no fact, liking
+or reason is drawn from one, and a question's page is not "named" by it (`inbox_ask_gate.named_in`); it is shown, searched and
+filtered by. **A folder's reason** is the person's own words about the folder — one,
 the shape of a save's answer (`reasons` keys from `saved_why.LABELS` and/or a few words, `at`, `edited_at`, `before`),
 scrubbed (writer `folder-reason`) — in `sources/folder_reasons.json`
 (`{"version": 1, "folders": {<origin>: {<name>: <reason>}}}`), committed alone as the person (`user/folder_reason`, the
@@ -2260,6 +2263,12 @@ changes. Never an entity or a page, never read by Sleep. Ids are `R<n>`, max+1, 
 item per ask: the hook's item and the same conversation's tool call quoting the same words fill one file. A
 repeating one marked done moves to its next time. Provenance is read back, never stored: the quote located as a span
 of the person's turn in the session's stored conversation, else relayed, else not yet stored.
+
+**What "this" was (2026-12-21).** `about` (at most 120 characters, scrubbed) and `about_by`: what the asking words
+point at, named by the assistant they were said to. `quote` never changes for it. With no `about`, every surface falls
+back to the conversation's title (`reminders.conversation_title`), read live and never written into the item, so a
+renamed conversation shows its new name and a deleted one takes its title along. It is null when it would add nothing:
+not captured yet, a stand-in such as "Claude Code session", or the asking words themselves.
 
 **Schedules (ruling 108, amended 2026-12-15).** `repeat` is also `every`, with `every_minutes` (1 hour to 7 days): a
 course of doses. Its end is `until` (inclusive) or `count`; `ends_on_done` makes a repeat stop on the first done ("until

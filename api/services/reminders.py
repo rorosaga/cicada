@@ -21,6 +21,10 @@ Rails, each one enforced here rather than documented:
   item (:func:`add` fills it).
 * **Held elsewhere stays elsewhere** (decision 5): an item an assistant said it will deliver itself is recorded as held
   by that assistant; the phone never alerts on it, so the person is never nudged twice.
+* **What "this" was, never as the person's words.** "Hop back into this" means nothing three hours on, so an item may
+  say what it is about: ``about``, a few words the assistant in that conversation gave when it answered, kept beside
+  the quote with who said it (``about_by``) and never written into it. With none, :func:`conversation_title` reads the
+  stored conversation's own title at view time: nothing is copied, so a deleted conversation takes its title along.
 * **Scrubbed** like every writer; ids are ``R<n>``, max+1, claimed by an exclusive create (the backlog's rule) so the
   backend, the recall process and every stdio server can mint at once.
 
@@ -68,12 +72,13 @@ CICADA = "cicada"
 USER = "user"
 WHAT_CHARS = 200
 QUOTE_CHARS = 600
+ABOUT_CHARS = 120
 LOG_KEEP = 20
 MINT_TRIES = 50
 #: How long a hook's item waits for the same conversation's tool call to fill it (one span, one reminder).
 FILL_WINDOW = timedelta(hours=6)
 #: Bumped when the wire changes shape for the same files; folded into the route's ETag.
-REMINDERS_SHAPE = "g272-5"
+REMINDERS_SHAPE = "g272-6"
 _ID_RE = re.compile(r"^R(\d{1,6})$")
 
 
@@ -109,6 +114,8 @@ class Reminder:
     heard: str | None = None     # capture only: the line it was heard in, so a re-sent line never files it twice
     on: str | None = None        # the thing's own time (a deadline, a renewal, an event); its first, for a repeat
     lead_minutes: list[int] = field(default_factory=list)   # alerts this long before ``on`` ("a month before")
+    about: str | None = None     # what their words point at, named by the assistant they asked; never their words
+    about_by: str | None = None  # the harness that named it
 
     @property
     def path(self) -> str:
@@ -164,7 +171,7 @@ def fold(text: str) -> str:
 
 _FIELDS = ("id", "what", "quote", "due", "tz", "state", "repeat", "holder", "via", "made_by", "harness", "session",
            "client", "connector", "mark", "created_at", "updated_at", "closed_at", "closed_by", "done_count", "log", "every_minutes", "until", "count", "anchor", "ends_on_done", "last_done_at",
-           "heard", "on", "lead_minutes")
+           "heard", "on", "lead_minutes", "about", "about_by")
 
 
 def _render(item: Reminder) -> str:
@@ -196,7 +203,8 @@ def _from_fm(fm: dict, path: Path) -> Reminder | None:
         count=_int(fm.get("count")), anchor=fm.get("anchor") if fm.get("anchor") in ANCHORS else None,
         ends_on_done=bool(fm.get("ends_on_done")), last_done_at=str(fm["last_done_at"]) if fm.get("last_done_at") else None,
         heard=str(fm["heard"]) if fm.get("heard") else None, on=str(fm["on"]) if fm.get("on") else None,
-        lead_minutes=_leads(fm.get("lead_minutes")))
+        lead_minutes=_leads(fm.get("lead_minutes")), about=str(fm["about"]) if fm.get("about") else None,
+        about_by=str(fm["about_by"]) if fm.get("about_by") else None)
 
 
 def _leads(value) -> list[int]:
@@ -407,6 +415,39 @@ def provenance(memory_path: Path, item: Reminder) -> dict:
         return {"kind": "relayed"}
 
 
+def conversation_title(memory_path: Path, item: Reminder, chats: dict | None = None) -> str | None:
+    """The title of the conversation the words were said in, as every list shows it (the person's own name for it first,
+    a held-back value dotted out), read now and never stored. ``None`` when it would add nothing: not captured yet,
+    deleted, a stand-in ("Claude Code session"), or the ask itself (a conversation is titled by its first message)."""
+    if not item.session:
+        return None
+    try:
+        from api.services import chat_list, chat_shelf, episode_title, sensitive_titles
+
+        index = chats if chats is not None else chat_list.index(Path(memory_path))
+        chat = (index.get("chats") or {}).get(item.session)
+        if chat is None:
+            return None
+        own = (chat_shelf.load(Path(memory_path)).get(item.session) or {}).get("title")
+        title = _line(str(own or chat["title"] or ""), WHAT_CHARS)
+        stand_ins = {"Untitled", sensitive_titles.STAND_IN, *(f"{p} session" for p in episode_title.PRODUCT.values())}
+        if not fold(title) or title in stand_ins or episode_title.is_wrapper_title(title):
+            return None
+        return None if fold(title) in fold(item.quote) else title
+    except Exception as exc:  # noqa: BLE001 — context only: the reminder stands without it
+        logger.debug(f"reminders.conversation_title: {type(exc).__name__}")
+        return None
+
+
+def context_words(item: Reminder, title: str | None = None) -> str:
+    """What the reminder was about, for an assistant's line: whose words it is, always said. Empty when unknown."""
+    if item.about:
+        from api.services import agent_name
+
+        return f" (about: {item.about}; named by {agent_name.label(item.about_by) or 'the assistant'}, not their words)"
+    return f' (asked in the conversation titled "{title}")' if title else ""
+
+
 # --------------------------------------------------------------------------- #
 # writing
 # --------------------------------------------------------------------------- #
@@ -481,7 +522,7 @@ def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: s
         via: str = "tool", holder: str = CICADA, repeat: str | None = None, harness: str | None = None,
         session: str | None = None, client: str | None = None, connector: str | None = None,
         mark: str | None = None, now: datetime | None = None, schedule: "Schedule | None" = None,
-        heard: str | None = None) -> dict:
+        heard: str | None = None, about: str | None = None) -> dict:
     """File one reminder, or fill the same conversation's open item that holds the same words (one span, one reminder).
 
     Returns ``{"action": "added" | "filled" | "unchanged", "item", "paths"}`` or a refusal that wrote nothing."""
@@ -502,15 +543,16 @@ def add(memory_path: Path, *, what: str, quote: str, due: datetime | None, tz: s
         at = _now(now)
         due_iso = _iso(due) if due is not None else None
         holder = _line(holder, 80) or CICADA
+        clean_about = _line(_scrub(about, bank), ABOUT_CHARS) or None
         for existing in list_items(memory_path):
             if not _same_ask(existing, session, clean_quote, at, harness=harness, via=via):
                 continue
             return _fill(memory_path, existing.id, what=clean_what if via != "hook" else None, due=due_iso,
-                         holder=holder, by=made_by, at=at, schedule=sched)
+                         holder=holder, by=made_by, at=at, schedule=sched, about=clean_about)
         item = Reminder(id="", what=clean_what, quote=clean_quote, due=due_iso, tz=tz, holder=holder,
                         via=via, made_by=made_by, harness=harness, session=(session or "").strip() or None,
                         client=client, connector=connector, mark=mark, created_at=_iso(at), updated_at=_iso(at),
-                        heard=heard)
+                        heard=heard, about=clean_about, about_by=made_by if clean_about else None)
         sched.apply(item)
         _settle_due(item, at, keep=False)
         folder = memory_path / REMINDERS_DIR
@@ -824,7 +866,7 @@ def open_ended(item: Reminder) -> bool:
 
 
 def _fill(memory_path: Path, item_id: str, *, what: str | None, due: str | None, holder: str, by: str, at: datetime,
-          schedule: Schedule) -> dict:
+          schedule: Schedule, about: str | None = None) -> dict:
     def change(it: Reminder):
         before = _render(it)
         if what:
@@ -836,6 +878,8 @@ def _fill(memory_path: Path, item_id: str, *, what: str | None, due: str | None,
             _settle_due(it, at, keep=False)
         if holder and holder != CICADA:
             it.holder = holder
+        if about:
+            it.about, it.about_by = about, by
         if _render(it) == before:
             return {"action": "unchanged", "item": it, "paths": []}
         it.updated_at = _iso(at)
@@ -922,14 +966,16 @@ def close(memory_path: Path, item_id: str, *, outcome: str, by: str, now: dateti
 
 
 def move(memory_path: Path, item_id: str, *, due: datetime | None, by: str, now: datetime | None = None,
-         schedule: Schedule | None = None) -> dict:
+         schedule: Schedule | None = None, about: str | None = None) -> dict:
     """Later, or a changed schedule: a new time and/or how it repeats and ends, for an open reminder (the person's
-    click, or their words relayed: "it runs for 7 days", "make it every 6 hours")."""
+    click, or their words relayed: "it runs for 7 days", "make it every 6 hours"). ``about`` names what their words
+    point at, from the assistant they asked; the words themselves never change."""
     try:
         at = _now(now)
         sched = schedule or Schedule()
         if (problem := sched.problem()) is not None:
             return _error(f"{problem}; nothing was written")
+        clean_about = _line(_scrub(about, Path(memory_path).name), ABOUT_CHARS)
 
         def change(it: Reminder):
             if it.state != "open":
@@ -940,10 +986,13 @@ def move(memory_path: Path, item_id: str, *, due: datetime | None, by: str, now:
             sched.apply(it)
             if sched.changes_time():
                 _settle_due(it, at, keep=due is not None)
+            timed = _render(it) != before
+            if clean_about and clean_about != it.about:
+                it.about, it.about_by = clean_about, by
             if _render(it) == before:
                 return {"action": "unchanged", "item": it, "paths": []}
             it.updated_at = _iso(at)
-            _logged(it, at, by, "moved" if due is not None else "schedule changed")
+            _logged(it, at, by, "moved" if due is not None and timed else "schedule changed" if timed else "named")
             return None
 
         return _update(memory_path, item_id, change)

@@ -60,6 +60,13 @@ final class HomeRemindersTests: XCTestCase {
         XCTAssertNil(list.reminders.last?.on)
     }
 
+    func testAPointingReminderSaysWhatItWasAboutAndWhoseWordsThatIs() throws {
+        let json = #"{"reminders":[{"id":"R1","what":"hop back into this","due":"2026-12-17T12:00:00Z","state":"open","holder":"cicada","alerts":true,"askedIn":"Claude Code","about":"the launch post","aboutBy":"Claude Code","conversationTitle":"Weekend plan"},{"id":"R2","what":"check it","due":"2026-12-17T13:00:00Z","state":"open","holder":"cicada","alerts":true,"conversationTitle":"Weekend plan"},{"id":"R3","what":"call","due":"2026-12-17T14:00:00Z","state":"open","holder":"cicada","alerts":true}],"tz":null}"#
+        let rows = HomeReminders.rows(try JSONDecoder().decode(CicadaReminderList.self, from: Data(json.utf8)), now: now)
+        XCTAssertEqual(rows.map(\.what), ["hop back into this", "check it", "call"], "their words stay as they said them")
+        XCTAssertEqual(rows.map(\.context), ["Claude Code: the launch post", "in “Weekend plan”", nil])
+    }
+
     func testATapHidesItsRowAtOnceAndAFailedWriteBringsItBack() async {
         let list = CicadaReminderList(reminders: [reminder("R1", due: "2026-12-17T12:00:00Z")], tz: nil)
         var taps: [(String, CicadaReminderTap)] = []
