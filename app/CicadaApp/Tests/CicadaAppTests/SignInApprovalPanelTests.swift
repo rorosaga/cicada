@@ -111,10 +111,36 @@ final class SignInApprovalPanelTests: XCTestCase {
         XCTAssertEqual(SignInApprovalText.shownTitle(expected: .muse, found: unverified), "Muse")
         let claude = try Self.match(app: "claude", host: "claude.ai", verified: true)
         XCTAssertNil(SignInApprovalText.personNamed(expected: .muse, found: claude))
-        // Read-only to start even though the app asked to record; any other app keeps what it asked for.
-        XCTAssertEqual(SignInApprovalText.startingScopes(expected: .muse, found: unverified), [.search, .read, .ask, .reminders])
+        // Record is on from the start (owner 2026-12-21), the raw conversations never are, whatever the app asked for.
+        XCTAssertEqual(SignInApprovalText.startingScopes(expected: .muse, found: unverified),
+                       [.search, .read, .record, .ask, .reminders])
         XCTAssertEqual(SignInApprovalText.startingScopes(expected: .gemini, found: unverified), [.search, .read, .record])
+        // With nothing started from Cicada the person is asked whose it is; the address alone never says (#359).
+        XCTAssertTrue(SignInApprovalText.asksWhose(expected: nil, found: unverified))
+        XCTAssertFalse(SignInApprovalText.asksWhose(expected: .muse, found: unverified))
+        XCTAssertFalse(SignInApprovalText.asksWhose(expected: nil, found: claude))
+        let real = try Self.match(app: "other", host: "agent.meta.ai", verified: false)
+        XCTAssertEqual(SignInApprovalText.shownApp(expected: nil, found: real), .other)
         XCTAssertEqual(RemoteApp.muse.harness, "muse")
         XCTAssertEqual(RemoteApp.muse.logoName, "muse")
+    }
+
+    /// Two live Muse connections (2026-12-21): the new yes may end the old one, offered only once the app is named.
+    func testReplacingIsOfferedOnlyForTheAppThePersonNamed() throws {
+        var found = try Self.match(app: "other", host: "agent.meta.ai", verified: false)
+        found.earlier = [.init(id: "aaaa1111", label: "Muse", app: "muse", createdAt: "2026-12-21T20:54:00Z"),
+                         .init(id: "bbbb2222", label: "Mine", app: "other", createdAt: "2026-12-20T20:54:00Z")]
+        XCTAssertNil(SignInApprovalText.replaceLine(expected: nil, found: found), "no hint about who is asking")
+        XCTAssertNil(SignInApprovalText.replaceLine(expected: .gemini, found: found))
+        XCTAssertEqual(SignInApprovalText.replaceable(expected: .muse, found: found).map(\.id), ["aaaa1111"])
+        XCTAssertTrue(try XCTUnwrap(SignInApprovalText.replaceLine(expected: .muse, found: found))
+            .hasPrefix("Replace the Muse connection from Dec 2"))
+    }
+
+    func testPermissionsAskOnlyWhenTheAppGains() {
+        let muse = RemoteConnector(id: "aaaa1111", label: "Muse", app: "muse", scopes: ["search", "read", "ask"],
+                                   createdAt: "2026-12-21T20:54:00Z", state: "active", auth: "oauth")
+        XCTAssertEqual(ConnectionPermissionsSheet.gains(muse, [.search, .read]), [])
+        XCTAssertEqual(ConnectionPermissionsSheet.gains(muse, [.search, .record, .sources]), [.record, .sources])
     }
 }

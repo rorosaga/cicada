@@ -19,11 +19,31 @@ final class ConnectProviderTests: XCTestCase {
         XCTAssertNil(ConnectProvider.provider(forHost: ""))
     }
 
-    func testMuseIsAProviderWithNoSiteForTheNotchToOfferOn() {
+    func testMuseIsAProviderTheNotchOffersOnItsOwnSite() {
         XCTAssertEqual(ConnectProvider.muse.app, .muse)
         XCTAssertEqual(ConnectProvider.provider(for: .muse), .muse)
         XCTAssertTrue(ConnectProvider.muse.isConnected(in: [connector("muse")]))
-        XCTAssertFalse(ConnectSuggestApps.offersConnector(.muse, region: "US"))
+        XCTAssertEqual(ConnectSuggestApps.connectorProvider(address: "https://muse.ai/thread/new", region: "ES"), .muse)
+        XCTAssertNil(ConnectSuggestApps.connectorProvider(address: "https://notmuse.ai/", region: "ES"))
+    }
+
+    /// Muse has no field for an address: Open is a new chat with the whole request filled in (its own `prompt`
+    /// parameter fills and never sends), Copy is the same words, and with no address there is nothing to open.
+    func testMuseOpensANewChatWithTheRequestFilledIn() throws {
+        let address = "https://mac.example.ts.net/mcp"
+        let url = try XCTUnwrap(ConnectProvider.muse.openURL(serverURL: address))
+        let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(parts.host, "muse.ai")
+        XCTAssertEqual(parts.path, "/thread/new")
+        XCTAssertEqual(parts.queryItems?.map(\.name), ["prompt"])
+        let message = try XCTUnwrap(parts.queryItems?.first?.value)
+        XCTAssertEqual(message, ConnectProvider.muse.copyText(serverURL: address))
+        XCTAssertTrue(message.contains(" \(address) "))
+        XCTAssertTrue(message.contains("cicada_handshake"))
+        XCTAssertNil(ConnectProvider.muse.openURL(serverURL: nil))
+        XCTAssertEqual(ConnectProvider.claude.openURL(serverURL: nil), ConnectProvider.claude.addConnectorURL)
+        XCTAssertEqual(ConnectProvider.claude.copyText(serverURL: address), address)
+        XCTAssertNil(ConnectProvider.custom.openURL(serverURL: address))
     }
 
     func testConnectedMeansAnActiveSignInOfThatApp() {

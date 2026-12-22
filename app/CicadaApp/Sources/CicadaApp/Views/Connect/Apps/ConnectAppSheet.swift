@@ -64,7 +64,13 @@ struct ConnectAppSheet: View {
             // The provider's part is done once its sign-in waits: the guide steps back, the code is typed here.
             if !empty { guide.stop() }
         }
-        .onDisappear { guide.stop() }
+        .onChange(of: model.approvedInNotch) { _, connector in
+            if let connector, approved == nil { approved = connector }
+        }
+        .onDisappear {
+            model.approvedInNotch = nil
+            guide.stop()
+        }
     }
 
     // MARK: Parts
@@ -168,7 +174,7 @@ struct ConnectAppSheet: View {
     private func addressLine(primary: Bool) -> some View {
         HStack(spacing: CicadaTheme.spacingSM) {
             if let url = model.serverURL {
-                Text(url)
+                Text(provider.copyText(serverURL: url))
                     .font(CicadaTheme.monoFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .textSelection(.enabled)
@@ -181,7 +187,7 @@ struct ConnectAppSheet: View {
                               quiet: provider != .custom) { copyAddress() }
             }
             Spacer(minLength: 0)
-            if let page = provider.addConnectorURL {
+            if let page = provider.openURL(serverURL: model.serverURL) {
                 if primary {
                     PrimaryActionButton(title: Copy.ConnectApps.open(provider.name)) { open(page) }
                         .accessibilityIdentifier("connect.open")
@@ -249,12 +255,13 @@ struct ConnectAppSheet: View {
         // A verify copy pointed at a mock page never opens the real site (`GuideTargetFinder.verifyHost`).
         if GuideTargetFinder.verifyHost == nil { NSWorkspace.shared.open(page) }
         opened = true
+        SignInPromptCenter.shared.expect(provider)
         guide.start(provider, afterOpening: true)
     }
 
     private func copyAddress() {
         guard let url = model.serverURL else { return }
-        AppPasteboard.copy(url)
+        AppPasteboard.copy(provider.copyText(serverURL: url))
         copied = true
         Task {
             try? await Task.sleep(for: .seconds(2))

@@ -68,7 +68,7 @@ def test_the_phone_reaches_exactly_its_remote_routes_and_no_other():
     for method, path in (("DELETE", "/remote/connectors/abcd1234/x"), ("DELETE", "/remote/connectors/ABCD1234"),
                          ("POST", "/remote/oauth/requests/deny-all"), ("POST", "/remote/oauth/requests/rq_x/deny"),
                          ("POST", "/remote/connectors/abcd1234/rotate"), ("POST", "/remote/connectors"),
-                         ("POST", "/remote/funnel"), ("PUT", "/remote/settings"), ("GET", "/remote/oauth/requests")):
+                         ("PATCH", "/remote/connectors/abcd1234"), ("POST", "/remote/funnel"), ("PUT", "/remote/settings"), ("GET", "/remote/oauth/requests")):
         assert not auth.capture_route(method, path), (method, path)
 
 

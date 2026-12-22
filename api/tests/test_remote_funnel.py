@@ -708,7 +708,8 @@ def test_status_fields_are_exactly_what_they_were(route, stub, port):
     client, _listener, _ = route
     body = client.get("/remote/status").json()
     assert set(body) == {"enabled", "port", "listenerUp", "listenerError", "publicBaseUrl", "detectedUrl", "effectiveUrl",
-                         "tailscale", "ngrokInstalled", "reachable", "funnelCommand", "ngrokCommand", "funnelNote"}
+                         "tailscale", "ngrokInstalled", "reachable", "funnelCommand", "ngrokCommand", "funnelNote",
+                         "signInWaiting"}
     assert body["funnelNote"] is None
     assert body["funnelCommand"] == f"tailscale funnel --bg --https=443 {port}" and body["tailscale"] == "no-funnel"
 

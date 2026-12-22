@@ -65,13 +65,25 @@ struct RemoteSignInMatch: Codable, Identifiable, Equatable {
     let scopesAsked: [String]
     let createdAt: String
     let expiresAt: String
+    /// Live connections from this same return address, which approving may end; nil from an older backend.
+    var earlier: [Earlier]? = nil
+
+    struct Earlier: Codable, Equatable, Identifiable {
+        let id: String
+        let label: String
+        let app: String
+        let createdAt: String
+    }
 
     var id: String { ref }
     var remoteApp: RemoteApp { verified ? (RemoteApp(rawValue: app) ?? .other) : .other }
-    /// What the app asked for, else the defaults — the person changes either before approving.
+    /// What the app asked for, else the defaults — the person changes either before approving. An unverified app's ask
+    /// is only a wish, and one that asks for every scope the connector lists (the real Muse, 2026-12-21) would start
+    /// with raw conversations on: it starts within the defaults, and the person adds the rest by hand.
     var initialScopes: Set<RemoteScope> {
         let asked = Set(RemoteScope.allCases.filter { scopesAsked.contains($0.rawValue) })
-        return asked.isEmpty ? RemoteScope.defaults : asked
+        let start = verified ? asked : asked.intersection(RemoteScope.defaults)
+        return start.isEmpty ? RemoteScope.defaults : start
     }
 
     func title(now: Date = Date()) -> String {
@@ -272,8 +284,9 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
 
     static var defaults: Set<RemoteScope> { Set(allCases.filter(\.isDefault)) }
 
-    /// What Muse starts with (owner 2026-12-09): it can find, read and ask, and saves nothing until the person adds Record.
-    static var museDefaults: Set<RemoteScope> { [.search, .read, .ask, .reminders] }
+    /// What Muse starts with (owner 2026-12-09, and Record since 2026-12-21: "both ways read and write"). Never the
+    /// raw conversations; every one of them shows as a chip, the person's to change before Approve.
+    static var museDefaults: Set<RemoteScope> { [.search, .read, .record, .ask, .reminders] }
 
     static func summary(_ scopes: Set<RemoteScope>) -> String {
         let verbs = allCases.filter(scopes.contains).map(\.verb)

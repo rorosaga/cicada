@@ -2,7 +2,7 @@ import Foundation
 import CicadaUI
 
 extension Copy {
-    /// Owner 2026-12-02 — the notch on claude.ai, chatgpt.com or gemini.google.com: the offer, then the connection run
+    /// Owner 2026-12-02 — the notch on claude.ai, chatgpt.com, gemini.google.com or muse.ai: the offer, then the connection run
     /// from the notch (`ConnectorFlow`). No em dashes; a label says a thing once.
     enum ConnectorOffer {
         /// The offer's one line under "Connect Claude to Cicada?".
@@ -21,7 +21,7 @@ extension Copy {
             case .claude: "Address copied. In Claude, add a custom connector, paste it, then Connect."
             case .chatgpt: "Address copied. In ChatGPT, create an app with it under Apps, then Connect."
             case .gemini: "Address copied. In Gemini, add a custom app with it, then Connect."
-            case .muse: "Address copied. Ask Muse in a chat to add it as a connector with sign-in, then Connect."
+            case .muse: "Open Muse and send the message, then press Connect when it shows. The message is copied too."
             case .custom: "Address copied. Add it to your app as a remote MCP server."
             }
         }
@@ -30,5 +30,9 @@ extension Copy {
         static let copied = "Copied"
         static func waiting(_ provider: String) -> String { "Waiting for \(provider) to sign in…" }
         static let close = "Close"
+
+        /// The notice for a waiting sign-in nobody started from Cicada: it says no app's name (`SignInPromptPolicy`).
+        static let someoneAsks = "An app is asking to connect"
+        static let notYou = "Didn't start this? Close it."
     }
 }

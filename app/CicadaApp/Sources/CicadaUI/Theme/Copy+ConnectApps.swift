@@ -25,6 +25,21 @@ extension Copy {
         public static let link = "Connect with a link"
         public static let save = "Save"
         public static let clear = "Clear"
+        public static let cancel = "Cancel"
+
+        /// The box for a sign-in page's code, always here for when the notch's notice was closed.
+        public static let enterCode = "Enter a code"
+        public static let enterCodeDetail = "An app's sign-in page shows it"
+        public static let enter = "Enter"
+
+        public static let permissions = "Permissions"
+        public static func permissionsTitle(_ name: String) -> String { "What \(name) can do" }
+        public static func giveMore(_ name: String) -> String { "Let \(name) do more?" }
+        public static let allow = "Allow"
+        public static func permissionsSaved(_ name: String) -> String {
+            "Saved. \(name) may still use the list of tools it saw first. If something is missing, send it this:"
+        }
+        public static let listToolsAgain = "List the tools of my Cicada connector again and use the new list."
 
         public static let sheetTitle = "Connect an app"
         public static func connected(_ name: String) -> String { "\(name) is connected" }
@@ -49,6 +64,12 @@ extension Copy {
         public static func couldNotRevoke(_ label: String, _ why: String) -> String { "Couldn't revoke \(label): \(why)" }
         public static func couldNotDeny(_ why: String) -> String { "Couldn't deny those sign-ins: \(why)" }
 
+        /// What the person sends Muse: it adds a connector only when asked in a chat. The last sentence is what makes
+        /// it use the memory in later chats; what it may do there is still only what the person approves.
+        public static func museMessage(_ url: String) -> String {
+            "Please add Cicada as a custom connector. It is a remote MCP server (streamable HTTP) at \(url) and signs in with OAuth. Show me the Connect button when it is ready. Once it is connected, call cicada_handshake and follow what it says, and remember to do that at the start of every chat with me. If I say its permissions changed, list its tools again and use the new list."
+        }
+
         /// The guide's words, in the sheet and in the floating bubble.
         public enum Guide {
             public static let openClaude = "Open Claude's connectors. The address is copied for you."
@@ -63,7 +84,8 @@ extension Copy {
             public static let geminiSettings = "Open Settings, then Connected Apps."
             public static let geminiAdd = "Under Custom apps, press Add a custom app."
             public static let geminiPaste = "Paste the address, then Next. A page opens with a code."
-            public static let musePaste = "In a chat with Muse, ask it to add the address as a connector with sign-in. Press Connect when it shows. A page opens with a code."
+            public static let openMuse = "Open Muse and send the message. It is copied too, in case the chat opens empty."
+            public static let museConnect = "In about a minute Muse shows Connect. Press it, then Connect again. A page opens with a code."
             public static let customPaste = "In the app's connector settings, add a remote MCP server, paste the address and choose OAuth. Its sign-in opens a page with a code."
             public static let code = "Type the code from that page here."
             public static func step(_ n: Int, of total: Int) -> String { "Step \(n) of \(total)" }

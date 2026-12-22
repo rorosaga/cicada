@@ -7341,6 +7341,13 @@ class RemoteSignInWaitingOut(CamelModel):
     expires_at: str
 
 
+class RemoteEarlierConnectionOut(CamelModel):
+    id: str
+    label: str
+    app: str
+    created_at: str
+
+
 class RemoteSignInOut(CamelModel):
     """The waiting sign-in whose code the person typed. ``verified`` only for a metadata-document client, named with the
     host it was fetched from; a registered client shows no name, only when it registered. Never the code."""
@@ -7356,6 +7363,8 @@ class RemoteSignInOut(CamelModel):
     scopes_asked: list[str]
     created_at: str
     expires_at: str
+    #: Live connections an app signed in to from this same return address, which approving may end (`replaces`).
+    earlier: list[RemoteEarlierConnectionOut] = []
 
 
 class RemoteSignInCodeIn(CamelModel):
@@ -7369,6 +7378,14 @@ class RemoteSignInApproveIn(CamelModel):
     label: str = ""
     # The app the person says an unverified sign-in is (owner 2026-12-02), only from `oauth.PERSON_NAMES`.
     app: str = ""
+    # Connections this one takes the place of: ids from the sign-in's own `earlier`, ended once it is approved.
+    replaces: list[str] = []
+
+
+class RemoteScopesIn(CamelModel):
+    """What a live connection may do from now on. `widen`: the person confirmed that it gains a permission."""
+    scopes: list[str]
+    widen: bool = False
 
 
 class RemoteConnectorCreatedOut(CamelModel):
@@ -7405,6 +7422,8 @@ class RemoteStatusOut(CamelModel):
     ngrok_command: str
     #: Only on a `PUT /remote/settings` that turned the connector off: what became of its public address, in words.
     funnel_note: Optional[str] = None
+    #: That a sign-in waits for its code (never how many, whose or which): the phone shows its box on this.
+    sign_in_waiting: bool = False
 
 
 class RemoteFunnelIn(CamelModel):

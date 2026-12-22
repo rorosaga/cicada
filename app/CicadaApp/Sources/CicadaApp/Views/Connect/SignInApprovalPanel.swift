@@ -50,11 +50,15 @@ struct SignInApprovalPanel: View {
     @State private var busy = false
     @State private var approved: RemoteConnector?
     @State private var checkShown = false
+    /// The app the person says this is, when nothing they started says it (`SignInApprovalText.names`).
+    @State private var named: RemoteApp?
+    @State private var replacing = false
     @FocusState private var fieldFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     private var ink: SignInApprovalInk { SignInApprovalInk(style: style) }
+    private var whose: RemoteApp? { named ?? expected }
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
@@ -112,9 +116,9 @@ struct SignInApprovalPanel: View {
     @ViewBuilder
     private func details(_ match: RemoteSignInMatch) -> some View {
         HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
-            RemoteAppMark(app: SignInApprovalText.shownApp(expected: expected, found: match), size: CicadaTheme.scaled(36))
+            RemoteAppMark(app: SignInApprovalText.shownApp(expected: whose, found: match), size: CicadaTheme.scaled(36))
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                Text(SignInApprovalText.shownTitle(expected: expected, found: match))
+                Text(SignInApprovalText.shownTitle(expected: whose, found: match))
                     .font(CicadaTheme.bodyFont.weight(.semibold))
                     .foregroundStyle(ink.primary)
                     .lineLimit(2)
@@ -130,7 +134,17 @@ struct SignInApprovalPanel: View {
         if match.loopback {
             notice("Any program on that device could have started this. Approve only if it was you.")
         }
+        if SignInApprovalText.asksWhose(expected: expected, found: match) { naming(match) }
         ScopeChips(selected: $scopes, ink: ink)
+        if let line = SignInApprovalText.replaceLine(expected: whose, found: match) {
+            Toggle(isOn: $replacing) {
+                Text(line)
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(ink.secondary)
+            }
+            .toggleStyle(.checkbox)
+            .environment(\.colorScheme, style == .notch ? .dark : colorScheme)
+        }
         HStack(spacing: CicadaTheme.spacingSM) {
             Picker("Expires", selection: $expiry) {
                 ForEach(RemoteExpiry.allCases) { Text($0.title).tag($0) }
@@ -147,6 +161,44 @@ struct SignInApprovalPanel: View {
             .font(CicadaTheme.captionFont)
             .foregroundStyle(ink.tertiary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Cicada cannot tell which app a registered sign-in is, and its return address proves nothing (security review of
+    /// #359), so the person says: one tap gives it the app's mark, name and starting permissions.
+    private func naming(_ match: RemoteSignInMatch) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            Text("Cicada can't tell which app this is. Approve only if you started it.")
+                .font(CicadaTheme.captionFont)
+                .foregroundStyle(ink.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: CicadaTheme.spacingXS) {
+                Text("This is")
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(ink.tertiary)
+                ForEach(SignInApprovalText.names) { app in
+                    let on = named == app
+                    Button {
+                        named = on ? nil : app
+                        replacing = false
+                        scopes = SignInApprovalText.startingScopes(expected: named, found: match)
+                    } label: {
+                        HStack(spacing: CicadaTheme.scaled(5)) {
+                            RemoteAppMark(app: app, size: CicadaTheme.scaled(16))
+                            Text(app.name)
+                                .font(CicadaTheme.captionFont.weight(.medium))
+                                .foregroundStyle(on ? ink.primary : ink.secondary)
+                        }
+                        .padding(.horizontal, CicadaTheme.spacingSM)
+                        .frame(height: CicadaTheme.scaled(26))
+                        .background(CicadaTheme.shape(CicadaTheme.scaled(9)).fill(on ? ink.chipOn : Color.clear))
+                        .overlay(CicadaTheme.shape(CicadaTheme.scaled(9)).strokeBorder(ink.ring, lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
     }
 
     private func notice(_ text: String) -> some View {
@@ -225,6 +277,8 @@ struct SignInApprovalPanel: View {
         match = nil
         matchedCode = nil
         problem = nil
+        named = nil
+        replacing = false
         fieldFocused = true
     }
 
@@ -245,6 +299,8 @@ struct SignInApprovalPanel: View {
             let found = try await APIClient.shared.matchRemoteSignIn(code: code)
             match = found
             matchedCode = code
+            named = nil
+            replacing = false
             scopes = SignInApprovalText.startingScopes(expected: expected, found: found)
             problem = nil
         } catch {
@@ -263,7 +319,8 @@ struct SignInApprovalPanel: View {
             let connector = try await APIClient.shared.approveRemoteSignIn(
                 code: code, scopes: RemoteScope.allCases.filter(scopes.contains).map(\.rawValue),
                 expiresInDays: expiry.days,
-                app: match.flatMap { SignInApprovalText.personNamed(expected: expected, found: $0) })
+                app: match.flatMap { SignInApprovalText.personNamed(expected: whose, found: $0) },
+                replaces: replacing ? match.map { SignInApprovalText.replaceable(expected: whose, found: $0).map(\.id) } ?? [] : [])
             approved = connector
             problem = nil
             try? await Task.sleep(for: .seconds(CicadaMotion.signInApprovedHold))
@@ -275,7 +332,7 @@ struct SignInApprovalPanel: View {
 }
 
 /// What may this app do: one chip a scope, on or off, its detail as the help.
-private struct ScopeChips: View {
+struct ScopeChips: View {
     @Binding var selected: Set<RemoteScope>
     let ink: SignInApprovalInk
     /// 9 of 24 pt, not a capsule: a corner of exactly half the height draws straight bars at both ends offscreen.
@@ -343,9 +400,35 @@ enum SignInApprovalText {
         (expected == .gemini || expected == .muse) && !found.verified ? expected : nil
     }
 
+    /// The apps that sign in without saying who they are, which the person may name (`oauth.PERSON_NAMES`).
+    static let names: [RemoteApp] = [.gemini, .muse]
+
+    /// Whether the panel asks the person whose sign-in this is: unverified, not a program on a device, and no app they
+    /// started already says it.
+    static func asksWhose(expected: RemoteApp?, found: RemoteSignInMatch) -> Bool {
+        !found.verified && !found.loopback && personNamed(expected: expected, found: found) == nil
+    }
+
+    /// The live connections of the app the person sees named that approving may end. Only once it is named: before
+    /// that, "Muse, from 21 Dec" would be a hint about who is asking, drawn from an address anyone may use.
+    static func replaceable(expected: RemoteApp?, found: RemoteSignInMatch) -> [RemoteSignInMatch.Earlier] {
+        let app = shownApp(expected: expected, found: found)
+        guard app != .other else { return [] }
+        return (found.earlier ?? []).filter { $0.app == app.rawValue }
+    }
+
+    static func replaceLine(expected: RemoteApp?, found: RemoteSignInMatch) -> String? {
+        let old = replaceable(expected: expected, found: found)
+        let name = shownApp(expected: expected, found: found).name
+        guard let first = old.first else { return nil }
+        if old.count > 1 { return "Replace the \(old.count) earlier \(name) connections" }
+        let day = RemoteConnectorText.date(first.createdAt).map { $0.formatted(.dateTime.month(.abbreviated).day()) }
+        return day.map { "Replace the \(name) connection from \($0)" } ?? "Replace the earlier \(name) connection"
+    }
+
     /// The grant the sign-in starts with: what the app asked for, else the defaults, except a sign-in the person has
-    /// named Muse, which starts read-only whatever it asked for (an unverified app's ask is only a wish; the person
-    /// adds Record). They change it either way before approving.
+    /// named Muse, which starts with `museDefaults` whatever it asked for (an unverified app's ask is only a wish).
+    /// They change it either way before approving.
     static func startingScopes(expected: RemoteApp?, found: RemoteSignInMatch) -> Set<RemoteScope> {
         personNamed(expected: expected, found: found) == .muse ? RemoteScope.museDefaults : found.initialScopes
     }

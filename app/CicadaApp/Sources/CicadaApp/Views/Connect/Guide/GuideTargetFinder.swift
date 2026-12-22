@@ -37,7 +37,11 @@ enum GuideMatch {
                     return have == want || (isControl && have.hasPrefix(want + " "))
                 }
             }
+            // The label itself before one that only starts with it: a chat titled "Connect …" is not the Connect button.
+            let exact = { (node: GuideNode) in node.words.contains { fold($0) == want } }
             let ranked = hits.sorted { a, b in
+                let ax = exact(a), bx = exact(b)
+                if ax != bx { return ax }
                 let ac = controlRoles.contains(a.role), bc = controlRoles.contains(b.role)
                 if ac != bc { return ac }
                 return a.frame.minY < b.frame.minY
