@@ -296,6 +296,11 @@ note?} and `POST /projects/{id}/influences/withdraw` {claimId, page?} | {ref, pr
 /projects/{id}/conversations?offset&limit` (≤ 200) answers {project, total, counts: {repo, named, claims, added, provider,
 relay}, conversations: [TimelineConversation + {day, why, relayed, providerLabel, manual}], offset, partial} — the same
 ETag folding as the timeline, no ETag while the word index builds or a raw scan answered (`partial`).
+`GET /projects/{id}/work?day&before` (ruling 119) is what happened in a project, day by day: {project, total,
+conversations, days: [{day, n}], rows: [{id, kind: conversation | line | happening, day, at, kept, text, said, app,
+chat, conversations, lines, minutes, conversation, claimId, goal, settled}], nextBefore, resume, proposed, partial}. `days` counts
+the same rows `rows` pages through (whole days, newest first; `before` a day for the next page, `day` for one day unfolded),
+so a counted day always has rows. The same ETag folding as the timeline, never today or a viewer zone in it.
 
 **`POST /sources/site-change` (G221, owner 2026-11-25)** — the same body as the two routes below, for a click that
 changed a site's save control when nothing on the page said which way. The record decides (`site_saves.on_list`): a

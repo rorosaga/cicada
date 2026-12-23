@@ -11,6 +11,7 @@ struct ProjectLogField: View {
     let projectName: String
     let today: ISODay
     let blocked: Bool
+    var prompt = Copy.Projects.logPlaceholder
     let focus: FocusState<Bool>.Binding
     let save: (_ text: String, _ status: String, _ when: String?) async -> ProjectWriteResponse?
     let undo: (_ claimId: String) async -> Void
@@ -30,7 +31,7 @@ struct ProjectLogField: View {
                     .font(CicadaTheme.icon(.inline))
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .accessibilityHidden(true)
-                TextField(Copy.Projects.logPlaceholder, text: $text)
+                TextField(prompt, text: $text)
                     .textFieldStyle(.plain)
                     .font(CicadaTheme.detailBodyFont)
                     .focused(focus)
@@ -54,8 +55,8 @@ struct ProjectLogField: View {
             .padding(.leading, CicadaTheme.spacingMD)
             .padding(.trailing, CicadaTheme.scaled(5))
             .frame(height: CicadaTheme.scaled(38))
-            .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(CicadaTheme.bgBase))
-            .ringed(.input, in: CicadaTheme.shape(CicadaTheme.cornerRadiusSmall))
+            .background(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).fill(CicadaTheme.bgFocus))
+            .overlay(CicadaTheme.shape(CicadaTheme.cornerRadiusSmall).strokeBorder(CicadaField.ring(focused: focus.wrappedValue)))
             .help(blocked ? Copy.Projects.sleepRunningHelp : "")
             status.padding(.leading, CicadaTheme.spacingMD)
         }

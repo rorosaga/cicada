@@ -1852,7 +1852,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 42 | An event, program or application the person acted on gets its own page from one conversation, and the application lives there | In force |
 | 43 | Cicada may read an agent's own memory notes | In force |
 | 44 | The internet adds context to public things, and every page says why it matters to the person | In force; amended by 54 |
-| 45 | The Projects list is the person's; everything detected is suggested, never archived | In force; amended by 53, 56 |
+| 45 | The Projects list is the person's; everything detected is suggested, never archived | In force; amended by 53, 56, 119 |
 | 46 | Auto's ladder reaches Cursor and OpenCode after the two plans; Grok stays out | In force; amended by 46a |
 | 46a | Cursor on Auto and on a schedule runs only Cursor's own models | In force |
 | 47 | Two ways in for what the person consumes: their own browser and Mac by default, an official API for specific high-value sources | In force; amended by 72 |
@@ -1934,6 +1934,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 | 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off until its dry run is read |
+| 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
 
 ### The rulings
@@ -4656,6 +4657,17 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    phone shows; `GET /inbox/catchup/queue` says what is stopped until the person says (text held back as private before an
    app's request), as a word and never a number, for the one line Home may show. The screens are in cicada-app.
    *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
+119. **A project's page shows the work as it comes in, its days, his calendars and its memories, on one page (owner, 2026-12-22, via main and the orchestrator; G141, G110, G224; amends ruling 45 Q6 and Q7, and ruling 48's five rows a section for this page's Work).**
+   His words: "a better view for the project page would be one where i can see what conversations/agents have been working on it, as they come in, a deadlines/simplified calendar view, maybe small rounded corner squares per days like a github contribution graph with days lit up that have deadlines or smth, can sync my calendars, i can see what memories are part of the project, stuff like this". On the drawings: "yeah go ahead build it".
+   **The page:** one strip of days, today where the two columns meet; behind it Work, newest first, every conversation and line of his with its app's mark; ahead of it Next, To do and Memories. A lit day and the list it opens come from one rule. Amount is green, a deadline and an event differ by shape and by words, never by colour alone.
+   **Working now is said only when Cicada knows it:** a prompt came in and no end of turn has. That is Claude Code and Codex on his computer, through their hooks; every other app shows when its conversation is kept, never as working. **The hooks record times only:** the app, the session's id, which event (a prompt, an end, an interruption, a failure) and when. Never the prompt, the answer, the error, the folder or the transcript's path. The record stays outside every memory, for 30 days, in the session record that already holds prompt times (G110). After 30 minutes with no sign it stops saying working.
+   **Calendars:** a project shows only the calendars he ticked, never one guessed from a title. Reading only; writing into his calendar needs its own yes. An event is not work and not a mention: it ties no conversation. Same permission and window as before (30 days back, 60 ahead).
+   **Memories:** each says why it is there, unless he put it there himself; what he takes out stays out.
+   **Unchanged:** ruling 45 Q8 (what ties a conversation), ruling 56 (a project starts only on his ask).
+   **Revisit** if a session shows as working when it is not, or if he misses events further than 60 days ahead.
+   **Built (slice 1 of 5, 2026-12-22):** the strip of days, Work, Next, To do and Memories over `GET /projects/{id}/work`; the
+   band, Pulse, the standing line, the side panel and the project's one-column-beside-a-list layout are gone. Working now,
+   calendars, the list with Finish and Reopen, and Memories in full follow, each its own PR.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
    He said yes to the phone's step up and to its four rulings as recommended: the phone may search, ask and list page

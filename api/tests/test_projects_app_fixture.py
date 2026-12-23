@@ -1,6 +1,6 @@
 """G141 PJ-5 — the app's Projects fixture IS the server's wire on the demo scenario (R-PP27).
 
-Every Swift test of the Projects page (decode, `ProjectState`, the band, the story) reads
+Every Swift test of the Projects page (decode, `ProjectState`, the days, the work) reads
 `app/CicadaApp/Tests/fixtures/projects-demo.json`. This test regenerates the same payloads from a
 fresh demo bank with `today` pinned (spec §12) and fails on any byte of drift — the
 `video_urls.json` / `timeline_state.json` precedent: two languages, one table, so the app can never
@@ -41,6 +41,7 @@ def _wire(tmp_path, monkeypatch, *, showcase: bool = False) -> dict:
             "today": T.isoformat(),
             "projects": c.get("/projects").json(),
             "timelines": {pid: c.get(f"/projects/{pid}/timeline").json() for pid in PROJECTS},
+            "work": {pid: c.get(f"/projects/{pid}/work").json() for pid in PROJECTS},
             "followup": {k: v for k, v in next(i for i in c.get("/inbox").json() if i["kind"] == "followup").items()
                          if k in FOLLOWUP_KEYS},
         }

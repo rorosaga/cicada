@@ -167,7 +167,7 @@ final class ProjectWritesTests: XCTestCase {
     }
 
     /// Final review — the story shows the owner's events that name the project, but a write reaches only the tree
-    /// (`_find_event`), so a row on another page offers no Done / Not right and D leaves it alone.
+    /// (`_find_event`), so a row on another page offers no answers.
     func testOnlyARowInTheTreeCanBeWritten() throws {
         var t = try ProjectFixtures.timeline("rover-arm-project")
         t.project.children = ["rover-arm-gripper"]
@@ -175,20 +175,14 @@ final class ProjectWritesTests: XCTestCase {
         XCTAssertTrue(t.holds("rover-arm-project"))
         XCTAssertTrue(t.holds("rover-arm-gripper"))
         XCTAssertFalse(t.holds("bob-example"))
-        t.now.threads = [ProjectOpenThread(claimId: "clm_mine", text: "a", since: "2026-09-01", lastHeard: "2026-09-01"),
-                         ProjectOpenThread(claimId: "clm_owner", text: "b", since: "2026-09-01", lastHeard: "2026-09-01",
-                                           on: "bob-example")]
-        XCTAssertNotNil(t.settleableThread("clm_mine"))
-        XCTAssertNil(t.settleableThread("clm_owner"))
-        XCTAssertNil(t.settleableThread("clm_missing"))
     }
 
-    /// Final review — ↗ opens only an http(s) link with a host; an agent-stored `file://` or custom scheme draws none.
+    /// Final review — a link opens only an http(s) link with a host; an agent-stored `file://` or custom scheme never does.
     func testAParticipantLinkOpensOnlyOnTheWeb() {
-        XCTAssertEqual(ParticipantChip.webLink("https://example.com/guide.pdf")?.host, "example.com")
-        XCTAssertNotNil(ParticipantChip.webLink("HTTP://example.com"))
+        XCTAssertEqual(ProjectSource.webLink("https://example.com/guide.pdf")?.host, "example.com")
+        XCTAssertNotNil(ProjectSource.webLink("HTTP://example.com"))
         for bad in ["file:///etc/hosts", "smb://example.com/share", "x-custom://open", "https:///nohost", "example.com", "", nil] {
-            XCTAssertNil(ParticipantChip.webLink(bad), String(describing: bad))
+            XCTAssertNil(ProjectSource.webLink(bad), String(describing: bad))
         }
     }
 
