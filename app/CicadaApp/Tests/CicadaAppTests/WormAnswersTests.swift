@@ -23,11 +23,11 @@ final class WormAnswersTests: XCTestCase {
     func test_readingAsksWhatWhenLastTimeAndYou() {
         let rungs = wormAnswers(ctx(.reading))
         XCTAssertEqual(rungs.map(\.lead), ["Waiting for a night.", "Next: Sep 24th, 3:00 AM.",
-                                           "Last time I read 12 conversations.", "2 questions wait for you."])
+                                           "Last time I read 12 conversations.", "I'm not sure about a few things."])
         XCTAssertEqual(rungs[0].tail, "The oldest has waited 3 days.")
         XCTAssertEqual(rungs[2].tail, "+3 new · 5 updated, in 4 m 12 s.")
         XCTAssertEqual(rungs[2].action, .openDetails(.pastNights))
-        XCTAssertEqual(rungs[3].tail, "They're on Home.")
+        XCTAssertEqual(rungs[3].tail, "They're in Not sure yet.")
         XCTAssertEqual(rungs[3].action, .openInbox, "spec decision 16 — the last rung may point to the Inbox")
     }
 
@@ -55,7 +55,7 @@ final class WormAnswersTests: XCTestCase {
         let noDuration = wormAnswers(ctx(.happy) { $0.lastCycle = LastCycleFacts(episodes: 1, created: 0, updated: 2, durationText: nil) })
         XCTAssertEqual(noDuration[2].lead, "Last time I read 1 conversation.")
         XCTAssertEqual(noDuration[2].tail, "+0 new · 2 updated.")
-        XCTAssertEqual(wormAnswers(ctx(.happy) { $0.inboxTotal = 1 }).last?.lead, "1 question waits for you.")
+        XCTAssertEqual(wormAnswers(ctx(.happy) { $0.inboxTotal = 1 }).last?.lead, "I'm not sure about one thing.")
     }
 
     func test_whileSleepingItNamesTheStageAndTheEngine() {

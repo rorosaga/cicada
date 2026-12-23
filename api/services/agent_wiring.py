@@ -116,7 +116,7 @@ class Harness:
     id: str
     binary: str
     settings: str             # relative to HOME
-    probe: tuple[str, ...]    # exit 0 = registered (verified on the installed CLIs)
+    probe: tuple[str, ...]    # exit 0 = registered (verified on the installed CLIs); () = read its own config file
     scope: tuple[str, ...]
     config_touch: str
 
@@ -124,8 +124,9 @@ class Harness:
 HARNESSES = (
     Harness("claude-code", "claude", ".claude/settings.json", ("mcp", "get", "cicada"),
             ("--scope", "user"), "~/.claude.json"),
-    Harness("codex", "codex", ".codex/hooks.json", ("mcp", "get", "cicada", "--json"),
-            (), "~/.codex/config.toml"),
+    # Never `codex mcp get`: every codex child runs in Cicada's own CODEX_HOME (R-E7), so it answered about that folder
+    # and a connected Codex always read as off (2026-12-22).
+    Harness("codex", "codex", ".codex/hooks.json", (), (), "~/.codex/config.toml"),
 )
 
 
@@ -632,8 +633,11 @@ async def _harness(h: Harness, *, home: Path, memory_root: Path, repo: Path, pyt
     plugin, why = plugin_state(h, home, cicada_home)
     if plugin == "on":
         return _plugin_row(h, binary, home=home, repo=repo, python=python)
-    result = await runner([binary, *h.probe], timeout=PROBE_TIMEOUT_S)
-    recall = "on" if result.rc == 0 else ("unknown" if result.rc in (124, 127) else "off")
+    if h.probe:
+        result = await runner([binary, *h.probe], timeout=PROBE_TIMEOUT_S)
+        recall = "on" if result.rc == 0 else ("unknown" if result.rc in (124, 127) else "off")
+    else:
+        recall = config_state(h.id, home)
     settings_path = home / h.settings
     command = hook_command(python, repo, h.id)
     autosave = _autosave(settings_path, command)

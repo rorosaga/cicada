@@ -29,7 +29,6 @@ struct NavRail: View {
     @Binding var selectedTab: AppTab
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let labelled: Bool
-    var inboxCount: Int
     var isSleeping: Bool
     var needsAttention: Bool
 
@@ -92,8 +91,6 @@ struct NavRail: View {
 
     @ViewBuilder
     private func cell(_ tab: AppTab) -> some View {
-        // The count sits on the row that opens the questions; with no such row (`PageSwitches.inboxOnRail`), on Home's.
-        let count = tab == (AppTab.inbox.onRail ? .inbox : .home) ? inboxCount : 0
         let busy = tab == .sleep && isSleeping
         let selected = selectedTab.railCell == tab
         Button {
@@ -102,11 +99,11 @@ struct NavRail: View {
             open(tab == .graph ? GraphPageMemory.railTarget(current: selectedTab, remembered: GraphPageMemory.stored())
                                : tab)
         } label: {
-            NavRailCell(tab: tab, labelled: labelled, selected: selected, badge: count, busy: busy)
+            NavRailCell(tab: tab, labelled: labelled, selected: selected, busy: busy)
         }
         .buttonStyle(.cicadaPlain)
         .keyboardShortcut(RailItem.key(for: tab).map { KeyboardShortcut($0, modifiers: .command) })
-        .accessibilityLabel(RailItem.accessibilityLabel(tab, count: count, busy: busy))
+        .accessibilityLabel(RailItem.accessibilityLabel(tab, busy: busy))
         .accessibilityHint(RailItem.shortcut(for: tab))
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .onHover { tooltip.hover(tab, inside: $0) }
@@ -157,7 +154,6 @@ struct NavRailCell: View {
     let tab: AppTab
     let labelled: Bool
     let selected: Bool
-    let badge: Int
     let busy: Bool
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -177,7 +173,6 @@ struct NavRailCell: View {
                     .foregroundStyle(ink)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if badge > 0 { RailBadge(count: badge, style: .inline) }
             }
         }
         .padding(.horizontal, labelled ? CicadaTheme.scaled(12) : 0)
@@ -186,14 +181,6 @@ struct NavRailCell: View {
         .frame(maxWidth: labelled ? .infinity : nil, alignment: .leading)
         // The labelled row's soft fill takes the card's radius family (`cornerRadius`, 10); the rail's cell stays 8.
         .background(CicadaTheme.shape(labelled ? CicadaTheme.cornerRadius : CicadaTheme.cornerRadiusSmall).fill(fill))
-        .overlay(alignment: .topTrailing) {
-            if !labelled, badge > 0 {
-                // Owner 2026-11-06: a three-digit count sat on the icon. The capsule hangs off the cell's corner
-                // (the rail has 10 pt each side) so the glyph is never covered, whatever the count.
-                RailBadge(count: badge, style: .corner)
-                    .offset(x: CicadaTheme.scaled(RailBadge.cornerHang), y: CicadaTheme.scaled(-5))
-            }
-        }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .animation(CicadaMotion.hover(reduceMotion: reduceMotion), value: hovering)
@@ -251,7 +238,7 @@ struct RailBadge: View {
             .frame(minWidth: CicadaTheme.scaled(corner ? 16 : 22), minHeight: CicadaTheme.scaled(corner ? 16 : 20))
             .background(Capsule().fill(CicadaTheme.bgBadge))
             .background { if corner { Capsule().fill(knockout).padding(-2) } }
-            .accessibilityHidden(true)   // the cell's label already says "6 pending"
+            .accessibilityHidden(true)   // the row it sits on says the count
     }
 }
 

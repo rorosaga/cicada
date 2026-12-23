@@ -4370,8 +4370,11 @@ actor APIClient {
     /// `POST /ask` — grounded NL synthesis over the graph
     /// (`api/routers/ask.py`). `topK` defaults to the same 6 the server uses
     /// when the field is omitted.
-    func ask(query: String, topK: Int = 6) async throws -> AskResponse {
-        return try await post("/ask", body: ["query": query, "topK": topK], timeout: Self.askTimeout)
+    /// `shown`: the open questions this conversation has shown already; the backend may name another under the answer
+    /// (ruling 120). The last 200, the route's own bound.
+    func ask(query: String, topK: Int = 6, shown: [String] = []) async throws -> AskResponse {
+        return try await post("/ask", body: ["query": query, "topK": topK, "withQuestion": true,
+                                             "skipQuestions": Array(shown.suffix(200))], timeout: Self.askTimeout)
     }
 
     /// How long Ask waits for one answer. URLSession's 60 s idle default ended a slow plan answer in "The request

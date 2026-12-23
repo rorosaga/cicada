@@ -1931,6 +1931,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
 | 116 | The Mac app redesign: the answer as a conversation, a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 | 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
+| 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
 | 122 | The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened | In force |
@@ -4587,6 +4588,36 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    **All of it:** an opened day reaches every page of its Sleep (a card listed at most 200 of a kind).
    **A click never waits:** day counts come from the header index; what a Sleep did to the pages is two seconds of work a save, done once ahead in the background, newest first, and a day opened before that says what was read and claims nothing about pages. A run whose commits were renamed by a hard delete finds them again by save number and instant.
    **Revisit** if he looks for what arrived on a day rather than what is from it.
+120. **An open question comes up under an answer about its own subject, one at a time, and weighs less everywhere else (owner, 2026-12-22 12:45, via main and the orchestrator; G115, G98, G224; amends ruling 48's questions on Home and ruling 116 (3)'s Questions row; rulings 70, 86, 92 and 105 stand).**
+   On 21 December he asked for open questions to weigh less in the app and come up in conversation instead. Of three
+   directions drawn on made-up data he took the recommended one: "go with recommended". A question shows under an answer
+   about its own subject, with its answers as buttons; Home shows none and nothing shows a count; what is open sits in one
+   list under Sleep, *Not sure yet*. *Why it held up:* measured on a copy of his memory (counts only), 297 of the 320
+   questions that can come up do when their page is asked about, and Cicada's own Ask had no way to raise one. Each piece
+   lands in its own PR and says here what it built.
+   **(1) Built, the question in Ask** (`ask_question`, `mcp_tools.questions_about`): the backend chooses it with the one check
+   an agent's `mode="ask"` uses, over the person's words and the pages the answer cites, in `question_order`; the app never
+   picks one. One at most, right under the answer, before its sources. While it shows, the "not in your memory" line that
+   says the same thing goes; the backend names that line. A tap answers with the same Undo as everywhere. **My readings,
+   marked as mine:** a conflict shows its values as buttons with its reason, as the catch-up chat does; a question that
+   wants words, or whose answers are too long for a button, shows *Answer*, which opens it; *Not now* sends nothing and the
+   question does not come up again in that conversation; a question shown once in a conversation is not shown twice; a
+   fading question shown here is not counted toward parking its page, since asking about a page is the opposite of letting
+   it go; agents' own reply to `cicada_ask` is unchanged, they ask in their own words.
+   **(2) Built, the removals:** the question card and *Catch me up* left Home, the Questions row and its count the sidebar,
+   the amber ring the graph, "Questions waiting (N)" the menu bar's menu, "of N" a page's strip, "N raised" Sleep's run
+   card, and both numbers the note an agent starts with, which keeps the rule on when to ask. Home keeps one line, only for
+   what is stopped until he says. *Not sure yet* opens from Sleep's row of lists and from ⌘K. **My readings, marked as
+   mine:** the worm's own answer on Sleep says there are a few things it is not sure about, without a number; ⌘6 stays free
+   rather than moving another page's key; the catch-up chat has no way in on the Mac now and its code is left for a removal
+   of its own.
+   **(3) Built, the list** (from #1525's held draft, the row he picked on 21 December): every row of *Not sure yet* carries
+   its question's own answers, with the same Undo. The question is never cut: it wraps, and its page's name, then its
+   source, give way. No number is left in the list. **My readings, marked as mine:** a kind has a tab only with five
+   questions or more (`InboxTabs.worthATab`), and with no such kind there are no tabs; two records that disagree, a chain
+   of one person, a question that wants words and one that needs more than three lines beside its answers show *Answer*,
+   which opens them; "Settled by a check" keeps its number, since it counts what is closed.
+   *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
 119. **A project's page shows the work as it comes in, its days, his calendars and its memories, on one page (owner, 2026-12-22, via main and the orchestrator; G141, G110, G224; amends ruling 45 Q6 and Q7, and ruling 48's five rows a section for this page's Work).**
    His words: "a better view for the project page would be one where i can see what conversations/agents have been working on it, as they come in, a deadlines/simplified calendar view, maybe small rounded corner squares per days like a github contribution graph with days lit up that have deadlines or smth, can sync my calendars, i can see what memories are part of the project, stuff like this". On the drawings: "yeah go ahead build it".
    **The page:** one strip of days, today where the two columns meet; behind it Work, newest first, every conversation and line of his with its app's mark; ahead of it Next, To do and Memories. A lit day and the list it opens come from one rule. Amount is green, a deadline and an event differ by shape and by words, never by colour alone.

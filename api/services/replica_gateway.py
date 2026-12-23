@@ -48,7 +48,7 @@ def keep_session(raw: bytes) -> dict:
         raise Refused(refused)
     if not (conversation or {}).get("kept"):
         # Nothing worth keeping (an empty transcript): the home writes nothing for it either, so nothing is queued —
-        # the answer says so and the caller finishes (``local_spool`` counts it; the hook just logs it).
+        # the answer says so and the caller finishes (nothing was lost, so nothing is counted; the hook logs it).
         return {"status": "empty", "episodeId": None}
     body = {"harness": harness, "session_id": session_id, "conversation": conversation,
             "transcript_bytes": read_bytes, "cwd": fields.get("cwd"), "hook_event": fields.get("hook_event")}

@@ -59,7 +59,8 @@ struct FindPanelBody: View {
                 if !conversation { Divider().background(CicadaTheme.border) }
                 Group {
                     if model.mode == .ask {
-                        AskPanel(onSelectEntity: { run(.entity(id: $0)) }, hostedViewModel: model.ask, conversation: conversation)
+                        AskPanel(onSelectEntity: { run(.entity(id: $0)) }, onOpenQuestion: { run(.inbox(id: $0)) },
+                                 hostedViewModel: model.ask, conversation: conversation)
                     } else {
                         rows
                     }

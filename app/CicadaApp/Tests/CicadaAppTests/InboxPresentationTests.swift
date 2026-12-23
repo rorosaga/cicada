@@ -133,10 +133,10 @@ final class InboxPresentationTests: DatedTestCase {
 
         let none = try caused(#"{"excerpt":"[ no source recorded ]","tier":"none"}"#)
         XCTAssertEqual(InboxSourceLine.full(none), "[ no source recorded ]", "DR-55 — served exactly as written")
-        XCTAssertEqual(InboxSourceLine.row(none), "[ no source recorded ]")
+        XCTAssertNil(InboxSourceLine.row(none), "beside a question it reads like an error: the open question says it")
         XCTAssertNil(InboxSourceLine.help(none))
 
-        for line in [InboxSourceLine.full(titled), InboxSourceLine.row(titled), InboxSourceLine.full(untitled)] {
+        for line in [InboxSourceLine.full(titled), try XCTUnwrap(InboxSourceLine.row(titled)), InboxSourceLine.full(untitled)] {
             XCTAssertFalse(line.contains("ep_") || line.contains("claude-code"), "DR-54: \(line)")
         }
     }

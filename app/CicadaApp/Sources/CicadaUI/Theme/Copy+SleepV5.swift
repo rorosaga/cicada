@@ -368,9 +368,6 @@ extension Copy {
         public static func newPages(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "\(count(n, locale)) new \(n == 1 ? "page" : "pages")"
         }
-        public static func questionsForYou(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
-            "\(count(n, locale)) \(n == 1 ? "question" : "questions") for you"
-        }
         public static let parkedTitle = "Could not be read"
         public static func parkedText(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "\(conversations(n, locale).capitalizedFirst) failed twice and \(n == 1 ? "waits" : "wait") for you. Retry reads \(n == 1 ? "it" : "them") again."

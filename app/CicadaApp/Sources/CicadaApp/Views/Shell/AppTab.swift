@@ -114,9 +114,9 @@ enum PageSwitches {
     /// redesign (ruling 45, 2026-10-27): the list is the person's own, everything detected is suggested.
     static let projectsPage = true
     /// Ruling 48 (2), owner 2026-10-28 — the Inbox left the rail (its questions live on Home and on each page). DR-73's
-    /// flag for this screen. Back on with ruling 116 (3), owner 2026-12-21: *Questions* is a page in the sidebar again, on
-    /// the ⌘6 it left, with the count Home's cell carried.
-    static let inboxOnRail = true
+    /// flag for this screen. Ruling 116 (3) put it back for a day; ruling 120 (owner 2026-12-22) took it off again: an open
+    /// question comes up under an answer about its subject, and the list is Sleep's *Not sure yet*.
+    static let inboxOnRail = false
     /// Owner 2026-12-03: "also id hide the chats page for now, i dont want it loading in the app right now, maybe keep
     /// the code but lets not use it". Off: no rail cell, no ⌘K row, and a stored selection or hand-off lands on Home
     /// (`AppTab.landing`), so `ChatsPage` is never built and `GET /chats` is never asked. Capture is untouched; Delete
@@ -134,8 +134,8 @@ extension AppTab {
         }
     }
 
-    /// Ruling 116 (3), owner 2026-12-21 — Questions (`.inbox`) draws its own cell again (`PageSwitches.inboxOnRail`),
-    /// under Home; ruling 48 (2) had made it Home's sub-view.
+    /// Ruling 120, owner 2026-12-22 — *Not sure yet* (`.inbox`) draws no cell (`PageSwitches.inboxOnRail`): it is a page
+    /// of Sleep's, reached from Sleep's row of lists.
     ///
     /// G260 S4 (owner 2026-12-05: "the clusters and graph page can be merged") — Clusters is a view of the Graph page
     /// now (Graph | Clusters | Map | Grid): it draws no cell, reads as the Graph cell, and keeps ⌘3 (`RailItem`), so no
@@ -149,6 +149,7 @@ extension AppTab {
     /// Recently Deleted keeps its own, at the foot.
     var railCell: AppTab {
         if self == .clusters || self == .skills { return .graph }   // G260 S4: a view of the Graph page
+        if self == .inbox, !onRail { return .sleep }   // ruling 120: a page of Sleep's
         return onRail || self == .recentlyDeleted ? self : .home
     }
 

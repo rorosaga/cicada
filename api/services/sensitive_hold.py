@@ -7,7 +7,7 @@ offset or by caller**: a line built from a conversation can be a reply note, a q
 prose, and a mask at one caller would miss the next one.
 
 What is held: every confident hit (``Hit.sure``) in every conversation of the bank, minus what the person left
-(`Leave it`), wherever the same value stands in a prompt. A value that could be an ordinary word or short number
+(`Keep it`), wherever the same value stands in a prompt. A value that could be an ordinary word or short number
 (`sensitive_text.distinctive`) goes only on a line that speaks of a secret. A value cut in two by a line's length limit
 is covered too. And the prompt is read once by itself, the way a coding session is read (a statement of one's own, or of
 a named system), for words no conversation holds yet: a saved reason, a page's prose.

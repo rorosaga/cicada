@@ -16,7 +16,6 @@ extension Copy {
     public static let homeHeadline = "What would you like to remember?"
     public static let homeFieldPrompt = "Search, paste a link, or drop a file"
     public static let homeToday = "Today"
-    public static let homeNeedsYou = "Needs you"
     public static let homeLastRead = "Last time Cicada read"
     /// ROR-118 (round 1) — the first words of Home's last-read row, which has no label above it.
     public static let homeLastReadShort = "Last read"
@@ -30,7 +29,6 @@ extension Copy {
     public static let homeLoading = "Loading…"
     public static let homeNothingCapturedToday = "Nothing captured yet today"
     public static let homeNothingWaiting = "Nothing waiting"
-    public static let homeNothingNeedsYou = "Nothing needs you right now."
     public static let homeNothingReadYet = "Nothing read yet"
     public static let homeNothingChanged = "nothing changed"
     /// A Last read chip's hover (DR-69): where the click goes.

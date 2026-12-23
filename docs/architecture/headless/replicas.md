@@ -152,7 +152,8 @@ old history cannot come back; otherwise only the person's "Copy again"
   under the harness root and keeps the session as a `/capture/session` entry for the follower, which is woken; on the home
   or a single computer `routers.capture.transcript_job` (the writer the route runs) writes it into its own bank. They differ
   only in where the session lands, which is what the mode already decides for a live request; neither opens a path the
-  harness-root check refuses. A gone, refused or empty transcript finishes — removed, counted in `rejected`, never retried;
+  harness-root check refuses. A gone or refused transcript finishes — removed, counted in `rejected`, never retried; an empty one is removed and not
+  counted (nothing was lost, and the hook's own flush, answered 200, does not count it either);
   a demo-only bank or a failed read leaves the entry for the next pass. The marking rules hold (removal under the spool
   lock, only the file that was sent), so the hook's own later resend and this thread may meet on one entry: one episode.
   The counts fall as entries go and the follower re-announces them at once. `test_local_spool_drain.py` and, with a real

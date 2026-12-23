@@ -100,6 +100,13 @@ enum InboxListLine: Identifiable {
         if let h = heldItem, !sections.contains(where: { $0.kind == nil || $0.kind == h.kind }) {
             sections.append(InboxGroups.Section(kind: byKind ? h.kind : nil, pages: []))
         }
+        // And every group stays where it was while the answer can be undone: a group sits where its most urgent question
+        // would, so without the held one it moved, and its Undo with it, off the screen (found 2026-12-21, once a tap in
+        // the list could answer).
+        if byKind, let h = heldItem {
+            let kinds = InboxGroups.sections(sections.flatMap(\.items) + [h], byKind: true).map(\.kind)
+            sections.sort { (kinds.firstIndex(of: $0.kind) ?? kinds.count) < (kinds.firstIndex(of: $1.kind) ?? kinds.count) }
+        }
         var out: [InboxListLine] = []
         for section in sections {
             let heldHere = heldItem.map { h in section.kind == nil || section.kind == h.kind } ?? false

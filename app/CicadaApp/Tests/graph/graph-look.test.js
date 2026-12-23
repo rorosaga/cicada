@@ -95,17 +95,14 @@ for (const seed of [7, 3]) {
         return { texts: h.get("__texts.length"), arcs: h.get("__arcs"), names: h.get("__texts.slice()") };
     };
     const fit = frameAt("fit");
-    // one arc per node, plus a pulse ring per pending node — no second ring on a hub
-    const pending = h.get("visibleNodes.filter(nodeHasPending).length");
-    check("at rest every node draws one disc, and only a waiting question adds a ring (no hub rings)",
-          fit.arcs === h.get("visibleNodes.length") + pending, `${fit.arcs} arcs, ${h.get("visibleNodes.length")} nodes, ${pending} waiting`);
+    // one arc per node and nothing round it: no hub ring, and no ring for a waiting question (ruling 120)
+    check("at rest every node draws one disc and no ring", fit.arcs === h.get("visibleNodes.length"),
+          `${fit.arcs} arcs, ${h.get("visibleNodes.length")} nodes`);
     check("at the fit zoom only a page as big as the owner's is named", fit.texts <= 3 && fit.names.includes("owner"), JSON.stringify(fit.names));
     const near = frameAt(2);
     check("zoomed in, names appear — within the label budget", near.texts > 20 && near.texts <= h.get("LABEL_BUDGET"), near.texts);
     check("the fade: a dot at the threshold is unnamed, one well past it fully named",
           h.get("labelFade(LABEL_FADE_FROM)") === 0 && h.get("labelFade(LABEL_FADE_TO)") === 1 && Math.abs(h.get("labelFade((LABEL_FADE_FROM + LABEL_FADE_TO) / 2)") - 0.5) < 1e-9);
-    // the pending pulse hugs its dot: at most ~6 px beyond it on screen
-    check("the pending ring stays within 6 px of its dot", h.get("PULSE_RING_FROM + PULSE_RING_TRAVEL") <= 6, h.get("PULSE_RING_FROM + PULSE_RING_TRAVEL"));
 }
 
 // ---- size counts distinct neighbours, not parallel claims ----

@@ -24,7 +24,7 @@ final class NavRailTests: XCTestCase {
     func testTheRailIsAppTabInItsCommandOrder() {
         XCTAssertEqual(AppTab.allCases.map(RailItem.digit(for:)), Array(1...AppTab.allCases.count))
         XCTAssertEqual(RailItem.shortcut(for: .home), "⌘1")
-        XCTAssertEqual(RailItem.shortcut(for: .inbox), "⌘6", "ruling 116 (3): Questions is a page again, on the digit it left")
+        XCTAssertEqual(RailItem.shortcut(for: .inbox), "", "ruling 120: no cell, so no digit; ⌘6 stays free")
         XCTAssertEqual(RailItem.shortcut(for: .sources), "⌘7")
         XCTAssertEqual(RailItem.shortcut(for: .projects), "⌘8", "the eighth page, after Sources — no shortcut moved")
         XCTAssertEqual(RailItem.key(for: .graph), KeyEquivalent("2"))
@@ -37,22 +37,20 @@ final class NavRailTests: XCTestCase {
     }
 
     func testTooltipsAndLabelsSayWhatTheCellIsDoing() {
-        XCTAssertEqual(RailItem.tooltipTitle(.inbox, busy: false), "Questions")
+        XCTAssertEqual(RailItem.tooltipTitle(.inbox, busy: false), "Not sure yet")
         XCTAssertEqual(RailItem.tooltipTitle(.sleep, busy: true), "Sleep · reading")
-        XCTAssertEqual(RailItem.accessibilityLabel(.inbox, count: 6, busy: false), "Questions, 6 pending",
-                       "ruling 116 (3): the count sits on the row that opens the questions")
-        XCTAssertEqual(RailItem.accessibilityLabel(.sleep, count: 0, busy: true), "Sleep, reading")
-        XCTAssertEqual(RailItem.accessibilityLabel(.graph, count: 0, busy: false), "Graph")
+        XCTAssertEqual(RailItem.accessibilityLabel(.sleep, busy: true), "Sleep, reading")
+        XCTAssertEqual(RailItem.accessibilityLabel(.graph, busy: false), "Graph")
     }
 
-    /// Ruling 116 (3), which replaces 48 (2): Questions has its own cell again.
-    func testQuestionsHasItsOwnCell() {
-        XCTAssertTrue(PageSwitches.inboxOnRail)
-        XCTAssertTrue(AppTab.inbox.onRail)
+    /// Ruling 120 (owner 2026-12-22), which replaces 116 (3): what is open is a page of Sleep's, with no cell and no count.
+    func testNotSureYetHasNoCellAndReadsAsSleeps() {
+        XCTAssertFalse(PageSwitches.inboxOnRail)
+        XCTAssertFalse(AppTab.inbox.onRail)
         XCTAssertEqual(AppTab.inbox.rawValue, "Inbox", "the stored selection still restores")
-        XCTAssertEqual(AppTab.inbox.railCell, .inbox)
+        XCTAssertEqual(AppTab.inbox.railCell, .sleep)
         XCTAssertEqual(AppTab.sources.railCell, .sources)
-        XCTAssertTrue(AppTab.shown(tracesPage: true).contains(.inbox))
+        XCTAssertFalse(AppTab.shown(tracesPage: true).contains(.inbox))
         XCTAssertEqual(AppTab.inbox.landing(tracesPage: false), .inbox, "⌘K, the menu bar and Home still land on it")
     }
 

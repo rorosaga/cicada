@@ -146,11 +146,9 @@ final class BookwormBadgeTests: XCTestCase {
     }
 
     func testTheNumberIsSaidInWords() {
-        // Owner 2026-10-19: the badge counts what waits for Sleep; the inbox keeps its count in words in the menu.
+        // Owner 2026-10-19: the badge counts what waits for Sleep, never the open questions.
         XCTAssertEqual(BookwormState.curious(count: 133).detail, "133 conversations waiting for Sleep")
         XCTAssertEqual(BookwormState.curious(count: 1).detail, "1 conversation waiting for Sleep")
         XCTAssertEqual(MenuBarManager.toolTip(for: .curious(count: 133)), "Cicada: 133 conversations waiting for Sleep")
-        XCTAssertEqual(Copy.MenuBar.questionsItem(133), "Questions waiting (133)…")
-        XCTAssertEqual(Copy.MenuBar.questionsItem(0), "No questions waiting")
     }
 }
