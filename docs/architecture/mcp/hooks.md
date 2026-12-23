@@ -106,8 +106,8 @@ same way.
   `api/hooks/registry.py`. It posts to `POST /capture/hook-context` and prints
   `hookSpecificOutput.additionalContext` (the one shape both harnesses parse) or nothing. It always exits 0,
   never 2 (which erases a prompt), under a 0.9 s client timeout.
-- **The note.** `hook_recall` answers engine-free from the derived FTS index. SessionStart gets the primer. A
-  prompt gets at most three pages it **names**: a whole name or alias, and one word only for a person, project,
+- **The note.** `hook_recall` answers engine-free from the derived FTS index. SessionStart gets the primer (Claude Code:
+  the short text, `recall.md`). A prompt gets at most three pages it **names**: a whole name or alias, and one word only for a person, project,
   company, tool or place. Each page comes with its summary and at most two current claims with their dates —
   only claims about what the message is about (2026-10-27, below) —
   plus at most one open inbox question — only one the message is ABOUT (the ask gate below), the first in the app's

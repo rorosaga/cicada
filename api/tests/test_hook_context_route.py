@@ -10,7 +10,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from api import config, main
-from api.services import bank_registry, hook_recall, recall_text, telemetry
+from api.services import bank_registry, handshake, hook_recall, recall_text, telemetry
 from test_hook_recall import _index, _page, bank  # noqa: F401 — the same synthetic bank
 
 URL = "/capture/hook-context"
@@ -124,7 +124,7 @@ def test_a_session_start_past_its_budget_still_gets_the_primer(client, monkeypat
     data = client.post(URL, json=body).json()
     assert data["reason"] == "primer" and data["latencyMs"] < 500
     assert data["additionalContext"].startswith(recall_text.PRIMER_HEADER)
-    assert "## Contract" in data["additionalContext"] and "## Now" in data["additionalContext"]
+    assert handshake.session_contract() in data["additionalContext"]
 
 
 @pytest.fixture

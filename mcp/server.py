@@ -1537,8 +1537,8 @@ def initialize_result(params: dict) -> dict:
 
     `instructions` is the spec's optional hint-to-the-model field (schema
     2024-11-05: "MAY be added to the system prompt"). It is the text
-    `cicada_handshake` returns (for a client that cuts it, its contract in the
-    short form: `handshake.for_initialize`), built from `_state.md` as it is on disk —
+    `cicada_handshake` returns (for Claude Code, the short text its sessions start
+    with: `handshake.session_contract`), built from `_state.md` as it is on disk —
     never refreshed here (R4): connect latency is one file read, and a
     stale now-view says so via its `generated_at`. Any failure to build it
     degrades to no `instructions` at all rather than a failed connect.
@@ -1561,8 +1561,8 @@ def initialize_result(params: dict) -> dict:
     if in_engine_spawn():
         return result
     try:
-        # The backend that serves this memory builds the primer, records the handshake and the sighting; the cut for a
-        # client that keeps 4,096 characters (`for_initialize`) is made there too, so nothing heavy loads here.
+        # The backend that serves this memory builds the primer, records the handshake and the sighting; Claude Code's
+        # short text (`for_initialize`) is chosen there too, so nothing heavy loads here.
         text = _proxied("cicada_handshake", {}, writes=False,
                         options={"delivery": "initialize", "relay": _relay_offered(), "for_initialize": True})
     except Exception as exc:  # noqa: BLE001 — never fail a connect over a primer; the class, never the message
@@ -1575,10 +1575,9 @@ def initialize_result(params: dict) -> dict:
     try:
         from api.services import handshake
 
-        # R-H8: Claude Code keeps 4,096 characters of these; it gets the contract in its short form, so the whole of it
-        # (and the Now block after it) lands inside the cut. `cicada_handshake` stays the full text.
-        result["instructions"] = handshake.for_initialize(_handshake_text(delivery="initialize"),
-                                                          handshake.variant_for(CLIENT_INFO.get("name")))
+        # R-H8: Claude Code keeps 4,096 characters of these; the short text its sessions start with lands inside the cut.
+        # `cicada_handshake` stays the full text.
+        result["instructions"] = _handshake_text(delivery="initialize", session=True)
     except Exception as exc:  # never fail a connect over a primer
         print(f"cicada-mcp: handshake unavailable: {exc}", file=sys.stderr)
     _warm_reading_queue()
@@ -1616,10 +1615,10 @@ def _warm_reading_queue() -> None:
         pass
 
 
-def _handshake_text(*, delivery: str) -> str:
+def _handshake_text(*, delivery: str, session: bool = False) -> str:
     """Build (or load from cache) the primer for the captured client and record
     one `handshake` ledger row (R14 — ids/enums only; `record` never raises).
-    `delivery` names which surface asked: `initialize` or `tool`."""
+    `delivery` names which surface asked: `initialize` or `tool`. `session`: the text a session starts with."""
     from api.services import handshake
 
     if runtime_layout.is_client():
@@ -1632,9 +1631,10 @@ def _handshake_text(*, delivery: str) -> str:
         except ValueError:
             server = None       # an unusable address: the call below says so in words
         return str(_remote_call("cicada_handshake", {}, {"delivery": delivery, "server": server,
-                                                         "relay": _relay_offered()}).get("text") or "")
+                                                         "relay": _relay_offered(),
+                                                         "for_initialize": session}).get("text") or "")
     memory_path = get_memory_path()
-    text, meta = handshake.load_or_build(memory_path, CLIENT_INFO.get("name"), relay=_relay_offered())
+    text, meta = handshake.load_or_build(memory_path, CLIENT_INFO.get("name"), relay=_relay_offered(), session=session)
     handshake.record(delivery, meta, bank=memory_path.name, harness=SESSION.harness,
                      client_name=CLIENT_INFO.get("name") or None)
     from api.services import sensitive_hold

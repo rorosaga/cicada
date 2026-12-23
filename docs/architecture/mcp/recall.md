@@ -4,7 +4,17 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
 # Recall, search and reading a page
 
 The interface between any LLM and the memory system. On `initialize` the server returns the G75
-handshake as `instructions`. A client that cuts them gets the contract there in a short form (`handshake.for_initialize`, G149 R-H8): Claude Code keeps 4,096 characters (2,048 before v2.1.296; its MCP docs), and the full contract alone is ~4,500, so item 7 was cut and nothing after it reached an agent; with the short form the owner's whole primer is ~3,970 characters and the contract ends before 2,048. Every rule stays, the tools by name, their details in each tool's own description. `cicada_handshake`, the SessionStart note, the skill and every other client keep the full text (Codex passes `instructions` verbatim as its namespace description; Claude Desktop documents no cut). On query: check `memory/inbox/` for an open question about what the query is about
+handshake as `instructions`. Claude Code's sessions start with a short text of
+their own instead (`handshake.session_contract`, 2026-12-23), in `instructions` and in the SessionStart note alike: six
+lines (seven while reading pages is on), then who the person is, their timezone, the rules they gave, their projects and
+a line for each skill they installed or chose. It leaves out what Sleep inferred of their habits, the engine and queue
+line, the optional `State:` line and the how-to of each tool, which each tool's own description holds. It replaced the whole contract there because
+agents given that text left more everyday tasks undone, in a private benchmark through the real hooks: they asked for an
+approval nobody wanted, or called the memory unconfirmed. Its first line says both halves, and both were tested: the
+memory never adds an approval step, and never takes one away when a tool, an app or the agent's own rules want a yes. Any
+change to its words is tested again on both. It also fits Claude Code's cut of `instructions` (4,096 characters, 2,048
+before v2.1.296; G149 R-H8). `cicada_handshake`, the skill and every other client keep the whole contract: the short text
+was measured with Claude Code alone. On query: check `memory/inbox/` for an open question about what the query is about
 (the ask gate below) → search the vector index → search the markdown graph → follow wikilinks for relational depth → progressive
 disclosure (cluster pages → entity pages → episodic sources).
 Recall prose summaries, including related-page blurbs, strip closed claims fences

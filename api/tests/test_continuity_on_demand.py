@@ -155,7 +155,7 @@ def test_light_start_requested_initial_read_and_recapture_in_both_directions(env
     assert "previous work" in note and len(note) // 4 <= handshake.MAX_TOKENS
     assert all(text not in note for text in ("role-end-sentinel", "latest-question-sentinel", "typed decoder",
                                             "State: blocked on one fixture"))
-    assert "brief `State:`" in note
+    assert ("brief `State:`" in note) == (destination == "codex")   # Claude Code's short text leaves it out
     prompt_note = _start(env, destination, prompt=QUESTION)
     assert ROLE not in prompt_note and REPORT not in prompt_note
     # This invokes the tool directly: model tool choice is a separate live gate.
