@@ -658,8 +658,9 @@ async def _backfill_links_safely(memory_path: Path, settings: Settings, *, user_
         per_cycle = int(getattr(settings, "link_enrich_backfill_per_cycle", 20) or 0)
         if per_cycle <= 0:
             return
-        scan = link_enrichment.scan_backfill(memory_path, settings)
-        recon_cards = scan_recon(memory_path, settings)
+        # Both read every saved page (9,700 on the owner's memory): off the event loop.
+        scan = await asyncio.to_thread(link_enrichment.scan_backfill, memory_path, settings)
+        recon_cards = await asyncio.to_thread(scan_recon, memory_path, settings)
         reason = getattr(scan, "reason", [])   # described pages the person has since given a reason for
         if not (scan.junk or scan.reuse or scan.fetch or reason or recon_cards):
             # Nothing owed: no write, no commit, and — deliberately — no
@@ -821,7 +822,8 @@ async def _refresh_questions_safely(memory_path: Path, settings: Settings) -> No
         today = str(datetime.now().date())
         from api.services import inbox_service
 
-        refresh = inbox_questions.refresh_open_questions(
+        refresh = await asyncio.to_thread(
+            inbox_questions.refresh_open_questions,
             memory_path,
             claims_on_demand(memory_path),
             today,

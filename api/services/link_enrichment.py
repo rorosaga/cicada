@@ -1307,7 +1307,7 @@ async def backfill(
 
     models_before = set(agent_engine.models_used())
 
-    scan = scan_backfill(memory_path, settings, today=today)
+    scan = await asyncio.to_thread(scan_backfill, memory_path, settings, today=today)   # every saved page: off the loop
 
     # Junk first — free, never counts against the cap (R2), retired for good.
     for fp, kind in scan.junk:
@@ -1448,7 +1448,7 @@ async def backfill(
         await _run_recon(memory_path, settings, report, limit=recon_limit, extract_fn=extract_fn,
                          match_fn=match_fn, indexer_factory=indexer_factory, engine=engine, today=today)
 
-    after = scan_backfill(memory_path, settings, today=today)
+    after = await asyncio.to_thread(scan_backfill, memory_path, settings, today=today)
     report.remaining = len(after.reuse) + len(after.fetch)
     report.deferred, report.held = after.backoff, after.held
     if commit:
