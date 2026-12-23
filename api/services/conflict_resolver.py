@@ -14,7 +14,7 @@ from tqdm import tqdm
 from api.config import Settings
 from api.models.schemas import DecayClass
 from api.services import (
-    training_record,
+    bank_index, training_record,
     alias_policy, decay_held, decay_policy, decay_tuning, decision_why, engine_errors, entity_article, entity_body, entity_types,
     episode_time, fact_fold, fact_policy, fact_sources, json_parse, link_names, markdown_parser, page_edits, project_birth,
     lazy_articles, prose_owed, role_people, run_finish, section_provenance, source_dates, writer_tier, wrong_aliases,
@@ -1074,6 +1074,11 @@ def _new_aliases(memory_path, page_id: str, aliases, own_type: str = "") -> list
 
 def apply_changes(changes: list[dict], memory_path) -> None:
     """Write entity changes to disk."""
+    with section_provenance.shared_scans() as scans:   # one page's text is cut into items once, not at every step
+        _apply_changes(changes, memory_path, scans)
+
+
+def _apply_changes(changes: list[dict], memory_path, scans: dict) -> None:
     entities_dir = memory_path / "entities"
 
     write_progress = tqdm(
@@ -1095,6 +1100,7 @@ def apply_changes(changes: list[dict], memory_path) -> None:
     decay_hold = None  # the decay state held off pages left unwritten (`decay_held`), on the first decay change
     for change in changes:
         write_progress.update(1)
+        scans.clear()
         entity_id = change["id"]
         action = change["action"]
         filepath = entities_dir / f"{entity_id}.md"
@@ -1906,7 +1912,12 @@ def _linked_page(filepath: Path, ref: str, with_claims: bool, reads: dict | None
         hit = reads.get(key) if key is not None else None
         if hit is not None and hit[0] == stamp and (hit[3] is not None or not with_claims):
             return hit[1], hit[2], hit[3]
-    fm = markdown_parser.parse(filepath, ledger=False).frontmatter or {}   # the name and type: the header alone
+    # The name and type: the header alone, read once per version of the page (`bank_index`). Parsed here, a page with
+    # 4,000 links read 4,000 files at every write (speed win 1, 2026-12-22).
+    page = bank_index.file(filepath.parent.parent, filepath.parent.name, filepath.name)
+    if page is None:
+        raise ValueError("a linked page could not be read")
+    fm = page.frontmatter or {}
     name, kind = str(fm.get("name", ref.replace("-", " ").title())), str(fm.get("type") or "")
     found = _claims_of(filepath) if with_claims else None
     if key is not None:

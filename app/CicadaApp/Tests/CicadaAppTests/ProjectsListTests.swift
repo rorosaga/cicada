@@ -180,43 +180,9 @@ final class ProjectsListTests: XCTestCase {
         XCTAssertEqual(ProjectsModel.side(-1, line: nil), .none)
     }
 
-    /// What it is, where it stands, what happened last, what's next — once each.
-    func testTheSummarySaysEachThingOnce() throws {
-        let rover = try ProjectFixtures.timeline("rover-arm-project")
-        let state = ProjectState.state(ProjectState.Input(rover), today: today)
-        let s = ProjectSummary.make(rover, state: state, today: today, locale: us)
-        XCTAssertEqual(s.stands, "In motion · 1 of 4 milestones done")
-        XCTAssertEqual(s.last?.text, "Today · Bob is connecting to Lab Cluster Example to run the Pick And Place Demo")
-        XCTAssertEqual(s.last?.key, .item("clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23"))
-        XCTAssertEqual(s.next, .init(text: "First grasp · Oct 1st (in 8 days)", key: .milestone("first-grasp")))
-
-        let later = today.adding(30)
-        let quiet = ProjectSummary.make(rover, state: ProjectState.state(ProjectState.Input(rover), today: later),
-                                        today: later, locale: us)
-        XCTAssertEqual(quiet.stands, "Quiet 30 days · 1 of 4 milestones done")
-        XCTAssertEqual(quiet.next?.text, "First grasp · overdue since Oct 1st")
-
-        let garden = try ProjectFixtures.timeline("garden-sensor-project")
-        let g = ProjectSummary.make(garden, state: ProjectState.state(ProjectState.Input(garden), today: today),
-                                    today: today, locale: us)
-        XCTAssertEqual(g.stands, "In motion · no plan yet")
-        XCTAssertEqual(g.last?.text, "Sep 14th · Garden Sensor Project uses Tool Example G")
-        XCTAssertNil(g.next, "no plan and nothing going: the page says Nothing planned and offers Add a milestone")
-
-        // Across the screen, each fact once. The Plan section's folded words never restate the summary's plan.
-        XCTAssertEqual(ProjectSummary.planMeta(state), "", "Where it stands already says 1 of 4 milestones done")
-        XCTAssertEqual(ProjectSummary.planMeta(ProjectState.state(ProjectState.Input(garden), today: today)), "",
-                       "Where it stands already says no plan yet")
-        XCTAssertEqual(ProjectSummary.planMeta(ProjectState.state(ProjectState.Input(garden), today: today.adding(400))),
-                       "No plan yet", "a resting project's summary does not say it, so the section does")
-        // A milestone named after its own project says only its day — in the row and in the detail.
-        let pick = try ProjectFixtures.timeline("pick-and-place-demo")
-        let p = ProjectSummary.make(pick, state: ProjectState.state(ProjectState.Input(pick), today: today), today: today,
-                                    locale: us)
-        XCTAssertEqual(p.next?.text, "Oct 5th (in 12 days)")
+    /// Where each row stands, and never a goal named after its own project.
+    func testARowSaysWhereItStandsWithoutRepeatingItsName() throws {
         let late = today.adding(20)
-        XCTAssertEqual(ProjectSummary.make(pick, state: ProjectState.state(ProjectState.Input(pick), today: late),
-                                           today: late, locale: us).next?.text, "overdue since Oct 5th")
         let pickRow = try ProjectFixtures.row("pick-and-place-demo")
         XCTAssertEqual(ProjectsModel.standing(ProjectLine(row: pickRow, state: ProjectsModel.state(pickRow, today: today),
                                                           depth: 1), today: today, locale: us), "Next · Oct 5th")
@@ -234,27 +200,6 @@ final class ProjectsListTests: XCTestCase {
         XCTAssertEqual(ProjectsModel.secondLine(roverLine, style: .wide, selected: false, today: today, locale: us),
                        "A small arm that picks parts off a tray.")
         XCTAssertNil(ProjectsModel.secondLine(roverLine, style: .titles, selected: false, today: today, locale: us))
-    }
-
-    /// The thread Last already says is never Next too.
-    func testNextNeverRepeatsLast() throws {
-        var rover = try ProjectFixtures.timeline("rover-arm-project")
-        rover.milestones = []
-        let state = ProjectState.state(ProjectState.Input(rover), today: today)
-        let s = ProjectSummary.make(rover, state: state, today: today, locale: us)
-        XCTAssertEqual(s.last?.key, .item("clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23"))
-        XCTAssertNotEqual(s.next?.key, .thread("clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23"))
-    }
-
-    /// §3.8 / R-PP9 — the band's span: from the first moment, through today, to the plan.
-    func testTheBandFillsToTodayAndEndsWhereThePlanDoes() throws {
-        let rover = ProjectsModel.span(try ProjectFixtures.timeline("rover-arm-project"), planned: true, today: today)
-        XCTAssertEqual(rover.start.description, "2026-07-15")
-        XCTAssertEqual(rover.end.description, "2026-11-02")
-        XCTAssertEqual(rover.fill, 70.0 / 110.0, accuracy: 0.0001)
-        let allPast = ProgressSpan.of(created: today.adding(-30), days: [], targets: [today.adding(-3)], planned: true,
-                                      today: today)
-        XCTAssertEqual(allPast.end, today.adding(7), "every target behind today: the span still reaches past today")
     }
 
     func testTheListSaysWhatItHasBeforeItHasRows() {

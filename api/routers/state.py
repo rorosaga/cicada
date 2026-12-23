@@ -143,9 +143,10 @@ async def get_handshake(
     per-harness prelude (R11); the contract never varies. Every delivery is
     one `handshake` ledger row (R14) so "did any agent ever receive the
     primer" is answerable the way G105 asked it of capture."""
-    from api.services import handshake
+    from api.services import handshake, sensitive_hold
 
     text, meta = await run_in_threadpool(handshake.load_or_build, settings.memory_path, client)
+    text = await run_in_threadpool(sensitive_hold.for_agent, text, settings.memory_path)    # an agent's hook may ask here
     handshake.record("http", meta, bank=settings.memory_path.name, client_name=client)
     return {
         "text": text,

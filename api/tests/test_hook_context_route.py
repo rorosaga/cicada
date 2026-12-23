@@ -14,6 +14,7 @@ from api.services import bank_registry, hook_recall, recall_text, telemetry
 from test_hook_recall import _index, _page, bank  # noqa: F401 — the same synthetic bank
 
 URL = "/capture/hook-context"
+ROOM_S = 20.0
 
 
 def _body(prompt: str | None = "How is the Alpha Project going?", *, event="user_prompt_submit", session="s-1",
@@ -28,6 +29,14 @@ def _clean():
     yield
     hook_recall.reset()
     config.get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _room_for_a_loaded_machine(monkeypatch):
+    """Most tests here are about what comes back, not how fast: a note stalled past its 300 ms on a slow runner came back
+    late and turned an unrelated PR red (2026-12-23, as in ``test_hook_recall_privacy``). A test about a limit sets it."""
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", ROOM_S)
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", ROOM_S)
 
 
 @pytest.fixture
@@ -75,7 +84,7 @@ def test_past_the_budget_nothing_is_injected_and_the_window_is_untouched(client,
     assert (data["additionalContext"], data["reason"]) == (None, "timeout")
     time.sleep(0.25)  # the worker finishes; its answer must not have aged the window
     monkeypatch.setattr(hook_recall, "prompt_context", real)
-    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 0.3)
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", ROOM_S)
     assert client.post(URL, json=_body()).json()["reason"] == "injected"
 
 
@@ -85,17 +94,18 @@ def test_past_the_budget_the_finished_pages_go_out(client, monkeypatch):
     real = hook_recall._with_unread
 
     def slow(*a, **k):
-        time.sleep(0.4)
+        time.sleep(1.5)
         return real(*a, **k)
 
-    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 0.2)
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 1.0)   # the pages get a second on a slow machine
     monkeypatch.setattr(hook_recall, "_with_unread", slow)
     data = client.post(URL, json=_body()).json()
     assert data["reason"] == "injected" and data["injected"] == ["alpha-project"]
     assert data["additionalContext"].startswith(recall_text.RECALL_HEADER)
-    assert data["latencyMs"] < 400
-    time.sleep(0.45)
+    assert data["latencyMs"] < 1500
+    time.sleep(0.6)
     monkeypatch.setattr(hook_recall, "_with_unread", real)
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", ROOM_S)
     assert client.post(URL, json=_body("alpha project budget?")).json()["reason"] == "recently_shown"
 
 

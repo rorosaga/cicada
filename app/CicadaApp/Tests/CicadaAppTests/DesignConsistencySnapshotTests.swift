@@ -33,9 +33,8 @@ final class DesignConsistencySnapshotTests: XCTestCase {
             try snapshot(looks, size: CGSize(width: 720, height: 640), mode: mode,
                          to: out.appendingPathComponent("page-looks-\(name).png"))
 
-            // Every folding section left, side by side: the entity card's (Projects has none since v3, decision 17).
+            // Every folding section left, side by side: the entity card's.
             let disclosures = VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-                ProjectOpenLabel(title: "Timeline", count: 9, all: {})
                 CardDisclosure(title: "Where this came from", summary: "· 12", isOpen: .constant(false)) { EmptyView() }
                 CardDisclosure(title: "Beliefs", isOpen: .constant(true)) {
                     Text("Open content").font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)

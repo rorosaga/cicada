@@ -551,8 +551,7 @@ there opens it only while the window stays narrow, and neither writes the key. *
 from (the server's order; same-day ties by id), each row holding its place until the next day, memory or launch (`held`), from `ProjectsCache`,
 which it reads once per memory and again when the version vector moves while another page shows; the open project's row is
 selected through `ProjectsCache.openId`. In a short window the pages scroll and the foot stays; the rail never scrolls,
-since a scroll view would cut its tooltips. **A project's side column** stays at 1440 with the sidebar open:
-`ProjectsPage` passes `detailWants` and the list yields, down to 240 (`ColumnLayout.plan`).
+since a scroll view would cut its tooltips.
 **Icon tiles (owner 2026-11-24, DR-82, DESIGN_RULES §3.9).** Each page's symbol is white (13 pt medium) on a flat 24 pt rounded tile of that page's own hue, in the labelled row (tile, 10 pt gap, name) and in the rail's 36 pt cell alike: `NavRailCell.glyph` draws it with `CicadaTheme.navTile(tab, increasedContrast:)`. The nine hues are `Theme/NavTilePalette.swift`'s tokens (`tileHome` … `tileTraces`), each with a dark and a light value, separate from the accent and the data hues; *Not sure yet* keeps the amber of Clusters, neither drawing a cell. The tile and its glyph scale with the text size (`ShellMetrics.navTile`, `scaled`), the radius (`radiusTile`, 6) does not. State never touches a tile: selection is `bgSelected` and a primary label, hover `bgRailHover`; Sleep's tile holds a white spinner while a cycle runs; Increase Contrast draws the same hue 25 % deeper. `NavTilePaletteTests` holds the contrast and colour-vision floors.
 **What is open is a page of Sleep's, *Not sure yet* (ruling 120, owner 2026-12-22; it replaces ruling 116 (3)'s Questions row):**
 `AppTab.inbox` keeps its raw value and reads *Not sure yet* (`AppTab.title`). It has no cell, no ⌘ digit and no count anywhere;
@@ -3068,8 +3067,7 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   offsets and the page names are known only here, and the MCP tools, CLI and `/v1` return page text as stored. A lint
   (`PageLineLintTests`) fails a view that draws a registered page-text field without the door; a new field is one line in
   its list. No known gap since 2026-11-24: the entity page's question strip, a fact under one of the page's sources
-  and a project's band labels, hover words and thread lines (`BandLayout.make(links:)`,
-  `ProjectsModel.firstWords(_:links:)`) take the door too. `PageLineTests`.
+  and a project's rows take the door too. `PageLineTests`.
   **Related** list items are `RelatedCard`s (picture, the page's name, the words after the dash); the tab bar's
   scroll view fades what has scrolled under it over 16 pt (`fadedTopEdge`; nothing at rest, so a page's first line is whole). A page whose prose cites nothing yet draws its beliefs as one paragraph of sentences
   (`PageBeliefSentences`): an inference worded "It seems that …", an ended one "(until March 2025)"; past twelve, "N
@@ -3541,13 +3539,11 @@ and a confirmed write's paint is cleared only by an answer requested after the c
 2026-10-05 P2-6; `BacklogCache` the same). The wire decodes leniently into local `Project*` types (the shared `Claim` is
 untouched); derived state is `ProjectState`, the Swift twin of `project_state.timeline_state`, running the same
 `api/tests/fixtures/timeline_state.json`; every relative word comes from `RelativeDay` over `ISODay` in the viewer's
-calendar (a lint keeps the day words there), and midnight re-derives the page with no network. The story is derived off the main actor (`ProjectDerived`, keyed
-by project, day and cache revision; the last value stays up while the next builds) and Lately is one lazy list, so a
-project whose happenings cite hundreds of pages opens at once (round-4 D6). Every Swift test reads
+calendar (a lint keeps the day words there), and midnight re-derives the page with no network. Every Swift test reads
 the demo scenario's real wire, `app/CicadaApp/Tests/fixtures/projects-demo.json`, pinned by
 `api/tests/test_projects_app_fixture.py`.
 
-**Projects v2 redesign — the person's own list, the knowledge panel (TODO rulings 45 and 56; wire g141-10; DESIGN_RULES §9
+**Projects v2 redesign — the person's own list (TODO rulings 45 and 56; wire g141-10; DESIGN_RULES §9
 2026-10-27, 2026-11-04).** The page is back on the rail (`PageSwitches.projectsPage`, ⌘8). What it does:
 - **The list draws only the person's own** (`ProjectRow.mine`; an older server's rows, with no `mine`, all count as
   theirs; its `suggested` is ignored). Nothing is suggested (ruling 56). With none of the person's own yet, the list draws
@@ -3580,75 +3576,43 @@ the demo scenario's real wire, `app/CicadaApp/Tests/fixtures/projects-demo.json`
   person started it counts as activity (`project_timeline._tied_days`), so a project made a moment ago is in Current;
   that day is one of the moment days `project_state.median_gap` reads, so it also sets the rhythm a quiet project's
   follow-up is measured against until other activity arrives.
-  Add on *Pages in this project* opens `AddProjectPageSheet`, the same picker in a sheet. `ProjectNameSheet` now only
+  Add on *Memories* opens `AddProjectPageSheet`, the same picker in a sheet. `ProjectNameSheet` now only
   names a provider grouping on accept.
-- **The header** is `ProjectHeaderEditor`: the name and the person's description, edited in place (PATCH), a meta
-  line saying how it became theirs and who last set the description (with that agent's mark). Sleep's first line shows,
-  dimmer, only when the person wrote no description.
-- **The knowledge panel** (`ProjectKnowledgePanel`) sits beside the card when the column is wide enough
-  (`ProjectKnowledgeLayout.sideBySide`), else under it: Conversations · N from `GET /projects/{id}/conversations`
-  (`ProjectsCache.refreshConversations`, ETag-revalidated, never a Store domain; a row opens the Reader, its context
-  menu unties it), the why line in words, Sources & influences grouped by kind with *Add an influence*
-  (`AddInfluenceSheet`) and Undo on the person's own, then a provider project's instructions and documents.
 - **Writes** are `ProjectOwnershipWrite` (`ProjectChange`: create, accept, dismiss, header, tie, add or withdraw an
   influence) through `Store.perform`: painted over the cache (`ProjectPaint`: a project moved in or out of the list,
   the header's words, an untie, an influence taken back), rolled back with the server's sentence on failure, settled
   by the first answer requested after the confirmation. The groupings file rides the sync `entities` component, which
   `ProjectsRefresh` already watches.
-- **"Timeline"** names the dated list (the old *What happened*, Q6). A separate *Done* fold is not built: done items
-  read in the Timeline with their state (disclosed in the build report).
+**The project page (ruling 119, G141; DESIGN_RULES §9 2026-12-22).** An open project, or New project, takes the whole page
+(`ProjectsPage`: `ProgressiveColumns` with `hasDetail: false`); Esc, or Projects in the sidebar, returns to the list. The
+Reader, a backlog item and an entity's card still open as the one trailing column. `ProjectPageView` is the page:
+- **Head:** `ProjectHeaderEditor` (the name and the person's description, edited in place), then the tabs Now, Work, Plan
+  and Memories (`ProjectPageTab`). How the project became theirs stays in the head's `.help`.
+- **The days** (`ProjectDays.layout`, pure; `ProjectDaysStrip`): one square a day, a wider gap before each week, today at the
+  right edge of the left column so what is behind it stands over Work and what is ahead over Next. A square's green is how
+  many rows that day has (`workDay`, four steps against the project's own busy day, `ProjectDays.busy`, so one huge day does
+  not turn the rest pale). A deadline is a square in primary ink with a diamond in it, a late one the same in the warning ink, a reached one a check; each square also
+  says itself in words to VoiceOver and on hover. A day opens its rows; Esc or *Every day* returns.
+- **Work** is `GET /projects/{id}/work` (`ProjectWork`): every conversation, every line the person wrote and every moved
+  deadline, newest first, by day, each with its app's mark. **A lit day and the list it opens come from the same rows on the
+  server** (`project_work.py`), so a lit day never opens empty. One app's conversations of one day are one row (a chat's only
+  with its own), which opens the day; any other row opens the Reader at the words behind its line, else the conversation. Now shows
+  whole days up to about eight rows (`ProjectWorkDay.first`); the Work tab pages by day (`loadMoreWork`). Rows kept since
+  the last look carry a dot (`ProjectSeen`, a date per project and memory in the app's own defaults, never sent). The
+  newest conversation that can be reopened, at most 30 days old, is *Left off* with Resume.
+- **Next** is the planned milestones by day, **To do** the open threads and the backlog's open items, **Memories** the pages
+  in the project. Each is at most five with "All N". At most one open thread asks how it went (`ProjectAsk`).
+- **Arrival:** the version vector moving `episodes` or `entities` asks for the newest page again with its ETag, so a kept
+  conversation appears by itself. `ProjectsCache` holds the newest page and the older ones apart, and drops an older page
+  that no longer begins where the newest ends.
+- **Keys:** L adds a line, M a deadline, ←/→ walk the days, ↑/↓ the rows, Return opens one, Esc goes back one step. None is a
+  menu key equivalent.
+- **Pictures** come from `ProjectPageRenderTests` (`PROJECT_PAGE_RENDER_DIR`), over the demo wire and made-up projects.
 
-**Projects v3 — where it came from, six standard sections (ruling 36 D4, G141; backend shipped 2026-10-22, the SwiftUI
-part is a spec and needs a Mac).** The wire is `api.md`'s g141-6. What the page does with it:
-- **The row** keeps its one signal (DR-38) and adds nothing for a page with `origin` null. A row with `origin: repo`
-  leads its second line with the `chevron.left.forwardslash.chevron.right` glyph (DR-53, `textTertiary`); `words`
-  carries no mark — it is the common case and needs none.
-- **The header** (`DetailHeader`, DR-74) says where it came from in one line under the name, in `metaFont`
-  `textSecondary`: repo → "From the repository alpha-project · 22 Oct" (`repoName`); words → "You said this is a
-  project · 22 Oct", the day a button that opens the Reader on `episode` with the span highlighted (DR-31, DR-57
-  "You said"); folder → "You named this folder a project"; `kind` null → nothing (the review list is the Inbox's, after
-  the owner reads the dry run, never a banner here). `quote` is shown only in the Reader, through `quoteFont` (DR-18).
-- **The body is the six `sections` in their order**, each under one `SectionLabel` (DR-20, DR-47): *Overview*
-  (`markdown` rendered as page prose), *Timeline* (today's band and Lately, unchanged — the section's `entries` are ids
-  into `items`, so nothing is drawn twice, DR-38), *Done*, *Expected* (milestones then backlog items; a backlog entry
-  opens the item), *Design* (the page's `## Design` markdown, then its Looks as thumbnails opening the look), *People
-  involved* (person chips from `people`, each opening the person's card). An empty section is one `textTertiary` line
-  saying who would fill it (from `writtenBy`, in words: "Nothing done yet — tell an agent or log it here"), never a
-  blank and never a card of its own (DR-32, DR-37); Design and People start collapsed when empty (DR-39). `more` > 0
-  ends a section with "Show all n" opening the full list in the column. The existing folds (In progress · What
-  happened · Plan · Backlog) retire into these six; Log progress stays above them.
-- **Swift work:** decode `origin`, `sections`, `people` leniently into `ProjectOrigin`/`ProjectSection`/`ProjectPerson`
-  (`ProjectsCache` unchanged — the ETag shape moved, so caches refetch once), re-pin `projects-demo.json`'s decode test,
-  add `Copy+Projects` strings (provider-neutral, DR-59), and a `ProjectDetailSectionsTests` over the fixture.
-- **Projects v3 (2026-10-28, ruling 48: DESIGN_RULES §9 2026-10-28 (9), (10), (17); DR-81, DR-38, DR-44, DR-45, DR-74,
-  §3.8) — the page has no folds.** A section with nothing in it is not drawn; a section with something is open and
-  holds at most five rows (`ProjectOpen.cap`); more is a plain "All N" on the section's label that swaps the card's
-  column to that full list (`ProjectOpen.Full`, `ProjectFullHead`: ‹ Back · title · count; Esc returns), never an
-  in-place expansion. A source lint (`ProjectPulseTests.testTheProjectsPageHasNoFolds`) fails any `Disclosure*` under
-  `Views/Projects`. **The head** is the name, the person's line and ONE standing line ("In motion · 3 of 6 milestones
-  done · Next: Fibreglass the hull, Nov 8", Next a button onto its row; with nothing planned, "Add a milestone" M):
-  the meta line ("You added this project · … · description last edited by …") moved into the head's `.help`
-  (`ProjectHeaderEditor.provenance`), and *Last* left — the Timeline's first row and the band's newest mark say it
-  (DR-38). **Under the band and Log progress:** *Pulse* (`ProjectPulseView`, read at the viewer's today by
-  `ProjectPulse`, the twin of `project_pulse.py` on one fixture): the last 4 weeks as words over four neutral weekly
-  bars (text ink, never a hue — the band's green stays the page's one colour), what it is *waiting on* (an open
-  thread's `from` participant, `waitingOn`), what has *gone quiet* (an open thread silent past Q); each fact is drawn
-  only when it has something to say. *In motion* (the open threads, `ProjectNowSection(limit:)`, and the Sleep queue's
-  line). *Coming up* (`ProjectOpen.comingUp`: planned milestones by target, then the backlog's open and doing items,
-  each opening as the third column; its full list adds the whole backlog with its tabs and its add fields; the ⋯ menu's
-  *Add to the backlog* opens it). *Timeline* (`ProjectOpen.timeline`: every story row plus every milestone marked done
-  as a filled diamond with a "Milestone done" Tag, newest first; the full list ends with "Cicada started tracking
-  this"). Done, Plan, Backlog and Around this project are gone as sections. A pick on the band (or Next, or a pulse
-  fact) whose row the capped section does not show opens that section's full list and scrolls to it
-  (`ProjectOpen.isShown`). **The knowledge panel** leads with *Pages in this project* (`ProjectPagesBlock`: the
-  pages a claim or an event ties, the ones tied by hand with a "You tied it" / "<agent> tied it" Tag, and an agent's
-  proposal first with Add and Not part of it; on hover a row offers *Not part of it*, also in its menu; Add opens
-  `AddProjectPageSheet` over the pages already in memory, never making one), then Conversations and Sources &
-  influences, each capped with its own "All N". Writes are `ProjectChange.tiePage` through `Store.perform`, painted at
-  once (`ProjectPagesPaint`). **The list:** sub-projects sit indented under their parent, always shown (no chevron —
-  amends 2026-10-19's "dropdown that moves if I press again", the owner's newer preference); the quiet projects sit
-  under a static *Gone quiet* label (`ProjectsEntry.quiet`), never a fold. ← on a sub-project opens its parent; →
-  has nothing left to unfold. The bullets below describe v2; where they name a fold, v3's open section replaces it.
+**The list (2026-10-28, ruling 48).** Sub-projects sit indented under their parent, always shown; the quiet projects sit
+under a static *Gone quiet* label (`ProjectsEntry.quiet`), never a fold. ← on a sub-project opens its parent. A source lint
+(`ProjectWorkTests.testTheProjectsPageHasNoFolds`) fails any `Disclosure*` under `Views/Projects`. The bullets below describe
+v2; where they name a fold, the open section replaces it.
 - **The list (v2):** text tabs **Current · Past** with counts (`ProjectsModel.tabs`; tapping the selected one keeps
   it). A project's group is `ProjectState`'s section (`ProjectsGroup`): in motion → Current; quiet → **Fading**, one
   folded disclosure at Current's foot, remembered on `cicada.projects.fadingOpen`; resting (decaying or archived, or
@@ -3684,32 +3648,6 @@ part is a spec and needs a Mac).** The wire is `api.md`'s g141-6. What the page 
   parent. **Projects clicked again
   in the rail** (`AppRouter.reselect`, the Sources v3 mechanism) closes the Reader, card or item and project, clears
   the find and shows the default tab; ⌘8 does it without animation.
-- **The summary (v2):** under the name and one-liner, `ProjectSummary` — *Where it stands* ("In motion · 1 of 4
-  milestones done"), *Last* (the newest happening with `RelativeDay.phrase`) and *Next* (the next milestone with its
-  day, else the newest live thread Last did not already say, else "Nothing planned" with Add a milestone), each said
-  once; Last and Next select their row on the band and unfold its section. The band's old header line and the
-  eyebrow's Planned / No plan yet retired with it. Folded sections say their bare count ("2", "9"); Plan says nothing
-  when *Where it stands* gives the plan (`ProjectSummary.planMeta`).
-- **The band** (`BandLayout`, pure, the approved mock's coordinates): `progressFill` from the first moment up to a
-  "You, today" marker in `textPrimary`; done milestones filled inside the green, planned ones hollow on the track, a
-  closed `due` slashed ("passed, no word on how it went"), a moved one's dashed ghost and bracket; happenings as neutral
-  dots, ongoing threads as spans to today that dash once quiet; months and words near today. Every mark is a button: a
-  `textPrimary` ring, its first words and date on hover, ←/→ along the band, ⏎ into the Reader. It is never called
-  "Timeline" — that is the entity card's tab, which can share the screen.
-- **The story:** every section starts folded and says what it holds; the viewer's opened set is remembered on
-  `cicada.projects.opened`. Log progress (⏎ done, ⌘⏎ still going; the server dates it from the words, else the date chip, else
-  today, and the page says which and how, with Undo = withdraw); In progress (the threads; a quiet one whose follow-up waits in
-  the Inbox links to that card); What happened (Today · Yesterday · This week · Earlier — one sentence per happening, every
-  participant a chip that opens its card, at most eight per sentence with a '+N more' that opens that row (round-4
-  D6; the server sends the first 12 and `participantsTotal`), the owner as the sentence's own word with a "you" tag; a status word; a
-  source line with the origin's mark and "Show in conversation ›"; Resume where resumable; Not right); Plan (Add with
-  an optional picked date, Mark done, Rename, "moved once ›"); Around this project (People · Tools & infrastructure, a
-  tool unfolding its specs · Documents & links · Ideas · Parts of this project). The Reader or an entity card is the
-  third column; Esc closes the Reader, then the item or card, then the project.
-- **Backlog (G150):** after Plan, text tabs Open · Doing · Done · All (a dropped item only under All); rows with the
-  id, the title, a triage tag and the age of the last note; Add to backlog. A row opens the item as the third column
-  — the title as the heading, the moves, the description and every note as page prose signed with its author's mark,
-  the links, Add a note. The third column is one slot: the Reader, else a backlog item, else an entity's card.
 - **Writes** are `ProjectWrite` mutations through `Store.perform`: painted where the answer is known (a thread settled
   or restated, a milestone done, renamed or added, a withdrawal), rolled back with the server's own 409/422 sentence
   (a 400's or 404's detail is never shown — it names ids), disabled while Sleep holds the pages; nothing relative is
@@ -3718,7 +3656,7 @@ part is a spec and needs a Mac).** The wire is `api.md`'s g141-6. What the page 
   and falls back to `status == "running"` when an older backend sends no `writing`. `ProjectWriteGate.sleepRunning`
   (the whole run) stays on the search-model switch, whose route refuses while any run goes, and on what stops the
   backend (the background install, Restart to update and the updater's cached check), since that ends a drain between
-  batches too. L · M · D are key presses on the focused project (the Inbox's O / L precedent), never menu key equivalents.
+  batches too. L and M are key presses on the focused project (the Inbox's O / L precedent), never menu key equivalents.
 
 **Looks on pages (owner rulings 2026-10-20).** The Looks page is gone: a look lives on the page of the thing it shows
 (`storage.md`). The entity card draws a page's looks from `LooksCache.shared` (one in-memory cache for the card and
