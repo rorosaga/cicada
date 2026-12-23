@@ -2,268 +2,165 @@ import XCTest
 @testable import CicadaApp
 @testable import CicadaUI
 
-/// Projects v2 (owner 2026-10-19) — what the Projects list and a project's summary show, pure, on the demo's real wire
-/// at T = 2026-09-23, plus synthetic rows for a Past the demo is too small to page.
+/// Ruling 119 — what the Projects list shows, pure, on the demo's real wire at T = 2026-09-23, plus made-up rows for a
+/// list the demo is too small to be.
 @MainActor
 final class ProjectsListTests: XCTestCase {
     private let today = ProjectFixtures.today
     private let us = Locale(identifier: "en_US")
     private func rows() throws -> [ProjectRow] { try ProjectFixtures.load().projects.projects }
 
-    private func ids(_ entries: [ProjectsEntry]) -> [String] { entries.map(\.id) }
-
-    /// `count` archived projects, last heard one per ten days back from `from`; synthetic only.
-    private func pastRows(_ count: Int, from: ISODay) throws -> [ProjectRow] {
-        let objects: [[String: Any]] = (0..<count).map { i in
-            ["id": "past-\(i)", "name": "Past Example \(i)", "oneLiner": "A synthetic past project.",
-             "status": "archived", "lastMomentDay": from.adding(-10 * i).description]
-        }
+    /// Made-up projects, one per dictionary, over the wire's own decoder.
+    private func made(_ objects: [[String: Any]]) throws -> [ProjectRow] {
         let data = try JSONSerialization.data(withJSONObject: ["projects": objects])
         return try JSONDecoder().decode(ProjectsResponse.self, from: data).projects
     }
 
-    /// `count` projects never heard from, the rows that sit under "Nothing heard yet"; synthetic, because the demo's wire
-    /// carries only Bob's own since ruling 56 and all three are in motion.
-    private func unheardRows(_ count: Int) throws -> [ProjectRow] {
-        let objects: [[String: Any]] = (0..<count).map { i in
-            ["id": i == 0 ? "delta-project" : "unheard-\(i)", "name": "Unheard Example \(i)", "status": "active",
-             "oneLiner": "A synthetic project."]
+    /// `count` projects heard from one per day back from `from` days ago; finished ones say when.
+    private func many(_ count: Int, _ id: String, from: Int, finished: Bool = false) throws -> [ProjectRow] {
+        try made((0..<count).map { i in
+            let day = today.adding(-from - i).description
+            var row: [String: Any] = ["id": "\(id)-\(i)", "name": "\(id.capitalized) Example \(i)", "status": "active", "lastMomentDay": day]
+            if finished { row["finishedOn"] = day }
+            return row
+        })
+    }
+
+    /// In motion is the word an agent is told (`ProjectState`); a project resting as well as one gone quiet is Quiet; only
+    /// the person finishes one, and then it is finished whatever its work says.
+    func testTheThreeShelves() throws {
+        let rows = try rows()
+        let now = ProjectsModel.shelves(rows, today: today)
+        XCTAssertEqual(now.moving.map(\.id), ["rover-arm-project", "garden-sensor-project"], "a part is on its project's page")
+        XCTAssertTrue(now.quiet.isEmpty && now.finished.isEmpty)
+        // Heard from every three weeks, the garden is in motion for 43 days: a project is quiet by its own pace.
+        XCTAssertEqual(ProjectsModel.shelves(rows, today: today.adding(30)).moving.map(\.id), ["garden-sensor-project"])
+        for later in [60, 400] {
+            let then = ProjectsModel.shelves(rows, today: today.adding(later))
+            XCTAssertTrue(then.moving.isEmpty)
+            XCTAssertEqual(then.quiet.map(\.id), ["rover-arm-project", "garden-sensor-project"], "newest line first")
         }
-        let data = try JSONSerialization.data(withJSONObject: ["projects": objects])
-        return try JSONDecoder().decode(ProjectsResponse.self, from: data).projects
+        var done = rows
+        let rover = try XCTUnwrap(done.firstIndex { $0.id == "rover-arm-project" })
+        done[rover].finishedOn = today.description
+        let after = ProjectsModel.shelves(done, today: today)
+        XCTAssertEqual(after.finished.map(\.id), ["rover-arm-project"])
+        XCTAssertEqual(after.moving.map(\.id), ["garden-sensor-project"])
     }
 
-    func testTwoTabsCurrentAndPast() throws {
-        let rows = try rows() + unheardRows(9)
-        let tabs = ProjectsModel.tabs(ProjectsModel.counts(rows, today: today))
-        XCTAssertEqual(tabs.map(\.label), ["Current", "Past"])
-        XCTAssertEqual(tabs.map(\.count), [2, 9], "a sub-project sits in its parent's card and is not counted; nine never heard from are past")
-        XCTAssertEqual(ProjectsModel.defaultTab(ProjectsModel.counts(rows, today: today)), .current)
-        XCTAssertEqual(ProjectsModel.defaultTab(ProjectsModel.counts(rows, today: today.adding(400))), .past,
-                       "nothing current: the page opens on Past")
-        XCTAssertEqual(ProjectsGroup(.inMotion), .current)
-        XCTAssertEqual(ProjectsGroup(.quiet).tab, .current, "fading sits under Current")
-        XCTAssertEqual(ProjectsGroup(.resting).tab, .past)
+    /// One he has just started has nothing to say yet; it is not quiet until two weeks have passed with nothing.
+    func testAProjectJustStartedIsInMotion() throws {
+        let new = try made([["id": "bike-trailer", "name": "Bike Trailer", "status": "active", "created": today.description]])
+        XCTAssertEqual(ProjectsModel.shelves(new, today: today).moving.map(\.id), ["bike-trailer"])
+        XCTAssertEqual(ProjectsModel.shelves(new, today: today.adding(15)).quiet.map(\.id), ["bike-trailer"])
     }
 
-    /// Projects v3 (decision 9, amends 2026-10-19's "dropdown that moves if I press again"): a sub-project sits
-    /// indented under its parent, always shown — nothing on the list folds.
-    func testPartsAreAlwaysShownUnderTheirParent() throws {
+    /// Finding looks at every project, a part too, and one whose parent is not the person's is never lost.
+    func testFindReachesPartsAndNothingIsLost() throws {
         let rows = try rows()
-        let entries = ProjectsModel.entries(rows, tab: .current, query: "", today: today)
-        XCTAssertEqual(ids(entries), ["rover-arm-project", "pick-and-place-demo", "garden-sensor-project"])
-        XCTAssertEqual(entries.compactMap(\.line).map(\.depth), [0, 1, 0])
-        XCTAssertEqual(entries.compactMap(\.line).map(\.children), [1, 0, 0])
-
-        let found = ProjectsModel.entries(rows, tab: .current, query: "And Place", today: today)
-        XCTAssertEqual(ids(found), ["pick-and-place-demo"])
-        XCTAssertEqual(found.first?.line?.depth, 0, "a part whose parent is not shown sits flat")
+        XCTAssertEqual(ProjectsModel.shelves(rows, query: "And Place", today: today).ids(chosen: nil), ["pick-and-place-demo"])
+        XCTAssertEqual(ProjectsModel.shelves(rows, query: "zzz", today: today).count, 0)
+        let alone = rows.filter { $0.id == "pick-and-place-demo" }
+        XCTAssertEqual(ProjectsModel.shelves(alone, today: today).count, 1)
     }
 
-    /// A month on, the quiet projects sit under a static "Gone quiet" label under Current — open, never a fold.
-    func testGoneQuietIsAStaticLabelOverItsRows() throws {
-        let rows = try rows()
-        let later = today.adding(30)
-        let counts = ProjectsModel.counts(rows, today: later)
-        let fading = try XCTUnwrap(counts[.fading])
-        XCTAssertGreaterThan(fading, 0)
-        let entries = ProjectsModel.entries(rows, tab: .current, query: "", today: later)
-        XCTAssertTrue(entries.contains(.quiet(count: fading)))
-        let after = entries.drop { $0.id != "projects.quiet" }.dropFirst().compactMap(\.line)
-        XCTAssertEqual(after.count, fading)
-        XCTAssertTrue(after.allSatisfy { $0.group == .fading })
-        XCTAssertEqual(ProjectsModel.standing(try XCTUnwrap(after.first { $0.id == "rover-arm-project" }), today: later),
-                       "Quiet 30 days")
+    /// Forty projects: the ones in motion in full, five of the others and a way to all of them, never a row hidden alone.
+    func testManyProjects() throws {
+        let rows = try many(8, "moving", from: 0) + many(26, "quiet", from: 120) + many(6, "done", from: 200, finished: true)
+        let all = ProjectsModel.shelves(rows, today: today)
+        XCTAssertEqual([all.moving.count, all.quiet.count, all.finished.count], [8, 26, 6])
+        XCTAssertGreaterThan(all.count, ProjectShelves.many)
+        XCTAssertEqual(all.shown(.moving, chosen: nil).count, 8)
+        XCTAssertEqual(all.shown(.quiet, chosen: nil).map(\.id), (0..<5).map { "quiet-\($0)" })
+        XCTAssertEqual(all.shown(.finished, chosen: nil).count, 6, "\"All 6\" would hide one row")
+        XCTAssertEqual(all.shown(.quiet, chosen: .quiet).count, 26)
+        XCTAssertTrue(all.shown(.moving, chosen: .quiet).isEmpty)
     }
 
-    /// "Never 600 rows at once": Past draws a page at a time, newest first, under year labels.
-    func testPastIsPagedUnderYearLabels() throws {
-        let rows = try pastRows(120, from: ISODay(year: 2026, month: 3, day: 1))
-        let first = ProjectsModel.entries(rows, tab: .past, query: "", today: today)
-        XCTAssertEqual(first.first, .year("2026"))
-        XCTAssertEqual(first.compactMap(\.line).count, ProjectsModel.pageSize)
-        XCTAssertEqual(first.last, .more(70))
-        XCTAssertTrue(first.contains(.year("2025")))
-        XCTAssertEqual(first.compactMap(\.line).first?.id, "past-0", "newest heard first")
-        let more = ProjectsModel.entries(rows, tab: .past, query: "", today: today,
-                                         options: ProjectsListOptions(pastLimit: 100))
-        XCTAssertEqual(more.last, .more(20))
-        let found = ProjectsModel.entries(rows, tab: .past, query: "Past Example 117", today: today)
-        XCTAssertEqual(found.compactMap(\.line).map(\.id), ["past-117"], "find reaches past the page")
-        XCTAssertEqual(Copy.Projects.showMore(50, left: 70), "Show 50 more · 70 not shown")
-
-        let demo = ProjectsModel.entries(try self.rows() + unheardRows(9), tab: .past, query: "", today: today)
-        XCTAssertEqual(demo.first, .year("Nothing heard yet"))
-        XCTAssertEqual(demo.compactMap(\.line).count, 9)
-        XCTAssertFalse(demo.contains { if case .more = $0 { true } else { false } })
+    /// DR-68 — the arrow keys walk what is on screen, shelf after shelf, and stop at the ends.
+    func testTheArrowKeysWalkTheRowsOnScreen() throws {
+        let all = ProjectsModel.shelves(try many(2, "moving", from: 0) + many(9, "quiet", from: 120), today: today)
+        let ids = all.ids(chosen: nil)
+        XCTAssertEqual(ids.count, 7)
+        XCTAssertEqual(ProjectsModel.step(1, from: nil, in: ids), "moving-0")
+        XCTAssertEqual(ProjectsModel.step(-1, from: nil, in: ids), "quiet-4")
+        XCTAssertEqual(ProjectsModel.step(1, from: "moving-1", in: ids), "quiet-0")
+        XCTAssertEqual(ProjectsModel.step(1, from: "quiet-4", in: ids), "quiet-4")
+        XCTAssertEqual(ProjectsModel.step(1, from: "gone", in: ids), "moving-0")
+        XCTAssertNil(ProjectsModel.step(1, from: nil, in: []))
     }
 
-    /// The owner: "one signal, not five" — a row is its name, what it is, and where it stands.
-    func testARowSaysWhereItStandsOnce() throws {
-        let lines = ProjectsModel.entries(try rows(), tab: .current, query: "", today: today).compactMap(\.line)
-        let rover = try XCTUnwrap(lines.first { $0.id == "rover-arm-project" })
-        XCTAssertEqual(ProjectsModel.standing(rover, today: today, locale: us), "Next · First grasp, Oct 1st")
-        XCTAssertEqual(ProjectsModel.oneLine(rover.row), "A small arm that picks parts off a tray.")
-        XCTAssertEqual(ProjectsModel.accessibilityLabel(rover, today: today, locale: us),
-                       "Rover Arm Project, Next · First grasp, Oct 1st, 1 part")
-        // VoiceOver hears the row in the same locale it shows: a Mac in Spain (here en_GB) reads "1 Oct".
-        XCTAssertEqual(ProjectsModel.accessibilityLabel(rover, today: today, locale: Locale(identifier: "en_GB")),
-                       "Rover Arm Project, Next · First grasp, Oct 1st, 1 part")
-        let garden = try XCTUnwrap(lines.first { $0.id == "garden-sensor-project" })
-        XCTAssertEqual(ProjectsModel.standing(garden, today: today, locale: us), "Heard 9 days ago")
-        XCTAssertEqual(ProjectsModel.accessibilityLabel(garden, today: today, locale: us),
-                       "Garden Sensor Project, Heard 9 days ago")
+    /// A row reads as its project's page does: the newest line of its Work, and the goal the page calls next.
+    func testARowSaysItsNewestLineAndWhatIsNext() throws {
+        let rover = try ProjectFixtures.row("rover-arm-project")
+        XCTAssertEqual(ProjectsModel.sentence(rover, today: today, locale: us),
+                       "Bob is connecting to Lab Cluster Example to run the Pick And Place Demo")
+        let next = try XCTUnwrap(ProjectsModel.next(rover, today: today, locale: us))
+        XCTAssertEqual(next.name, "First grasp")
+        XCTAssertEqual(next.due, "Oct 1st, in 8 days")
+        XCTAssertFalse(next.late)
+        let late = try XCTUnwrap(ProjectsModel.next(rover, today: ISODay(year: 2026, month: 10, day: 3), locale: us))
+        XCTAssertEqual(late.due, "2 days late")
+        XCTAssertTrue(late.late)
+        XCTAssertNil(ProjectsModel.next(try ProjectFixtures.row("garden-sensor-project"), today: today))
 
-        let past = ProjectsModel.entries(try unheardRows(1), tab: .past, query: "", today: today).compactMap(\.line)
-        XCTAssertEqual(ProjectsModel.standing(try XCTUnwrap(past.first), today: today, locale: us), "",
-                       "under the Nothing heard yet label a row says nothing more")
-        let old = try pastRows(1, from: ISODay(year: 2025, month: 3, day: 3))
-        let oldLine = try XCTUnwrap(ProjectsModel.entries(old, tab: .past, query: "", today: today).compactMap(\.line).first)
-        XCTAssertEqual(ProjectsModel.standing(oldLine, today: today, locale: us), "Mar 3rd",
-                       "the date alone: its year is the label above it")
-        // Overdue says so in words, never red (DR-7).
-        let late = ProjectLine(row: rover.row, state: ProjectsModel.state(rover.row, today: today.adding(10)), depth: 0)
-        XCTAssertEqual(ProjectsModel.standing(late, today: today.adding(10), locale: us),
-                       "Next · First grasp, overdue since Oct 1st")
+        var done = rover
+        done.finishedOn = today.description
+        XCTAssertNil(ProjectsModel.next(done, today: today), "nothing is next on a finished project")
+        var silent = rover
+        silent.last = nil
+        XCTAssertEqual(ProjectsModel.sentence(silent, today: today), "A small arm that picks parts off a tray.")
     }
 
-    /// A ⌘K landing on a project the list hides draws its row first: its tab, Fading, its parents, enough of Past.
-    func testRevealDrawsAHiddenProject() throws {
-        let rows = try rows() + unheardRows(1)
-        XCTAssertEqual(ProjectsModel.reveal("pick-and-place-demo", rows: rows, today: today, pastLimit: 50),
-                       .init(tab: .current, pastLimit: nil))
-        XCTAssertEqual(ProjectsModel.reveal("delta-project", rows: rows, today: today, pastLimit: 50),
-                       .init(tab: .past, pastLimit: nil))
-        XCTAssertEqual(ProjectsModel.reveal("rover-arm-project", rows: rows, today: today.adding(30), pastLimit: 50)?.tab,
-                       .current)
-        XCTAssertNil(ProjectsModel.reveal("nope", rows: rows, today: today, pastLimit: 50))
-        let past = try pastRows(120, from: ISODay(year: 2026, month: 3, day: 1))
-        XCTAssertEqual(ProjectsModel.reveal("past-75", rows: past, today: today, pastLimit: 50)?.pastLimit, 100)
-        XCTAssertNil(ProjectsModel.reveal("past-10", rows: past, today: today, pastLimit: 50)?.pastLimit)
+    /// VoiceOver hears one sentence per row, in the row's own order.
+    func testARowIsReadAloudAsOneSentence() throws {
+        let rover = try ProjectFixtures.row("rover-arm-project")
+        XCTAssertEqual(ProjectsModel.accessibilityLabel(rover, today: today, isNew: true, locale: us),
+                       "Rover Arm Project, New since you last looked, Bob is connecting to Lab Cluster Example to run the Pick And Place Demo, "
+                       + "\(RelativeDay.phrase(today, today: today, locale: us)), Next: First grasp, Oct 1st, in 8 days")
+        var done = rover
+        done.finishedOn = "2026-09-20"
+        XCTAssertTrue(ProjectsModel.accessibilityLabel(done, today: today, locale: us).contains("Finished "))
+        XCTAssertFalse(ProjectsModel.accessibilityLabel(done, today: today, locale: us).contains("Next"))
     }
 
-    /// The tabs carry the counts and the detail says where the open project stands: the eyebrow repeats neither.
-    func testTheEyebrowSaysWhereYouAre() {
-        XCTAssertEqual(ProjectsModel.eyebrow(partial: false), "Projects")
-        XCTAssertEqual(ProjectsModel.eyebrow(partial: true), "Projects · still indexing")
-    }
-
-    /// DR-68 — every project is reachable by keyboard: ↓ walks Current into Gone quiet (both open), ↓ past Past's
-    /// page draws the next, ← on a part goes to its parent.
-    func testEveryProjectIsReachableByKeyboard() throws {
-        let rows = try rows()
-        let later = today.adding(30)
-        let lines = ProjectsModel.entries(rows, tab: .current, query: "", today: later).compactMap(\.line)
-        if let firstQuiet = lines.firstIndex(where: { $0.group == .fading }), firstQuiet > 0 {
-            let down = ProjectsModel.step(1, openId: lines[firstQuiet - 1].id, rows: rows, tab: .current, query: "",
-                                          today: later, options: ProjectsListOptions())
-            XCTAssertEqual(down.open, lines[firstQuiet].id, "↓ walks on into Gone quiet")
-        }
-        XCTAssertEqual(ProjectsModel.step(1, openId: nil, rows: rows, tab: .current, query: "", today: today,
-                                          options: ProjectsListOptions()).open, "rover-arm-project")
-
-        let past = try pastRows(120, from: ISODay(year: 2026, month: 3, day: 1))
-        let paged = ProjectsModel.step(1, openId: "past-49", rows: past, tab: .past, query: "", today: today,
-                                       options: ProjectsListOptions())
-        XCTAssertEqual(paged.options.pastLimit, 100, "↓ on the 50th row draws the next page")
-        XCTAssertEqual(paged.open, "past-50")
-        let end = ProjectsModel.step(1, openId: "past-119", rows: past, tab: .past, query: "", today: today,
-                                     options: ProjectsListOptions(pastLimit: 150))
-        XCTAssertEqual(end.open, "past-119", "the last project stays put")
-
-        let now = ProjectsModel.entries(rows, tab: .current, query: "", today: today).compactMap(\.line)
-        let rover = try XCTUnwrap(now.first { $0.id == "rover-arm-project" })
-        let pick = try XCTUnwrap(now.first { $0.id == "pick-and-place-demo" })
-        XCTAssertEqual(ProjectsModel.side(1, line: rover), .none)
-        XCTAssertEqual(ProjectsModel.side(-1, line: rover), .none)
-        XCTAssertEqual(ProjectsModel.side(-1, line: pick), .open("rover-arm-project"))
-        XCTAssertEqual(ProjectsModel.side(-1, line: nil), .none)
-    }
-
-    /// What it is, where it stands, what happened last, what's next — once each.
-    func testTheSummarySaysEachThingOnce() throws {
-        let rover = try ProjectFixtures.timeline("rover-arm-project")
-        let state = ProjectState.state(ProjectState.Input(rover), today: today)
-        let s = ProjectSummary.make(rover, state: state, today: today, locale: us)
-        XCTAssertEqual(s.stands, "In motion · 1 of 4 milestones done")
-        XCTAssertEqual(s.last?.text, "Today · Bob is connecting to Lab Cluster Example to run the Pick And Place Demo")
-        XCTAssertEqual(s.last?.key, .item("clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23"))
-        XCTAssertEqual(s.next, .init(text: "First grasp · Oct 1st (in 8 days)", key: .milestone("first-grasp")))
-
-        let later = today.adding(30)
-        let quiet = ProjectSummary.make(rover, state: ProjectState.state(ProjectState.Input(rover), today: later),
-                                        today: later, locale: us)
-        XCTAssertEqual(quiet.stands, "Quiet 30 days · 1 of 4 milestones done")
-        XCTAssertEqual(quiet.next?.text, "First grasp · overdue since Oct 1st")
-
-        let garden = try ProjectFixtures.timeline("garden-sensor-project")
-        let g = ProjectSummary.make(garden, state: ProjectState.state(ProjectState.Input(garden), today: today),
-                                    today: today, locale: us)
-        XCTAssertEqual(g.stands, "In motion · no plan yet")
-        XCTAssertEqual(g.last?.text, "Sep 14th · Garden Sensor Project uses Tool Example G")
-        XCTAssertNil(g.next, "no plan and nothing going: the page says Nothing planned and offers Add a milestone")
-
-        // Across the screen, each fact once. The Plan section's folded words never restate the summary's plan.
-        XCTAssertEqual(ProjectSummary.planMeta(state), "", "Where it stands already says 1 of 4 milestones done")
-        XCTAssertEqual(ProjectSummary.planMeta(ProjectState.state(ProjectState.Input(garden), today: today)), "",
-                       "Where it stands already says no plan yet")
-        XCTAssertEqual(ProjectSummary.planMeta(ProjectState.state(ProjectState.Input(garden), today: today.adding(400))),
-                       "No plan yet", "a resting project's summary does not say it, so the section does")
-        // A milestone named after its own project says only its day — in the row and in the detail.
-        let pick = try ProjectFixtures.timeline("pick-and-place-demo")
-        let p = ProjectSummary.make(pick, state: ProjectState.state(ProjectState.Input(pick), today: today), today: today,
-                                    locale: us)
-        XCTAssertEqual(p.next?.text, "Oct 5th (in 12 days)")
-        let late = today.adding(20)
-        XCTAssertEqual(ProjectSummary.make(pick, state: ProjectState.state(ProjectState.Input(pick), today: late),
-                                           today: late, locale: us).next?.text, "overdue since Oct 5th")
-        let pickRow = try ProjectFixtures.row("pick-and-place-demo")
-        XCTAssertEqual(ProjectsModel.standing(ProjectLine(row: pickRow, state: ProjectsModel.state(pickRow, today: today),
-                                                          depth: 1), today: today, locale: us), "Next · Oct 5th")
-        XCTAssertEqual(ProjectsModel.standing(ProjectLine(row: pickRow, state: ProjectsModel.state(pickRow, today: late),
-                                                          depth: 1), today: late, locale: us),
-                       "Next · overdue since Oct 5th")
+    /// A goal named after its own project says only its day.
+    func testAGoalNeverRepeatsItsProjectsName() throws {
         XCTAssertNil(ProjectsModel.milestoneName("pick and place demo ", project: "Pick And Place Demo"))
         XCTAssertEqual(ProjectsModel.milestoneName("First grasp", project: "Rover Arm Project"), "First grasp")
-        // The open row beside its detail is only its name; the others say where they stand; at rest, what they are.
-        let roverRow = try ProjectFixtures.row("rover-arm-project")
-        let roverLine = ProjectLine(row: roverRow, state: ProjectsModel.state(roverRow, today: today), depth: 0)
-        XCTAssertNil(ProjectsModel.secondLine(roverLine, style: .triage, selected: true, today: today, locale: us))
-        XCTAssertEqual(ProjectsModel.secondLine(roverLine, style: .triage, selected: false, today: today, locale: us),
-                       "Next · First grasp, Oct 1st")
-        XCTAssertEqual(ProjectsModel.secondLine(roverLine, style: .wide, selected: false, today: today, locale: us),
-                       "A small arm that picks parts off a tray.")
-        XCTAssertNil(ProjectsModel.secondLine(roverLine, style: .titles, selected: false, today: today, locale: us))
+        let pick = try XCTUnwrap(ProjectsModel.next(ProjectFixtures.row("pick-and-place-demo"), today: today, locale: us))
+        XCTAssertNil(pick.name)
+        XCTAssertEqual(pick.due, "Oct 5th, in 12 days")
     }
 
-    /// The thread Last already says is never Next too.
-    func testNextNeverRepeatsLast() throws {
-        var rover = try ProjectFixtures.timeline("rover-arm-project")
-        rover.milestones = []
-        let state = ProjectState.state(ProjectState.Input(rover), today: today)
-        let s = ProjectSummary.make(rover, state: state, today: today, locale: us)
-        XCTAssertEqual(s.last?.key, .item("clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23"))
-        XCTAssertNotEqual(s.next?.key, .thread("clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23"))
-    }
+    /// Finishing paints the list and the open page at once, asks nobody, and opening again takes the day away.
+    func testFinishingAProject() async throws {
+        let id = "rover-arm-project"
+        let reads = FakeProjectsAPI()
+        reads.timelineReplies[id] = [.success(Conditional(value: try ProjectFixtures.timeline(id), etag: "t", notModified: false))]
+        reads.listReplies = [.success(Conditional(value: try ProjectFixtures.load().projects, etag: "l", notModified: false))]
+        let cache = ProjectsCache(api: reads)
+        await cache.refreshList()
+        await cache.refreshTimeline(id)
+        cache.paint(.finish(id: id, day: today.description), id: UUID())
+        XCTAssertEqual(cache.displayList?.projects.first { $0.id == id }?.finishedOn, today.description)
+        XCTAssertEqual(cache.display(id)?.project.finishedOn, today.description)
+        cache.paint(.finish(id: id, day: nil), id: UUID())
+        XCTAssertNil(cache.displayList?.projects.first { $0.id == id }?.finishedOn)
 
-    /// §3.8 / R-PP9 — the band's span: from the first moment, through today, to the plan.
-    func testTheBandFillsToTodayAndEndsWhereThePlanDoes() throws {
-        let rover = ProjectsModel.span(try ProjectFixtures.timeline("rover-arm-project"), planned: true, today: today)
-        XCTAssertEqual(rover.start.description, "2026-07-15")
-        XCTAssertEqual(rover.end.description, "2026-11-02")
-        XCTAssertEqual(rover.fill, 70.0 / 110.0, accuracy: 0.0001)
-        let allPast = ProgressSpan.of(created: today.adding(-30), days: [], targets: [today.adding(-3)], planned: true,
-                                      today: today)
-        XCTAssertEqual(allPast.end, today.adding(7), "every target behind today: the span still reaches past today")
+        let finish = ProjectChange.finish(id: id, day: today.description).route
+        XCTAssertEqual(finish.method, "PATCH")
+        XCTAssertEqual(finish.path, "/projects/\(id)")
+        XCTAssertEqual(finish.body["finished"] as? Bool, true)
+        XCTAssertEqual(ProjectChange.finish(id: id, day: nil).route.body["finished"] as? Bool, false)
     }
 
     func testTheListSaysWhatItHasBeforeItHasRows() {
-        XCTAssertEqual(ProjectsListState.of(phase: .loading, hasList: false, rows: 0, lines: 0, finding: false), .loading)
-        XCTAssertEqual(ProjectsListState.of(phase: .failed("x"), hasList: false, rows: 0, lines: 0, finding: false), .failed("x"))
-        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 0, lines: 0, finding: false), .empty)
-        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 5, lines: 0, finding: false), .tabEmpty)
-        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 5, lines: 0, finding: true), .noMatch)
-        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 5, lines: 2, finding: false), .list)
+        XCTAssertEqual(ProjectsListState.of(phase: .loading, hasList: false, rows: 0, shown: 0), .loading)
+        XCTAssertEqual(ProjectsListState.of(phase: .failed("x"), hasList: false, rows: 0, shown: 0), .failed("x"))
+        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 0, shown: 0), .empty)
+        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 5, shown: 0), .noMatch)
+        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 5, shown: 2), .list)
     }
 
     /// R-PP24 — ⌘8 and the palette's page row come from `AppTab`; a project row, a follow-up, and the rail's second

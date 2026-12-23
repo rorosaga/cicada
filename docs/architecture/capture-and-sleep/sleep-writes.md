@@ -10,7 +10,10 @@ re-related and committed every night. A page whose claims differ from the file i
 neither written nor re-related; the dates go to `<bank>/_claim_watermarks.json` (`claim_watermarks`, see storage.md: valid
 only while the page holds the date it was made from, read by every door that reconciles or recomputes claims), committed in
 the decay commit. `refresh_related` also reads each linked page once per version of it within a pass (`reads=`, keyed on
-the file's stamp): ~10,000 neighbour fences were parsed again for ~1,400 refreshes. The pending-name store keeps its last
+the file's stamp): ~10,000 neighbour fences were parsed again for ~1,400 refreshes. Since 2026-12-22 the write itself takes a
+linked page's name and type from `bank_index`, read once per version of the page across batches: the owner's page, written by
+every batch, parsed all its neighbours (4,000) again each time. It also cuts a page's text into items once a write, not nine
+times (`section_provenance.shared_scans`). The pending-name store keeps its last
 read per file stamp (`pending_store.load`: one unpickle, each caller its own lines). Measured on the copy, under the batch
 page cache as Sleep runs it, two decay nights and four ordinary batches, old vs new: every reconcile output identical
 (counts, nudge and audit ids), 9,057 pages identical, 1,687 differing only by dates the file holds, and 2 whose Related

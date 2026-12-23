@@ -159,8 +159,10 @@ struct CicadaRuntime: Equatable, Sendable {
         if release {
             let code = URL(fileURLWithPath: bundle).appendingPathComponent("Contents/Resources/backend/app")
             return CicadaRuntime(distribution: .release, bundlePath: bundle, codeRoot: code, cicadaHome: home, port: port,
-                                 memoryRootDefault: releaseMemoryDefault(environment: environment, bundlePath: bundle,
-                                                                         homeDirectory: homeDirectory))
+                                 memoryRootDefault: releaseMemoryDefault(
+                                    environment: environment, bundlePath: bundle, homeDirectory: homeDirectory,
+                                    places: try? Data(contentsOf: home.appendingPathComponent("memory_places.json")),
+                                    fileExists: fileExists))
         }
         let code = BackendProcess.installRoot(
             bundlePath: bundlePath, stampedRepoRoot: infoValue("CicadaRepoRoot") as? String,
@@ -195,8 +197,13 @@ struct CicadaRuntime: Equatable, Sendable {
 
     /// `CICADA_MEMORY_PATH`, else `~/cicada/memory` (`api/config.py`'s own default). A value inside the bundle is
     /// refused: an update replaces the bundle, and a bank must never be replaced with it.
-    static func releaseMemoryDefault(environment: [String: String], bundlePath: String, homeDirectory: URL) -> String {
-        let fallback = homeDirectory.appendingPathComponent("cicada/memory").path
+    /// With nothing in the usual folder, a memory an agent's install already keeps somewhere else is used (`MemoryPlaces`),
+    /// so the app never starts an empty one beside it.
+    static func releaseMemoryDefault(environment: [String: String], bundlePath: String, homeDirectory: URL,
+                                     places: Data? = nil, fileExists: (String) -> Bool = { _ in false }) -> String {
+        let usual = homeDirectory.appendingPathComponent("cicada/memory").path
+        let taken = fileExists(usual + "/.git") || fileExists(usual + "/banks.yaml")
+        let fallback = taken ? usual : MemoryPlaces.root(places, fileExists: fileExists) ?? usual
         guard let raw = environment["CICADA_MEMORY_PATH"], !raw.isEmpty else { return fallback }
         let path = URL(fileURLWithPath: raw).standardizedFileURL.path
         return path == bundlePath || path.hasPrefix(bundlePath + "/") ? fallback : path

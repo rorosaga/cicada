@@ -43,7 +43,7 @@ import yaml
 from loguru import logger
 
 from api.services import claim_reconciler as reconciler
-from api.services import predicates
+from api.services import predicates, side_by_side
 from api.services.claims import VALUE_PREFIX, is_event, is_record, is_value_claim
 from api.services.id_utils import sanitize_id
 from api.services.value_alignment import MAX_LINE_CHARS, Words
@@ -325,12 +325,17 @@ def plan(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict]
     try:
         asks = [(ending, value, prompt(ending, value, words)) for ending, value in pairs]
         asks += [(ending, claim, scope_prompt(ending, claim, tie, words)) for ending, claim, _kind, tie in scoped]
-        for ending, value, text in asks[:MAX_ASKS]:
-            asked += 1
-            reply = judge(text)
+        asks = asks[:MAX_ASKS]
+        asked = len(asks)
+        # One question a pair, none resting on another's answer: a few at once, read in their order.
+        replies, failed = side_by_side.answered([lambda text=text: judge(text) for _, _, text in asks])
+        for index, reply in replies:
+            ending, value, _text = asks[index]
             if isinstance(reply, dict) and reply.get("out_of_date") is True:
                 closes.setdefault(ending.id, set()).add(value.id)
                 audit.append({"action": "value_ended_by", "claim": value.id, "by": ending.id})
+        if failed is not None:
+            raise failed
     except Exception as exc:  # noqa: BLE001 - no answer means the value stays open, as before this step
         logger.info(f"value ended: a call failed ({type(exc).__name__}); the rest of the batch keeps its values")
     logger.info(f"value ended: {asked} value(s) asked, {len(audit)} ended")

@@ -124,7 +124,8 @@ work, update both.
 - **Messages are read only for conversations the person ticked (G179) or follows (G251)**: the app reads them, the backend refuses any
   other; a `user:` turn an agent typed is marked at capture or before Sleep reads it and is never the person's (`who_typed`; doubt leaves it theirs), and an older claim's label is judged by today's record (`evidence.whose_now`); a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
   as are a harness session's or a chat export's assistant's (`external:<harness|app>`, 2026-10-27; relayed apps keep
-  their own rail); an explanation is never written as the person's act, and a claim carries its episode's session.
+  their own rail); **a project shows only the calendars the person ticked, read only (ruling 119):** never one guessed from
+  a title, nothing written to a calendar; an explanation is never written as the person's act, and a claim carries its episode's session.
   **Ruling 50 (2026-10-29):** so is a note an agent saved (`cicada_save_episode` by any door, `cicada save` from
   an agent's shell) — `assistant` throughout, never a promotion exchange, its claims `external:<harness>`
   (`authorship`, `storage.md`).
@@ -175,6 +176,9 @@ work, update both.
   **74a (2026-11-23):** a same-name pair Sleep holds in doubt it joins itself on a located link read twice, undoable; one that reads like two is not asked.
   **74b (2026-11-24):** a name held in full joins its short-name page on the person's own located words naming both as one, read twice; an undo keeps them apart.
   **74c (2026-11-24):** a plain misspelling is assumed, not asked: joined on one located same-fact line per side, read twice, else held quietly (`typo_join`); a question the record already answers is closed (`answered_questions`).
+  **121 (2026-12-22, off by default; `api/scripts/two_names.py on|off`):** two names for one person or thing join on words that present them as one, or on one rare fact of each side
+  plus names code sees as forms of one name that fit nobody else, read twice; never a person with a thing, a part with its whole;
+  else the doubt is on record (`names:`), read again when something new is said, asked once with what was said of each (`two_names`).
   **A person's name (2026-12-21):** words, or a page, that say a name is a company's, a product's or a place's never name a person (`name_or_thing`); the question stays open.
   **Ruling 82:** the main model re-reads open questions against the record (`question_revisit`): located, read twice, undoable.
   **Ruling 105 (2026-12-07):** silence settles what words cannot: a fading concept, tool, company or media page is archived
@@ -199,11 +203,12 @@ work, update both.
   **Slice 3 (ruling 75, owner 2026-11-23):** a newer file of the same meeting (same `YYYY-MM-DD HHMM`) revises its one
   episode; a page, alias, held claim or question only the removed text supported follows (archived undoably, dropped,
   withdrawn), nothing past independent support; a deleted source keeps what it taught, marked; the run says what changed (`revision_cascade`).
-- **What may be sensitive (G235, ruling 60):** found with no model before an engine reads it (`sensitive_text`: offsets and a
+- **What may be sensitive (G235, rulings 60 and 125):** found with no model before an engine reads it (`sensitive_text`: offsets and a
   kind, never a value nor a hash of one); a confident hit is held back as a typed mark, the stored body untouched, an unsure
   one reported; a page never repeats either. **One door:** by value, inside `providers.resolve_llm_fn`, so no engine Cicada
   runs reads it, on any job (`sensitive_hold`); an agent the person talks to reads
-  the record as stored until they remove it. One review, one row per conversation, the person's alone. Remove (`sensitive_purge`)
+  the record as stored until they remove it, but only once Sleep has checked it: before that every agent door holds the
+  same confident values back (`sensitive_hold.for_agent`, `AGENT_DOORS`, 2026-12-22). One review, one row per conversation, the person's alone. Remove (`sensitive_purge`)
   commits the older version first; git history is never rewritten, and the copy says so. **A wrong alarm never rewrites something unrelated:** only a confident, distinctive value rare in the bank
   travels; a token more than three other conversations hold is not masked by value either (`capture-and-sleep.md`).
 - **Entity promotion:** a first mention stays in the index; a page needs 2+ conversations, >3 exchanges with the person's
@@ -444,6 +449,8 @@ work, update both.
   only its normalised, per-install-salted hash — the URL is never stored, logged, sent or shown (`mcp.md`, "Identity").
   G228 permits the capture hook to observe its own launch chain to name a host app (T3 Code): parent pid and exec path
   only, bounded, in-process, never another process's arguments or environment (`capture-and-sleep.md`).
+  Ruling 119: the registry also keeps when a session's turn last ended, and a project's page may show that a session is at
+  work, by its app and its time only: never the prompt, nor why a turn stopped (`mcp/conversation.md`, "At work").
 
 ### The app
 

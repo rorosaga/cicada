@@ -12,7 +12,6 @@ better than polluting the graph with a wrongly-typed stub.
 from __future__ import annotations
 import re
 from pathlib import Path
-import yaml
 from api.services import markdown_parser
 
 # Dates like "2026-09-01", "2026-09", or "2026" — never real named entities.
@@ -70,7 +69,7 @@ def promote_relationship_targets(memory_path: Path, *, min_refs: int = 1) -> lis
     edges_file = memory_path / "graph_edges.yaml"
     if not edges_file.exists():
         return []
-    edges = (yaml.safe_load(edges_file.read_text()) or {}).get("edges", [])
+    edges = (markdown_parser.load_yaml_file(edges_file) or {}).get("edges", [])
     existing = {f.stem for f in ents.glob("*.md")}
 
     refs: dict[str, list] = {}

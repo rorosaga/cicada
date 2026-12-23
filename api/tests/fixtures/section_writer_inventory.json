@@ -237,25 +237,25 @@
   ],
   "services/conflict_resolver.py": [
     {
-      "function": "apply_changes",
+      "function": "_apply_changes",
       "method": "write",
       "frontmatter": "frontmatter",
       "disposition": "refresh_or_preserve"
     },
     {
-      "function": "apply_changes",
+      "function": "_apply_changes",
       "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "refresh_or_preserve"
     },
     {
-      "function": "apply_changes",
+      "function": "_apply_changes",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "refresh_or_preserve"
     },
     {
-      "function": "apply_changes",
+      "function": "_apply_changes",
       "method": "write",
       "frontmatter": "parsed.frontmatter",
       "disposition": "refresh_or_preserve"
@@ -2176,6 +2176,20 @@
   "services/typo_join.py": [
     {
       "function": "_materialize",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
+  "services/two_names.py": [
+    {
+      "function": "_refit",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "write_question",
       "method": "write",
       "frontmatter": "fm",
       "disposition": "fresh_frontmatter_untracked"

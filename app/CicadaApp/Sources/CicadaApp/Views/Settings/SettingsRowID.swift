@@ -158,7 +158,7 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let trainingRecord = SettingsRowID("trainingRecord")
     /// Ruling 84 (2026-11-26): the folders Cicada's own agent may read, the person's choice.
     static let agentReadFolders = SettingsRowID("agentReadFolders")
-    // Privacy & data → Permissions (owner 2026-11-03): onboarding's Permissions rows, the same component
+    // Privacy & data → Permissions (owner 2026-11-03): one row per macOS permission
     static let permissions = SettingsRowID("permissions")
     // Search & files (owner, 2026-10-14): the folder list and the two consent rows. Search version, Rebuild search,
     // the Advanced disclosure and Memory's Fetch link previews left the app (settings defaults, owner 2026-10-22).

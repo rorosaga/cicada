@@ -395,7 +395,7 @@ extension ReaderColumn {
         router.close()
         Task {
             if await store.perform(write) { projectsCache.confirmPaint(write.overlayId) }
-            await projectsCache.refreshConversations(project)
+            await projectsCache.refreshWork(project)
             await projectsCache.refreshTimeline(project)
         }
     }

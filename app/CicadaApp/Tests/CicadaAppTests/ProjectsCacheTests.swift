@@ -29,10 +29,20 @@ final class FakeProjectsAPI: ProjectsAPI {
         return try next.get()
     }
 
-    var conversationReplies: [String: ProjectConversationsPage] = [:]
-    func fetchProjectConversations(id: String, etag: String?) async throws -> Conditional<ProjectConversationsPage> {
-        guard let page = conversationReplies[id] else { throw APIError.serverUnreachable }
-        return Conditional(value: page, etag: "c-\(id)", notModified: false)
+    var workReplies: [String: ProjectWork] = [:]
+    private(set) var workAsked: [String] = []
+    /// Keyed `<id>`, `<id>?before=<day>` or `<id>?day=<day>`.
+    func fetchProjectWork(id: String, day: String?, before: String?, etag: String?) async throws -> Conditional<ProjectWork> {
+        let key = id + (day.map { "?day=\($0)" } ?? before.map { "?before=\($0)" } ?? "")
+        workAsked.append(key)
+        guard let page = workReplies[key] else { throw APIError.serverUnreachable }
+        return Conditional(value: page, etag: "w-\(key)", notModified: false)
+    }
+
+    var calendarsReply: ProjectCalendars?
+    func fetchProjectCalendars(id: String) async throws -> ProjectCalendars {
+        guard let calendarsReply else { throw APIError.serverUnreachable }
+        return calendarsReply
     }
 }
 
@@ -148,7 +158,7 @@ final class ProjectsCacheTests: XCTestCase {
         XCTAssertTrue(ProjectsRefresh.shouldRevalidate(old: nil, new: a))
         XCTAssertFalse(ProjectsRefresh.shouldRevalidate(old: a, new: a))
         XCTAssertFalse(ProjectsRefresh.shouldRevalidate(old: a, new: nil))
-        for key in ["entities", "episodes", "inbox", "bank"] {
+        for key in ["entities", "episodes", "inbox", "sessions", "bank"] {
             var c = a.components
             c[key] = "2"
             XCTAssertTrue(ProjectsRefresh.shouldRevalidate(old: a, new: VersionVector(version: "2", components: c)), key)

@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import CicadaApp
 
-// Onboarding's two sounds (owner 2026-10-24, "Yes, soft and rare"; DESIGN_RULES §9). Every test runs on a recording
+// Onboarding's one sound (owner 2026-10-24, "Yes, soft and rare"; DESIGN_RULES §9). Every test runs on a recording
 // player: nothing here makes a sound or reads the Mac's real sound settings.
 
 @MainActor
@@ -23,34 +23,22 @@ final class OnboardingSoundTests: XCTestCase {
         return (OnboardingSound(player: player, settings: { current }, host: host ?? app), player)
     }
 
-    func testEachMomentPlaysItsOwnSystemSoundOnceAtTheAlertVolume() {
+    func testTheMomentPlaysItsSystemSoundOnceAtTheAlertVolume() {
         let (sound, player) = make()
-        XCTAssertTrue(sound.moment(.permissionGranted, inDemo: false))
         XCTAssertTrue(sound.moment(.firstAgentCall, inDemo: false))
-        XCTAssertEqual(player.played.map(\.name), ["Tink", "Pop"])
-        XCTAssertEqual(player.played.map(\.volume), [0.5, 0.5])
-    }
-
-    func testAMomentNeverPlaysTwice() {
-        let (sound, player) = make()
-        sound.moment(.permissionGranted, inDemo: false)
-        XCTAssertFalse(sound.moment(.permissionGranted, inDemo: false))
-        XCTAssertFalse(sound.moment(.permissionGranted, inDemo: false))
-        sound.moment(.firstAgentCall, inDemo: false)
-        XCTAssertFalse(sound.moment(.firstAgentCall, inDemo: false))
-        XCTAssertEqual(player.played.count, 2)
+        XCTAssertFalse(sound.moment(.firstAgentCall, inDemo: false), "never twice")
+        XCTAssertEqual(player.played.map(\.name), ["Pop"])
+        XCTAssertEqual(player.played.map(\.volume), [0.5])
     }
 
     func testInterfaceSoundsOffIsSilent() {
         let (sound, player) = make(SystemSoundSettings(interfaceSoundsOn: false, muted: false, alertVolume: 1))
-        XCTAssertFalse(sound.moment(.permissionGranted, inDemo: false))
         XCTAssertFalse(sound.moment(.firstAgentCall, inDemo: false))
         XCTAssertTrue(player.played.isEmpty)
     }
 
     func testAMutedMacIsSilent() {
         let (sound, player) = make(SystemSoundSettings(interfaceSoundsOn: true, muted: true, alertVolume: 1))
-        XCTAssertFalse(sound.moment(.permissionGranted, inDemo: false))
         XCTAssertFalse(sound.moment(.firstAgentCall, inDemo: false))
         XCTAssertTrue(player.played.isEmpty)
     }
@@ -66,16 +54,14 @@ final class OnboardingSoundTests: XCTestCase {
         var settings = SystemSoundSettings(interfaceSoundsOn: true, muted: true, alertVolume: 1)
         let player = RecordingPlayer()
         let sound = OnboardingSound(player: player, settings: { settings }, host: app)
-        sound.moment(.permissionGranted, inDemo: false)
+        sound.moment(.firstAgentCall, inDemo: false)
         settings.muted = false
-        XCTAssertFalse(sound.moment(.permissionGranted, inDemo: false))
+        XCTAssertFalse(sound.moment(.firstAgentCall, inDemo: false))
         XCTAssertTrue(player.played.isEmpty)
-        XCTAssertTrue(sound.moment(.firstAgentCall, inDemo: false))
     }
 
     func testADemoBankIsSilent() {
         let (sound, player) = make()
-        XCTAssertFalse(sound.moment(.permissionGranted, inDemo: true))
         XCTAssertFalse(sound.moment(.firstAgentCall, inDemo: true))
         XCTAssertTrue(player.played.isEmpty)
     }
@@ -84,7 +70,6 @@ final class OnboardingSoundTests: XCTestCase {
         for host in [OnboardingSoundHost(runningTests: true, verifyCopy: false),
                      OnboardingSoundHost(runningTests: false, verifyCopy: true)] {
             let (sound, player) = make(host: host)
-            sound.moment(.permissionGranted, inDemo: false)
             sound.moment(.firstAgentCall, inDemo: false)
             XCTAssertTrue(player.played.isEmpty, "\(host)")
         }
@@ -97,7 +82,7 @@ final class OnboardingSoundTests: XCTestCase {
         XCTAssertFalse(OnboardingSoundHost.live.verifyCopy)
         let player = RecordingPlayer()
         let sound = OnboardingSound(player: player, settings: { self.audible })
-        sound.moment(.permissionGranted, inDemo: false)
+        sound.moment(.firstAgentCall, inDemo: false)
         XCTAssertTrue(player.played.isEmpty)
     }
 
@@ -108,7 +93,7 @@ final class OnboardingSoundTests: XCTestCase {
         XCTAssertFalse("com.rorosaga.cicada".hasPrefix(OnboardingSoundHost.verifyBundlePrefix))
     }
 
-    /// Both sounds are built-in macOS sounds, so nothing is bundled.
+    /// It is a built-in macOS sound, so nothing is bundled.
     func testTheSoundsAreTheSystemsOwn() {
         for moment in OnboardingSoundMoment.allCases {
             XCTAssertTrue(FileManager.default.fileExists(atPath: "/System/Library/Sounds/\(moment.soundName).aiff"),
@@ -136,7 +121,7 @@ final class OnboardingSoundTests: XCTestCase {
             let text = try String(contentsOf: file, encoding: .utf8)
             if !["OnboardingSound.swift", "LampSound.swift"].contains(file.lastPathComponent) {
                 for needle in players where text.contains(needle) {
-                    XCTFail("\(file.lastPathComponent) plays a sound (`\(needle)`): sound is allowed only for onboarding's two moments and the lamp's click (DESIGN_RULES §9, 2026-10-24, 2026-11-07)")
+                    XCTFail("\(file.lastPathComponent) plays a sound (`\(needle)`): sound is allowed only for onboarding's one moment and the lamp's click (DESIGN_RULES §9, 2026-10-24, 2026-11-07)")
                 }
             }
             if text.contains("OnboardingSound()") || text.contains(".moment(.") { holders.append(file.lastPathComponent) }

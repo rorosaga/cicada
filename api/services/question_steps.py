@@ -19,7 +19,7 @@ from loguru import logger
 
 def has_work(memory_path: Path, *, today: date | None = None) -> bool:
     """True when at least one question step's own candidate filter finds something."""
-    from api.services import described_landing, full_name_join, question_revisit, same_name_doubts, typo_join, which_one_reader
+    from api.services import described_landing, full_name_join, question_revisit, same_name_doubts, two_names, typo_join, which_one_reader
 
     memory_path = Path(memory_path)
     day = (today or date.today()).isoformat()
@@ -36,6 +36,7 @@ def has_work(memory_path: Path, *, today: date | None = None) -> bool:
         ("same-name review", flagged),
         ("full-name join", lambda: bool(full_name_join.candidates(memory_path))),
         ("typo join", lambda: bool(typo_join.all_candidates(memory_path))),
+        ("two names", lambda: two_names.has_work(memory_path)),
         ("question revisit", lambda: bool(question_revisit.candidates(memory_path, today=today))),
         ("described landing", lambda: bool(described_landing.plan_bank(memory_path).groups)),
         ("which-one reader", which_one),

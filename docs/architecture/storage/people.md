@@ -76,7 +76,9 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
   (derived on read, Q2). `not_mine: {day}` — a dismissed suggestion; the page is never archived, deleted or retyped for
   it. `description` + `description_by: {by, day, session?}` — the person's header line (Q5); Sleep's article stays the
   Overview. `conversations_added` (an id = the person's tie; `{episode, by, session?}` = an agent's, which only it may
-  untie) and `conversations_removed` (the person's untie, which every automatic signal respects).
+  untie) and `conversations_removed` (the person's untie, which every automatic signal respects). A removal of a hand tie
+  keeps what it replaced (`{episode | entity, was}`), so Undo puts an agent's tie back as that agent's
+  (`project_ownership._undone`; `undo` on both doors, the person's alone); a merge keeps the removal and drops `was`.
   `entities_added` / `entities_removed` (decision 10, 2026-10-28; `project_ownership.tie_page`, their one writer) —
   "Pages in this project" tied by hand: an id = the person's tie; `{entity, by, session?}` = a trusted agent's;
   `{entity, by, session?, proposed: true}` = another agent's proposal, shown for the person to take and never counted

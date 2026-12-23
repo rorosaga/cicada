@@ -10,18 +10,25 @@ enum ProjectChange: Equatable, Sendable {
     case accept(id: String, name: String?)
     case dismiss(id: String)
     case header(id: String, name: String?, description: String?)
+    /// The person calls it finished, or opens it again. `day` paints it at once.
+    case finish(id: String, day: String?)
     case tie(id: String, episode: String, remove: Bool)
     case addInfluence(id: String, url: String?, what: String?, entity: String?, how: String?, note: String?)
     case withdrawInfluence(id: String, claimId: String?, page: String?, ref: String?, predicate: String?)
     /// Decision 10 (2026-10-28): Pages in this project — Add a page (`name` paints the row at once) or "Not part of it".
     case tiePage(id: String, entity: String, name: String?, type: String?, remove: Bool)
+    /// Undo after Take out: the page or file is as it was, an agent's tie included.
+    case giveBack(id: String, page: ProjectPageRow)
+
+    /// Ruling 119: the calendars it shows, the whole list (`shown` paints them at once). Nothing is written to a calendar.
+    case calendars(id: String, shown: [ProjectCalendar])
 
     var projectId: String? {
         switch self {
         case .create: return nil
-        case .accept(let id, _), .dismiss(let id), .header(let id, _, _), .tie(let id, _, _),
+        case .accept(let id, _), .dismiss(let id), .header(let id, _, _), .finish(let id, _), .tie(let id, _, _),
              .addInfluence(let id, _, _, _, _, _), .withdrawInfluence(let id, _, _, _, _),
-             .tiePage(let id, _, _, _, _):
+             .tiePage(let id, _, _, _, _), .giveBack(let id, _), .calendars(let id, _):
             return id
         }
     }
@@ -47,6 +54,8 @@ enum ProjectChange: Equatable, Sendable {
             if let name { body["name"] = name }
             if let description { body["description"] = description }
             return ("PATCH", APIClient.projectPath(id), body)
+        case .finish(let id, let day):
+            return ("PATCH", APIClient.projectPath(id), ["finished": day != nil])
         case .tie(let id, let episode, let remove):
             return ("POST", APIClient.projectPath(id, "conversations"), ["episode": episode, "remove": remove])
         case .addInfluence(let id, let url, let what, let entity, let how, let note):
@@ -66,6 +75,11 @@ enum ProjectChange: Equatable, Sendable {
             return ("POST", APIClient.projectPath(id, "influences", "withdraw"), body)
         case .tiePage(let id, let entity, _, _, let remove):
             return ("POST", APIClient.projectPath(id, "pages"), ["entity": entity, "remove": remove])
+        case .giveBack(let id, let page):
+            return page.episodeId.map { ("POST", APIClient.projectPath(id, "conversations"), ["episode": $0, "undo": true]) }
+                ?? ("POST", APIClient.projectPath(id, "pages"), ["entity": page.id, "undo": true])
+        case .calendars(let id, let shown):
+            return ("PUT", APIClient.projectPath(id, "calendars"), ["ids": shown.map(\.id)])
         }
     }
 }

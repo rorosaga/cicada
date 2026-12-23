@@ -41,7 +41,7 @@ from typing import Callable
 from loguru import logger
 
 from api.services import claim_reconciler as reconciler
-from api.services import judge_log, training_record
+from api.services import judge_log, side_by_side, training_record
 from api.services.claims import VALUE_PREFIX, is_value_claim, same_value_attribute
 
 STAGE = "value_match"
@@ -374,12 +374,40 @@ def _ids(lines: list[Line]) -> list[str]:
     return [str(c.id) for ln in lines for c in ln.claims]
 
 
-def _checked(new: Line, other: Line, ask: Ask, judge: Callable[[str], dict], memory_path, reading: str) -> bool:
-    """:func:`confirmed`, its answer logged."""
-    with training_record.about(pages=[ask.subject], claims=_ids([new, other])):
-        yes = confirmed(new, other, ask, judge)
-    judge_log.note_values(memory_path, ask.subject, reading, [(_sentence(new), [_sentence(other)], yes)])
-    return yes
+def _read(asks: list[Ask], judge: Callable[[str], dict], template: str, reading: str, memory_path,
+          most_checks: int) -> tuple[dict[int, list[tuple[Line, Line]]], int, Exception | None]:
+    """One reading of every page, then one check of every join they proposed (at most ``most_checks`` over all pages, taken
+    in the pages' order), a few calls at once: ``({page's place: the joins that stand}, checks, a failure)``. A page
+    whose reading or check has no answer is left out and keeps its words. Renames nothing."""
+    def about(ask: Ask, lines: list[Line], call: Callable[[], object]):
+        def asked():
+            with training_record.about(pages=[ask.subject], claims=_ids(lines)):
+                return call()
+        return asked
+
+    replies, failed = side_by_side.answered(
+        [about(ask, ask.lines, lambda ask=ask: judge(prompt(ask, template))) for ask in asks])
+    kept: dict[int, list[tuple[Line, Line]]] = {}
+    checks: list[tuple[int, Line, Line]] = []
+    for place, reply in replies:
+        proposed = proposals(reply, asks[place])
+        _log_read(memory_path, asks[place], reading, proposed)
+        kept[place] = []
+        checks += [(place, new, other) for new, other in proposed]
+    checks = checks[:most_checks]
+    verdicts, check_failed = side_by_side.answered(
+        [about(asks[place], [new, other], lambda p=place, n=new, o=other: confirmed(n, o, asks[p], judge))
+         for place, new, other in checks])
+    said = dict(verdicts)
+    for index, (place, new, other) in enumerate(checks):
+        if index not in said:
+            kept.pop(place, None)
+            continue
+        judge_log.note_values(memory_path, asks[place].subject, f"{reading}_check",
+                              [(_sentence(new), [_sentence(other)], said[index])])
+        if said[index] and place in kept:
+            kept[place].append((new, other))
+    return kept, len(checks), failed or check_failed
 
 
 def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict] | None,
@@ -387,57 +415,49 @@ def align(incoming: list, existing_by_subject: dict, judge: Callable[[str], dict
     """Rename the batch's new values onto the attribute they restate: one judge call per page that needs it, then one
     check per join it proposes. ``judge`` takes a prompt and returns the parsed JSON object (``{}`` for none). Mutates
     ``incoming``; returns audit entries. ``memory_path`` lets each listed value carry the person's own words from its
-    span (`Words`); without it the judge reads the claims' sentences alone. A failed call costs the batch its joins from then on, never a claim (Stage 3
-    then runs as it did before this step).
+    span (`Words`); without it the judge reads the claims' sentences alone. A failed call costs its page, and the pages
+    not asked yet, their joins, never a claim (Stage 3 then runs as it did before this step).
 
     ``reread`` (2026-11-24) is a second reader, the cycle's main model: a page whose NEW lines the first reading and
     its check left alone is read once more, the lines it proposes are checked by the same reader, and a join needs its
     yes to both. The newer value is then no longer new, so no later batch asks about the pair again: each pair is read
-    twice at most, ever, and nothing is stored to know it."""
+    twice at most, ever, and nothing is stored to know it.
+
+    No page's answer depends on another page's, so each round's calls overlap (`side_by_side`, 2026-12-22): every page's
+    reading, the checks, the second readings, their checks. The caps and the audit go in the pages' order, so prompts,
+    joins and audit are those of one page after another. ``judge`` and ``reread`` are called from several threads."""
     if judge is None:
         return []
-    audit: list[dict] = []
-    asked = checked = reread_asks = reread_checked = reread_joined = 0
+    joined: dict[int, list[dict]] = {}
+    checked = reread_checked = reread_joined = 0
+    asks: list[Ask] = []
+    again: list[tuple[int, Ask]] = []
     try:
-        for ask in questions(incoming, existing_by_subject, Words(memory_path) if memory_path else None):
-            asked += 1
-            kept = []
-            with training_record.about(pages=[ask.subject], claims=_ids(ask.lines)):
-                proposed = proposals(judge(prompt(ask)), ask)
-            _log_read(memory_path, ask, "first", proposed)
-            for new, other in proposed:
-                if checked >= MAX_CHECKS:
-                    break
-                checked += 1
-                if _checked(new, other, ask, judge, memory_path, "first_check"):
-                    kept.append((new, other))
-            for group in groups(kept):
-                for claim_id, was, now in rename(group):
-                    audit.append({"action": "value_aligned", "claim": claim_id, "from": was, "to": now})
-            second = refused(ask) if reread is not None and reread_asks < MAX_REREADS else None
-            if second is None:
-                continue
-            reread_asks += 1
-            kept = []
-            with training_record.about(pages=[second.subject], claims=_ids(second.lines)):
-                proposed = proposals(reread(prompt(second, REREAD)), second)
-            _log_read(memory_path, second, "second", proposed)
-            for new, other in proposed:
-                if reread_checked >= MAX_REREAD_CHECKS:
-                    break
-                reread_checked += 1
-                if _checked(new, other, second, reread, memory_path, "second_check"):
-                    kept.append((new, other))
-            for group in groups(kept):
-                for claim_id, was, now in rename(group):
-                    reread_joined += 1
-                    audit.append({"action": "value_aligned", "claim": claim_id, "from": was, "to": now,
-                                  "reading": "second"})
+        asks = questions(incoming, existing_by_subject, Words(memory_path) if memory_path else None)
+        kept, checked, failed = _read(asks, judge, PROMPT, "first", memory_path, MAX_CHECKS)
+        for place in sorted(kept):
+            joined[place] = [{"action": "value_aligned", "claim": claim_id, "from": was, "to": now}
+                             for group in groups(kept[place]) for claim_id, was, now in rename(group)]
+        if reread is not None:
+            left = ((place, refused(asks[place])) for place in sorted(kept))
+            again = [(place, ask) for place, ask in left if ask is not None][:MAX_REREADS]
+            kept, reread_checked, second_failed = _read([ask for _, ask in again], reread, REREAD, "second", memory_path,
+                                                        MAX_REREAD_CHECKS)
+            failed = failed or second_failed
+            for nth in sorted(kept):
+                rows = [{"action": "value_aligned", "claim": claim_id, "from": was, "to": now, "reading": "second"}
+                        for group in groups(kept[nth]) for claim_id, was, now in rename(group)]
+                reread_joined += len(rows)
+                joined[again[nth][0]] += rows
+        if failed is not None:
+            logger.info(f"value alignment: a call failed ({type(failed).__name__}); the pages without an answer keep "
+                        "their words")
     except Exception as exc:  # noqa: BLE001 - no judge answer means no alignment, never a lost batch
-        logger.info(f"value alignment: a call failed ({type(exc).__name__}); the rest of the batch keeps its words")
-    if asked:
-        logger.info(f"value alignment: {asked} page(s) asked, {checked} join(s) checked, {len(audit) - reread_joined} "
-                    f"value(s) joined; second reading: {reread_asks} page(s), {reread_checked} checked, "
+        logger.info(f"value alignment: stopped ({type(exc).__name__}); the rest of the batch keeps its words")
+    audit = [row for place in sorted(joined) for row in joined[place]]
+    if asks:
+        logger.info(f"value alignment: {len(asks)} page(s) asked, {checked} join(s) checked, {len(audit) - reread_joined} "
+                    f"value(s) joined; second reading: {len(again)} page(s), {reread_checked} checked, "
                     f"{reread_joined} joined")
     return audit
 

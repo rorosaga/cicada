@@ -326,11 +326,14 @@ public enum CicadaTheme {
     /// DR-18 — the 2 pt rule a quote block is indented behind.
     public static var quoteRule: Color { mode == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14) }
 
-    // MARK: - Progress (§3.8 — the Projects band; the one Meadow-derived data hue)
+    // MARK: - Progress (§3.8: the one green that carries data)
     public static var progressFill: Color { mode == .dark ? Dark.progressFill : Light.progressFill }
-    /// §3.8 / R-PP9 — an unplanned project's open end: the approved mock's dash (white 22 % / black 22 %). It is drawn
-    /// only past today on a bar with no plan, so it never reads as a grey remainder ("almost done").
-    public static var progressOpenEnd: Color { mode == .dark ? Color.white.opacity(0.22) : Color.black.opacity(0.22) }
+    /// A day on a project's strip (§3.8, ruling 119): 0 is a day with nothing, 1...4 greener the more happened. The empty
+    /// square is ink, so it sits right on every look's ground.
+    public static func workDay(_ level: Int) -> Color {
+        guard level > 0 else { return textPrimary.opacity(mode == .dark ? 0.08 : 0.06) }
+        return (mode == .dark ? Dark.workDays : Light.workDays)[min(level, 4) - 1]
+    }
 
     // MARK: - Meadow nature tokens (G137, spec R-M2)
     // Ambient ONLY: washes, art, onboarding / empty-state / header bands.
@@ -730,6 +733,7 @@ private extension CicadaTheme {
         static let scrimPanel = Color.black.opacity(0.72)
         static let codeBackground = bgBase
         static let progressFill = Color(hex: 0x6FB57B)
+        static let workDays = [0x1F4F30, 0x2F7A48, 0x4BA468, 0x86DBA0].map { Color(hex: $0) }
 
         // State hues, Tailwind ~500 band — same brightness register as the
         // entity hues above so they read as one system on the near-black base.
@@ -895,6 +899,7 @@ private extension CicadaTheme {
         static let scrimPanel = Color.black.opacity(0.42)
         static let codeBackground = bgBase
         static let progressFill = Color(hex: 0x37753D)
+        static let workDays = [0xA9D8B6, 0x6FB986, 0x3F9A5B, 0x1F6B39].map { Color(hex: $0) }
 
         // Same families, deepened into the Tailwind ~700 band so each clears
         // ~4.5:1 on the near-white surface instead of the ~1.8:1 the dark

@@ -13,9 +13,10 @@ only the pages that changed since the last one; the stages still combine every p
 full read gives (proved on a copy of the owner's bank, byte for byte: ``docs/architecture/capture-and-sleep.md``).
 Whether a claim is current is asked again on every read (it depends on the day), as ``graph_builder`` does.
 
-A full read, which ignores what is kept and fills it again, runs for the first batch of every drain (:func:`full_read`,
-``sleep_cycle._run_batch``): any page whose content changed without its stamp moving is read afresh at least once a
-night. Kept across a restart in ``header_snapshot`` under a mark of the code that computes it. Process-local and
+A plain cycle reads every page afresh (:func:`full_read`, ``sleep_cycle._run_batch``). A drain does it once, at its end
+and on every way out (:func:`audit`, ``sleep_cycle._audit_edges_safely``, since 2026-12-22; its first batch before): each
+page answered from here is read again, and one that says something else (its content changed without its stamp moving)
+is counted, dropped, and the edges and hubs written again. Kept across a restart in ``header_snapshot`` under a mark of the code that computes it. Process-local and
 disposable (the derived-index rail): losing it costs one full read.
 """
 from __future__ import annotations
@@ -46,6 +47,8 @@ class PageTail(NamedTuple):
 #: refills it.
 _READS: dict[str, tuple[int, int, tuple | None, PageTail]] = {}
 _READS_MAX = 65536
+#: The pages answered from ``_READS`` since the last :func:`audit`.
+_SERVED: set[str] = set()
 _LOCK = threading.Lock()
 #: Set by :func:`full_read`: what the block has read afresh (page paths, and ``("bank", path)`` for a bank whose headers
 #: it re-read). A page is read afresh once a block, then served like any other read (the three stages share it).
@@ -107,6 +110,9 @@ def _read(entry) -> tuple[dict, PageTail] | None:
         with _LOCK:
             hit = _READS.get(path)
         if hit is not None and hit[0] == entry.mtime_ns and hit[1] == entry.size and hit[2] == ledger:
+            if fresh is None:
+                with _LOCK:
+                    _SERVED.add(path)
             return fm, hit[3]
     try:
         content = entry.path.read_text(encoding="utf-8")
@@ -134,6 +140,7 @@ def _read(entry) -> tuple[dict, PageTail] | None:
             if len(_READS) >= _READS_MAX:
                 _READS.clear()
             _READS[path] = (entry.mtime_ns, entry.size, ledger, tail)
+            _SERVED.discard(path)
     return fm, tail
 
 
@@ -150,9 +157,89 @@ def _tail_of(body: str) -> PageTail:
     return PageTail(tuple(extract_wikilinks(body)), _one_line_summary(body), facts)
 
 
+def owed(memory_path: Path) -> bool:
+    """Was any page of this bank answered from what is kept since the last :func:`audit`?"""
+    from api.services import claim_reads
+
+    prefix = os.path.join(str(memory_path), "entities") + os.sep
+    with _LOCK:
+        served = set(_SERVED)
+    cache = markdown_parser.open_page_cache()
+    # A run that ends before its tail may have been answered by its page cache alone.
+    pages = set(cache.served) if cache is not None and cache.run_long else set()
+    return any(p.startswith(prefix) for p in served | claim_reads.served() | pages)
+
+
+def audit(memory_path: Path) -> tuple[int, int]:
+    """Read again every page answered from what is kept since the last audit: ``(pages read, pages that say something
+    else than what was kept)``. One read a page checks every store a run answers from: this one, the headers
+    (``bank_index``), the claims (`claim_reads`) and the run's parsed pages (`markdown_parser.page_cache`, when one is
+    open). A page that differs is forgotten by each, so the next reader has it as it is. A page whose stamp moved since
+    is no difference: the next reader reads it anyway."""
+    from api.services import claim_reads
+
+    memory_path = Path(memory_path)
+    prefix = os.path.join(str(memory_path), "entities") + os.sep
+    cache = markdown_parser.open_page_cache()
+    with _LOCK:
+        served = {p for p in _SERVED if p.startswith(prefix)}
+    claims_served, pages_served = claim_reads.served(), set(cache.served) if cache is not None else set()
+    checked, stale = 0, []
+    for entry in bank_index.files(memory_path, "entities"):
+        path = str(entry.path)
+        if path not in served and path not in claims_served and path not in pages_served:
+            continue
+        with _LOCK:
+            hit = _READS.get(path) if path in served else None
+        if hit is not None and ((hit[0], hit[1]) != (entry.mtime_ns, entry.size)
+                                or hit[2] != _ledger_stamp(path, entry.frontmatter)):
+            hit = None
+        checked += 1
+        try:
+            parsed = markdown_parser.parse_afresh(entry.path)
+            same = _same_header(entry.frontmatter, parsed.frontmatter) and (hit is None or _tail_of(parsed.body) == hit[3])
+            if path in claims_served:
+                same = not claim_reads.differs(path, parsed) and same
+            if path in pages_served:
+                same = not cache.differs(path, parsed) and same
+        except Exception:  # noqa: BLE001 - no longer readable: not what was kept
+            same = False
+        if not same:
+            st = _stamp_of(entry.path)
+            if st == (entry.mtime_ns, entry.size):   # rewritten while it was read: the next reader sees that itself
+                stale.append(path)
+    with _LOCK:
+        for path in stale:
+            _READS.pop(path, None)
+        _SERVED.difference_update(served)
+    if stale:
+        bank_index.forget(memory_path, [f"entities/{os.path.basename(p)}" for p in stale])
+    return checked, len(stale)
+
+
+def _same_header(kept: dict, whole: dict) -> bool:
+    """Is ``kept`` (``bank_index``'s, which leaves out two long blocks) the header of a page read whole? A whole read
+    also marks which ledger it folded in (``claims_ledger``'s ``read``): the parse's own mark, not the file's."""
+    def of(fm: dict) -> dict:
+        out = {k: v for k, v in dict.items(fm) if k not in markdown_parser.LEAN_LEAVES_OUT}
+        if isinstance(out.get("claims_ledger"), dict):
+            out["claims_ledger"] = {k: v for k, v in out["claims_ledger"].items() if k != "read"}
+        return out
+    return of(kept) == of(whole)
+
+
+def _stamp_of(path: Path) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
 def clear() -> None:
     with _LOCK:
         _READS.clear()
+        _SERVED.clear()
 
 
 def _reads_of(bank: str) -> dict:

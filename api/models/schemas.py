@@ -2315,6 +2315,7 @@ class ProjectRef(CamelModel):
     mine_via: Optional[str] = None   # app | cli | agent | accepted | folder | import | progress
     description: Optional[str] = None
     description_by: Optional[ProjectDescriptionBy] = None
+    finished_on: Optional[str] = None  # g141-12 (ruling 119): the day the person called it finished
 
 
 class ProjectNow(CamelModel):
@@ -2387,6 +2388,8 @@ class ProjectRow(ProjectRef):
     progress: ProjectProgress = Field(default_factory=ProjectProgress)
     activity: list[ActivityDay] = []
     followups: int = 0
+    # Ruling 119: the newest row of its Work, the same one its page opens with. Only on `GET /projects`.
+    last: Optional["ProjectWorkRow"] = None
 
 
 class SuggestedProject(CamelModel):
@@ -2449,6 +2452,42 @@ class ProjectTimeline(CamelModel):
     pages: list["ProjectPageRow"] = []
     pages_total: int = 0
     page_counts: dict[str, int] = {}
+    # Ruling 119 (3): the calendars the person ticked for it and their events from yesterday on, soonest first.
+    calendars: list["ProjectCalendar"] = []
+    events: list["ProjectEvent"] = []
+
+
+class ProjectCalendar(CamelModel):
+    """A calendar of this Mac a project may show. ``missing``: ticked, and no longer there to follow."""
+    id: str
+    title: str = ""
+    account: Optional[str] = None
+    provider: Optional[str] = None
+    ticked: bool = False
+    missing: bool = False
+
+
+class ProjectEvent(CamelModel):
+    """An event of a ticked calendar: not work, not a mention. ``at`` is None for an all-day one."""
+    id: str                     # its episode
+    title: str = ""
+    day: str
+    end_day: str
+    at: Optional[str] = None
+    calendar: str               # the ticked calendar's id
+    series: Optional[str] = None     # one value for every time a repeating event comes round
+
+
+class ProjectCalendars(CamelModel):
+    """What the picker lists. ``synced``: Cicada has read this Mac's calendars at least once into this memory."""
+    project: str
+    synced: bool = False
+    calendars: list[ProjectCalendar] = []
+
+
+class CalendarsPut(CamelModel):
+    """The whole list as it should be: the ids of the ticked calendars."""
+    ids: list[str]
 
 
 class ProjectPageRow(CamelModel):
@@ -2469,6 +2508,12 @@ class ProjectPageRow(CamelModel):
     qualifier: Optional[str] = None
     display_name: Optional[str] = None
     reason: Optional[str] = None    # ruling 56 (g141-10): an agent's one sentence on why it tied or proposed it
+    # g141-13 (ruling 119): the group it is listed in (people | pages | files | saves), the app a save or a file came
+    # from, and for a file of a watched folder its episode and the folder's name; ``by`` is then who last wrote it.
+    group: str = "pages"
+    origin: Optional[str] = None
+    episode_id: Optional[str] = None
+    folder: Optional[str] = None
 
 
 class ProjectInfluence(CamelModel):
@@ -2522,6 +2567,59 @@ class ProjectConversations(CamelModel):
     proposed: list[ProjectConversationRow] = []   # ruling 56: an agent's proposals, never counted until the person takes one
 
 
+class ProjectWorkGoal(CamelModel):
+    """A goal set, moved or settled in a conversation: what the app words the row from."""
+    name: str
+    status: str = "planned"
+    target: Optional[str] = None
+    was: Optional[str] = None    # the day it had before, when this change moved it
+
+
+class ProjectWorkRow(CamelModel):
+    """One row of a project's Work (ruling 119, `project_work`): conversations of one app on one day, one of the
+    person's own lines, or something that happened on another day than it was told."""
+    id: str
+    kind: str = "conversation"   # conversation | line | happening
+    day: str
+    at: Optional[str] = None     # the last turn's instant that day; None when only the day is known
+    kept: Optional[str] = None   # when Cicada got it: what "new since you looked" compares
+    text: str = ""
+    said: str = "title"          # sleep (on record from the conversation) | person (their own words) | title
+    app: Optional[str] = None    # harness, else origin
+    chat: Optional[str] = None   # which chat, when the line is not its name already
+    conversations: int = 0       # more than one: a folded row, which its day opens
+    lines: int = 1               # happenings on record behind the row
+    minutes: int = 0             # time between turns no more than half an hour apart
+    conversation: Optional[TimelineConversation] = None
+    claim_id: Optional[str] = None   # the happening the line shows, for "That didn't happen"
+    goal: Optional[ProjectWorkGoal] = None
+    settled: Optional[str] = None    # done | dropped: the person's answer about something under way, whose words `text` is
+    why: list[str] = []          # repo | named | claims | added | provider | relay
+    manual: bool = False
+    by: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class ProjectWorking(CamelModel):
+    """A session at work now: a prompt came in and no end of its turn has. Its time and its app, never the prompt."""
+    app: str
+    since: str                       # when the last prompt came in
+    conversation: Optional[TimelineConversation] = None    # None until its first reply is kept
+
+
+class ProjectWork(CamelModel):
+    project: str
+    total: int = 0               # conversations and lines, each once
+    conversations: int = 0
+    days: list[ActivityDay] = []     # every day with a row, counted from the same rows
+    rows: list[ProjectWorkRow] = []
+    next_before: Optional[str] = None    # pass as `before` for the next page; None at the end
+    working: list[ProjectWorking] = []     # newest prompt first; Claude Code and Codex only, first page only
+    resume: Optional[ProjectWorkRow] = None      # the newest conversation that can be reopened on this computer
+    proposed: list[ProjectConversationRow] = []
+    partial: bool = False
+
+
 class ProjectCreate(CamelModel):
     name: str
     description: str = ""
@@ -2538,17 +2636,20 @@ class ProjectAccept(CamelModel):
 class ProjectPatch(CamelModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    finished: Optional[bool] = None
 
 
 class ConversationTie(CamelModel):
     episode: str
     remove: bool = False
+    undo: bool = False    # g141-13: take the person's own untie back, as it was before
 
 
 class PageTie(CamelModel):
     """"Add" (a page id) or "Not part of it" (``remove``) on "Pages in this project"."""
     entity: str
     remove: bool = False
+    undo: bool = False    # g141-13: take the person's own "Take out" back, as it was before
 
 
 class InfluenceCreate(CamelModel):

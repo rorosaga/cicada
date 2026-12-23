@@ -9,6 +9,7 @@ enum ProjectFixtures {
         let today: String
         let projects: ProjectsResponse
         let timelines: [String: ProjectTimeline]
+        let work: [String: ProjectWork]
         let followup: InboxItem
     }
 
@@ -29,5 +30,6 @@ enum ProjectFixtures {
     }
 
     static func timeline(_ id: String) throws -> ProjectTimeline { try XCTUnwrap(load().timelines[id]) }
+    static func work(_ id: String) throws -> ProjectWork { try XCTUnwrap(load().work[id]) }
     static func row(_ id: String) throws -> ProjectRow { try XCTUnwrap(load().projects.projects.first { $0.id == id }) }
 }

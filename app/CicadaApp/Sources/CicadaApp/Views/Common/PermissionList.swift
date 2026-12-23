@@ -134,8 +134,7 @@ struct PermissionList: View {
 }
 
 /// The rows this Mac shows: Chrome's only when it is installed, traces' two only while traces are on
-/// (`MacPermissionRows.visible`). Settings → Privacy & data draws them inside its own card; onboarding's step through
-/// `MacPermissionsCard`.
+/// (`MacPermissionRows.visible`). Settings → Privacy & data draws them inside its own card.
 struct MacPermissionsRows: View {
     let place: PermissionPlace
     var onGranted: ((MacPermission) -> Void)?
@@ -147,15 +146,5 @@ struct MacPermissionsRows: View {
         PermissionList(permissions: MacPermissionRows.visible(tracesOn: traces?.settings.enabled == true,
                                                              chromeInstalled: chrome),
                        place: place, onGranted: onGranted)
-    }
-}
-
-/// The same rows on their own card surface (onboarding's Permissions step).
-struct MacPermissionsCard: View {
-    let place: PermissionPlace
-    var onGranted: ((MacPermission) -> Void)?
-
-    var body: some View {
-        MacPermissionsRows(place: place, onGranted: onGranted).settingsCardSurface()
     }
 }

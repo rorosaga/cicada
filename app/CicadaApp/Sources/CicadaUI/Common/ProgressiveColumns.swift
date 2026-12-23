@@ -61,8 +61,6 @@ public enum ColumnLayout {
     /// column beside it is at its own floor.
     public static let minDraggedList: CGFloat = 220
     public static let maxDraggedList: CGFloat = 560
-    /// How narrow the triage list may go to give a detail the width it asks for (`detailWants`), in units.
-    public static let minYieldedList: CGFloat = 240
 
     /// 280 at a 1200 window, 328 at 1440, straight between, clamped (§5.3's table).
     public static func triageListWidth(window: CGFloat) -> CGFloat {
@@ -81,12 +79,9 @@ public enum ColumnLayout {
 
     /// `wideTriage` (units) asks for a wider triage column where the question's floor still fits beside it — the Feed's
     /// video picker (G162, §9 2026-09-30: 400, so a channel and "length unknown" fit); never narrower than the table's.
-    ///
-    /// `detailWants` (units, 2026-12-21) is the width a detail needs to keep its own side column: the triage list gives
-    /// up what is missing, down to `minYieldedList`. A list the person dragged is never moved.
     public static func plan(contentWidth: CGFloat, navWidth: CGFloat, scale: CGFloat,
                      hasList: Bool = true, hasDetail: Bool, hasTrailing: Bool,
-                     wideTriage: CGFloat? = nil, detailWants: CGFloat? = nil, listWidth: CGFloat? = nil,
+                     wideTriage: CGFloat? = nil, listWidth: CGFloat? = nil,
                      trailingWidth: CGFloat? = nil) -> ColumnPlan {
         let s = max(scale, 0.1)
         let content = max(contentWidth, 0)
@@ -120,8 +115,7 @@ public enum ColumnLayout {
                 readerUnits = available
             }
         case (true, true) where !hasTrailing:
-            var table = triageListWidth(window: window)
-            if let wants = detailWants, available - wants >= minYieldedList { table = min(table, available - wants) }
+            let table = triageListWidth(window: window)
             let triage = draggedList(available - minQuestion)
                 ?? wideTriage.map { max(table, min($0, available - minQuestion)) } ?? table
             if available - triage >= minQuestion {
@@ -182,13 +176,12 @@ public enum ColumnLayout {
 /// a rigid minimum can never widen the window (R-DI6). Animation belongs to the caller: a pointer
 /// path wraps its change in `withAnimation`, a keyboard path in `Instant.run` (DR-60).
 public struct ProgressiveColumns<Header: View, List: View, Detail: View, Trailing: View>: View {
-    public init(panel: String, hasDetail: Bool, hasTrailing: Bool, navWidth: CGFloat, wideTriage: CGFloat? = nil, detailWants: CGFloat? = nil, @ViewBuilder header: @escaping (ColumnPlan) -> Header, @ViewBuilder list: @escaping (ColumnPlan) -> List, @ViewBuilder detail: @escaping (ColumnPlan) -> Detail, @ViewBuilder trailing: @escaping (ColumnPlan) -> Trailing) {
+    public init(panel: String, hasDetail: Bool, hasTrailing: Bool, navWidth: CGFloat, wideTriage: CGFloat? = nil, @ViewBuilder header: @escaping (ColumnPlan) -> Header, @ViewBuilder list: @escaping (ColumnPlan) -> List, @ViewBuilder detail: @escaping (ColumnPlan) -> Detail, @ViewBuilder trailing: @escaping (ColumnPlan) -> Trailing) {
         self.panel = panel
         self.hasDetail = hasDetail
         self.hasTrailing = hasTrailing
         self.navWidth = navWidth
         self.wideTriage = wideTriage
-        self.detailWants = detailWants
         self.header = header
         self.list = list
         self.detail = detail
@@ -204,8 +197,6 @@ public struct ProgressiveColumns<Header: View, List: View, Detail: View, Trailin
     public let navWidth: CGFloat
     /// See `ColumnLayout.plan(wideTriage:)`.
     public var wideTriage: CGFloat? = nil
-    /// See `ColumnLayout.plan(detailWants:)`.
-    public var detailWants: CGFloat? = nil
     @ViewBuilder public var header: (ColumnPlan) -> Header
     @ViewBuilder public var list: (ColumnPlan) -> List
     @ViewBuilder public var detail: (ColumnPlan) -> Detail
@@ -221,7 +212,7 @@ public struct ProgressiveColumns<Header: View, List: View, Detail: View, Trailin
             let widths = PanelWidths.shared
             let plan = ColumnLayout.plan(contentWidth: geo.size.width, navWidth: navWidth,
                                          scale: CGFloat(CicadaTheme.uiScale),
-                                         hasDetail: hasDetail, hasTrailing: hasTrailing, wideTriage: wideTriage, detailWants: detailWants,
+                                         hasDetail: hasDetail, hasTrailing: hasTrailing, wideTriage: wideTriage,
                                          listWidth: widths.width(listKey), trailingWidth: widths.width(readerKey))
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -280,6 +271,5 @@ public enum RowMetrics {
     public static let menuItem: CGFloat = 30   // a menu's item: the D-Sleep mock's engine rows (DR-34)
     public static let keyValue: CGFloat = 32   // a key–value row: the D-Sleep mock's readout (DR-34)
     public static let videoPick: CGFloat = 64  // a video in the picker: an 88 × 50 frame and three lines (G162, §9 2026-09-30)
-    public static let sourceTile: CGFloat = 60 // a source on the Sources grid: its 36 pt mark beside two lines (ROR-7)
     public static let sourceCardContent: CGFloat = 40 // a source card on the Sources root: its 36 pt mark beside one or two lines (G245)
 }

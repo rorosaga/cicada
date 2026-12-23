@@ -210,6 +210,7 @@ enum OriginIconography {
         case "phone": "Phone"
         case "note": "Notes from your devices"
         // Defensive aliases only — see the type doc above.
+        case "youtube": "YouTube"
         case "reddit": "Reddit"
         case "x": "X"
         // G135 R-R26 — the harness label a remote connector's episodes carry

@@ -293,7 +293,7 @@ that app (`memory_import.PROVIDERS`), **open** the app (its new-chat page in the
 page holds marked "Has a page"); `POST /memory-import` stages the new facts as **one episode** (`source: memory_import`,
 `origin: ai-memory`, `memory_provider`, the facts' keys in `memory_items`) through `episode_staging`; `DELETE
 /memory-import/{episode_id}` takes it back (tombstoned: unread, never read; read, ruling 75 keeps what it taught,
-marked). The app runs one flow, `MemoryImportFlow`, on onboarding's *Bring your memory* step and the Sources page's
+marked). The app runs one flow, `MemoryImportFlow`, on Home's one card after setup (ruling 124) and the Sources page's
 *AI apps* entry; a full chat export is the fold under it, *Advanced: import full chat history* (ruling 58: one-time).
 
 - **The prompts** all ask for one parseable answer (`memory_import.FORMAT`): one code block, `## <kind>: <title>`

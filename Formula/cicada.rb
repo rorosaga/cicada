@@ -17,6 +17,10 @@ class Cicada < Formula
   license "MIT"
   head "https://github.com/rorosaga/cicada.git", branch: "dev"
 
+  # The Python wheels keep their own library paths: Homebrew cannot rewrite cryptg's (no room in its header), and
+  # `brew install` then ends with an error although everything is installed and works.
+  preserve_rpath
+
   depends_on "python@3.12"
   depends_on "uv"
 

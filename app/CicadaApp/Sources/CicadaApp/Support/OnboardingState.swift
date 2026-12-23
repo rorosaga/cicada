@@ -31,8 +31,7 @@ enum OnboardingState {
         defaults.removeObject(forKey: stepKey(bank))
     }
 
-    /// The step to resume on, or nil (start at Welcome). Welcome itself is never a resume point, and Done resumes
-    /// as Done (the person only had Open Cicada left).
+    /// The step to resume on, or nil (start at Welcome). Welcome itself is never a resume point.
     static func savedStep(bank: String, defaults: UserDefaults = .standard) -> OnboardingPage? {
         guard let raw = defaults.string(forKey: stepKey(bank)), let page = OnboardingPage(stored: raw),
               page != .welcome else { return nil }

@@ -93,8 +93,8 @@ def write_yaml(filepath: Path, data) -> None:
     (an emoji) is written escaped (``"\U0001F389"``) — the first write after the change rewrites such a line once.
     The safe dumper refuses a value that is not a plain YAML type rather than writing a ``!!python/`` tag the safe
     loader could not read back."""
-    text = yaml.dump(data, Dumper=_SAFE_DUMPER, default_flow_style=False, sort_keys=False, allow_unicode=True)
     path = Path(filepath)
+    text = _dump_reusing_rows(path, data) or _dump(data)
     with _yaml_files_lock:
         _yaml_files.pop(str(path), None)
         _yaml_written.pop(str(path), None)
@@ -109,6 +109,74 @@ def write_yaml(filepath: Path, data) -> None:
     with _yaml_files_lock:
         _yaml_files[str(path)] = (stamp, snapshot)
         _yaml_written[str(path)] = stamp
+
+
+def _dump(data) -> str:
+    return yaml.dump(data, Dumper=_SAFE_DUMPER, default_flow_style=False, sort_keys=False, allow_unicode=True)
+
+
+#: Fewer rows than this are dumped whole.
+_REUSE_ROWS_MIN = 500
+
+
+def _dump_reusing_rows(path: Path, data) -> str | None:
+    """``_dump(data)``, byte for byte, for a file that is one list of flat rows (``graph_edges.yaml``), taking each row
+    the file already holds from the file's own text and dumping only the others (speed win 1, 2026-12-22: Sleep wrote
+    82,800 rows two or three times a batch for a handful of new ones). ``None``: dump it whole — another shape, or a
+    file this process did not write last, whose text may be another dumper's."""
+    if not (isinstance(data, dict) and len(data) == 1):
+        return None
+    name, rows = next(iter(data.items()))
+    if not (isinstance(name, str) and name.isidentifier() and isinstance(rows, list) and len(rows) >= _REUSE_ROWS_MIN):
+        return None
+    # The same row object twice is written as an anchor and an alias: whole.
+    if len({id(r) for r in rows}) != len(rows) or not all(_flat(r) for r in rows):
+        return None
+    with _yaml_files_lock:
+        written, hit = _yaml_written.get(str(path)), _yaml_files.get(str(path))
+    try:
+        if written is None or hit is None or hit[0] != written or _file_stamp(path) != written:
+            return None
+        was, text = pickle.loads(hit[1]), path.read_text(encoding="utf-8")
+        if _file_stamp(path) != written:
+            return None
+    except OSError:
+        return None
+    held = _row_texts(name, was.get(name) if isinstance(was, dict) and len(was) == 1 else None, text)
+    if held is None:
+        return None
+    keys = [_row_key(r) for r in rows]
+    new = {key: row for key, row in zip(keys, rows) if key not in held}
+    if new:
+        made = _row_texts(name, list(new.values()), _dump({name: list(new.values())}))
+        if made is None:
+            return None
+        held.update(made)
+    return f"{name}:\n" + "".join([held[key] for key in keys])
+
+
+def _flat(row) -> bool:
+    return type(row) is dict and bool(row) and all(
+        type(k) is str and (v is None or type(v) in (str, int, float, bool, datetime.date)) for k, v in row.items())
+
+
+def _row_key(row: dict) -> tuple:
+    """A row's identity as dumped: its keys in order, and each value with its type (``1 == True``, and they dump
+    differently)."""
+    return tuple([(k, type(v), v) for k, v in row.items()])
+
+
+def _row_texts(name: str, rows, text: str) -> dict[tuple, str] | None:
+    """``{row: its lines}`` of a dump of ``{name: rows}``. A row starts at the only lines with a dash in the first
+    column: every other line of it, a wrapped value's included, is indented or empty. ``None`` when the text does not
+    split into exactly these rows."""
+    head = f"{name}:\n- "
+    if not isinstance(rows, list) or not all(_flat(r) for r in rows) or not text.startswith(head) or text[-1] != "\n":
+        return None
+    parts = text[len(head):-1].split("\n- ")
+    if len(parts) != len(rows):
+        return None
+    return {_row_key(row): f"- {part}\n" for row, part in zip(rows, parts)}
 
 
 #: path -> the stamp :func:`write_yaml` left: the file holds exactly the dump of what it was given, while it stays.
@@ -183,7 +251,7 @@ class PageCache:
     nor anything admitted between its steps is served stale. Each caller gets its own frontmatter (a pickle round
     trip); the body is a ``str``."""
 
-    __slots__ = ("roots", "entries", "lock", "hits", "misses", "closed")
+    __slots__ = ("roots", "entries", "lock", "hits", "misses", "closed", "served", "run_long")
 
     def __init__(self, root) -> None:
         given = os.path.abspath(os.fspath(root))
@@ -192,6 +260,10 @@ class PageCache:
         #: abspath -> {(claims, facts) flags: (stamp, ((ledger path, its stamp), …), pickled frontmatter, body)}
         self.entries: dict[str, dict[tuple, tuple]] = {}
         self.lock = threading.Lock()
+        #: The files answered from here since the last :meth:`differs` pass over them (`tail_reads.audit`).
+        self.served: set[str] = set()
+        #: Open for a whole drain: checked at its end, so another writer's release does not empty it.
+        self.run_long = False
         self.hits = 0
         self.misses = 0
         #: Set when the batch ends. A task or worker thread that copied the batch's context and outlives it (a
@@ -206,6 +278,30 @@ class PageCache:
         with self.lock:
             self.entries.clear()
 
+    def keep_only(self, folder) -> None:
+        """Forget every file outside ``folder``: what a run's cache drops as a batch ends (its conversations are not
+        asked for again, and there are more of them than pages)."""
+        prefixes = tuple({os.path.abspath(os.fspath(folder)) + os.sep, os.path.realpath(os.fspath(folder)) + os.sep})
+        with self.lock:
+            for path in [p for p in self.entries if not p.startswith(prefixes)]:
+                del self.entries[path]
+                self.served.discard(path)
+
+    def differs(self, path: str, parsed: "ParsedMarkdown") -> bool:
+        """Does the whole parse held for ``path`` say something else than ``parsed``, read just now? One that does is
+        forgotten. Only a parse of the file as it stands by its stamps is compared: another is never served."""
+        with self.lock:
+            self.served.discard(path)
+            held = dict(self.entries.get(path) or {})
+        hit = held.get((True, True))
+        if hit is None or hit[0] != _stamp_or_none(path) or any(_stamp_or_none(p) != s for p, s in hit[1]):
+            return False
+        if hit[3] == parsed.body and pickle.loads(hit[2]) == parsed.frontmatter:
+            return False
+        with self.lock:
+            self.entries.pop(path, None)
+        return True
+
 
 #: The batch's cache in the task (and the worker threads ``asyncio.to_thread`` starts, which copy the context).
 _page_cache_var: contextvars.ContextVar["PageCache | None"] = contextvars.ContextVar("page_cache", default=None)
@@ -215,11 +311,20 @@ _open_caches_lock = threading.Lock()
 
 
 @contextmanager
-def page_cache(root) -> Iterator[PageCache]:
+def page_cache(root, *, run_long: bool = False) -> Iterator[PageCache]:
     """Serve :func:`parse` of files under ``root`` from a stat-checked cache for the length of the block (one Sleep
-    batch). Only this context (and threads it starts with a copied context) reads through it; the memory is freed on
+    batch, or a whole drain: a block inside another of the same root reads through the outer one, and leaves it only
+    the pages). Only this context (and threads it starts with a copied context) reads through it; the memory is freed on
     exit, whichever way the block ends."""
     cache = PageCache(root)
+    cache.run_long = run_long
+    outer = _page_cache_var.get()
+    if outer is not None and not outer.closed and set(outer.roots) == set(cache.roots):
+        try:
+            yield outer
+        finally:
+            outer.keep_only(Path(root) / "entities")
+        return
     token = _page_cache_var.set(cache)
     with _open_caches_lock:
         _open_caches.add(cache)
@@ -233,9 +338,23 @@ def page_cache(root) -> Iterator[PageCache]:
         cache.clear()
 
 
-def invalidate_pages(root=None) -> None:
+def open_page_cache() -> "PageCache | None":
+    """The cache this context reads through, if one is open."""
+    cache = _page_cache_var.get()
+    return cache if cache is not None and not cache.closed else None
+
+
+def parse_afresh(filepath: Path) -> ParsedMarkdown:
+    """The file's whole parse, both ledgers folded in, from the file itself: never a kept copy, never the decay state
+    held off the page."""
+    return _parse(filepath)
+
+
+def invalidate_pages(root=None, *, admitted: bool = False) -> None:
     """Empty every open page cache (of ``root``'s bank only, when given) — a writer outside this module's write path
-    finished (``write_admission``'s release), so nothing it touched is served from before it."""
+    finished, so nothing it touched is served from before it. ``admitted``: any writer's release of the bank
+    (``write_admission``), which on a live memory is every captured turn: a drain's cache stays, since each page's stamp
+    is asked before it is served and the drain's full pass checks them all."""
     with _open_caches_lock:
         caches = list(_open_caches)
     if root is not None:
@@ -243,7 +362,8 @@ def invalidate_pages(root=None) -> None:
         real = os.path.realpath(probe.rstrip(os.sep)).rstrip(os.sep) + os.sep
         caches = [c for c in caches if probe in c.roots or real in c.roots]
     for cache in caches:
-        cache.clear()
+        if not (admitted and cache.run_long):
+            cache.clear()
 
 
 def _forget(filepath) -> None:
@@ -263,7 +383,9 @@ def _stamp_or_none(path: str):
         st = os.stat(path)
     except OSError:
         return None
-    return (st.st_ino, st.st_mtime_ns, st.st_size)
+    # The change time too: an in-place rewrite of the same size that puts the modified time back still moves it (not on
+    # Windows, where this is the creation time: there the run's full pass finds such a page).
+    return (st.st_ino, st.st_mtime_ns, st.st_size, st.st_ctime_ns)
 
 
 def parse(filepath: Path, *, ledger: bool = True, facts: bool | None = None, held: bool = True) -> ParsedMarkdown:
@@ -303,6 +425,7 @@ def _parse_cached(cache: PageCache, filepath: Path, path: str, ledger: bool, fac
             hit = cache.entries.get(path, {}).get((ledger, facts))
         if hit is not None and hit[0] == stamp and all(_stamp_or_none(p) == s for p, s in hit[1]):
             cache.hits += 1
+            cache.served.add(path)
             return ParsedMarkdown(frontmatter=pickle.loads(hit[2]), body=hit[3])
     cache.misses += 1
     ledgers: tuple = ()
@@ -350,6 +473,8 @@ _TURNS_LINE = re.compile(r"^turns:[ \t]*(.*)$", re.M)
 #: (``header(lean=True)``, ``bank_index``'s cache) leaves it out: ~35% of a page header's memory on a 14.8k-page bank,
 #: and only a reader of one page's prose needs it (Neon, 9 Dec).
 PROVENANCE = "section_provenance"
+#: The two long blocks a lean header leaves out (:func:`header_of`).
+LEAN_LEAVES_OUT = ("turns", PROVENANCE)
 _PROVENANCE_LINE = re.compile(r"^section_provenance:[ \t]*(.*)$", re.M)
 
 #: Frontmatter keys whose string values repeat across tens of thousands of files: a header holds one shared copy.

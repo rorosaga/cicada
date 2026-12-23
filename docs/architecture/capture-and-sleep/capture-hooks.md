@@ -139,8 +139,12 @@ Seven rails hold across all of them:
   to another folder, or kept by a sync from before accounts were sent; an 8-field record keeps the account already
   known). Calendar and Reminders post each calendar's and list's **`provider`** (EventKit's source type mapped on the Mac:
   `icloud`, `google`, `exchange`, `local`, `subscribed`, `other`; optional), and each sync keeps the calendars or ticked
-  lists holding an item — `{id, title, account, provider}`, titles the bodies already hold — beside the channel's last
-  sync (`sync_state.json`, `source_collections.after_sync`). An empty calendar's title stays out of the bank, and the
+  lists holding an item — `{id, title, account, provider}`, titles the bodies already hold, `gone` once a sync no longer names one — beside
+  the channel's last sync (`sync_state.json`, `source_collections.after_sync`). An empty calendar's title stays out of the bank.
+  **A project's calendars (ruling 119)** are read from this record and from the stored events alone (`project_calendars`): a
+  tick ties no conversation and gives Sleep nothing. macOS can give a calendar a new id in a full sync, so a tick follows the
+  one calendar of the same title in the same account, else it is `missing`; an unchanged event takes its calendar's new id
+  (`episode_staging.FILING_KEYS`), or no later sync could mark it gone.
   **Notes keeps its shape (A.4, G245, ruling 78, 2026-11-24; owner: "respect the folder structure, pins, recently modified").**
   *Spike (macOS 27, one real library, depth histogram only):* Notes' scripting returns **nested folders** — `folders of acc`
   is flat and lists every folder at any depth once, each with a `container` that is its parent folder (or the account);

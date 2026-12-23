@@ -32,7 +32,6 @@ final class FakeSetupEffects: SetupEffects {
     var gate: (() async -> Void)?
     func turnOff(_ id: FoundItemID) async { calls.append("turnOff:\(id.key)") }
     func forgetRecord(_ id: FoundItemID) { calls.append("forget:\(id.key)") }
-    func requestTour() { calls.append("offerTour") }
 }
 
 /// Track I part b (design §4.1.7, R-IB14) — what Start does, in order, and
@@ -133,9 +132,9 @@ final class SetupRunnerTests: XCTestCase {
         XCTAssertNil(runner.finishedAt[.browser("chrome-bookmarks")])
     }
 
-    func testFinishingOffersTheTourOnceAndLandsOnHome() async {
+    func testFinishingLandsOnHome() async {
         let fx = FakeSetupEffects()
         await SetupRunner().run(OnboardingFlow.finishSteps(recorded: [.agent("codex")]), effects: fx)
-        XCTAssertEqual(fx.calls, ["markOnboarded", "record:agent:codex", "armTip", "offerTour", "showHome"])
+        XCTAssertEqual(fx.calls, ["markOnboarded", "record:agent:codex", "armTip", "showHome"])
     }
 }

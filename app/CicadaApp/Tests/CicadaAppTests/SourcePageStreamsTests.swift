@@ -277,7 +277,7 @@ final class SourcePageStreamsTests: XCTestCase {
                       "the palette")
         XCTAssertTrue(try Self.source("CicadaApp.swift").contains("intake"), "⇧⌘I")
         XCTAssertTrue(try Self.source("Views/Home/HomeSections.swift").contains("intake"), "Home")
-        XCTAssertTrue(try Self.source("Views/Onboarding/SourcesStep.swift").contains("IntakePicker.choose()"), "onboarding")
+        XCTAssertTrue(try Self.source("Views/Onboarding/OnboardingView.swift").contains("IntakePicker.choose()"), "onboarding")
         let agents = try FileManager.default.contentsOfDirectory(
             atPath: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
                 .deletingLastPathComponent().appendingPathComponent("Sources/CicadaApp/Views/Agents").path)

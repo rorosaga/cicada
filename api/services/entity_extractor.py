@@ -33,7 +33,7 @@ def __getattr__(name: str):
 from api.config import Settings
 from api.services import (training_record, act_object, agent_labels, coined_names, meeting_speakers, note_conversation, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
                           episode_revision, evidence, fact_policy, grouped_save_read, participation, phone_numbers, project_birth, promotion, saved_reading, section_provenance,
-                          sensitive_flags, source_dates)
+                          sensitive_flags, side_by_side, source_dates)
 from api.services.json_parse import parse_json_object
 
 #: Stage 1's ``ask_person``: the model's one clause on why a question is worth the person's attention, kept for its card.
@@ -429,6 +429,9 @@ def owner_block(name: str | None) -> str:
 
 # Max concurrent LLM calls — stay under rate limits
 MAX_CONCURRENCY = 10
+#: How many reads there may be in flight before a conversation's further parts wait (`side_by_side`): a plan's call is a
+#: process on the person's Mac, so parts only fill up to this; conversations still start up to ``MAX_CONCURRENCY``.
+PARTS_TOGETHER = side_by_side.TOGETHER
 
 # Chunk size in chars (~3K tokens). Long conversations get split into chunks
 # so no information is lost. Each chunk gets its own extraction call. Kept small
@@ -1104,6 +1107,23 @@ async def _extract_chunk(
         )
 
 
+def _worst_failure(failures: list[BaseException]) -> BaseException:
+    """The one failure a conversation reports when several of its parts failed side by side: what stops the engine (a plan
+    limit, a sign-out, a refused model), then the person's spending limit, then an outage or a timeout, then the
+    conversation's own; the earliest part among equals. A limit met beside a part the model could not answer is a pause,
+    never a mark against the conversation."""
+    from api.services import sleep_drain
+
+    def rank(exc: BaseException) -> int:
+        if isinstance(exc, engine_errors.SpendLimitReached):
+            return 1
+        if sleep_drain.classify_episode(exc)[0] != "pause":
+            return 3
+        return 2 if isinstance(exc, engine_errors.TRANSIENT) else 0
+
+    return min(failures, key=rank)
+
+
 async def _extract_group(
     texts: list[str],
     settings: Settings,
@@ -1220,6 +1240,7 @@ async def extract(
         if isinstance(item, dict) and agent_labels.is_agent_session(item):
             batch_labels |= agent_labels.own_labels(item, str(item.get("content") or ""))
     semaphore = asyncio.Semaphore(MAX_CONCURRENCY)
+    lanes = side_by_side.Lanes(PARTS_TOGETHER)
     themes_read: list[list[str]] = []
     #: Ruling 64: one book at a time, each told the themes the last ones named, so two books can land on one name and
     #: the 2+ rule can count them. A read at once saw nothing, and five themes across three books never met.
@@ -1515,24 +1536,30 @@ async def extract(
                         _note_skipped(episode)
                         return
                     together = (outcome.parsed or {}).get(i)
-                for ci, chunk in enumerate(chunks):
+
+                async def read_part(ci: int) -> dict:
                     note = _gap_note(gaps, *spans[ci])
                     signal_note = turn_signals.chunk_note(signals, *spans[ci]) if signals else None
                     chunk_note = (source_note or "") + (signal_note or "")
-                    if together is not None:
-                        parsed = together
-                    else:
-                        async with (semaphore if shared is not None else contextlib.nullcontext()):
-                            parsed = await _extract_chunk(
-                                ep_id, chunk, ci, len(chunks), settings,
-                                # Only a memory episode carries a note; every other call keeps its shape.
-                                **({"source": "claude_memory"} if episode.get("source") in MEMORY_SOURCES else {}),
-                                **({"gap_note": note} if note else {}),
-                                **({"date_note": date_note} if date_note else {}),
-                                **({"owner": owner} if owner else {}),
-                                **({"source_note": chunk_note} if chunk_note else {}),
-                                **({"stage": stage} if stage != "extraction" else {}),
-                            )
+                    return await _extract_chunk(
+                        ep_id, chunks[ci], ci, len(chunks), settings,
+                        # Only a memory episode carries a note; every other call keeps its shape.
+                        **({"source": "claude_memory"} if episode.get("source") in MEMORY_SOURCES else {}),
+                        **({"gap_note": note} if note else {}),
+                        **({"date_note": date_note} if date_note else {}),
+                        **({"owner": owner} if owner else {}),
+                        **({"source_note": chunk_note} if chunk_note else {}),
+                        **({"stage": stage} if stage != "extraction" else {}),
+                    )
+
+                # No part's prompt holds another part's answer, so they are read side by side and joined in the
+                # conversation's order below. One part that fails fails the conversation: nothing of it is kept.
+                if together is not None:
+                    answers = [together]
+                else:
+                    async with (semaphore if shared is not None else contextlib.nullcontext()):
+                        answers = await lanes.read(read_part, len(chunks), worst=_worst_failure)
+                for ci, parsed in enumerate(answers):
                     all_entities.extend(parsed.get("entities", []))
                     chunk_rels = [r for r in (parsed.get("relationships", []) or []) if isinstance(r, dict)]
                     # G118: verify the cited passage against the body this

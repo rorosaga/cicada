@@ -14,7 +14,7 @@ wiring stay `install.sh`'s and the app's).
   of the app icon's 1024 px PNG, `app/CicadaApp/Art/AppIcon/Cicada-1024.png`; `claude plugin validate` warns
   `ICON_MISSING` without it), `skills/cicada/SKILL.md` (a
   byte-for-byte copy of the root `SKILL.md`, which stays the source; a test fails on drift), `.mcp.json` (the stdio
-  server `cicada`, which Claude Code lists as `plugin:cicada:cicada`), `hooks/hooks.json` and two POSIX scripts in
+  server `cicada`, which Claude Code lists as `plugin:cicada:cicada`), `hooks/hooks.json`, `hooks/turn.json` and two POSIX scripts in
   `scripts/` — never a top-level `bin/`, which makes claude.ai and Cowork refuse a plugin.
 - **Hooks.** The same five events and the same scripts install.sh registers: `Stop`, `PreCompact` and `SessionEnd`
   run `scripts/cicada-hook capture --harness claude-code` (G105, G110 gate A); `SessionStart` and `UserPromptSubmit`
@@ -29,6 +29,13 @@ wiring stay `install.sh`'s and the app's).
   the same capture script also starts the memory-notes sweep (ruling 43, `api/hooks/memory_notes.py`, detached, only
   when a note changed), so the plugin carries it with no new hook. The plugin's `recall` setting
   (*Remember automatically*, on by default) silences only the recall hooks.
+  **A turn's times (ruling 119):** `Interrupt` and `StopFailure` (it ended with no reply) and, in the background,
+  `PostToolBatch` (it is still going) run the recall command too, and it sends the time only (`conversation.md`, "At
+  work"). In the plugin they live in `hooks/turn.json`, a file of their own named by
+  `plugin.json`: a Claude Code that does not know an event drops the whole file naming it (2.1.120 then ran no hook of the
+  plugin). In a settings file an unknown event is a warning at every start, so `registry.py install` writes these only for
+  a version that knows them (`TURN_MIN`: Claude Code 2.1.335, Codex 0.179.0; Codex has `Interrupt` and `PostToolUse`) and says
+  `unsupported` otherwise. The wiring's on/off state never depends on them.
   **The source-edit hook (G244, ruling 76):** `PostToolUse` on `Edit|Write|MultiEdit|NotebookEdit` runs
   `cicada-hook source-edit --harness claude-code` (`api/hooks/source_edit.py`; the shim and the release launcher map the
   dashed name to the underscored script; timeout 5 s; `install.sh` registers it with a matcher when the plugin is off and
@@ -307,7 +314,12 @@ same way.
   bank with 713 unread); p50 45 / p95 62 ms on the largest. Personal-topic reach on a real bank was not measured.
   A line nobody asked for holds a stricter bar than a search (2026-12-22, `ask_sources.may_volunteer`): nothing the
   conversation door leaves out, nothing whose source was deleted, no conversation marked as sensitive, and no turn
-  `sensitive_text` finds a value in, since these lines come before Sleep has checked them.
+  `sensitive_text` finds a value in, since these lines come before Sleep has checked them. Whatever built it, the whole
+  note then passes `sensitive_hold.for_agent`, as every tool's answer does (`capture-and-sleep.md`, "What may be sensitive").
+  Measured on a clone of a 16,539-conversation memory, 156 notes each way, interleaved: p50 46 to 72 ms, p95 67 to 91 ms,
+  the same number of notes sent; most of it is the folder's walk.
+  An agent that asks can still see a flagged value in a conversation Sleep has read, until the person removes it, and a
+  password of letters only in any conversation.
 - **The vectors.** They only re-order pages already named, and only when the on-device embedder is already
   loaded. A hosted embedder is never sent a prompt.
 - **Repeats.** A per-session window keeps a page from being re-sent on consecutive turns.

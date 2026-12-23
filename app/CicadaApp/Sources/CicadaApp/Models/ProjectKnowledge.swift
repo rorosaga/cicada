@@ -172,41 +172,6 @@ struct ProjectConversationRow: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-struct ProjectConversationsPage: Decodable, Equatable, Sendable {
-    var project: String
-    var total: Int
-    var counts: [String: Int]
-    var conversations: [ProjectConversationRow]
-    var offset: Int
-    var partial: Bool
-    /// Ruling 56 — what an agent off the trust list proposed: never counted until the person adds one.
-    var proposed: [ProjectConversationRow]
-
-    init(project: String, total: Int = 0, counts: [String: Int] = [:], conversations: [ProjectConversationRow] = [],
-         partial: Bool = false, proposed: [ProjectConversationRow] = []) {
-        self.project = project
-        self.total = total
-        self.counts = counts
-        self.conversations = conversations
-        self.offset = 0
-        self.partial = partial
-        self.proposed = proposed
-    }
-
-    enum CodingKeys: String, CodingKey { case project, total, counts, conversations, offset, partial, proposed }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        project = c.lenient(.project, "")
-        total = c.lenient(.total, 0)
-        counts = c.lenient(.counts, [:])
-        conversations = c.lenient(.conversations, [])
-        proposed = c.lenient(.proposed, [])
-        offset = c.lenient(.offset, 0)
-        partial = c.lenient(.partial, false)
-    }
-}
-
 /// What the ownership, header, tie and influence routes answer.
 struct ProjectOwnershipResponse: Decodable, Equatable, Sendable {
     var id: String
@@ -257,6 +222,12 @@ struct ProjectPageRow: Decodable, Equatable, Identifiable, Sendable {
     var displayName: String? = nil
     /// G227 — its qualifier alone, drawn as a `Tag` beside the plain name.
     var qualifier: String? = nil
+    /// g141-13 (ruling 119): its group on Memories, the app a save came from, and for a file of the project's own folder
+    /// the episode that holds its words and the folder's name.
+    var group: ProjectMemoryGroup = .pages
+    var origin: String? = nil
+    var episodeId: String? = nil
+    var folder: String? = nil
 
     var shownName: String { displayName ?? name }
 
@@ -271,9 +242,11 @@ struct ProjectPageRow: Decodable, Equatable, Identifiable, Sendable {
         self.lastSeen = lastSeen
         self.tie = tie
         self.by = by
+        group = type == "person" ? .people : .pages
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, type, rolePhrase, fact, count, lastSeen, tie, by, reason, displayName, qualifier }
+    enum CodingKeys: String, CodingKey { case id, name, type, rolePhrase, fact, count, lastSeen, tie, by, reason, displayName, qualifier
+        case group, origin, episodeId, folder }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -289,6 +262,10 @@ struct ProjectPageRow: Decodable, Equatable, Identifiable, Sendable {
         displayName = c.lenient(.displayName)
         qualifier = c.lenient(.qualifier)
         reason = c.lenient(.reason)
+        group = ProjectMemoryGroup(rawValue: c.lenient(.group, "")) ?? (type == "person" ? .people : .pages)
+        origin = c.lenient(.origin)
+        episodeId = c.lenient(.episodeId)
+        folder = c.lenient(.folder)
     }
 
     var isProposed: Bool { tie == "proposed" }

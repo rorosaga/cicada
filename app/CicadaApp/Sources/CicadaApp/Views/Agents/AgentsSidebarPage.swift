@@ -103,7 +103,7 @@ struct AgentsSidebarPage: View {
                 if open == nil {
                     VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
                         SectionLabel(Copy.AgentHarness.sectionTitle).padding(.horizontal, CicadaTheme.spacingXS)
-                        AgentHarnessChoices(place: .settings, permissionPlace: .settings)
+                        AgentHarnessChoices(permissionPlace: .settings)
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         CommandLineToolSetting()

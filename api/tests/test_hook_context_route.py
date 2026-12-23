@@ -14,6 +14,7 @@ from api.services import bank_registry, hook_recall, recall_text, telemetry
 from test_hook_recall import _index, _page, bank  # noqa: F401 — the same synthetic bank
 
 URL = "/capture/hook-context"
+ROOM_S = 20.0
 
 
 def _body(prompt: str | None = "How is the Alpha Project going?", *, event="user_prompt_submit", session="s-1",
@@ -28,6 +29,14 @@ def _clean():
     yield
     hook_recall.reset()
     config.get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _room_for_a_loaded_machine(monkeypatch):
+    """Most tests here are about what comes back, not how fast: a note stalled past its 300 ms on a slow runner came back
+    late and turned an unrelated PR red (2026-12-23, as in ``test_hook_recall_privacy``). A test about a limit sets it."""
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", ROOM_S)
+    monkeypatch.setattr(hook_recall, "PRIMER_BUDGET_S", ROOM_S)
 
 
 @pytest.fixture
@@ -75,7 +84,7 @@ def test_past_the_budget_nothing_is_injected_and_the_window_is_untouched(client,
     assert (data["additionalContext"], data["reason"]) == (None, "timeout")
     time.sleep(0.25)  # the worker finishes; its answer must not have aged the window
     monkeypatch.setattr(hook_recall, "prompt_context", real)
-    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 0.3)
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", ROOM_S)
     assert client.post(URL, json=_body()).json()["reason"] == "injected"
 
 
@@ -85,17 +94,18 @@ def test_past_the_budget_the_finished_pages_go_out(client, monkeypatch):
     real = hook_recall._with_unread
 
     def slow(*a, **k):
-        time.sleep(0.4)
+        time.sleep(1.5)
         return real(*a, **k)
 
-    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 0.2)
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 1.0)   # the pages get a second on a slow machine
     monkeypatch.setattr(hook_recall, "_with_unread", slow)
     data = client.post(URL, json=_body()).json()
     assert data["reason"] == "injected" and data["injected"] == ["alpha-project"]
     assert data["additionalContext"].startswith(recall_text.RECALL_HEADER)
-    assert data["latencyMs"] < 400
-    time.sleep(0.45)
+    assert data["latencyMs"] < 1500
+    time.sleep(0.6)
     monkeypatch.setattr(hook_recall, "_with_unread", real)
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", ROOM_S)
     assert client.post(URL, json=_body("alpha project budget?")).json()["reason"] == "recently_shown"
 
 
@@ -242,3 +252,34 @@ def test_one_ledger_row_per_firing_ids_and_enums_only_filed_beside_reads(client,
     events = telemetry.ledger_file(month)
     assert not events.exists() or telemetry.HOOK_RECALL_KIND not in events.read_text(), \
         "R-H9: a hook row must never tick the app's consumption domain (G124 M2)"
+
+
+def test_a_prompt_then_an_interruption_moves_the_sessions_signal_there_and_back(client, bank, tmp_path, monkeypatch):  # noqa: F811
+    """Ruling 119 (2): the open project page hears both through the change signal; the answer says nothing."""
+    from api.services import continuity_sessions, sync_service
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "cicada-home"))
+    sid = "11111111-2222-4333-8444-555555555555"
+    sessions = lambda: sync_service.components(bank, keys=("sessions",))["sessions"]  # noqa: E731
+    assert sessions() == "0"
+    client.post(URL, json=_body(session=sid))
+    assert sessions() != "0" and [r["session_id"] for r in continuity_sessions.working(bank)] == [sid]
+    busy = sessions()
+    r = client.post(URL, json={"event": "at_work", "harness": "claude-code", "session_id": sid})
+    assert r.json()["reason"] == "at_work" and r.json()["additionalContext"] is None and sessions() == busy, \
+        "still going: kept, and no page is asked to look again"
+    r = client.post(URL, json={"event": "turn_interrupted", "harness": "claude-code", "session_id": sid})
+    assert r.status_code == 200 and r.json()["additionalContext"] is None and r.json()["reason"] == "turn_over"
+    assert sessions() == "0"
+
+
+def test_a_stop_capture_ends_the_turn_and_a_flush_in_the_middle_does_not(client, bank, tmp_path, monkeypatch):  # noqa: F811
+    from api.services import continuity_sessions
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "cicada-home"))
+    sid = "11111111-2222-4333-8444-555555555555"
+    client.post(URL, json=_body(session=sid))
+    for event, left in (("PreCompact", 1), ("Stop", 0)):
+        client.post("/capture/transcript", json={"harness": "claude-code", "session_id": sid, "hook_event": event,
+                                                 "transcript_path": "/nowhere/x.jsonl", "cwd": "/home/example"})
+        assert len(continuity_sessions.working(bank)) == left, event

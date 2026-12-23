@@ -14,6 +14,8 @@ import CicadaUI
 struct ProjectHeaderEditor: View {
     let ref: ProjectRef
     let blocked: Bool
+    /// False where the page already says the name: only the description is edited here.
+    var showsName = true
     let save: (_ name: String?, _ description: String?) -> Void
 
     @State private var editing: Field?
@@ -32,7 +34,9 @@ struct ProjectHeaderEditor: View {
     var body: some View {
         let about = Self.provenance(ref)
         VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
-            if editing == .name {
+            if !showsName {
+                EmptyView()
+            } else if editing == .name {
                 field(prompt: Copy.ProjectsMine.namePlaceholder, font: CicadaTheme.rowFont)
             } else {
                 Text(ref.name)
@@ -56,13 +60,14 @@ struct ProjectHeaderEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .onTapGesture { begin(.description, text) }
                     .help(blocked ? Copy.Projects.sleepBusy : about + "\n" + Copy.ProjectsMine.editDescriptionHelp)
-            } else if !ref.oneLiner.isEmpty {
+            } else if showsName || ref.oneLiner.contains("\n"), !ref.oneLiner.isEmpty {
                 // Sleep's first line stands in until the person writes theirs; a click starts their own (Projects v3:
-                // one line here, never the line plus an "Add a description" button).
+                // one line here, never the line plus an "Add a description" button). Under the page's own title that line is
+                // already there, so About says it again only when there is more of it.
                 Text(ref.oneLiner)
                     .font(CicadaTheme.detailBodyFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
-                    .lineLimit(2)
+                    .lineLimit(showsName ? 2 : nil).fixedSize(horizontal: false, vertical: true)
                     .onTapGesture { begin(.description, "") }
                     .help(blocked ? Copy.Projects.sleepBusy : about + "\n" + Copy.ProjectsMine.addDescription)
             } else {
@@ -117,123 +122,8 @@ struct ProjectHeaderEditor: View {
     }
 }
 
-// MARK: - The knowledge panel
-
-/// The "project knowledge" column (Q7, Claude-desktop style): what fed the project beside what happened. Pages in this
-/// project lead it (the column draws that block, `ProjectPagesBlock`); then Conversations with why each is tied (the
-/// line under the list says it in words, so hover is never the only explanation — P-h), Sources & influences grouped by
-/// kind with Add, and what a provider project carried. Every block is open and holds at most `ProjectOpen.cap` rows;
-/// more is "All N", which opens the full list in the card's column (decision 17) — never a fold.
-struct ProjectKnowledgePanel: View {
-    let timeline: ProjectTimeline
-    let conversations: ProjectConversationsPage?
-    let blocked: Bool
-    let openConversation: (ProjectConversationRow) -> Void
-    let untie: (ProjectConversationRow) -> Void
-    /// Ruling 56 — the person takes an agent's proposed conversation.
-    var take: (ProjectConversationRow) -> Void = { _ in }
-    let openEntity: (String) -> Void
-    let addInfluence: () -> Void
-    let undoInfluence: (ProjectInfluence) -> Void
-    var allConversations: (() -> Void)? = nil
-    var allInfluences: (() -> Void)? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-            Self.block { conversationsBlock(limit: ProjectOpen.cap) }
-            Self.block { influencesBlock(limit: ProjectOpen.cap) }
-            ForEach(timeline.knowledge, id: \.projectId) { k in
-                Self.block {
-                    header(Copy.ProjectsMine.fromProvider(k.provider))
-                    if let text = k.instructions, !text.isEmpty {
-                        Text(Copy.ProjectsMine.instructions).font(CicadaTheme.metaFont)
-                            .foregroundStyle(CicadaTheme.textTertiary)
-                        Text(text).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(6)
-                    }
-                    if !k.docs.isEmpty {
-                        Text(Copy.ProjectsMine.documents).font(CicadaTheme.metaFont)
-                            .foregroundStyle(CicadaTheme.textTertiary)
-                        ForEach(k.docs, id: \.self) { doc in
-                            Label(doc, systemImage: "doc").font(CicadaTheme.metaFont)
-                                .foregroundStyle(CicadaTheme.textSecondary).lineLimit(1)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Conversations: the newest `limit` (all with nil), the why line, and "All N" when it holds more.
-    @ViewBuilder
-    func conversationsBlock(limit: Int?) -> some View {
-        let total = conversations?.total ?? timeline.conversationCount
-        VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
-            if limit != nil { header(Copy.ProjectsMine.conversations(total)) }
-            ForEach(conversations?.proposed ?? []) { row in proposedRow(row) }
-            if let page = conversations, !page.conversations.isEmpty {
-                let rows = limit.map { Array(page.conversations.prefix($0)) } ?? page.conversations
-                ForEach(rows) { row in conversationRow(row) }
-                let why = Copy.ProjectsMine.whyLine(page.counts)
-                if !why.isEmpty || (limit != nil && total > rows.count) {
-                    HStack {
-                        Text(why).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-                            .help(Copy.ProjectsMine.tieHelp)
-                        Spacer()
-                        if limit != nil, total > rows.count, let allConversations {
-                            TextButton(title: Copy.ProjectsOpen.all(total), inline: true, action: allConversations)
-                        }
-                    }
-                }
-            } else if conversations?.proposed.isEmpty ?? true {
-                Text(Copy.ProjectsMine.noConversations)
-                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-            }
-        }
-    }
-
-    /// Sources & influences: grouped by kind, the newest `limit` (all with nil), Add, and "All N" when it holds more.
-    @ViewBuilder
-    func influencesBlock(limit: Int?) -> some View {
-        let rows = limit.map { Array(timeline.influences.prefix($0)) } ?? timeline.influences
-        VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
-            HStack {
-                if limit != nil { header(Copy.ProjectsMine.influences(timeline.influences.count)) }
-                Spacer()
-                TextButton(title: limit == nil ? Copy.ProjectsMine.addInfluence : Copy.ProjectsOpen.add,
-                           help: Copy.ProjectsMine.addInfluence, inline: true, action: addInfluence)
-                    .disabled(blocked)
-            }
-            if timeline.influences.isEmpty {
-                Text(Copy.ProjectsMine.noInfluences)
-                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-            }
-            ForEach(Self.groups(rows), id: \.0) { tag, group in
-                // A kind the record knows labels its group; the rest sit under no label (never "Thing").
-                if !tag.isEmpty { SectionLabel(tag).padding(.top, CicadaTheme.scaled(2)) }
-                ForEach(group) { influenceRow($0) }
-            }
-            if limit != nil, timeline.influences.count > rows.count, let allInfluences {
-                HStack {
-                    Spacer()
-                    TextButton(title: Copy.ProjectsOpen.all(timeline.influences.count), inline: true,
-                               action: allInfluences)
-                }
-            }
-        }
-    }
-
-    static func groups(_ influences: [ProjectInfluence]) -> [(String, [ProjectInfluence])] {
-        var order: [String] = []
-        var by: [String: [ProjectInfluence]] = [:]
-        for row in influences {
-            let tag = ProjectInfluence.knownTags.contains(row.tag) ? row.tag : ""
-            if by[tag] == nil { order.append(tag) }
-            by[tag, default: []].append(row)
-        }
-        // The unlabelled group comes last.
-        return order.filter { !$0.isEmpty }.map { ($0, by[$0] ?? []) } + (by[""].map { [("", $0)] } ?? [])
-    }
-
+/// A grouped block of New project's side panel.
+enum ProjectKnowledgePanel {
     /// One of the panel's grouped blocks (DR-9: a ring, never a shadow).
     static func block<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) { content() }
@@ -241,73 +131,6 @@ struct ProjectKnowledgePanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(CicadaTheme.shape(CicadaTheme.cornerRadius).fill(CicadaTheme.bgOption))
             .ringed(in: CicadaTheme.shape(CicadaTheme.cornerRadius))
-    }
-
-    private func header(_ text: String) -> some View {
-        Text(text).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary)
-    }
-
-    /// Ruling 56 — an agent's proposal: the same row, whose it is, and the person's two answers (DR-40: neutral text
-    /// buttons), the way Pages in this project draws one. Its why rides in `.help`.
-    private func proposedRow(_ row: ProjectConversationRow) -> some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-            conversationRow(row)
-            HStack(spacing: CicadaTheme.spacingXS) {
-                Text(Copy.ProjectsOpen.suggestedBy(row.by))
-                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
-                Spacer(minLength: CicadaTheme.spacingXS)
-                TextButton(title: Copy.ProjectsOpen.takeIt, inline: true) { take(row) }.disabled(blocked)
-                TextButton(title: Copy.ProjectsMine.notAboutThis, inline: true) { untie(row) }.disabled(blocked)
-            }
-            .help(row.reason ?? "")
-        }
-    }
-
-    private func conversationRow(_ row: ProjectConversationRow) -> some View {
-        Button { openConversation(row) } label: {
-            HStack(spacing: CicadaTheme.spacingSM) {
-                OriginMark(origin: row.harness ?? row.origin ?? "mcp", size: 14)
-                Text(DayWords.inText(row.title.isEmpty ? Copy.Projects.page : row.title))
-                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(1)
-                Spacer(minLength: CicadaTheme.spacingXS)
-                if let day = Copy.ProjectsMine.day(row.day) {
-                    Text(day).font(CicadaTheme.metaFont).monospacedDigit().foregroundStyle(CicadaTheme.textTertiary)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.cicadaPlain)
-        .help((row.why.map { Copy.ProjectsMine.why($0, provider: row.providerLabel) } + [row.reason].compactMap { $0 })
-            .joined(separator: " · "))
-        .contextMenu {
-            Button(Copy.ProjectsMine.notAboutThis) { untie(row) }.disabled(blocked)
-        }
-    }
-
-    private func influenceRow(_ row: ProjectInfluence) -> some View {
-        HStack(spacing: CicadaTheme.spacingSM) {
-            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                if let entity = row.entity {
-                    Button { openEntity(entity) } label: {
-                        Text(row.label).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textPrimary)
-                    }
-                    .buttonStyle(.cicadaPlain)
-                } else if let url = row.url, let link = URL(string: url) {
-                    Link(destination: link) {
-                        Text(row.label).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textPrimary)
-                            .lineLimit(1)
-                    }
-                } else {
-                    Text(row.label).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textPrimary)
-                }
-                Text(Copy.ProjectsMine.influenceBy(row.by, day: row.day))
-                    .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
-            }
-            Spacer(minLength: CicadaTheme.spacingXS)
-            if row.by == "user" && row.undoable {
-                TextButton(title: Copy.ProjectsMine.undo, action: { undoInfluence(row) }).disabled(blocked)
-            }
-        }
     }
 }
 
@@ -424,9 +247,6 @@ enum ProjectKnowledgeLayout {
     static let gap: CGFloat = 24
     /// The narrowest card and panel that still sit side by side, in units.
     static let floor: CGFloat = cardWidth * 0.85 + panelWidth + gap
-    /// The project's column with its gutters, a unit over the floor so a rounded width never folds the panel
-    /// (2026-12-21): with the sidebar open at 1440 the list gives up the difference (`ColumnLayout.plan(detailWants:)`).
-    static let columnWants: CGFloat = floor + 2 * ColumnLayout.gutterWide + 1
 
     static func sideBySide(available: CGFloat) -> Bool {
         available >= CicadaTheme.scaled(floor)

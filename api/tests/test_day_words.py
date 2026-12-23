@@ -58,6 +58,7 @@ def test_a_terminal_reads_an_instant_as_its_day_and_time():
     ("Due Jan 4, 2027 and Feb 1, 2027. Set Dec 9, 2026.", "Due January 4th, 2027 and February 1st, 2027. Set December 9th."),
     ("Dec 10: slipped. December 22 and 2026-12-23 too.", "December 10th: slipped. December 22nd and December 23rd too."),
     ("Born Feb 29, moved Sept 3.", "Born February 29th, moved September 3rd."),
+    ("Opens 14 March 2027. Ran 3 May 2026 to 5 Sept 2026.", "Opens March 14th, 2027. Ran May 3rd to September 5th."),
 ])
 def test_an_answer_says_every_day_one_way(written, read):
     """Orchestrator 2026-12-22: "Dec 10" in an answer reads "December 10th"."""
@@ -69,6 +70,8 @@ def test_an_answer_says_every_day_one_way(written, read):
     "You said \u201cdone by Dec 10\u201d.", 'He wrote "due Dec 10" there.', "> ship on Dec 10", "Run `log Dec 10`.",
     "See https://example.com/Dec 10a for it.", "[[Review Dec 10]]", "In Dec 2026 it moved.", "From Dec 9\u201312 it ran.",
     "It ran Dec 10-12.", "At Dec 10:30 it ran.", "Feb 30 is no day.", "They may 10 times.", "Dec 10th was fine.",
+    "14 to 16 March 2027", "14\u201316 March 2027", "14 March 2027\u201316 March 2027", "10 March photos", "31 February 2027",
+    'The note says "14 March 2027".', "Plan 14 March 2027.pdf", "Se abre el 14 March 2027 para el equipo.",
     "El brazo de la mesa se movi\u00f3 y el plan es del Nov 9.",
 ])
 def test_what_is_not_a_short_day_of_the_answers_stays(kept):
