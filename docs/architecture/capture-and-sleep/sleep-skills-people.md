@@ -49,6 +49,14 @@ mechanisms, each closed for every type, not only people:
   the name is held and "Possible duplicate of …" asked; it joins only on `same`. A pair the person called different is
   never brought by a lead. A pronoun or reference alias ("she") is no lead on either side. Measured on that bank: 69
   same-type close-spelling pairs, 8 of them also sharing an alias.
+- **Fewer pointless "same thing?" questions (2026-12-22, `candidate_filter`; `sleep_fewer_name_questions`, off until a
+  benchmark shows no loss).** Over nine in ten of the judge's answers were "different", most of them about pages that share
+  one common word with the new name. With the switch on, a page that shares a word and no lead is left out when that word is in
+  the names of more than 12 pages of its kind, unless a second word is shared, the names are much alike (`fuzz.ratio` 65), or
+  the page's whole name is inside the new one; at most 12 such pages are asked about, the closest names
+  first (the first "same" is taken, and the bank's order is the alphabet's). A page the person said is another thing is not asked about again. Nothing is joined or remembered by it, people's
+  lists are never narrowed, and a lead (above) always reaches the judge. Project names weighed after the loop
+  (`_unborn_candidates`) are not narrowed: joins there often share no word at all.
 - **Two person names the direct match would join are the judge's unless they are one spelling.** `fuzz.ratio > 85`
   joined "<name-a>" and "<name-a'>" (one letter apart) with no judge — a merge on a name's resemblance, which the
   `role_people` rail forbids. For a person, the direct match now needs the names to be one spelling once case, accents,

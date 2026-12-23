@@ -200,3 +200,28 @@ def test_half_an_emoji_is_refused_without_repeating_or_logging_what_was_said(ban
     out = capfd.readouterr()
     assert "quaggaword" not in got.text + caplog.text + out.out + out.err
     assert got.json()["detail"][0]["loc"] and got.json()["detail"][0]["msg"]
+
+
+def test_an_open_question_about_the_answers_subject_comes_with_it_whole_and_once(bank, monkeypatch):
+    """Ruling 120: the phone shows it under the answer with its own answers, so it carries all a tap needs."""
+    client, master, memory = bank
+    markdown_parser.write(memory / "inbox" / "inbox-001.md", {
+        "kind": "conflict", "status": "pending", "required_input": "choice", "priority": 0.5, "entity_id": "alpha-project",
+        "entity_name": "Alpha Project", "predicate": "has-budget", "title": "Does Alpha Project have a budget?",
+        "question": "Does Alpha Project have a budget?", "created_date": "2026-12-01", "allow_defer": True, "allow_other": True,
+        "options": [{"key": "a", "label": "Yes"}, {"key": "b", "label": "No"}]}, "ctx")
+    bank_index.invalidate()
+    monkeypatch.setattr("api.services.ask_loop.ask", lambda *a, **k: dict(RESULT))
+    (_, token) = _pair(client, master, "Phone A")
+
+    def asked(ask_id, **more):
+        client.post("/capture/ask", json={"id": ask_id, "query": "Does Alpha Project have a budget?", **more}, headers=_auth(token))
+        return _wait(client, token, ask_id)
+
+    assert "question" not in asked("question-1"), "a phone from before it is answered as it was"
+    got = asked("question-2", withQuestion=True)["question"]
+    listed = client.get("/inbox/catchup/queue", headers=_auth(token)).json()["items"]
+    assert got["item"] == listed[0] and got["item"]["itemId"] == "inbox-001", "the same question the list has"
+    assert [t["label"] for t in got["item"]["taps"] if t["role"] == "answer"] == ["Yes", "No"]
+    assert set(got["gaps"]) <= set(RESULT["gaps"])
+    assert asked("question-3", withQuestion=True, skipQuestions=["inbox-001"])["question"] is None, "shown once in a conversation"

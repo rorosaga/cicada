@@ -86,6 +86,24 @@ def speaker_line(speaker: str | None) -> str:
     return SPEAKER.format(speaker=speaker) if speaker else ""
 
 
+#: Said only when a description is of an animal, and only with ``Settings.sleep_fewer_name_questions`` (2026-12-22). A
+#: conversation rarely says what kind of animal "Pixel" is, so the description guesses; the judge then read "a cat" beside "a
+#: dog" as two things that cannot be one, and one dog had three pages, each holding part of its life.
+PETS = ("- An animal: what kind of animal it is, is often a guess of whoever wrote the description. \"A cat\" in one and \"a "
+        "dog\" in another, or an unnamed kind, is NOT a difference, and nobody keeps two pets of one name: descriptions of a "
+        "pet that lives with the speaker are one animal. An animal that lives with somebody else is another one, and so is a "
+        "person of the same name.\n")
+_ANIMAL = re.compile(
+    r"\b(?:pets?(?! projects?)|dogs?|pupp(?:y|ies)|cats?|kittens?|rabbits?|bunny|hamsters?|parrots?|terrier|retriever|"
+    r"mascotas?|perr[oa]s?|cachorr[oa]s?|gat[oa]s?|conejos?|chiens?|chiots?|chatons?|animal(?:es)? de compa(?:ñía|gnie)|"
+    r"hunde?|katzen?|kater|haustier|gatt[oi]|c[ãa]o)\b", re.IGNORECASE)
+
+
+def animal_line(texts: Iterable[str]) -> str:
+    """:data:`PETS` when one of ``texts`` speaks of an animal, else nothing: a name only people bear is read as before."""
+    return PETS if any(_ANIMAL.search(text or "") for text in texts) else ""
+
+
 PROMPT = """In one person's private conversations, someone is called "{name}" with no surname.{speaker} Several conversations name a "{name}": every description below is about someone called "{name}", whether or not it repeats the name. Decide which of them are the same real person, which are different people, and where you cannot tell.
 {filed}
 {new}
@@ -95,7 +113,7 @@ Rules:
 - "different" ONLY when two descriptions state something that cannot be true of one person at the same time. Dates decide. Descriptions dated within a few weeks of each other describe the person at the same moment: if they give different jobs or employers, or different home towns or countries, and neither says that something changed, they are two people (one person does not have two employers and two home towns in the same month). Descriptions months or years apart may be one person after an ordinary change, and a description that itself says something changed (a new job, a move, a promotion, a retirement) is a change, not a second person. Two more things one person cannot be: of a different generation (a nine-year-old and a retired person), and held in a relationship to the speaker that cannot be held beside the other (a grandmother and an intern). A description that is silent about something says nothing about it: a person with no job on record may well have one.
 - "cannot_tell" when the descriptions point to two different kinds of person: one is the speaker's relative and the other the speaker's colleague, friend or neighbour; one is a child and the other an adult; one is a tradesperson in one town and the other works in an office somewhere else. Use it even though one person could, in theory, be both: what matters is that the descriptions name different worlds and nothing connects them, no shared employer, place, event, person or detail, and no statement that something changed. Every conversation is the speaker's own, so the speaker appearing in two descriptions, or being named in both, connects nothing. Do not use it when the descriptions share a fact, when one says something changed, when a description is thin, or for a different setting, topic or time.
 - A different setting, topic or time is NOT a difference: one person is met at home, at work, on a trip, at a race. When a description is thin, or everything said could be true of one person, they are the same person. When unsure between "the same person" and "different", say "same".
-- Conversations that fit each other go in one group; every conversation is in exactly one group. Several groups are several people. For every two groups, say how they stand: "different" or "cannot_tell", and copy, word for word, "here" from a description in one group and "there" from a description in the other: for "different" the two facts that cannot both be true of one person, for "cannot_tell" the two facts that make them look like two different people. Quotes you cannot copy from the descriptions are no answer: put the conversations in one group. Two groups you give no entry for are the same person.
+{pets}- Conversations that fit each other go in one group; every conversation is in exactly one group. Several groups are several people. For every two groups, say how they stand: "different" or "cannot_tell", and copy, word for word, "here" from a description in one group and "there" from a description in the other: for "different" the two facts that cannot both be true of one person, for "cannot_tell" the two facts that make them look like two different people. Quotes you cannot copy from the descriptions are no answer: put the conversations in one group. Two groups you give no entry for are the same person.
 
 Answer in JSON only:
 {{"people": [{{"conversations": ["A", "C"], "reason": "one short sentence"}}, {{"conversations": ["B"], "reason": "one short sentence"}}], "pairs": [{{"people": [1, 2], "verdict": "different", "here": "words copied from a description in group 1", "there": "words copied from a description in group 2", "reason": "one short sentence"}}]}}
@@ -276,7 +294,8 @@ def _by_date(entries: list[Entry]) -> list[Entry]:
     return sorted(entries, key=lambda e: (re.match(r"\((\d{4}-\d{2}-\d{2})\)", e.text) or [None, "~"])[1] if e.text else "~")
 
 
-def build_prompt(name: str, entries: list[Entry], identities: list[Identity], speaker: str | None = None) -> str:
+def build_prompt(name: str, entries: list[Entry], identities: list[Identity], speaker: str | None = None,
+                 *, pets: bool = False) -> str:
     filed = ""
     if identities:
         blocks = []
@@ -296,7 +315,8 @@ def build_prompt(name: str, entries: list[Entry], identities: list[Identity], sp
                 + ". That conversation names two different people \"" + name + "\" together, so the descriptions of one conversation "
                 "are always different people: put each in a group of its own, never with another one of its conversation. They need no "
                 "quotes against each other; fit each to the other conversations and the people on record as usual.\n")
-    return PROMPT.format(name=name, filed=filed, new=new, speaker=speaker_line(speaker))
+    return PROMPT.format(name=name, filed=filed, new=new, speaker=speaker_line(speaker),
+                         pets=animal_line(e.text for e in entries) if pets else "")
 
 
 def _same_conversation(entries: list[Entry]) -> list[list[str]]:
@@ -695,11 +715,12 @@ CONFIRM_ITEMS = 3
 
 async def plan(name: str, mentions: list[Mention], identities: list[Identity],
                judge: Callable[[str, str], Awaitable[object]],
-               strong: Callable[[str, str], Awaitable[object]] | None = None, *, speaker: str | None = None) -> Plan:
+               strong: Callable[[str, str], Awaitable[object]] | None = None, *, speaker: str | None = None,
+               pets: bool = False) -> Plan:
     """Decide one name (`_plan`), then close what no path of it left unplaced (2026-11-24): a person written with a qualifier
     is never left under the name it was written with, whichever way the decision ended (`fallback`), and the people one
     conversation named together know of each other (`Destination.siblings`)."""
-    result = await _plan(name, mentions, identities, judge, strong, speaker)
+    result = await _plan(name, mentions, identities, judge, strong, speaker, pets)
     for m in mentions:
         if m.qualified and m.episode not in result.moves:
             result.moves[m.episode] = placed = fallback(m)
@@ -727,7 +748,8 @@ async def plan(name: str, mentions: list[Mention], identities: list[Identity],
 
 async def _plan(name: str, mentions: list[Mention], identities: list[Identity],
                 judge: Callable[[str, str], Awaitable[object]],
-                strong: Callable[[str, str], Awaitable[object]] | None = None, speaker: str | None = None) -> Plan:
+                strong: Callable[[str, str], Awaitable[object]] | None = None, speaker: str | None = None,
+                pets: bool = False) -> Plan:
     """Decide one name. ``judge(system, prompt)`` answers the parsed JSON (an injected, engine-free seam); a failure or
     an answer that does not line up is the old behaviour: one person.
 
@@ -748,7 +770,7 @@ async def _plan(name: str, mentions: list[Mention], identities: list[Identity],
         # One conversation names them all and nobody is on record: they are different people, and there is nothing to ask.
         result.called = False   # no judge was asked
         return _place(result, apart_reading(fresh), entries, shown, judged)
-    prompt = build_prompt(name, entries, shown, speaker)
+    prompt = build_prompt(name, entries, shown, speaker, pets=pets)
     try:
         parsed = await judge(SYSTEM, prompt)
     except asyncio.CancelledError:

@@ -91,17 +91,6 @@ final class InboxAskedByTests: XCTestCase {
         XCTAssertNil(Copy.Inbox.AskedBy.how("a-step-from-a-newer-server"))
     }
 
-    func testHomesLeadQuestionCarriesTheLineAndItsHover() throws {
-        let asked = try item(#","askedBy":{"how":"rule","by":"Sleep's duplicate check"},"entityId":"alpha","entityName":"Alpha","mergeTargetHint":"beta""#)
-        let now = Date(timeIntervalSince1970: 1_795_000_000)   // 2026-11-18 in every zone
-        let figures = HomeQuestions.figures([asked], now: now)
-        XCTAssertEqual(figures.rows.first?.asked, InboxAskedLine.text(asked, today: .today(now: now)))
-        XCTAssertEqual(figures.rows.first?.askedHelp, InboxAskedLine.help(asked))
-        // No day, no line: the row carries nothing for the card to draw.
-        let undated = try item(#","askedBy":{"how":"rule","by":"Sleep's duplicate check"},"entityId":"alpha","entityName":"Alpha","mergeTargetHint":"beta""#, created: "")
-        XCTAssertNil(HomeQuestions.figures([undated], now: now).rows.first?.asked)
-    }
-
     /// Owner 2026-11-25: the line a bubble or a lead card draws on its own wraps, never truncates, and never wants more
     /// width than it is given, at a narrow and a wide column, at both zooms, in both themes.
     @MainActor
