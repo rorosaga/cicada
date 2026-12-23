@@ -11,6 +11,7 @@ Only days in prose change. A quote, code, a link, a page link, a file name or an
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import date, datetime
 
 _KEPT = (r"```[\s\S]*?```|`[^`\n]*`|https?://\S+|\]\([^)\n]*\)|\[\[[^\]\n]*\]\]"
@@ -66,6 +67,35 @@ def in_words(text: str, *, today: date | None = None) -> str:
         return say(day, today=today, spanish=spanish)
 
     return _DAYS.sub(words, text)
+
+
+#: "Dec 10", "Dec. 10, 2026", "December 10" as a model writes them. Not a month and year, a range, a time or "Dec 10th".
+_SHORT = (r"(?<![\w/.:=#-])(" + "|".join(f"{m}|{m[:3]}" + ("|Sept" if m == "September" else "") for m in _EN_MONTHS)
+          + r")\.?[ \u00a0]([0-9]{1,2})(?:, ([0-9]{4}))?(?![\w/=]|-\w|:[0-9]|[ \u00a0]?[\u2013\u2014-][ \u00a0]?[0-9]|\.[0-9])")
+
+
+def in_answer(text: str, *, keeping: Iterable[str] = (), today: date | None = None) -> str:
+    """An answer a model wrote, with every day in it said one way: :func:`in_words`, and "Dec 10" reads "December 10th" as
+    "2026-12-10" already did. ``keeping``: names in it (a page, a conversation) whose own "Dec 10" is not ours to spell.
+    Only for the model's own words: a title or a text of the person's goes through :func:`in_words`. A Spanish text keeps
+    its short days, since English months are not its words."""
+    text = in_words(text, today=today)
+    if _spanish(text):
+        return text
+    names = sorted({n for n in keeping if n and re.search(_SHORT, n)}, key=len, reverse=True)
+    find = re.compile("|".join([_KEPT, *map(re.escape, names), _SHORT]), re.MULTILINE)
+
+    def words(match: re.Match) -> str:
+        if match.group(1) is None:
+            return match.group(0)
+        month = next(i for i, m in enumerate(_EN_MONTHS, 1) if m.startswith(match.group(1)[:3]))
+        try:   # a leap year with no year said: "Feb 29" is a day
+            day = date(int(match.group(3) or 2028), month, int(match.group(2)))
+        except ValueError:
+            return match.group(0)
+        return say(day, today=today if match.group(3) else day)
+
+    return find.sub(words, text)
 
 
 def for_terminal(text: str, *, now: datetime | None = None) -> str:

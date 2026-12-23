@@ -48,6 +48,33 @@ final class DayWordsTests: XCTestCase {
         }
     }
 
+    /// "Dec 10" in an answer reads "December 10th"; the same cases as `test_day_words.py`.
+    func testAnAnswerSaysEveryDayOneWay() {
+        func read(_ text: String, _ names: [String] = [], _ id: String = "en_US") -> String {
+            DayWords.inAnswer(text, keeping: names, now: now, locale: region(id))
+        }
+        for (written, said) in [
+            ("The first grasp slipped on Dec 10, and it waits.", "The first grasp slipped on December 10th, and it waits."),
+            ("Assembled by Nov 9 (noted Dec. 20): done.", "Assembled by November 9th (noted December 20th): done."),
+            ("Due Jan 4, 2027 and Feb 1, 2027. Set Dec 9, 2026.", "Due January 4th, 2027 and February 1st, 2027. Set December 9th."),
+            ("Dec 10: slipped. December 22 and 2026-12-23 too.", "December 10th: slipped. December 22nd and December 23rd too."),
+            ("Born Feb 29, moved Sept 3.", "Born February 29th, moved September 3rd."),
+        ] {
+            XCTAssertEqual(read(written), said)
+            XCTAssertEqual(read(said), said, "a day already in words is left alone")
+        }
+        for kept in ["You said “done by Dec 10”.", "He wrote \"due Dec 10\" there.", "> ship on Dec 10", "Run `log Dec 10`.",
+                     "[[Review Dec 10]]", "In Dec 2026 it moved.", "From Dec 9–12 it ran.", "It ran Dec 10-12.",
+                     "At Dec 10:30 it ran.", "Feb 30 is no day.", "They may 10 times."] {
+            XCTAssertEqual(read(kept), kept)
+        }
+        XCTAssertEqual(read("Dec 10 bench notes say it slipped on Dec 10.", ["Dec 10 bench notes"]),
+                       "Dec 10 bench notes say it slipped on December 10th.")
+        XCTAssertEqual(DayWords.inText("Dec 10 bench notes", now: now), "Dec 10 bench notes", "a title is never re-spelled")
+        let spanish = "El brazo de la mesa ya está montado y el plan del proyecto sigue siendo del Nov 9."
+        XCTAssertEqual(read(spanish, [], "es_ES"), spanish)
+    }
+
     func testTheRangesInProseAreTheDaysOwn() {
         let text = "Café 🐛 from 2026-05-17 to “2026-05-18” and 2025-01-02."
         let runs = DayWords.inTextRuns(text, now: now, locale: region("en_US"))

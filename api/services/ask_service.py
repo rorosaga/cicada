@@ -1889,7 +1889,8 @@ def _conversation_list(conversations: dict[str, dict], ids: list[str]) -> list[d
 
 def _with_support(memory_path: Path, citations: list[dict], entities: list[dict], answer: str,
                   query: str) -> list[dict]:
-    """Each citation with ``support``: the spans of its page whose own words support this answer (:mod:`ask_support`)."""
+    """Each citation with ``support``: the spans of its page whose own words support this answer (:mod:`ask_support`), and
+    ``episode_days``: the day each conversation it points to was said."""
     by_id = {e["entity_id"]: e for e in entities}
     for citation in citations:
         try:
@@ -1898,6 +1899,8 @@ def _with_support(memory_path: Path, citations: list[dict], entities: list[dict]
         except Exception as exc:  # noqa: BLE001 — a quote is an extra; its absence never fails an answer
             logger.debug(f"ask support skipped ({type(exc).__name__})")
             citation["support"] = []
+        shown = [*citation["source_episodes"], *(e["episode"] for e in (citation.get("evidence") or []) + citation["support"])]
+        citation["episode_days"] = {e: d for e in shown if (d := ask_sources.said_day(memory_path, e))}
     return citations
 
 

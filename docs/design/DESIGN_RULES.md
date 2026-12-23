@@ -660,7 +660,7 @@ Mocks reach every variant and state through the "Preview states" menu. The app r
 - Descriptions lead with the age phrase ("4 weeks ago · last mentioned Aug 25").
 - Row ages are compact ("4w", "8mo"), with the absolute date in `.help`.
 - A time shows only when the episode stores one.
-- **A stored day never shows raw** (2026-10-20; every place since 2026-12-22, below) `[lint]` `DayWordsLintTests`. It is said as a person would: "Yesterday", "May 17th" in every region, the year only when it is not this one ("May 17th, 2025"); another language keeps its own form ("17 de mayo"). `DayWords` is the one formatter; `RelativeDay` adds "Today", "Yesterday" and the weekdays. Prose from the memory goes through `DayWords.inText` where it is drawn. A quote, code, a link, a file name and an id keep their digits, and so does everything stored, sent or copied.
+- **A stored day never shows raw** (2026-10-20; every place since 2026-12-22, below) `[lint]` `DayWordsLintTests`. It is said as a person would: "Yesterday", "May 17th" in every region, the year only when it is not this one ("May 17th, 2025"); another language keeps its own form ("17 de mayo"). `DayWords` is the one formatter; `RelativeDay` adds "Today", "Yesterday" and the weekdays. Prose from the memory goes through `DayWords.inText` where it is drawn. An answer the model wrote goes through `DayWords.inAnswer`, which also spells a short day ("Dec 10" reads "December 10th"), never inside a quote, code or a name it rests on. A quote, code, a link, a file name and an id keep their digits, and so does everything stored, sent or copied.
 
 **DR-59. Copy.** `[lint]` `PriceLintTests`.
 - Sentence case and plain verbs; no "!" and no bare "%".

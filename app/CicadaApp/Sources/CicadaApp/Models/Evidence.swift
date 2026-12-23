@@ -139,10 +139,12 @@ struct EpisodeSpan: Codable, Hashable {
     var turnSpeaker: String?
     /// The turn stands on the person's side, but another agent typed it: `harness` is the app that received it.
     var typedByAgent = false
+    /// The day the words were said, as the answer above them counts it (`yyyy-MM-dd`); nil for a page or an older backend.
+    var day: String?
 
     enum CodingKeys: String, CodingKey {
         case episode, text, before, after, start, end, length, stale, grown, kind, held
-        case harness, origin, source, correspondent, turnSpeaker, typedByAgent
+        case harness, origin, source, correspondent, turnSpeaker, typedByAgent, day
     }
 
     init(from decoder: Decoder) throws {
@@ -154,6 +156,7 @@ struct EpisodeSpan: Codable, Hashable {
         correspondent = try c.decodeIfPresent(String.self, forKey: .correspondent)
         turnSpeaker = try c.decodeIfPresent(String.self, forKey: .turnSpeaker)
         typedByAgent = try c.decodeIfPresent(Bool.self, forKey: .typedByAgent) ?? false
+        day = try c.decodeIfPresent(String.self, forKey: .day)
         episode = try c.decodeIfPresent(String.self, forKey: .episode) ?? ""
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         before = try c.decodeIfPresent(String.self, forKey: .before) ?? ""

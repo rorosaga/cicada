@@ -11,17 +11,26 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from loguru import logger
 
 from api import config, main
-from api.services import hook_recall, search_index
+from api.services import hook_recall, search_index, telemetry
 from test_hook_recall import bank  # noqa: F401
 
 SENTINEL = "zqxsentinel"
 PROMPT = f"How is the Alpha Project going? {SENTINEL} {SENTINEL}7f3a"
+
+
+@pytest.fixture(autouse=True)
+def _room_for_a_loaded_machine(monkeypatch):
+    """These tests are about words, not speed: a note stalled past its 300 ms came back ``timeout`` and failed them
+    before they looked for the prompt (2026-12-22)."""
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 20.0)
 
 
 def _files(root: Path) -> list[Path]:
@@ -96,5 +105,43 @@ def test_the_hook_script_round_trip_leaks_nothing(bank, monkeypatch, caplog):  #
         config.get_settings.cache_clear()
     assert SENTINEL not in sink.getvalue() and SENTINEL not in caplog.text
     assert "injected" in (home / "logs" / "recall.log").read_text(), "the round trip really reached the route"
+    for path in _files(home) + _files(bank):
+        assert SENTINEL.encode() not in path.read_bytes(), path
+
+
+def test_a_late_note_that_then_fails_leaks_nothing(bank, monkeypatch, caplog):  # noqa: F811
+    """G149 (2026-12-22): a late note's row is written once its thread ends. Here the thread ends in an error whose
+    message carries the prompt, after the answer has gone: the row says so by name alone."""
+    monkeypatch.setenv("CICADA_TELEMETRY", "on")
+    monkeypatch.setenv("CICADA_MEMORY_PATH", str(bank))
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 0.05)
+    config.get_settings.cache_clear()
+    home = Path(os.environ["CICADA_HOME"])
+    answered, late, unhandled = threading.Event(), hook_recall.record_late, []
+
+    def cut_off(*a, **k):
+        late(*a, **k)
+        answered.set()
+
+    def fail(*a, **k):
+        assert answered.wait(20)
+        raise sqlite3.OperationalError(f'fts5: syntax error near "{SENTINEL}"')
+
+    monkeypatch.setattr(hook_recall, "record_late", cut_off)
+    monkeypatch.setattr(hook_recall, "_respond", fail)
+    monkeypatch.setattr(threading, "excepthook", lambda args: unhandled.append(args))
+    sink = io.StringIO()
+    handler = logger.add(sink, level="DEBUG", backtrace=True, diagnose=True)
+    caplog.set_level(logging.DEBUG)
+    try:
+        got = TestClient(main.app).post("/capture/hook-context", json={
+            "event": "user_prompt_submit", "harness": "claude-code", "session_id": "s-late", "prompt": PROMPT}).json()
+    finally:
+        logger.remove(handler)
+        config.get_settings.cache_clear()
+    assert got["reason"] == "timeout" and got["additionalContext"] is None
+    row = [e.refs for e in telemetry.read_events() if e.kind == telemetry.HOOK_RECALL_KIND][-1]
+    assert (row["reason"], row["would"]) == ("timeout", "error")
+    assert SENTINEL not in sink.getvalue() and SENTINEL not in caplog.text and not unhandled
     for path in _files(home) + _files(bank):
         assert SENTINEL.encode() not in path.read_bytes(), path
