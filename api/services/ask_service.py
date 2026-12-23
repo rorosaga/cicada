@@ -1020,6 +1020,11 @@ def _build_prompt(query: str, entities: list[dict], *, memory_path: Path | None 
         notes += _INFERENCE_NOTE + "\n\n"
     elif implied:
         notes += _IMPLIED_NOTE + "\n\n"
+    if memory_path is not None:
+        from api.services import owner_identity
+
+        whose = owner_identity.whose_memory(memory_path)
+        notes += f"{whose}\n\n" if whose else ""
     return (
         f"QUESTION:\n{query}\n\n{notes}"
         f"CURRENT LOCAL DAY: {current_day().isoformat()}\n"
