@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G257](memory-evolution.md#g257) | Ask is told whose memory it answers from, on every door: "What do you know about me?" on a new memory answers 3 of 3 (0 before); people who share the owner's name are named as somebody else; somebody else's memory is never the reader's; a whole date copied into Ask's own words is made exact | merged | #1610 | 2026-12-22 |
 | [G185](memory-evolution.md#g185) | The tests that keep a list run before every push (`scripts/dev/pre-push`, seconds); a copy that could not apply what a sleeping home left with the relay keeps it for the next try, and the log names the line that failed | merged | #1581 | 2026-12-22 |
 | [G136](memory-evolution.md#g136) | In English a date reads "May 17th" in every region, with the year only when it is another one, on the Mac, in the terminal, the browser app, reminders and what agents are told to say; other languages keep their own form | merged | #1580 | 2026-12-22 |
 | [G251](memory-evolution.md#g251) | The notch and the Inbox card are done as soon as the backend holds an answer; the chat is found behind it, from the list the offer's picture just read, and a search that fails shows on the chat's row and is tried again | merged | #1543 | 2026-12-22 |
