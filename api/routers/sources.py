@@ -58,7 +58,7 @@ from api.models.schemas import (
     SourceUploadPreview,
     SourceUploadResponse,
 )
-from api.services import private_store
+from api.services import episode_ids, private_store
 from api.services import (
     agent_commits,
     bank_index,
@@ -1989,7 +1989,7 @@ async def sources_overview(
     with sync_ticker.request_scans(memory_path):
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities", "photos", "siteIcons",
-            extra=(f"{source_overview.SHAPE}|telegram:{settings.telegram_enabled}|connectors:{connector_tag}"
+            extra=(f"{source_overview.SHAPE}|{episode_ids.zone_tag()}|telegram:{settings.telegram_enabled}|connectors:{connector_tag}"
                    f"|feeds:{feed_fetch}" + ("|another-way" if saved_posts.HIDE_POSTS else "")),   # G246 Track 3
         )
         if (early := sync_service.conditional(request, response, etag)) is not None:
@@ -2216,7 +2216,7 @@ async def list_channel_items(
         # Sources v4 (review of #358): `photos` too — a Messages row carries its chat photo's hash.
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities", "photos",
-            extra=(f"{channel_items.SHAPE}|{channel_id}|{offset}|{limit}|{q or ''}|{collection or ''}"
+            extra=(f"{channel_items.SHAPE}|{episode_ids.zone_tag()}|{channel_id}|{offset}|{limit}|{q or ''}|{collection or ''}"
                    f"|{stream or ''}|{folder or ''}|{mention_asks.stamp(memory_path)}"
                    # G246: a row's `keep` word follows the earned set, which a graph edge can move with no file of these
                    # folders changing; empty (so the digest is what it was) until the posts-as-rows flip.
@@ -2266,7 +2266,7 @@ async def list_saved_items(
     with sync_ticker.request_scans(memory_path):
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities",
-            extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{flt.key()}|{offset}|{limit}"
+            extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{episode_ids.zone_tag()}|{flt.key()}|{offset}|{limit}"
                    f"|{look}"
                    f"|{mention_asks.stamp(memory_path)}|{saved_groups.stamp(memory_path)}"
                    + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),

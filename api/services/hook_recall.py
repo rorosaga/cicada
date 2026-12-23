@@ -979,7 +979,7 @@ def _unread_turn_lines(memory_path: Path, prompt: str, *, recent: frozenset[str]
                                                           session_id=session_id, pool=UNREAD_POOL, until=until,
                                                           clock=clock):
         said = clip(" ".join(text[turn.content_start:turn.end].split()), UNREAD_LINE_CHARS)
-        day = str(fm.get("timestamp") or "")[:10] or ep[3:13]
+        day = str(episode_ids.local_day(fm.get("timestamp")) or ep[3:13])
         out.append((ep, f"- [{ep}] ({day}, not yet read by Sleep): {said}"))
     return out
 
@@ -1676,12 +1676,11 @@ def session_starts(days: int = 7, *, today=None) -> dict:
     saying so (told by its size: a primer is never under 400 tokens). ``late``: it got the primer, but not where the last
     session in its folder stopped. Counts only, for `cicada status` and the problem report: in October to December 2026 60% of
     the starts on one machine were empty, and nothing anywhere said so."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
 
-    # The ledger files and filters by the UTC day; a local ``today`` west of UTC dropped every start of the evening.
-    today = today or datetime.now(timezone.utc).date()
+    today = today or episode_ids.own_today()
     out: dict[str, dict[str, int]] = {}
-    for e in telemetry.read_events(today - timedelta(days=days - 1), today):
+    for _, e in telemetry.read_own_days(today - timedelta(days=days - 1), today):
         refs = e.refs if e.kind == telemetry.HOOK_RECALL_KIND and isinstance(e.refs, dict) else {}
         if refs.get("event") != "session_start" or refs.get("reason") == "no_bank":
             continue

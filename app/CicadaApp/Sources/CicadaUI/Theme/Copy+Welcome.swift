@@ -23,9 +23,7 @@ extension Copy {
     public static let homeLastReadTouched = "updated"
     /// "2 pages updated" / "1 page updated" — the count comes from the same chips the pictures draw.
     public static func homeLastReadPagesUpdated(_ n: Int) -> String { "\(n) \(n == 1 ? "page" : "pages") updated" }
-    /// The TODAY sum is the UTC bucket `source_overview` writes (R-A16), so the
-    /// hover says which midnight it counts from rather than pretending local.
-    public static let homeCapturedHelp = "Captured since 00:00 UTC"
+    public static let homeCapturedHelp = "Captured since midnight"
     public static let homeLoading = "Loading…"
     public static let homeNothingCapturedToday = "Nothing captured yet today"
     public static let homeNothingWaiting = "Nothing waiting"

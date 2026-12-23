@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import date as _date, datetime, timedelta, timezone
 from pathlib import Path
 
-from api.services import bank_index, episode_time, folder_source, meeting_transcripts, saved_words
+from api.services import bank_index, episode_ids, episode_time, folder_source, meeting_transcripts, saved_words
 
 # G134: meetings and dictation are their own section, VOICE & MEETINGS (R-LS25).
 # G39/G233: books — Apple Books, a Goodreads export, a scanned ISBN — are their own section, READING.
@@ -37,7 +37,8 @@ ACTIVITY_DAYS = 30
 
 
 def _activity_day(raw: str) -> str | None:
-    """The UTC calendar day an episode was captured, as ``YYYY-MM-DD``.
+    """The UTC calendar day an episode was captured, as ``YYYY-MM-DD``: the key of ``activity``, which apps from before
+    ``activity_days`` look up by the UTC day. The person's own day is ``episode_ids.local_day``.
 
     Banks hold three timestamp shapes and they are deliberately never
     migrated: aware ``+00:00`` (G114), legacy naive-LOCAL, and ``Z``-suffixed
@@ -198,7 +199,7 @@ INTENTS = ("saved", "captured")
 #: carries the recorder's mark, 2026-11-23). A new catalog row whose items are new files needs no new shape (Saved pictures, 2026-12-01).
 #: Ruling 80 added `keptPerNight` and changed `kept` to the pile of older saves not read yet with no new shape: the name
 #: is another client's to read.
-SHAPE = "overview-v19"
+SHAPE = "overview-v20"
 
 #: Sources v4 (owner 2026-10-19: "I don't understand how Sleep is also a source on the page"). A check record is the
 #: episode Cicada writes as the citation for a question a check settled — `web_settle` (a web lookup Sleep or an agent
@@ -347,7 +348,7 @@ def _new_state(key: str, labels: dict[str, str] | None = None, marks: dict[str, 
         "faces": [], "faces_more": 0,
         # Sparse ISO-UTC-day -> captures that day (R-A16); a silent day has no
         # key, so a gap can never be read as a zero the backend asserted.
-        "activity": {},
+        "activity": {}, "activity_days": {},
         "items": 0, "last_activity_at": "", "connected": False,
         "last_error": None, "actions": [], "channel_id": channel,
         "origins": origins, "harness": harness,
@@ -367,7 +368,8 @@ def files_media_count(memory_path: Path) -> int:
     return sum(1 for f in bank_index.files(Path(memory_path), "entities") if is_files_media(f.frontmatter))
 
 
-def build_overview(memory_path: Path, *, channels: list[dict], today: _date | None = None) -> list[dict]:
+def build_overview(memory_path: Path, *, channels: list[dict], today: _date | None = None,
+                   now: datetime | None = None) -> list[dict]:
     """Every source with evidence (R2), ordered by kind then newest activity.
 
     ``channels`` is ``channel_registry.build_channels(...)``'s output — passed
@@ -375,8 +377,10 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
     connector tag and this payload.
 
     ``today`` is injected so the ``activity`` window is testable without
-    freezing the clock; it defaults to the real UTC day. Known and accepted
-    (R-A16): the window moves at UTC midnight while no ETag component does, so
+    freezing the clock (``now`` does the same with a moment); it defaults to the
+    real day: the UTC one for ``activity``, the person's own for
+    ``activity_days``. Known and accepted (R-A16): the window moves at
+    midnight while no ETag component does, so
     a client holding a 304 keeps yesterday's window until the next real bank
     write — a day SHORT, never a day SHIFTED, which is exactly why the keys
     are absolute dates rather than a rolling array.
@@ -390,9 +394,9 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
     # falls back to the folder's glyph where it is not installed), never a generic folder's.
     marks = {folder_source.channel_for(f): str(f["recorder"]) for f in folder_source.list_folders(memory_path)
              if folder_source.is_meetings(f) and f.get("recorder") in meeting_transcripts.RECORDERS}
-    today = today or datetime.now(timezone.utc).date()
-    window_start = (today - timedelta(days=ACTIVITY_DAYS - 1)).isoformat()
-    window_end = today.isoformat()
+    now = now or datetime.now(timezone.utc)
+    windows = {key: ((day - timedelta(days=ACTIVITY_DAYS - 1)).isoformat(), day.isoformat()) for key, day in (
+        ("activity", today or now.astimezone(timezone.utc).date()), ("activity_days", today or episode_ids.own_today(now)))}
 
     from api.services import history_index
 
@@ -425,9 +429,10 @@ def build_overview(memory_path: Path, *, channels: list[dict], today: _date | No
         ts = str(fm.get("timestamp") or "")
         # Bucketed in the loop that already reads this field for
         # `last_activity_at` — zero extra file reads, no body parse (R-A16).
-        day = _activity_day(ts)
-        if day is not None and window_start <= day <= window_end:
-            state["activity"][day] = state["activity"].get(day, 0) + 1
+        own = episode_ids.local_day(ts)
+        for field, day in (("activity", _activity_day(ts)), ("activity_days", own.isoformat() if own else None)):
+            if day is not None and windows[field][0] <= day <= windows[field][1]:
+                state[field][day] = state[field].get(day, 0) + 1
         # The row's last activity is when Cicada last GOT something from it, never the conversation's own date
         # (2026-10-23: Claude Code read "1 day ago" right after a capture; CIC8 2026-10-29, ruling 39: a chat export
         # read "1 yr. ago" right after its import). `episode_time.delivered_at` is the one rule; the activity

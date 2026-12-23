@@ -19,7 +19,7 @@ from api.models.schemas import (
     TopEntityRead,
     TopEntityWrite,
 )
-from api.services import consumption_stats, git_service, sync_service, telemetry
+from api.services import consumption_stats, episode_ids, git_service, sync_service, telemetry
 from api.services.graph_builder import file_mtime
 
 router = APIRouter()
@@ -62,9 +62,9 @@ async def get_contributor_commits(
     return ContributorCommitsResponse(author=author, commits=commits)
 
 
-def _utc_today() -> date:
-    # The ledger's own clock — see api/routers/consumption.py::_utc_today.
-    return datetime.now(timezone.utc).date()
+def _own_today() -> date:
+    # The person's own day; see api/routers/consumption.py::_own_today.
+    return episode_ids.own_today()
 
 
 @router.get("/contributors/calendar", response_model=ContributorCalendar)
@@ -76,10 +76,10 @@ async def get_contributor_calendar(
     settings: Settings = Depends(get_settings),
 ):
     """When this contributor wrote memory (G124 R14) — the GitHub-style
-    calendar per model. Git only; the UTC date is part of the ETag because a
+    calendar per model. Git only; the date is part of the ETag because a
     rolling window moves at midnight with no commit to move ``git_head``."""
-    today = _utc_today()
-    etag = await sync_service.etag_for_async(settings.memory_path, "git_head", extra=f"{author}:{weeks}:{today}")
+    today = _own_today()
+    etag = await sync_service.etag_for_async(settings.memory_path, "git_head", extra=f"{author}:{weeks}:{today}{episode_ids.zone_tag()}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     days = await consumption_stats.contributor_calendar(
@@ -98,7 +98,7 @@ async def get_top_entities(
     """Most-written (git) and most-read (ledger) entity pages (G124).
 
     Two sources, one ETag: ``git_head`` for the writes, the reads ledger's
-    mtime for the reads, the UTC date for the rolling range. The reads are
+    mtime for the reads, the date for the rolling range. The reads are
     filed in ``reads-YYYY-MM.jsonl``, which no ``sync_service`` component
     watches on purpose (G124 final review M2: a card open must not tick the
     app's `.consumption` domain), so this on-demand endpoint folds that
@@ -107,10 +107,10 @@ async def get_top_entities(
     stale most-read list. Counts only — no cost, no tokens — by the
     2026-09-03 ruling on the G124 row.
     """
-    today = _utc_today()
-    reads_mtime = file_mtime(telemetry.ledger_file(f"{today:%Y-%m}", kind=telemetry.READS_KIND))
+    today = _own_today()
+    reads_mtime = file_mtime(telemetry.ledger_file(f"{datetime.now(timezone.utc):%Y-%m}", kind=telemetry.READS_KIND))
     etag = await sync_service.etag_for_async(
-        settings.memory_path, "git_head", extra=f"{limit}:{range_}:{today}:{reads_mtime:.6f}")
+        settings.memory_path, "git_head", extra=f"{limit}:{range_}:{today}{episode_ids.zone_tag()}:{reads_mtime:.6f}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     written, scanned = await git_service.top_written_entities(settings.memory_path, limit=limit)
