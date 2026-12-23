@@ -35,6 +35,10 @@ enum PaletteActions {
         add("tab.\(AppTab.clusters.rawValue)", "Go to \(AppTab.clusters.title)", keywords: ["open", "page", "show", "graph"],
             symbol: AppTab.clusters.icon, trailing: RailItem.shortcut(for: .clusters), destination: .tab(.clusters),
             order: 10 + AppTab.allCases.count)
+        // Ruling 120 — *Not sure yet* has no cell; its "Go to" row stays, without a count.
+        add("tab.\(AppTab.inbox.rawValue)", "Go to \(AppTab.inbox.title)",
+            keywords: ["open", "page", "show", "questions", "inbox", "sleep"],
+            symbol: AppTab.inbox.icon, destination: .tab(.inbox), order: 11 + AppTab.allCases.count)
         // CIC8 (2026-10-29) — File → Import…, findable by what a person holding an export types, on Home's field too.
         add("import", Copy.Catalog.importChatsOrFiles + "…",
             keywords: ["conversations", "upload", "add"],
@@ -67,12 +71,6 @@ enum PaletteActions {
             rows.append(FindRow(key: FindRowKey(kind: .action, id: "suggest.consolidate"), group: .suggested,
                                 title: Copy.consolidateNow, detail: "New memories are waiting to be read",
                                 mark: .symbol("moon.zzz"), destination: .action(.consolidate)))
-        }
-        if !inputs.inbox.isEmpty {
-            let n = inputs.inbox.count
-            rows.append(FindRow(key: FindRowKey(kind: .action, id: "suggest.inbox"), group: .suggested,
-                                title: n == 1 ? "Answer 1 question" : "Answer \(UsageFormat.count(n)) questions",
-                                mark: .symbol(AppTab.inbox.icon), destination: .tab(.inbox)))
         }
         return rows
     }

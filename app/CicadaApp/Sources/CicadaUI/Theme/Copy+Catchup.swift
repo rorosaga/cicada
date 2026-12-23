@@ -74,9 +74,7 @@ extension Copy {
         public static let demoNotKept = "This is the demo memory, so this chat isn't kept."
 
         // A page's own questions strip.
-        public static func stripTitle(_ i: Int, of n: Int) -> String {
-            n > 1 ? "A question · \(UsageFormat.count(i)) of \(UsageFormat.count(n))" : "A question"
-        }
+        public static let stripTitle = "A question"
         public static let previous = "Previous question"
         public static let next = "Next question"
     }

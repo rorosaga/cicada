@@ -388,148 +388,44 @@ extension HomeStatLink where Trailing == EmptyView {
     }
 }
 
-// MARK: - Needs you
+// MARK: - What cannot wait
 
-/// Ruling 48 (1), (2) — owner 2026-10-28: the questions live on Home (and on each page), the Inbox off the rail.
-/// ROR-118 (round 1, Home): ONE question leads — the page the person uses most, its picture, the question in 17 pt and
-/// its reason in 14 — with *Catch me up* (the chat over all of them) and *All N questions* in the card's foot, so the
-/// rest is one click away and no two rows repeat each other's copy. A row still opens that question in the list; the
-/// page's name opens the page. Drawn from the Store's disk-hydrated snapshot: Home never waits on `GET /inbox`.
-struct NeedsYouSection: View {
-    /// Review #8 — the inbox is loaded and empty: "Needs you · nothing right now", no card.
-    var empty = false
-    @Binding var selectedTab: AppTab
-    /// Round 5 — Answer is the surface's one accent primary (DR-5 (2), DR-40) unless Getting started's own read pill is up.
-    var answerIsPrimary = true
-    let openPage: (String) -> Void
-    let startCatchup: ([String]) -> Void
-    /// Item 1 — *Answer* opens the chat on the lead question (the lead first, then the rest of the queue).
-    var startAnswer: ([String]) -> Void = { _ in }
+/// Ruling 120 (owner 2026-12-22) — the one thing Home says about the list: something of the person's is stopped until
+/// they say (private text held back, an app asking to read more). One line, only while there is one, with no number. An
+/// open question is never here; it comes up under an answer about its subject. An agent's decision never was (owner
+/// 2026-12-05).
+struct HomeCannotWait: View {
+    let review: () -> Void
+    @Environment(InboxViewModel.self) private var inboxVM
 
-    @Environment(Store.self) private var store
-    @Environment(AppRouter.self) private var router
+    static func line(sensitive: Int, requests: Int) -> String? {
+        if sensitive > 0 { return Copy.homeHeldBack }
+        return requests > 0 ? Copy.homeAppAsksForMore : nil
+    }
+
+    static func count(_ inbox: InboxViewModel) -> Int { inbox.sensitiveReviews.count + inbox.agentRequests.count }
 
     var body: some View {
-        let items = store.visibleInbox
-        // DR-58 — an age is computed when read, never stored.
-        let figures = HomeQuestions.figures(items, now: .now)
-        if empty {
-            HomeBlock(title: Copy.homeNeedsYouCount(figures.total), emptyNote: Copy.homeNeedsYouNothing) { EmptyView() }
-        } else if let lead = figures.rows.first {
-            LeadQuestionCard(row: lead, drawsPicture: HomeQuestions.reservesPicture([lead], store: store),
-                             total: figures.total, catchUp: figures.catchUp, pages: figures.catchUpPages,
-                             answerIsPrimary: answerIsPrimary, openPage: openPage, startCatchup: startCatchup,
-                             open: {
-                                 // The lead first, then the rest of what Catch me up would ask.
-                                 startAnswer([lead.id] + figures.catchUp.filter { $0 != lead.id })
-                             })
-        } else {
-            // Only the list's own kinds wait (an agent's request, the link review): the list says what they are.
-            HomeBlock(title: Copy.homeNeedsYouCount(figures.total), emptyNote: nil) {
-                HomeRowButton(help: Copy.Catchup.allHelp, action: { selectedTab = .inbox }) {
-                    Text(figures.total > 0 ? Copy.Catchup.allQuestions(figures.total) : Copy.homeNothingNeedsYou)
-                        .font(CicadaTheme.bodyFont)
-                        .foregroundStyle(CicadaTheme.textSecondary)
-                }
+        if let line = Self.line(sensitive: inboxVM.sensitiveReviews.count, requests: inboxVM.agentRequests.count) {
+            HStack(spacing: CicadaTheme.scaled(10)) {
+                Image(systemName: "hand.raised")
+                    .font(CicadaTheme.icon(.list))
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .accessibilityHidden(true)
+                Text(line)
+                    .font(CicadaTheme.bodyFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: CicadaTheme.spacingSM)
+                NeutralButton(title: Copy.homeReview, size: .compact, action: review)
+                    .accessibilityHint(line)
             }
+            .padding(CicadaTheme.scaled(12))
+            .softCard(inset: .none, fillsWidth: true)
+            .accessibilityElement(children: .contain)
         }
     }
 }
-
-/// The lead question (ROR-118, rounds 1, 4 and 5): the page's picture (DR-48: a face, logo or initials, opening the page;
-/// nothing when it has none, never a type glyph), the question in 15 pt medium, and under it the one next act. Round 5:
-/// *Answer* is the page's one accent primary (DR-5 (2), DR-40; neutral while Getting started's read pill is up) opening
-/// the question in the Inbox's list, where the rest wait; *Catch me up* is a compact neutral button beside it. The
-/// page's name, its age and "N more on this page" are the question's hover and accessibility hint, not a second line of
-/// small grey type, and *All N questions* is gone (Answer lands in the list). The one exception, owner 2026-11-25
-/// (DESIGN_RULES §9): "Asked 13 days ago by Sleep's duplicate check" is drawn, one quiet line under the question.
-struct LeadQuestionCard: View {
-    let row: HomeQuestions.Row
-    /// The page has something to draw (`HomeQuestions.reservesPicture`): with none, the card has no slot for it and its
-    /// question starts at the card's own edge.
-    let drawsPicture: Bool
-    let total: Int
-    let catchUp: [String]
-    let pages: Int
-    var answerIsPrimary = true
-    let openPage: (String) -> Void
-    let startCatchup: ([String]) -> Void
-    let open: () -> Void
-
-    @Environment(Store.self) private var store: Store?
-
-    /// The question's hover and, for a reader with no pointer, its hint: what it is, the reason, the page, the age, how
-    /// many more wait.
-    private var help: String {
-        var lines: [String?] = [row.kind.label,
-                                row.reason.map { PageLine.plain($0, links: store.links) }]
-        if !row.entityId.isEmpty { lines.append(row.entityName) }
-        if !row.age.isEmpty { lines.append(row.ageHelp) }
-        if total > 1 { lines.append(Copy.Catchup.allQuestions(total)) }
-        return lines.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: CicadaTheme.scaled(14)) {
-            if drawsPicture && !row.entityId.isEmpty {
-                Button { openPage(row.entityId) } label: {
-                    EntityPicture(id: row.entityId, name: row.entityName, type: row.entityType ?? .unknown,
-                                  size: HomeLayout.leadPicture, collapsesWhenEmpty: true)
-                }
-                .buttonStyle(.cicadaPlain)
-                .help(Copy.Catchup.openPage(row.entityName))
-            }
-            VStack(alignment: .leading, spacing: CicadaTheme.scaled(14)) {
-                VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                    Button(action: open) {
-                        // 15 pt medium: under the field's 17 pt, so the field leads and this is what it asks. Balanced, so
-                        // the lines come out even whatever the string (no word left alone on the last line).
-                        BalancedLines {
-                            PageLineText(row.question)
-                                .font(CicadaTheme.font(size: 15, weight: .medium))
-                                .foregroundStyle(CicadaTheme.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .multilineTextAlignment(.leading)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.cicadaPlain)
-                    .help(help)
-                    .accessibilityHint(help)
-                    .accessibilityAddTraits(.isHeader)
-                    if let asked = row.asked {
-                        AskedByText(text: asked, help: row.askedHelp, wraps: true)
-                    }
-                }
-
-                HStack(spacing: CicadaTheme.scaled(12)) {
-                    if answerIsPrimary {
-                        PrimaryActionButton(title: Copy.Catchup.answer, action: open)
-                            .controlSize(.large)
-                    } else {
-                        NeutralButton(title: Copy.Catchup.answer, action: open)
-                    }
-                    if !catchUp.isEmpty {
-                        NeutralButton(title: Copy.Catchup.title, leading: AnyView(WormFace(mood: .idle, size: 18)), size: .compact,
-                                      help: Copy.Catchup.blockLine(questions: catchUp.count, pages: pages)) {
-                            startCatchup(catchUp)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .pillButtons()   // DR-85: a primary's action row
-            }
-        }
-        .padding(CicadaTheme.scaled(HomeLayout.leadInset))
-        // Round 5 — three steps, by weight: the ground, this card one step up (`bgFocus`, with the resting ring) and the
-        // field above it a step more, so the layers separate and the field still leads (DR-9: a ring, no shadow). Since
-        // 2026-11-23 it is the app's one soft card (`softCard`), light mode included.
-        .softCard(inset: .none, fillsWidth: true)
-        .accessibilityElement(children: .contain)
-    }
-}
-
 
 // MARK: - Needs your browser (G166)
 

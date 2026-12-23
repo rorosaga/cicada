@@ -131,10 +131,9 @@ final class RunCardModelTests: XCTestCase {
     }
 
     func testTheQuestionsLineIsOneQuietLine() {
-        XCTAssertEqual(Copy.RunCard.questionsLine(raised: 3, settled: 2, us), "3 questions raised · 2 settled")
-        XCTAssertEqual(Copy.RunCard.questionsLine(raised: 1, settled: 0, us), "1 question raised")
-        XCTAssertEqual(Copy.RunCard.questionsLine(raised: 0, settled: 2, us), "2 questions settled")
-        XCTAssertNil(Copy.RunCard.questionsLine(raised: 0, settled: 0, us), "nothing to say draws no line")
+        XCTAssertEqual(Copy.RunCard.questionsLine(settled: 2, us), "2 questions settled")
+        XCTAssertEqual(Copy.RunCard.questionsLine(settled: 1, us), "1 question settled")
+        XCTAssertNil(Copy.RunCard.questionsLine(settled: 0, us), "ruling 120: raised ones alone draw no line")
     }
 
     /// The head's first words: the day in words when it is today or yesterday (owner 2026-11-24: "Today, 2:10 AM").

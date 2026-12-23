@@ -4593,6 +4593,13 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    question does not come up again in that conversation; a question shown once in a conversation is not shown twice; a
    fading question shown here is not counted toward parking its page, since asking about a page is the opposite of letting
    it go; agents' own reply to `cicada_ask` is unchanged, they ask in their own words.
+   **(2) Built, the removals:** the question card and *Catch me up* left Home, the Questions row and its count the sidebar,
+   the amber ring the graph, "Questions waiting (N)" the menu bar's menu, "of N" a page's strip, "N raised" Sleep's run
+   card, and both numbers the note an agent starts with, which keeps the rule on when to ask. Home keeps one line, only for
+   what is stopped until he says. *Not sure yet* opens from Sleep's row of lists and from ⌘K. **My readings, marked as
+   mine:** the worm's own answer on Sleep says there are a few things it is not sure about, without a number; ⌘6 stays free
+   rather than moving another page's key; the catch-up chat has no way in on the Mac now and its code is left for a removal
+   of its own.
    **(4) Built, the phone's part here** (`phone_memory`, `catchup_queue.stopped_until_said`): `POST /capture/ask` with
    `withQuestion` carries the same one question, whole, with its answers, and the gap lines it says already in the words the
    phone shows; `GET /inbox/catchup/queue` says what is stopped until the person says (text held back as private before an
